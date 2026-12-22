@@ -17,6 +17,7 @@ Its states say which sources they listen to and in which order, so a model that 
 | [Supervision](Supervision/Supervision.tla) | `HostDriver::run`. A shutdown, a kill and an exit request each stop the process while components end all the time, only a shutdown drains, and the first cause stands. |
 | [Settling](Settling/Settling.tla) | `LogkeeperLogs::run_served`. Settlements become owed at any time and any pass can fail. What is owed is tried again, a failed pass never spins, and a stop ends the settler. |
 | [Stepping](Stepping/Stepping.tla) | `MetricsExporter::run_steps`. Steps, publications and a close come at any time, and a destination may never answer. A close ends, and leaves the partial step out only when its time has passed. |
+| [Turns](Turns/Turns.tla) | `Writer::run`. Submissions never cease and a cut takes several steps. Every submission is taken, and the end of each step of the cut is heard. |
 | [Rounds](Rounds/Rounds.tla) | `membership::run_cell`. Discovery and following fall due at any time. One round runs at a time and neither kind starves. |
 | [AttachTurns](AttachTurns/AttachTurns.tla) | `ControlPlane::recover_attaches`. Two pools that join and leave at any time. No pool has two scans, and a resident pool is scanned again and again. |
 

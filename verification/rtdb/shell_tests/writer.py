@@ -1650,7 +1650,7 @@ class WriterShellTests(ShellCase):
             ("refresh binds repair to the snapshot and validates the receipt key",
              "set.cut() == snapshot.acknowledged_cut() && set.contains(&key)", "set.cut() == snapshot.acknowledged_cut()"),
             ("only the actor takes the next barrier and a blocking cut stops fresh intake",
-             "if !upload.as_ref().is_some_and(|task| pressure || task.blocks_intake())", "if true"),
+             "Some(cut) if cut.blocks_intake() => CutBar::Blocking,", ""),
             ("the last retention search and completed cut phases stop fresh intake",
              "Self::Files { task, .. } => task.is_finished(),", "Self::Files { .. } => false,"),
             ("the last retention search and completed cut phases stop fresh intake",

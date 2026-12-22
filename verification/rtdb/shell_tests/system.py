@@ -37,7 +37,7 @@ class SystemShellTests(ShellCase):
             ("a released writer drops its database and does not only shut down",
              "seat.end().await", "seat.shutdown().await"),
             ("an ended writer drops its rows, its published head and the mirror before it answers",
-             "                    drop(database);\n                    let _ = reply.send(result);\n                    return;", "                    let _ = reply.send(result);"),
+             "        drop(desk);\n", ""),
             ("a decoded catalog page leaves its cache by its age, used or not",
              "monotonic.sleep(PAGE_AGE / 2).await;", "monotonic.sleep(PAGE_AGE * 2).await;"),
             ("the page cache of a process ages",

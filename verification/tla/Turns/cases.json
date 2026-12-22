@@ -1,0 +1,8 @@
+{
+  "crate": "rtdb-writer",
+  "export": "pipeline::writer::turns::tests::the_transitions_are_written_for_tlc",
+  "baseline": "Turns.cfg",
+  "controls": {
+    "TurnsControlNeverBlocks.cfg": "Temporal properties were violated"
+  }
+}

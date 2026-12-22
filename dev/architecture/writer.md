@@ -139,6 +139,8 @@ Catalog contents, sketch pages and time floors stay with the chosen histories.
 ## Admission during publication
 
 The writer actor owns the submission queue and the single logged cut.
+`writer/turns.rs` decides what it does next, and `Writer::run` runs that decision on `drive_exclusive`: plan, hear one source, do one turn, plan again.
+The plan reads whether the cut and the unpublished bytes leave room for a submission, and the order of the sources is `Turns::rank`.
 A caller reserves a queue slot before it prepares speculative reads.
 The initial prefetch and its refresh share a child budget limited to half the parent so speculation alone cannot exhaust publication memory.
 The catalog checks actual reservations, including growth during decision and transfer to staged state.
@@ -178,7 +180,7 @@ These observations do not enter the replicated log.
 The keepers release a log by whole sealed segments, and client appends stop at three quarters of the quota, so a segment ends when it alone holds a quarter (`rtdb_log::roll_bytes`).
 A quota refusal, an append every keeper refused and `Seat::crowded` set one state, `LogPressure`.
 `LogLoad::relief` picks one step from the applied prefix: `Publish`, `Cut`, `Roll`, `Drop` or `Probe`.
-`Writer::run` runs that step ahead of `input.recv` and asks again.
+The writer runs that step ahead of its submission queue (`Turns::rank`) and asks again.
 `ReliefSchedule` repeats a step at once only if the segment, the log floor or the newest root moved, and backs off to 32 s otherwise.
 The keepers say that they are full only when they answer an append, so a database that writes nothing would never hear it.
 `WriterCore::next_relief` therefore appends a Beacon once `flush_max_age` (60 s) has passed without an answer, while the log holds work or a sealed segment.

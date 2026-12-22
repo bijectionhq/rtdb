@@ -3255,7 +3255,7 @@ class HistoryShellTests(ShellCase):
         )
         for law, original in (
             ("filling a burst stops at a nonbatchable command", "Ok(Submission::Write(work)) if work.batchable() => {\n                budget.admit(&work);"),
-            ("pre-publication intake also requires batchability", "Ok(Submission::Write(work)) if work.batchable() => {\n                                            Box::pin(burst("),
+            ("pre-publication intake also requires batchability", "Ok(Submission::Write(work)) if work.batchable() => {\n                            Box::pin(burst("),
             ("a command arriving during an append joins only if it is batchable", "Some(Submission::Write(work)) if work.batchable() => {"),
             ("possible erases include both native arms and the typed submit", "self.otherwise.erases() || "),
             ("typed erases include the false arm", ".chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))"),
@@ -3263,8 +3263,8 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, ("",))
         serial = (
             "let resolved = Box::pin(database.apply_serial_transaction(\n"
-            "                        &request, origin.transaction(), origin.premises(),\n"
-            "                    )).await;"
+            "                    &request, origin.transaction(), origin.premises(),\n"
+            "                )).await;"
         )
         self.check_rejected_replacements(
             shell, "a nonbatchable command waits for the serial method before it replies", serial,

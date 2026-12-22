@@ -1,0 +1,53 @@
+{
+  "summary": "The writer's turns: it listens only by the gates of a plan made after its last turn, what waits from an earlier turn is dispatched before any source is heard, and a blocking cut or a cut under pressure admits no submission. `rank` and `posture` have no contract here: what a state does and hears is checked over the exported states in `verification/tla/Turns`.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/effects/src/actor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::turns::Turns::turn": "rust/crates/writer/src/pipeline/writer/turns.rs",
+    "proof::turns::Gates::admit": "rust/crates/writer/src/pipeline/writer/turns.rs",
+    "proof::laws::every_turn_is_planned": "verification/verus/writer_turns/laws.rs"
+  },
+  "controls": {
+    "pressure_admits_writes": {
+      "defect": "A cut under pressure still takes submissions.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "CutBar::Beside => !self.pressure,",
+          "replace": "CutBar::Beside => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_queued_control_waits": {
+      "defect": "A control taken in an earlier turn waits behind the sources.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "(Self::Planning, WriterEvent::Queued) => Self::Dispatching,",
+          "replace": "(Self::Planning, WriterEvent::Queued) => Self::Planning,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
