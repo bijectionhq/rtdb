@@ -2612,6 +2612,44 @@ Neither the harness nor the link has been run.
 
 <a id="rtdb-trusted-base"></a>
 
+### Closure summary (22 Dec, round 17, source inspection only)
+
+**Accepted as unprovable** (checkers, cryptography, providers, libraries; each stays a named assumption):
+the Lean kernel, Verus with Z3 and rustc, the vstd specifications of `std`; SHA-256 injectivity (`Binding`) and chain
+injectivity (`ChainInjective H`, Logkeeper X-1); the object store's tagged read and atomic conditional writes (provider
+qualification when the owner asks); bincode's round trip for catalog pages; the standard library, `bytes` and `uuid`
+behind the decision encoding; the four unrecorded answers (`UnrecordedAnswer`), which no log record can hold.
+
+**Discharged this round:** `Protected.mapped` (the stream version is `StreamBasis.version`, link area `version_line`);
+the publication step's whole admission (`roots::refused`, `roots::lease_within`, linked to `PublicationStep`); the
+append-witness time window (`WitnessTime::of`, linked to `AppendWitness.time`); the recovery store read off the
+deployment's object store (`Compose.RecoveryStore`); NO-OTHER-HAND for keeper releases (`Maintenance::release`); the
+`RootBasis` half of the codec row (Logkeeper `basis_codec`, `put` total and exact).
+
+**Still dischargeable by RTDB work** (rows below, in flagship order):
+1. Call sites bound by source patterns (`opening`, `bind_settled`, `install_committed`, `acknowledge`) and the
+   remaining call-site readings of the linked decisions (offset passed to `version_line`, the five facts of
+   `roots::refused`, `namesRoot`, the `Ack` epoch): carve each async caller until the glue only forwards.
+2. `Final` matched by name: a link area over `ackMove`/`acked_end`.
+3. The run to the cut: `with_checkpoint_image` leaving the head's material equal, and the catalog match inside
+   `for_publication` as an `Admission` field.
+4. The walked segment's end is the fenced one (`check_predecessor` returning `continuation_of`'s end).
+5. The released floor implies `CheckpointCovers` (`TrimBasis`), and the transaction codec's round trip (`entry.rs`).
+6. The fold encoder number derived from the fold; the seat taking the opened base as evidence.
+7. `space` = `catalog::database_id` as a linked injection; the recovery store's decoders and page key from
+   `NativeOpening.Codecs`; the `members_not_empty` `Drop` question replaced by a read-only signed absence.
+8. Writer carves still owed: the `CutLifecycle` phase machine (begin only from idle, checkpoint only after files).
+
+**Owed by Logkeeper** (`#logkeeper-trusted-base`): seal obligations (`SealObligations`), `cp.Verified`, the ideal-step
+refinement of the keeper code (`Execution.born/next`), a key signs only written records, the certified writer's
+commit bound, the head register plus quorum read.
+
+**Owed by the feed design** (no proof today): a database no feed page named, the completeness of a signed cut's
+contents, and a pool feed page's completeness, each needing a signed commitment (range page, row commitment root).
+
+**What closes RTDB's flagship path:** items 1 to 5 above, Logkeeper's rows, then one checked wave: every Lean module,
+Verus area with its controls and link area at one RTDB and Logkeeper digest, with the Verus trust-site floor at zero.
+
 This is the one list of what RTDB's flagship path still takes rather than proves: writer seat and
 succession, quarantine, the log seat and segment log, transaction replay, the fold-persisted
 checkpoint, readback and durable roots, the root register, and recovery from a newly installed
