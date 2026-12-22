@@ -1262,6 +1262,36 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
     }
 }
 
+/// The first writer of a database has woken and committed nothing. No frame and no signed birth states the version line, and
+/// a fork at the newest version still finds the position it is at, on the line that the birth root states.
+#[tokio::test]
+async fn a_fork_point_of_a_woken_database_is_on_the_line_of_its_birth_root() {
+    use logkeeper_contract::{Head, Lsn};
+    use rtdb_value::coord::Version;
+    use crate::{WriterHandle, runtime::{BaseCapabilities, ForkRequest}};
+
+    async fn at(cell: &Cell, database: Uuid, version: Version) -> Result<Lsn> {
+        let woken = Arc::new(WriterHandle::new(cell.writer(database, 1).await));
+        let runtime = BaseCapabilities::authenticated(woken).await?.open()?;
+        let log = cell.logs.observer(database);
+        let observed = log.observe_head().await.unwrap();
+        assert!(matches!(observed.head.value, Head::Hot { .. }) && observed.birth(&log.db).unwrap().is_none());
+        runtime.lifecycle.fork(ForkRequest::Position { log: &log, observed: &observed, version }).await
+    }
+
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
+    assert!(imported.birth_version() > Version(0));
+    assert_eq!(at(&cell, REPLACEMENT, imported.birth_version()).await.unwrap(), Lsn(0));
+
+    let empty = Cell::new();
+    empty.create(DATABASE).await;
+    assert_eq!(at(&empty, DATABASE, Version(0)).await.unwrap(), Lsn(0), "a new, empty database starts at zero");
+}
+
 /// A parked fork of a database whose versions run ahead of its log stands at the version of its root before its first
 /// commit, so a read at its head takes in every row of the parent, and its first commit follows that version.
 #[tokio::test]

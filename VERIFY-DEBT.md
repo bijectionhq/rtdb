@@ -4645,3 +4645,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the Lean estate and `audit_axioms.py` over the new pin, `Log.FrameCommitment` first, `check_inventory.py`, the gates over the pinned source (`logkeeper-seat-roll`, `logkeeper-log-calls`), and `cargo metadata --locked` for both locks.
   Owes Verus `bit_laws` with its controls, never run. No area includes `laws.rs` yet.
   Owes in Logkeeper `lake build Bits BitsTactic`: `Bits.Tactic` (`bv_kernel`) and `Bits.Codec` were never elaborated, so no default build imports them.
+- fix(writer): a fork at a position of a database whose first writer has committed nothing is judged on the version line of the birth root, which is read from its object. Before, an imported database there was read as one that starts at zero, and the fork was refused until the first commit. Nothing was compiled, tested or run.
+  Owes the build and tests of `rtdb-writer` (new: `a_fork_point_of_a_woken_database_is_on_the_line_of_its_birth_root`) and the shell `cut-coordinate-ports` with its mutants (one new).
+  This closes the open note on `aligned_fork_stream` above. `HeadAccess::version_line` already answers that the line is not known yet in that state, and its caller asks again.

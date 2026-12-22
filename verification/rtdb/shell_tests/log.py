@@ -834,6 +834,8 @@ class LogShellTests(ShellCase):
             ("fork checks project a version through the observed parent's stream map",
              "observed: &'a HeadObservation,\n        version: Version,",
              "observed: &'a HeadObservation,\n        version: u64,"),
+            ("a database that committed nothing is on the line of its birth root",
+             "return root_line(born.decode()?);", "return Ok(FrameCoordinates::default());"),
         ):
             self.check_rejected_replacements("cut-coordinate-ports", law, original, (mutant,))
 

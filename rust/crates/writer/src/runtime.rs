@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use logkeeper_contract::{Head, Lsn};
 use rtdb_fold_persisted::{
-    durable_roots::{ColdImage, ColdRoot},
+    durable_roots::{ColdImage, ColdRoot, birth_object},
     history::{DbHead, evidence::live_frame},
     persisted::history::ForkFrom,
 };
@@ -14,6 +14,7 @@ use rtdb_history::{
 };
 use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::{SealedFrame, SignedHomeBoundary}};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt}};
 use rtdb_typed::{
     erase::binding::DescendantBindingReader,
@@ -311,7 +312,7 @@ impl LifecyclePipeline for BasePipeline {
         let ForkRequest::Position { log, observed, version, .. } = request else {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "An aligned runtime cannot compose a certified fork"));
         };
-        let stream = aligned_fork_stream(log, observed).await?;
+        let stream = aligned_fork_stream(log, observed, self.0.buffers().object_store()).await?;
         stream.own_lsn(version)
     }
 
@@ -357,7 +358,18 @@ fn unreadable_stream() -> Anomaly {
     Anomaly::from_code(crate::errors::STREAM_COORDINATES, "The parent's stream map is unreadable; retry")
 }
 
-async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation) -> Result<FrameCoordinates> {
+/// The line that a database on `root` goes on from.
+fn root_line(root: ColdRoot) -> Result<FrameCoordinates> {
+    match root {
+        ColdRoot::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier),
+        // A regional replacement's stream is aligned at its certified cut from its birth.
+        ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version()),
+        ColdRoot::Fork(fork) => fork.line(),
+        ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
+    }.map_err(|_| unreadable_stream())
+}
+
+async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, store: &UnitStore) -> Result<FrameCoordinates> {
     let head = &observed.head.value;
     let root = match head {
         Head::Cold(image) => Some(&image.root),
@@ -365,24 +377,17 @@ async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation) -> R
         Head::Hot { .. } => None,
     };
     if let Some(root) = root {
-        return match ColdRoot::decode(root)? {
-            ColdRoot::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)
-                .map_err(|_| unreadable_stream()),
-            // A regional replacement's stream is aligned at its certified cut from its birth.
-            ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())
-                .map_err(|_| unreadable_stream()),
-            ColdRoot::Fork(fork) => fork.line().map_err(|_| unreadable_stream()),
-            ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
-        };
+        return root_line(ColdRoot::decode(root)?);
     }
     let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
     let newest = log.segments.query(&segment).await.map_err(log_error)?.commit;
     if newest < segment.genesis.base {
         // A writer that woke and committed nothing. The signed birth fixes the line of the database for good.
-        return match observed.birth(&log.db).map_err(log_error)? {
-            Some(birth) => birth.version_line(log.facts()),
-            None => Ok(FrameCoordinates::default()),
-        };
+        if let Some(birth) = observed.birth(&log.db).map_err(log_error)? { return birth.version_line(log.facts()); }
+        // The first writer of the database signs its birth with its first commit, and a Hot head names no root. The root
+        // that the database was born on was stored before its head, and its kind says where the versions start.
+        let born = birth_object(store, log.database()).await?.ok_or_else(unreadable_stream)?;
+        return root_line(born.decode()?);
     }
     let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
     let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, newest, log.verifier.replication())?;
