@@ -168,28 +168,20 @@ fn extract_ordered_predicate(
 ) -> Option<OrderedClaimPayload> {
     match expr {
         Expr::Binary { op, left, right } => {
+            let compared = match op {
+                BinaryOp::Eq => Comparison::Eq,
+                BinaryOp::Lt => Comparison::Lt,
+                BinaryOp::LtEq => Comparison::LtEq,
+                BinaryOp::Gt => Comparison::Gt,
+                BinaryOp::GtEq => Comparison::GtEq,
+                _ => return None,
+            };
             let (claim_op, data_type, rhs) = match (left.as_ref(), right.as_ref()) {
                 (Expr::Column { id, data_type }, other) if context.column_name(*id) == Some(column) => {
-                    let mapped = match op {
-                        BinaryOp::Eq => Comparison::Eq,
-                        BinaryOp::Lt => Comparison::Lt,
-                        BinaryOp::LtEq => Comparison::LtEq,
-                        BinaryOp::Gt => Comparison::Gt,
-                        BinaryOp::GtEq => Comparison::GtEq,
-                        _ => return None,
-                    };
-                    (mapped, data_type, other)
+                    (compared, data_type, other)
                 }
                 (other, Expr::Column { id, data_type }) if context.column_name(*id) == Some(column) => {
-                    let mapped = match op {
-                        BinaryOp::Eq => Comparison::Eq,
-                        BinaryOp::Lt => Comparison::Gt,
-                        BinaryOp::LtEq => Comparison::GtEq,
-                        BinaryOp::Gt => Comparison::Lt,
-                        BinaryOp::GtEq => Comparison::LtEq,
-                        _ => return None,
-                    };
-                    (mapped, data_type, other)
+                    (compared.mirrored(), data_type, other)
                 }
                 _ => return None,
             };

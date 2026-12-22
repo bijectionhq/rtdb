@@ -26,6 +26,22 @@ pub enum Comparison {
     GtEq,
 }
 
+impl Comparison {
+    /// The same comparison read from the other operand: `bound op column` holds exactly when `column op.mirrored() bound` does.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures forall|held: Key, value: Key| #[trigger] admits(out, held, value) == admits(self, value, held),
+    ))]
+    pub fn mirrored(self) -> Comparison {
+        match self {
+            Comparison::Eq => Comparison::Eq,
+            Comparison::Lt => Comparison::Gt,
+            Comparison::LtEq => Comparison::GtEq,
+            Comparison::Gt => Comparison::Lt,
+            Comparison::GtEq => Comparison::LtEq,
+        }
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

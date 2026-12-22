@@ -2410,6 +2410,7 @@ Link area `three_valued` proves the contracts equal to `Relational.conj`, `disj`
 The row evaluator (`rtdb-eval` `sql_and`, `sql_or`, `NOT` and the `IN` fold) and the word evaluator (`rtdb-query-operators` `TruthBits`, one `combine` for both connectives with an absent validity word read as all known) call these functions.
 The columnar evaluator still uses Arrow's `and_kleene` and `or_kleene`, a trusted dependency.
 Neither the harness nor the link has been run.
+`rtdb-sql-indexes` reads a bound written before its column through the verified `Comparison::mirrored` (Verus `ordered_selection`): `admits(op.mirrored(), held, value)` is `admits(op, value, held)` for every pair of keys, the Rust half of `Relational.compared_mirror`.
 
 ## RTDB trusted base
 

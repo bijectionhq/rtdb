@@ -2215,3 +2215,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus packet_cover (baseline + clock_floor_from_observation, clock_floor_narrows, clock_invalid_widens), cargo -p rtdb-log.
 - fix(cell): a seat refuses a head whose Standing changed since its grant was judged, and never writes Standing. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-log` (including `a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read`), `-p rtdb-cell -p rtdb-host -p rtdb-adapter-server`, and the `inherited-restore`, `tenure-fences` and `seal-evidence` shell gates with their mutants.
+- refactor(sql-index): read a bound written before its column through the verified Comparison::mirrored.
+  Owes Verus `ordered_selection` (baseline + mirror_keeps_the_direction, mirror_drops_equality), `cargo test --locked -p rtdb-sql-indexes`. Nothing was compiled or run.

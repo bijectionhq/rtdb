@@ -26,6 +26,7 @@
     "proof::bound::has_successor": "rust/crates/value/src/index_key/bound.rs",
     "proof::comparison::compared_range": "rust/crates/value/src/index_key/comparison.rs",
     "proof::comparison::placed": "rust/crates/value/src/index_key/comparison.rs",
+    "proof::comparison::Comparison::mirrored": "rust/crates/value/src/index_key/comparison.rs",
     "proof::field::append_scalar": "rust/crates/value/src/index_key/field.rs",
     "proof::field::append_wide": "rust/crates/value/src/index_key/field.rs",
     "proof::field::bodies_split": "rust/crates/value/src/index_key/field.rs",
@@ -426,6 +427,40 @@
         {
           "file": "rust/crates/value/src/index_key/comparison.rs",
           "function": "compared_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mirror_keeps_the_direction": {
+      "defect": "A bound written before its column keeps the direction of `<`, so `5 < c` reads the rows below 5.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "find": "            Comparison::Lt => Comparison::Gt,",
+          "replace": "            Comparison::Lt => Comparison::Lt,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "function": "mirrored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mirror_drops_equality": {
+      "defect": "A bound written before its column turns `<=` into `>`, losing the rows equal to the bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "find": "            Comparison::LtEq => Comparison::GtEq,",
+          "replace": "            Comparison::LtEq => Comparison::Gt,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "function": "mirrored",
           "category": "postcondition not satisfied"
         }
       ]
