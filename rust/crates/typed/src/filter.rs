@@ -13,7 +13,7 @@ use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::place::{family_of, row_key};
-use rtdb_value::truth::{Order, Relation};
+use rtdb_value::truth::Relation;
 
 use super::ordered_merge::page;
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
@@ -77,15 +77,8 @@ pub enum Compare {
 }
 
 impl Compare {
-    /// Whether the comparison holds between operands ordered so. A `NaN` leaves them unordered, and only `Ne` holds:
-    /// the verified `rtdb_value::truth::holds_partial` (Lean `Relational.Comparison.holdsPartial`, link
-    /// `link_holds_partial`), so typed predicates read the one IEEE predicate rule.
-    pub(crate) fn holds_partial(self, ordering: Option<Ordering>) -> bool {
-        rtdb_value::truth::holds_partial(self.relation(), ordering.map(Order::from))
-    }
-
     /// The value crate's comparison operator.
-    fn relation(self) -> Relation {
+    pub(crate) fn relation(self) -> Relation {
         match self {
             Self::Eq => Relation::Eq,
             Self::Ne => Relation::NotEq,

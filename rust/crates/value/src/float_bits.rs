@@ -1,10 +1,10 @@
 //! The equality classes and order of binary64 values, on their bits.
 //!
 //! `key` is the key relation's word: the binary64 total order, negative zero before positive zero and every NaN one
-//! value after positive infinity. `numeric` is the value SQL and the IEEE predicate relation read: both zeros are one
+//! value after positive infinity. `numeric` is the value SQL reads: both zeros are one
 //! zero. The two keys of the zeros are adjacent, so identifying them changes no strict comparison (`numeric_key`).
 //! `arithmetic` reads the bitwise specs as numbers (`not_number`, `word_of`, `number_of`), which link area
-//! `float_bits` proves equal to Lean `RTDB.Query.Binary64`; there `keyRelation_decode` and `predicateRelation_decode`
+//! `float_bits` proves equal to Lean `RTDB.Query.Binary64`; there `keyRelation_decode` and `sqlRelation_decode`
 //! show the two relations of `RTDB.Query.Relational`, on decoded bits, are the orders of these words.
 //! `scaled_of` reads a finite value exactly, as an integer multiple of `2^-1074` (`field_of`, `fraction_of`,
 //! `significand_of`, `place_of`); `crate::scalar_order::int_float` compares integers against it.
@@ -202,7 +202,7 @@ pub const fn signed_key(bits: u64) -> i64 {
 pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }
 
 /// The numeric value of a binary64: `-0.0` is `+0.0`, and every NaN is the quiet NaN.
-/// SQL's one order and the IEEE predicate relation compare the keys of these bits.
+/// SQL's one order compares the keys of these bits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == numeric_of(bits)))]
 pub const fn numeric(bits: u64) -> u64 {
     if is_nan(bits) { QUIET_NAN } else if bits == SIGN { 0 } else { bits }

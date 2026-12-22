@@ -1,5 +1,5 @@
 {
-  "summary": "The order within each scalar family: integers by value, booleans with false first, pairs lexicographically, and binary64 under its two relations, the key order and the IEEE predicate order, related by predicate_coarsens_key. float_bits::arithmetic reads the bitwise specs as numbers (not_number, word_of, number_of), the forms link area float_bits proves equal to Lean RTDB.Query.Binary64. int_float orders an integer against binary64 bits exactly (spec int_float_order over float_bits::scaled_of, the value times 2^1074), never rounding the integer through binary64; link area float_bits proves the spec equal to Lean RTDB.Query.Binary64.intFloat.",
+  "summary": "The order within each scalar family: integers by value, booleans with false first, pairs lexicographically, and binary64 in its total order, which SQL reads over numeric values (numeric_coarsens_key). float_bits::arithmetic reads the bitwise specs as numbers (not_number, word_of, number_of), the forms link area float_bits proves equal to Lean RTDB.Query.Binary64. int_float orders an integer against binary64 bits exactly (spec int_float_order over float_bits::scaled_of, the value times 2^1074), never rounding the integer through binary64; link area float_bits proves the spec equal to Lean RTDB.Query.Binary64.intFloat.",
   "caller_sources": [
     "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/value/src/order.rs",
@@ -21,8 +21,7 @@
     "proof::production::bools": "rust/crates/value/src/scalar_order.rs",
     "proof::production::then": "rust/crates/value/src/scalar_order.rs",
     "proof::production::floats": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::ieee": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::predicate_coarsens_key": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::numeric_coarsens_key": "rust/crates/value/src/scalar_order.rs",
     "proof::float_bits::numeric": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::signed_key": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::numeric_key": "rust/crates/value/src/float_bits.rs",
@@ -108,25 +107,8 @@
         }
       ]
     },
-    "nan_ordered": {
-      "defect": "A NaN operand is ordered as the greatest value, so `x = NaN` holds as a predicate.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/scalar_order.rs",
-          "find": "    if float_bits::is_nan(left) || float_bits::is_nan(right) {\n        None",
-          "replace": "    if false {\n        None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/scalar_order.rs",
-          "function": "ieee",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "negative_zero_kept": {
-      "defect": "Negative zero keeps its own numeric value, so the predicate relation finds -0 < +0.",
+      "defect": "Negative zero keeps its own numeric value, so SQL finds -0 < +0.",
       "mutate": [
         {
           "file": "rust/crates/value/src/float_bits.rs",

@@ -14,8 +14,8 @@ A relation is a bag of rows held as a list. Unless a law says otherwise, the ord
 `WHERE` keeps a row exactly when its predicate is true (`select`).
 A comparison with an absent operand is unknown (`compared`), and `IN` is the disjunction of its equalities (`within`).
 Equality is the comparison order's, so in SQL a NaN equals a NaN (`nan_equals_nan`).
-Two relations serve every comparison site: the key relation, a total order, and the IEEE predicate relation of the
-typed relation IR, related by `predicate_coarsens_key` (section "The two relations").
+One total order of binary64 serves every comparison site: the typed relation IR reads it as it is, SQL over numeric
+forms, and `numeric_coarsens_key` relates the two (section "The order of binary64").
 Every family has that one comparison semantics (`key_equality_is_order`): a normal form or a conversion orders too
 (`via_eq`), and an equality of its own would break `=` as `<=` and `>=` (`own_equality_breaks_eq_le_ge`).
 IEEE equality is the equality of no reflexive order (`ieee_equality_is_no_order`).
@@ -503,62 +503,22 @@ theorem ieee_equality_is_no_order {α : Type} (inner : α → α → Ordering)
   rw [refl]
   decide
 
-/-! ### The two relations
+/-! ### The order of binary64
 
-Every comparison site reads one of two relations (spec `read.allium`, `sql.allium`).
-The key relation (`keyRelation`) is total: keys, groups, sorts, extrema, measures and hashing read it. Over binary64
-its finite values are ordered by `key`, under which negative zero precedes positive zero, and every NaN is one
-greatest value.
-The predicate relation (`predicateRelation`) is IEEE 754: a NaN leaves its operands unordered, and values whose
-numeric forms (`num`, which identifies the zeros) tie are equal. Unordered operands satisfy only `<>`
-(`Comparison.holdsPartial`), and an absent operand leaves a comparison unknown (`predicated`).
-The typed relation IR reads it (`read.allium`), and its tuple predicates are `conj`, `disj` and `neg` of such comparisons.
-SQL reads one total order for every comparison, the key relation over numeric forms (`sqlRelation`; `sql.allium`:
-NaN is the greatest number and equals itself, the zeros are equal), so a SQL predicate is `compared` over it
-(`predicated_total`). The predicate relation is that order wherever it orders at all (`sql_agrees`).
+Every comparison site reads one total order (spec `read.allium`, `sql.allium`), the key relation (`keyRelation`). Its
+finite values are ordered by `key`, under which negative zero precedes positive zero, and every NaN is one greatest value.
+The typed relation IR reads it for predicates, row filters, keys, groups, sorts, extrema and measures alike, so a typed
+predicate is `compared` over it.
+SQL reads the key relation over numeric forms (`num`, which identifies the zeros; `sqlRelation`; `sql.allium`: NaN is the
+greatest number and equals itself, the zeros are equal), so a SQL predicate is `compared` over that.
 
-The law relating them (`predicate_coarsens_key`): where the predicate relation orders two values strictly, the key
-relation orders them the same way, because identifying the zeros moves no strict decision (`NumericAdjacent`; Verus
-`float_bits::numeric_key` proves it of the binary64 order words). A key tie of numbers is a predicate tie
-(`key_tie_is_predicate_tie`). They differ in two places only: the zeros, apart as keys and equal as predicates
-(`zeros_predicate_equal`), and NaN, unordered as a predicate (`nan_equals_nothing`), which no total order allows
-(`ieee_equality_is_no_order`).
-Rust: `rtdb_value::scalar_order::{floats, ieee}` over `float_bits::{key, numeric}` (Verus area `scalar_order`,
-`predicate_coarsens_key`); `float_order::{cmp_f64, ieee_f64}` and `order::TotalF64` call them.
-`RTDB.Query.Binary64` instantiates both relations on the 64 bits and discharges `NumericAdjacent` there. -/
-
-/-- Whether an order, or no order (`none`: unordered operands), satisfies a comparison. Unordered operands satisfy
-only `<>`. -/
-def Comparison.holdsPartial (op : Comparison) : Option Ordering → Bool
-  | some o => op.holds o
-  | none => op == .ne
-
-/-- A comparison under a relation that may leave its operands unordered, unknown when an operand is absent. -/
-def predicated {β : Type} (rel : β → β → Option Ordering) (op : Comparison) : Option β → Option β → Truth
-  | some a, some b => some (op.holdsPartial (rel a b))
-  | _, _ => none
-
-/-- Under a total order the predicate is the comparison of that order. -/
-theorem predicated_total {β : Type} (order : β → β → Ordering) (op : Comparison) (x y : Option β) :
-    predicated (fun a b => some (order a b)) op x y = compared order op x y := by
-  cases x <;> cases y <;> rfl
-
-/-- `<>` is the negation of `=` under any relation, unordered operands included. -/
-theorem predicated_ne {β : Type} (rel : β → β → Option Ordering) (x y : Option β) :
-    predicated rel .ne x y = neg (predicated rel .eq x y) := by
-  match x, y with
-  | some a, some b =>
-    show some (Comparison.holdsPartial .ne (rel a b)) = neg (some (Comparison.holdsPartial .eq (rel a b)))
-    cases rel a b with
-    | none => rfl
-    | some o => cases o <;> rfl
-  | none, y => cases y <;> rfl
-  | some _, none => rfl
-
-/-- Whether a binary64 is a NaN. -/
-def Extended.isNan {α : Type} : Extended α → Bool
-  | .nan => true
-  | _ => false
+The law relating them (`numeric_coarsens_key`): where SQL orders two values strictly, the key relation orders them the
+same way, because identifying the zeros moves no strict decision (`NumericAdjacent`; Verus `float_bits::numeric_key`
+proves it of the binary64 order words). They differ on the zeros only, apart as keys and equal in SQL
+(`zeros_sql_equal`). Neither is IEEE equality, which no total order has (`ieee_equality_is_no_order`).
+Rust: `rtdb_value::scalar_order::floats` over `float_bits::{key, numeric}` (Verus area `scalar_order`,
+`numeric_coarsens_key`); `float_order::cmp_f64` and `order::TotalF64` call it.
+`RTDB.Query.Binary64` instantiates both on the 64 bits and discharges `NumericAdjacent` there. -/
 
 section Relations
 
@@ -570,74 +530,35 @@ def keyRelation : Extended α → Extended α → Ordering := extended key
 /-- The one order SQL reads: the key relation over numeric forms. Rust `order::TotalF64`. -/
 def sqlRelation : Extended α → Extended α → Ordering := extended (via num key)
 
-/-- The predicate relation of binary64: unordered beside a NaN, else the order of numeric forms.
-Rust `scalar_order::ieee`. -/
-def predicateRelation (x y : Extended α) : Option Ordering :=
-  if x.isNan || y.isNan then none else some (sqlRelation key num x y)
-
 /-- Identifying values through `num` moves no strict decision of `key`. Over binary64 the order words of the two
 zeros are adjacent, so this holds (Verus `float_bits::numeric_key`). -/
 def NumericAdjacent : Prop := ∀ a b, key (num a) (num b) ≠ .eq → key a b = key (num a) (num b)
 
-/-- Wherever the predicate relation orders two values, the SQL order orders them the same way. -/
-theorem sql_agrees (x y : Extended α) (o : Ordering) (decided : predicateRelation key num x y = some o) :
-    sqlRelation key num x y = o := by
-  unfold predicateRelation at decided
-  split at decided
-  · cases decided
-  · exact Option.some.inj decided
+/-- The law relating the two: a strict SQL decision is the key relation's. -/
+theorem numeric_coarsens_key (adjacent : NumericAdjacent key num) :
+    ∀ x y : Extended α, sqlRelation key num x y ≠ .eq → keyRelation key x y = sqlRelation key num x y
+  | .finite a, .finite b, strict => adjacent a b strict
+  | .finite _, .nan, _ => rfl
+  | .finite _, .negInf, _ => rfl
+  | .finite _, .posInf, _ => rfl
+  | .nan, .finite _, _ => rfl
+  | .nan, .nan, _ => rfl
+  | .nan, .negInf, _ => rfl
+  | .nan, .posInf, _ => rfl
+  | .negInf, .finite _, _ => rfl
+  | .negInf, .nan, _ => rfl
+  | .negInf, .negInf, _ => rfl
+  | .negInf, .posInf, _ => rfl
+  | .posInf, .finite _, _ => rfl
+  | .posInf, .nan, _ => rfl
+  | .posInf, .negInf, _ => rfl
+  | .posInf, .posInf, _ => rfl
 
-/-- The law relating the two relations: a strict predicate decision is the key relation's. -/
-theorem predicate_coarsens_key (adjacent : NumericAdjacent key num) :
-    ∀ (x y : Extended α) (o : Ordering), predicateRelation key num x y = some o → o ≠ .eq → keyRelation key x y = o
-  | .finite a, .finite b, o, decided, strict => by
-    have tie : key (num a) (num b) = o := sql_agrees key num (.finite a) (.finite b) o decided
-    show key a b = o
-    rw [adjacent a b (by rw [tie]; exact strict), tie]
-  | .nan, _, _, decided, _ => by simp [predicateRelation, Extended.isNan] at decided
-  | .negInf, .nan, _, decided, _ => by simp [predicateRelation, Extended.isNan] at decided
-  | .finite _, .nan, _, decided, _ => by simp [predicateRelation, Extended.isNan] at decided
-  | .posInf, .nan, _, decided, _ => by simp [predicateRelation, Extended.isNan] at decided
-  | .negInf, .negInf, o, decided, _ => sql_agrees key num .negInf .negInf o decided
-  | .negInf, .finite b, o, decided, _ => sql_agrees key num .negInf (.finite b) o decided
-  | .negInf, .posInf, o, decided, _ => sql_agrees key num .negInf .posInf o decided
-  | .finite a, .negInf, o, decided, _ => sql_agrees key num (.finite a) .negInf o decided
-  | .finite a, .posInf, o, decided, _ => sql_agrees key num (.finite a) .posInf o decided
-  | .posInf, .negInf, o, decided, _ => sql_agrees key num .posInf .negInf o decided
-  | .posInf, .finite b, o, decided, _ => sql_agrees key num .posInf (.finite b) o decided
-  | .posInf, .posInf, o, decided, _ => sql_agrees key num .posInf .posInf o decided
-
-/-- Two numbers that tie as keys tie as predicates. -/
-theorem key_tie_is_predicate_tie (refl : ∀ a, key a a = .eq) (exact : ∀ a b, key a b = .eq → a = b) (a b : α)
-    (tie : keyRelation key (.finite a) (.finite b) = .eq) :
-    predicateRelation key num (.finite a) (.finite b) = some .eq := by
-  have same : a = b := exact a b tie
-  subst same
-  show some (key (num a) (num a)) = some .eq
-  rw [refl]
-
-/-- Values with one numeric form, such as the two zeros, are equal as predicates whatever the key relation says. -/
-theorem zeros_predicate_equal (refl : ∀ a, key a a = .eq) (a b : α) (same : num a = num b) :
-    predicated (predicateRelation key num) .eq (some (.finite a)) (some (.finite b)) = some true := by
-  show some (Comparison.holdsPartial .eq (some (key (num a) (num b)))) = some true
-  rw [same, refl]
-  rfl
-
-/-- A NaN leaves every comparison unordered. -/
-theorem nan_unordered (x : Extended α) : predicateRelation key num x .nan = none := by
-  cases x <;> rfl
-
-/-- `x = NaN` is false and `x <> NaN` true for every present `x`, a NaN included. -/
-theorem nan_equals_nothing (x : Extended α) :
-    predicated (predicateRelation key num) .eq (some x) (some .nan) = some false ∧
-      predicated (predicateRelation key num) .ne (some x) (some .nan) = some true := by
-  refine ⟨?_, ?_⟩
-  · show some (Comparison.holdsPartial .eq (predicateRelation key num x .nan)) = some false
-    rw [nan_unordered]
-    rfl
-  · show some (Comparison.holdsPartial .ne (predicateRelation key num x .nan)) = some true
-    rw [nan_unordered]
-    rfl
+/-- Values with one numeric form, such as the two zeros, are equal in SQL whatever the key relation says. -/
+theorem zeros_sql_equal (refl : ∀ a, key a a = .eq) (a b : α) (same : num a = num b) :
+    compared (sqlRelation key num) .eq (some (.finite a)) (some (.finite b)) = some true := by
+  show some (key (num a) (num b) == .eq) = some true
+  exact congrArg (fun o => some (o == Ordering.eq)) (by rw [same]; exact refl (num b))
 
 end Relations
 

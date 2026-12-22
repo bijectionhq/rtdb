@@ -30,16 +30,6 @@ theorem link_compared (relation : RTDB.Query.Relational.Comparison) (order : Opt
   | none => rfl
   | some o => cases relation <;> cases o <;> rfl
 
-/-- The contract of `truth::holds_partial` is `Relational.Comparison.holdsPartial`: under the IEEE predicate relation
-unordered operands satisfy only `<>`, so `predicated`, `nan_equals_nothing` and `predicate_coarsens_key` hold of the
-typed predicate path (`typed::filter::Compare::holds_partial`). -/
-theorem link_holds_partial (relation : RTDB.Query.Relational.Comparison) (order : Option Ordering) :
-    RTDB.Link.three_valued.holds_partial relation order
-      = RTDB.Query.Relational.Comparison.holdsPartial relation order := by
-  cases order with
-  | none => cases relation <;> rfl
-  | some o => cases relation <;> cases o <;> rfl
-
 /-- The row contract of `truth::within_words` is `Relational.membership`, which `within_membership` shows is `IN`. -/
 theorem link_membership (absent present matched : Bool) :
     RTDB.Link.three_valued.membership absent present matched

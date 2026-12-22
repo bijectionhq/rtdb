@@ -15,13 +15,13 @@ are the orders of the bit-level words RTDB compares.
   bitwise specs the production functions ensure.
 * `keyRelation_decode`: the key relation of the decoded values is the order of their words, so Rust
   `scalar_order::floats` (the order of two `key` words, link `scalar_order`'s `int_order`) is `keyRelation`.
-* `predicateRelation_decode`: the predicate relation is unordered beside a NaN and otherwise the order of the words of
-  the numeric forms, which is Rust `scalar_order::ieee`.
-* `numeric_adjacent`: the premise of `Relational.predicate_coarsens_key` holds on the bits, because the numeric form
+* `sqlRelation_decode`: SQL's order of two numbers is the order of the words of their numeric forms, which is Rust
+  `scalar_order::floats` over `float_bits::numeric`.
+* `numeric_adjacent`: the premise of `Relational.numeric_coarsens_key` holds on the bits, because the numeric form
   moves negative zero's word to positive zero's, its successor, and no other word (`word_numeric_lift`).
-  `bits_predicate_coarsens_key` is the law on the bits with no premise left.
-* `zeros_apart_as_keys` and `zeros_equal_as_predicates` show the two relations differ on the zeros, so neither law is
-  vacuous.
+  `bits_numeric_coarsens_key` is the law on the bits with no premise left.
+* `zeros_apart_as_keys` and `zeros_equal_in_sql` show the two orders differ on the zeros, so the law is not vacuous.
+  `nan_greatest` shows a NaN above a number.
 * `scaled` reads a finite value exactly: `±significand * 2^place` is the value times `2^1074`, an integer
   (`field`, `fraction`, `significand`, `place`). `intFloat` orders an integer against bits with nothing rounded (Rust
   `scalar_order::int_float`, spec `int_float_order`, link area `float_bits`): `intFloat_decode` states it over the
@@ -225,26 +225,22 @@ theorem keyRelation_decode (a b : Nat) :
      by_cases h1 : word a < word b <;> by_cases h2 : word b < word a <;>
        simp [h1, h2, Extended.rank] <;> omega)
 
-/-- The predicate relation of decoded bits: unordered beside a NaN, else the order of the words of the numeric
-forms. Rust `scalar_order::ieee`. -/
-theorem predicateRelation_decode (a b : Nat) :
-    predicateRelation key numeric (decode a) (decode b) =
-      if isNan a ∨ isNan b then none else some (byValue (word (numeric a)) (word (numeric b))) := by
+/-- SQL's order of two decoded numbers is the order of the words of their numeric forms. -/
+theorem sqlRelation_decode (a b : Nat) (na : ¬ isNan a) (nb : ¬ isNan b) :
+    sqlRelation key numeric (decode a) (decode b) = byValue (word (numeric a)) (word (numeric b)) := by
   rcases decode_cases a with ⟨_, da, _⟩ | ⟨_, da, _, _⟩ | ⟨_, da, _, _⟩ | ⟨_, da, _, _, _, _⟩ <;>
   rcases decode_cases b with ⟨_, db, _⟩ | ⟨_, db, _, _⟩ | ⟨_, db, _, _⟩ | ⟨_, db, _, _, _, _⟩ <;>
   rw [da, db] <;>
   first
-  | (rw [ite_eq_left (Or.inl ‹isNan a›)]; rfl)
-  | (rw [ite_eq_left (Or.inr ‹isNan b›)]; rfl)
-  | (rw [ite_eq_right (fun h => h.elim ‹¬ isNan a› ‹¬ isNan b›)]
-     first
-     | rfl
-     | (show some (compare _ _) = _
-        rw [compare_is_byValue]
-        unfold byValue
-        by_cases h1 : word (numeric a) < word (numeric b) <;>
-          by_cases h2 : word (numeric b) < word (numeric a) <;>
-          simp [h1, h2, Extended.rank] <;> omega))
+  | exact absurd ‹isNan a› na
+  | exact absurd ‹isNan b› nb
+  | rfl
+  | (show compare _ _ = _
+     rw [compare_is_byValue]
+     unfold byValue
+     by_cases h1 : word (numeric a) < word (numeric b) <;>
+       by_cases h2 : word (numeric b) < word (numeric a) <;>
+       simp [h1, h2, Extended.rank] <;> omega)
 
 theorem lift_cases (w : Nat) :
     (w = 9223372036854775807 ∧ lift w = 9223372036854775808) ∨ (w ≠ 9223372036854775807 ∧ lift w = w) := by
@@ -262,7 +258,7 @@ theorem lift_adjacent (x y : Nat) (strict : byValue (lift x) (lift y) ≠ .eq) :
   by_cases h1 : x < y <;> by_cases h2 : y < x <;> by_cases h3 : lift x < lift y <;>
     by_cases h4 : lift y < lift x <;> simp [h1, h2, h3, h4] at strict ⊢ <;> omega
 
-/-- The premise of `Relational.predicate_coarsens_key` holds on the bits. -/
+/-- The premise of `Relational.numeric_coarsens_key` holds on the bits. -/
 theorem numeric_adjacent : NumericAdjacent key numeric := by
   intro a b strict
   show byValue (word a) (word b) = byValue (word (numeric a)) (word (numeric b))
@@ -270,33 +266,25 @@ theorem numeric_adjacent : NumericAdjacent key numeric := by
   rw [word_numeric_lift a, word_numeric_lift b] at strict' ⊢
   exact lift_adjacent (word a) (word b) strict'
 
-/-- The law relating the two relations on the bits, with no premise: a strict predicate decision is the key
-relation's. -/
-theorem bits_predicate_coarsens_key (a b : Nat) (o : Ordering)
-    (decided : predicateRelation key numeric (decode a) (decode b) = some o) (strict : o ≠ .eq) :
-    keyRelation key (decode a) (decode b) = o :=
-  predicate_coarsens_key key numeric numeric_adjacent (decode a) (decode b) o decided strict
+/-- The law on the bits, with no premise: a strict SQL decision is the key relation's. -/
+theorem bits_numeric_coarsens_key (a b : Nat) (strict : sqlRelation key numeric (decode a) (decode b) ≠ .eq) :
+    keyRelation key (decode a) (decode b) = sqlRelation key numeric (decode a) (decode b) :=
+  numeric_coarsens_key key numeric numeric_adjacent (decode a) (decode b) strict
 
 /-- Non-vacuity: negative zero precedes positive zero as a key. -/
 theorem zeros_apart_as_keys : keyRelation key (decode 9223372036854775808) (decode 0) = .lt := by
   rw [keyRelation_decode]
   decide
 
-/-- Non-vacuity: the zeros are equal as predicates. -/
-theorem zeros_equal_as_predicates :
-    predicateRelation key numeric (decode 9223372036854775808) (decode 0) = some .eq := by
-  rw [predicateRelation_decode]
+/-- Non-vacuity: the zeros are equal in SQL. -/
+theorem zeros_equal_in_sql : sqlRelation key numeric (decode 9223372036854775808) (decode 0) = .eq := by
+  rw [sqlRelation_decode _ _ minus_zero_is_number zero_is_number]
   decide
 
-/-- Non-vacuity: a NaN is one greatest key and unordered as a predicate. -/
-theorem nan_greatest_key_unordered_predicate :
-    keyRelation key (decode 0) (decode 9221120237041090560) = .lt ∧
-      predicateRelation key numeric (decode 0) (decode 9221120237041090560) = none := by
-  refine ⟨?_, ?_⟩
-  · rw [keyRelation_decode]
-    decide
-  · rw [predicateRelation_decode]
-    decide
+/-- Non-vacuity: a NaN is above a number. -/
+theorem nan_greatest : keyRelation key (decode 0) (decode 9221120237041090560) = .lt := by
+  rw [keyRelation_decode]
+  decide
 
 /-! ## Integers against binary64, exactly -/
 

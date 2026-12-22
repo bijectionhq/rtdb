@@ -120,18 +120,6 @@ pub open spec fn holds(relation: Relation, order: Order) -> bool {
     }
 }
 
-/// Whether an order, or no order (`None`: a NaN leaves present operands unordered), satisfies the comparison.
-/// Unordered operands satisfy only `<>` (Lean `Relational.Comparison.holdsPartial`).
-pub open spec fn admits_partial(relation: Relation, order: Option<Order>) -> bool {
-    match order {
-        Some(order) => holds(relation, order),
-        None => match relation {
-            Relation::NotEq => true,
-            _ => false,
-        },
-    }
-}
-
 /// A comparison decided from the order of its operands, which is absent when either operand is.
 pub open spec fn comparison(relation: Relation, order: Option<Order>) -> Option<bool> {
     match order {
@@ -302,18 +290,6 @@ pub fn compared(relation: Relation, order: Option<Order>) -> Option<bool> {
         Order::Equal => matches!(relation, Relation::Eq | Relation::LtEq | Relation::GtEq),
         Order::Greater => matches!(relation, Relation::NotEq | Relation::Gt | Relation::GtEq),
     })
-}
-
-/// A comparison of present operands under a relation that may leave them unordered (`order` is `None`, the IEEE
-/// predicate relation beside a NaN): whether the order satisfies it, and only `<>` when there is none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == admits_partial(relation, order),
-))]
-pub fn holds_partial(relation: Relation, order: Option<Order>) -> bool {
-    match compared(relation, order) {
-        Some(held) => held,
-        None => matches!(relation, Relation::NotEq),
-    }
 }
 
 /// A comparison of 64 rows. A row is known when both its operands are present (`present`),

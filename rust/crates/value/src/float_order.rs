@@ -1,7 +1,6 @@
-//! The two relations of floating-point query values (`crate::scalar_order`).
+//! The canonical order of floating-point query values (`crate::scalar_order`).
 //!
-//! The key relation (`cmp_f64`) is total: negative zero precedes positive zero, and all NaNs compare equal and follow
-//! positive infinity. The predicate relation (`ieee_f64`) is IEEE 754: the zeros are equal and a NaN is unordered.
+//! It is total: negative zero precedes positive zero, and all NaNs compare equal and follow positive infinity.
 
 use std::cmp::Ordering;
 
@@ -10,14 +9,9 @@ const SIGN: u64 = 1 << 63;
 /// The binary64 order key reserved for NaNs.
 pub const F64_NAN_KEY: u64 = u64::MAX;
 
-/// The key relation: keys, groups, orders and extrema.
+/// The key relation: predicates, keys, groups, orders and extrema.
 pub fn cmp_f64(left: f64, right: f64) -> Ordering {
     crate::scalar_order::floats(left.to_bits(), right.to_bits()).into()
-}
-
-/// The predicate relation: `None` when a NaN leaves the operands unordered.
-pub fn ieee_f64(left: f64, right: f64) -> Option<Ordering> {
-    crate::scalar_order::ieee(left.to_bits(), right.to_bits()).map(Ordering::from)
 }
 
 pub fn cmp_f32(left: f32, right: f32) -> Ordering {

@@ -853,7 +853,7 @@ fn try_eval_truth_bits(
 }
 
 /// The orders of present operands a comparison operator admits, decided once per operator by verified
-/// `truth::holds_partial` (Lean `Relational.decided`), so every kernel below decides a row by its operands' order alone.
+/// `truth::compared` (Lean `Relational.decided`), so every kernel below decides a row by its operands' order alone.
 #[derive(Clone, Copy)]
 struct Admits {
     less: bool,
@@ -872,7 +872,7 @@ impl Admits {
             BinaryOp::GtEq => Relation::GtEq,
             _ => return None,
         };
-        let holds = |order| truth::holds_partial(relation, Some(order));
+        let holds = |order| truth::compared(relation, Some(order)) == Some(true);
         Some(Self { less: holds(Order::Less), equal: holds(Order::Equal), greater: holds(Order::Greater) })
     }
 

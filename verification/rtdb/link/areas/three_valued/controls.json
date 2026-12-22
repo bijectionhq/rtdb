@@ -61,12 +61,5 @@
     "find": "            NullEquality::Unknown => Some(None),\n            _ => Some(Some(left_absent && right_absent)),",
     "replace": "            _ => Some(Some(left_absent && right_absent)),",
     "theorem": "link_absent_equality"
-  },
-  {
-    "name": "unordered_operands_satisfy_nothing",
-    "file": "rust/crates/value/src/truth.rs",
-    "find": "        None => match relation {\n            Relation::NotEq => true,\n            _ => false,\n        },",
-    "replace": "        None => false,",
-    "theorem": "link_holds_partial"
   }
 ]

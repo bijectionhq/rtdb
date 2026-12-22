@@ -31,7 +31,6 @@
     "proof::production::constant_words": "rust/crates/value/src/truth.rs",
     "proof::production::within_words": "rust/crates/value/src/truth.rs",
     "proof::production::absent_equality": "rust/crates/value/src/truth.rs",
-    "proof::production::holds_partial": "rust/crates/value/src/truth.rs",
     "proof::production::lane_truth": "rust/crates/value/src/truth.rs",
     "proof::production::absorbs": "rust/crates/value/src/truth.rs",
     "proof::production::tested": "rust/crates/value/src/truth.rs"
@@ -73,19 +72,6 @@
       "expect": [{
         "file": "rust/crates/value/src/truth.rs",
         "function": "lane_truth",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "unordered_operands_are_equal": {
-      "defect": "A NaN operand satisfies every comparison, so x = NaN holds.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "        None => matches!(relation, Relation::NotEq),",
-        "replace": "        None => true,"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "holds_partial",
         "category": "postcondition not satisfied"
       }]
     },
