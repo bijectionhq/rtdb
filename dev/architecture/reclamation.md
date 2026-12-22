@@ -107,6 +107,7 @@ A definite answer increases the revision and removes one reservation, so it leav
 At r = 2^64 − 2 with no outstanding sends, accepting another create would leave no revision for its answer.
 The store refuses it before contacting the provider.
 An uncertain send can still block retirement indefinitely.
+The [finite register model](../../verification/rtdb/RTDB/Reclaim/Admission.lean) derives exactly the valid open and closed states and projects their transitions into the existing physical retirement proof.
 Root collection grants keys through the ranking of the [root retention model](../../verification/rtdb/RTDB/Reclaim/RootRetention.lean), and the retirement probe fixes the version, so the released campaign ranking, the probe, the certificate and the removal form one chain there.
 
 * **Authority.** Logkeeper `src/log/heads/seal.rs` (`seal_steps`, `seal_attempt`) checks scope and predecessor, relinquishes the old writer for fencing and reads back a lost comparison without retrying over a new version.

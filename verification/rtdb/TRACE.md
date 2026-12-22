@@ -1357,6 +1357,17 @@ In reverse, the rank bounds the depth of expansion.
 The visit bound measures the full worklist here.
 Early exhaustion may stop candidate subtraction sooner, and a cached visit can avoid I/O.
 
+The [finite register model](RTDB/Reclaim/Admission.lean) covers a single physical name from the absent or initial observation through conditional close.
+`reachable` constructs a history for every validated record and excludes every rejected record at any finite limit.
+`gate` projects each admitted edit into `Reservation.CustodyChange`.
+`stale_probe` applies `same_revision_debt` to an arbitrary stream with refusals and uninstalled proposals.
+If the quiescent open revision matches a prior sample, the entire register, including its transfer target, was unchanged throughout.
+`drain_exact` counts answer revisions.
+`capacity` derives send admission from the ability to record all replies, and `last` exhibits the failure at one remaining position.
+`lost` excludes closing after arbitrarily many answered or capacity-refused retries of a prior unresolved send.
+Bucket identifiers denote nonempty destinations with exact equality.
+The model stops before retirement payment and treats a failed conditional installation as a stutter.
+
 The [physical admission proof](../verus/physical_admission/proof.rs) follows the [register transition](../../rust/crates/unit-store/src/retirement/admission.rs) before creating or retiring one name.
 `changed` admits a send exactly when two positions fit beyond the revision and its existing debt.
 Each successful change strictly advances the revision.
