@@ -939,6 +939,14 @@ class WriterShellTests(ShellCase):
              "!crate::operations::same(time, ordinals, written.t_e, &written.erase_ordinals)", "false"),
             ("a new or recovered ledger entry publishes keys before raising and reading its mark",
              "publish_entry_keys(&self.units, &self.domain, self.database, position, time, ordinals).await?;", ""),
+            ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
+             "if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }", ""),
+            ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
+             "}.record(store).await?;", "};"),
+            ("an erase commits only once the one before it was told",
+             "if erases && let Err(error) = self.erasure().require_predecessor_told().await {", "if false {"),
+            ("an erase commits only once the one before it was told",
+             "self.database.erasure().require_predecessor_told().await?;", ""),
             ("a new ledger entry over the unrooted mark requires a pass",
              "rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes()))", "false"),
         ):
@@ -2791,7 +2799,7 @@ class WriterShellTests(ShellCase):
             "let start = opened_from(&log, &oldest, &root)?;", ("", "let start = opened_from(&log, &segment, &root)?;"),
         )
         catch_up = "self.database.catch_up(through).await?;"
-        refresh = "self.database.erasure_work().refresh_ledgers().await?;"
+        refresh = "self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;"
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
             ("", "self.database.start_writer(writer_epoch, serving, first, birth_at).await?;\n        " + catch_up),

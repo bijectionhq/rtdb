@@ -1,0 +1,67 @@
+//! The durable record of a masking mark that was lost.
+//!
+//! The incident lives at `lineage/<database>/lost-mark`. The writer that owns the database stores it before it puts a mark
+//! back, and also where it cannot say how far the lost one had come. Then every descendant keeps refusing until a person
+//! decides.
+
+use super::{*, unread::{read_record, write_record}};
+
+const RECORD_FORMAT: u8 = 1;
+
+/// The last loss that a writer of `database` found. A later one replaces it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LostMark {
+    pub database: Uuid,
+    pub writer_epoch: u64,
+    /// The log shows that the lost mark had reached every erase through this version.
+    pub told_through: u64,
+    /// The newest erase that the writer had folded, if any. It may stand above `told_through`.
+    pub owed: Option<u64>,
+    /// The newest entry that the ledger held.
+    pub newest_entry: Option<u64>,
+    /// The ledger retired its entries through this position.
+    pub retired: Option<u64>,
+    pub outcome: Outcome,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Outcome {
+    /// The writer was about to put the mark back at this erase, or at none. It publishes the erase first where that is owed.
+    Restored { erase: Option<u64> },
+    /// The ledger lacks the entry of an erase that was told, or holds one of which nobody knows whether it was.
+    Undecided,
+}
+
+fn incident_key(database: Uuid) -> Result<ObjectKey> {
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/lost-mark", database.simple()))?.key().clone())
+}
+
+impl LostMark {
+    pub async fn of(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
+        let Some((record, _)) = read_record::<Self>(store, &incident_key(database)?, RECORD_FORMAT).await? else { return Ok(None) };
+        if record.database != database { return Err(malformed()); }
+        Ok(Some(record))
+    }
+
+    pub async fn record(&self, store: &UnitStore) -> Result<()> {
+        write_record(store, &incident_key(self.database)?, RECORD_FORMAT, self).await
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_lost_mark_is_on_record_with_what_its_writer_made_of_it() {
+    let store = rtdb_unit_store::memory::units();
+    let database = Uuid::from_u128(1);
+    assert_eq!(LostMark::of(&store, database).await.unwrap(), None);
+    let undecided = LostMark {
+        database, writer_epoch: 3, told_through: 7, owed: Some(9), newest_entry: Some(5), retired: None, outcome: Outcome::Undecided,
+    };
+    undecided.record(&store).await.unwrap();
+    undecided.record(&store).await.unwrap();
+    let restored = LostMark { newest_entry: Some(7), outcome: Outcome::Restored { erase: Some(7) }, ..undecided };
+    restored.record(&store).await.unwrap();
+    assert_eq!(LostMark::of(&store, database).await.unwrap(), Some(restored));
+}

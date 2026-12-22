@@ -666,9 +666,9 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "view-cache", "the mirror checks every captured ledger against its live masking mark",
-            "let mark = self.read(Uuid::from_bytes(*db)).await?;",
-            ("let mark = self.leased(Uuid::from_bytes(*db)).await?;",
-             "let mark = MaskingMark { erase: *newest };"),
+            "let mut mark = self.read(db).await?;",
+            ("let mut mark = self.leased(db).await?;",
+             "let mut mark = MaskingMark { erase: *newest };"),
         )
 
     def test_replacement_isolates_inflight_reads_and_keeps_the_profile(self):

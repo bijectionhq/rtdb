@@ -19,5 +19,19 @@
     "find": "Some(owed) => owed < at, None => true }",
     "replace": "Some(owed) => owed <= at, None => true }",
     "theorem": "link_tells"
+  },
+  {
+    "name": "honest_over_two_entries",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "mark is Some || (entries <= 1 && !told)",
+    "replace": "mark is Some || (entries <= 2 && !told)",
+    "theorem": "link_honest"
+  },
+  {
+    "name": "enters_a_second_entry",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "passes(mark, after) && (mark is Some || (others == 0 && !retired))",
+    "replace": "passes(mark, after)",
+    "theorem": "link_enters"
   }
 ]

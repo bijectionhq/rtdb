@@ -362,6 +362,7 @@ impl Writes<'_> {
         // A group closing over the family can meet the erase while earlier writes are in flight. Their positions come
         // first, so the resolution waits for them, and the refused group is decided after it.
         let authority = self.database.settled_prefix()?.authority;
+        self.database.erasure().require_predecessor_told().await?;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
@@ -1547,6 +1548,9 @@ impl WriterCore {
         let original = write.at;
         // The firing gate's recorded refusal commits no effect, so it erases nothing however the Submit was written.
         let erases = request.uses_erasure() && firing.is_none();
+        if erases && let Err(error) = self.erasure().require_predecessor_told().await {
+            return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
+        }
         if erases || write.reaction_edits {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }

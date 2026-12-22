@@ -883,6 +883,13 @@ impl DbHead {
 
     pub fn erase_by(&self, position: u64) -> EraseBy { self.index.erasure.erase_by(position) }
 
+    /// This database's own erases through `through` that the head still names. A fork inherits the names of its
+    /// parent's, which stand in the parent's ledger.
+    pub fn own_erases(&self, through: u64) -> Vec<u64> {
+        let born = self.index.lineage.ancestors.first().map_or(0, |parent| parent.forked_at);
+        self.index.erasure.named_erases(born, through)
+    }
+
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.index.erasure.applied_erase_mask(ancestor) }
 
 }

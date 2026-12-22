@@ -9,12 +9,17 @@ descendant learns of an erase from the ledger alone, and of the ledger only the 
 * `raised_covers`: a mark that moves only when it had reached the erase before keeps an entry for every erase through it.
 * `told_is_read`: so an erase that may be reported is among the entries a reader takes.
 * `read_is_erase`: and each entry a reader takes is an erase of the log, whatever is stored above the mark.
-* `skipped_erase`, `unmarked_report`, `unread_mark`: one separating history for each guard.
+* `honest_run`: a mark at no position stands over one entry at most, because an entry is written only once the mark
+  reached the one before. So a mark at no position over two entries was lost and opened again.
+* `put_back`: a lost mark that goes back at the newest erase, once that has its entry, covers every erase through it, and
+  no reader loses an entry that it took.
+* `skipped_erase`, `unmarked_report`, `unread_mark`, `reopened_mark`, `half_put_back`: one separating history for each guard.
 
 The premises are named where they are used. `entered` says that an entry is stored before its keys are published
 (`publish_entry_keys` opens it). `before` says that `after` is the newest erase below the one raised, or that the state
 was opened from a root, over which every erase had its entry. `exact` says that a reader's listing is the ledger: it is
-strongly consistent and is read after the mark.
+strongly consistent and is read after the mark. No step of RTDB deletes a mark: only an event outside it loses one, and
+`honest_run` speaks of a ledger without such an event.
 -/
 
 namespace RTDB.System.Compose.EraseMark
@@ -110,6 +115,82 @@ theorem root_is_told {l : Ledger} {owed : Option Nat} {through : Nat} (covered :
     have reached : reachesTo l.mark e = true := reaches_iff.mpr ⟨m, is_, Nat.le_trans under high⟩
     exact ⟨covered e erased reached, reached⟩
 
+/-! ## A mark that was lost -/
+
+/-- Lean form of `honest`. -/
+def honestMark (mark : Option Nat) (entries : Nat) (told : Bool) : Bool :=
+  mark.isSome || (decide (entries ≤ 1) && !told)
+
+/-- Lean form of `enters`. -/
+def mayEnter (mark after : Option Nat) (others : Nat) (retired : Bool) : Bool :=
+  mayPass mark after && (mark.isSome || (decide (others = 0) && !retired))
+
+/-- A register and the ledger under it: how many entries it holds, and whether it retired one. -/
+structure Kept where
+  mark : Option Nat
+  entries : Nat
+  retired : Bool
+
+/-- What the writer and the retirement do. A ledger retires only an entry that the mark reached. -/
+inductive Step : Kept → Kept → Prop
+  | enter {k : Kept} (after : Option Nat) (may : mayEnter k.mark after k.entries k.retired = true) :
+      Step k { k with entries := k.entries + 1 }
+  | raise {k : Kept} (to : Nat) : Step k { k with mark := some to }
+  | retire {k : Kept} (left : Nat) (reached : k.mark.isSome = true) :
+      Step k { k with entries := left, retired := true }
+
+inductive Run : Kept → Prop
+  | opened : Run ⟨none, 0, false⟩
+  | step {k k' : Kept} (run : Run k) (step : Step k k') : Run k'
+
+theorem honest_of_some {mark : Option Nat} (entries : Nat) (told : Bool) (held : mark.isSome = true) :
+    honestMark mark entries told = true := by
+  cases mark with
+  | some _ => rfl
+  | none => cases held
+
+theorem honest_entry {mark after : Option Nat} {others : Nat} {retired : Bool}
+    (may : mayEnter mark after others retired = true) : honestMark mark (others + 1) retired = true := by
+  cases mark with
+  | some _ => rfl
+  | none =>
+    have both : (decide (others = 0) && !retired) = true := (Bool.and_eq_true_iff.mp may).2
+    obtain ⟨none_, kept⟩ := Bool.and_eq_true_iff.mp both
+    have empty : others = 0 := of_decide_eq_true none_
+    subst empty
+    exact kept
+
+theorem honest_step {k k' : Kept} (step : Step k k') : honestMark k'.mark k'.entries k'.retired = true := by
+  cases step with
+  | enter after may => exact honest_entry may
+  | raise to => rfl
+  | retire left reached => exact honest_of_some left true reached
+
+/-- **A mark that nobody lost is honest.** A mark at no position over two entries, or over a ledger that retired one, is
+therefore refused by every reader. -/
+theorem honest_run {k : Kept} (run : Run k) : honestMark k.mark k.entries k.retired = true := by
+  cases run with
+  | opened => rfl
+  | step _ step => exact honest_step step
+
+/-- **A mark that is put back hides no erase.** `old` is where the lost mark stood. `told`: the log shows that it had
+reached every erase through `through`, from a root or from the erase that followed. `rest`: the newest erase is the only
+other one, and it has its entry. `highest`: the lost mark was never raised above the newest erase. -/
+theorem put_back {l : Ledger} {old : Option Nat} {through to : Nat} (was : ({ l with mark := old } : Ledger).Covered)
+    (told : ∀ e, l.erased e → e ≤ through → reachesTo old e = true) (entered : l.stored to)
+    (rest : ∀ e, l.erased e → e ≤ to → e ≤ through ∨ e = to) (highest : ∀ o, old = some o → o ≤ to) :
+    ({ l with mark := some to } : Ledger).Covered ∧
+      ∀ e, ({ l with mark := old } : Ledger).Reads e → ({ l with mark := some to } : Ledger).Reads e := by
+  refine ⟨fun e erased reached => ?_, fun e read => ?_⟩
+  · have low : e ≤ to := of_decide_eq_true reached
+    rcases rest e erased low with below | same
+    · exact was e erased (told e erased below)
+    · rw [same]
+      exact entered
+  · obtain ⟨stored, reached⟩ := read
+    obtain ⟨o, same, below⟩ := reaches_iff.mp reached
+    exact ⟨stored, reaches_iff.mpr ⟨to, rfl, Nat.le_trans below (highest o same)⟩⟩
+
 /-- What a listing gives a reader that holds the mark: `counted` takes the positions through it. -/
 theorem listed_is_read {l : Ledger} {positions : List Nat} {m e : Nat} (mark : l.mark = some m)
     (exact_ : ∀ p, p ∈ positions ↔ l.stored p) :
@@ -177,7 +258,24 @@ theorem unread_mark : stray.stored 7 ∧ ¬ stray.erased 7 ∧ ¬ stray.Reads 7 
   have wrong : (7 : Nat) = 5 := same
   exact absurd wrong (by decide)
 
+/-- The erases at five and seven were told and the mark was lost. A writer that opened a new one at no position would leave
+it over two entries. A reader would take neither, and that mark is one that no run leaves. -/
+theorem reopened_mark :
+    honestMark none 2 false = false ∧ honestMark none 1 false = true ∧ honestMark none 0 true = false ∧
+      mayEnter none none 1 false = false ∧
+      ¬ (⟨fun e => e = 5 ∨ e = 7, fun e => e = 5 ∨ e = 7, none⟩ : Ledger).Reads 5 :=
+  ⟨by decide, by decide, by decide, by decide, fun read => absurd read.2 (by decide)⟩
+
+/-- The same two erases. The log shows only that the one at five was told. A mark put back there takes the erase at seven
+away from a reader that had it, though its caller has the answer. -/
+theorem half_put_back :
+    (⟨fun e => e = 5 ∨ e = 7, fun e => e = 5 ∨ e = 7, some 7⟩ : Ledger).Reads 7 ∧
+      ¬ (⟨fun e => e = 5 ∨ e = 7, fun e => e = 5 ∨ e = 7, some 5⟩ : Ledger).Reads 7 :=
+  ⟨⟨Or.inr rfl, by decide⟩, fun read => absurd read.2 (by decide)⟩
+
 #print axioms raised_covers
+#print axioms honest_run
+#print axioms put_back
 #print axioms told_is_read
 #print axioms root_is_told
 #print axioms read_is_erase

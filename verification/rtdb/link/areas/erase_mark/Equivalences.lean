@@ -1,8 +1,9 @@
 import RTDB.Link.Generated
 import RTDB.System.Compose.EraseMark
 
-/-! When a masking mark may move, and when an erase may be reported. `erase-ledger/src/masking_mark/decision.rs` states
-`may_pass` and `may_tell` over these functions, which are the ones of Lean `EraseMark`. -/
+/-! When a masking mark may move, when an erase may be reported, when an entry may be written, and which mark was lost.
+`erase-ledger/src/masking_mark/decision.rs` states `may_pass`, `may_tell`, `may_enter` and `is_whole` over these functions,
+which are the ones of Lean `EraseMark`. -/
 
 namespace RTDB.Link.erase_mark
 
@@ -22,8 +23,19 @@ theorem link_tells (mark owed : Option Nat) (at_ : Nat) :
   cases mark <;> cases owed <;>
     simp [tells, reaches, EraseMark.mayTell, EraseMark.reachesTo]
 
+theorem link_honest (mark : Option Nat) (entries : Nat) (told : Bool) :
+    honest mark entries told ↔ EraseMark.honestMark mark entries told = true := by
+  cases mark <;> cases told <;> simp [honest, EraseMark.honestMark]
+
+theorem link_enters (mark after : Option Nat) (others : Nat) (retired : Bool) :
+    enters mark after others retired ↔ EraseMark.mayEnter mark after others retired = true := by
+  cases mark <;> cases after <;> cases retired <;>
+    simp [enters, passes, reaches, EraseMark.mayEnter, EraseMark.mayPass, EraseMark.reachesTo]
+
 #print axioms link_reaches
 #print axioms link_passes
 #print axioms link_tells
+#print axioms link_honest
+#print axioms link_enters
 
 end RTDB.Link.erase_mark

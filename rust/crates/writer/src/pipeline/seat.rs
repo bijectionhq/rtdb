@@ -918,10 +918,14 @@ impl SeatLifecycle<'_> {
                 }
                 let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
                 let chain = rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost);
-                let _ = erasure_reader.refresh(
+                match erasure_reader.refresh(
                     &chain, erase_ledger_bytes, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,
-                ).await?;
-                Ok::<bool, Anomaly>(true)
+                ).await {
+                    Ok(_) => Ok::<bool, Anomaly>(true),
+                    // This writer puts a lost mark back once its prefix is installed.
+                    Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),
+                    Err(error) => Err(error),
+                }
             };
             let parked_fut = async {
                 match &parked_checkpoint {
@@ -1007,7 +1011,7 @@ impl SeatLifecycle<'_> {
         if masks_current {
             self.database.publish_exact_mirror();
         } else {
-            self.database.erasure_work().refresh_ledgers().await?;
+            self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;
         }
         self.database.seat.witnessed.resume(self.database.require_prefix()?.witnessed);
         if self.database.require_prefix()?.epoch > writer_epoch.epoch {

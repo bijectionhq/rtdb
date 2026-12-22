@@ -181,7 +181,7 @@
       ],
       "require": {
         "mirror admission rejects an advanced captured ledger": "return Ok\\(!marks\\.marked_past\\(&self\\.mark\\)\\.await\\?\\);",
-        "the mirror checks every captured ledger against its live masking mark": "async fn marked_past\\(&self, ledgers: &LedgerMark\\) -> Result<bool> \\{\\s*for \\(db, newest\\) in &ledgers\\.0 \\{\\s*let mark = self\\.read\\(Uuid::from_bytes\\(\\*db\\)\\)\\.await\\?;\\s*if newest\\.is_some\\(\\) \\{ self\\.require_opened\\(Uuid::from_bytes\\(\\*db\\), mark\\)\\.await\\?; \\}\\s*if mark\\.erase > \\*newest \\{ return Ok\\(true\\); \\}\\s*\\}\\s*Ok\\(false\\)"
+        "the mirror checks every captured ledger against its live masking mark": "async fn marked_past\\(&self, ledgers: &LedgerMark\\) -> Result<bool> \\{\\s*for \\(db, newest\\) in &ledgers\\.0 \\{\\s*let db = Uuid::from_bytes\\(\\*db\\);\\s*let mut mark = self\\.read\\(db\\)\\.await\\?;\\s*if newest\\.is_some\\(\\) \\{ mark = self\\.whole_over_a_told_erase\\(db, mark\\)\\.await\\?; \\}\\s*if mark\\.erase > \\*newest \\{ return Ok\\(true\\); \\}\\s*\\}\\s*Ok\\(false\\)"
       }
     },
     {

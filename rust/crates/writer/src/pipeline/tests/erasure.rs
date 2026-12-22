@@ -134,3 +134,47 @@ async fn an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_ackno
     assert_eq!(late.code, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE);
     assert_eq!(late.context.get("position").and_then(|position| position.as_u64()), Some(erased.basis.position()));
 }
+
+/// Only an outside event deletes a mark. The writer publishes the newest erase again and puts the mark back with it,
+/// whether it is seated or opens later, and whether the mark is gone or was opened again at no position.
+#[tokio::test]
+async fn a_writer_puts_a_lost_masking_mark_back_and_stores_the_incident_first() {
+    use rtdb_erase_ledger::{errors::MASKING_MARK_MISSING, erase_ledger, masking_mark::MaskingMarkRegisters};
+    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+    use rtdb_store::register::Db;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+    let [first, second] = entries[..] else { panic!("each erase has its entry: {entries:?}") };
+
+    let registers = rtdb_log::terminal_register::Registers::new(cell.marks_space());
+    let marks = writer.options.masking_marks.clone().expect("the cell keeps masking marks");
+    let key = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(second));
+    assert_eq!(LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap(), None);
+
+    registers.objects().delete(&key).await.unwrap();
+    assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap_err().code, MASKING_MARK_MISSING);
+    writer.erasure_work().finish_owed_erasure().await.unwrap();
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(second));
+    let incident = LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().expect("the incident precedes the mark");
+    assert_eq!((incident.owed, incident.outcome), (Some(second), Outcome::Restored { erase: Some(second) }));
+    assert_eq!(incident.told_through, first, "the log shows that the first erase was told, and nothing about the second");
+    assert_eq!(cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL), 1);
+
+    registers.objects().delete(&key).await.unwrap();
+    MaskingMarkRegisters::new(registers.objects()).open_masking_mark("test", Db(DATABASE)).await.unwrap();
+    assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap_err().code, MASKING_MARK_MISSING,
+        "a mark at no position over two entries is a lost one");
+    drop(writer);
+    let _successor = cell.writer(DATABASE, 2).await;
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(second));
+    assert!(LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().writer_epoch > incident.writer_epoch);
+}

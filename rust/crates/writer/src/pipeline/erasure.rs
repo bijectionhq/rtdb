@@ -113,6 +113,14 @@ impl ErasureWork<'_> {
         self.refresh_ledgers_reading(rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await
     }
 
+    /// [`Self::refresh_ledgers`] for a writer that holds its log at `epoch` and is not installed yet: a lost masking mark of
+    /// this database refuses its own reads, and only its writer can put the mark back.
+    pub(super) async fn refresh_ledgers_as(&mut self, epoch: AppendAuthority) -> Result<()> {
+        let refreshed = self.refresh_ledgers().await;
+        if !self.database.erasure().put_mark_back(&refreshed, Some(epoch)).await? { return refreshed; }
+        self.refresh_ledgers().await
+    }
+
     /// [`Self::refresh_ledgers`], reading every ancestor's masking mark afresh: what a flush cut, a root and a due
     /// item's pass read, so that no object written holds a version an acknowledged erase hides.
     pub async fn refresh_ledgers_now(&mut self) -> Result<()> {
@@ -210,9 +218,12 @@ impl ErasureWork<'_> {
         // Only a recovered prefix names the ancestors. A chain without them would read their masks as absent.
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
-        let erasures = self.database.erasure_reader.refresh(
-            &chain, self.database.options.erase_ledger_bytes, ancestor_marks,
-        ).await?;
+        let limit = self.database.options.erase_ledger_bytes;
+        let mut erasures = self.database.erasure_reader.refresh(&chain, limit, ancestor_marks).await;
+        if self.database.erasure().put_mark_back(&erasures, self.database.seat.phase.epoch()).await? {
+            erasures = self.database.erasure_reader.refresh(&chain, limit, ancestor_marks).await;
+        }
+        let erasures = erasures?;
         if let Some(writer) = self.database.seat.phase.writer_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
         }
@@ -242,8 +253,14 @@ impl ErasureWork<'_> {
     }
 
     /// Writes any owed erase ledger entry, publishes its keys, advances the masking mark, and refreshes the ledgers
-    /// before acknowledging or opening writes; repeatable.
+    /// before acknowledging or opening writes; repeatable. A masking mark that was lost meanwhile is put back first.
     pub async fn finish_owed_erasure(&mut self) -> Result<()> {
+        let finished = self.finish_owed_erasure_once().await;
+        if !self.database.erasure().put_mark_back(&finished, self.database.seat.phase.epoch()).await? { return finished; }
+        self.finish_owed_erasure_once().await
+    }
+
+    async fn finish_owed_erasure_once(&mut self) -> Result<()> {
         Box::pin(async move {
             let unmarked = self.database.erasure().unmarked_erasure().await?;
             if unmarked.is_none() {
@@ -382,6 +399,74 @@ impl ErasureView<'_> {
         ).await
     }
 
+    /// Whether `refused` met a lost masking mark of this database, and the writer that holds the log at `epoch` put it back.
+    /// Without a writer nobody does: the refusal stands, here and in every descendant.
+    ///
+    /// The log shows which erases were told ([`decision::proved_mark`]). The newest one may be owed, and the lost mark may
+    /// have reached it too, so the mark goes back only with that one published. Until then every descendant refuses. The
+    /// incident is stored first. Where the log and the ledger do not account for the mark, only the incident is stored, and
+    /// the refusal stands until a person decides.
+    ///
+    /// The head has to name this writer, so no mark goes back once the database has ended. An exchange that lands later still
+    /// says nothing false, and never replaces a closed mark.
+    async fn put_mark_back<T>(&self, refused: &Result<T>, epoch: Option<AppendAuthority>) -> Result<bool> {
+        if !refused.as_ref().is_err_and(|error| error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING) { return Ok(false); }
+        match epoch {
+            Some(epoch) => Box::pin(self.put_own_mark_back(epoch)).await,
+            None => Ok(false),
+        }
+    }
+
+    #[cold]
+    async fn put_own_mark_back(&self, epoch: AppendAuthority) -> Result<bool> {
+        use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+
+        let (options, store) = (&self.database.options, self.database.store.as_ref());
+        let (Some(marks), Some(seat)) = (options.masking_marks.as_ref(), self.database.db_log.seat()) else { return Ok(false) };
+        // The refusal may concern an ancestor, whose own writer has to put its mark back.
+        let Some(lost) = marks.lost(store, options.database).await? else { return Ok(false) };
+        let state = self.database.require_prefix()?;
+        let notice = state.transactions.owed_notice();
+        let (owed, after) = (notice.map(|owed| owed.at().0), notice.and_then(|owed| owed.after()).map(|after| after.0));
+        let root = state.newest_root().map_or(0, |root| root.root_publish.frontier.0);
+        let told = decision::told_before(DatabaseId::from_uuid(options.database), root, after);
+        let mut remembered = state.transactions.head().meta.own_erases(told.through());
+        remembered.extend(after);
+        let proved = lost.proved(told, owed, &remembered);
+
+        let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }
+        LostMark {
+            database: options.database, writer_epoch: epoch.epoch.0, told_through: told.through(), owed,
+            newest_entry: lost.newest_entry(), retired: lost.retired(),
+            outcome: proved.map_or(Outcome::Undecided, |proved| Outcome::Restored { erase: proved.owes().or(proved.erase()) }),
+        }.record(store).await?;
+        options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name,
+            match proved {
+                Some(_) => "The masking mark was lost, and its writer puts it back".to_owned(),
+                None => "The masking mark was lost, and the log and the ledger do not show how far it had come".to_owned(),
+            },
+        ).with_database(options.database.to_string()));
+        let Some(proved) = proved else { return Ok(false) };
+        let ledger = self.database.erase_ledger().over_lost_mark(lost, proved);
+        let Some(position) = proved.owes() else {
+            ledger.put_mark_back().await?;
+            return Ok(true);
+        };
+        // The steps of `finish_owed_erasure` and those before it at an opening, which may not have come that far. H.19 G4: a
+        // stopped writer's hold becomes the publication of its owed erase before anything publishes that.
+        self.database.settle_fenced_family_hold(epoch).await?;
+        match self.database.seat.phase.epoch() {
+            Some(_) => self.database.retire_staged_payload_keys().await?,
+            None => self.database.retire_staged_payload_keys_below(epoch, &rtdb_log::KeeperTime::new(&seat.log)).await?,
+        }
+        self.record_owed_entry(&ledger, epoch, position).await?;
+        if let Some(reporter) = &options.due_reporter { reporter.arm_erase(options.database).await?; }
+        self.publish_mask(&ledger, position).await?;
+        Ok(true)
+    }
+
     /// The position of the erase this database's fold still owes a masking mark, if any. Where the mark already covers
     /// it, releases the publications that mark landed instead.
     async fn unmarked_erasure(&self) -> Result<Option<u64>> {
@@ -504,7 +589,7 @@ impl ErasureView<'_> {
             return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
         };
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
-            erase_ordinals: owed.erase_ordinals().clone(),
+            after: owed.after().map(|after| after.0), erase_ordinals: owed.erase_ordinals().clone(),
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), scope,
             inflight: self.database.options.erase_inflight,
@@ -547,7 +632,12 @@ impl ErasureView<'_> {
         use rtdb_erase_ledger::{erase_ledger::written_entry, retirement};
 
         let options = &self.database.options;
-        if let Some(marks) = options.masking_marks.as_ref() { return Ok(marks.read(options.database).await?.erase); }
+        if let Some(marks) = options.masking_marks.as_ref() {
+            // A mark only rises, so one that was read at or above the erase still answers for it.
+            let read = self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(*options.database.as_bytes()));
+            if read >= Some(owed) { return Ok(read); }
+            return Ok(marks.read(options.database).await?.erase);
+        }
         let (store, domain) = (self.database.store.as_ref(), options.domain.as_str());
         let retired = retirement::frontier(store, domain, options.database).await?.is_some_and(|record| owed <= record.through);
         let stored = retired || written_entry(store, domain, options.database, owed).await?.is_some();
@@ -563,6 +653,15 @@ impl ErasureView<'_> {
         decision::told_through(DatabaseId::from_uuid(self.database.options.database), mark, owed, through.0).ok_or_else(|| {
             Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An erase below the root owes its masking mark; the root is cut again later")
         })
+    }
+
+    /// Refuses to commit an erase while the newest one that the state folded owes its mark. So every erase finishes the one
+    /// before it, and the notice of an erase proves that the one before it was told ([`decision::told_before`]).
+    pub(super) async fn require_predecessor_told(&self) -> Result<()> {
+        let Some(owed) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else { return Ok(()) };
+        if decision::may_pass(self.told_mark(owed).await?, Some(owed)) { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::TRANSACTION_PENDING,
+            "The erase before this one is not published yet; repeat the request under the same key"))
     }
 
     /// Refuses to report the erase at `position` of this database's own log while its masking mark may still be owed: a

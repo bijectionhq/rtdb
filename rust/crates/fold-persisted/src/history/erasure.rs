@@ -459,6 +459,16 @@ impl Erasure {
         self.deadlines.get_max().map(|(start, due)| due.through(*start)).or(self.closed_through)
     }
 
+    /// The erases above `after` and through `through` that are still named: not the ones whose deadline has passed, nor those
+    /// inside a compacted span.
+    pub fn named_erases(&self, after: u64, through: u64) -> Vec<u64> {
+        let mut named: Vec<u64> = self.deadlines.iter()
+            .flat_map(|(&start, due)| [start, due.through(start)])
+            .filter(|&at| after < at && at <= through).collect();
+        named.dedup();
+        named
+    }
+
     /// Include the closed prefix and every live observation, even after the first closure.
     pub(crate) fn fingerprint_into(&self, digest: &mut sha2::Sha256) {
         use sha2::Digest;
@@ -525,6 +535,19 @@ impl Erasure {
         self.applied_lineage_erases.range((issuer, position)..=(issuer, u64::MAX)).next()
             .map(|(_, at)| *at)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_head_names_its_open_erases_between_two_positions() {
+    use rtdb_value::coord::Cut as Basis;
+
+    let mut erasure = Erasure::default();
+    for (at, time) in [(3, 10), (5, 20), (9, 30)] {
+        erasure.record(Cut { basis: Basis::new([1; 16], at), system_time: Timestamp(time) }, Timestamp(15 * time));
+    }
+    assert_eq!(erasure.named_erases(0, u64::MAX), [3, 5, 9]);
+    assert_eq!(erasure.named_erases(3, 8), [5], "an erase at the lower bound belongs to the parent");
 }
 
 #[cfg(test)]

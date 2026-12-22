@@ -2153,7 +2153,7 @@ mod erase_retirement {
 
     async fn publish_erase(ledger: &EraseLedger, writer: &UnitStore, position: u64, units: &[[u8; 32]], generations: PurgedGenerations) {
         ledger.write_with_kept_totals(writer, OwedEntry {
-            erase_ordinals: Default::default(),
+            after: None, erase_ordinals: Default::default(),
             position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[], places: &BTreeSet::new(), units, resolves: &[],
             scope: SCOPE.to_vec(), inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }, BTreeSet::new(), generations, None).await.unwrap();
@@ -2428,7 +2428,7 @@ mod erase_retirement {
         lineage::release_disposing_child(&cell.store, DATABASE, CHILD).await.unwrap();
         let scope = std::iter::once(DATABASE).chain(lineage::descendants(&cell.store, DATABASE).await.unwrap()).collect();
         ledger.write(&writer, OwedEntry {
-            erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
+            after: None, erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
             erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope,
             inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }).await.unwrap();

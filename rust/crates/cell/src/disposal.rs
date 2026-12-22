@@ -415,6 +415,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     for db in [db, other] {
         parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
             .await.unwrap().applied().unwrap();
+        marks.open_masking_mark(domain.as_str(), db).await.unwrap();
         marks.advance_masking_mark(domain.as_str(), db, 1, None).await.unwrap();
         objects.create(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new()).await.unwrap();
         for sent in [2, 3] {

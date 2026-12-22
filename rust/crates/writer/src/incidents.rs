@@ -25,6 +25,10 @@ pub const JOB_UNUSABLE_REPLY_TOTAL: &str = "rtdb_job_unusable_reply_total";
 /// Replies to an erase, first or retried, that came too late to certify its in-flight bound. The erase stands.
 pub const ERASE_ACKNOWLEDGED_LATE_TOTAL: &str = "rtdb_erase_acknowledged_late_total";
 
+/// Findings of a lost masking mark by the writer that owns the database: one for each mark it puts back, and one for each
+/// attempt that could not say how far the lost mark had come. The stored incident (`lineage/<database>/lost-mark`) says which.
+pub const MASKING_MARK_LOST_TOTAL: &str = "rtdb_masking_mark_lost_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
 pub const METRICS: [(&str, Code); 6] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
@@ -33,6 +37,7 @@ pub const METRICS: [(&str, Code); 6] = [
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
+    (MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
 ];
 
 /// Passive: raises an incident for each file a rewrite refuses and each job without a usable reply, and logs failed jobs.

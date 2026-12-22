@@ -3108,7 +3108,7 @@ async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its
         "test".to_owned(),
         cell.lease.clone(),
     );
-    marks.open(DATABASE).await.unwrap();
+    marks.open(cell.store.as_ref(), DATABASE, u64::MAX, None).await.unwrap();
     cell.marks.failing.store(true, Ordering::SeqCst);
     cell.at(2_000);
     writer.transact(erase(2, 1)).await.unwrap_err();

@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/erasure.rs"
+      ],
+      "require": {
+        "a lost mark goes back only from the owner of the head, after its incident and with the owed erase": "(?s)async fn put_own_mark_back\\(.*?let told = decision::told_before\\(.*?lost\\.proved\\(told, owed, &remembered\\);.*?if seat\\.epoch != epoch\\.epoch \\|\\| !seat\\.matches_observed\\(&observed\\) \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}.*?\\.record\\(store\\)\\.await\\?;.*?let Some\\(proved\\) = proved else \\{ return Ok\\(false\\) \\};.*?over_lost_mark\\(lost, proved\\);.*?settle_fenced_family_hold\\(epoch\\)\\.await\\?;.*?record_owed_entry\\(&ledger, epoch, position\\)\\.await\\?;.*?publish_mask\\(&ledger, position\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "require": {
+        "an erase commits only once the one before it was told": "(?s)async fn apply_resolution_once\\(.*?settled_prefix\\(\\)\\?\\.authority;\\s*self\\.database\\.erasure\\(\\)\\.require_predecessor_told\\(\\)\\.await\\?;.*?async fn resolve_admitted_serial_transaction\\(.*?if erases && let Err\\(error\\) = self\\.erasure\\(\\)\\.require_predecessor_told\\(\\)\\.await \\{\\s*return Err\\(.*?BeforeAppend\\(error\\)\\)\\);\\s*\\}.*?commit_one\\(writer_epoch, write\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/reclaim/src/physical.rs"
       ],
       "require": {
@@ -31,7 +47,7 @@
         "erase status opens only entries covered by the live mark": "match self\\.read\\(issuer\\)\\.await\\?\\.erase \\{\\s*Some\\(through\\) if through == position => entry\\(store, &self\\.domain, issuer, position\\)\\.await\\.map\\(Some\\),\\s*Some\\(through\\) if through > position => written_entry\\(store, &self\\.domain, issuer, position\\)\\.await,\\s*_ => Ok\\(None\\),\\s*\\}",
         "the entry supplies its original page names for key publication": "async fn publish_entry_keys\\(\\s+units: \\&UnitStore, domain: \\&str, issuer: Uuid, position: u64, time: Timestamp, ordinals: \\&BTreeSet<u32>,\\s+\\) \\-> Result<\\(\\)> \\{\\s+let written = entry\\(units, domain, issuer, position\\)\\.await\\?;\\s+if !crate::operations::same\\(time, ordinals, written\\.t_e, &written\\.erase_ordinals\\) \\{\\s+return Err\\(corrupt\\(\"[^\"]+\"\\)\\);\\s+\\}\\s+let mut keys = vec!\\[entry_key\\(domain, issuer, position\\)\\?\\];\\s+for \\(table, \\(_, pages\\)\\) in written\\.tables\\.into_iter\\(\\)\\.enumerate\\(\\) \\{\\s+for page in 0\\.\\.pages \\{\\s+keys\\.push\\(page_key\\(domain, issuer, position, table, page\\)\\?\\);\\s+\\}\\s+\\}\\s+units\\.publish_erase_closure\\(keys\\)\\.await\\.map_err\\(Into::into\\)\\s+\\}",
         "an erase's sealed ledger entry is create only and preserves a racing winner": "let units = units\\.iter\\(\\)\\.copied\\(\\)\\.collect::<BTreeSet<_>>\\(\\)\\.into_iter\\(\\)\\.collect\\(\\);\\s+let resolves = resolves\\.iter\\(\\)\\.copied\\(\\)\\.collect::<BTreeSet<_>>\\(\\)\\.into_iter\\(\\)\\.collect\\(\\);\\s+ciborium::into_writer\\(\\&Entry \\{\\s+tables, t_e, erase_by, scope, recovery_bucket: sealing[.]recovery_bucket[(][)][.]map[(]str::to_owned[)], inflight_micros, units, resolves, erase_ordinals,\\s+kept_totals, purged_generations, custody_edep,\\s+\\}, \\&mut bytes\\)\\.map_err\\(corrupt\\)\\?;\\s+match put_unit\\(sealing, entry_key\\(domain, issuer, position\\)\\?, Bytes::from\\(bytes\\)\\)\\.await \\{\\s+// The entry is create\\-only: one a racing writer sealed first stands, and every read takes its bound and scope\\.\\s+Ok\\(\\(\\)\\) \\| Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\) => Ok\\(\\(\\)\\),\\s+Err\\(error\\) => Err\\(error\\.into\\(\\)\\),\\s+\\}",
-        "a new or recovered ledger entry publishes keys before raising and reading its mark": "publish_entry_keys\\(\\&self\\.units,\\s+\\&self\\.domain,\\s+self\\.database,\\s+position, time, ordinals\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(marks\\)\\s+=\\s+\\&self\\.marks\\s+\\{\\s+marks\\.advance\\(self\\.database, position, after\\)\\.await\\?;\\s+return\\s+marks\\.read\\(self\\.database\\)\\.await\\?\\.erase\\.filter\\(\\|\\&at\\|\\s+at\\s+>=\\s+position\\)",
+        "a new or recovered ledger entry publishes keys before raising and reading its mark": "publish_entry_keys\\(\\&self\\.units,\\s+\\&self\\.domain,\\s+self\\.database,\\s+position, time, ordinals\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(marks\\)\\s+=\\s+\\&self\\.marks\\s+\\{\\s+let back = [\\s\\S]*?marks\\.restore\\(lost, proved\\)\\.await\\?,\\s+None => false,\\s+\\};\\s+if !back \\{ marks\\.raise\\(self\\.database, position, after\\)\\.await\\?; \\}\\s+return\\s+marks\\.read\\(self\\.database\\)\\.await\\?\\.erase\\.filter\\(\\|\\&at\\|\\s+at\\s+>=\\s+position\\)",
         "the authenticated ledger refuses unknown fields before key publication": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub\\s+struct\\s+Entry\\s+\\{[\\s\\S]*?pub\\s+async\\s+fn\\s+written_entry\\([\\s\\S]*?Ok\\(bytes\\)\\s+=>\\s+decode_entry\\(&bytes\\)\\.map\\(Some\\),"
       }
     },

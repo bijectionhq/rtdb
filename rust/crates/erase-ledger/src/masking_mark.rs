@@ -1,5 +1,6 @@
 //! Masking marks track acknowledged erase positions per database.
 
+use rtdb_blob::Tag;
 use rtdb_lineage::lineage::hold_fence::HoldFence;
 use rtdb_log::{ended::LogEnded, terminal_register::{cas, component, read}};
 use rtdb_store::register::{Db, RegisterStore, Tagged};
@@ -10,13 +11,14 @@ use uuid::Uuid;
 
 pub mod decision;
 
-use decision::may_pass;
+use decision::{ProvedMark, ToldThrough, is_whole, may_pass, proved_mark};
 
 /// `masking-mark/<domain>/<db>`: the newest position of a database's erase ledger, which a descendant reads
 /// in place of listing it. Its writer advances it before acknowledging the erase at that position, so
 /// a ledger listing that ends past the mark holds only what was never acknowledged.
-/// Its writer opens it at no position before it writes its first entry. A ledger with entries therefore always has a mark,
-/// and a reader refuses one without.
+/// Its writer opens it at no position before it writes its first entry, and writes the next one only once the mark reached
+/// that. A ledger with entries therefore always has a mark, at some position where it has two, and a reader refuses one
+/// that has not ([`is_whole`]).
 ///
 /// Wire shape: `{"erase": <position> | null}`, position as the ledger names its entries, with `"closed": true` once the
 /// database has ended. A closed mark stays for good: without it a publisher that comes back late could open a new one.
@@ -112,26 +114,73 @@ impl<'a> MaskingMarkRegisters<'a> {
     /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
     /// is, so a mark never moves back. Refused past a closed mark, and where the mark has not reached `after`, the erase
     /// before `to`: its entry may be missing, and a mark over it would hide that from every descendant ([`may_pass`]).
+    /// Refused too where there is no register: the entry at `to` followed one, so it was lost.
     pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: u64, after: Option<u64>) -> Result<()> {
         let key = Self::masking_mark_key(domain, db)?;
         for _ in 0..16 {
             let observed = read::<MarkRegister>(self.store, &key).await?;
             let (erase, is_closed) = observed.as_ref().map_or((None, false), |observed| (observed.value.erase, observed.value.closed));
             let raised = crate::mark_step::raised(erase, is_closed, Some(to)).ok_or_else(|| closed(db))?;
-            if observed.is_some() && raised == erase { return Ok(()) }
+            if observed.is_none() { return Err(missing(db)); }
+            if raised == erase { return Ok(()) }
             if !may_pass(erase, after) { return Err(skipped(db, to, after)); }
             let register = MarkRegister { erase: raised, closed: is_closed };
             if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() { return Ok(()) }
         }
         Err(contended(&key))
     }
+
+    /// The register of `db` where it does not say what its ledger shows, unless it is closed.
+    pub(crate) async fn lost(&self, domain: &str, db: Db, positions: Vec<u64>, retired: Option<u64>) -> Result<Option<LostMark>> {
+        let observed = read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?;
+        let register = observed.as_ref().map(|mark| mark.value.erase);
+        if observed.as_ref().is_some_and(|mark| mark.value.closed) || is_whole(register, positions.len(), retired.is_some()) {
+            return Ok(None);
+        }
+        Ok(Some(LostMark { database: db.0, observed: observed.map(|mark| mark.tag), positions, retired }))
+    }
+
+    /// Puts the `proved` mark where the register is still as `lost` found it. Whether it did: a register that changed since
+    /// was closed, or has a mark again. Refused while an erase is owed that the lost mark may have reached.
+    pub(crate) async fn restore(&self, domain: &str, lost: &LostMark, proved: ProvedMark) -> Result<bool> {
+        let db = Db(Uuid::from_bytes(proved.database().0));
+        if lost.database != db.0 || proved.owes().is_some() { return Err(missing(db)); }
+        let register = MarkRegister { erase: proved.erase(), closed: false };
+        Ok(cas(self.store, &Self::masking_mark_key(domain, db)?, lost.observed.as_ref(), &register).await?.applied().is_some())
+    }
+}
+
+/// A masking mark that is gone, or stands at no position over a ledger that proves it had one, with that ledger as listed
+/// before the register was read. It may be out of date at once: only the exchange in [`MaskingMarkRegisters::restore`] acts
+/// on it.
+#[derive(Debug)]
+pub struct LostMark {
+    database: Uuid,
+    observed: Option<Tag>,
+    positions: Vec<u64>,
+    retired: Option<u64>,
+}
+
+impl LostMark {
+    pub fn newest_entry(&self) -> Option<u64> { self.positions.last().copied() }
+
+    pub fn retired(&self) -> Option<u64> { self.retired }
+
+    /// Where the mark had come, as far as the log and this ledger show it ([`proved_mark`]).
+    pub fn proved(&self, told: ToldThrough, owed: Option<u64>, remembered: &[u64]) -> Option<ProvedMark> {
+        proved_mark(told, &self.positions, self.retired, owed, remembered)
+    }
+}
+
+pub(crate) fn missing(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::MASKING_MARK_MISSING, format!("The erase ledger of {db} has entries that its masking mark does not account for"))
 }
 
 fn closed(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::MASKING_MARK_CLOSED, format!("{db} has ended, so its erase can no longer be published"))
 }
 
-fn skipped(db: Db, to: u64, after: Option<u64>) -> Anomaly {
+pub(crate) fn skipped(db: Db, to: u64, after: Option<u64>) -> Anomaly {
     Anomaly::from_code(crate::errors::ERASE_LEDGER,
         format!("The erase of {db} at {to} cannot be published before the one at {}", after.unwrap_or_default()))
 }
@@ -146,7 +195,8 @@ pub enum MarkStanding {
     /// An erase of the database can still be published.
     Open(MaskingMark),
     Closed(ClosedMark),
-    /// The ledger holds entries and the mark is gone. Nothing can raise or close it.
+    /// The mark is gone, or was opened again at no position over a ledger that had one. Only the writer that owns the
+    /// database can put it back, and an ended database has none.
     Lost,
 }
 
@@ -194,6 +244,7 @@ mod tests {
         let registers = Registers::in_memory();
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(Uuid::from_u128(3));
+        marks.open_masking_mark("blue", db).await.unwrap();
         marks.advance_masking_mark("blue", db, 7, None).await.unwrap();
         assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
         assert_eq!(marks.advance_masking_mark("blue", db, 8, None).await.unwrap_err().code,
@@ -221,6 +272,7 @@ mod tests {
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(uuid::Uuid::from_u128(1));
         assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);
+        marks.open_masking_mark("blue", db).await.unwrap();
         marks.advance_masking_mark("blue", db, 7, None).await.unwrap();
         marks.advance_masking_mark("blue", db, 3, None).await.unwrap();
         let observed = marks.masking_mark("blue", db).await.unwrap().unwrap().value;
@@ -235,6 +287,7 @@ mod tests {
         let registers = Registers::in_memory();
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(Uuid::from_u128(5));
+        marks.open_masking_mark("blue", db).await.unwrap();
         marks.advance_masking_mark("blue", db, 3, None).await.unwrap();
         assert_eq!(marks.advance_masking_mark("blue", db, 7, Some(5)).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(3) });

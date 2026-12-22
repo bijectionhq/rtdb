@@ -2,8 +2,9 @@
 //!
 //! An entry is written before its erase is acknowledged, and it counts once the mark reached it. So the mark may pass an
 //! erase only when the ledger holds its entry, a reader takes the entries through the mark and no other, an erase is
-//! reported only once the mark reached it, and a root is published only over erases that it reached. `verification/verus/erase_mark` mounts this file. Its law is
-//! `RTDB.System.Compose.EraseMark`.
+//! reported only once the mark reached it, and a root is published only over erases that it reached. An entry is written
+//! only once the mark reached every erase before it, so a mark at no position over more than one entry was lost.
+//! `verification/verus/erase_mark` mounts this file. Its law is `RTDB.System.Compose.EraseMark`.
 
 #![allow(unexpected_cfgs)]
 
@@ -12,8 +13,8 @@ use rtdb_value::coord::DatabaseId;
 use vstd::prelude::*;
 
 /// Evidence that the masking mark of a database reached every erase that its state folded, where that state is applied
-/// through the position. Only [`told_through`] forms one, and a new root takes it: the state opened from the root owes no
-/// notice for those erases, so nothing after it could finish one.
+/// through the position. [`told_through`] forms one from the mark, and a new root takes it: the state opened from the root
+/// owes no notice for those erases, so nothing after it could finish one. [`told_before`] reads it back from the log.
 ///
 /// It stays true, because the mark only rises and later erases lie above the position, so it is `Copy`.
 #[derive(Clone, Copy)]
@@ -21,6 +22,21 @@ use vstd::prelude::*;
 pub struct ToldThrough {
     database: DatabaseId,
     through: u64,
+}
+
+/// Evidence of where the masking mark of a database had come when it was lost. Only [`proved_mark`] forms one.
+///
+/// Where it `owes` an erase, the lost mark may have reached that one too, and its descendants may hide its rows. A register
+/// that stops below it would show them again. So the register stays lost until that erase has its entry ([`Self::finished`]).
+///
+/// It stays true: each erase through it has its entry, and the mark only rises. So a register that takes it late says
+/// nothing false, whoever writes the database by then.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct ProvedMark {
+    database: DatabaseId,
+    erase: Option<u64>,
+    owes: Option<u64>,
 }
 
 /// Which of the listed entries count.
@@ -65,6 +81,46 @@ impl ToldThrough {
     pub closed spec fn cut(self) -> u64 { self.through }
 
     pub closed spec fn owner(self) -> DatabaseId { self.database }
+}
+
+impl ProvedMark {
+    pub closed spec fn mark(self) -> Option<u64> { self.erase }
+
+    pub closed spec fn owing(self) -> Option<u64> { self.owes }
+
+    pub closed spec fn owner(self) -> DatabaseId { self.database }
+}
+
+/// A mark that nobody lost, over a ledger of so many entries. `told` says that an erase of the ledger is known to have
+/// counted: it retired one, or a reader took one.
+pub open spec fn honest(mark: Option<nat>, entries: nat, told: bool) -> bool {
+    mark is Some || (entries <= 1 && !told)
+}
+
+/// An entry may be written over a mark that reached the erase before it. `others` are the entries that the ledger holds
+/// besides, which a mark at no position never reached.
+pub open spec fn enters(mark: Option<nat>, after: Option<nat>, others: nat, retired: bool) -> bool {
+    passes(mark, after) && (mark is Some || (others == 0 && !retired))
+}
+
+/// The ledger holds or retired the entry at the position.
+pub open spec fn accounted(positions: Seq<u64>, retired: Option<u64>, at: u64) -> bool {
+    (retired matches Some(retired) && at <= retired) || exists|i: int| 0 <= i < positions.len() && #[trigger] positions[i] == at
+}
+
+/// The mark covers the first `n` entries through the position, and the others among them are the owed one.
+pub open spec fn covers(positions: Seq<u64>, n: int, through: u64, owed: Option<nat>, mark: Option<u64>) -> bool {
+    forall|i: int| 0 <= i < n ==> if (#[trigger] positions[i]) <= through {
+        mark matches Some(mark) && positions[i] <= mark
+    } else {
+        names(owed, positions[i] as nat)
+    }
+}
+
+/// The mark is one of the first `n` entries through the position, or the last one retired.
+pub open spec fn taken(positions: Seq<u64>, n: int, through: u64, retired: Option<u64>, mark: Option<u64>) -> bool {
+    mark matches Some(mark) ==> names(natural(retired), mark as nat)
+        || (mark <= through && exists|i: int| 0 <= i < n && #[trigger] positions[i] == mark)
 }
 
 /// The first `n` positions are the ones through the mark, up to the first that is above it.
@@ -130,6 +186,141 @@ pub fn told_through(database: DatabaseId, mark: Option<u64>, owed: Option<u64>, 
 impl ToldThrough {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
     pub fn through(self) -> u64 { self.through }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub fn database(self) -> DatabaseId { self.database }
+}
+
+/// What the log tells of a mark that is gone: it had reached every erase at or below `root`, the version of a published
+/// root, which took a [`ToldThrough`], and every erase through `after`, the one before the newest erase that the state
+/// folded, because an erase is admitted only over a state whose erases were told ([`may_pass`]).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.owner() == database,
+    out.cut() == root || natural(after) == Some(out.cut() as nat),
+    root <= out.cut(),
+    after matches Some(after) ==> after <= out.cut(),
+))]
+pub fn told_before(database: DatabaseId, root: u64, after: Option<u64>) -> ToldThrough {
+    let through = match after { Some(after) => if after > root { after } else { root }, None => root };
+    ToldThrough { database, through }
+}
+
+/// Whether a register with this content can stand over a ledger that holds `entries` and of which, where `told`, one is
+/// known to have counted. `None` is a database without a register: its first entry follows the register.
+///
+/// A mark at no position stands over one entry at most: the writer stopped before its first mark. The second entry is
+/// written only once the mark reached the first ([`may_enter`]).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match register {
+    Some(mark) => honest(natural(mark), entries as nat, told),
+    None => entries == 0 && !told,
+}))]
+pub fn is_whole(register: Option<Option<u64>>, entries: usize, told: bool) -> bool {
+    match register {
+        Some(Some(_)) => true,
+        Some(None) => entries <= 1 && !told,
+        None => entries == 0 && !told,
+    }
+}
+
+/// Whether the entry of the next erase may be written. `after` is the erase before it, and `others` counts the entries that
+/// the ledger holds besides, asked only of a mark at no position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == enters(natural(mark), natural(after), others as nat, retired),
+    out ==> honest(natural(mark), others as nat + 1, retired),
+))]
+pub fn may_enter(mark: Option<u64>, after: Option<u64>, others: usize, retired: bool) -> bool {
+    let held = match mark { Some(_) => true, None => others == 0 && !retired };
+    may_pass(mark, after) && held
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == accounted(positions@, retired, at)))]
+fn is_accounted(positions: &[u64], retired: Option<u64>, at: u64) -> bool {
+    if at_or_above(retired, at) { return true; }
+    let mut n: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant n <= positions@.len(), forall|i: int| 0 <= i < n ==> (#[trigger] positions@[i]) != at,
+        decreases positions@.len() - n,
+    ))]
+    while n < positions.len() {
+        if positions[n] == at { return true; }
+        n += 1;
+    }
+    false
+}
+
+/// Where the lost mark had come: the newest entry through `told`, or the last one retired. `None` where the ledger does not
+/// show that, and then a person decides. The ledger has to hold or have retired every erase of `remembered`, and an entry
+/// above `told` has to be the one of `owed`, the newest erase that the state folded: about any other nobody can say whether
+/// its descendants were told.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(proved) ==> {
+        &&& proved.owner() == told.owner()
+        &&& covers(positions@, positions@.len() as int, told.cut(), natural(owed), proved.mark())
+        &&& taken(positions@, positions@.len() as int, told.cut(), retired, proved.mark())
+        &&& retired matches Some(retired) ==> proved.mark() matches Some(mark) && retired <= mark
+        &&& forall|i: int| 0 <= i < remembered@.len() ==> proved.mark() matches Some(mark) && (#[trigger] remembered@[i]) <= mark
+        &&& proved.owing() == match owed {
+            Some(at) => if reaches(natural(proved.mark()), at as nat) { None } else { owed },
+            None => None,
+        }
+    },
+))]
+pub fn proved_mark(
+    told: ToldThrough, positions: &[u64], retired: Option<u64>, owed: Option<u64>, remembered: &[u64],
+) -> Option<ProvedMark> {
+    let mut erase = retired;
+    let mut n: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            n <= positions@.len(),
+            covers(positions@, n as int, told.cut(), natural(owed), erase),
+            taken(positions@, n as int, told.cut(), retired, erase),
+            retired matches Some(retired) ==> erase matches Some(mark) && retired <= mark,
+        decreases positions@.len() - n,
+    ))]
+    while n < positions.len() {
+        let at = positions[n];
+        if at > told.through() {
+            if !is_at(owed, at) { return None; }
+        } else if !at_or_above(erase, at) {
+            erase = Some(at);
+        }
+        n += 1;
+    }
+    let mut n: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            n <= remembered@.len(),
+            covers(positions@, positions@.len() as int, told.cut(), natural(owed), erase),
+            taken(positions@, positions@.len() as int, told.cut(), retired, erase),
+            retired matches Some(retired) ==> erase matches Some(mark) && retired <= mark,
+            forall|i: int| 0 <= i < n ==> erase matches Some(mark) && (#[trigger] remembered@[i]) <= mark,
+        decreases remembered@.len() - n,
+    ))]
+    while n < remembered.len() {
+        if remembered[n] > told.through() || !is_accounted(positions, retired, remembered[n]) { return None; }
+        n += 1;
+    }
+    let owes = match owed { Some(at) => if at_or_above(erase, at) { None } else { owed }, None => None };
+    Some(ProvedMark { database: told.database(), erase, owes })
+}
+
+impl ProvedMark {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.mark()))]
+    pub fn erase(self) -> Option<u64> { self.erase }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owing()))]
+    pub fn owes(self) -> Option<u64> { self.owes }
+
+    /// The mark once the owed erase at `to` has its entry. `None` for any other erase.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == (self.owing() == Some(to)),
+        out matches Some(done) ==> done.owner() == self.owner() && done.mark() == Some(to) && done.owing() is None,
+    ))]
+    pub fn finished(self, to: u64) -> Option<ProvedMark> {
+        if !is_at(self.owes, to) { return None; }
+        Some(ProvedMark { database: self.database, erase: Some(to), owes: None })
+    }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
     pub fn database(self) -> DatabaseId { self.database }
@@ -210,6 +401,43 @@ mod tests {
         let told = told_through(database, Some(5), Some(5), 9).unwrap();
         assert_eq!((told.database(), told.through()), (database, 9));
         assert!(told_through(database, None, None, 9).is_some());
+    }
+
+    #[test]
+    fn a_mark_at_no_position_stands_over_one_entry_at_most() {
+        assert!(is_whole(None, 0, false) && is_whole(Some(None), 0, false));
+        assert!(!is_whole(None, 1, false), "the first entry follows the register");
+        assert!(is_whole(Some(None), 1, false), "the writer stopped before its first mark");
+        assert!(!is_whole(Some(None), 2, false) && !is_whole(Some(None), 0, true));
+        assert!(is_whole(Some(Some(5)), 9, true));
+    }
+
+    #[test]
+    fn an_entry_is_written_once_the_mark_reached_the_erase_before_it() {
+        assert!(may_enter(None, None, 0, false));
+        assert!(may_enter(Some(5), Some(5), 9, true));
+        assert!(!may_enter(Some(3), Some(5), 1, false));
+        assert!(!may_enter(None, Some(5), 0, false), "the entry at 5 is lost too");
+        assert!(!may_enter(None, None, 1, false) && !may_enter(None, None, 0, true));
+    }
+
+    #[test]
+    fn a_lost_mark_is_proved_by_the_log_and_the_ledger_together() {
+        let database = DatabaseId([1; 16]);
+        let proved = |root, after, positions: &[u64], retired, owed, remembered: &[u64]| {
+            proved_mark(told_before(database, root, after), positions, retired, owed, remembered).map(ProvedMark::erase)
+        };
+        assert_eq!(proved(4, Some(7), &[3, 7, 9], None, Some(9), &[3, 7]), Some(Some(7)), "the erase at 9 may be untold");
+        assert_eq!(proved(9, Some(7), &[3, 7, 9], None, Some(9), &[]), Some(Some(9)), "a root covers it");
+        assert_eq!(proved(8, None, &[], Some(5), None, &[4]), Some(Some(5)));
+        assert_eq!(proved(0, None, &[9], None, Some(9), &[]), Some(None), "no erase was told");
+        assert_eq!(proved(4, Some(7), &[3, 9], None, Some(9), &[7]), None, "the entry of a told erase is lost too");
+        assert_eq!(proved(4, None, &[3, 6], None, None, &[]), None, "nobody knows whether the erase at 6 was told");
+
+        let short = proved_mark(told_before(database, 4, Some(7)), &[3, 7, 9], None, Some(9), &[]).unwrap();
+        assert_eq!(short.owes(), Some(9), "the lost mark may have reached it");
+        assert_eq!(short.finished(7), None);
+        assert_eq!(short.finished(9).map(|done| (done.erase(), done.owes())), Some((Some(9), None)));
     }
 
     #[test]

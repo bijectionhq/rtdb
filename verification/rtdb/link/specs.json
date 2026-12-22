@@ -529,7 +529,9 @@
     "rust/crates/erase-ledger/src/masking_mark/decision.rs": {
       "reaches": "RTDB.System.Compose.EraseMark.reachesTo",
       "passes": "RTDB.System.Compose.EraseMark.mayPass",
-      "tells": "RTDB.System.Compose.EraseMark.mayTell"
+      "tells": "RTDB.System.Compose.EraseMark.mayTell",
+      "honest": "RTDB.System.Compose.EraseMark.honestMark",
+      "enters": "RTDB.System.Compose.EraseMark.mayEnter"
     }
   },
   "root_cover": {

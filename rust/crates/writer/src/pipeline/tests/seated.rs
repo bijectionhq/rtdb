@@ -6013,7 +6013,7 @@ async fn sealed_over_an_unmarked_erase(cell: &Cell, log: &Mem, entry_written: bo
     let mut first = wake(cell, &handle, cold).await;
     first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
     if entry_written {
-        first.options.masking_marks.as_ref().expect("the cell keeps masking marks").open(DATABASE).await.unwrap();
+        first.options.masking_marks.as_ref().expect("the cell keeps masking marks").open(cell.store.as_ref(), DATABASE, u64::MAX, None).await.unwrap();
     }
     cell.marks.failing.store(true, Ordering::SeqCst);
     if !entry_written {
