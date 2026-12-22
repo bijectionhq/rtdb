@@ -103,7 +103,7 @@ impl DatabaseHandle {
     /// Logkeeper quorum round or head-register floor RPC.
     ///
     /// Returns `Ok(None)` for a followed replica, a cut view, or whenever the writer does not currently hold a
-    /// live, unfenced local committed head. Databases with fork ancestors refresh their family
+    /// live, unfenced local committed head. Databases with fork ancestors or a lost predecessor refresh their family
     /// erasure masks so write resolution never reads an ancestor-erased row.
     ///
     /// Callers MUST NOT expose rows, empty-effect outcomes, or resolution errors derived from this
@@ -116,11 +116,10 @@ impl DatabaseHandle {
         let Some(head) = self.writes.local_committed_head() else {
             return Ok(None);
         };
-        let head = if head.meta.ancestors().is_empty() {
-            read_capture::CapturedHead::from(head)
-        } else {
-            let masks = self.observe_family_mask().await?;
-            read_capture::CapturedHead::from(head.with_lineage_erasures(masks))
+        let head = read_capture::UnopenedHead::from(head);
+        let head = match head.opened_alone() {
+            Some(head) => head,
+            None => head.opened(&self.observe_family_mask().await?),
         };
         let read = read_capture::admit(&head, storage, ReadSelector::linearizable()).await?;
         Ok(Some(read))

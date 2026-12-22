@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
-use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis, serving::SpeculativeReadRelease};
+use super::{read::ReadAdmission, read_capture::{CapturedHead, UnopenedHead}, read_progress::InflightBasis, serving::SpeculativeReadRelease};
 use logkeeper_contract::effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 pub use rtdb_value::relay::RelayWitness;
 pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleaseHold};
@@ -242,7 +242,7 @@ impl super::DatabaseHandle {
     pub(crate) fn protected_answer<T, F>(
         self: &Arc<Self>, memory: Arc<MemoryBudget>,
         admission: &ReadAdmission,
-        capture: impl Future<Output = Result<CapturedHead>>,
+        capture: impl Future<Output = Result<UnopenedHead>>,
         speculative: Option<SpeculativeReadRelease>,
         report: Option<&rtdb_typed::read::ReadReport>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,

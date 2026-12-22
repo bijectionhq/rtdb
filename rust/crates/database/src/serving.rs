@@ -35,7 +35,7 @@ use crate::{
     delivery::cleared::Cleared,
     feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, change_page},
     held_read::HeldRead,
-    read_capture::CapturedHead,
+    read_capture::{CapturedHead, UnopenedHead},
     read_files::DatabaseFiles,
     read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT},
     read_selector::{ReadPoint, ReadSelector},
@@ -483,16 +483,8 @@ impl HostedDatabase {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
-    pub async fn current_head(&self) -> Result<CapturedHead> {
+    pub async fn current_head(&self) -> Result<UnopenedHead> {
         self.handle.current_head().await
-    }
-
-    pub async fn head_for(&self, at: ReadSelector) -> Result<CapturedHead> {
-        if at.is_linearizable() {
-            self.linearizable_head().await
-        } else {
-            self.current_head().await
-        }
     }
 
     /// The feed projects from the captured head under its admitted history floor.
@@ -922,9 +914,10 @@ impl HostedDatabase {
             let progress = self.watch_applied().await;
             let head = self.linearizable_head().await?;
             let admission = self.handle.admit_replica_read(None).await?;
-            let birth = head.fold().meta.inherited_birth_version().unwrap_or_default();
+            let fold = head.registers().fold();
+            let birth = fold.meta.inherited_birth_version().unwrap_or_default();
             let floor = Version(admission.floor_in_force()).max(birth);
-            let page = head.fold().meta.named_global_changes_through(keys, floor, after, head.fold().applied_version())?;
+            let page = fold.meta.named_global_changes_through(keys, floor, after, fold.applied_version())?;
             Ok((page, progress))
         }).await
     }
@@ -1121,7 +1114,7 @@ impl HostedDatabase {
                     report: work.clone(),
                     mask: admission.family_closure().read_fingerprint(),
                 };
-                let capture = std::future::ready(Ok(CapturedHead::from(head)));
+                let capture = std::future::ready(Ok(UnopenedHead::from(head)));
                 let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     // The writer's row cut includes the speculative suffix and excludes control-only log positions.
@@ -1681,7 +1674,8 @@ impl HostedDatabase {
         use rtdb_value::schema::Schema;
         self.serve(async {
             let head = self.current_head().await?;
-            if head.fold().meta.placed() || !head.fold().meta.admitted_schemas().schemas()
+            let meta = &head.registers().fold().meta;
+            if meta.placed() || !meta.admitted_schemas().schemas()
                 .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
             {
                 return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
@@ -1812,7 +1806,7 @@ impl HostedDatabase {
     ) -> Result<rtdb_typed::model::Defined> {
         self.serve(async {
             let head = self.current_head().await?;
-            crate::feeds::read_definition(&head, &self.storage, table).await
+            crate::feeds::read_definition(head.registers(), &self.storage, table).await
         }).await
     }
 
@@ -1820,7 +1814,7 @@ impl HostedDatabase {
     pub async fn adapter_feed_family_basis(&self) -> Result<Option<FeedFamilyBasis>> {
         self.serve(async {
             let head = self.current_head().await?;
-            let meta = &head.fold().meta;
+            let meta = &head.registers().fold().meta;
             if meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
                 return Ok(None);
             }
@@ -1853,7 +1847,7 @@ impl HostedDatabase {
             let opening = self.current_head().await?;
             let mut applied = self.handle.watch_applied().await;
             let control_progress = watch.control_progress();
-            let watch = watch.applied(opening.state());
+            let watch = watch.applied(opening.registers().state());
             let mut scanned = observed.min(witnessed.unwrap_or(observed));
             loop {
                 applied.mark_seen();
@@ -1861,7 +1855,7 @@ impl HostedDatabase {
                     return Ok(FeedAdvance::FamilyMaskAdvanced);
                 }
                 let head = self.current_head().await?;
-                let fold = head.state();
+                let fold = head.registers().state();
                 let local = fold.ordering_position().max(head.cut().basis.position());
                 // Let the page report restoration or refuse a regressed witness window.
                 if witnessed.is_some_and(|after| local < after || fold.meta.placed()) {
@@ -2135,7 +2129,7 @@ impl HostedDatabase {
                 return Ok((retired, current));
             }
             let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
-            let held = self.erase_held(&head, position).await?;
+            let held = self.erase_held(head.registers(), position).await?;
             Ok((self.handle.erase_status(erased, &head, held).await?, current))
         }).await
     }
@@ -2179,7 +2173,7 @@ impl HostedDatabase {
         self.handle.confirm_linearizable().await
     }
 
-    pub async fn linearizable_head(&self) -> Result<CapturedHead> {
+    pub async fn linearizable_head(&self) -> Result<UnopenedHead> {
         self.handle.linearizable_head().await
     }
 
@@ -2189,7 +2183,7 @@ impl HostedDatabase {
     )> {
         let head = self.linearizable_head().await?;
         let cut = head.cut();
-        let meta = &head.state().meta;
+        let meta = &head.registers().state().meta;
         Ok((cut, meta.fence_incarnation(), meta.fence_floors().clone()))
     }
 }
@@ -2206,7 +2200,7 @@ impl HostedFollower {
         std::ptr::eq(Arc::as_ptr(&self.serving), attachment)
     }
 
-    fn follower_head(&self) -> Result<CapturedHead> {
+    fn follower_head(&self) -> Result<UnopenedHead> {
         self.serving.handle.follower_head()
     }
 

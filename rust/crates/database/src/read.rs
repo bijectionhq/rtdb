@@ -4,7 +4,7 @@ use logkeeper_contract::effects::Tick;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
-use super::read_capture::CapturedHead;
+use super::read_capture::{CapturedHead, UnopenedHead};
 use super::DatabaseHandle;
 use super::delivery::cleared::Cleared;
 use super::read_progress::{self, InflightBasis};
@@ -21,8 +21,10 @@ pub struct MinCut {
 
 impl MinCut {
     /// Refuses `rtdb/basis-ahead` unless `head` is at or above the cut ([`cut_selection::cut_ahead`]).
-    pub fn admits(&self, head: &CapturedHead) -> Result<()> {
-        if cut_selection::cut_ahead(head.cut().basis.position(), self.position) {
+    pub fn admits(&self, head: &CapturedHead) -> Result<()> { self.admits_cut(head.cut().basis) }
+
+    fn admits_cut(&self, head: Basis) -> Result<()> {
+        if cut_selection::cut_ahead(head.position(), self.position) {
             return Err(basis_ahead(self.position));
         }
         Ok(())
@@ -79,12 +81,13 @@ impl ReadAdmission {
     pub fn family_closure(&self) -> &Arc<LineageErasures> { &self.masks }
 
     /// Admits the owner's folded erases together with this read's committed family mask (SHARD-v2 R52).
-    pub fn admit_owner(&self, head: &CapturedHead) -> CapturedHead {
-        head.fold().admit_lineage_erasures(&self.masks).into()
+    pub fn admit_owner(&self, head: &UnopenedHead) -> CapturedHead {
+        head.opened_as_owner(&self.masks)
     }
 
-    pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
-        head.fold().with_lineage_erasures(Arc::clone(self.family_closure())).into()
+    /// Opens the head for a read under the committed family closure.
+    pub fn mask(&self, head: &UnopenedHead) -> CapturedHead {
+        head.opened(self.family_closure())
     }
 
 }
@@ -177,7 +180,7 @@ impl DatabaseHandle {
     }
 
     /// Confirms a head read here is linearizable and returns its captured head in a single round.
-    pub async fn confirm_head_read_captured(&self) -> Result<CapturedHead> {
+    pub async fn confirm_head_read_captured(&self) -> Result<UnopenedHead> {
         if !self.is_seat() {
             return Err(Anomaly::from_code(
                 crate::errors::DATABASE_NOT_HELD,
@@ -224,20 +227,20 @@ impl DatabaseHandle {
     }
 
     /// The followed database's applied head, read from its replica's monitor without waiting.
-    pub fn follower_head(&self) -> Result<CapturedHead> {
-        self.followed_handle()?.replica.head().map(CapturedHead::from)
+    pub fn follower_head(&self) -> Result<UnopenedHead> {
+        self.followed_handle()?.replica.head().map(UnopenedHead::from)
     }
 
     /// The head a read that must see `min_cut` reads at: a followed database's applied head once its replica applied
     /// `min_cut`, waiting for it until `until`, and the writer's current head or a cut view's fixed head otherwise.
     /// Refused `rtdb/basis-ahead` when the head is still below `min_cut`: no read is ever answered below the cut it must
     /// see.
-    pub async fn admitted_head(&self, min_cut: u64, until: Tick) -> Result<CapturedHead> {
+    pub async fn admitted_head(&self, min_cut: u64, until: Tick) -> Result<UnopenedHead> {
         if let Some(followed) = self.followed() {
-            return followed.replica.admitted(min_cut, until).await.map(CapturedHead::from);
+            return followed.replica.admitted(min_cut, until).await.map(UnopenedHead::from);
         }
         let head = self.current_head().await?;
-        MinCut { position: min_cut, until }.admits(&head)?;
+        MinCut { position: min_cut, until }.admits_cut(head.cut().basis)?;
         Ok(head)
     }
 

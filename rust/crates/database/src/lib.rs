@@ -42,7 +42,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use self::{
-    read_capture::CapturedHead,
+    read_capture::UnopenedHead,
     read_progress::{AppliedProgress, MirrorEvidence},
     read_selector::{ReadPoint, ReadSelector},
     view_cache::FreshViewCoalescer,
@@ -76,9 +76,9 @@ pub struct DatabaseHandle {
     features: &'static [&'static str],
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
-    heads: FreshViewCoalescer<Arc<CapturedHead>>,
+    heads: FreshViewCoalescer<Arc<UnopenedHead>>,
     /// A replayed or follower head can never answer a writer confirmation.
-    confirmed_heads: FreshViewCoalescer<CapturedHead>,
+    confirmed_heads: FreshViewCoalescer<UnopenedHead>,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     floor_in_force: FreshViewCoalescer<u64>,
     bound: Mutex<BoundTasks>,
@@ -97,7 +97,7 @@ enum Source {
     Followed(Followed),
     /// A cut view: the head a read-only seat captured once at the head-register version it was opened at. It never
     /// advances and no task follows the log for it (`CutView` CV2).
-    Viewed(CapturedHead),
+    Viewed(UnopenedHead),
 }
 
 #[derive(Default)]
@@ -162,8 +162,13 @@ impl DatabaseHandle {
     /// (CV3), so a cut above the view's head refuses `rtdb/basis-ahead` at once. Every scoped read rechecks `scope`; a
     /// view of a recorded, sealed or ended head has none and checks its seat's own pool scope.
     pub async fn view(writes: Arc<WriterHandle>, scope: Option<Arc<dyn ReaderScope>>) -> Result<Self> {
-        let (_, head) = writes.replayed_head().await?;
-        Ok(Self::assembled(writes, scope, Source::Viewed(CapturedHead::from(head))))
+        let head = Self::replayed(&writes).await?;
+        Ok(Self::assembled(writes, scope, Source::Viewed(head)))
+    }
+
+    /// The replayed head of a seat that writes nothing, closed until a read admission opens it.
+    pub(crate) async fn replayed(writes: &WriterHandle) -> Result<UnopenedHead> {
+        writes.replayed_head().await.map(|(_, head)| UnopenedHead::from(head))
     }
 
     /// The replica this handle reads from, when it follows its database.
@@ -256,21 +261,21 @@ impl DatabaseHandle {
 
     /// The writer's log-confirmed head, a followed database's replica's applied head, a cut view's fixed head, or a
     /// read-only seat's uncapped replay head.
-    pub async fn current_head(&self) -> Result<CapturedHead> {
+    pub async fn current_head(&self) -> Result<UnopenedHead> {
         match &self.source {
-            Source::Followed(followed) => return followed.replica.head().map(CapturedHead::from),
+            Source::Followed(followed) => return followed.replica.head().map(UnopenedHead::from),
             Source::Viewed(head) => return Ok(head.clone()),
             Source::Seat => {}
         }
         match self.writes.confirmed_head().await {
             Err(error) if error.is(&Kind::Route(RouteRefusal::NoWriter)) => {
-                self.writes.replayed_head().await.map(|(_, head)| CapturedHead::from(head))
+                Self::replayed(&self.writes).await
             }
-            reply => reply.map(CapturedHead::from),
+            reply => reply.map(UnopenedHead::from),
         }
     }
 
-    pub async fn coalesced_head(&self) -> Result<Arc<CapturedHead>> {
+    pub async fn coalesced_head(&self) -> Result<Arc<UnopenedHead>> {
         Box::pin(self.heads.run(false, |_| {
             Box::pin(async move { self.current_head().await.map(Arc::new) })
         })).await
@@ -280,7 +285,7 @@ impl DatabaseHandle {
     /// Rows written or floors raised past it leave its cuts as they were, but an erase, a custody revocation or
     /// transfer there, by this writer or a successor, changes them, and so does an erase an ancestor's ledger gained
     /// since the head read it, so the read then takes the confirmed path however old its basis.
-    pub async fn mirrored_head(&self, selector: ReadSelector) -> Result<Option<CapturedHead>> {
+    pub async fn mirrored_head(&self, selector: ReadSelector) -> Result<Option<UnopenedHead>> {
         if !matches!(selector.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Ok(None);
         }
@@ -300,10 +305,10 @@ impl DatabaseHandle {
         self.writes.confirm_read().await.map(drop).map_err(not_held)
     }
 
-    pub async fn linearizable_head(&self) -> Result<CapturedHead> {
+    pub async fn linearizable_head(&self) -> Result<UnopenedHead> {
         let start = self.monotonic.now();
         let head = self.confirmed_heads.run(false, |_| async {
-            self.writes.confirmed_head().await.map(CapturedHead::from).map_err(not_held)
+            self.writes.confirmed_head().await.map(UnopenedHead::from).map_err(not_held)
         }).await;
         tracing::debug!(target: "rtdb::session::commit",
             writer_head_us = self.monotonic.now().saturating_duration_since(start).as_micros() as u64);

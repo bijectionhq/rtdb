@@ -55,7 +55,6 @@ pub struct ViewPermit(#[allow(dead_code)] OwnedSemaphorePermit);
 /// handle, the admission read after the replay, and the permit that counts it against the opener's bound until the
 /// read drops it.
 pub struct CutView {
-    seat: Arc<WriterHandle>,
     handle: Arc<DatabaseHandle>,
     admission: ReadAdmission,
     permit: ViewPermit,
@@ -63,9 +62,6 @@ pub struct CutView {
 
 impl CutView {
     pub fn handle(&self) -> &DatabaseHandle { &self.handle }
-
-    /// The read-only seat the view replayed, for a read that walks its retained sealed stream.
-    pub fn seat(&self) -> &Arc<WriterHandle> { &self.seat }
 
     /// The floor in force and family masks read after the seat replayed (CV1, CV5, N12-03a).
     pub fn admission(&self) -> &ReadAdmission { &self.admission }
@@ -156,10 +152,9 @@ impl CutViews {
             HeadSelector::Sealed(hold) => (self.opener.sealed_reader_at_head(log, hold.into_head()).await?, None),
             HeadSelector::Ended(head) => (self.opener.ended_member_reader(log, head).await?, None),
         };
-        let seat = Arc::new(seat);
-        let handle = DatabaseHandle::view(Arc::clone(&seat), scope).await?;
+        let handle = DatabaseHandle::view(Arc::new(seat), scope).await?;
         let admission = handle.admit_replica_read(None).await?;
-        Ok(CutView { seat, handle: Arc::new(handle), admission, permit: ViewPermit(permit) })
+        Ok(CutView { handle: Arc::new(handle), admission, permit: ViewPermit(permit) })
     }
 
     /// A live selector's seat after the one pool, head scope and standing check, with the scope the view keeps (CV6).

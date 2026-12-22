@@ -192,7 +192,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             seat.epoch, [4; 32], request.clone(), None, visibility,
         ).await.unwrap_or_else(|e| panic!("submit {} {e:?}", self.serial));
         let actual = receipt.adapter.unwrap();
-        let captured = self.hosted.current_head().await.unwrap();
+        let captured = self.hosted.current_head().await.unwrap().unmasked();
         // An unrecorded conflict leaves no typed entry, but a flush can publish a control at the same time.
         let predecessor = match &actual {
             Evidence::Applied { head, .. } => head.cut.through.0 - 1,
@@ -340,7 +340,7 @@ pub fn flushed_multi_page_points_with_and_without_recording<R: Reference>() {
         }
         let cut = pair.embedded.cut().basis.position();
         assert!(pair.writer.flush().await.unwrap().is_some());
-        let head = pair.hosted.current_head().await.unwrap();
+        let head = pair.hosted.current_head().await.unwrap().unmasked();
         let (_, stats) = super::read_typed_columnar_with_zone_map_stats(
             &head, pair.hosted.files(), &[scan(2560, None, false)], Some(cut), &ReaderScope::Unrestricted, false, false,
         ).await.unwrap();
@@ -533,7 +533,7 @@ fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
             cuts.push(receipt.basis.version());
         }
         pair.writer.flush().await.unwrap();
-        let head = pair.hosted.current_head().await.unwrap();
+        let head = pair.hosted.current_head().await.unwrap().unmasked();
         let series = head.fold().meta.instant_series().series_store(&key).unwrap();
         assert_eq!(series.blocks().len(), 2);
         let zones = ZoneMapQuery::unrestricted();

@@ -1129,7 +1129,7 @@ impl WriteCall {
     ) -> Outcome<rtdb_value::cell::Cell> {
         self.bound_scope().await?;
         let head = self.attachment().current_head().await.map_err(|error| refusal_of(&error))?;
-        let cell = rtdb_tx::typed::placer::place_row(head.state(), table, key).map_err(|error| refusal_of(&error))?;
+        let cell = head.place_row(table, key).map_err(|error| refusal_of(&error))?;
         self.bound_scope().await?;
         Ok(cell)
     }

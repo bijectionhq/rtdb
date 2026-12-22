@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     feeds::{AdapterReadDelivery, family_subject_rows},
-    read_capture::CapturedHead,
+    DatabaseHandle,
     serving::HostedDatabase,
     visibility::visibility_at_cut,
 };
@@ -117,7 +117,7 @@ impl HostedDatabase {
                 let admission = handle.admit_replica_read(None).await?;
                 let head = match source {
                     MemberRead::Writer => handle.linearizable_head().await?,
-                    MemberRead::Dormant => CapturedHead::from(handle.writes.replayed_head().await?.1),
+                    MemberRead::Dormant => DatabaseHandle::replayed(&handle.writes).await?,
                 };
                 let at = head.cut().basis.version();
                 admission.require_cut(at.0)?;
@@ -184,7 +184,7 @@ impl HostedDatabase {
                             handle.linearizable_head().await?
                         }
                         MemberRead::Dormant => {
-                            CapturedHead::from(handle.writes.replayed_head().await?.1)
+                            DatabaseHandle::replayed(&handle.writes).await?
                         }
                     };
                     let ceiling = ceiling.unwrap_or(head.cut().basis.position());

@@ -16,7 +16,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "a read admission admits a shard owner through the one owner rule (SHARD-v2 R52)": "pub fn admit_owner\\(&self, head: &CapturedHead\\) -> CapturedHead \\{\\s*head\\.fold\\(\\)\\.admit_lineage_erasures\\(&self\\.masks\\)\\.into\\(\\)"
+        "a read admission admits a shard owner through the one owner rule (SHARD-v2 R52)": "pub fn admit_owner\\(&self, head: &UnopenedHead\\) -> CapturedHead \\{\\s*head\\.opened_as_owner\\(&self\\.masks\\)\\s*\\}"
       }
     },
     {
@@ -29,6 +29,53 @@
       ],
       "forbid": {
         "no read path of an owner consults a resolution gate (SHARD-v2 R52)": "require_resolved_(?:in|at)\\(|needs_shard_read_resolution"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_capture.rs"
+      ],
+      "require": {
+        "a source's head opens to rows only inside the crate that admits reads": "pub struct UnopenedHead\\(CapturedHead\\);",
+        "a head opens under the family closure or, for a database with no family but itself, as it stands": "pub\\(crate\\) fn opened\\(&self, masks: &Arc<rtdb_fold_core::erasure::LineageErasures>\\) -> CapturedHead \\{\\s*CapturedHead\\(self\\.0\\.0\\.with_lineage_erasures\\(Arc::clone\\(masks\\)\\)\\)\\s*\\}[\\s\\S]*?pub\\(crate\\) fn opened_as_owner\\(&self, masks: &Arc<rtdb_fold_core::erasure::LineageErasures>\\) -> CapturedHead \\{\\s*CapturedHead\\(self\\.0\\.0\\.admit_lineage_erasures\\(masks\\)\\)\\s*\\}[\\s\\S]*?pub\\(crate\\) fn opened_alone\\(&self\\) -> Option<CapturedHead> \\{\\s*let meta = &self\\.0\\.0\\.meta;\\s*\\(meta\\.ancestors\\(\\)\\.is_empty\\(\\) && meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\)\\.then\\(",
+        "only a test makes a read head of a raw head state": "#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*pub fn unmasked\\([\\s\\S]*?#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*impl From<HeadState> for CapturedHead \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/lib.rs"
+      ],
+      "require": {
+        "a cut view and a seat's current head hold the replayed head unopened": "let head = Self::replayed\\(&writes\\)\\.await\\?;\\s*Ok\\(Self::assembled\\(writes, scope, Source::Viewed\\(head\\)\\)\\)[\\s\\S]*?async fn replayed\\(writes: &WriterHandle\\) -> Result<UnopenedHead>[\\s\\S]*?pub async fn current_head\\(&self\\) -> Result<UnopenedHead>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/held_read.rs"
+      ],
+      "require": {
+        "a local write cut opens under the family closure unless the database stands alone": "let head = match head\\.opened_alone\\(\\) \\{\\s*Some\\(head\\) => head,\\s*None => head\\.opened\\(&self\\.observe_family_mask\\(\\)\\.await\\?\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/database/src/serving.rs",
+        "rust/crates/database/src/serving/owner_counters.rs"
+      ],
+      "forbid": {
+        "only serving reads the registers of an unopened head": "\\.registers\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs",
+        "rust/crates/database/src/serving/owner_counters.rs"
+      ],
+      "forbid": {
+        "an unopened head gives serving its registers and definitions alone": "\\.registers\\(\\)(?!\\.fold\\(\\)[.;]|\\.state\\(\\)[.;)]|, &self\\.storage, table\\)|, position\\)\\.await)"
       }
     }
   ]

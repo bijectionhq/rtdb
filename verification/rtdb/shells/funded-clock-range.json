@@ -167,7 +167,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a session write resolves at a linearizable read with every table resident": "async fn write_read\\([^)]*\\) -> Result<DatabaseRead> \\{\\s*self\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let at = ReadSelector::linearizable\\(\\);\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let cut = self\\.placed\\.runtime_now\\(\\);\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*let tables = head\\.all_tables\\(\\)\\?;\\s*let read = admitted\\.open_read\\(&tables\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(DatabaseRead::from\\(read\\)\\)"
+        "a session write resolves at a linearizable read with every table resident": "async fn write_read\\([^)]*\\) -> Result<DatabaseRead> \\{\\s*self\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let at = ReadSelector::linearizable\\(\\);\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let cut = self\\.placed\\.runtime_now\\(\\);\\s*let head = CapturedHead::from\\(&admitted\\);\\s*let tables = head\\.all_tables\\(\\)\\?;\\s*let read = admitted\\.open_read\\(&tables\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(DatabaseRead::from\\(read\\)\\)"
       }
     },
     {

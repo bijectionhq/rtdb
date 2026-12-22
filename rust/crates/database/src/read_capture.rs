@@ -72,6 +72,105 @@ fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
     }
 }
 
+/// A head as its source holds it, before a read admission applied the family masks in force.
+/// It answers where the head stands and what its catalog declares.
+/// It opens no row: [`ReadAdmission::mask`](super::read::ReadAdmission::mask) and
+/// [`ReadAdmission::admit_owner`](super::read::ReadAdmission::admit_owner) are the only ways to a [`CapturedHead`] outside this crate.
+#[derive(Clone, Debug)]
+pub struct UnopenedHead(CapturedHead);
+
+impl From<HeadState> for UnopenedHead {
+    fn from(head: HeadState) -> Self {
+        Self(CapturedHead(head))
+    }
+}
+
+/// An admitted head closed again, for an owner's admission to open it under the owner rule.
+impl From<&CapturedHead> for UnopenedHead {
+    fn from(head: &CapturedHead) -> Self {
+        Self(head.clone())
+    }
+}
+
+impl UnopenedHead {
+    pub fn cut(&self) -> Cut { self.0.cut() }
+
+    /// The applied Home position, including control records beyond the row cut.
+    pub fn applied_version(&self) -> Version { self.0.fold().applied_version() }
+
+    pub fn contains_table(&self, table: &TableRef) -> bool { self.0.contains_table(table) }
+
+    pub fn raised_floor(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> { self.0.raised_floor() }
+
+    pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 { self.0.pins_before(time) }
+
+    pub fn pin_register(
+        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_value::timestamp::Timestamp,
+    ) -> rtdb_history::history_pin::PinRegister {
+        self.0.pin_register(asked, witnessed)
+    }
+
+    pub fn named_feed_hold(
+        &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp,
+    ) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
+        self.0.named_feed_hold(name, after, witnessed)
+    }
+
+    /// The cell a new row of `table` takes at `key`, by the declared placement alone.
+    pub fn place_row(&self, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<rtdb_value::cell::Cell> {
+        rtdb_tx::typed::placer::place_row(self.0.fold(), table, key)
+    }
+
+    /// The newest cursor of one reaction lane at this head, from the signed row addresses.
+    pub fn newest_reaction_cursor(
+        &self, table: &TableRef, place: &[u8], key: &rtdb_typed::changes::KeySelector,
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
+    ) -> Result<Option<(u32, rtdb_typed::changes::WriterChangeCursor)>> {
+        let head = self.0.fold();
+        let place = head.snapshot().lineage_keys().change_place(table, place);
+        head.meta.newest_reaction_cursor(table, place, key, lane, head.cut().basis.version())
+    }
+
+    /// The head for this crate's readers of registers, definitions and signed addresses, which hand on no row image.
+    /// The shell gate names each of them.
+    pub(crate) fn registers(&self) -> &CapturedHead { &self.0 }
+
+    /// The head under the whole family closure `masks`.
+    pub(crate) fn opened(&self, masks: &Arc<rtdb_fold_core::erasure::LineageErasures>) -> CapturedHead {
+        CapturedHead(self.0.0.with_lineage_erasures(Arc::clone(masks)))
+    }
+
+    /// The head under the family closure `masks` and the erases it folded itself (SHARD-v2 R52).
+    pub(crate) fn opened_as_owner(&self, masks: &Arc<rtdb_fold_core::erasure::LineageErasures>) -> CapturedHead {
+        CapturedHead(self.0.0.admit_lineage_erasures(masks))
+    }
+
+    /// The head of a database that neither forks nor succeeds another, whose own folded erases are its whole family closure.
+    pub(crate) fn opened_alone(&self) -> Option<CapturedHead> {
+        let meta = &self.0.0.meta;
+        (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()).then(|| self.0.clone())
+    }
+
+    /// The head with only the masks it held, for a test that reads below an admission.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn unmasked(&self) -> CapturedHead { self.0.clone() }
+}
+
+impl EraseBasis for UnopenedHead {
+    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) { self.0.erase_head() }
+
+    fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { self.0.erase_masks() }
+}
+
+/// The head a cut was admitted from, still under the masks of that admission.
+impl From<&rtdb_fold_persisted::read::AdmittedCut> for CapturedHead {
+    fn from(admitted: &rtdb_fold_persisted::read::AdmittedCut) -> Self {
+        Self(admitted.head().clone())
+    }
+}
+
+/// Production opens a head only through [`UnopenedHead`].
+#[cfg(any(test, feature = "test-support"))]
 impl From<HeadState> for CapturedHead {
     fn from(head: HeadState) -> Self {
         Self(head)
@@ -511,6 +610,16 @@ fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_head_opens_alone_only_without_a_fork_or_a_lost_predecessor() {
+        let head = CapturedHead::empty_in_memory([1; 16]);
+        assert!(UnopenedHead::from(&head).opened_alone().is_some());
+        let successor = (*head.fold().meta).clone().succeeding_loss([2; 16]);
+        assert!(successor.ancestors().is_empty(), "the lost predecessor is no ancestor");
+        let successor = UnopenedHead::from(head.fold().clone().with_meta(Arc::new(successor)));
+        assert!(successor.opened_alone().is_none());
+    }
 
     #[test]
     fn owner_read_evidence_joins_the_mask_with_the_selected_cut() -> Result<()> {

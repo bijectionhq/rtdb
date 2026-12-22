@@ -208,13 +208,23 @@ class ReadShellTests(ShellCase):
             ("an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)",
              "let mut masks = (**committed).clone();", ("let mut masks = (**own).clone();",)),
             ("a read admission admits a shard owner through the one owner rule (SHARD-v2 R52)",
-             "head.fold().admit_lineage_erasures(&self.masks).into()", ("head.clone()",)),
+             "head.opened_as_owner(&self.masks)", ("head.opened(&self.masks)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "no read path of an owner consults a resolution gate (SHARD-v2 R52)",
-            "    head.fold().admit_lineage_erasures(&self.masks).into()",
-            ("    admission.require_resolved_at(head)?; head.fold().admit_lineage_erasures(&self.masks).into()",))
+            "        head.opened_as_owner(&self.masks)",
+            ("        admission.require_resolved_at(head)?; head.opened_as_owner(&self.masks)",))
+        for original, replacement in (
+            ("let held = self.erase_held(head.registers(), position).await?;",
+             "let held = self.erase_held(head.registers(), position).await?; let rows = head.registers().read(current, &[]).await?;"),
+        ):
+            self.check_forbidden_replacements(
+                shell, "an unopened head gives serving its registers and definitions alone", original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "only serving reads the registers of an unopened head",
+            "        let read = read_capture::admit(&head, storage, ReadSelector::linearizable()).await?;",
+            ("        let read = read_capture::admit(head.registers(), storage, ReadSelector::linearizable()).await?;",))
         self.check_forbidden_replacements(
             shell, "the aligned owner admission needs no resolution gate (SHARD-v2 R52)",
             "    /// Admits the owner under the whole committed family mask",
@@ -293,7 +303,7 @@ class ReadShellTests(ShellCase):
             ("the placed handle uses the holder-confirmed head",
              "self.confirmed_heads.run(false, |_| async {", "self.heads.run(false, |_| async {"),
             ("the placed handle uses the holder-confirmed head",
-             "self.writes.confirmed_head().await.map(CapturedHead::from).map_err(not_held)", "self.current_head().await"),
+             "self.writes.confirmed_head().await.map(UnopenedHead::from).map_err(not_held)", "self.current_head().await"),
             ("direct confirmation requires a durable cut and fresh family masks",
              "self.through >= target", "self.through <= target"),
             ("direct confirmation requires a durable cut and fresh family masks",
@@ -1027,7 +1037,7 @@ class ReadShellTests(ShellCase):
         shell = "named-global-stream"
         for law, original, mutant in (
             ("the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)",
-             "let page = head.fold().meta.named_global_changes_through(keys, floor, after, head.fold().applied_version())?;", "let page = todo!();"),
+             "let page = fold.meta.named_global_changes_through(keys, floor, after, fold.applied_version())?;", "let page = todo!();"),
             ("the stream cursor takes the applied version and its restore incarnation (SHARD-v2 R60, R94)",
              "marker: Version(self.incarnation_at(through.0)),", "marker: Version(self.incarnation_at(self.head().basis.position())),"),
             ("the Home restore fold removes the undone generations (SHARD-v2 R60, R94)",

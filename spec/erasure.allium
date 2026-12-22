@@ -426,6 +426,8 @@ rule FamilyReadAdmitsCommittedErase {
 ---- Read-time family admission
 
 -- Every answer capture admits the committed family closure through one admission (DatabaseHandle::admit_replica_read, or admit_speculative_read for the speculative suffix) and masks the captured head with it.
+-- A source hands its head on unopened (UnopenedHead): the head gives its cut, registers and catalog, and only an admission opens it to rows.
+-- A local write cut is opened without an admission only when the database has neither a fork ancestor nor a lost predecessor.
 -- Each path that hands on an answer captured under one closure judges the closure again before the answer leaves, in exactly one of five ways.
 -- A single protected answer rechecks the closure at release (FamilyReadRelease, or SpeculativeReadRelease comparing the whole admission fingerprint).
 -- A change page rechecks the closure after the page is read and before it returns (require_current_family).

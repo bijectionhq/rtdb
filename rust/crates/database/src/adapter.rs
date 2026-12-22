@@ -193,7 +193,7 @@ impl DatabaseHandle {
     /// acknowledged, never recomputed here; a batch with no ledger entry recorded no erase, and is not found.
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained.
     pub async fn erase_status(
-        &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::CapturedHead, held: Option<u64>,
+        &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::UnopenedHead, held: Option<u64>,
     ) -> Result<rtdb_typed::purge::ErasureState> {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
@@ -211,7 +211,7 @@ impl DatabaseHandle {
 
     async fn live_erase_status(
         site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, erased: rtdb_value::coord::Cut,
-        head: &super::read_capture::CapturedHead, held: Option<u64>,
+        head: &super::read_capture::UnopenedHead, held: Option<u64>,
     ) -> Result<rtdb_typed::purge::ErasureState> {
         let Some(committed) = records.committed(erased.position()).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));

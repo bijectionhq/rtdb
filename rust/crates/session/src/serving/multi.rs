@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_database::{
     feeds::{ChangePage, Changes, MultiFollowerProgress},
-    held_read::HeldRead, read_capture::{CapturedHead, DatabaseRead},
+    held_read::HeldRead, read_capture::{CapturedHead, DatabaseRead, UnopenedHead},
     read_progress::InflightBasis,
     read_selector::ReadSelector,
     serving::{HostedFollower, HostedDatabase},
@@ -101,7 +101,7 @@ impl Attachment {
                 let start = self.placed.runtime_now();
                 let admitted = self.placed.handle().admit_read(self.placed.files(), at).await?;
                 let cut = self.placed.runtime_now();
-                let head = CapturedHead::from(admitted.head().clone());
+                let head = CapturedHead::from(&admitted);
                 let tables = head.all_tables()?;
                 let read = admitted.open_read(&tables).await?;
                 tracing::debug!(target: "rtdb::session::commit", resident_tables = tables.len(),
@@ -122,7 +122,7 @@ impl Attachment {
                     return Ok(None);
                 };
                 let cut = self.placed.runtime_now();
-                let resident = CapturedHead::from(admitted.head().clone()).all_tables()?;
+                let resident = CapturedHead::from(&admitted).all_tables()?;
                 let read = admitted.open_read(&resident).await?;
                 tracing::debug!(target: "rtdb::session::commit", resident_tables = resident.len(), local_write_cut = true,
                     write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
@@ -175,7 +175,7 @@ pub struct WritePort<'a>(&'a Attachment);
 pub struct FeedPort<'a>(&'a Attachment);
 
 impl QueryPort<'_> {
-    pub async fn current_head(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
+    pub async fn current_head(&self, cancellation: &CancellationToken) -> Result<UnopenedHead> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
                 self.0.placed.current_head().await

@@ -2985,3 +2985,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build and tests of `rtdb-cell-membership`, `rtdb-cell` and `rtdb-host` (new: `a_process_whose_member_record_is_anothers_stops_serving`) and the shell gate `membership` with its mutants.
 - verify(trust, adapter-api): a receipt namespace hashes its owner's exact layout and a request digest its domain and message, and `framing::apart` compares the domains of one hash at compile time. Nothing was compiled, elaborated, proved or run.
   Owes `lake build RTDB.Transaction.ReplyHashes`, Verus `reply_inputs` (+4 controls) and `decision_encoding`, link `--area decision_encoding` (+2 controls), `cargo test -p rtdb-trust -p rtdb-adapter-api` (`owners_of_distinct_actors_never_share_a_namespace`, the two request digest tests), census regeneration.
+
+- fix(database)!: a source hands on its head as `UnopenedHead`, and only a read admission opens it to rows. A loss successor's local write cut no longer skips the masks of its lost predecessor. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-database`, `rtdb-cell`, `rtdb-cell-due`, `rtdb-session`, `rtdb-adapter-server` and `rtdb-host` (new: `a_head_opens_alone_only_without_a_fork_or_a_lost_predecessor`), and the shell gates `owner-family-admission`, `view-cache`, `read-reply-edep`, `keyed-changes`, `erased-units` and `typed-place-hint` with their mutants.
+  No hosted test erases a row at a lost predecessor and then writes through its successor.

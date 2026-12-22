@@ -29,7 +29,7 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
     assert!(matches!(handle.status(), AttachmentHealth::Writing { writer_epoch, .. } if writer_epoch == expected_epoch));
     let confirmed = handle.linearizable_head().await.unwrap();
     assert_eq!(confirmed.cut().basis.database_id(), *id.as_bytes());
-    let read = read_capture::admit(&confirmed, &files, ReadSelector::latest()).await.unwrap();
+    let read = read_capture::admit(&handle.admit_replica_read(None).await.unwrap().mask(&confirmed), &files, ReadSelector::latest()).await.unwrap();
     let latest = read.cut();
     assert_eq!(latest.basis.database_id(), *id.as_bytes());
     assert_eq!(latest.basis.position(), expected_cut.0);
@@ -44,7 +44,7 @@ async fn an_applied_batch_read_stops_at_its_captured_head() {
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let database = DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await));
-    let head = database.current_head().await.unwrap();
+    let head = database.admit_replica_read(None).await.unwrap().mask(&database.current_head().await.unwrap());
     let after = head.cut().basis.position();
     let files = database.files();
     let batches = read_applied_batches(&head, &files, &cell.memory, &BTreeSet::new(), after, u64::MAX).await.unwrap();

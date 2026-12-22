@@ -1207,6 +1207,23 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (mutant,))
 
+    def test_a_source_head_opens_only_through_a_read_admission(self):
+        for law, original, mutant in (
+            ("a source's head opens to rows only inside the crate that admits reads",
+             'pub struct UnopenedHead(CapturedHead);', 'pub struct UnopenedHead(pub CapturedHead);'),
+            ('a head opens under the family closure or, for a database with no family but itself, as it stands',
+             ' && meta.succeeds_loss().is_none()', ''),
+            ('a head opens under the family closure or, for a database with no family but itself, as it stands',
+             '    pub(crate) fn opened_alone(', '    pub fn opened_alone('),
+            ('only a test makes a read head of a raw head state',
+             '#[cfg(any(test, feature = "test-support"))]\nimpl From<HeadState>', 'impl From<HeadState>'),
+            ("a cut view and a seat's current head hold the replayed head unopened",
+             'pub async fn current_head(&self) -> Result<UnopenedHead>', 'pub async fn current_head(&self) -> Result<CapturedHead>'),
+            ('a local write cut opens under the family closure unless the database stands alone',
+             '            None => head.opened(&self.observe_family_mask().await?),', '            None => head.unmasked(),'),
+        ):
+            self.check_rejected_replacements("owner-family-admission", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

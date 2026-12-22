@@ -529,8 +529,9 @@ impl HeadAccess {
         if position > floor.position {
             floor = RestorableFloor { position, time_micros: None };
         }
-        let (applied, home) = view.seat().replayed_head().await?;
-        let home = view.admission().mask(&CapturedHead::from(home));
+        let home = view.handle().current_head().await?;
+        let applied = home.applied_version();
+        let home = view.admission().mask(&home);
         let source = reader.views.opener().archive_source(database).await?;
         let archive = rtdb_writer::cut_evidence::HomeArchive::new(log, source);
         Ok(OwnerArchive {

@@ -57,7 +57,7 @@ impl HostedDatabase {
         }
         let head = self.linearizable_head().await?;
         let cut = head.cut();
-        let meta = &head.fold().meta;
+        let meta = &head.registers().fold().meta;
         let floor = meta
             .witnessed_lo()
             .unwrap_or(Timestamp::MIN)

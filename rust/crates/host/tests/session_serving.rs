@@ -958,7 +958,7 @@ async fn admit_from(writer: &Attachment, reply: Arc<CapturedHead>, at: ReadSelec
 /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
 async fn both_heads(writer: &Attachment, at: ReadSelector) -> [Arc<CapturedHead>; 2] {
     let mirrored = writer.placed().handle().mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
-    [Arc::new(mirrored), writer.placed().handle().coalesced_head().await.unwrap()]
+    [Arc::new(mirrored.unmasked()), Arc::new(writer.placed().handle().coalesced_head().await.unwrap().unmasked())]
 }
 
 #[tokio::test]
@@ -1092,7 +1092,7 @@ async fn a_read_before_an_erase_reads_the_row_absent_before_its_rewrite() {
 #[tokio::test]
 async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_holds_the_row() {
     let (_cell, _, writer, written, _, seat) = erased_in_a_flushed_file().await;
-    let head = writer.placed().handle().coalesced_head().await.unwrap();
+    let head = writer.placed().handle().coalesced_head().await.unwrap().unmasked();
     let notes = [TableRef::new("public", "notes")];
     let below = rtdb_database::read_capture::exact(&head, writer.placed().files(), written).await.unwrap().timed().unwrap();
     head.read(below, &notes).await.unwrap();
@@ -1326,7 +1326,7 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     clock.advance_to(20);
     let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
     let mirrored = child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
-    let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
+    let view = admit_from(&child, Arc::new(mirrored.unmasked()), ReadSelector::exact(written)).await.unwrap();
     assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
     clock.advance_to(30);
@@ -1336,7 +1336,7 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     let view = child.query().admit(ReadSelector::exact(written), Timestamp(30), &cancellation).await.unwrap();
     assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
     let mirrored = child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
-    let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
+    let view = admit_from(&child, Arc::new(mirrored.unmasked()), ReadSelector::exact(written)).await.unwrap();
     assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 }
 
@@ -1507,7 +1507,7 @@ async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_run
 
     let mirrored = writer.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("row writes leave the mirror serving");
     assert_eq!(mirrored.cut().basis.order(successor.applied_head().await.unwrap().cut().basis), Some(std::cmp::Ordering::Less), "the log ran ahead of the mirror");
-    let view = admit_from(&writer, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
+    let view = admit_from(&writer, Arc::new(mirrored.unmasked()), ReadSelector::exact(written)).await.unwrap();
     assert_eq!(view.cut().basis, written);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
 }
@@ -1525,7 +1525,7 @@ async fn an_old_exact_cut_is_served_from_the_mirror_past_flushes_and_a_history_w
     let at = ReadSelector::exact(written);
     let reply = writer.placed().handle().mirrored_head(at).await.unwrap().expect("floor raises past the mirror leave it serving");
     assert_eq!(reply.cut().basis.order(successor.applied_head().await.unwrap().cut().basis), Some(std::cmp::Ordering::Less), "the log ran ahead of the mirror");
-    let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
+    let view = admit_from(&writer, Arc::new(reply.unmasked()), at).await.unwrap();
     assert_eq!(view.cut().basis, written);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
 }
@@ -1541,7 +1541,7 @@ async fn an_exact_cut_the_mirror_still_covers_is_served_from_it_however_far_the_
 
     let at = ReadSelector::exact(first.basis);
     let reply = writer.placed().handle().mirrored_head(at).await.unwrap().expect("a quiet writer's mirror serves");
-    let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
+    let view = admit_from(&writer, Arc::new(reply.unmasked()), at).await.unwrap();
     assert_eq!(view.cut().basis, first.basis);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
 }
@@ -4659,7 +4659,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     let kept_put = submit_typed!(&writer, epoch, 3, vec![note_write(b"kept", Some("live"))]).basis.position();
 
     let handle = DatabaseHandle::open(std::sync::Arc::new(writer));
-    let head = handle.current_head().await.unwrap();
+    let head = handle.current_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = |after, through| AdapterChangesRequest {
         columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
@@ -4715,7 +4715,7 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
         note_write(b"c", Some("first")), note_write(b"a", Some("second")), note_write(b"b", Some("third")),
     ]).basis.position();
     let handle = DatabaseHandle::open(Arc::new(writer));
-    let head = handle.current_head().await.unwrap();
+    let head = handle.current_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: Vec::new(), after: declared, after_event: None, pinned_rows: Default::default(), scan_events: None,
@@ -4770,7 +4770,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
         after_event: None, pinned_rows: Default::default(), scan_events: None, through: None, scope: ReaderScope::Unrestricted,
     };
     let page = async |request: &AdapterChangesRequest| {
-        let head = seat.handle().current_head().await.unwrap();
+        let head = seat.handle().current_head().await.unwrap().unmasked();
         let AdapterChanges::Touches { touches, through, through_event, .. } =
             read_adapter_changes(&head, &files, request).await.unwrap() else { panic!("the window is retained") };
         (touches, through, through_event)
@@ -5105,7 +5105,7 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
     }
 
     let read = |handle: DatabaseHandle| async move {
-        let head = handle.current_head().await.unwrap();
+        let head = handle.current_head().await.unwrap().unmasked();
         let files = handle.files();
         let cut_at = |time| ReadSelector::as_of(time);
         let interior = rtdb_database::read_capture::resolve(&head, &files, cut_at(undone.system_time)).await.unwrap_err();
@@ -5157,7 +5157,7 @@ async fn a_time_pin_inside_an_undone_interval_keeps_the_floor_at_the_restore_cap
     assert!(raised.floor.position <= cap.position());
 
     let handle = DatabaseHandle::open(Arc::new(cell.reader(db).await));
-    let head = handle.current_head().await.unwrap();
+    let head = handle.current_head().await.unwrap().unmasked();
     let files = handle.files();
     assert_eq!(rtdb_database::read_capture::exact(&head, &files, cap).await.unwrap().basis, cap);
     let refused = rtdb_database::read_capture::resolve(&head, &files, ReadSelector::as_of(undone.system_time)).await.unwrap_err();
@@ -5221,7 +5221,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     assert!(second.basis.position() < third.basis.position() && third.basis.position() < m1);
 
     let handle1 = DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await));
-    let head1 = handle1.coalesced_head().await.unwrap();
+    let head1 = handle1.coalesced_head().await.unwrap().unmasked();
     let files1 = handle1.files();
     let exact_refused = rtdb_database::read_capture::exact(&head1, &files1, third.basis).await.unwrap_err();
     assert_eq!(exact_refused.code.name, rtdb_value::error::CUT_UNDONE);
@@ -5250,7 +5250,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     assert_eq!(writer.applied_head().await.unwrap().meta.restores().last().unwrap().previous_marker, Some(m1), "nested restore links its predecessor marker");
 
     let handle2 = DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await));
-    let head2 = handle2.coalesced_head().await.unwrap();
+    let head2 = handle2.coalesced_head().await.unwrap().unmasked();
     let files2 = handle2.files();
     for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {
         let exact_err = rtdb_database::read_capture::exact(

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::cut_views::CutView;
 use logkeeper_contract::{Head, PoolId};
-use rtdb_database::{delivery::cleared::Cleared, read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_database::{delivery::cleared::Cleared, read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles};
 use rtdb_history::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
@@ -77,7 +77,7 @@ impl OwnerArchive {
         if owner != HOME_OWNER || database != self.archive.log().database() {
             return Err(owner_certificate_required(self.home.cut().basis.version()));
         }
-        Ok(self.view.admission().admit_owner(&self.home))
+        Ok(self.view.admission().admit_owner(&UnopenedHead::from(&self.home)))
     }
 
     pub fn files(&self) -> DatabaseFiles { self.view.handle().files() }
@@ -99,7 +99,7 @@ impl OwnerArchive {
         if owner != HOME_OWNER {
             return Err(owner_certificate_required(Version(cut.version)));
         }
-        Ok(self.view.admission().admit_owner(&self.home))
+        Ok(self.view.admission().admit_owner(&UnopenedHead::from(&self.home)))
     }
 
     pub async fn live_owner(&self, cells: &CellRange) -> Result<LiveOwner> {

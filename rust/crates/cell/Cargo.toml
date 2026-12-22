@@ -70,6 +70,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-writer = { workspace = true, features = ["test-support"] }
 rtdb-trust = { workspace = true, features = ["test-support"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }

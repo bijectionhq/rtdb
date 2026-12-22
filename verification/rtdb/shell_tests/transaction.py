@@ -1552,8 +1552,8 @@ class TransactionShellTests(ShellCase):
             ("the binding mint address write exception is limited to the exact admitted key",
              "if *table == rtdb_typed::erase::binding::table()", "if true"),
             ("opening the minting cell reads only the captured catalog",
-             "let cell = rtdb_tx::typed::placer::place_row(head.state(), table, key)",
-             "let binding = self.read_unit_binding(key).await?;\\n        let cell = rtdb_tx::typed::placer::place_row(head.state(), table, key)"),
+             "let cell = head.place_row(table, key)",
+             "let binding = self.read_unit_binding(key).await?;\\n        let cell = head.place_row(table, key)"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
