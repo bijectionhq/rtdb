@@ -5,7 +5,7 @@
 //! A grant is speculative until the caller stages its record.
 
 use rtdb_tx::{
-    system_time::TimeReq,
+    system_time::{TimeReq, earliest, predecessor},
     time_window::{TimeWindow, WindowFit},
     transact::GrantedTime,
 };
@@ -54,12 +54,13 @@ verus! {
 }
 
 /// A replayable cursor over an entire prevalidated parallel batch.
-/// The next grant needs only these four fields, independent of batch size.
+/// The least assignable tick encodes the previous time in one word.
+/// Only an empty batch can carry an exhausted clock into next().
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) struct Batch {
     first: Version,
-    previous: Option<Timestamp>,
+    bound: i64,
     floor: Timestamp,
     count: usize,
 }
@@ -68,13 +69,15 @@ pub(super) struct Batch {
 verus! {
     impl Batch {
         pub(super) closed spec fn state(self) -> (Version, Option<Timestamp>, Timestamp, usize) {
-            (self.first, self.previous, self.floor, self.count)
+            let previous = if self.bound == i64::MIN { None }
+                else { Some(Timestamp((self.bound - 1) as i64)) };
+            (self.first, previous, self.floor, self.count)
         }
 
         #[verifier::type_invariant]
         closed spec fn fits(&self) -> bool {
             self.count == 0 || (self.first.0 + self.count <= i64::MAX + 1
-                && start(self.previous, self.floor) + self.count <= i64::MAX)
+                && start(self.state().1, self.floor) + self.count <= i64::MAX)
         }
 
         pub(super) open spec fn member(&self, i: int) -> (Grant, TransactionKey) {
@@ -123,11 +126,15 @@ impl Iterator for Batch {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&*self); }
         if self.count == 0 { return None; }
-        let (grant, at) = issue(self.first, self.previous, self.floor, TimeWindow::OPEN);
+        let previous = match predecessor(self.bound) {
+            Some(t) => Some(Timestamp(t)),
+            None => None,
+        };
+        let (grant, at) = issue(self.first, previous, self.floor, TimeWindow::OPEN);
         let key = self.first.transaction_key(at?)?;
         *self = Self {
             first: Version(self.first.0 + 1),
-            previous: Some(key.system_time),
+            bound: key.system_time.0 + 1,
             floor: self.floor,
             count: self.count - 1,
         };
@@ -205,13 +212,17 @@ impl Sequencer {
                 && next + count <= u64::MAX + 1 && first.0 + count <= i64::MAX + 1
                 && start(previous, floor) + count <= i64::MAX)),
             out matches Ok(batch) ==> {
-                &&& batch.state() == (first, previous, floor, count)
+                &&& batch.state() == (first,
+                    if previous == Some(Timestamp(i64::MAX)) { Some(Timestamp((i64::MAX - 1) as i64)) }
+                    else { previous },
+                    floor, count)
                 &&& batch.remaining() == batch.items()
             },
     ))]
     pub(super) fn batch(&self, next: u64, first: Version, previous: Option<Timestamp>, floor: Timestamp, count: usize)
         -> Result<Batch, Fault>
     {
+        let bound = earliest(match previous { Some(t) => Some(t.0), None => None });
         if count > 0 {
             self.check(first)?;
             let more = (count - 1) as u64;
@@ -219,10 +230,10 @@ impl Sequencer {
             if next.checked_add(more).is_none() || Version(end).tx_id().is_none() {
                 return Err(Fault::Exhausted);
             }
-            let Some(at) = issue(first, previous, floor, TimeWindow::OPEN).1 else { return Err(Fault::Exhausted); };
-            if at.0 as i128 + more as i128 >= i64::MAX as i128 { return Err(Fault::Exhausted); }
+            let at = floor.0.max(bound);
+            if at as i128 + more as i128 >= i64::MAX as i128 { return Err(Fault::Exhausted); }
         }
-        Ok(Batch { first, previous, floor, count })
+        Ok(Batch { first, bound, floor, count })
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(

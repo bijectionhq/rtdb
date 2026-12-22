@@ -1,5 +1,5 @@
 {
-  "summary": "Typed grant assignment, half-open windows and constant-space reservation preflight after recovery, repeated traversal and signed transaction keys through staging and replay.",
+  "summary": "Exact one-word assignment clock, half-open windows and parallel reservation after recovery, repeated traversal and signed transaction keys through staging and replay.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -40,6 +40,16 @@
     "proof::laws::before_bound": "verification/verus/system_time/laws.rs",
     "proof::transact::GrantedTime::assigned": "rust/crates/tx/src/model/granted.rs",
     "proof::time_window::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
+    "proof::production::earliest": "rust/crates/tx/src/system_time.rs",
+    "proof::production::predecessor": "rust/crates/tx/src/system_time.rs",
+    "proof::production::finish_assignment": "rust/crates/tx/src/system_time.rs",
+    "proof::production::supplied_bound": "rust/crates/tx/src/system_time.rs",
+    "proof::laws::clock_quotient": "verification/verus/system_time/laws.rs",
+    "proof::laws::predecessor_roundtrip": "verification/verus/system_time/laws.rs",
+    "proof::laws::first_uses_the_clock": "verification/verus/system_time/laws.rs",
+    "proof::laws::an_advancing_clock_is_used_unchanged": "verification/verus/system_time/laws.rs",
+    "proof::laws::every_automatic_assignment_advances": "verification/verus/system_time/laws.rs",
+    "proof::laws::the_maximum_cannot_be_advanced": "verification/verus/system_time/laws.rs",
     "proof::production::assign": "rust/crates/tx/src/system_time.rs",
     "proof::laws::no_assignment_uses_the_open_endpoint": "verification/verus/system_time/laws.rs",
     "proof::laws::hints_clamp_before_stepping_past_the_predecessor": "verification/verus/system_time/laws.rs",
@@ -74,8 +84,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "at.0 as i128 + more as i128",
-          "replace": "at.0 as i128 + count as i128"
+          "find": "at as i128 + more as i128",
+          "replace": "at as i128 + count as i128"
         }
       ],
       "expect": [
@@ -266,8 +276,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "previous: Some(key.system_time),",
-          "replace": "previous: self.previous,"
+          "find": "bound: key.system_time.0 + 1,",
+          "replace": "bound: self.bound,"
         }
       ],
       "expect": [
@@ -486,32 +496,34 @@
       ]
     },
     "reuse_the_previous_tick": {
+      "defect": "The earliest available tick repeats its predecessor.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "last.checked_add(1)",
-          "replace": "Some(last)"
+          "find": "last.checked_add(1).unwrap_or(i64::MAX)",
+          "replace": "last"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "function": "automatic_time",
+          "function": "earliest",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "reuse_the_previous_tick_with_weakened_contract": {
+      "defect": "The code and its local specification both allow reuse of the last tick.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "last.checked_add(1)",
-          "replace": "Some(last)"
+          "find": "last.checked_add(1).unwrap_or(i64::MAX)",
+          "replace": "last"
         },
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "if last == i64::MAX { None } else { Some((last + 1) as i64) }",
-          "replace": "Some(last)"
+          "find": "Some(last) if last < i64::MAX => (last + 1) as i64,",
+          "replace": "Some(last) if last < i64::MAX => last,"
         }
       ],
       "expect": [
@@ -521,90 +533,67 @@
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "assign",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
           "category": "postcondition not satisfied"
         },
         {
           "file": "verification/verus/system_time/laws.rs",
-          "function": "every_automatic_assignment_advances",
+          "function": "clock_quotient",
           "category": "assertion failed"
         },
         {
           "file": "verification/verus/system_time/laws.rs",
-          "function": "a_stalled_clock_advances_one_tick",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/system_time/laws.rs",
-          "function": "the_maximum_cannot_be_advanced",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/system_time/laws.rs",
-          "function": "a_supplied_time_may_lead_now",
+          "function": "predecessor_roundtrip",
           "category": "assertion failed"
         }
       ]
     },
     "admit_a_tied_timestamp": {
+      "defect": "A tied candidate slips through unchanged.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "        Some(last) => last < candidate,\n        None => true,\n    }\n}",
-          "replace": "        Some(last) => last <= candidate,\n        None => true,\n    }\n}"
+          "find": "finish_assignment(earliest(previous).max(candidate))",
+          "replace": "finish_assignment(match previous { Some(last) if last == candidate => candidate, _ => earliest(previous).max(candidate) })"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "function": "advances",
+          "function": "assign",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "admit_a_tied_timestamp_with_weakened_contracts": {
+      "defect": "A tie is admitted and both assignment postconditions are weakened.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "        Some(last) => last < candidate,\n        None => true,\n    }\n}",
-          "replace": "        Some(last) => last <= candidate,\n        None => true,\n    }\n}"
+          "find": "finish_assignment(earliest(previous).max(candidate))",
+          "replace": "finish_assignment(match previous { Some(last) if last == candidate => candidate, _ => earliest(previous).max(candidate) })"
         },
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "        Some(last) => last < candidate,\n        None => true,\n    },",
-          "replace": "        Some(last) => last <= candidate,\n        None => true,\n    },"
+          "find": "if candidate <= predecessor as int",
+          "replace": "if candidate < predecessor as int"
         },
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "Some(last) if candidate <= last =>",
-          "replace": "Some(last) if candidate < last =>"
+          "find": "Some(last) => last < requested",
+          "replace": "Some(last) => last <= requested"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "assign",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "issue",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "assign",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/system_time/laws.rs",
-          "function": "every_automatic_assignment_advances",
-          "category": "assertion failed"
         },
         {
           "file": "verification/verus/system_time/laws.rs",
           "function": "a_stalled_clock_advances_one_tick",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/system_time/laws.rs",
-          "function": "the_maximum_cannot_be_advanced",
           "category": "assertion failed"
         },
         {
@@ -614,7 +603,47 @@
         },
         {
           "file": "verification/verus/system_time/laws.rs",
-          "function": "a_supplied_time_must_follow_its_predecessor",
+          "function": "a_witness_behind_the_speculative_predecessor_steps_one_past_it",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "before_bound",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "clock_quotient",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "every_automatic_assignment_advances",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "hints_clamp_before_stepping_past_the_predecessor",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "mapped_batch",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "predecessor_roundtrip",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "the_maximum_cannot_be_advanced",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/link_projection.rs",
+          "function": "time_assignment_projects_to_the_link",
           "category": "assertion failed"
         }
       ]
@@ -652,17 +681,18 @@
       ]
     },
     "lose_the_predecessor_time": {
+      "defect": "The selected candidate ignores predecessor order.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "find": "Some(last) if !advances(previous, candidate) => last.checked_add(1),",
-          "replace": "Some(last) if false => last.checked_add(1),"
+          "find": "finish_assignment(earliest(previous).max(candidate))",
+          "replace": "finish_assignment(candidate)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "function": "automatic_time",
+          "function": "assign",
           "category": "postcondition not satisfied"
         }
       ]
@@ -680,6 +710,74 @@
           "file": "rust/crates/tx/src/system_time.rs",
           "function": "assign",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revive_exhausted_clock": {
+      "defect": "A predecessor at the open endpoint incorrectly permits the last signed tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": ".unwrap_or(i64::MAX)",
+          "replace": ".unwrap_or(i64::MAX - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_earliest_tick": {
+      "defect": "A fresh clock cannot assign the minimum tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "None => i64::MIN,\n    }\n}",
+          "replace": "None => i64::MIN + 1,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "misdecode_clock": {
+      "defect": "Decoding a successful grant loses one tick of predecessor order.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "bound.checked_sub(1)",
+          "replace": "bound.checked_sub(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_ignores_initial_bound": {
+      "defect": "Parallel preflight ignores the initial predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "let at = floor.0.max(bound);",
+          "replace": "let at = floor.0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     }

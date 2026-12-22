@@ -967,7 +967,7 @@ class WriterShellTests(ShellCase):
             ("the next grant uses the adjacent version and the last successful time",
              "first: Version(self.first.0 + 1),", "first: self.first,"),
             ("the next grant uses the adjacent version and the last successful time",
-             "previous: Some(key.system_time),", "previous: self.previous,"),
+             "bound: key.system_time.0 + 1,", "bound: self.bound,"),
             ("one witnessed floor and the prior assignment determine every granted time",
              "Err(_) => (WindowFit::Inside, None)", "Err(_) => (WindowFit::Inside, previous)"),
             ("planning visits the same prevalidated cursor as staging and retains the preceding key",

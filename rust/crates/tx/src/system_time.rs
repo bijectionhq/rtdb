@@ -3,31 +3,29 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Least admissible clock tick, with MAX representing exhaustion.
+/// The last two predecessor values have identical future assignments.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match previous {
-        Some(last) => last < candidate,
-        None => true,
+        Some(last) if last < i64::MAX => (last + 1) as i64,
+        Some(_) => i64::MAX,
+        None => i64::MIN,
     },
 ))]
-pub(crate) fn advances(previous: Option<i64>, candidate: i64) -> bool {
+pub fn earliest(previous: Option<i64>) -> i64 {
     match previous {
-        Some(last) => last < candidate,
-        None => true,
+        Some(last) => last.checked_add(1).unwrap_or(i64::MAX),
+        None => i64::MIN,
     }
 }
 
+/// Canonical predecessor of a clock bound. Exact for every bound
+/// admitting an assignment. The exhausted bound represents MAX - 1.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match previous {
-        Some(last) if candidate <= last =>
-            if last == i64::MAX { None } else { Some((last + 1) as i64) },
-        _ => Some(candidate),
-    },
+    ensures out == if bound == i64::MIN { None } else { Some((bound - 1) as i64) },
 ))]
-pub(crate) fn automatic_time(previous: Option<i64>, candidate: i64) -> Option<i64> {
-    match previous {
-        Some(last) if !advances(previous, candidate) => last.checked_add(1),
-        _ => Some(candidate),
-    }
+pub fn predecessor(bound: i64) -> Option<i64> {
+    bound.checked_sub(1)
 }
 
 pub const DEFAULT_SYSTEM_TIME_LEAD_MICROS: u64 = 0;
@@ -109,10 +107,7 @@ pub fn assign(
             if hint < bound { hint } else { bound }
         }
     };
-    match automatic_time(previous, candidate) {
-        Some(assigned) => finish_assignment(assigned),
-        None => Err(TimeRefusal::Exhausted),
-    }
+    finish_assignment(earliest(previous).max(candidate))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -1437,7 +1437,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "no decoder requires a frame's time to advance strictly past its predecessor's",
-            "previous.is_some_and(|last| time.0 < last)", ("!system_time::advances(previous, time.0)",),
+            "previous.is_some_and(|last| time.0 < last)", ("time.0 < system_time::earliest(previous)",),
         )
         self.check_rejected_replacements(
             shell, "a time resolves to the last position whose batch time is at or below it",

@@ -1365,3 +1365,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Regenerate `tools/crate-graph/persisted-names.json`, which lacks `rtdb.data.v1.Capabilities.logkeeper_revision=7` (generation not run).
   The shell rules in `verification/rtdb/shells` that read `rust/proto/data/read.proto` or the adapter's `verbs.rs` need a rerun.
   No image was built, so the compiled value has not been compared with the image label.
+- refactor(writer): run `the_parallel_clock_reconstructs_raw_predecessors_only_on_success`,
+  the transaction clock tests and the `funded-clock-range` and `version-time` shell controls
+  when authorized. The Verus kernel proofs cover the signed code, successful round trips
+  and both batch passes. The native tests and shell controls remain unexecuted.

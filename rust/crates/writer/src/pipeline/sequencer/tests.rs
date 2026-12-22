@@ -43,6 +43,28 @@ fn both_batch_passes_match_separate_reservations_including_controls() {
 }
 
 #[test]
+fn the_parallel_clock_reconstructs_raw_predecessors_only_on_success() {
+    let seq = home(Version(0));
+    let floor = Timestamp(i64::MIN);
+    for previous in [None, Some(Timestamp(i64::MIN)), Some(Timestamp(i64::MAX - 2))] {
+        let single = seq.grant(Version(1), previous, floor, TimeWindow::OPEN).unwrap();
+        let mut batch = seq.batch(1, Version(1), previous, floor, 1).unwrap();
+        let (grant, key) = batch.next().unwrap();
+        assert_eq!(grant, single);
+        assert_eq!(grant.time.predecessor, previous);
+        assert_eq!(grant.time.assigned(), Ok(key.system_time));
+        assert_eq!(batch.next(), None);
+    }
+    for previous in [Some(Timestamp(i64::MAX - 1)), Some(Timestamp(i64::MAX))] {
+        let single = seq.grant(Version(1), previous, floor, TimeWindow::OPEN).unwrap();
+        assert_eq!(single.time.predecessor, previous);
+        assert_eq!(single.time.assigned(), Err(TimeRefusal::Exhausted));
+        assert_eq!(seq.batch(1, Version(1), previous, floor, 1), Err(Fault::Exhausted));
+        assert_eq!(seq.batch(1, Version(1), previous, floor, 0).unwrap().next(), None);
+    }
+}
+
+#[test]
 fn plan_checks_both_inclusive_position_limits_and_the_excluded_time_end() {
     let seq = home(Version(0));
     let last_id = i64::MAX as u64;

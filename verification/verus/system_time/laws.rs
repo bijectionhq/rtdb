@@ -1,4 +1,4 @@
-use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, advances, automatic_time};
+use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, earliest, predecessor};
 use crate::{coord::Version, cursor, sequencer::{self, Fault}, version_line};
 use crate::time_window::{TimeWindow, WindowFit};
 use crate::timestamp::Timestamp;
@@ -15,14 +15,31 @@ pub fn no_assignment_uses_the_open_endpoint() {
     assert(hinted == Err(TimeRefusal::Exhausted));
 }
 
-// RETIRED with e8fb8ba837 (E:243, explicit client time removed by design): LAW TIME-EXPLICIT-LEAD
-// (`explicit_time_has_an_inclusive_lead_bound`: an explicit time is admitted up to `observed + lead` inclusive, refused
-// `LeadsTooFar` beyond it and `NotAfterPredecessor` at a tie) and its controls `accept_an_explicit_time_beyond_lead` and
-// `admit_an_explicit_tie`. `TimeReq::Explicit` no longer exists, so no request names a time to bound or refuse. The
-// predecessor law survives on the Observed and Hint arms: `assign` steps one tick past the predecessor
-// (`automatic_time`), bound by `a_tied_time_does_not_advance`, `a_stalled_clock_advances_one_tick` and
-// `a_witnessed_time_is_the_least_time_at_the_witness_and_after_the_predecessor`, with the re-pointed control
-// `lose_the_predecessor_time`.
+// A single request distinguishes any two codes. Equal codes answer every
+// observed and hinted request identically, even when both clocks have run out.
+pub fn clock_quotient(a: Option<i64>, b: Option<i64>, lead: Option<u64>, req: TimeReq) {
+    let x = earliest(a);
+    let y = earliest(b);
+    let left = assign(lead, a, req);
+    let right = assign(lead, b, req);
+    let probe_a = assign(None, a, TimeReq::Observed(i64::MIN));
+    let probe_b = assign(None, b, TimeReq::Observed(i64::MIN));
+    assert((probe_a == probe_b) == (x == y));
+    assert(x == y ==> left == right);
+}
+
+// Every code occurs and a successful assignment carries enough information
+// to recover exactly the predecessor recorded in the transaction frame.
+pub fn predecessor_roundtrip(code: i64, old: Option<i64>, lead: Option<u64>, req: TimeReq) {
+    let decoded = predecessor(code);
+    let encoded = earliest(decoded);
+    assert(encoded == code);
+    let bound = earliest(old);
+    let raw = predecessor(bound);
+    let assigned = assign(lead, old, req);
+    assert((raw == old) == (old != Some(i64::MAX)));
+    assert(assigned is Ok ==> bound < i64::MAX && raw == old);
+}
 
 pub fn hints_clamp_before_stepping_past_the_predecessor() {
     let clamped = assign(Some(10), Some(90), TimeReq::Hint { hint: 300, observed: 100 });
@@ -33,62 +50,46 @@ pub fn hints_clamp_before_stepping_past_the_predecessor() {
 
 // LAW TIME-SYSTEM-STRICT. A read basis names a transaction by its system time, so a tie never advances.
 pub fn a_tied_time_does_not_advance(previous: i64) {
-    let tied = advances(Some(previous), previous);
-    assert(!tied);
+    let tied = assign(None, Some(previous), TimeReq::Observed(previous));
+    assert(tied != Ok(previous));
 }
 
 // LAW TIME-SYSTEM-FIRST.
 pub fn first_uses_the_clock(candidate: i64) {
-    let assigned = automatic_time(None, candidate);
-    assert(assigned == Some(candidate));
+    let assigned = assign(None, None, TimeReq::Observed(candidate));
+    assert(assigned == if candidate < i64::MAX { Ok(candidate) } else { Err(TimeRefusal::Exhausted) });
 }
 
 // LAW TIME-SYSTEM-CLOCK.
 pub fn an_advancing_clock_is_used_unchanged(previous: i64, candidate: i64)
-    requires previous < candidate,
+    requires previous < candidate < i64::MAX,
 {
-    let assigned = automatic_time(Some(previous), candidate);
-    assert(assigned == Some(candidate));
+    let assigned = assign(None, Some(previous), TimeReq::Observed(candidate));
+    assert(assigned == Ok(candidate));
 }
 
 // LAW TIME-SYSTEM-MONOTONIC.
 pub fn every_automatic_assignment_advances(previous: i64, candidate: i64) {
-    let assigned = automatic_time(Some(previous), candidate);
-    if let Some(time) = assigned {
+    let assigned = assign(None, Some(previous), TimeReq::Observed(candidate));
+    if let Ok(time) = assigned {
         assert(previous < time);
     }
 }
 
 // LAW TIME-SYSTEM-MINIMAL.
 pub fn a_stalled_clock_advances_one_tick(previous: i64, candidate: i64)
-    requires candidate <= previous, previous < i64::MAX,
+    requires candidate <= previous, previous + 1 < i64::MAX,
 {
-    let assigned = automatic_time(Some(previous), candidate);
-    assert(assigned.is_some() && assigned.unwrap() as int == previous as int + 1);
+    let assigned = assign(None, Some(previous), TimeReq::Observed(candidate));
+    assert(assigned == Ok((previous + 1) as i64));
 }
 
 // LAW TIME-SYSTEM-EXHAUSTION.
 pub fn the_maximum_cannot_be_advanced(candidate: i64) {
-    let assigned = automatic_time(Some(i64::MAX), candidate);
-    assert(assigned.is_none());
-}
-
-// LAW TIME-SUPPLIED-STRICT. A supplied time that does not follow its predecessor's is refused.
-pub fn a_supplied_time_must_follow_its_predecessor(previous: i64, candidate: i64)
-    requires candidate <= previous,
-{
-    let admitted = advances(Some(previous), candidate);
-    assert(!admitted);
-}
-
-// LAW TIME-SUPPLIED-FUTURE. As in XTDB, a supplied time that follows its predecessor is admitted however far it
-// leads now, and the automatic time after it steps one tick past it.
-pub fn a_supplied_time_may_lead_now(previous: i64, candidate: i64, now: i64)
-    requires previous < candidate, now < candidate, candidate < i64::MAX,
-{
-    let admitted = advances(Some(previous), candidate);
-    let following = automatic_time(Some(candidate), now);
-    assert(admitted && following == Some((candidate + 1) as i64));
+    let last = assign(None, Some(i64::MAX - 1), TimeReq::Observed(candidate));
+    let open = assign(None, Some(i64::MAX), TimeReq::Observed(candidate));
+    assert(last == Err(TimeRefusal::Exhausted));
+    assert(open == last);
 }
 
 pub fn an_advancing_hint_without_a_lead_limit_is_used_unchanged(previous: i64, hint: i64, observed: i64)
