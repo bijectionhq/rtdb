@@ -1,5 +1,5 @@
 {
-  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of the head that serves or owes no row, and a receipt opens only with the token of the prefix it was read from (RTDB System.Multi.SuccessionTokens evidence_answer).",
+  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of the head that serves or owes no row, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -16,6 +16,7 @@
     "proof::receipt_evidence::reads_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_owned": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::Prefix::of": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::CurrentReceipts::of_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::CurrentReceipts::of_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::CurrentReceipts::of_owner": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
@@ -34,7 +35,8 @@
     "proof::laws::foreign_seat_has_no_evidence": "verification/verus/receipt_evidence/laws.rs",
     "proof::laws::lost_append_has_no_evidence_until_it_is_applied": "verification/verus/receipt_evidence/laws.rs",
     "proof::laws::opened_receipt": "verification/verus/receipt_evidence/laws.rs",
-    "proof::laws::stale_prefix_opens_nothing": "verification/verus/receipt_evidence/laws.rs"
+    "proof::laws::stale_prefix_opens_nothing": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::foreign_database_opens_nothing": "verification/verus/receipt_evidence/laws.rs"
   },
   "controls": {
     "new_seat_owes_nothing": {
@@ -229,8 +231,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "find": "if self.applied == current.applied { Some(self.receipt) } else { None }",
-          "replace": "Some(self.receipt)"
+          "find": "if self.prefix.database == current.prefix.database && self.prefix.applied == current.prefix.applied {",
+          "replace": "if self.prefix.database == current.prefix.database {"
         }
       ],
       "expect": [
@@ -271,6 +273,23 @@
         {
           "file": "verification/verus/receipt_evidence/laws.rs",
           "function": "covered_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_opens_for_another_database": {
+      "defect": "Evidence of one database opens a receipt of another at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "if self.prefix.database == current.prefix.database && self.prefix.applied == current.prefix.applied {",
+          "replace": "if self.prefix.applied == current.prefix.applied {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "open",
           "category": "postcondition not satisfied"
         }
       ]

@@ -25,29 +25,50 @@ fn reads_settled(through: u64, applied: u64) -> bool { through == applied }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (owner && (serves || covered))))]
 fn reads_owned(owner: bool, serves: bool, covered: bool) -> bool { owner && (serves || covered) }
 
-/// Evidence that a receipt in the prefix applied through its position is the one the log gives. Only this file forms it.
+/// One database's log applied through one position: what a receipt was read from, and what the evidence is about.
+#[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-pub(crate) struct CurrentReceipts {
-    applied: u64,
+pub(crate) struct Prefix {
+    pub(super) database: u128,
+    pub(super) applied: u64,
 }
 
-/// A receipt read from the prefix applied through its position. It answers a caller only with the evidence of that
-/// position.
+/// Evidence that a receipt in its prefix is the one the log gives. Only this file forms it.
+///
+/// It is true at the moment it was taken: when the lease was judged, or when the register or the log's end was read. It
+/// is not a lease, and nothing extends it. A request takes it after it arrived, so an answer it opens was the log's answer
+/// at a moment between the request and its reply, which is all a retry asks. No request may use the evidence another one
+/// took: it is not `Clone`, and its holders ([`crate::opener::ReceiptDirectory`], the retries that joined one group) live
+/// for the requests they opened it for. What is checked again at use is the prefix ([`Recorded::open`]), so evidence taken
+/// before the writer applied more opens nothing read after. A writer that sees its fence before it replies also withholds
+/// the answer (`Origin::send_live`).
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub(crate) struct CurrentReceipts {
+    prefix: Prefix,
+}
+
+/// A receipt read from its prefix. It answers a caller only with the evidence of that prefix.
 pub(crate) struct Recorded<T> {
-    applied: u64,
+    prefix: Prefix,
     receipt: T,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
     impl CurrentReceipts {
-        pub(super) closed spec fn position(self) -> u64 { self.applied }
+        pub(super) closed spec fn prefix(self) -> Prefix { self.prefix }
     }
 
     impl<T> Recorded<T> {
-        pub(super) closed spec fn position(self) -> u64 { self.applied }
+        pub(super) closed spec fn prefix(self) -> Prefix { self.prefix }
         pub(super) closed spec fn held(self) -> T { self.receipt }
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Prefix {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.database == database, out.applied == applied))]
+    pub(super) fn of(database: u128, applied: u64) -> Self { Self { database, applied } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -55,58 +76,65 @@ impl CurrentReceipts {
     /// The log was read to its end at `end`, on a segment no successor had fenced, and the prefix holds it all.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (end <= applied),
-            out matches Some(current) ==> current.position() == applied,
+            out.is_some() == (end <= prefix.applied),
+            out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_log(end: u64, applied: u64) -> Option<Self> {
-        if reads_log(end, applied) { Some(Self { applied }) } else { None }
+    pub(super) fn of_log(end: u64, prefix: Prefix) -> Option<Self> {
+        if reads_log(end, prefix.applied) { Some(Self { prefix }) } else { None }
     }
 
     /// The register settles the database at `through`, and the prefix is the one it settles.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (through == applied),
-            out matches Some(current) ==> current.position() == applied,
+            out.is_some() == (through == prefix.applied),
+            out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_settled(through: u64, applied: u64) -> Option<Self> {
-        if reads_settled(through, applied) { Some(Self { applied }) } else { None }
+    pub(super) fn of_settled(through: u64, prefix: Prefix) -> Option<Self> {
+        if reads_settled(through, prefix.applied) { Some(Self { prefix }) } else { None }
     }
 
     /// The lease or the register names this seat, and it serves or owes no row above the prefix.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (owner && (serves || covered)),
-            out matches Some(current) ==> current.position() == applied,
+            out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_owner(owner: bool, serves: bool, covered: bool, applied: u64) -> Option<Self> {
-        if reads_owned(owner, serves, covered) { Some(Self { applied }) } else { None }
+    pub(super) fn of_owner(owner: bool, serves: bool, covered: bool, prefix: Prefix) -> Option<Self> {
+        if reads_owned(owner, serves, covered) { Some(Self { prefix }) } else { None }
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> Recorded<T> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.position() == applied, out.held() == receipt))]
-    pub(super) fn at(applied: u64, receipt: T) -> Self { Self { applied, receipt } }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.prefix() == prefix, out.held() == receipt))]
+    pub(super) fn at(prefix: Prefix, receipt: T) -> Self { Self { prefix, receipt } }
 
-    /// The receipt, if `current` is the evidence of the prefix it was read from.
+    /// The receipt, if `current` is the evidence of the prefix it was read from: the same database at the same position.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (self.position() == current.position()),
+            out.is_some() == (self.prefix() == current.prefix()),
             out matches Some(receipt) ==> receipt == self.held(),
     ))]
     pub(super) fn open(self, current: &CurrentReceipts) -> Option<T> {
-        if self.applied == current.applied { Some(self.receipt) } else { None }
+        if self.prefix.database == current.prefix.database && self.prefix.applied == current.prefix.applied {
+            Some(self.receipt)
+        } else {
+            None
+        }
     }
 }
 
 #[test]
 fn a_receipt_opens_only_with_the_evidence_of_its_own_prefix() {
-    assert!(CurrentReceipts::of_log(8, 7).is_none());
-    assert!(CurrentReceipts::of_settled(8, 7).is_none());
-    assert!(CurrentReceipts::of_owner(false, true, true, 7).is_none());
-    assert!(CurrentReceipts::of_owner(true, false, false, 7).is_none());
-    let serving = CurrentReceipts::of_owner(true, true, false, 7).unwrap();
-    let settled = CurrentReceipts::of_owner(true, false, true, 8).unwrap();
-    assert_eq!(Recorded::at(7, "receipt").open(&serving), Some("receipt"));
-    assert_eq!(Recorded::at(7, "receipt").open(&settled), None);
+    let at = Prefix::of(1, 7);
+    assert!(CurrentReceipts::of_log(8, at).is_none());
+    assert!(CurrentReceipts::of_settled(8, at).is_none());
+    assert!(CurrentReceipts::of_owner(false, true, true, at).is_none());
+    assert!(CurrentReceipts::of_owner(true, false, false, at).is_none());
+    let serving = CurrentReceipts::of_owner(true, true, false, at).unwrap();
+    let later = CurrentReceipts::of_owner(true, false, true, Prefix::of(1, 8)).unwrap();
+    let other = CurrentReceipts::of_owner(true, true, false, Prefix::of(2, 7)).unwrap();
+    assert_eq!(Recorded::at(at, "receipt").open(&serving), Some("receipt"));
+    assert_eq!(Recorded::at(at, "receipt").open(&later), None);
+    assert_eq!(Recorded::at(at, "receipt").open(&other), None, "another database at the same position");
 }

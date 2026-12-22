@@ -13,7 +13,7 @@ use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart};
 use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result};
 
-use super::{WriterCore, receipt_evidence::{CurrentReceipts, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, WriterMode}};
+use super::{WriterCore, receipt_evidence::{CurrentReceipts, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, WriterMode}};
 
 impl<T> Recorded<T> {
     /// The receipt with `current`, else a refusal that says nothing of what the key decided.
@@ -23,6 +23,11 @@ impl<T> Recorded<T> {
 }
 
 impl WriterCore {
+    /// The prefix a lookup of the durable state reads now. The caller holds a recovered prefix.
+    pub(super) fn applied_prefix(&self) -> Prefix { self.prefix_at(self.state().head) }
+
+    fn prefix_at(&self, head: Lsn) -> Prefix { Prefix::of(self.options.database.as_u128(), head.0) }
+
     pub async fn refresh(&mut self) -> Result<()> {
         self.refresh_as(Refresh::Read).await.map(drop)
     }
@@ -66,7 +71,7 @@ impl WriterCore {
             return Ok(current);
         }
         let current = match self.replay(None).await {
-            Ok(end) => CurrentReceipts::of_log(end.0, self.require_prefix()?.head.0),
+            Ok(end) => CurrentReceipts::of_log(end.0, self.prefix_at(self.require_prefix()?.head)),
             Err(error) => {
                 let fenced = error.is(&Kind::Conflict(ConflictKind::Fenced));
                 let applied = self.seat.phase.prefix().map(|state| state.head.0);
@@ -92,7 +97,7 @@ impl WriterCore {
                         None
                     }
                     // The register names this serving writer's own segment.
-                    None => applied.and_then(|applied| CurrentReceipts::of_owner(true, true, false, applied)),
+                    None => applied.and_then(|applied| CurrentReceipts::of_owner(true, true, false, self.prefix_at(Lsn(applied)))),
                 }
             }
         };
@@ -112,7 +117,7 @@ impl WriterCore {
     /// before or after.
     pub(super) async fn current_receipts(&self) -> Result<CurrentReceipts> {
         async {
-            let applied = self.require_prefix()?.head.0;
+            let applied = self.prefix_at(self.require_prefix()?.head);
             let serves = self.seat.phase.serving().is_some();
             let covered = !serves && self.own_rows_applied().await?;
             if self.seat.phase.writer().is_none() {
@@ -136,7 +141,7 @@ impl WriterCore {
         if receipt.replayed && receipt.basis.position() > state.stream.version(state.head)?.0 {
             return Err(rtdb_log::no_writer().with_prior_use_unknown());
         }
-        Recorded::at(state.head.0, receipt).answer(&current)
+        Recorded::at(self.prefix_at(state.head), receipt).answer(&current)
     }
 
     /// Whether the prefix holds every row of this seat that could change a receipt, for a writer that does not serve. A
@@ -183,7 +188,7 @@ impl WriterCore {
             Head::End { end, .. } => end,
             Head::Hot { .. } => return Err(rtdb_log::no_writer()),
         };
-        CurrentReceipts::of_settled(through.0, state.head.0).ok_or_else(rtdb_log::no_writer)
+        CurrentReceipts::of_settled(through.0, self.prefix_at(state.head)).ok_or_else(rtdb_log::no_writer)
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {

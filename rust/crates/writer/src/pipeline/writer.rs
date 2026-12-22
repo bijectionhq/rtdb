@@ -2804,7 +2804,7 @@ impl WriteView<'_> {
             self.database.require_unsucceeded_prefix().await.map_err(Anomaly::with_prior_use_unknown)?;
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let applied = self.database.state().head.0;
+        let applied = self.database.applied_prefix();
         let state = self.database.durable_transactions();
         // A failed lookup says nothing of what an earlier send of the key decided. Only a guard-only request has no such send.
         let validates_only = request.validates_only();
@@ -3086,7 +3086,7 @@ impl Writes<'_> {
         }
         let current = self.database.refresh_receipts().await?;
         // Only a live key needs the point read. A failed refresh cannot certify even expiry.
-        let applied = self.database.state().head.0;
+        let applied = self.database.applied_prefix();
         let found = self.database.write_view()
             .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await
             .map(|(receipt, _)| receipt);
@@ -3469,7 +3469,7 @@ impl WriteView<'_> {
     pub(crate) async fn original_receipt(
         &self, current: &CurrentReceipts, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
     ) -> Result<Option<Receipt>> {
-        let applied = self.database.state().head.0;
+        let applied = self.database.applied_prefix();
         let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
         let Some(receipt) = Recorded::at(applied, found).answer(current)? else { return Ok(None) };
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
@@ -3480,7 +3480,7 @@ impl WriteView<'_> {
     /// writer reports a key it is still deciding as pending. What the lookup found, a miss included, waits for its evidence.
     pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Recorded<Result<Receipt>> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let applied = self.database.state().head.0;
+        let applied = self.database.applied_prefix();
         let deciding = self.database.seat.phase.serving()
             .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }));
         let found = self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(

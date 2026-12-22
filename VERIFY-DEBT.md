@@ -2130,7 +2130,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_seat_owes_its_predecessor_every_append_in_flight_and_every_lost_one`, `a_receipt_opens_only_with_the_evidence_of_its_own_prefix`,
   `a_reader_of_a_live_segment_has_no_evidence_once_its_writer_appends`, `several_appends_in_flight_land_in_order_and_a_withdrawal_waits_for_them`
   and `original_receipt_directory_confirms_a_remote_claim_and_replays_only_its_slot`.
-  Owes Verus `receipt_evidence` (baseline and 14 controls) and `receipt_visibility` (`above_floor` and its two new controls), link `--area receipt_evidence` (4 controls),
+  Owes Verus `receipt_evidence` (baseline and 15 controls) and `receipt_visibility` (`above_floor` and its two new controls), link `--area receipt_evidence` (4 controls),
   the Lean build of `RTDB.System.Multi.SuccessionTokens` (risks: the `rw ... <;> rfl` steps of `serving_answer`, `rfl` in `lapses`),
   and the shell gate with `adapter-erase`, `anchored-receipts`, `authz-receipt-birth`, `multi-replay`, `native-decisions`, `seat-roll` and `window-pending`.
 - perf(writer): prove a fresh reply from the records its writer just acknowledged.

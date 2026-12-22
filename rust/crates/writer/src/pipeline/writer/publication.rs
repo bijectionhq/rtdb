@@ -430,7 +430,7 @@ impl WriterCore {
         let intent = rtdb_tx::publication::retained_intent(
             publish_intent(manifest, tail, within), custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),
         );
-        let applied = self.state().head.0;
+        let applied = self.applied_prefix();
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::new(), |state, reads| {
             state.retry_publication(reads, &key, intent)
         }).await.map_err(Anomaly::with_prior_use_unknown)?;

@@ -31,8 +31,8 @@ impl SeatLifecycle<'_> {
         let Some(probe) = self.database.seat.fresh.clone() else { return Err(unprobed()) };
         let cut = probe.cut().await?;
         let end = self.confirm_cut(cut).await?;
-        let applied = self.database.require_prefix()?.head;
-        Ok((end, CurrentReceipts::of_log(end.0, applied.0).ok_or_else(rtdb_log::no_writer)?))
+        self.database.require_prefix()?;
+        Ok((end, CurrentReceipts::of_log(end.0, self.database.applied_prefix()).ok_or_else(rtdb_log::no_writer)?))
     }
 
     /// Certifies the round's exact position under the seat that the round confirmed.

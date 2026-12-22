@@ -8,7 +8,7 @@
 // at the last row of its append; a definite refusal other than an equivocation stored nothing (`reply_of`); after a roll or
 // a resumption the history of the seat's segments ends at the settled end (Logkeeper `InstalledCut`, `LiveSettlement`).
 use crate::owed::{Owed, OwedRows, Reply, replied, sent, settled};
-use crate::receipt_evidence::{CurrentReceipts, Recorded};
+use crate::receipt_evidence::{CurrentReceipts, Prefix, Recorded};
 use vstd::prelude::*;
 
 verus! {
@@ -150,18 +150,18 @@ pub fn covered_prefix(seat: &OwedRows, head: u64, Ghost(w): Ghost<World>) -> (co
 }
 
 /// **The unfinished replay.** A new seat whose prefix is behind the predecessor's end forms no evidence.
-pub fn unfinished_replay_has_no_evidence(end: u64, applied: u64)
+pub fn unfinished_replay_has_no_evidence(database: u128, end: u64, applied: u64)
     requires applied < end,
 {
     let seat = OwedRows::opened(end);
-    let token = CurrentReceipts::of_owner(true, false, seat.none_above(applied), applied);
+    let token = CurrentReceipts::of_owner(true, false, seat.none_above(applied), Prefix::of(database, applied));
     assert(token is None);
 }
 
 /// **The reader's seat** never gives evidence by itself, whatever it applied.
-pub fn foreign_seat_has_no_evidence(applied: u64) {
+pub fn foreign_seat_has_no_evidence(database: u128, applied: u64) {
     let seat = OwedRows::foreign();
-    let token = CurrentReceipts::of_owner(true, false, seat.none_above(applied), applied);
+    let token = CurrentReceipts::of_owner(true, false, seat.none_above(applied), Prefix::of(database, applied));
     assert(token is None);
 }
 
@@ -180,9 +180,10 @@ pub fn lost_append_has_no_evidence_until_it_is_applied(start: u64, end: u64, app
 }
 
 /// A receipt opens only for the owner of the head, only when it serves or its prefix is covered, and only with the
-/// evidence of the prefix it was read from. What opens is the receipt that was read.
+/// evidence of the prefix it was read from: the same database at the same position. What opens is the receipt that was
+/// read.
 pub fn opened_receipt<T>(
-    owner: bool, serves: bool, covered: bool, applied: u64, read: u64, receipt: T,
+    owner: bool, serves: bool, covered: bool, applied: Prefix, read: Prefix, receipt: T,
 ) -> (out: Option<T>)
     ensures
         out is Some ==> owner && (serves || covered) && read == applied,
@@ -196,12 +197,25 @@ pub fn opened_receipt<T>(
 }
 
 /// A refresh that read the log past the prefix, or a register that settles another position, opens nothing.
-pub fn stale_prefix_opens_nothing(end: u64, applied: u64)
+pub fn stale_prefix_opens_nothing(database: u128, end: u64, applied: u64)
     requires applied < end,
 {
-    let behind = CurrentReceipts::of_log(end, applied);
-    let moved = CurrentReceipts::of_settled(end, applied);
+    let behind = CurrentReceipts::of_log(end, Prefix::of(database, applied));
+    let moved = CurrentReceipts::of_settled(end, Prefix::of(database, applied));
     assert(behind is None && moved is None);
+}
+
+/// **Another database.** The owner of one database's head opens nothing read from another, at the same position too.
+pub fn foreign_database_opens_nothing<T>(mine: u128, other: u128, applied: u64, receipt: T)
+    requires mine != other,
+{
+    let read = Prefix::of(other, applied);
+    let taken = Prefix::of(mine, applied);
+    assert(read != taken);
+    if let Some(current) = CurrentReceipts::of_owner(true, true, true, taken) {
+        let opened = Recorded::at(read, receipt).open(&current);
+        assert(opened is None);
+    }
 }
 
 }

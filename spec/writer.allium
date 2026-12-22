@@ -751,7 +751,8 @@ rule GroupCommitQueuedWrites {
     -- Afterwards a successor can have undone, redacted or lapsed the receipt, so the retry is refused with prior use unknown and follows the successor.
     -- A seated writer replays a receipt, alone or in a group, only under its head lease or after the register confirms it still owns the head.
     -- A retry that joined a deciding write, a reopened adapter frame, an anchored status, a publication retry, an original-birth lookup and a receipt found while deciding a resolution or a router request need the same evidence.
-    -- A refresh that read the log to its end is that evidence for the prefix it left. The evidence opens only a receipt read at the same applied position.
+    -- A refresh that read the log to its end is that evidence for the prefix it left. The evidence opens only a receipt read from the same database at the same applied position.
+    -- The evidence is true at the moment it was taken, which is after the request arrived, and only the requests it was taken for may use it. Nothing extends it, and a prefix that has moved since opens nothing.
     -- A miss needs the same evidence before it answers. A status or an original-birth lookup reports a key unrecorded only from evidence of the prefix it read.
     -- A write whose lookup missed is settled by its append, which the log takes only right after the applied prefix. A decision that appends nothing is a refusal, and it says not applied only with the evidence. Without it the refusal keeps its reason and reports prior use unknown (RTDB.System.Multi.SuccessionTokens.never_absent, unseen).
     -- A guard-only request records nothing, so its refusal needs no evidence.
