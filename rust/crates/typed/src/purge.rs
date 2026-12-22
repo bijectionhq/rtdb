@@ -66,9 +66,6 @@ impl StoreSurface {
 ///    every relevant key is punctured or tombstoned in both key-home regions and its keeper-witnessed `L_KEY`
 ///    lease deadline is past, so no holder can decrypt stored frames, superseded objects, or late fenced uploads,
 ///    even where keepers or storage still retain ciphertext.
-///    One process is outside this for the `Log` line: a replaced writer that is cut off and has not learned it can keep
-///    the segment key in memory, and so read that segment's frames, until the segment lifetime ends: at most 24 h
-///    after the segment was installed, and `L_KEY` more on a host that slept. The recorded deadline is too early for it.
 /// 3. **Rewritten/replaced live surfaces** (`SurfaceState::Deleted` on live `Pages`, `Derived`, `IndexSections`,
 ///    `IndexRouters`): the active surface no longer stores the erased rows; superseded copies are evidenced under
 ///    `Objects` as `Punctured` plus best-effort provider deletion.
