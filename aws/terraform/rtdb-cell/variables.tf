@@ -178,6 +178,11 @@ variable "keepers" {
     condition     = var.keepers.q_ms >= 1 && floor(var.keepers.q_ms) == var.keepers.q_ms
     error_message = "Give keepers.q_ms as whole positive milliseconds."
   }
+  # `rtdb_cell::decide::QuietWindow::admit` refuses the same values when a process reads its deployment.
+  validation {
+    condition     = var.keepers.q_ms <= 29849
+    error_message = "Give keepers.q_ms as at most 29849: a declared loss waits it out twice within its 120 s call."
+  }
   validation {
     condition     = floor(var.keepers.segment_expiry_secs) == var.keepers.segment_expiry_secs && var.keepers.segment_expiry_secs * 1000 >= 60 * var.keepers.q_ms
     error_message = "Give keepers.segment_expiry_secs as whole seconds of at least 60 · q_ms."

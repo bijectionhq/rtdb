@@ -437,6 +437,15 @@ fn quiet_window_requires_non_zero_keeper_limits() {
 }
 
 #[test]
+fn a_quiet_window_leaves_a_declared_loss_room_to_answer() {
+    assert!(QuietWindow::admit(Duration::from_millis(10_000)).is_ok(), "the cell module's default");
+    assert!(QuietWindow::admit(Duration::from_millis(29_849)).is_ok());
+    assert_eq!(QuietWindow::admit(Duration::from_millis(29_850)).unwrap_err().code, rtdb_cell_records::errors::QUIET_WINDOW);
+    assert!(QuietWindow::admit(Duration::from_secs(60)).is_err(), "one wait would fit and two do not");
+    assert!(QuietWindow::admit(Duration::from_millis(u64::MAX)).is_err());
+}
+
+#[test]
 fn a_pool_move_waits_for_every_owner_database_to_end() {
     let owner = uuid::Uuid::from_u128(7);
     let terminal = EndCause::Terminal { last: None, held: None, memo: Bytes::new() };

@@ -51,6 +51,8 @@
     "proof::succession::ends_unplaced": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_reachable_or_unmarked_fork_never_ends_by_itself": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_route": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_waits_fit": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::both_loss_waits_leave_half_the_call": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::move_step": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::succession::adoption": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::an_act_runs_here_only_on_its_own_hot_head": "verification/verus/seat_ownership/laws.rs",
@@ -385,6 +387,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
           "function": "loss_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_loss_wait_counted": {
+      "defect": "The quiet window is judged as if a declared loss waited once.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    wait_us <= call_us / 4\n",
+          "replace": "    wait_us <= call_us / 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "loss_waits_fit",
           "category": "postcondition not satisfied"
         }
       ]

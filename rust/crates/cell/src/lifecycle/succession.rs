@@ -140,6 +140,17 @@ pub fn loss_route(stage: Stage, covered: bool, onward: bool, declared: bool) -> 
     }
 }
 
+/// Whether a declared loss can answer the call of `call_us` that asked for it. The call holds two waits one after the
+/// other, each of at most `wait_us`: this node's before the successor is born, and Logkeeper's for the head lease of a
+/// writer it cannot reach. Both live in memory, so every call waits both in full. They may take half of the call, and the
+/// fences, the birth and the head write have the rest (Lean `Succession.the_loss_waits_leave_the_call_room`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (4 * wait_us <= call_us),
+))]
+pub const fn loss_waits_fit(wait_us: u64, call_us: u64) -> bool {
+    wait_us <= call_us / 4
+}
+
 /// How far a pool move whose control the head selects has come.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -246,6 +257,14 @@ mod tests {
         assert_eq!(loss_route(Stage::Cold, true, true, true), LossRoute::NotLost);
         assert_eq!(loss_route(Stage::End, false, false, true), LossRoute::Declared);
         assert_eq!(loss_route(Stage::End, true, true, false), LossRoute::NotHot);
+    }
+
+    #[test]
+    fn two_loss_waits_take_at_most_half_of_a_call() {
+        assert!(loss_waits_fit(30, 120) && !loss_waits_fit(31, 120));
+        // One such wait fits the call and two do not.
+        assert!(!loss_waits_fit(61, 120));
+        assert!(loss_waits_fit(u64::MAX / 4, u64::MAX) && !loss_waits_fit(u64::MAX, u64::MAX));
     }
 
     #[test]

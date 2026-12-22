@@ -411,6 +411,8 @@ impl Deployment {
         if keepers.quiet_ms == 0 {
             return Err(invalid("keepers.quietMs must be positive"));
         }
+        rtdb_cell::decide::QuietWindow::admit(std::time::Duration::from_millis(keepers.quiet_ms))
+            .map_err(|refusal| invalid(format!("keepers.quietMs: {}", refusal.message.unwrap_or_default())))?;
         let _ = keepers.resolved_clock_bounds()?;
         let replication = match self {
             Self::Local(_) if keepers.zones.len() == 1 => Replication::LocalSingleKeeper,

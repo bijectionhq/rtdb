@@ -1,3 +1,4 @@
+import RTDB.Serve.Lease
 import RTDB.System.Multi.SeatOwnership
 
 /-! How one head follows another, for every caller of the head register.
@@ -57,6 +58,9 @@ def lossRoute (stage : Stage) (covered onward declared : Bool) : LossRoute :=
   | .cold => .notLost
   | .ended => if declared then .declared else .notHot
 
+/-- Two waits of a declared loss take at most half of its call. -/
+def lossWaitsFit (wait call : Nat) : Bool := decide (4 * wait ≤ call)
+
 inductive MoveStep where
   | fenced | adopted
   deriving DecidableEq
@@ -80,6 +84,37 @@ def adoption (landing : Landing) (committed : Bool) : Adoption :=
     if selected then .adopted else if exact && !committed then .lost else .unsettled
   | .another => if committed then .unsettled else .lost
   | .unclear => .unsettled
+
+/-! ## The time of a declared loss
+
+The call that asks for a loss ends after `ACT_TIMEOUT`, on the clock of the control process. Inside it the pool node waits
+one quiet window before the successor is born, and Logkeeper waits another for the head lease of the writer. Neither wait
+is stored, so a call that ends inside them leaves nothing for the next one to continue. All times are in microseconds. -/
+
+/-- **A declared loss has room to answer.** `real` is the true time of both waits, on a node clock that runs slow by at most
+5000 parts per million, the largest rate any policy admits. `counted` is what the control process counts meanwhile, on a
+clock that runs fast by as much. 49 hundredths of the call are left for the fences, the birth and the head write. How long
+those take is not bounded here. -/
+theorem the_loss_waits_leave_the_call_room {wait real counted : Nat}
+    (fits : lossWaitsFit wait Serve.Lease.defaultDeadline = true)
+    (slept : real * (Serve.Lease.scale - 5000) ≤ 2 * (wait + 2) * Serve.Lease.scale)
+    (clock : counted * Serve.Lease.scale ≤ real * (Serve.Lease.scale + 5000) + 2 * Serve.Lease.scale) :
+    100 * counted ≤ 51 * Serve.Lease.defaultDeadline := by
+  simp only [lossWaitsFit, decide_eq_true_eq, Serve.Lease.defaultDeadline, Serve.Lease.scale] at *
+  omega
+
+/-- **Control.** With a quiet window of 60 s one wait fits the call and two do not. The admitted relation refuses it. -/
+theorem one_wait_fits_where_two_do_not :
+    Serve.Lease.inflatedWait 60_000_000 5000 < Serve.Lease.defaultDeadline ∧
+      Serve.Lease.defaultDeadline < 2 * Serve.Lease.inflatedWait 60_000_000 5000 ∧
+      lossWaitsFit (Serve.Lease.inflatedWait 60_000_000 5000) Serve.Lease.defaultDeadline = false := by
+  decide
+
+/-- The largest admitted quiet window in whole milliseconds, which the Terraform module names too. -/
+theorem the_largest_quiet_window :
+    lossWaitsFit (Serve.Lease.inflatedWait 29_849_000 5000) Serve.Lease.defaultDeadline = true ∧
+      lossWaitsFit (Serve.Lease.inflatedWait 29_850_000 5000) Serve.Lease.defaultDeadline = false := by
+  decide
 
 /-! ## The seal permission (`SealOver::admit`, restated from its Verus contract) -/
 

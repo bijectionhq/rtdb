@@ -6,7 +6,7 @@
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
-use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_route, move_step, stand};
+use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_route, loss_waits_fit, move_step, stand};
 use vstd::prelude::*;
 
 verus! {
@@ -194,6 +194,15 @@ pub fn a_loss_ends_no_parked_or_ended_head(stage: Stage, covered: bool, onward: 
 {
     let route = loss_route(stage, covered, onward, declared);
     assert(!(route is Declare));
+}
+
+// This node's wait and Logkeeper's follow each other inside one call, and half of the call is left for the work.
+pub fn both_loss_waits_leave_half_the_call(first: u64, second: u64, wait: u64, call: u64)
+    requires first <= wait, second <= wait,
+{
+    if loss_waits_fit(wait, call) {
+        assert(2 * (first + second) <= call);
+    }
 }
 
 // Once a destination's seal is the head's last, the source never finds the move still fenced and takes the database back.

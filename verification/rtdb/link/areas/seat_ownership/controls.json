@@ -63,6 +63,13 @@
     "theorem": "link_loss_route"
   },
   {
+    "name": "one_loss_wait_counted",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "    ensures out == (4 * wait_us <= call_us),",
+    "replace": "    ensures out == (2 * wait_us <= call_us),",
+    "theorem": "link_loss_waits_fit"
+  },
+  {
     "name": "later_seal_adopts",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
     "find": "destination && last_seal == cut + 1 {",

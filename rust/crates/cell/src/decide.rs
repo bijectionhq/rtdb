@@ -21,7 +21,7 @@ use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
 use rtdb_cell_membership::outcome::Outcome;
 
-use crate::lifecycle::succession::{LossRoute, Stage, Stand, loss_route, stand};
+use crate::lifecycle::succession::{LossRoute, Stage, Stand, loss_route, loss_waits_fit, stand};
 use crate::lifecycle::tenure::Permit;
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
@@ -43,6 +43,22 @@ impl QuietWindow {
     }
 
     pub const fn duration(self) -> Duration { self.0 }
+
+    /// Refuses the keepers' `quiet` if a declared loss could not wait it out twice and still answer within `ACT_TIMEOUT`
+    /// ([`loss_waits_fit`]). It is judged when a deployment is read, not in the outage that needs the loss. Logkeeper waits at
+    /// the largest rate any policy admits, so both waits count at it.
+    pub fn admit(quiet: Duration) -> Result<()> {
+        let wait = rtdb_value::lapse::rate_inflated(quiet, logkeeper_contract::MAX_CLOCK_RATE_PPM);
+        let micros = |duration: Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
+        let call = rtdb_cell_records::timing::ACT_TIMEOUT;
+        if loss_waits_fit(micros(wait), micros(call)) {
+            return Ok(());
+        }
+        Err(Anomaly::from_code(rtdb_cell_records::errors::QUIET_WINDOW, format!(
+            "A keeper quiet window of {} ms is too long: a declared loss waits it out twice and must answer within {} s",
+            quiet.as_millis(), call.as_secs(),
+        )))
+    }
 }
 
 /// The operator's evidence for a declared loss (SPEC r4 §3.3, §9 Q11): the lost keepers' instances are terminated, so
