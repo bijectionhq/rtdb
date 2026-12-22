@@ -1,0 +1,70 @@
+{
+  "summary": "What a database's stored due report does with an incoming one. Positions order by head version, then a cover below every sealed report, then the log position. A higher sealed report replaces the stored one, an equal or higher cover joins it at its position, a lower sealed report joins a stored cover, and every other report changes nothing. Link area due_report proves the step equal to Lean RTDB.Due.Report.step.",
+  "caller_sources": [
+    "rust/crates/writer/src/due.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::report_step::is_below": "rust/crates/writer/src/due/report_step.rs",
+    "proof::report_step::report_step": "rust/crates/writer/src/due/report_step.rs",
+    "proof::laws::a_cover_never_replaces_a_report": "verification/verus/due_report/laws.rs",
+    "proof::laws::a_later_seal_replaces": "verification/verus/due_report/laws.rs",
+    "proof::laws::a_repeated_seal_changes_nothing": "verification/verus/due_report/laws.rs",
+    "proof::laws::a_lower_seal_joins_a_stored_cover": "verification/verus/due_report/laws.rs"
+  },
+  "controls": {
+    "a_cover_outranks_its_seal": {
+      "defect": "A cover ranks above the sealed report of its version.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/report_step.rs",
+          "find": "        (None, Some(_)) => true,\n        (_, None) => false,",
+          "replace": "        (None, Some(_)) => false,\n        (_, None) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/report_step.rs",
+          "function": "is_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cover_replaces_the_report": {
+      "defect": "A cover takes the stored report's place, so a seal that never lands makes the tenure's reports stale.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/report_step.rs",
+          "find": "    } else if sealed.is_none() {\n        ReportStep::Join",
+          "replace": "    } else if sealed.is_none() {\n        ReportStep::Replace"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/report_step.rs",
+          "function": "report_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_surviving_tenure_is_ignored": {
+      "defect": "A report of the tenure that stayed is dropped while a cover is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/report_step.rs",
+          "find": "if held_sealed.is_none() && sealed.is_some() { ReportStep::Join } else { ReportStep::Keep }",
+          "replace": "ReportStep::Keep"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/report_step.rs",
+          "function": "report_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

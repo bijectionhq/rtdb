@@ -17,6 +17,9 @@ use rtdb_value::{coord::Lsn, error::Result, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod report_step;
+use report_step::{ReportStep, report_step};
+
 /// Kept per binding Amendment 7 (overriding Pass C's deletion): one row deadline slot on the Store
 /// clock in microseconds. Rewinds on in-place restore with a marker-derived `event_id`, stays
 /// deferred (never dropped) while suspended, fires once after Resume, and fires only in the
@@ -538,11 +541,12 @@ impl DueSet {
                 superseded: Vec::new(),
             };
         };
-        match incoming_pos.cmp(&current_pos) {
-            // A cover stored as the first report hedges a seal that may never land. A confirmed report from the
-            // surviving lower tenure joins its duties without lowering the cover position (so neither the surviving
-            // writer's new obligations nor a landed park's hedged duties are lost before a confirmed successor lands).
-            std::cmp::Ordering::Less if current_pos.is_cover() && !incoming_pos.is_cover() => {
+        let seal = |position: ReportPosition| position.sealed_lsn().map(|lsn| lsn.0);
+        match report_step(current_pos.head_version, seal(current_pos), incoming_pos.head_version, seal(incoming_pos)) {
+            ReportStep::Keep => ReportApplied::Ignored,
+            // The stored position stands, so neither the surviving writer's new obligations nor a landed park's hedged
+            // duties are lost before a confirmed successor lands.
+            ReportStep::Join => {
                 let merged = current_set.join(&normalized);
                 if merged == *current_set {
                     ReportApplied::Ignored
@@ -554,21 +558,7 @@ impl DueSet {
                     }
                 }
             }
-            std::cmp::Ordering::Less => ReportApplied::Ignored,
-            _ if incoming_pos.is_cover() => {
-                let merged = current_set.join(&normalized);
-                if merged == *current_set {
-                    ReportApplied::Ignored
-                } else {
-                    ReportApplied::Updated {
-                        position: current_pos,
-                        set: merged,
-                        superseded: Vec::new(),
-                    }
-                }
-            }
-            std::cmp::Ordering::Equal => ReportApplied::Ignored,
-            std::cmp::Ordering::Greater => {
+            ReportStep::Replace => {
                 let next_keys = normalized.by_key();
                 let superseded = current_set
                     .by_key()

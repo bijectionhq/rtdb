@@ -1,0 +1,78 @@
+import RTDB.Link.Generated
+import RTDB.Due.Report
+
+/-! `writer/src/due/report_step.rs` `applied`, the contract of `report_step` in Verus area `due_report`, is Lean
+`RTDB.Due.Report.step`, and `Report.applyReport_step` gives `applyReport` from it. -/
+
+namespace RTDB.Link.due_report
+
+open RTDB.Due
+
+def sealOf : Report.Stage → Option Nat
+  | .cover => none
+  | .sealed lsn => some lsn
+
+def stepOf : Report.Step → ReportStep
+  | .keep => .Keep
+  | .join => .Join
+  | .replace => .Replace
+
+theorem below_iff (p q : Report.Position) :
+    below p.version (sealOf p.stage) q.version (sealOf q.stage) ↔ p.cmp q = .lt := by
+  obtain ⟨v, s⟩ := p
+  obtain ⟨w, t⟩ := q
+  by_cases lower : v < w
+  · simp [below, Report.Position.cmp, lower]
+  · by_cases higher : w < v
+    · have other : ¬ v = w := by omega
+      simp [below, Report.Position.cmp, lower, higher, other]
+    · have same : v = w := by omega
+      subst same
+      cases s with
+      | cover => cases t <;> simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf]
+      | sealed a =>
+        cases t with
+        | cover => simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf]
+        | sealed b =>
+          by_cases first : a < b
+          · simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf, first]
+          · by_cases second : b < a <;>
+              simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf, first, second]
+
+theorem gt_iff (p q : Report.Position) : p.cmp q = .gt ↔ q.cmp p = .lt := by
+  obtain ⟨v, s⟩ := p
+  obtain ⟨w, t⟩ := q
+  by_cases lower : v < w
+  · have back : ¬ w < v := by omega
+    simp [Report.Position.cmp, lower, back]
+  · by_cases higher : w < v
+    · simp [Report.Position.cmp, lower, higher]
+    · have same : v = w := by omega
+      subst same
+      cases s with
+      | cover => cases t <;> simp [Report.Position.cmp, Report.Stage.cmp]
+      | sealed a =>
+        cases t with
+        | cover => simp [Report.Position.cmp, Report.Stage.cmp]
+        | sealed b =>
+          by_cases first : a < b
+          · have back : ¬ b < a := by omega
+            simp [Report.Position.cmp, Report.Stage.cmp, first, back]
+          · by_cases second : b < a <;> simp [Report.Position.cmp, Report.Stage.cmp, first, second]
+
+theorem link_applied (held incoming : Report.Position) :
+    applied held.version (sealOf held.stage) incoming.version (sealOf incoming.stage) =
+      stepOf (Report.step held incoming) := by
+  unfold applied Report.step
+  have less := below_iff incoming held
+  have more := (below_iff held incoming).trans (gt_iff incoming held).symm
+  have heldCover : sealOf held.stage = none ↔ held.stage.isCover = true := by
+    cases held.stage <;> simp [sealOf, Report.Stage.isCover]
+  have cover : sealOf incoming.stage = none ↔ incoming.stage.isCover = true := by
+    cases incoming.stage <;> simp [sealOf, Report.Stage.isCover]
+  cases order : incoming.cmp held <;> cases a : held.stage.isCover <;> cases b : incoming.stage.isCover <;>
+    simp [less, more, order, heldCover, cover, a, b, stepOf, Option.isSome_iff_ne_none, Option.isNone_iff_eq_none]
+
+#print axioms link_applied
+
+end RTDB.Link.due_report

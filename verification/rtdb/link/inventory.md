@@ -24,6 +24,7 @@ Area owners can register additional links as the source definitions and projecti
 | `version_line` | `StreamBasis.version` and `StreamBasis.alignedAt` over `history/src/frame_header/version_line.rs` `version` and `alignment` | Positions are naturals, the signed offset an integer. A supported Home basis enters as its natural offset cast to the signed field; `link_alignment` takes the version below 2^64 (a `u64`). | That `FrameCoordinates::version` and `aligned_at` call these with the frame's own offset is call-site reading; a frame whose offset is negative (stage-1 multi-stream) is not a Home basis and stays outside the link. |
 | `claim_step` | `Writer.SessionClaim.crosses`, `boundary` and `later` over `tx/src/claim_step.rs` | Instants are integers and positions naturals. A version enters as its two valid ends and its stamp, the position where it has one and else its system time. | That `claim_unchanged` passes the claim's cut and the earlier and later of its two instants is `shells/funded-clock-range.json` and reading. |
 | `log_relief` | `Writer.LogRelief.relief` over `writer/src/pipeline/log_pressure/relief_step.rs` `next_step` | The ten facts map one to one (`loadOf`), and the step enum too (`stepOf`); production's further step `Measure` is never answered. | That `LogLoad::facts` makes the three byte comparisons as the Lean text states them, and that the writer's run does the step it was told, is reading. |
+| `due_report` | `Due.Report.step` over `writer/src/due/report_step.rs` `applied` | A stage is the log position of its seal, `None` for a cover; versions and positions are naturals. | Verus `due_report` holds `report_step` to it. The per-key join of the two sets is `DueSet::join`, which shell `due-report` binds. |
 | `keyed_row` | `Writer.PlacedDelete.noteKeyed` over `tx/src/transact/keyed_row.rs` `noted` | Iids are an opaque type with decidable equality; the row and the write are renamed constructor for constructor. | Verus `keyed_row` holds `note` to it. The caller says whether the held iid is the written one, which shell `placed-row-keys` binds. |
 | `data_format` | `Recovery.CanonicalPages.formatOf` over `format/src/magic.rs` `format_of` | The format enum is the one the Verus area declares for `table_keys::DataFormat`, whose match arms compile against both. | Verus `data_format` holds `detect_format` to it. |
 | `anchored_request` | `Writer.AnchoredReceipts.{canonical, splitAnchor}` over `tx/src/family/request/placed.rs` `layout` and `split` | Bytes are `UInt8`; `None` is Lean's Home answer with the whole input. | Verus `anchored_request` holds `bind` and `split_place` to them. The shell `anchored-receipts` binds the two callers, whose other arm is Home. |
@@ -154,6 +155,7 @@ These names come from the current area manifests and their matching equivalence 
 | `version_line` | `link_version`, `link_alignment` |
 | `claim_step` | `link_crosses`, `link_boundary`, `link_later` |
 | `log_relief` | `link_next_step` |
+| `due_report` | `link_applied` |
 | `keyed_row` | `link_noted` |
 | `data_format` | `link_format_of` |
 | `anchored_request` | `link_layout`, `link_split` |

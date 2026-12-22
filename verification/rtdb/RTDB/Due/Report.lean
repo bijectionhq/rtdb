@@ -12,7 +12,7 @@ Pass C2: `SealPlan`, `ReportPosition` and the due set (Pass C §3.3, §5, T11a-P
 Production correspondence (`shells/due-report.json`):
 - `rust/crates/writer/src/due.rs`: `ReportPosition`/`ReportStage` ordering (`Position.cmp`), `DuePurpose::join` and
   `Purpose.join`, `DueSet::join` (`joinSets`), `DueSet::apply_report`
-  (`applyReport`), `derive` (`derive`).
+  (`applyReport`), `derive` (`derive`). The link area `due_report` binds `step` to `due/report_step.rs`.
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of
   `LifecycleActs::execute_seal_plan` (cover, seal, exact).
 - `rust/crates/cell-due/src/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), the report order of
@@ -108,6 +108,30 @@ def applyReport : Option (Position × DueSet) → Position → DueSet → Positi
       if cp.stage.isCover && !p.stage.isCover then (cp, joinSets cs s) else (cp, cs)
     | .eq => if p.stage.isCover then (cp, joinSets cs s) else (cp, cs)
     | .gt => if p.stage.isCover then (cp, joinSets cs s) else (p, s)
+
+/-- What the stored report does with an incoming one, by their positions alone. -/
+inductive Step where
+  | keep
+  | join
+  | replace
+  deriving DecidableEq
+
+/-- `report_step`. -/
+def step (stored incoming : Position) : Step :=
+  match incoming.cmp stored with
+  | .lt => if stored.stage.isCover && !incoming.stage.isCover then .join else .keep
+  | .eq => if incoming.stage.isCover then .join else .keep
+  | .gt => if incoming.stage.isCover then .join else .replace
+
+/-- `applyReport` is the step's outcome over the two sets. -/
+theorem applyReport_step (cp p : Position) (cs s : DueSet) :
+    applyReport (some (cp, cs)) p s =
+      match step cp p with
+      | .keep => (cp, cs)
+      | .join => (cp, joinSets cs s)
+      | .replace => (p, s) := by
+  simp only [applyReport, step]
+  cases p.cmp cp <;> cases cp.stage.isCover <;> cases p.stage.isCover <;> rfl
 
 /-- `derive`'s inputs. -/
 structure Input where

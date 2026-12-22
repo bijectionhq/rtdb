@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_cover_outranks_its_seal",
+    "file": "rust/crates/writer/src/due/report_step.rs",
+    "find": "            Some(lsn) => lsn < other,\n            None => true,",
+    "replace": "            Some(lsn) => lsn < other,\n            None => false,",
+    "theorem": "link_applied"
+  },
+  {
+    "name": "a_cover_replaces_the_report",
+    "file": "rust/crates/writer/src/due/report_step.rs",
+    "find": "    } else if sealed is None {\n        ReportStep::Join",
+    "replace": "    } else if sealed is None {\n        ReportStep::Replace",
+    "theorem": "link_applied"
+  },
+  {
+    "name": "a_surviving_tenure_is_ignored",
+    "file": "rust/crates/writer/src/due/report_step.rs",
+    "find": "if held_sealed is None && sealed is Some { ReportStep::Join } else { ReportStep::Keep }",
+    "replace": "ReportStep::Keep",
+    "theorem": "link_applied"
+  }
+]
