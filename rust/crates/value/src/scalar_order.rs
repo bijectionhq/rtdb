@@ -38,7 +38,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
 #[cfg(verus_keep_ghost)]
-use vstd::arithmetic::power2::{lemma2_to64, lemma_pow2_unfold, pow2};
+use vstd::arithmetic::power2::pow2;
 #[cfg(verus_keep_ghost)]
 use vstd::bits::{lemma_u128_shl_is_mul, lemma_u64_shl_is_mul, lemma_u64_shr_is_div};
 
@@ -112,20 +112,6 @@ pub proof fn scale_positive(k: nat)
 {
     if k > 0 {
         scale_positive((k - 1) as nat);
-    }
-}
-
-/// `2^k` is vstd's power, so a shift reads as a multiplication or a division.
-pub proof fn scale_pow2(k: nat)
-    ensures
-        float_bits::scale(k) == pow2(k),
-    decreases k,
-{
-    if k == 0 {
-        lemma2_to64();
-    } else {
-        scale_pow2((k - 1) as nat);
-        lemma_pow2_unfold(k);
     }
 }
 
@@ -443,7 +429,7 @@ fn magnitudes(size: u128, significand: u64, place: u64) -> Order {
             let factor = float_bits::scale(shift as nat) as int;
             scale_grows(shift as nat, 75);
             assert(float_bits::scale(75) == 37778931862957161709568) by (compute_only);
-            scale_pow2(shift as nat);
+            float_bits::scale_pow2(shift as nat);
             assert(wide as int * factor <= u128::MAX) by (nonlinear_arith)
                 requires
                     wide < 9007199254740992,
@@ -487,7 +473,7 @@ fn magnitudes(size: u128, significand: u64, place: u64) -> Order {
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            scale_pow2(shift as nat);
+            float_bits::scale_pow2(shift as nat);
             lemma_u64_shr_is_div(significand, shift);
         };
         let whole = significand >> shift;

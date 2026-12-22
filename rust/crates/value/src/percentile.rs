@@ -25,7 +25,7 @@ use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::{lemma2_to64, lemma_pow2_adds, lemma_pow2_strictly_increases, pow2};
 #[cfg(verus_keep_ghost)]
-use vstd::bits::lemma_u128_shl_is_mul;
+use vstd::bits::{lemma_u128_shl_is_mul, lemma_u64_shl_is_mul};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -266,4 +266,60 @@ pub fn continuous(positions: u64, numerator: u64, shift: u32) -> (u64, u64, u128
     };
     let high = if rest == 0 { low } else { low + 1 };
     (low as u64, high as u64, rest)
+}
+
+/// `2^-shift` as binary64 bits, exactly, for a fraction's shift (`52..=1074`): a normal power of two down to `2^-1022`,
+/// then a subnormal one. Its value times `2^1074` is `2^(1074 - shift)` (`float_bits::scaled_of`), so the weight
+/// `rest * 2^-shift` that `PERCENTILE_CONT` interpolates by is the exact `rest / 2^shift` rounded once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        52 <= shift <= 1074,
+    ensures
+        crate::float_bits::scaled_of(out) == pow2((1074 - shift) as nat),
+))]
+pub fn power_below_one(shift: u32) -> u64 {
+    if shift <= 1022 {
+        let field = (1023 - shift) as u64;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma2_to64();
+            assert(field * pow2(52) <= u64::MAX) by (nonlinear_arith)
+                requires
+                    1 <= field <= 971,
+                    pow2(52) == 0x0010_0000_0000_0000,
+            ;
+            lemma_u64_shl_is_mul(field, 52);
+            let bits = field * 0x0010_0000_0000_0000;
+            assert(bits < 0x8000_0000_0000_0000);
+            assert(crate::float_bits::magnitude_of((field << 52) as u64) == bits);
+            assert(bits / 0x0010_0000_0000_0000 == field);
+            assert(crate::float_bits::field_of((field << 52) as u64) == field);
+            assert(crate::float_bits::fraction_of((field << 52) as u64) == 0);
+            assert(crate::float_bits::significand_of((field << 52) as u64) == 0x0010_0000_0000_0000);
+            assert(crate::float_bits::place_of((field << 52) as u64) == (1022 - shift) as nat);
+            crate::float_bits::scale_pow2((1022 - shift) as nat);
+            lemma_pow2_adds(52, (1022 - shift) as nat);
+            assert(52 + (1022 - shift) as nat == (1074 - shift) as nat);
+        };
+        field << 52
+    } else {
+        let power = (1074 - shift) as u64;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma2_to64();
+            if power < 52 {
+                lemma_pow2_strictly_increases(power as nat, 52);
+            }
+            assert(pow2(power as nat) < 0x0010_0000_0000_0000);
+            lemma_u64_shl_is_mul(1, power);
+            let bits = pow2(power as nat);
+            assert(crate::float_bits::magnitude_of((1u64 << power) as u64) == bits);
+            assert(bits / 0x0010_0000_0000_0000 == 0);
+            assert(crate::float_bits::field_of((1u64 << power) as u64) == 0);
+            assert(crate::float_bits::significand_of((1u64 << power) as u64) == bits);
+            assert(crate::float_bits::place_of((1u64 << power) as u64) == 0);
+            assert(crate::float_bits::scale(0) == 1);
+        };
+        1u64 << power
+    }
 }

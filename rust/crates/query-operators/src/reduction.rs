@@ -537,7 +537,8 @@ fn date_days(ticks: i64, millis: bool) -> i64 {
 /// The rows a percentile reads of `count` sorted rows, and the weight of the upper one: `PERCENTILE_DISC` reads one row,
 /// `PERCENTILE_CONT` interpolates between `low` and `high`. The rows are decided exactly from the fraction's binary64
 /// value by verified `rtdb_value::percentile` (Lean `Aggregates.discreteRanks`, `continuousRanks`); only the weight,
-/// the part of a row past `low`, is rounded once to binary64.
+/// the part of a row past `low`, is rounded once to binary64, as `rest` times the exact `2^-shift`
+/// (verified `percentile::power_below_one`).
 pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: usize) -> Result<(u64, u64, f64)> {
     let rank = || rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_RANK, "A percentile reads a fraction in [0, 1] of at least one row");
     if count == 0 || !(0.0..=1.0).contains(&fraction) {
@@ -550,12 +551,7 @@ pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: usize) -> Re
         return Ok((row, row, 0.0));
     }
     let (low, high, rest) = percentile::continuous(count - 1, numerator, shift);
-    Ok((low, high, rest as f64 * power_below_one(shift)))
-}
-
-/// `2^-shift` for `shift` in `52..=1074`, exactly: a normal power of two down to `2^-1022`, then a subnormal one.
-fn power_below_one(shift: u32) -> f64 {
-    if shift <= 1022 { f64::from_bits(u64::from(1023 - shift) << 52) } else { f64::from_bits(1u64 << (1074 - shift)) }
+    Ok((low, high, rest as f64 * f64::from_bits(percentile::power_below_one(shift))))
 }
 
 pub fn decimal_type(logical: &LogicalType) -> Option<(i32, i32, u16)> {

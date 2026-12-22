@@ -90,6 +90,20 @@ verus! {
         if k == 0 { 1 } else { 2 * scale((k - 1) as nat) }
     }
 
+    /// `2^k` is vstd's power, so a shift reads as a multiplication or a division.
+    pub proof fn scale_pow2(k: nat)
+        ensures
+            scale(k) == vstd::arithmetic::power2::pow2(k),
+        decreases k,
+    {
+        if k == 0 {
+            vstd::arithmetic::power2::lemma2_to64();
+        } else {
+            scale_pow2((k - 1) as nat);
+            vstd::arithmetic::power2::lemma_pow2_unfold(k);
+        }
+    }
+
     /// A finite value times `2^1074`, which is an integer: the exact value, nothing rounded.
     /// Lean `RTDB.Query.Binary64.scaled`.
     pub open spec fn scaled_of(bits: u64) -> int {

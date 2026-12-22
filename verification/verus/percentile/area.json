@@ -13,9 +13,27 @@
     "proof::production::within_u128": "rust/crates/value/src/percentile.rs",
     "proof::production::fraction": "rust/crates/value/src/percentile.rs",
     "proof::production::discrete": "rust/crates/value/src/percentile.rs",
-    "proof::production::continuous": "rust/crates/value/src/percentile.rs"
+    "proof::production::continuous": "rust/crates/value/src/percentile.rs",
+    "proof::production::power_below_one": "rust/crates/value/src/percentile.rs"
   },
   "controls": {
+    "normal_power_halved": {
+      "defect": "The normal power of two is built with a 51-bit fraction offset, so PERCENTILE_CONT weighs the rest of a row at a meaningless value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/percentile.rs",
+          "find": "        field << 52\n    } else {",
+          "replace": "        field << 51\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/percentile.rs",
+          "function": "power_below_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "discrete_floored": {
       "defect": "PERCENTILE_DISC reads the floored rank fraction * count instead of the first row whose share reaches the fraction.",
       "mutate": [

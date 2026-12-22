@@ -33,7 +33,7 @@
     "proof::production::sizes": "rust/crates/value/src/scalar_order.rs",
     "proof::production::reversed": "rust/crates/value/src/scalar_order.rs",
     "proof::production::scale_positive": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::scale_pow2": "rust/crates/value/src/scalar_order.rs",
+    "proof::float_bits::scale_pow2": "rust/crates/value/src/float_bits.rs",
     "proof::production::scale_adds": "rust/crates/value/src/scalar_order.rs",
     "proof::production::scale_grows": "rust/crates/value/src/scalar_order.rs",
     "proof::production::order_scaled": "rust/crates/value/src/scalar_order.rs",
