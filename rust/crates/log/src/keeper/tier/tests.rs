@@ -14,7 +14,7 @@ use logkeeper_contract::{
 };
 use logkeeper_keeper::BuildStanding;
 use logkeeper_net::Discovery;
-use logkeeper_proto::{Admission, BuildId, HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, index_hint, provision_zone};
+use logkeeper_proto::{Admission, BuildId, HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, Run, index_hint, provision_zone};
 use logkeeper_testkit::{
     CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys, TestIdentities,
 };
@@ -1178,13 +1178,13 @@ async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached
     for keeper in 1..=600u128 {
         let signer = identities.issue_keeper_node(KeeperId(keeper), cell.clone());
         let presence = KeeperPresence::publish(
-            &store, &cell, hint(keeper, names[(keeper % 3) as usize], far), keeper, 1, now, &signer, &identities,
+            &store, &cell, hint(keeper, names[(keeper % 3) as usize], far), Run::serving(keeper), 1, now, &signer, &identities,
         ).await.unwrap();
         advertise(&store, cell.as_str(), presence.hint()).await;
     }
     let unindexed = KeeperId(601);
     let signer = identities.issue_keeper_node(unindexed, cell.clone());
-    KeeperPresence::publish(&store, &cell, hint(unindexed.0, names[0], far), unindexed.0, 1, now, &signer, &identities)
+    KeeperPresence::publish(&store, &cell, hint(unindexed.0, names[0], far), Run::serving(unindexed.0), 1, now, &signer, &identities)
         .await.unwrap();
     let counted = CountingRegisters::new(Arc::new(store));
     let hints = Arc::clone(&counted) as Arc<dyn Objects>;

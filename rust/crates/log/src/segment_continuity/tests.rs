@@ -87,7 +87,7 @@ fn kept_seal_uses_the_batch_suffix_to_locate_the_complete_genesis() {
 #[test]
 fn genesis_authenticates_the_domain_and_refuses_prior_formats() {
     let genesis = Roll::new().prior;
-    assert_eq!(genesis.format, 29);
+    assert_eq!(genesis.format, LOG_FORMAT);
     assert_eq!(SegmentGenesis::decode(&genesis.bytes()), Some(genesis.clone()));
     let mut foreign = genesis.clone();
     foreign.db.pool.domain = logkeeper_contract::DomainId::new("foreign").unwrap();
