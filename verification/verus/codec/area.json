@@ -1,5 +1,5 @@
 {
-  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision. A sealed record leaves the writer only when its bytes decode to the frame it was sealed from. A birth statement is refused when it is all zero. A fork is born for the audience whose digest its caller sent, or for its parent's; for its parent's audience it keeps its parent's statement, and for another its caller sent one. Attach binds only an audience with the digest the birth signed.",
+  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision. A sealed record leaves the writer only when its bytes decode to the frame it was sealed from. The fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded, through the record envelope, the sections and the raw or compressed frame. A birth statement is refused when it is all zero. A fork is born for the audience whose digest its caller sent, or for its parent's; for its parent's audience it keeps its parent's statement, and for another its caller sent one. Attach binds only an audience with the digest the birth signed.",
   "caller_sources": [
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/certificate.rs",
@@ -86,9 +86,45 @@
     "proof::statement::AudienceDigest::bytes",
     "proof::statement::AudienceDigest::admits",
     "proof::statement::BirthTerms::fork",
-    "proof::laws::fork_terms"
+    "proof::laws::fork_terms",
+    "proof::read_back::sections_open",
+    "proof::read_back::a_record_is_read_back"
   ],
   "controls": {
+    "a_batch_codec_that_changes_its_record": {
+      "defect": "The section codec may give back other record bytes than it was given.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/read_back.rs",
+          "find": "        forall|bytes: &[u8], packed: Vec<u8>, read: &[u8], out: Option<Vec<u8>>|\n            #[trigger] pack.ensures((bytes,), packed) && #[trigger] unpack.ensures((read,), out) && read@ == packed@\n                ==> (out matches Some(kept) && kept@ == bytes@),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/read_back.rs",
+          "function": "a_record_is_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_compression_that_is_not_undone": {
+      "defect": "The compressed form of an entry may open as other bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/read_back.rs",
+          "find": "        forall|bytes: &[u8], out: Option<Vec<u8>>| #[trigger] compress.ensures((bytes,), out) ==>\n            (out matches Some(body) ==> (expand(body@, bytes@.len() as usize) matches Some(opened) && opened@ == bytes@)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/read_back.rs",
+          "function": "a_record_is_read_back",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "receipt_foreign": {
       "defect": "A verified batch from a different segment is admitted.",
       "mutate": [

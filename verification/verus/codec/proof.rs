@@ -38,8 +38,28 @@ mod birth;
 #[path = "../../../rust/crates/value/src/canonical.rs"]
 mod canonical;
 
+#[path = "../../../rust/crates/value/src/varint.rs"]
+pub mod varint;
+
+#[path = "../../../rust/crates/value/src/submessage.rs"]
+pub mod submessage;
+
+#[path = "../../../rust/crates/value/src/schema/frame.rs"]
+pub mod schema;
+
+#[path = "../../../rust/crates/history/src/entry/wire.rs"]
+mod wire;
+
+#[path = "../../../rust/crates/tx/src/transact/extension.rs"]
+mod extension;
+
+#[path = "../../../rust/crates/tx/src/transact/recorded.rs"]
+mod recorded;
+
 mod codec;
 
 mod laws;
+
+mod read_back;
 
 fn main() {}

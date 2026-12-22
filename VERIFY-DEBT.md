@@ -3602,3 +3602,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `lineage_chain` (`is_born_above`, control `a_rewritten_register_above_is_no_loss`), `lake build RTDB.System.Compose.LineageChain` (`register_above`, `rewritten_register`), link `--area lineage_chain` (`link_born_above`, one control), the census, the shell gate `page-successors` with its mutants,
   and the tests of `rtdb-lineage` (extended: `a_chain_with_a_lost_register_is_refused_and_one_with_a_lost_listing_is_whole`), `rtdb-writer`, `rtdb-erasure`, `rtdb-maintenance` and `rtdb-database`: a fixture that links a child without birth records is refused now.
   Each chain of a fork reads the birth record of its founder once more. Open: a successor in an imported family that is reached over a loss only, whose predecessor never published a root (regional recovery is closed).
+- proof(tx,log): the record that a replay opens from an entry has the fields that the writer encoded. No production file changed. Nothing was compiled, proved or run.
+  Owes Verus `codec` (new module `read_back`, changed `entry_round_trip`, new controls `a_batch_codec_that_changes_its_record` and `a_compression_that_is_not_undone`).
+  Stays a contract: the protobuf codec of `TxBatch` and of the effects, zstd, and the plaintext commitment. No proof says that decoded effects equal the encoded ones.

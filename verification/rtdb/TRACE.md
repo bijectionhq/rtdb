@@ -869,9 +869,12 @@ Two named contracts remain.
 The relation is defined over a view of the record (`judged::Said`): a row for each effect that writes one, then the rows of its table definitions and deadline edits, then its receipt, all at the record's position, and the time of its batch.
 What the views `said`, `shown` and `stamped` return for a Rust value is the content of that contract.
 Area `root_cover` (`written.rs`) derives the rest: two stagings of one record agree in every table, installing them is the step `applied_at`, and the tail that a flush froze held each row that a replaying node still has live through the cut (`froze`).
-`encode_one_captured` seals the entry it is given. No new law is needed for its bytes.
+`encode_one_captured` seals the entry it is given.
 For an application record `encode_continuing` is the entry's own encoding, which `entry::reopen` reads back section by section, and `PreparedPlain::new` frames it with `record_frame::encode`, which `codec::laws::entry_round_trip` reads back.
-`DurableOutcome.record_roundtrip` and `recover_record` give the receipt that the decoded record stores. The protobuf codec of the effects and the encryption of the frame have no law.
+`DurableOutcome.record_roundtrip` and `recover_record` give the receipt that the decoded record stores.
+[a_record_is_read_back](../verus/codec/read_back.rs) joins these steps in the order of an append and then of a replay: a replay opens the fingerprint, the receipt field and the remaining fields that the writer encoded, whatever sections and witnesses stand beside them.
+It rests on the generated protobuf codec of `TxBatch`, on zstd, and on the plaintext commitment for the bytes under the seal.
+That the remaining fields decode to equal effects is the contract of `outcome::effect` and `effect_of`. The writer asks `check_carried` before the append for the values that a type admits and the decoder refuses.
 A group that is not promoted folds each frame's own entry through `Committed::apply_log`, and so does a frame at or below the recovered head.
 Both reach `TransactState::install_record`, which stages the decoded record through the same `stage_record` over the same predecessor.
 Its `Route` names what an author and a replay take from different places. An author stages a put from its typed row and a replay from the record's cells, and no proof says that both encode one document.

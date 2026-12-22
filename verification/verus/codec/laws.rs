@@ -29,14 +29,14 @@ verus! {
 /// Every raw byte string is admissible, even if it equals a complete compressed frame.
 /// Only the selected compressed candidate needs to be a correct representation.
 #[verifier::spinoff_prover]
-fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
+pub(crate) fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
     epoch: u64,
     witnesses: &[Witness],
     raw: &[u8],
     candidate: Option<&[u8]>,
     inflate: F,
     Ghost(expand): Ghost<entry::Inflate>,
-)
+) -> (out: Vec<u8>)
     requires
         raw@.len() <= MAX_DECODED_RECORD_BYTES,
         witnesses@.len() <= u32::MAX,
@@ -48,12 +48,13 @@ fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
             #[trigger] inflate.ensures((bytes, n), v) ==> v == expand(bytes@, n),
         candidate matches Some(body) ==> (body@.len() + 4 < raw@.len() ==>
             (expand(body@, raw@.len() as usize) matches Some(decoded) && decoded@ == raw@)),
+    ensures out@ == raw@,
 {
     let wire = |w: &Witness| -> (v: Witness) ensures v == *w { *w };
     let encoded = #[verus_spec(with Ghost(|w: Witness| w))]
         entry::encode(epoch, witnesses, wire, raw, candidate);
     assert(encoded is Some);
-    let Some(bytes) = encoded else { return };
+    let Some(bytes) = encoded else { return Vec::new() };
     let ghost start = (16 + 24 * witnesses@.len()) as int;
     let ghost body = bytes@.skip(start);
     let ghost n = witnesses@.len();
@@ -87,10 +88,11 @@ fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
     assert(entry::readable(bytes@, restore));
     assert(entry::record(bytes@, expand) == Some(raw@));
     assert(decoded is Ok);
-    let Ok((seen, restored, recovered)) = decoded else { return };
+    let Ok((seen, restored, recovered)) = decoded else { return Vec::new() };
     assert(seen == epoch);
     assert(restored@ =~= witnesses@);
     assert(recovered@ == raw@);
+    recovered
 }
 
 }
