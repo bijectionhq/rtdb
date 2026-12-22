@@ -116,6 +116,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 .drain(arguments.required("control")?, arguments.required("pool")?, arguments.required("node")?).await
         }
         "due-signing-key" => due_signing_key(&arguments, &effects).await,
+        "destroyed-keeper-store" => destroyed_keeper_store(&arguments, &effects).await,
         "bind-pool-domain" => providers::bind_pool_domain(
             &arguments.config()?.deployment, arguments.required("pool")?, &effects,
         ).await,
@@ -304,6 +305,20 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
     }
     let keys = providers::key_home(&bound).await?.due_signing_keys(&scope.cell, &scope.pool)?;
     rtdb_cell_records::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope)).activate_signer(&pool, version, &keys).await
+}
+
+/// `destroyed-keeper-store`: records an operator's statement that one keeper's store no longer exists.
+async fn destroyed_keeper_store(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    let config = arguments.config()?;
+    let cell = rtdb_cell_records::records::Cell::new(arguments.required("cell")?);
+    let destroyed = rtdb_cell_records::records::DestroyedKeeperStore {
+        keeper: arguments.required("keeper")?.parse().map_err(|_| usage("--keeper must be a UUID".into()))?,
+        store: arguments.required("store")?.parse().map_err(|_| usage("--store must be a UUID".into()))?,
+        statement: arguments.required("statement")?.to_owned(),
+    };
+    let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
+    rtdb_cell_records::records::ControlRecords::new(providers::register_store(&bound).await?)
+        .record_destroyed_keeper_store(&cell, &destroyed).await
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.

@@ -11,6 +11,9 @@ mod frontier;
 #[path = "../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
 mod retirement;
 
+#[path = "../../../rust/crates/reclaim-ledger/src/collection/release.rs"]
+mod release;
+
 #[path = "../../../rust/crates/s3/src/version_step.rs"]
 mod provider_version;
 

@@ -1603,7 +1603,8 @@ async fn retained_end(
     use rtdb_store::register::{CasOutcome, Cell as CellName, Db, Pool};
 
     let scope = super::cell_logs::CellLogs::scope();
-    let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());
+    let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
+        .with_own_keepers(cell.logs.own_keepers());
     let log = pool.database(db);
     let parked = log.head().await.unwrap();
     let through = parked.value.recorded();

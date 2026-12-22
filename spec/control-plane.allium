@@ -2095,10 +2095,11 @@ entity RoutePool {
     pool: String
     -- Counts occupied routes, successor admissions, and admitted moves referencing this pool.
     route_references: Integer
+    segment_holds: Integer
     state: RoutePoolState
 
     invariant AClosedRoutePoolIsEmpty {
-        state == closed implies route_references == 0
+        state == closed implies route_references == 0 and segment_holds == 0
     }
 }
 
@@ -2111,10 +2112,13 @@ rule RetirePoolAtTheSettledRouteTip {
     -- It runs as a lifecycle act on the control desk, keeping the successful outcome and its journal position under the pool's retry key.
     -- A populated pool refuses PoolNotEmpty without a closure entry.
     -- An empty result from the pool's reference prefix authorizes closure only under that same pool's journal CAS tag.
+    -- A database that moved away leaves its earlier segments on this pool's keepers, and only this pool's nodes may ask for them to be dropped.
+    -- The source node records a hold under the pool before it fences the database for the move, while the route still names the pool.
+    -- A pool with such a hold refuses PoolNotEmpty too, and this check follows the one of the route references.
     -- PoolClosed is a permanent closure and is published in RouteChanges without a database identity.
     -- RouteSnapshot retains closures after their journal entries expire.
     when: PoolRetired(pool, journal, position)
-    requires: pool.state == open and pool.route_references == 0
+    requires: pool.state == open and pool.route_references == 0 and pool.segment_holds == 0
         and journal.pool == pool.pool and journal.settled == journal.tip and position == journal.tip + 1
 
     ensures:

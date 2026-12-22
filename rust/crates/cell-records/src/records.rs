@@ -42,6 +42,8 @@ mod drop;
 mod fork;
 mod founder_authority;
 pub use founder_authority::{FounderRaise, OpenedFounder};
+mod keeper_release;
+pub use keeper_release::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
 mod loss;
 mod names;
 mod principal_receipt_births;
@@ -212,10 +214,14 @@ pub enum ControlFamily {
     RegionImport,
     /// The RTDB builds that may write in one cell, by generation.
     StoreAdmission,
+    /// Pool-scoped record that a moved database may still have segments on this pool's keepers.
+    PoolSegmentHold,
+    /// Cell-scoped operator statement that one keeper's store is destroyed.
+    DestroyedKeeperStore,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 50] = [
+    pub const ALL: [Self; 52] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -266,6 +272,8 @@ impl ControlFamily {
         Self::FenceRebuild,
         Self::RegionImport,
         Self::StoreAdmission,
+        Self::PoolSegmentHold,
+        Self::DestroyedKeeperStore,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -353,6 +361,8 @@ impl ControlFamily {
             Self::FenceRebuild => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
             Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 1),
             Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
+            Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "pool-segment-hold", 1),
+            Self::DestroyedKeeperStore => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "destroyed-keeper-store", 1),
         }
     }
 

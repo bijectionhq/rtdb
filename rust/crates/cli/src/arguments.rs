@@ -22,6 +22,7 @@ Usage: rtdb --build-info\n\
        rtdb store-admission show OPERATOR --control ADDR\n\
        rtdb store-admission set OPERATOR --control ADDR --expected-generation N --revisions COMMIT[,COMMIT...]\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
+       rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --statement TEXT\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
        rtdb iam-policy cell|pool\n\n\
@@ -74,6 +75,9 @@ off and exits. Repeat the same `set` until `floor` reaches the generation: from 
 append a node began under an older one, even a node that was paused. Every node must run a build that has this command.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
+destroyed-keeper-store records for good that the store STORE of keeper KEEPER is destroyed, with a statement of how that\n\
+is known. The cell then stops waiting for that store to confirm that it dropped its segments. It never covers a store\n\
+the keeper opens later. Run it with the operator's register grants.\n\
 bind-pool-domain creates the pool's permanent storage-domain binding from the deployment in FILE.\n\
 On AWS, run it under the home control role before deploying the pool.\n\
 pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\
@@ -108,6 +112,7 @@ impl Arguments {
             "store-admission show" => (&["control"], true),
             "store-admission set" => (&["control", "expected-generation", "revisions"], true),
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
+            "destroyed-keeper-store" => (&["config", "cell", "keeper", "store", "statement"], false),
             "bind-pool-domain" => (&["config", "pool"], false),
             "pool-domains" => (&["config", "pools"], false),
             _ => return Err(usage(format!("Unknown command {command}"))),

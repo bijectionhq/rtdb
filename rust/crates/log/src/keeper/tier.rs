@@ -128,6 +128,16 @@ impl KeeperBoundary {
         Self::Standard { port, placement }
     }
 
+    /// The authenticated client of this boundary, for the requests that Logkeeper's log does not send itself.
+    pub fn port(&self) -> Arc<dyn KeeperPort> {
+        match self {
+            Self::Standard { port, .. } => Arc::clone(port),
+            Self::LocalSingleKeeper { identity, directory } => Arc::new(logkeeper::TransportPort::new(
+                logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone()),
+            )),
+        }
+    }
+
     pub fn key(&self) -> KeyDigest {
         match self {
             Self::Standard { port, .. } => port.key(),

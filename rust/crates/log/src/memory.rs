@@ -32,6 +32,23 @@ pub enum KeeperMedia {
     Fresh,
 }
 
+/// The keepers behind a `MemoryLog`, which stores no keeper bytes: every one answers that it holds no such segment.
+pub struct BytelessKeepers;
+
+impl KeeperPort for BytelessKeepers {
+    fn key(&self) -> KeyDigest { [0; 32] }
+
+    fn node(&self) -> NodeId { NodeId(0) }
+
+    fn sign(&self, _: SignKind, _: &[u8]) -> io::Result<IdentitySignature> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no keeper asks this node for a signature"))
+    }
+
+    fn call(&self, _: KeeperId, _: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+        Box::pin(async { Ok(SegReply::Refused(logkeeper_proto::SegRefusal::NotFound)) })
+    }
+}
+
 /// A keeper key scoped to one in-process cell. The network transport uses its own CA identities.
 struct KeeperSigningKey {
     keeper: KeeperId,

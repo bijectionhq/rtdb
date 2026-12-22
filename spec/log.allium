@@ -265,6 +265,7 @@
 -- The authenticated pool determines genesis, append, beacon and prefix trim authority within its storage domain.
 -- A caller of another pool of the same cell and domain may read, describe, fence, repair and drop a segment.
 -- After a covered drop deletes the segment key, Logkeeper makes a best-effort attempt to fence any keeper that refuses to drop the bytes because it is unfenced, and retries the drop once if fencing succeeds.
+-- That attempt, and the success of the drop call, say nothing about the keepers' bytes: only a node of the segment's own pool asks its keepers, and only each genesis member's own answer settles it (KeeperRelease in reclamation.allium).
 -- The pool feed admits its own data pool and data pools of the same cell and storage domain.
 -- The authenticated pool and the stream scope each carry the domain, and owners compare the two domains before answering advance demand.
 -- The client checks every advance page entry's genesis pool domain.

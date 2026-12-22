@@ -128,7 +128,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone());
     let objects = shared.objects();
     let fixture_logs = cell_fixture.logs();
-    let log = PoolLog::new(Arc::new(fixture_logs.handle(1)), fixture_logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope);
+    let log = PoolLog::new(Arc::new(fixture_logs.handle(1)), fixture_logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+        .with_own_keepers(fixture_logs.own_keepers());
     let storage = cell_fixture.storage().clone();
     let domain = storage.domain_name().to_owned();
     let db = Db(Uuid::from_u128(1));
@@ -259,6 +260,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::RoutePoolReference
             | rtdb_cell_records::records::ControlFamily::RoutePoolClosure
             | rtdb_cell_records::records::ControlFamily::RoutePoolDrain
+            | rtdb_cell_records::records::ControlFamily::PoolSegmentHold
+            | rtdb_cell_records::records::ControlFamily::DestroyedKeeperStore
             | rtdb_cell_records::records::ControlFamily::PoolClass
             | rtdb_cell_records::records::ControlFamily::PoolClassBalance
             | rtdb_cell_records::records::ControlFamily::GenesisDatabase

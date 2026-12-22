@@ -403,6 +403,11 @@ impl Cell {
         *self.omit_drop.lock().unwrap() = Some((keeper, segment));
     }
 
+    /// Lets the keeper named to [`Self::omit_keeper_drop`] receive drops again.
+    pub fn deliver_keeper_drops(&self) {
+        *self.omit_drop.lock().unwrap() = None;
+    }
+
     /// The directory the domain's key media live under.
     pub fn key_files(&self) -> &std::path::Path { &self.key_files.0 }
 
@@ -616,13 +621,14 @@ impl Cell {
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
         let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
+        let (own, own_keepers) = (pool.clone(), Arc::clone(&port));
         let tier = LogTier::new(
             rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Static(self.keepers.members())),
             self.head_registers(), cell.clone(), pool, LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>, rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()))
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
-        let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
+        let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, own, own_keepers, cell, verifier: self.keepers.identities() });
 
         let yaml = format!("compactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
         let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
@@ -979,6 +985,8 @@ fn fixture_pool_id(pool: &str) -> Result<PoolId> {
 
 struct TierLogs {
     tier: LogTier,
+    own: PoolId,
+    own_keepers: Arc<dyn logkeeper::KeeperPort>,
     cell: CellId,
     verifier: Arc<logkeeper_testkit::TestIdentities>,
 }
@@ -988,8 +996,10 @@ impl PoolLogs for TierLogs {
     async fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = fixture_pool_id(pool.as_str())?;
         let log = self.tier.log().map_err(|error| Anomaly::from_code(LOG_TIER, error.to_string()))?;
+        let own = pool == self.own;
         let scope = LogScope { cell: self.cell.clone(), pool };
-        Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads()))
+        let log = PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads());
+        Ok(if own { log.with_own_keepers(Arc::clone(&self.own_keepers)) } else { log })
     }
 }
 
@@ -1354,6 +1364,14 @@ impl Node {
 
     /// This node's Logkeeper log for its own pool.
     pub fn log(&self) -> &PoolLog { self.agent.seats().pool_log() }
+
+    /// This node's part in emptying its own pool's keepers, which the host runs on a timer.
+    pub fn keeper_releases(&self) -> rtdb_cell::keeper_releases::KeeperReleases {
+        rtdb_cell::keeper_releases::KeeperReleases::new(
+            rtdb_store::register::Cell::new(CELL), self.pool(), self.log().clone(), Arc::clone(self.storage().store()),
+            self.registers().control_records(),
+        )
+    }
 
     /// This node's registers handle.
     pub fn registers(&self) -> &DueStore { self.agent.seats().registers() }

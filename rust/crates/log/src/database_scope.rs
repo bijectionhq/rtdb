@@ -23,6 +23,9 @@ use crate::served::ClaimKeeper;
 pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
 mod dead_keys;
+mod keeper_release;
+pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER};
+use keeper_release::OwnKeepers;
 pub use dead_keys::HistoryGivenUp;
 mod terminal_segments;
 pub use terminal_segments::{EndedLog, TerminalSegment, TerminalSegments};
@@ -579,6 +582,8 @@ pub struct PoolLog {
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
+    /// Set only on a handle of the node's own pool.
+    own_keepers: Option<OwnKeepers>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
     clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
@@ -650,6 +655,7 @@ impl PoolLog {
             scoped_heads: None,
             append_capacity: None,
             recovery: None,
+            own_keepers: None,
             cell_write_fence: None,
             clock_envelope: Arc::new(std::sync::Mutex::new(ClockEnvelope::new(limits.clock_bounds))),
             claims,
@@ -762,6 +768,7 @@ impl PoolLog {
             scoped_heads: self.scoped_heads.clone(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
+            own_keepers: self.own_keepers.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
             clock_envelope: Arc::clone(&self.clock_envelope),
@@ -790,6 +797,8 @@ pub struct DatabaseLog {
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
+    /// Set only on a handle of the node's own pool.
+    own_keepers: Option<OwnKeepers>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     restore: Option<RestoreTurn>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
@@ -909,6 +918,7 @@ impl DatabaseLog {
             scoped_heads: self.scoped_heads.clone(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
+            own_keepers: self.own_keepers.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             clock_envelope: Arc::clone(&self.clock_envelope),
             claims: self.claims.clone(),

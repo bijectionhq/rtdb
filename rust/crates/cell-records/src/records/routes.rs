@@ -459,7 +459,7 @@ impl ControlRecords {
             .ok_or_else(|| unavailable(format!("route journal key {key} names no position")))
     }
 
-    async fn listed<T: serde::de::DeserializeOwned>(&self, family: ControlFamily, key: &str) -> Result<Option<T>> {
+    pub(super) async fn listed<T: serde::de::DeserializeOwned>(&self, family: ControlFamily, key: &str) -> Result<Option<T>> {
         match self.store.get_tagged(key).await? {
             Some((bytes, _)) => Ok(Some(rtdb_store::register::decode_envelope(family.declaration().format(), &bytes)?)),
             None => Ok(None),
@@ -663,6 +663,12 @@ impl ControlRecords {
         }
         if self.route_pool_has_entries(cell, pool).await? {
             return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("A route still names pool {pool}")));
+        }
+        // A moving database's hold was written while its route still named the pool, so this read, which follows the
+        // empty route index, sees it.
+        if self.pool_holds_segments(pool).await? {
+            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY,
+                format!("Pool {pool} still has to release segments of a database that moved away")));
         }
         let position = next_position(observed)?;
         let entry = RouteEntry { position, event: RouteEvent::PoolClosed { pool: pool.clone() }, projection: None };

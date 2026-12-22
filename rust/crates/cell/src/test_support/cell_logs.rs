@@ -115,12 +115,19 @@ impl CellLogs {
         self.keepers.handle(node, self.storage.parent_roots())
     }
 
+    /// The keepers as a node of this pool asks them to release dropped segments.
+    pub fn own_keepers(&self) -> Arc<dyn logkeeper::KeeperPort> {
+        self.keepers.own_keepers(OBSERVER)
+    }
+
     /// `db_id`'s log, as node `node` calls the register through `log`.
     pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        DatabaseLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, &Self::scope(), db_id)
+        rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
+            .with_own_keepers(self.keepers.own_keepers(OBSERVER))
+            .database(db_id)
     }
 
     pub fn observer(&self, db_id: Uuid) -> DatabaseLog {

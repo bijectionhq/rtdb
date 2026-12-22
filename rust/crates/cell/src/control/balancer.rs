@@ -191,7 +191,8 @@ impl ControlPlane {
                 let Some(after) = snapshot.after else { break };
                 cursor = Some((snapshot.position, after));
             }
-            if !records.route_pool_has_entries(cell, pool).await? {
+            // A pool that still has to release a moved database's segments cannot retire yet, and other work goes first.
+            if !records.route_pool_has_entries(cell, pool).await? && !records.pool_holds_segments(pool).await? {
                 return Ok(Some(BalanceWork::Retire(pool.clone())));
             }
         }

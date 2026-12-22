@@ -1202,6 +1202,17 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
             at == original_at && kept.bytes == original.bytes),
         "the keeper retained the original ciphertext through the park's additional appends",
     );
+    // The missed keeper is still owed, however often it is asked in vain, and its bytes go once it answers.
+    let releases = node.keeper_releases();
+    let pass = releases.pass(0).await.unwrap();
+    assert_eq!((pass.owed, pass.settled), (1, 0), "a keeper that missed the drop keeps the row");
+    assert!(cell.stored(POOL, kept, segment).await.unwrap().is_some());
+    cell.deliver_keeper_drops();
+    let mut settled = 0;
+    for _ in 0..2 { settled += releases.pass(0).await.unwrap().settled; }
+    assert_eq!(settled, 1);
+    assert!(cell.stored(POOL, kept, segment).await.unwrap().is_none_or(|records| records.is_empty()), "the keeper freed the segment");
+    assert_eq!(releases.pass(0).await.unwrap().owed, 0);
     assert_eq!(written(&node, db).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row reads from the checkpoint");
     node.kill().await;
 }
@@ -1256,6 +1267,20 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     assert_eq!(cell.move_to(db, "orders", &second).await.unwrap().generation, route.generation);
     assert_eq!(second.head_version(db).await.unwrap(), written, "repeating the placement changes nothing");
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park dropped S1 under its checkpoint");
+
+    // S1 is still on the old pool's keepers, so that pool may not retire until its own node has freed it.
+    let (records, old) = (first.registers().control_records(), first.pool());
+    assert!(records.pool_holds_segments(&old).await.unwrap());
+    let elsewhere = second.keeper_releases();
+    assert_eq!(elsewhere.pass(0).await.unwrap().owed, 0, "the new pool never answers for the old pool's keepers");
+    let releases = first.keeper_releases();
+    releases.release_holds().await.unwrap();
+    assert!(records.pool_holds_segments(&old).await.unwrap(), "a row still names the old pool");
+    let mut settled = 0;
+    for _ in 0..2 { settled += releases.pass(0).await.unwrap().settled; }
+    assert_eq!(settled, 1);
+    releases.release_holds().await.unwrap();
+    assert!(!records.pool_holds_segments(&old).await.unwrap());
     first.kill().await;
     second.kill().await;
 }

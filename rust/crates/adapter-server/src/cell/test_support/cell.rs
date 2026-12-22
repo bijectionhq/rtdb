@@ -400,7 +400,8 @@ impl TestLog {
         };
         let keys = self.world.world().segment_keys();
         (
-            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope),
+            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                .with_own_keepers(Arc::new(rtdb_log::memory::BytelessKeepers)),
             handle,
         )
     }

@@ -268,6 +268,23 @@ entity ReclamationState {
 
 ---- Rules
 
+entity KeeperRelease {
+    -- What the keepers of one dropped segment still store. This row alone owns that fact, and a second row owns it because the segment's journal row settles with its key and is swept with the database's journal.
+    -- The row is written before the first drop. It holds the whole segment reference, a checkpoint that covers it and one state per genesis member, and its key names the segment's pool.
+    -- The segment key is then destroyed in both regions, by a node of any pool of the domain.
+    -- Only a node of the segment's own pool then sends the drop and asks for the confirmation, for a database that has moved to another pool too.
+    -- No reply to a drop settles anything, and neither does the success of a drop call.
+    -- A keeper that refuses because it has not read both key tombstones is asked again.
+    -- A genesis member settles only on its own answer that it stores nothing of the segment, or on an operator's permanent record that this exact store is destroyed.
+    -- A settled member never owes again, and the row goes only when the key is tombstoned in both regions and no member owes (RTDB reclaim_kernel::release).
+    -- Every node of the pool asks again every KEEPER_RELEASE_RETRY.
+    -- physical_destruction_bound states by when the bytes of a backlog are gone, counted from the tombstones, while every member answers and a node of the pool runs.
+    -- A database's disposal does not end while a row of it remains.
+    -- The hold on the pool a database left ends only when no segment of that pool has a live key and no row names the pool.
+    members: List<MemberBytes>
+    key_tombstoned: Boolean
+}
+
 entity SegmentRetirement {
     -- Before sending a live drop, record its immutable segment identity and fenced extent in RTDB's collection catalog, alongside a table catalog's pruning horizon evidence.
     -- Pending survives a process or keeper restart as exact retry bookkeeping.
@@ -328,7 +345,8 @@ entity SegmentRetirement {
     -- Regional acknowledgement of the exact key tombstone must precede recovery slot retirement and journal settlement.
     -- The log checks that the acknowledgement belongs to its database and retires only that segment's slots for the journalled extent.
     -- Only settled segment identities may be forgotten by the writer.
-    -- Keeper byte removal is best effort.
+    -- The key goes first and any pool of the domain may delete it, but its settlement says nothing about the bytes on the keepers' disks.
+    -- KeeperRelease owns that fact.
     -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.
     -- Retrying an admission or recording settlement again preserves the first stored deadline.
     -- C10-1, a drop rests on a published root: a live writer drop's coverage is the checkpoint carried by the object of the newest root whose RootPublish the writer applied and whose exact identity the replay fold covers (durable_roots::publication::PublishedCheckpoint, read by the writer's SegmentScan).

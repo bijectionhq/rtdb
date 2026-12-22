@@ -9,6 +9,7 @@
 //!   writer before `RootPublish`, naming objects through typed [`RetiredObject`], merged monotonically if the same
 //!   `(at, root)` is republished before collection deletes the prior record.
 //! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): fenced extent, sender authority, withdrawal and regional settlement.
+//! - [`KeeperRelease`](keeper_release::KeeperRelease) (`collection/keeper-release/<db>/<segment>/<pool>`): a dropped segment's bytes until every keeper gave them up.
 //! - [`LogKeysRetired`] (`collection/log-keys-retired/<db>`): create-only proof that no key of an ended log is left.
 //! - [`KeySweepCursor`] (`collection/key-sweep/<db>`): restartable lexicographic cursor bound to a stable live or terminal sweep scope.
 //! - `collection/segment-demand/<db>`: fresh write identity advertising possible segment work.
@@ -114,6 +115,7 @@ pub enum CollectionKey {
     RootRegister { database: Uuid },
     Retirement { database: Uuid, identity: RegisteredRoot },
     SegmentRetirement { database: Uuid, segment: Uuid },
+    KeeperRelease { database: Uuid, segment: Uuid, pool: String },
     LogKeysRetired { database: Uuid },
     KeySweepCursor { database: Uuid },
     SegmentDropCursor { database: Uuid },
@@ -134,6 +136,7 @@ impl CollectionKey {
             Self::RootRegister { database }
             | Self::Retirement { database, .. }
             | Self::SegmentRetirement { database, .. }
+            | Self::KeeperRelease { database, .. }
             | Self::LogKeysRetired { database }
             | Self::KeySweepCursor { database }
             | Self::SegmentDropCursor { database }
@@ -156,6 +159,9 @@ impl CollectionKey {
                 format!("retired/{}/{at:020}-{}", database.simple(), hex(root))
             }
             Self::SegmentRetirement { database, segment } => format!("segment-drops/{}/{}", database.simple(), segment.simple()),
+            Self::KeeperRelease { database, segment, pool } => {
+                format!("keeper-release/{}/{}/{pool}", database.simple(), segment.simple())
+            }
             Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
             Self::KeySweepCursor { database } => format!("key-sweep/{}", database.simple()),
             Self::SegmentDropCursor { database } => format!("segment-drop-cursor/{}", database.simple()),
@@ -206,6 +212,16 @@ impl CollectionKey {
                 let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid segment retirement database"))?;
                 let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid segment id"))?;
                 Self::SegmentRetirement { database, segment }
+            }
+            "keeper-release" => {
+                let mut parts = tail.split('/');
+                let (Some(db), Some(id), Some(pool), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+                    return Err(bad_key(key, "invalid keeper release name"));
+                };
+                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid keeper release database"))?;
+                let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid keeper release segment"))?;
+                let pool = logkeeper_contract::PoolName::new(pool).ok_or_else(|| bad_key(key, "invalid keeper release pool"))?;
+                Self::KeeperRelease { database, segment, pool: pool.as_str().to_owned() }
             }
             "log-keys-retired" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-log database"))?;
@@ -820,6 +836,8 @@ pub struct CollectionRecords<'a> {
 }
 
 mod frontier;
+pub mod keeper_release;
+mod release;
 mod retirement;
 mod staged_payload;
 pub use retirement::{SegmentExtent, SegmentRetirementState, SweepStep, settles_before_barrier, sweep_step};
@@ -1480,6 +1498,9 @@ impl<'a> CollectionRecords<'a> {
             return Ok(DropDisposition::StillNeeded);
         }
 
+        // The keepers' debt is durable before the key can go. `Ok` below means only that the key is gone: a keeper that
+        // missed the drop, or every keeper when the segment belongs to another pool, still stores the bytes.
+        self.owe_keeper_release(segment, basis.checkpoint()).await.map_err(DropCoveredError::Evidence)?;
         let refusal = match log.drop_covered_segment(segment, basis.named()).await {
             Ok(acknowledgement) => {
                 self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
@@ -2415,6 +2436,7 @@ impl<'a> CollectionRecords<'a> {
         if self.is_disposed(database).await?
             || self.has_final_retirement(database).await?
             || self.read_root_register(database).await?.is_some()
+            || self.owes_keeper_releases(database).await?
             || !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()
         {
             return Ok(None);
@@ -2915,6 +2937,7 @@ mod tests {
             CollectionKey::SegmentDropCursor { database: db },
             CollectionKey::RetiredKeyLeases { database: db },
             CollectionKey::SegmentDemand { database: db },
+            CollectionKey::KeeperRelease { database: db, segment: job, pool: "pool-1".to_owned() },
             CollectionKey::Retirement { database: db, identity: (42, [3; 32]) },
             CollectionKey::FinalRetirement { database: db },
             CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12, expires: 99 }, ring: Some(ring), object: obj.clone() },

@@ -100,6 +100,8 @@ pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended", Kind::Conf
 pub const POOL: Code = Code::new("rtdb.multi/pool", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN: Code = Code::new("rtdb.directory/pool-domain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN_UNKNOWN: Code = Code::new("rtdb.multi/pool-domain-unknown", Kind::Unavailable(UnavailableKind::Unavailable));
+/// An operator's statement that a keeper's store is destroyed is empty or too long.
+pub const DESTROYED_STORE_STATEMENT: Code = Code::new("rtdb.cell/destroyed-store-statement", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_NOT_EMPTY: Code = Code::new("rtdb.cell/pool-not-empty", Kind::Conflict(ConflictKind::PoolNotEmpty));
 pub const POOL_CLOSED: Code = Code::new("rtdb.cell/pool-closed", Kind::Conflict(ConflictKind::PoolClosed));
 pub const POOL_SCOPE: Code = Code::new("rtdb.auth/pool-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));

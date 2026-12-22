@@ -142,7 +142,7 @@ impl CellLogs {
     {
         let mut pool = rtdb_log::PoolLog::over(Arc::clone(&self.monotonic), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope());
         if let Some(capacity) = &self.capacity { pool = pool.with_append_capacity(Arc::clone(capacity)); }
-        pool.database(db_id)
+        pool.with_own_keepers(self.keepers.own_keepers(OBSERVER)).database(db_id)
     }
 
     /// Uses the keeper-selected writer epoch when a head update changes only its annex.

@@ -1,0 +1,141 @@
+//! Frees the disks of the pool's keepers from dropped segments.
+//!
+//! Every node of a pool runs this. It asks again, until each genesis member of a dropped segment answers, and it is the
+//! only caller that settles what they owe: a segment's key can be destroyed from any pool of the domain, but only the
+//! segment's own pool may tell its keepers to drop it. That holds after the database moved to another pool too, so the
+//! pool a database left may retire only once nothing of the database remains on its keepers.
+
+use std::sync::Arc;
+
+use futures::{StreamExt, stream};
+use rtdb_cell_records::records::ControlRecords;
+use rtdb_effects::Effects;
+use rtdb_log::PoolLog;
+use rtdb_reclaim_ledger::collection::{
+    CollectionRecords,
+    keeper_release::{KEEPER_RELEASE_RETRY, KEEPER_RELEASES_AT_ONCE, KEEPER_RELEASES_PER_PASS},
+};
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_value::error::Result;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+/// One node's part in emptying the keepers of its own pool.
+pub struct KeeperReleases {
+    cell: Cell,
+    pool: Pool,
+    log: PoolLog,
+    store: Arc<UnitStore>,
+    records: ControlRecords,
+}
+
+/// What one pass did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReleasePass {
+    /// Rows that settled.
+    pub settled: usize,
+    /// Rows of the pool that were there when the pass began.
+    pub owed: usize,
+    /// Where the next pass starts.
+    pub next: usize,
+}
+
+impl KeeperReleases {
+    /// `log` is the log of the node's own pool, with its keepers.
+    pub fn new(cell: Cell, pool: Pool, log: PoolLog, store: Arc<UnitStore>, records: ControlRecords) -> Self {
+        Self { cell, pool, log, store, records }
+    }
+
+    /// Runs a pass every [`KEEPER_RELEASE_RETRY`] until `cancellation`.
+    pub async fn run(self, effects: Effects, cancellation: CancellationToken) {
+        let mut start = 0;
+        loop {
+            tokio::select! {
+                () = cancellation.cancelled() => return,
+                () = effects.monotonic().sleep(KEEPER_RELEASE_RETRY) => {}
+            }
+            let pass = async {
+                let pass = self.pass(start).await?;
+                self.release_holds().await?;
+                Ok::<_, rtdb_value::error::Anomaly>(pass)
+            };
+            let pass = tokio::select! {
+                () = cancellation.cancelled() => return,
+                pass = pass => pass,
+            };
+            match pass {
+                Ok(pass) => {
+                    start = pass.next;
+                    if pass.owed > pass.settled {
+                        tracing::info!(pool = %self.pool, owed = pass.owed - pass.settled, "Keepers still store dropped segments");
+                    }
+                }
+                Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "Could not release dropped segments"),
+            }
+        }
+    }
+
+    /// One attempt at up to [`KEEPER_RELEASES_PER_PASS`] rows from position `start` on, round the end. One row's failure
+    /// leaves that row to a later pass.
+    pub async fn pass(&self, start: usize) -> Result<ReleasePass> {
+        let rows = CollectionRecords::new(self.store.as_ref()).keeper_release_keys(self.pool.as_str()).await?;
+        if rows.is_empty() {
+            return Ok(ReleasePass::default());
+        }
+        let first = start % rows.len();
+        let taken = rows.len().min(KEEPER_RELEASES_PER_PASS);
+        let selected: Vec<_> = rows.iter().cycle().skip(first).take(taken).cloned().collect();
+        let settled = stream::iter(selected)
+            .map(|(database, key)| async move {
+                match self.settle(database, &key).await {
+                    Ok(settled) => usize::from(settled),
+                    Err(error) => {
+                        tracing::warn!(%database, code = %error.code, "Could not release a dropped segment");
+                        0
+                    }
+                }
+            })
+            .buffer_unordered(KEEPER_RELEASES_AT_ONCE)
+            .fold(0, |settled, one| async move { settled + one }).await;
+        // A settled row leaves the list, so the rows after it move down.
+        Ok(ReleasePass { settled, owed: rows.len(), next: (first + taken).saturating_sub(settled) })
+    }
+
+    async fn settle(&self, database: Uuid, key: &rtdb_blob::key::ObjectKey) -> Result<bool> {
+        let ledger = CollectionRecords::new(self.store.as_ref());
+        let Some(row) = ledger.keeper_release(key).await? else { return Ok(true) };
+        let mut destroyed = Vec::new();
+        for member in row.owing() {
+            if self.records.keeper_store_destroyed(&self.cell, &member).await? {
+                destroyed.push(member);
+            }
+        }
+        ledger.settle_keeper_release(&self.log.database(database), &row, &destroyed).await
+    }
+
+    /// Ends the pool's hold on each database that left and has nothing on its keepers any more. A segment with a live key
+    /// has no row yet, so its database keeps the hold as well.
+    pub async fn release_holds(&self) -> Result<()> {
+        for database in self.records.held_pool_segments(&self.pool).await? {
+            if self.emptied(database).await? {
+                self.records.release_pool_segments(&self.pool, database).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn emptied(&self, database: Db) -> Result<bool> {
+        // The live segments first: a drop writes its row before it destroys the key, so a segment that leaves the first
+        // read is in the second.
+        match self.log.database(database.0).keeps_segments_in_this_pool().await {
+            Ok(false) => {}
+            Ok(true) => return Ok(false),
+            Err(refusal) => {
+                tracing::warn!(%database, %refusal, "Could not read whether a moved database left live segments");
+                return Ok(false);
+            }
+        }
+        Ok(!CollectionRecords::new(self.store.as_ref()).pool_owes_keeper_releases(database.0, self.pool.as_str()).await?)
+    }
+}

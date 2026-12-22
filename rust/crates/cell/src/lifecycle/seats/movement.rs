@@ -205,6 +205,9 @@ impl Seats {
             return Err(log_error(Refusal::Busy));
         }
         rtdb_log::DatabaseLog::require_move_room(&observed.head).map_err(log_error)?;
+        // The segments written here stay on this pool's keepers, which only this pool's nodes may ask to drop them. The
+        // route still names this pool, so it cannot have retired, and it cannot retire later while the hold stands.
+        self.records.hold_pool_segments(&self.pool, db).await?;
         let writer_epoch = observed.writer_epoch;
         let cut = match &observed.head.value {
             Head::Hot { .. } => {

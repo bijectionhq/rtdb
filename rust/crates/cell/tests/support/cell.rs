@@ -407,7 +407,8 @@ impl TestLog {
         };
         let keys = self.world.world().segment_keys();
         (
-            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope),
+            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                .with_own_keepers(Arc::new(rtdb_log::memory::BytelessKeepers)),
             handle,
         )
     }
@@ -757,6 +758,7 @@ impl ScopedLogs {
             let pool_id = pool_id(&pool).unwrap();
             let scope = Scope { cell: cell.clone(), pool: pool_id.clone() };
             let port = self.keepers.port(me, LogNode(u128::from(me[0])), cell.clone(), pool_id.clone());
+            let own_keepers = port.clone();
             let tier = LogTier::new(
                 rtdb_log::keeper::KeeperBoundary::standard(port, Placement::Static(self.keepers.members())),
                 heads.clone(),
@@ -764,7 +766,7 @@ impl ScopedLogs {
                 self.keys.clone(), storage.roots.clone(), rtdb_log::keeper::node_ports(&rtdb_effects::system::effects())).unwrap();
             let log = tier.log().unwrap();
             let pool_log = PoolLog::new(Arc::clone(&log), self.keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
-                .with_scoped_heads(tier.scoped_heads());
+                .with_scoped_heads(tier.scoped_heads()).with_own_keepers(own_keepers);
             (pool, (pool_log, log))
         }).collect();
         node_with_logs(registers, storage, logs, name, me)

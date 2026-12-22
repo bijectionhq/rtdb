@@ -973,6 +973,14 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
     }
+    {
+        let releases = rtdb_cell::keeper_releases::KeeperReleases::new(
+            rtdb_store::register::Cell::new(settings.own_log.scope.cell.as_str()), pool.clone(), settings.own_log.clone(),
+            Arc::clone(databases.opener().store()), settings.registers.control_records(),
+        );
+        let (effects, cancellation) = (effects.clone(), cancellation.clone());
+        driver.spawn(async move { releases.run(effects, cancellation).await; Ok(()) });
+    }
     let recovery_databases = recovery_shipping.as_ref().map(|_| Arc::clone(&databases));
     let recovery_pools = Arc::clone(&settings.logs.pools);
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.

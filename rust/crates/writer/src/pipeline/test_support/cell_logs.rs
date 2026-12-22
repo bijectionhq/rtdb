@@ -116,7 +116,9 @@ impl CellLogs {
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        DatabaseLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, &Self::scope(), db_id)
+        rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
+            .with_own_keepers(self.keepers.own_keepers(OBSERVER))
+            .database(db_id)
     }
 
     pub(crate) fn observer(&self, db_id: Uuid) -> DatabaseLog {

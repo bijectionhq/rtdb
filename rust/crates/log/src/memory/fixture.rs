@@ -262,6 +262,11 @@ impl KeeperCell {
         (log, registers)
     }
 
+    /// The keepers as a node of this cell's pool asks them to release dropped segments.
+    pub fn own_keepers(&self, node: u8) -> Arc<dyn KeeperPort> {
+        self.shared.ports.boundary(Self::key(node), NodeId(u128::from(node)), self.shared.scope.pool.clone()).port()
+    }
+
     fn handle_on(
         &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, registers: Arc<dyn logkeeper::HeadRegister>,
     ) -> logkeeper::Log {

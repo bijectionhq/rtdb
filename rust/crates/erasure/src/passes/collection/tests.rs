@@ -169,7 +169,9 @@ impl Fixture {
 
     fn observer(&self, db: Uuid) -> rtdb_log::DatabaseLog {
         let identities = self.world.lock().unwrap().identities();
-        rtdb_log::DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::new(self.handle(0)), self.world.lock().unwrap().segment_keys(), identities, rtdb_log::CellLimits::TEST_DEFAULT, &Self::scope(), db)
+        rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(self.handle(0)), self.world.lock().unwrap().segment_keys(), identities, rtdb_log::CellLimits::TEST_DEFAULT, Self::scope())
+            .with_own_keepers(Arc::new(rtdb_log::memory::BytelessKeepers))
+            .database(db)
     }
 
     fn keeper_time(&self, db: Uuid) -> rtdb_log::KeeperTime {

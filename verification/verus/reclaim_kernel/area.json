@@ -17,7 +17,9 @@
     "--verify-module",
     "frontier",
     "--verify-module",
-    "retirement"
+    "retirement",
+    "--verify-module",
+    "release"
   ],
   "required_functions": {
     "proof::frontier::key_order": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
@@ -63,6 +65,8 @@
     "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::frontier::gap": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::release::settle_member": "rust/crates/reclaim-ledger/src/collection/release.rs",
+    "proof::release::release_complete": "rust/crates/reclaim-ledger/src/collection/release.rs",
     "proof::retirement::transition": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::SegmentRetirementState::deadline": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::SegmentRetirementState::pending": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
@@ -126,6 +130,57 @@
     "proof::laws::gap_excludes_overflow": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
+    "release_forgets_missed_member": {
+      "defect": "Forget a dropped segment without reading its last genesis member.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "find": "    while at < members.len() {",
+          "replace": "    while at + 1 < members.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "function": "release_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_on_key_tombstone": {
+      "defect": "Settle a member because the segment key is tombstoned.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "find": "        (Owed, MemberEvidence::Answered) => Released,",
+          "replace": "        (Owed, MemberEvidence::Answered | MemberEvidence::KeyTombstoned) => Released,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "function": "settle_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_before_key": {
+      "defect": "Delete the release row while the segment key is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "find": "    if !key_tombstoned || members.is_empty() {",
+          "replace": "    if members.is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "function": "release_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sweep_settles_dirty": {
       "defect": "Settle the pre-barrier drops after a round that saw work.",
       "mutate": [
@@ -1660,6 +1715,7 @@
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
     "rust/crates/erasure/src/passes/collection/root_objects.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",
     "rust/crates/erasure/src/passes/erasure/frames.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/flush.rs",

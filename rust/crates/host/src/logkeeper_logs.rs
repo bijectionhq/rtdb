@@ -228,6 +228,8 @@ pub(crate) struct LogkeeperLogs {
     records: rtdb_cell_records::records::ControlRecords,
     append_capacity: Arc<AppendCapacity>,
     recovery: Option<SegmentShipper>,
+    /// Asks the keepers of the node's own pool to release dropped segments.
+    own_keepers: Arc<dyn logkeeper::KeeperPort>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
     advances: advance_reads::AdvanceReads,
@@ -417,6 +419,7 @@ impl LogkeeperLogs {
             }
         };
         let verifier = keepers.verifier(verifier);
+        let own_keepers = keepers.port();
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
@@ -479,6 +482,7 @@ impl LogkeeperLogs {
                 Arc::clone(effects.monotonic()),
             ).with_burst_capacity(scale.burst_capacity)),
             recovery,
+            own_keepers,
             cell_write_fence,
             advances: advance_reads::AdvanceReads::new(),
             claims,
@@ -515,7 +519,12 @@ impl PoolLogs for LogkeeperLogs {
             Some(fence) => log.with_cell_write_fence(Arc::clone(fence)),
             None => log,
         };
-        Ok(if own { log.with_append_capacity(Arc::clone(&self.append_capacity)) } else { log })
+        // Only a node of a segment's own pool asks its keepers to release it.
+        Ok(if own {
+            log.with_append_capacity(Arc::clone(&self.append_capacity)).with_own_keepers(Arc::clone(&self.own_keepers))
+        } else {
+            log
+        })
     }
 }
 
