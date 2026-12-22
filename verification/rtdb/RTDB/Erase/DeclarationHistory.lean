@@ -46,9 +46,9 @@ theorem a_readable_cut_keeps_its_declaration {clock : Nat → Nat} (rises : ∀ 
         · have := rises cut at_ (Nat.le_of_lt below)
           omega
         · exact reached
-      simp only [forget, passed, if_true, inForce, reached]
+      simp only [forget, passed, ite_true, inForce, reached]
       exact ih next
-    · simp only [forget, passed, if_false]
+    · simp only [forget, passed, ite_false]
 
 theorem one_edit_is_enough {clock : Nat → Nat} {floor : Nat} (oldest : Declaration) (later : List (Nat × Declaration))
     (passed : ∀ edit ∈ later, clock edit.1 < floor) : (forget clock floor oldest later).2 = [] := by
@@ -57,7 +57,7 @@ theorem one_edit_is_enough {clock : Nat → Nat} {floor : Nat} (oldest : Declara
   | cons edit rest ih =>
     obtain ⟨at_, next⟩ := edit
     have first : clock at_ < floor := passed (at_, next) (List.mem_cons.mpr (Or.inl rfl))
-    simp only [forget, first, if_true]
+    simp only [forget, first, ite_true]
     exact ih next (fun other listed => passed other (List.mem_cons.mpr (Or.inr listed)))
 
 theorem what_stays_can_be_read {clock : Nat → Nat} {floor : Nat} (oldest : Declaration) (later : List (Nat × Declaration))
@@ -68,9 +68,9 @@ theorem what_stays_can_be_read {clock : Nat → Nat} {floor : Nat} (oldest : Dec
   | cons first others ih =>
     obtain ⟨at_, next⟩ := first
     by_cases passed : clock at_ < floor
-    · simp only [forget, passed, if_true] at left
+    · simp only [forget, passed, ite_true] at left
       exact ih next left
-    · simp only [forget, passed, if_false] at left
+    · simp only [forget, passed, ite_false] at left
       injection left with same _
       rw [← same]
       exact Nat.le_of_not_lt passed

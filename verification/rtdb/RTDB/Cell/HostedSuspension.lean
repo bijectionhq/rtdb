@@ -194,7 +194,7 @@ theorem a_resume_is_the_beginners (c : Caller) (held : Database) (epoch retryKey
     (resumed : (call c (some held) (.resume epoch retryKey)).1 = .resumed) :
     held.suspension = some ⟨epoch, retryKey, c.principal, false, false⟩ := by
   by_cases gate : admitted c (some held) = true
-  · simp only [call, gate, if_true] at resumed
+  · simp only [call, gate, ite_true] at resumed
     cases stands : held.suspension with
     | none => simp [act, stands] at resumed
     | some standing =>
@@ -212,7 +212,7 @@ theorem a_restore_is_under_a_hosted_freeze (c : Caller) (held : Database) (epoch
     (hosted : c.operator = false) (restored : (call c (some held) (.restore epoch retryKey)).1 = .restored) :
     ∃ began, held.suspension = some ⟨epoch, retryKey, began, false, false⟩ := by
   by_cases gate : admitted c (some held) = true
-  · simp only [call, gate, if_true] at restored
+  · simp only [call, gate, ite_true] at restored
     cases stands : held.suspension with
     | none => simp [act, stands] at restored
     | some standing =>
@@ -263,7 +263,7 @@ theorem a_refused_drop_leaves_the_resume (c : Caller) (held : Database) (epoch :
     (refused : (call c (some held) (.drop epoch judged)).1 ≠ .ordered) :
     (call c (some held) (.drop epoch judged)).2 = some held := by
   by_cases gate : admitted c (some held) = true
-  · simp only [call, gate, if_true] at refused ⊢
+  · simp only [call, gate, ite_true] at refused ⊢
     cases stands : held.suspension with
     | none => simp [act, stands]
     | some standing =>
@@ -280,12 +280,12 @@ theorem an_ordered_drop_is_not_resumed (c d : Caller) (held after : Database) (e
   intro resumed
   have free := a_resume_is_the_beginners d after other retryKey hosted resumed
   by_cases gate : admitted c (some held) = true
-  · simp only [call, gate, if_true] at ordered left_
+  · simp only [call, gate, ite_true] at ordered left_
     cases stands : held.suspension with
     | none => simp [act, stands] at ordered
     | some standing =>
         by_cases same : (epoch == standing.epoch && judged) = true
-        · simp only [act, stands, same, if_true, Option.some.injEq] at left_
+        · simp only [act, stands, same, ite_true, Option.some.injEq] at left_
           rw [← left_] at free
           simp at free
         · simp [act, stands, same] at ordered

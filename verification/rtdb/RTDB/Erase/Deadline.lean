@@ -47,7 +47,7 @@ def nextStop (driven : Bool) (start paging : Int) : Int := if driven then paging
 `missed_deadline_was_paged` still holds of the visits that production arms. -/
 theorem next_stop_keeps_the_page_in_time (regular : Option Int) (driven : Bool) {start paging : Int} (before : start ≤ paging) :
     nextReview regular (nextStop driven start paging) ≤ nextReview regular paging := by
-  cases regular <;> cases driven <;> simp only [nextReview, nextStop, if_true, if_false, Bool.false_eq_true] <;>
+  cases regular <;> cases driven <;> simp only [nextReview, nextStop, ite_true, ite_false, Bool.false_eq_true] <;>
     repeat' split
   all_goals omega
 
