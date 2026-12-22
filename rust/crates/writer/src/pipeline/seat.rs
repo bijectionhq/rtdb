@@ -216,33 +216,8 @@ pub(super) enum SeatPhase {
     HandedOff { prefix: Health },
 }
 
-/// What the writer seat holds, as the node residency that seated it judges it: the one projection of [`SeatPhase`]
-/// every residency verdict reads (`spec/writer.allium` `SeatOccupancy`). Every failure on the seat ends in
-/// [`Self::Vacated`] or [`Self::HandedOff`], or keeps it [`Self::Occupied`] by a writer that retries its own recovery.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeatOccupancy {
-    /// A writer at this epoch holds the seat: serving, or recovering an interrupted write, which it retries in the
-    /// background while it holds the seat.
-    Occupied(WriterEpoch),
-    /// An adapter handoff or a quarantine withdrew the writer: requests follow the successor the head names.
-    HandedOff,
-    /// No writer will append on this seat again without a fresh open: a fence, a failed roll or recovery, a park, a
-    /// shutdown or an unseat withdrew it, or none was started.
-    Vacated,
-}
-
-impl SeatOccupancy {
-    /// Whether a writer at `epoch` holds the seat.
-    pub fn holds(self, epoch: u64) -> bool {
-        matches!(self, Self::Occupied(held) if held.0 == epoch)
-    }
-
-    /// Whether the residency holding this seat at `epoch` must release it: no writer at `epoch` holds it, and no
-    /// adapter handoff left it redirecting to a successor.
-    pub fn releases(self, epoch: u64) -> bool {
-        !self.holds(epoch) && self != Self::HandedOff
-    }
-}
+mod occupancy;
+pub use occupancy::SeatOccupancy;
 
 impl SeatPhase {
     /// The seat's occupancy: the only place a phase is judged for residency.

@@ -2077,3 +2077,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 
   Owes the `group-commit` shell gate with its new mutant, which drops the `!refused` guard.
+- refactor(writer): SeatOccupancy holds/releases verified in pipeline/seat/occupancy.rs (law residency_release).
+  Owes `cargo test --locked -p rtdb-writer -p rtdb-cell` and Verus `retained_watch_ack` (baseline + occupancy_holds_any_epoch,
+  occupancy_releases_handed_off, occupancy_releases_contract_handed_off).

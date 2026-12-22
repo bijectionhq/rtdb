@@ -67,7 +67,7 @@ mod line;
 #[path = "../../../rust/crates/value/src/coord/cut.rs"]
 mod cut;
 mod coord {
-    pub use crate::{cut::{Cut, TimedCut}, line::Version};
+    pub use crate::{cut::{Cut, TimedCut}, line::{Version, WriterEpoch}};
 }
 
 #[path = "../../../rust/crates/value/src/position/key.rs"]
@@ -148,6 +148,8 @@ mod packs;
 use packs::{FullEvidence, RolledEvidence, obligations, packs_due};
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"]
 mod publish_order;
+#[path = "../../../rust/crates/writer/src/pipeline/seat/occupancy.rs"]
+mod occupancy;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
 mod pipeline;
 use pipeline::{Append, bind_settled};
@@ -923,6 +925,15 @@ proof fn final_acknowledgement(start: u64, epoch: u64, before: Seq<AckStep>, aft
 {
     acked_monotone(start, epoch, before + after, k);
     acked_frozen(start, epoch, before, after);
+}
+
+/// A residency releases its seat exactly when no writer at its epoch holds it and no adapter handoff left it
+/// redirecting to a successor; a seat that holds the residency's writer is never released.
+fn residency_release(seat: occupancy::SeatOccupancy, epoch: u64) {
+    let holds = seat.holds(epoch);
+    let releases = seat.releases(epoch);
+    assert(releases == (!holds && !(seat is HandedOff)));
+    assert(!(holds && releases));
 }
 
 /// The shared pack rule over concrete commits: the first record of a fresh segment owes the fenced packs and no full

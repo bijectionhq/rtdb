@@ -66,6 +66,9 @@
     "proof::acked_monotone": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acked_frozen": "verification/verus/retained_watch_ack/proof.rs",
     "proof::final_acknowledgement": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::residency_release": "verification/verus/retained_watch_ack/proof.rs",
     "proof::publish_stages": "verification/verus/retained_watch_ack/proof.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs",
@@ -3797,6 +3800,59 @@
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "final_acknowledgement",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "occupancy_holds_any_epoch": {
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "            Self::Occupied(held) => held.0 == epoch,",
+          "replace": "            Self::Occupied(_held) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "occupancy_releases_handed_off": {
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "            Self::HandedOff => false,\n            Self::Vacated => true,",
+          "replace": "            Self::HandedOff => true,\n            Self::Vacated => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "occupancy_releases_contract_handed_off": {
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "            SeatOccupancy::HandedOff => false,\n            SeatOccupancy::Vacated => true,",
+          "replace": "            SeatOccupancy::HandedOff => true,\n            SeatOccupancy::Vacated => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "releases",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "residency_release",
+          "category": "assertion failed"
         }
       ]
     }
