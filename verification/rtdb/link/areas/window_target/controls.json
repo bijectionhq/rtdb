@@ -12,5 +12,12 @@
     "find": "    lower + offset <= index\n",
     "replace": "    offset <= index\n",
     "theorem": "link_lag_reads"
+  },
+  {
+    "name": "row_number_from_zero",
+    "file": "rust/crates/query-operators/src/window_target.rs",
+    "find": "    lower + number == index + 1\n",
+    "replace": "    lower + number == index\n",
+    "theorem": "link_numbers"
   }
 ]

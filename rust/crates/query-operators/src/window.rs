@@ -154,7 +154,7 @@ impl BatchWindow {
                 let suffix = match expression.function {
                     WindowFunction::RowNumber => ordinal_column_by(batch.len, &expression.field.name, context, |row| {
                         let index = start + row;
-                        (index - group(index).0) as i64 + 1
+                        window_target::row_number(group(index).0 as u64, index as u64) as i64
                     })?,
                     WindowFunction::Lead { column, offset } | WindowFunction::Lag { column, offset } => {
                         let position = self.schema.position(column).ok_or_else(|| invalid(crate::errors::WINDOW_COLUMN, "Window value column is absent"))?;

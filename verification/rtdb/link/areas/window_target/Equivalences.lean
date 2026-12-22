@@ -19,6 +19,17 @@ theorem link_lag_reads (lower index offset : Nat) :
   rw [decide_eq_true_eq]
   constructor <;> intro h <;> omega
 
+/-- `window_target::numbers`, the contract of `row_number`, is `Aggregates.rowNumber` for every number from 1. -/
+theorem link_numbers (lower index number : Nat) (positive : 1 ≤ number) :
+    RTDB.Link.window_target.numbers lower index number
+      ↔ (lower ≤ index ∧ RTDB.Query.Aggregates.rowNumber lower index = number) := by
+  unfold RTDB.Link.window_target.numbers RTDB.Query.Aggregates.rowNumber
+  constructor
+  · intro h
+    omega
+  · intro h
+    omega
+
 #print axioms link_lead_reads
 #print axioms link_lag_reads
 

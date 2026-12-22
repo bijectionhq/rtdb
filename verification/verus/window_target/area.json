@@ -12,9 +12,27 @@
     "proof::production::lead": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::lag": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::lead_run_end": "rust/crates/query-operators/src/window_target.rs",
-    "proof::production::lag_run_start": "rust/crates/query-operators/src/window_target.rs"
+    "proof::production::lag_run_start": "rust/crates/query-operators/src/window_target.rs",
+    "proof::production::row_number": "rust/crates/query-operators/src/window_target.rs"
   },
   "controls": {
+    "row_number_from_zero": {
+      "defect": "ROW_NUMBER numbers a partition from 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "    index - lower + 1\n",
+          "replace": "    index - lower\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "row_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "lead_reads_partition_end": {
       "defect": "LEAD reads the first row after the partition.",
       "mutate": [
