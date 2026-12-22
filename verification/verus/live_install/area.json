@@ -1,0 +1,115 @@
+{
+  "summary": "The rows an applied group of staged writes adds to the live tables. Every table the writes name is built once, from the rows it had and all of its own writes in apply order; a table no write names is left as it was; a refused table gives no answer. Inside a table every batch that holds a row takes the next row addresses, with no hole and no overlap. A group installed at once and the same records installed in two groups leave the same rows. Premises: a table shows the rows of the batches appended to it (Arrow buffers and the joining LiveRelation), and TableRef equality is equality of names.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "install",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/index.rs",
+    "rust/crates/fold-persisted/src/live/state/table.rs"
+  ],
+  "required_functions": {
+    "proof::install::ByTable::new": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::ByTable::put": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::ByTable::installed": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::ByTable::exact": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::absent": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::install::laid": "rust/crates/fold-persisted/src/live/install.rs",
+    "proof::laws::one_more": "verification/verus/live_install/laws.rs",
+    "proof::laws::grouped_is_serial": "verification/verus/live_install/laws.rs",
+    "proof::laws::installed_exactly": "verification/verus/live_install/laws.rs",
+    "proof::laws::addresses_are_whole": "verification/verus/live_install/laws.rs"
+  },
+  "controls": {
+    "skipped-write": {
+      "defect": "A later write to a table that is already grouped is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "find": "                self.writes[i].push(write);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "function": "put",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "table-built-twice": {
+      "defect": "A write to a known table opens a second group for it, so the last build of the table hides the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "find": "if same(&self.tables[i], &table) {",
+          "replace": "if same(&self.tables[i], &table) && self.writes[i].is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "function": "put",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "skipped-table": {
+      "defect": "The build stops before the last table of the group.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "find": "while i < self.tables.len() {\n            let table = self.tables[i];",
+          "replace": "while self.tables.len() - i > 1 {\n            let table = self.tables[i];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overlapping-batches": {
+      "defect": "The next batch starts at the last row of the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "find": "                end += count as u32;\n",
+          "replace": "                end += count as u32 - 1;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "function": "laid",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "empty-batch-laid": {
+      "defect": "A batch with no row is laid as if it held one, so one address shows two batches.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "find": "            if count > 0 {\n",
+          "replace": "            if true {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "function": "laid",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

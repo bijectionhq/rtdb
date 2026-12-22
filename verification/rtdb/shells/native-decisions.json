@@ -11,8 +11,9 @@
     {
       "paths": ["rust/crates/fold-persisted/src/live/state/index.rs"],
       "require": {
+        "rows reach the live tables only through the grouped install": "(?s)fn with_writes[(].*?for staged in writes [{]\\s*for [(]table, write[)] in &staged[.]tables [{]\\s*by_table[.]put[(].*?by_table[.]installed[(].*?for [(]table, updated[)] in tables [{]\\s*next[.]active[.]tables[.]insert[(]table[.]clone[(][)], Arc::new[(]updated[)][)];\\s*[}]\\s*Ok[(]next[)]",
         "singleton application uses the checked position and clock": "let [(]clock, Version[(]at[)][)] = self[.]clock[.]advance[(]staged[.]order[)][.]map_err[(]invalid_order[)][?];[\\s\\S]*?next[.]batch_times[.]insert[(]at, system_time[)];\\s*next[.]clock = clock;",
-        "all grouped positions come from the stored orders": "let [(]clock, positions[)] = self[.]clock[.]group[(]staged_writes, [|]staged[|] staged[.]order[)][.]map_err[(]invalid_order[)][?];\\s*let mut next = self[.]clone[(][)];[\\s\\S]*?for [(]&staged, &at[)] in staged_writes[.]iter[(][)][.]zip[(]&positions[)] [{]\\s*let system_time = staged[.]tx_key[(][)][.]system_time;\\s*next[.]batches[.]insert[(]at,[^;]+;\\s*next[.]batch_times[.]insert[(]at, system_time[)];\\s*[}]\\s*next[.]clock = clock;"
+        "all grouped positions come from the stored orders": "let [(]clock, positions[)] = self[.]clock[.]group[(]staged_writes, [|]staged[|] staged[.]order[)][.]map_err[(]invalid_order[)][?];\\s*let mut next = self[.]with_writes[(]staged_writes, false[)][?];[\\s\\S]*?for [(]&staged, &at[)] in staged_writes[.]iter[(][)][.]zip[(]&positions[)] [{]\\s*let system_time = staged[.]tx_key[(][)][.]system_time;\\s*next[.]batches[.]insert[(]at,[^;]+;\\s*next[.]batch_times[.]insert[(]at, system_time[)];\\s*[}]\\s*next[.]clock = clock;"
       }
     },
     {

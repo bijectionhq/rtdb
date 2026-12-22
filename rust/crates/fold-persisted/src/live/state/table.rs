@@ -1,4 +1,5 @@
 use super::*;
+use crate::live::install;
 
 #[derive(Clone, Debug)]
 pub struct LiveTable {
@@ -442,19 +443,11 @@ impl LiveTable {
             located: LocatedLeaves::default(),
         };
         let first_new_row = next.row_count;
-        let mut running_row = first_new_row;
-        let mut incoming: Vec<(u32, Arc<IndexBatch>)> = Vec::with_capacity(writes.len());
-        let mut batch_refs: Vec<&IndexBatch> = Vec::with_capacity(writes.len());
-        for &(write, _) in writes {
-            let Some(batch) = &write.batch else { continue; };
-            let count = u32::try_from(batch.len()).map_err(invalid)?;
-            if count == 0 { continue; }
-            let end_row = running_row.checked_add(count).ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
-            incoming.push((running_row, Arc::clone(batch)));
-            batch_refs.push(batch.as_ref());
-            running_row = end_row;
-        }
-        let total_added = running_row - first_new_row;
+        let (incoming, end) = install::laid(writes, first_new_row, |(write, _)| {
+            write.batch.as_ref().map(|batch| (batch.len(), Arc::clone(batch)))
+        }).ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
+        let batch_refs: Vec<&IndexBatch> = incoming.iter().map(|(_, batch)| batch.as_ref()).collect();
+        let total_added = end - first_new_row;
         if total_added == 0 {
             return Ok(next);
         }
@@ -462,7 +455,7 @@ impl LiveTable {
             next.binary_keys = None;
         }
         next.relation.push_group(&incoming, pack);
-        next.row_count = running_row;
+        next.row_count = end;
         let flat_chunks: Vec<(u32, &[EventHeader])> = next.relation.iter()
             .map(|(start, batch)| (*start, batch.headers()))
             .collect();

@@ -865,7 +865,10 @@ A group that is not promoted folds each frame's own entry through `Committed::ap
 Both reach `TransactState::install_record`, which stages the decoded record through the same `stage_record` over the same predecessor.
 Its `Route` names what an author and a replay take from different places. An author stages a put from its typed row and a replay from the record's cells, and no proof says that both encode one document.
 The Rust test `adopt_and_replay` in `transact/tests.rs` compares every table of the two stagings: the receipt ledger, headers with batch times, events, column types and erased rows. It does not compare the derived index deltas.
-`Snapshot::with_applied_group` has a law for its order only (`BatchClock::group`, area `system_time`). That it installs the same rows as one application per write is held by the Rust test `live_index_apply_group_matches_sequential_apply` alone.
+`Snapshot::with_applied_group` takes its order from `BatchClock::group` (area `system_time`) and its rows from `LiveIndex::with_writes`, which one record and a whole group share.
+Area `live_install` states what that adds: each table the writes name holds the rows it had and then every row the writes hold for it, once and in order, and no other table changes (`installed_exactly`).
+A group installed at once and the same records installed in parts leave the same rows (`grouped_is_serial`), and the batches of a table take row addresses with no hole and no overlap (`laid`).
+Its premise is that a `LiveTable` shows the rows of the batches appended to it. The batches are Arrow buffers and `LiveRelation` joins small neighbours, and no proof reads inside them. The Rust test `live_index_apply_group_matches_sequential_apply` compares the two ways on real batches.
 It passes `Append::stamp` to `acknowledged::bind`, whose stamp sequence is now a ghost argument rather than a runtime parameter.
 Success requires and suffices for a matching observed end and a nonempty contiguous interval in the selected epoch.
 `promotion::pair` takes the acknowledged slice directly and pairs each frame with the pending decision at the same offset.

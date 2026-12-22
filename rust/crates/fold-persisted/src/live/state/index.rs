@@ -1,5 +1,6 @@
 use super::*;
 use crate::live::boundary::{AdvanceError, BatchClock};
+use crate::live::install;
 
 fn invalid_order(error: AdvanceError) -> Anomaly {
     invalid(match error {
@@ -333,17 +334,33 @@ impl LiveIndex {
             .map(|(table, live)| (table, live.declared_columns()))
     }
 
+    /// This index with every row of `writes` in its active tables, in apply order, and no other row
+    /// ([`install::ByTable`]). Every way to add rows to a live index comes through here. `pack` lets a table join its
+    /// neighbouring batches.
+    fn with_writes(&self, writes: &[&StagedWrite], pack: bool) -> Result<Self> {
+        let mut by_table = install::ByTable::new();
+        for staged in writes {
+            for (table, write) in &staged.tables {
+                by_table.put(table, (write, staged.tx_key().system_time), |a, b| a == b);
+            }
+        }
+        let tables = by_table.installed(|table, writes| match self.active.tables.get(*table) {
+            Some(existing) => existing.append_group(writes, pack),
+            None => LiveTable::new((*table).clone(), self.config).append_group(writes, pack),
+        })?;
+        let mut next = self.clone();
+        for (table, updated) in tables {
+            next.active.tables.insert(table.clone(), Arc::new(updated));
+        }
+        Ok(next)
+    }
+
     pub fn apply(&self, staged: &StagedWrite) -> Result<Self> {
         let (clock, Version(at)) = self.clock.advance(staged.order).map_err(invalid_order)?;
-        let mut next = self.clone();
+        let mut next = self.with_writes(&[staged], true)?;
         let system_time = staged.tx_key().system_time;
         let last_writes = Arc::make_mut(&mut next.last_writes);
         for (table, write) in &staged.tables {
-            let updated = match self.active.tables.get(table) {
-                Some(table) => table.append_with_layout(write, system_time, true)?,
-                None => LiveTable::new(table.clone(), self.config).append(write, system_time)?,
-            };
-            next.active.tables.insert(table.clone(), Arc::new(updated));
             last_writes.insert(table.clone(), staged.tx_key());
             if write.row_count() > 0 {
                 next.active.last_rows_at.insert(table.clone(), at);
@@ -381,15 +398,12 @@ impl LiveIndex {
             return self.apply(first);
         }
         let (clock, positions) = self.clock.group(staged_writes, |staged| staged.order).map_err(invalid_order)?;
-        let mut next = self.clone();
-        let mut by_table: BTreeMap<&TableRef, Vec<(&TableWrite, Timestamp)>> = BTreeMap::new();
+        let mut next = self.with_writes(staged_writes, false)?;
         let mut latest_write: BTreeMap<&TableRef, TransactionKey> = BTreeMap::new();
         let mut latest_row_at: BTreeMap<&TableRef, u64> = BTreeMap::new();
         let mut added_rows = 0u64;
         for (&staged, &at) in staged_writes.iter().zip(&positions) {
-            let system_time = staged.tx_key().system_time;
             for (table, write) in &staged.tables {
-                by_table.entry(table).or_default().push((write, system_time));
                 latest_write.insert(table, staged.tx_key());
                 if write.row_count() > 0 {
                     latest_row_at.insert(table, at);
@@ -398,15 +412,8 @@ impl LiveIndex {
             added_rows = added_rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
         }
         let last_writes = Arc::make_mut(&mut next.last_writes);
-        for (table, writes) in by_table {
-            let updated = match self.active.tables.get(table) {
-                Some(existing) => existing.append_group(&writes, false)?,
-                None => LiveTable::new(table.clone(), self.config).append_group(&writes, false)?,
-            };
-            next.active.tables.insert(table.clone(), Arc::new(updated));
-            if let Some(&tx_key) = latest_write.get(table) {
-                last_writes.insert(table.clone(), tx_key);
-            }
+        for (table, tx_key) in latest_write {
+            last_writes.insert(table.clone(), tx_key);
         }
         // Track section coverage and accumulate per-section deltas across the group in exact apply order.
         let mut section_complete: BTreeMap<rtdb_index::section::SectionKey, bool> = BTreeMap::new();
