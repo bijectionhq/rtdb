@@ -59,6 +59,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
 Its `claim` module owns the passive bounded claim footprint used by bound plans.
 Its `algebra` module owns the laws proved once for every type, and the functions that rest on them: `algebra::cut` is the one bisection that ordered lookups call.
+`algebra::heap` is the one heap of ordered runs that compaction and the ordered page merge call.
 Its `object` module owns the stable object references and storage key codec used by persisted formats.
 Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation to the lineage's keying implementation.
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.

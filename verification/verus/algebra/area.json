@@ -1,5 +1,5 @@
 {
-  "summary": "One bisection finds where a test stops passing along a slice. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut.",
+  "summary": "One bisection finds where a test stops passing along a slice. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut. One heap holds the heads of ordered runs: arranging keeps every head, the root is a least one, and a step leaves the others and the successor.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -13,7 +13,17 @@
     "proof::cut::pages_join": "rust/crates/value/src/algebra/cut.rs",
     "proof::cut::partition_within": "rust/crates/value/src/algebra/cut.rs",
     "proof::cut::partition_point": "rust/crates/value/src/algebra/cut.rs",
-    "proof::cut::try_partition_point": "rust/crates/value/src/algebra/cut.rs"
+    "proof::cut::try_partition_point": "rust/crates/value/src/algebra/cut.rs",
+    "proof::heap::comparable": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::chained": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::swap_keeps_occurrences": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::move_hole": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::root_is_no_later": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::root_is_least": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::least_survives": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::sift": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::arrange": "rust/crates/value/src/algebra/heap.rs",
+    "proof::heap::replace_least": "rust/crates/value/src/algebra/heap.rs"
   },
   "controls": {
     "the_search_takes_the_wrong_half": {
@@ -81,6 +91,57 @@
           "file": "rust/crates/value/src/algebra/cut.rs",
           "function": "boundary_cuts",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "the_later_child_moves_up": {
+      "defect": "A step moves the later child toward the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "find": "if precedes(right_key, child_key) {",
+          "replace": "if precedes(child_key, right_key) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "function": "sift",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_successor_is_dropped": {
+      "defect": "A step puts the taken head back in place of its successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "find": "            heads[0] = follower;",
+          "replace": "            heads[0] = head;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "function": "replace_least",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "keys_that_only_compare": {
+      "defect": "The order is asked to compare any two keys and not to be transitive.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "find": "strongly_connected(order.no_later) && transitive(order.no_later)",
+          "replace": "strongly_connected(order.no_later)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "function": "chained",
+          "category": "postcondition not satisfied"
         }
       ]
     }

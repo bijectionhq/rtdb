@@ -99,18 +99,13 @@
     "proof::page::through": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::production::advance": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::arrange": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::least_survives": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::move_hole": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::ordered_position": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::position_order": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::position_transitive": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::precedes": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::rank_order": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::rank_transitive": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::root_is_least": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::root_is_no_later": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::sift": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::swap_keeps_occurrences": "rust/crates/typed/src/ordered_merge/selection.rs"
+    "proof::production::page_order_is_lawful": "rust/crates/typed/src/ordered_merge/selection.rs"
   },
   "controls": {
     "compare_numbers_backwards": {
@@ -198,37 +193,20 @@
         }
       ]
     },
-    "choose_later_child": {
-      "defect": "Move the later child up.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
-          "find": "if precedes(reverse, right, earliest) {",
-          "replace": "if precedes(reverse, earliest, right) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
-          "function": "sift",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "repeat_the_emitted_head": {
       "defect": "Install the emitted head again in place of its successor.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/ordered_merge/selection.rs",
-          "find": "            heads[0] = follower;",
-          "replace": "            heads[0] = head;"
+          "find": "            Some(follower)\n",
+          "replace": "            Some(head)\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/ordered_merge/selection.rs",
           "function": "advance",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },

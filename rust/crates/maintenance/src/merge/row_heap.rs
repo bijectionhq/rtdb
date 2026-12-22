@@ -1,5 +1,7 @@
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::algebra::heap;
+
 #[cfg(verus_keep_ghost)]
 use vstd::multiset::Multiset;
 #[cfg(verus_keep_ghost)]
@@ -57,11 +59,32 @@ verus! {
         forall|i: int| 0 <= i < heads.len() ==> valid_head(pages, #[trigger] heads[i])
     }
 
-    pub open spec fn parent(child: int) -> int { (child - 1) / 2 }
+    /// The keys of the heads that stand on a row of a page.
+    pub open spec fn row_order(pages: Seq<Seq<Key>>) -> heap::Order<Head, Key> {
+        heap::Order {
+            valid: |head: Head| valid_head(pages, head),
+            key: |head: Head| rank(pages, head),
+            no_later: |left: Key, right: Key| ordered_keys(left, right),
+        }
+    }
+
+    pub proof fn row_order_is_lawful(pages: Seq<Seq<Key>>)
+        ensures heap::lawful(row_order(pages)),
+    {
+        reveal(heap::lawful);
+        let no_later = row_order(pages).no_later;
+        assert forall|a: Key, b: Key| #[trigger] no_later(a, b) || #[trigger] no_later(b, a) by {
+            assert(ordered_keys(a, b) || ordered_keys(b, a));
+        }
+        assert forall|a: Key, b: Key, c: Key| #[trigger] no_later(a, b) && #[trigger] no_later(b, c)
+            implies no_later(a, c) by {
+            assert(ordered_keys(a, b) && ordered_keys(b, c));
+            assert(ordered_keys(a, c));
+        }
+    }
 
     pub open spec fn ordered_from(heads: Seq<Head>, pages: Seq<Seq<Key>>, start: int) -> bool {
-        forall|child: int| 0 < child < heads.len() && start <= parent(child)
-            ==> ordered_keys(rank(pages, heads[parent(child)]), rank(pages, #[trigger] heads[child]))
+        heap::ordered_from(row_order(pages), heads, start)
     }
 
     pub open spec fn all_heads<T>(active: Seq<T>, acceptable: spec_fn(T) -> bool) -> bool {
@@ -72,101 +95,15 @@ verus! {
         all_heads(heads, |candidate: Head| ordered_keys(rank(pages, heads[0]), rank(pages, candidate)))
     }
 
-    spec fn ordered_except(heads: Seq<Head>, pages: Seq<Seq<Key>>, start: int, hole: int) -> bool {
-        forall|child: int| 0 < child < heads.len() && start <= parent(child) && parent(child) != hole
-            ==> ordered_keys(rank(pages, heads[parent(child)]), rank(pages, #[trigger] heads[child]))
-    }
-
-    spec fn upper_bound_at_hole(heads: Seq<Head>, pages: Seq<Seq<Key>>, start: int, hole: int) -> bool {
-        hole == start || forall|child: int| 0 < child < heads.len() && parent(child) == hole
-            ==> ordered_keys(rank(pages, heads[parent(hole)]), rank(pages, #[trigger] heads[child]))
-    }
-
-    spec fn swapped(heads: Seq<Head>, left: int, right: int) -> Seq<Head> {
-        heads.update(left, heads[right]).update(right, heads[left])
-    }
-
-    proof fn swap_keeps_occurrences(heads: Seq<Head>, left: int, right: int)
-        requires 0 <= left < right < heads.len(),
-        ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(),
-    {
-        broadcast use vstd::multiset::group_multiset_properties;
-        let moved = swapped(heads, left, right);
-        let left_head = heads[left];
-        let right_head = heads[right];
-        let original_rest = heads.remove(right);
-        let moved_rest = moved.remove(right);
-        assert(moved_rest.remove(left) =~= original_rest.remove(left));
-        heads.to_multiset_ensures();
-        moved.to_multiset_ensures();
-        original_rest.to_multiset_ensures();
-        moved_rest.to_multiset_ensures();
-        assert(original_rest.to_multiset() =~= heads.to_multiset().remove(right_head));
-        assert(moved_rest.to_multiset() =~= moved.to_multiset().remove(left_head));
-        assert(original_rest[left] == left_head && moved_rest[left] == right_head);
-        assert(original_rest.remove(left).to_multiset() =~= original_rest.to_multiset().remove(left_head));
-        assert(moved_rest.remove(left).to_multiset() =~= moved_rest.to_multiset().remove(right_head));
-        assert(heads.contains(right_head));
-        assert(moved.contains(left_head));
-        assert(original_rest.contains(left_head));
-        assert(moved_rest.contains(right_head));
-        assert forall|head: Head| #[trigger] moved.to_multiset().count(head) == heads.to_multiset().count(head) by {
-            assert(original_rest.to_multiset().count(left_head) > 0);
-            assert(moved_rest.to_multiset().count(right_head) > 0);
-            assert(heads.to_multiset().count(right_head) > 0);
-            assert(moved.to_multiset().count(left_head) > 0);
-            assert(original_rest.remove(left).to_multiset().count(head) == moved_rest.remove(left).to_multiset().count(head));
-        }
-    }
-
-    proof fn move_hole(heads: Seq<Head>, pages: Seq<Seq<Key>>, start: int, hole: int, child: int)
-        requires
-            0 <= start <= hole < child < heads.len(),
-            parent(child) == hole,
-            ordered_except(heads, pages, start, hole),
-            upper_bound_at_hole(heads, pages, start, hole),
-            ordered_keys(rank(pages, heads[child]), rank(pages, heads[hole])),
-            forall|sibling: int| 0 < sibling < heads.len() && parent(sibling) == hole
-                ==> ordered_keys(rank(pages, heads[child]), rank(pages, #[trigger] heads[sibling])),
-        ensures
-            ordered_except(swapped(heads, hole, child), pages, start, child),
-            upper_bound_at_hole(swapped(heads, hole, child), pages, start, child),
-    {
-        let moved = swapped(heads, hole, child);
-        assert forall|i: int| 0 < i < moved.len() && start <= parent(i) && parent(i) != child
-            implies ordered_keys(rank(pages, moved[parent(i)]), rank(pages, #[trigger] moved[i])) by {
-            if i == hole {
-                assert(ordered_keys(rank(pages, heads[parent(hole)]), rank(pages, heads[child])));
-            } else if parent(i) == hole && i != child {
-                assert(ordered_keys(rank(pages, heads[child]), rank(pages, heads[i])));
-            } else if parent(i) != hole {
-                assert(ordered_keys(rank(pages, heads[parent(i)]), rank(pages, heads[i])));
-            }
-        }
-        assert forall|i: int| 0 < i < moved.len() && parent(i) == child
-            implies ordered_keys(rank(pages, moved[hole]), rank(pages, #[trigger] moved[i])) by {
-            assert(ordered_keys(rank(pages, heads[child]), rank(pages, heads[i])));
-        }
-    }
-
-    pub proof fn root_is_no_later(heads: Seq<Head>, pages: Seq<Seq<Key>>, index: int)
-        requires ordered_from(heads, pages, 0), 0 <= index < heads.len(),
-        ensures ordered_keys(rank(pages, heads[0]), rank(pages, heads[index])),
-        decreases index,
-    {
-        if index > 0 {
-            root_is_no_later(heads, pages, parent(index));
-            assert(ordered_keys(rank(pages, heads[parent(index)]), rank(pages, heads[index])));
-        }
-    }
-
     proof fn heap_has_minimum(heads: Seq<Head>, pages: Seq<Seq<Key>>)
         requires ordered_from(heads, pages, 0),
         ensures minimum(heads, pages),
     {
         assert forall|i: int| 0 <= i < heads.len()
             implies ordered_keys(rank(pages, heads[0]), rank(pages, #[trigger] heads[i])) by {
-            root_is_no_later(heads, pages, i);
+            row_order_is_lawful(pages);
+            heap::root_is_least(row_order(pages), heads);
+            assert(heap::no_later(row_order(pages), heads[0], heads[i]));
         }
     }
 
@@ -188,148 +125,6 @@ pub(super) fn precedes(left: Key, right: Key) -> bool {
     if left.3 != right.3 { return left.3 < right.3; }
     if left.4 != right.4 { return left.4 < right.4; }
     left.5 < right.5
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    requires
-        start < old(heads)@.len(),
-        readable(key_of, pages@),
-        valid_heads(old(heads)@, pages@),
-        ordered_from(old(heads)@, pages@, start as int + 1),
-    ensures
-        final(heads)@.len() == old(heads)@.len(),
-        final(heads)@.to_multiset() =~= old(heads)@.to_multiset(),
-        valid_heads(final(heads)@, pages@),
-        ordered_from(final(heads)@, pages@, start as int),
-))]
-fn sift<K: Fn(Head) -> Key + Copy>(heads: &mut Vec<Head>, start: usize, key_of: K,
-    #[cfg(verus_keep_ghost)] pages: Ghost<Seq<Seq<Key>>>) {
-    let node = heads[start];
-    let node_key = key_of(node);
-    let mut index = start;
-    let len = heads.len();
-    // Treat the saved node as occupying the hole while smaller children move upward.
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(heads@.update(index as int, node) =~= heads@); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            len == heads@.len() == old(heads)@.len(),
-            start <= index < len,
-            readable(key_of, pages@),
-            node_key == rank(pages@, node),
-            valid_heads(heads@.update(index as int, node), pages@),
-            ordered_except(heads@.update(index as int, node), pages@, start as int, index as int),
-            upper_bound_at_hole(heads@.update(index as int, node), pages@, start as int, index as int),
-            heads@.update(index as int, node).to_multiset() =~= old(heads)@.to_multiset(),
-        decreases len - index,
-    ))]
-    while index < len / 2 {
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost before = heads@.update(index as int, node); }
-        let left = 2 * index + 1;
-        let mut child = left;
-        let mut child_head = heads[left];
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(child_head == before[left as int]);
-            assert(valid_head(pages@, child_head));
-        }
-        let mut child_key = key_of(child_head);
-        if left + 1 < len {
-            let right_head = heads[left + 1];
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(right_head == before[left as int + 1]);
-                assert(valid_head(pages@, right_head));
-            }
-            let right_key = key_of(right_head);
-            if precedes(right_key, child_key) {
-                child = left + 1;
-                child_head = right_head;
-                child_key = right_key;
-            }
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(parent(child as int) == index);
-            assert(child_key == rank(pages@, before[child as int]));
-            assert forall|sibling: int| 0 < sibling < before.len() && parent(sibling) == index
-                implies ordered_keys(child_key, rank(pages@, #[trigger] before[sibling])) by {
-                assert(sibling == left || sibling == left + 1);
-            }
-        }
-        if !precedes(child_key, node_key) {
-            heads[index] = node;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(heads@ =~= before);
-                assert forall|i: int| 0 < i < heads@.len() && start <= parent(i)
-                    implies ordered_keys(rank(pages@, heads@[parent(i)]), rank(pages@, #[trigger] heads@[i])) by {
-                    if parent(i) == index {
-                        assert(ordered_keys(child_key, rank(pages@, before[i])));
-                    } else {
-                        assert(ordered_keys(rank(pages@, before[parent(i)]), rank(pages@, before[i])));
-                    }
-                }
-            }
-            return;
-        }
-        heads[index] = child_head;
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(heads@.update(child as int, node) =~= swapped(before, index as int, child as int));
-            swap_keeps_occurrences(before, index as int, child as int);
-            move_hole(before, pages@, start as int, index as int, child as int);
-            assert forall|i: int| 0 <= i < heads@.len()
-                implies valid_head(pages@, #[trigger] heads@.update(child as int, node)[i]) by {
-                let origin = if i == index { child as int } else if i == child { index as int } else { i };
-                assert(valid_head(pages@, before[origin]));
-            }
-        }
-        index = child;
-    }
-    heads[index] = node;
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|i: int| 0 < i < len && start <= parent(i)
-            implies ordered_keys(rank(pages@, heads@[parent(i)]), rank(pages@, #[trigger] heads@[i])) by {
-            assert(parent(i) < len / 2);
-        }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    requires readable(key_of, pages@), valid_heads(old(heads)@, pages@),
-    ensures
-        final(heads)@.len() == old(heads)@.len(),
-        final(heads)@.to_multiset() =~= old(heads)@.to_multiset(),
-        valid_heads(final(heads)@, pages@),
-        ordered_from(final(heads)@, pages@, 0),
-        minimum(final(heads)@, pages@),
-))]
-fn heapify<K: Fn(Head) -> Key + Copy>(heads: &mut Vec<Head>, key_of: K,
-    #[cfg(verus_keep_ghost)] pages: Ghost<Seq<Seq<Key>>>) {
-    let mut start = heads.len() / 2;
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|i: int| 0 < i < heads@.len() implies parent(i) < start by {};
-    }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            start <= heads@.len(),
-            heads@.len() == old(heads)@.len(),
-            heads@.to_multiset() =~= old(heads)@.to_multiset(),
-            readable(key_of, pages@),
-            valid_heads(heads@, pages@),
-            ordered_from(heads@, pages@, start as int),
-        decreases start,
-    ))]
-    while start > 0 {
-        start -= 1;
-        sift(heads, start, key_of, #[cfg(verus_keep_ghost)] pages);
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! { heap_has_minimum(heads@, pages@); }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -413,7 +208,17 @@ pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_
         }
         stream += 1;
     }
-    heapify(&mut heads, key_of, #[cfg(verus_keep_ghost)] pages);
+    let before = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !ordered_keys(right, left)))]
+        |left: Key, right: Key| -> bool { precedes(left, right) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! { row_order_is_lawful(pages@); }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(row_order(pages@)) }
+    heap::arrange(&mut heads, key_of, before);
+    #[cfg(verus_keep_ghost)]
+    proof! { heap_has_minimum(heads@, pages@); }
     Some(heads)
 }
 
@@ -434,74 +239,28 @@ pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_
 ))]
 pub(super) fn take_minimum<K: Fn(Head) -> Key + Copy>(heads: &mut Vec<Head>, page_length: usize, key_of: K,
     #[cfg(verus_keep_ghost)] pages: Ghost<Seq<Seq<Key>>>) -> Head {
-    let result = heads[0];
+    let root = heads[0];
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(valid_head(pages@, result));
+        assert(valid_head(pages@, heads@[0]));
         heap_has_minimum(heads@, pages@);
+        row_order_is_lawful(pages@);
     }
-    let row = result.1 + 1;
-    if row == page_length {
-        let last = heads.pop().unwrap();
-        if !heads.is_empty() {
-            heads[0] = last;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let original = old(heads)@;
-                let last_index = original.len() - 1;
-                let moved = swapped(original, 0, last_index);
-                assert(heads@ =~= moved.remove(last_index));
-                swap_keeps_occurrences(original, 0, last_index);
-                moved.to_multiset_ensures();
-                assert(heads@.to_multiset() =~= original.to_multiset().remove(result));
-            }
-        } else {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let original = old(heads)@;
-                assert(heads@ =~= original.remove(0));
-                original.to_multiset_ensures();
-            }
-        }
-    } else {
-        let next = (result.0, row);
-        heads[0] = next;
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            broadcast use vstd::multiset::group_multiset_properties;
-            let original = old(heads)@;
-            assert(heads@.remove(0) =~= original.remove(0));
-            original.to_multiset_ensures();
-            heads@.to_multiset_ensures();
-            assert(heads@.contains(next));
-            assert(heads@.to_multiset().count(next) > 0);
-            assert forall|h: Head| #[trigger] heads@.to_multiset().count(h)
-                == original.to_multiset().remove(result).insert(next).count(h) by {
-                assert(heads@.to_multiset().remove(next).count(h) == original.remove(0).to_multiset().count(h));
-            }
-        }
-    }
+    let next = if root.1 + 1 == page_length { None } else { Some((root.0, root.1 + 1)) };
+    let before = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !ordered_keys(right, left)))]
+        |left: Key, right: Key| -> bool { precedes(left, right) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(row_order(pages@)) }
+    let result = heap::replace_least(heads, next, key_of, before);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(heads@.to_multiset() =~= remaining_heads(old(heads)@, page_length as nat));
-        assert forall|i: int| 0 <= i < heads@.len()
-            implies valid_head(pages@, #[trigger] heads@[i]) by {
-            if i != 0 {
-                assert(heads@[i] == old(heads)@[i]);
-            } else if row == page_length {
-                assert(heads@[0] == old(heads)@[old(heads)@.len() - 1]);
-            }
+        assert forall|i: int| 0 <= i < heads@.len() implies valid_head(pages@, #[trigger] heads@[i]) by {
+            assert((row_order(pages@).valid)(heads@[i]));
         }
-        assert forall|i: int| 0 < i < heads@.len() && 0 < parent(i)
-            implies ordered_keys(rank(pages@, heads@[parent(i)]), rank(pages@, #[trigger] heads@[i])) by {
-            assert(heads@[i] == old(heads)@[i]);
-            assert(heads@[parent(i)] == old(heads)@[parent(i)]);
-        }
+        heap_has_minimum(heads@, pages@);
     }
-    if !heads.is_empty() {
-        sift(heads, 0, key_of, #[cfg(verus_keep_ghost)] pages);
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! { heap_has_minimum(heads@, pages@); }
     result
 }

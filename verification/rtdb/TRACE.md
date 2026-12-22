@@ -2789,6 +2789,7 @@ What `KeeperAdvanceSource::read` needs of a page read after `cursor` over `inter
 ## Ordered page selection
 
 The `ordered_selection` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs) and `rtdb-typed`'s [selection step](../../rust/crates/typed/src/ordered_merge/selection.rs).
+The step rests on the [heap](../../rust/crates/value/src/algebra/heap.rs) that Verus `algebra` proves for every lawful order, as the compaction merge does.
 `ordered_position` orders suffixes in the page direction and tied suffixes by ascending place.
 The contract of `advance` returns the least head, conserves the other heads, installs the successor of the same range and refuses a successor that precedes the emitted head.
 `distinct_ranges_are_strictly_ordered` leaves no tie to the heap, `arrival_order_changes_no_selection` compares two arrangements of the same heads, and `one_input_has_one_order` makes an ordered permutation of the input unique.

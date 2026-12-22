@@ -4,3 +4,4 @@
 //! invariant. The Verus area `algebra` mounts these files, and Lean `RTDB.Algebra` states the same laws.
 
 pub mod cut;
+pub mod heap;

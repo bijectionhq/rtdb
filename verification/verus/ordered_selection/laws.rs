@@ -3,8 +3,9 @@ use crate::field::{Key, row_code};
 use crate::keys::suffixes_are_one_or_apart;
 use crate::bound::within;
 use crate::page::{after, entry, resumes, row_follows, stops_at_allowance, stops_short, through};
-use crate::production::{Head, Position, Rank, advance, least, least_survives, no_later, ordered_from, ordered_position, position_before, position_order,
-    rank, rank_before, rank_no_later, rank_order, root_is_least, succeeded};
+use crate::production::{Head, Position, Rank, advance, least, no_later, ordered_from, ordered_position, page_order, page_order_is_lawful, position_before,
+    position_order, rank, rank_before, rank_no_later, rank_order, succeeded};
+use crate::algebra::heap;
 use vstd::prelude::*;
 
 verus! {
@@ -31,10 +32,13 @@ pub proof fn arrival_order_changes_no_selection<'a>(reverse: bool, a: Seq<Head<'
         ordered_from(reverse, a, 0), ordered_from(reverse, b, 0),
     ensures rank(a[0]) == rank(b[0]),
 {
-    root_is_least(reverse, a);
-    root_is_least(reverse, b);
-    least_survives(reverse, a[0], a, b);
-    least_survives(reverse, b[0], b, a);
+    let order = page_order(reverse);
+    page_order_is_lawful(reverse);
+    heap::root_is_least(order, a);
+    heap::root_is_least(order, b);
+    heap::least_survives(order, a[0], a, b);
+    heap::least_survives(order, b[0], b, a);
+    assert(heap::no_later(order, a[0], b[0]) && heap::no_later(order, b[0], a[0]));
     assert(no_later(reverse, a[0], b[0]) && no_later(reverse, b[0], a[0]));
     rank_order(reverse, rank(a[0]), rank(b[0]));
 }

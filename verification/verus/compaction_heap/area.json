@@ -37,18 +37,6 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "choose_later_child": {
-      "mutate": [{
-        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
-        "find": "precedes(right_key, child_key)",
-        "replace": "precedes(child_key, right_key)"
-      }],
-      "expect": [{
-        "file": "rust/crates/maintenance/src/merge/row_heap.rs",
-        "function": "sift",
-        "category": "assertion failed"
-      }]
-    },
     "reverse_source_precedence": {
       "mutate": [{
         "file": "rust/crates/maintenance/src/merge/row_heap.rs",

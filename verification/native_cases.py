@@ -71,10 +71,10 @@ CASES = {case.name: case for case in (
         )),
     *baseline_and_controls(
         "rust-merge", "rtdb-maintenance", "lib", "merge::tests::row_heap_matches_flatten_and_sort_without_losing_occurrences", (
-            ("choose-later-child", MAINTENANCE + "merge/row_heap.rs", "precedes(right_key, child_key)",
+            ("choose-later-child", "rust/crates/value/src/algebra/heap.rs", "precedes(right_key, child_key)",
              "precedes(child_key, right_key)", "merge order differs from sorting the input"),
-            ("drop-final-row", MAINTENANCE + "merge/row_heap.rs", "if row == page_length {\n        let last",
-             "if row.saturating_add(1) >= page_length {\n        let last", "merge did not consume every input occurrence"),
+            ("drop-final-row", MAINTENANCE + "merge/row_heap.rs", "if root.1 + 1 == page_length {",
+             "if root.1 + 2 >= page_length {", "merge did not consume every input occurrence"),
             ("return-first-coordinate", MAINTENANCE + "merge/row_heap.rs", "\n    result\n}", "\n    (result.0, 0)\n}",
              "merge skipped or repeated a row in a stream"),
             ("reverse-iid-bytes", MAINTENANCE + "compact/key.rs", "u128::from_be_bytes", "u128::from_le_bytes",
