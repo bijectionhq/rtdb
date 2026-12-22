@@ -2512,7 +2512,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
   - the ordered range guard certifies every owner's cells at the predecessor (R81, SHARD-v2 R43)
   - the ordered range guard merges every owner's postings of the passed range and judges them once (R81, SHARD-v2 R43)
   - a placed census range witness is judged over every owner at the ordered predecessor, never owner by owner (R81, SHARD-v2 R43)
-- `placed-ever`
+- `lineage-register`
   - Prepare waits for durable placement on its own family before the append
 - `placed-evidence-carrier`
   - a malformed parent certificate is refused at admission (SHARD decision 1)

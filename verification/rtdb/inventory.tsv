@@ -2726,7 +2726,7 @@ verification/rtdb/shells/pending-dues-scope.json	-	shell	keep	r-shard-xact	a pen
 verification/rtdb/shells/pin-floor.json	-	shell	keep	r-shard-xact	closed name replay, placement and pinned history floors [rtdb-history, rtdb-typed-memory, rtdb-writer, rtdb-database, rtdb-fold-persisted, rtdb-tx]	design	active
 verification/rtdb/shells/place-census.json	-	shell	keep	r-shard-xact	every retained put contributes even when its table declares no indexes (R77) [rtdb-database, rtdb-typed, rtdb-typed-memory, rtdb-tx, rtdb-fold-persisted, rtdb-index, rtdb-writer]	design	active
 verification/rtdb/shells/placed-erase-receipt.json	-	shell	keep	r-w6-tenure	exact create-only winner recovery, erase scope and medium, elapsed retirement deadline [rtdb-writer, rtdb-database, rtdb-reclaim, rtdb-fold-persisted, rtdb-unit-store, rtdb-erasure, rtdb-erase-ledger]	design	active
-verification/rtdb/shells/placed-ever.json	-	shell	keep	r-shard-xact	Prepare waits for durable placement on its own family before the append [rtdb-unit-store]	design	active
+verification/rtdb/shells/lineage-register.json	-	shell	keep	r-shard-xact	A lineage register changes only by a swap of the read revision, and a spent id stays spent [rtdb-lineage]	design	active
 verification/rtdb/shells/placed-evidence-carrier.json	-	shell	keep	eg-multi-route	the carrier's one byte constructor frames the bytes without reading them (seam revision R, SHARD decision 1) [rtdb-cell, rtdb-log, rtdb-history, rtdb-database, rtdb-writer]	design	active
 verification/rtdb/shells/placed-family-member-point.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/placed-family-member-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

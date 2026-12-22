@@ -137,25 +137,8 @@
       "mutate": [
         {
           "file": "rust/crates/lineage/src/lineage/membership.rs",
-          "find": "        if self.spent {\n            Bearing::Spent\n        } else if self.born.is_none() && self.placed {",
-          "replace": "        if self.born.is_none() && self.placed {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
-          "function": "bear",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_founder_is_born_as_a_fork": {
-      "defect": "A placed founder records a parent, although its birth references were released because it has none.",
-      "mutate": [
-        {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
-          "find": "self.born.is_none() && self.placed {",
-          "replace": "self.born.is_none() && false {"
+          "find": "        if self.spent {\n            Bearing::Spent\n        } else if self.born.is_none() {",
+          "replace": "        if self.born.is_none() {"
         }
       ],
       "expect": [

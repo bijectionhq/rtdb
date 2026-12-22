@@ -146,8 +146,6 @@ pub struct Lineage {
     /// The last unlink of this database that found something linked to it ([`spend_unheld`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unlink_refused: Option<Uuid>,
-    #[serde(rename = "placed_ever", default, skip_serializing_if = "std::ops::Not::not")]
-    placed_ever: bool,
     /// No edge opens, and only a child whose edge is open still joins ([`close_to_readers`]). It never opens again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     closed: bool,
@@ -161,19 +159,15 @@ impl Lineage {
 
     pub fn has_pending_child_edit(&self) -> bool { self.child_edit.is_some() }
 
-    /// The family founder has admitted a first placement attempt.
-    pub fn placed_ever(&self) -> bool { self.placed_ever }
-
     fn membership(&self) -> Membership<Parent, ChildEdit> {
         Membership {
             born: self.born_of, spent: self.unlinked, children: self.live_children,
             edit: self.child_edit, edges: !self.edges.is_empty(), refused: self.unlink_refused.map(|unlink| unlink.as_u128()),
-            closed: self.closed, placed: self.placed_ever,
+            closed: self.closed,
         }
     }
 
-    /// Takes what a decision over [`Lineage::membership`] stores. Only [`open_birth_edge`] and its siblings change edges,
-    /// and only [`mark_placed_ever`] marks a placement.
+    /// Takes what a decision over [`Lineage::membership`] stores. Only [`open_birth_edge`] and its siblings change edges.
     fn decide(&mut self, next: Membership<Parent, ChildEdit>) {
         self.born_of = next.born;
         self.unlinked = next.spent;
@@ -261,7 +255,7 @@ impl Manifest {
                 Ending::Held => return Err(still_linked()),
                 Ending::End(ended) => ended,
             };
-            let mut tombstone = Lineage { placed_ever: lineage.placed_ever, ..Lineage::default() };
+            let mut tombstone = Lineage::default();
             tombstone.decide(ended);
             if self.swap(store, &observed, encode(store.keys().entropy().as_ref(), &tombstone)?).await? { return Ok(()); }
         }
@@ -300,17 +294,6 @@ fn fresh_uuid(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Uuid
 fn encode(entropy: &dyn logkeeper_contract::effects::Entropy, lineage: &Lineage) -> Result<bytes::Bytes> {
     let envelope = EncodedManifest { write: fresh_uuid(entropy)?, lineage };
     Ok(framed(FORMAT, &serde_json::to_vec(&envelope).map_err(|_| malformed())?))
-}
-
-/// Records the family's first placement attempt before Home can append `Prepare`.
-pub async fn mark_placed_ever(store: &UnitStore, member: Uuid) -> Result<()> {
-    let founder = super::lineage_secrets::lineage_of(store, member).await?;
-    edit(store, founder, |lineage| {
-        if lineage.unlinked { return Err(unlinked()); }
-        if lineage.placed_ever { return Ok(false); }
-        lineage.placed_ever = true;
-        Ok(true)
-    }).await
 }
 
 /// The key `parent`'s manifest names its fork edge to `child` by, the one form every edge is opened, rooted and closed
@@ -857,7 +840,7 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<List
 /// The child's manifest decides, whatever its attempts saw. An attempt writes its birth object only after the manifest
 /// records the parent ([`record_child`], [`record_loss`]). When it already does, some attempt may have borne the child
 /// or may still bear it: if `owner` is the admitted birth's catalog owner ([`admits_birth_owner`]), its reference stays;
-/// if `child` was admitted under a disjoint lineage (or is a founder that was placed or has children), only the losing `owner`'s stale reference
+/// if `child` was admitted under a disjoint lineage (or is a founder with children), only the losing `owner`'s stale reference
 /// is released while leaving `child`'s manifest and birth secret untouched. Otherwise the refusal is written in the same
 /// register first, and no attempt can record a parent after it, so the reference and the family record can go.
 /// A settlement interrupted after the refusal is completed by any later call, which also removes what a stalled attempt
@@ -866,7 +849,7 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
     let mut admitted = false;
     edit(store, child, |lineage| {
         let decided = lineage.membership().spend_unborn();
-        admitted = lineage.placed_ever || matches!(decided, Founding::Born | Founding::Held);
+        admitted = matches!(decided, Founding::Born | Founding::Held);
         match decided {
             Founding::Spend(next) if !admitted => { lineage.decide(next); Ok(true) }
             _ => Ok(false),
@@ -935,8 +918,6 @@ async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<(
         match lineage.membership().bear(born, recorded.is_some()) {
             Bearing::Spent => Err(unlinked()),
             Bearing::Other => Err(parent_conflict()),
-            Bearing::Founder => Err(Anomaly::from_code(
-                crate::errors::FORK_PARENT_CONFLICT, "A database that founded its fork family cannot be born of a parent")),
             Bearing::Recorded => { accepted = recorded.unwrap_or(born); Ok(false) }
             Bearing::Record(next) => { lineage.decide(next); Ok(true) }
         }
@@ -1564,7 +1545,6 @@ mod tests {
         assert_eq!(first_bytes[0], FORMAT);
         let decoded = decode(Some(first_bytes)).unwrap();
         assert_eq!(decoded, Lineage::default());
-        assert!(!decoded.placed_ever());
 
         // A second open/close cycle returns to the same logical Lineage but writes a fresh
         // manifest write identity so S3 ETag / byte comparison never aliases A->B->A.
@@ -1576,43 +1556,17 @@ mod tests {
         assert!(!register.is_current(&store, &first).await.unwrap());
     }
 
+    /// The family record of a founder is create-only, so no attempt of another family bears it later. An attempt writes that
+    /// record before its catalog reference and before it records a parent.
     #[tokio::test]
-    async fn placed_ever_is_written_once_at_the_founder_and_survives_disposal() {
+    async fn a_founder_is_never_born_as_a_fork_of_another_family() {
         let store = rtdb_unit_store::memory::units();
-        let [founder, child, sibling, unrelated] = [1, 2, 3, 4].map(Uuid::from_u128);
-        for (database, parent) in [(founder, founder), (child, founder), (sibling, founder), (unrelated, unrelated)] {
-            super::super::lineage_secrets::write_birth(&store, database, parent).await.unwrap();
+        let [founder, other] = [1, 2].map(Uuid::from_u128);
+        for database in [founder, other] {
+            super::super::lineage_secrets::write_birth(&store, database, database).await.unwrap();
         }
-        for member in [child, sibling] {
-            record_child(&store, founder, member, FORK, None).await.unwrap();
-        }
-        let (one, two) = futures::join!(mark_placed_ever(&store, child), mark_placed_ever(&store, sibling));
-        one.unwrap();
-        two.unwrap();
-        assert!(lineage(&store, founder).await.unwrap().placed_ever());
-        assert!(!lineage(&store, child).await.unwrap().placed_ever());
-        assert!(!exists(&store, unrelated).await.unwrap());
-
-        let register = manifest(founder);
-        let placed = register.read(&store).await.unwrap();
-        mark_placed_ever(&store, founder).await.unwrap();
-        assert!(register.is_current(&store, &placed).await.unwrap());
-        assert!(remove(&store, founder).await.is_err());
-        for member in [child, sibling] {
-            forget_child(&store, founder, member).await.unwrap();
-            remove(&store, member).await.unwrap();
-            assert!(lineage(&store, founder).await.unwrap().placed_ever());
-        }
-        remove(&store, founder).await.unwrap();
-        remove(&store, founder).await.unwrap();
-        assert!(!exists(&store, founder).await.unwrap());
-        assert!(lineage(&store, founder).await.unwrap().placed_ever());
-        assert_eq!(mark_placed_ever(&store, founder).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
-
-        super::super::lineage_secrets::write_birth(&store, unrelated, unrelated).await.unwrap();
-        mark_placed_ever(&store, unrelated).await.unwrap();
-        let refused = record_child(&store, sibling, unrelated, FORK, None).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::FORK_PARENT_CONFLICT, "a placed founder is never born as a fork");
+        assert!(super::super::lineage_secrets::write_birth(&store, founder, other).await.is_err());
+        assert_eq!(super::super::lineage_secrets::lineage_of(&store, founder).await.unwrap(), founder);
     }
 
     #[tokio::test]

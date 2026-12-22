@@ -230,16 +230,11 @@ class StorageShellTests(ShellCase):
               "            if true {"),),
         )
 
-    def test_r104_prepare_requires_durable_family_placement(self):
+    def test_a_lineage_register_changes_by_one_swap_and_keeps_a_spent_id(self):
         for law, original, mutant in (
-            ("placement becomes durable once by CAS on the founder",
-             "edit(store, founder, |lineage| {", "edit(store, member, |lineage| {"),
-            ("unflagged lineage bytes omit the placement flag",
-             'rename = "placed_ever", default, skip_serializing_if = "std::ops::Not::not")', 'rename = "placed_ever", default)'),
-            ("disposal leaves the spent id and its placement flag in the register",
-             "let mut tombstone = Lineage { placed_ever: lineage.placed_ever, ..Lineage::default() };",
-             "let mut tombstone = Lineage::default();"),
-            ("disposal leaves the spent id and its placement flag in the register",
+            ("disposal leaves nothing but the spent id in the register",
+             "let mut tombstone = Lineage::default();", "let mut tombstone = lineage.clone();"),
+            ("disposal leaves nothing but the spent id in the register",
              "Ending::Held => return Err(", "Ending::Held => drop("),
             ("a birth is refused for a spent id",
              "edit: self.child_edit, edges: !self.edges.is_empty(),", "edit: self.child_edit, edges: false,"),
@@ -251,9 +246,9 @@ class StorageShellTests(ShellCase):
              "EncodedManifest { write: Uuid::from_u128(1), lineage }"),
             ("a birth is refused for a spent id",
              "pub fn birth_refused(&self) -> bool { self.unlinked }",
-             "pub fn birth_refused(&self) -> bool { self.unlinked && !self.placed_ever }"),
+             "pub fn birth_refused(&self) -> bool { self.unlinked && self.born_of.is_some() }"),
         ):
-            self.check_rejected_replacements("placed-ever", law, original, (mutant,))
+            self.check_rejected_replacements("lineage-register", law, original, (mutant,))
         for law, original, mutant in (
             ("a database closed to children takes no child and no fork edge", "closed: self.closed,", "closed: false,"),
             ("a database closed to children takes no child and no fork edge",
@@ -264,7 +259,7 @@ class StorageShellTests(ShellCase):
             ("a disposal closes the database to children before it takes the erase ledger",
              " || !lineage::close_to_children(store, db_id).await?;", ";"),
         ):
-            self.check_rejected_replacements("placed-ever", law, original, (mutant,))
+            self.check_rejected_replacements("lineage-register", law, original, (mutant,))
 
     def test_regional_reader_wait_covers_every_policy_rate_and_uses_directional_bounds(self):
         law = "regional retirement covers the slowest reader from the settlement upper bound"
