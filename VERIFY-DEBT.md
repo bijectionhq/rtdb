@@ -1868,3 +1868,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - verify(lean): LogkeeperJournal.frameAtPosition holds with no addressing premise (the journal names each record at its keeper position).
   Owes: Lean `RTDB.System.Compose.LogkeeperJournal` (`addressAt_pos`, `addressed`, `emptyAtStart`, `frameAtPosition`, `readBackAtPosition`; `List.getElem?_mapIdx` / `List.length_mapIdx` / `List.mapIdx_nil` forms unchecked) and Bijection's RTDBSubstrate instantiation (the premise argument is gone).
+
+- verify(lean): the Logkeeper-backed backend authenticates the keeper coordinates of claim and head replies.
+  Owes: Lean `RTDB.System.Compose.LogkeeperJournal` (`ClaimHeld`, `HeadSampled`, `journalOf` match, `claimHeld`, `headSampled`) and the Bijection instantiations that build `others` (claim/head observations now also need the keeper facts).

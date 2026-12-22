@@ -11,8 +11,11 @@ database born `Cold{empty}`: each log step is a keeper `Step`, and the database 
 installed history (`Log.Logkeeper.journal`) with nothing trimmed below it, each record named at
 the position the keeper holds it at (`addressed`). A read-back of
 position `through` with digest `digest` under the writer's own identity is observed only from a
-verified page whose record at `through` carries that digest. Every other observation is the
-caller's `others`.
+verified page whose record at `through` carries that digest. A claim reply is observed only
+while the keeper's head is the claimed hot segment with the reply's cover as its genesis base
+minus one (`claimHeld`), and a head reply only with the keeper's register version and installed
+journal head, never linearizable (`headSampled`); the caller's `others` supplies only their call
+identity (session, proposal, applied position, invocation) and every other observation.
 
 Bijection's `RTDBSubstrate` takes three journal clauses as fields. Over this backend they are
 theorems with stable names:
@@ -67,13 +70,32 @@ noncomputable def addressed (s : Sys Nat W (Database.Slot V) X) : Log.View (Data
     rw [List.length_mapIdx]
     exact (journal s).floor_le_head
 
-/-- The database journal of keeper state `s`. -/
+/-- What the keeper state supports of a claim reply: the head is the claimed hot segment, and
+the reply's cover is the end its genesis continues from (`SuccessorClaim.replyAt` answers
+`.claimed epoch (g.base - 1) proposal`). -/
+def ClaimHeld (s : Sys Nat W (Database.Slot V) X) (cover : Nat) : Prop :=
+  ∃ T g, s.head = .hot T ∧ s.gen T = some g ∧ cover = g.base - 1
+
+/-- What the keeper state supports of a head reply: the register version and the installed
+journal head, and never a linearizable certificate (`ControlReplay.headReplies`). -/
+noncomputable def HeadSampled (s : Sys Nat W (Database.Slot V) X) (epoch position : Nat)
+    (linearizable : Bool) : Prop :=
+  epoch = s.ver ∧ position = (journal s).head ∧ linearizable = false
+
+/-- The database journal of keeper state `s`. A claim or head reply carries the keeper's own
+coordinates (`ClaimHeld`, `HeadSampled`); only its call identity (the issuing session, the
+proposal, the applied position and the invocation) is the caller's `others`. -/
 noncomputable def journalOf (H : D → Database.Slot V → D) (d0 : D)
     (others : Sys Nat W (Database.Slot V) X → SessionId → Database.Observation → Prop)
     (s : Sys Nat W (Database.Slot V) X) : Database.Journal V where
   view := addressed s
   observed session observation := match observation with
     | .readBack _ through digest true => ReadBack H d0 s through digest
+    | .claimed epoch cover proposal =>
+        ClaimHeld s cover ∧ others s session (.claimed epoch cover proposal)
+    | .head epoch position applied linearizable invocation =>
+        HeadSampled s epoch position linearizable ∧
+          others s session (.head epoch position applied linearizable invocation)
     | other => others s session other
 
 /-- The Logkeeper-backed backend: `true` is one keeper step, `false` stutters. -/
@@ -162,5 +184,35 @@ theorem readBackAtPosition (inj : ChainInjective H) (run : Run (machine (backend
     fun i slot => addressAt (i + 1) slot)[through - 1]? = some (some { frame with pos := through })
   rw [List.getElem?_mapIdx, journal_slot (by omega) within, recorded, held]
   exact congrArg (fun p => some (addressAt p (some frame))) named
+
+/-- An observed claim reply names the hot segment the keeper holds as head, with the cover its
+genesis continues from. -/
+theorem claimHeld (run : Run (machine (backend H d0 others))) :
+    ∀ db time session epoch cover proposal,
+      ((run.state time).database db).journal.observed session (.claimed epoch cover proposal) →
+        ClaimHeld (run.state time).log cover := by
+  intro db time session epoch cover proposal observed
+  have held : ClaimHeld (run.state time).log cover ∧
+      others (run.state time).log session (.claimed epoch cover proposal) := observed
+  exact held.1
+
+/-- An observed head reply reports the keeper's register version and installed journal head,
+and is never linearizable. -/
+theorem headSampled (run : Run (machine (backend H d0 others))) :
+    ∀ db time session epoch position applied linearizable invocation,
+      ((run.state time).database db).journal.observed session
+          (.head epoch position applied linearizable invocation) →
+        epoch = (run.state time).log.ver ∧
+          position = ((run.state time).database db).journal.view.head ∧ linearizable = false := by
+  intro db time session epoch position applied linearizable invocation observed
+  have sampled : HeadSampled (run.state time).log epoch position linearizable ∧
+      others (run.state time).log session
+        (.head epoch position applied linearizable invocation) := observed
+  obtain ⟨version, head, plain⟩ := sampled.1
+  refine ⟨version, ?_, plain⟩
+  rw [head]
+  show (journal (run.state time).log).history.length =
+    ((journal (run.state time).log).history.mapIdx fun i slot => addressAt (i + 1) slot).length
+  rw [List.length_mapIdx]
 
 end RTDB.System.Compose.LogkeeperJournal
