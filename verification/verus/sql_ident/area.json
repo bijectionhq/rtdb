@@ -1,58 +1,147 @@
 {
-  "summary": "A quoted SQL identifier reads back exactly: quote doubles every quote between two quotes, read_quoted reads the body with a doubled quote as one, and round_trip shows reading a quoted identifier, followed by anything not starting with a quote, returns the identifier and stops after its closing quote.",
+  "summary": "A quoted SQL identifier reads back exactly: quote doubles every quote between two quotes, read_quoted reads the body with a doubled quote as one, and round_trip shows reading a quoted identifier, followed by anything not starting with a quote, returns the identifier and stops after its closing quote. The unquoted path is verified too: a part ends at the next dot (part_end), SQL whitespace around it is skipped and trimmed (skip_spaces, trim_end), it must be non-empty and hold no quote (admits), it folds ASCII letters to lowercase (fold), and a name written unquoted (simple) reads back as itself (simple_reads_back).",
   "caller_sources": [
     "rust/crates/sql-ident/src/lib.rs"
   ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
-    "production"
+    "production",
+    "--verify-module",
+    "unquoted"
   ],
   "required_functions": {
     "proof::production::quote": "rust/crates/sql-ident/src/quoting.rs",
     "proof::production::read_quoted": "rust/crates/sql-ident/src/quoting.rs",
     "proof::production::round_trip": "rust/crates/sql-ident/src/quoting.rs",
-    "proof::production::escaped_push": "rust/crates/sql-ident/src/quoting.rs"
+    "proof::production::escaped_push": "rust/crates/sql-ident/src/quoting.rs",
+    "proof::unquoted::skip_spaces": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::part_end": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::trim_end": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::admits": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::fold": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::simple": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::simple_reads_back": "rust/crates/sql-ident/src/unquoted.rs"
   },
   "controls": {
     "quote_keeps_single_quotes": {
       "defect": "A quote inside the identifier is written once, so reading stops early.",
-      "mutate": [{
-        "file": "rust/crates/sql-ident/src/quoting.rs",
-        "find": "        if byte == QUOTE {\n            out.push(QUOTE);\n        }\n        out.push(byte);",
-        "replace": "        out.push(byte);"
-      }],
-      "expect": [{
-        "file": "rust/crates/sql-ident/src/quoting.rs",
-        "function": "quote",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "find": "        if byte == QUOTE {\n            out.push(QUOTE);\n        }\n        out.push(byte);",
+          "replace": "        out.push(byte);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "function": "quote",
+          "category": "assertion failed"
+        }
+      ]
     },
     "doubled_quote_closes": {
       "defect": "The reader stops at a doubled quote.",
-      "mutate": [{
-        "file": "rust/crates/sql-ident/src/quoting.rs",
-        "find": "        } else if i + 1 < text.len() && text[i + 1] == QUOTE {",
-        "replace": "        } else if false && i + 1 < text.len() && text[i + 1] == QUOTE {"
-      }],
-      "expect": [{
-        "file": "rust/crates/sql-ident/src/quoting.rs",
-        "function": "read_quoted",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "find": "        } else if i + 1 < text.len() && text[i + 1] == QUOTE {",
+          "replace": "        } else if false && i + 1 < text.len() && text[i + 1] == QUOTE {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "function": "read_quoted",
+          "category": "assertion failed"
+        }
+      ]
     },
     "round_trip_without_its_premise": {
       "defect": "The round trip is claimed for text that continues with a quote, where a doubled quote reads on.",
-      "mutate": [{
-        "file": "rust/crates/sql-ident/src/quoting.rs",
-        "find": "    requires rest.len() == 0 || rest[0] != QUOTE,\n",
-        "replace": ""
-      }],
-      "expect": [{
-        "file": "rust/crates/sql-ident/src/quoting.rs",
-        "function": "round_trip",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "find": "    requires rest.len() == 0 || rest[0] != QUOTE,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "function": "round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "part_runs_past_a_dot": {
+      "defect": "An unquoted part runs on past the dot that ends it.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "    while at < text.len() && text[at] != b'.' {",
+          "replace": "    while at < text.len() && text[at] != b',' {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "part_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_lowers_past_z": {
+      "defect": "Folding lowers a byte that is not an ASCII uppercase letter.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "    if byte >= b'A' && byte <= b'Z' { byte + 32 } else { byte }",
+          "replace": "    if byte >= b'A' && byte <= b'_' { byte + 32 } else { byte }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "lower_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quote_admitted": {
+      "defect": "An unquoted part holding a quote is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "        if word[i] == b'\"' {\n            return false;\n        }",
+          "replace": "        if word[i] == b'\\'' {\n            return false;\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "digit_first_written_unquoted": {
+      "defect": "A name starting with a digit is written unquoted.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "    if !((first >= b'a' && first <= b'z') || first == b'_') {",
+          "replace": "    if !((first >= b'a' && first <= b'z') || first == b'_' || (first >= b'0' && first <= b'9')) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "simple",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

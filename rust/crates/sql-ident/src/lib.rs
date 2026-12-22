@@ -4,6 +4,7 @@
 //! (`_valid_time`, `_system_time`) are intentionally absent (they belong to `rtdb-format::Period`).
 
 pub mod quoting;
+pub mod unquoted;
 
 /// Classification of an SQL keyword in the RTDB grammar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -179,12 +180,7 @@ impl Lexicon {
 
     /// Returns `true` if `ident` can be written unquoted in rendered SQL without case-folding change (`quote_ident`).
     pub fn is_unquoted_identifier(ident: &str) -> bool {
-        let mut bytes = ident.bytes();
-        let simple = bytes
-            .next()
-            .is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
-            && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        simple && !Self::is_keyword(ident)
+        unquoted::simple(ident.as_bytes()) && !Self::is_keyword(ident)
     }
 
 }
@@ -199,40 +195,45 @@ pub fn quote_ident(ident: &str) -> String {
     }
 }
 
-/// Applies RTDB SQL unquoted identifier case folding (ASCII lowercase).
+/// Applies RTDB SQL unquoted identifier case folding (ASCII lowercase, the verified `unquoted::fold`).
 pub fn fold_unquoted_ident(raw: &str) -> String {
-    raw.to_ascii_lowercase()
+    // Folding changes ASCII letters only, so the text stays UTF-8.
+    String::from_utf8(unquoted::fold(raw.as_bytes())).expect("A folded identifier is UTF-8")
 }
 
 /// Splits a qualified name into the identifiers it names, the inverse of joining [`quote_ident`] parts with `.`.
 ///
 /// A quoted part keeps its text, reading `""` as `"`, and may hold `.` and spaces.
 /// An unquoted part is folded with [`fold_unquoted_ident`].
-/// Spaces around a part are ignored.
+/// SQL whitespace around a part is ignored.
 /// Refuses an empty unquoted part, an unterminated quote and text after a closing quote other than `.`.
+/// Every decision is a verified one of [`quoting`] and [`unquoted`] (Verus area `sql_ident`).
 pub fn parse_qualified(text: &str) -> Option<Vec<String>> {
+    let bytes = text.as_bytes();
     let mut names = Vec::new();
-    let mut rest = text;
+    let mut at = 0;
     loop {
-        rest = rest.trim_start();
-        if rest.starts_with('"') {
-            // The verified reader stops just after the closing quote, a character boundary.
-            let (name, end) = quoting::read_quoted(rest.as_bytes(), 1)?;
+        at = unquoted::skip_spaces(bytes, at);
+        if bytes.get(at) == Some(&quoting::QUOTE) {
+            // The verified reader stops just after the closing quote.
+            let (name, end) = quoting::read_quoted(bytes, at + 1)?;
             names.push(String::from_utf8(name).ok()?);
-            rest = &rest[end..];
+            at = end;
         } else {
-            let end = rest.find('.').unwrap_or(rest.len());
-            let word = rest[..end].trim_end();
-            if word.is_empty() || word.contains('"') {
+            let end = unquoted::part_end(bytes, at);
+            let word = &bytes[at..unquoted::trim_end(bytes, at, end)];
+            if !unquoted::admits(word) {
                 return None;
             }
-            names.push(fold_unquoted_ident(word));
-            rest = &rest[end..];
+            // The part starts and ends beside ASCII bytes or the text's ends, and folding keeps UTF-8.
+            names.push(String::from_utf8(unquoted::fold(word)).ok()?);
+            at = end;
         }
-        rest = rest.trim_start();
-        match rest.strip_prefix('.') {
-            Some(next) => rest = next,
-            None => return rest.is_empty().then_some(names),
+        at = unquoted::skip_spaces(bytes, at);
+        match bytes.get(at) {
+            Some(b'.') => at += 1,
+            Some(_) => return None,
+            None => return Some(names),
         }
     }
 }
