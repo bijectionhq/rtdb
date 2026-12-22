@@ -484,16 +484,19 @@ proof fn stable(
 // The newest winner is the newest entry of the selection itself.
 proof fn same_peak(
     prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, targets: Set<u64>,
-    latest: Option<u64>, out: Seq<RegisteredEntry>,
+    latest: Option<u64>,
+    first: Seq<RegisteredEntry>, remaining: Set<u64>, out: Seq<RegisteredEntry>, unused: Set<u64>,
 )
     requires
-        within(prior, all, replay, latest),
+        coverage::ordered(replay), within(prior, all, replay, latest),
         latest matches Some(top) ==> targets.contains(top),
-        forall|p: u64| #[trigger] lookup(out, p) ==
-            if targets.contains(p) { winner(prior, all, replay, p) } else { None },
+        consumed(prior, all, targets, Seq::empty(), remaining, first),
+        consumed(observations(replay), true, remaining, first, unused, out),
     ensures
+        positioned(out),
         forall|p: u64| #[trigger] greatest(out, true, replay, p) == #[trigger] greatest(prior, all, replay, p),
 {
+    joined(prior, all, replay, targets, first, remaining, out, unused);
     if let Some(top) = latest {
         assert(winner(out, true, replay, top).is_some());
     }
@@ -510,17 +513,20 @@ proof fn same_peak(
 
 proof fn chosen(
     prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, requested: Set<u64>,
-    latest: Option<u64>, targets: Set<u64>, out: Seq<RegisteredEntry>, p: u64,
+    latest: Option<u64>, targets: Set<u64>,
+    first: Seq<RegisteredEntry>, remaining: Set<u64>, out: Seq<RegisteredEntry>, unused: Set<u64>, p: u64,
 )
     requires
-        within(prior, all, replay, latest),
+        coverage::ordered(replay), within(prior, all, replay, latest),
         targets == match latest { Some(at) => requested.insert(at), None => requested },
-        lookup(out, p) == if targets.contains(p) { winner(prior, all, replay, p) } else { None },
+        consumed(prior, all, targets, Seq::empty(), remaining, first),
+        consumed(observations(replay), true, remaining, first, unused, out),
     ensures
         lookup(out, p) == if requested.contains(p) || greatest(prior, all, replay, p) {
             winner(prior, all, replay, p)
         } else { None },
 {
+    joined(prior, all, replay, targets, first, remaining, out, unused);
     last_peak(prior, all, replay, latest, p);
 }
 
@@ -536,15 +542,15 @@ proof fn combined(
         consumed(observations(replay), true, remaining, first, unused, out),
     ensures selects(prior, all, replay, requested, out),
 {
+    hide(consumed);
+    hide(within);
+    hide(winner);
+    hide(greatest);
+    same_peak(prior, all, replay, targets, latest, first, remaining, out, unused);
     assert forall|p: u64| #[trigger] lookup(out, p) ==
         if requested.contains(p) || greatest(prior, all, replay, p) { winner(prior, all, replay, p) }
         else { None } by {
-        joined(prior, all, replay, targets, first, remaining, out, unused);
-        chosen(prior, all, replay, requested, latest, targets, out, p);
-    }
-    assert(forall|p: u64| #[trigger] greatest(out, true, replay, p) == #[trigger] greatest(prior, all, replay, p)) by {
-        joined(prior, all, replay, targets, first, remaining, out, unused);
-        same_peak(prior, all, replay, targets, latest, out);
+        chosen(prior, all, replay, requested, latest, targets, first, remaining, out, unused, p);
     }
     if all && (forall|p: u64| #[trigger] lookup(prior, p) == #[trigger] lookup(out, p)) {
         stable(prior, replay, targets, first, remaining, out, unused);
