@@ -41,7 +41,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "every node role keeps observing the writer generation, a stateless reader too": "driver\\.spawn\\(async move \\{ admission\\.run\\(admission_time, admission_cancellation\\)\\.await; Ok\\(\\(\\)\\) \\}\\);[^\\n]*\\n\\s*//[^\\n]*\\n\\s*if let Some\\(region\\) = region \\{\\s*let cancellation = cancellation\\.clone\\(\\);\\s*driver\\.spawn\\(async move \\{ region\\.run\\(cancellation\\)\\.await; Ok\\(\\(\\)\\) \\}\\);"
+        "every node role keeps observing the writer generation, a stateless reader too": "driver\\.watch\\(async move \\{ admission\\.run\\(admission_time, admission_cancellation\\)\\.await \\}\\);[^\\n]*\\n\\s*//[^\\n]*\\n\\s*if let Some\\(region\\) = region \\{\\s*let cancellation = cancellation\\.clone\\(\\);\\s*driver\\.watch\\(async move \\{ region\\.run\\(cancellation\\)\\.await \\}\\);"
       }
     }
   ]

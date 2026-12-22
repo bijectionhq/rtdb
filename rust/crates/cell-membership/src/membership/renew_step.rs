@@ -245,9 +245,68 @@ pub fn renew_step<T: Clone>(
     }
 }
 
+/// What the registers answered when a process that advertises itself asked for the media of its pool.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum MediaAnswer {
+    /// The pool is bound to the media that the process opened.
+    Confirmed,
+    /// The pool has other media, or the process may not ask. Asking again changes neither.
+    Refused,
+    /// No answer.
+    Unknown,
+}
+
+/// What a process does after it asked whether it may enter its pool.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum EntryStep {
+    Enter,
+    /// Ask again after a heartbeat.
+    Wait,
+    /// Withdraw the advertisement and end with an error.
+    End,
+}
+
+/// Whether a process may enter its pool. `now_millis` is read after the answer came, and `advertised_until` is the expiry
+/// of its advertisement, if it has one. An operator who moves the media lists the advertised processes after he took the
+/// binding away, so only a confirmation that came while the advertisement still held proves that he saw this process.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Enter == (answer is Confirmed && advertised_until is Some && now_millis < advertised_until->Some_0),
+        out is End == (!(out is Enter) && (answer is Refused || waited_millis >= limit_millis)),
+))]
+pub fn entry_step(
+    answer: MediaAnswer, advertised_until: Option<i64>, now_millis: i64, waited_millis: u64, limit_millis: u64,
+) -> EntryStep {
+    let held = match advertised_until {
+        Some(until) => now_millis < until,
+        None => false,
+    };
+    match answer {
+        MediaAnswer::Confirmed if held => EntryStep::Enter,
+        MediaAnswer::Refused => EntryStep::End,
+        _ => if waited_millis >= limit_millis { EntryStep::End } else { EntryStep::Wait },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_process_enters_on_a_confirmation_while_its_advertisement_holds_and_waits_only_so_long() {
+        use EntryStep::{End, Enter, Wait};
+        use MediaAnswer::{Confirmed, Refused, Unknown};
+        for (answer, until, waited, step) in [
+            (Confirmed, Some(11), 0, Enter), (Confirmed, Some(11), 9, Enter),
+            (Confirmed, Some(10), 0, Wait), (Confirmed, None, 0, Wait), (Confirmed, Some(10), 5, End),
+            (Refused, Some(11), 0, End), (Refused, None, 0, End),
+            (Unknown, Some(11), 4, Wait), (Unknown, Some(11), 5, End),
+        ] {
+            assert_eq!(entry_step(answer, until, 10, waited, 5), step, "{answer:?} {until:?} {waited}");
+        }
+    }
 
     #[test]
     fn pure_renew_step_distinguishes_own_absent_and_foreign_conflicts() {

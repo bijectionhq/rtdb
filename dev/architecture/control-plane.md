@@ -1430,7 +1430,9 @@ A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraf
 Before starting a pool, the home control role records its `PoolDomain` binding with `rtdb bind-pool-domain`.
 The binding names the storage domain, and one record of the domain names its object store and both key stores for all of its pools.
 Every node, worker and follower compares both with its own document before it opens any of them.
-A process does no work, and accepts no call, before it advertised itself and then read the binding once more. While the registers do not answer it waits and asks again.
+A process does no work, and accepts no call, before it advertised itself and then read the binding once more. While the registers do not answer it waits and asks again, advertised as draining so that no peer sends it work.
+After five minutes, or at once where the binding differs or its access is refused, it tells an incident, withdraws its record and ends with an error.
+Its exporters and the watches over its certificate and its cell's store admission run while it waits.
 Only `rtdb move-domain-media` replaces the domain's record, after every process of every pool bound to the domain is observed to have ended.
 The issuer reads the binding on each issuance or renewal and requires the cell's configured storage domain.
 Both Terraform roots render head and annex access from that one domain.

@@ -36,6 +36,10 @@ use rtdb_cell_records::records::{
 
 pub type ObserveReadPlacement = dyn Fn() -> ReadPlacementLoad + Send + Sync;
 pub use super::renew_step::{RenewState, RenewWriteOutcome, owns_record, plan_renew, renew_step};
+use super::renew_step::{EntryStep, MediaAnswer, entry_step};
+
+/// How long a process asks for the media of its pool before it ends with an error.
+const ENTRY_WITHIN: Duration = Duration::from_secs(5 * 60);
 
 /// Hook called on [`PresenceState::Displaced`] to stop admitting, leave placement, and park every
 /// held database within a required bounded deadline (T25a).
@@ -203,13 +207,7 @@ impl MembershipAgent {
 
     /// Updates the serving state for the next conditional rewrite.
     pub fn set_draining(&self, value: bool) {
-        match &mut *self.role.lock() {
-            MemberRole::Node { draining, .. }
-            | MemberRole::Worker { draining, .. }
-            | MemberRole::Follower { draining, .. }
-            | MemberRole::AnalyticalReader { draining, .. } => *draining = value,
-            MemberRole::Control { .. } => {}
-        }
+        mark_draining(&mut self.role.lock(), value);
     }
 
     /// Sets the admission load the next conditional rewrite advertises.
@@ -218,7 +216,9 @@ impl MembershipAgent {
     }
 
     fn build_record(&self, now_millis: i64) -> MemberRecord {
-        let role = self.role.lock().clone();
+        let mut role = self.role.lock().clone();
+        // Until it entered its pool the process takes no work, so no peer may rank it for any.
+        if self.opened.is_some() && !self.entered.load(Ordering::Acquire) { mark_draining(&mut role, true); }
         let writer_append_capacity = self.append_capacity.as_ref()
             .filter(|_| matches!(&role, MemberRole::Node { draining: false, .. }))
             .and_then(|capacity| capacity.estimate())
@@ -273,17 +273,21 @@ impl MembershipAgent {
     ///     `last_tag: None` if the rejoin cannot complete yet).
     /// - A transport error leaves renewal retrying and enters [`PresenceState::Lapsed`] once
     ///   `expires_at_millis` passes.
-    pub async fn renew_once(&self) -> PresenceState {
+    pub async fn renew_once(&self) -> PresenceState { self.renew().await.0 }
+
+    /// [`Self::renew_once`], with the error that kept the registers from answering.
+    async fn renew(&self) -> (PresenceState, Option<Anomaly>) {
         if rtdb_effects::buggify!("cell_membership.agent.yield_before_renew", 100_000) {
             rtdb_effects::yield_now().await;
         }
         let withdrawn = self.withdrawn.lock().await;
-        if *withdrawn { return self.state(); }
+        if *withdrawn { return (self.state(), None); }
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let current = RenewState::from(self.state());
         let Some((last_tag, prior_expiry)) = plan_renew(&current) else {
-            return PresenceState::Displaced;
+            return (PresenceState::Displaced, None);
         };
+        let mut failed = None;
 
         let record = self.build_record(now);
         let reg = self.records.member_standing(&self.pool, &self.node);
@@ -382,6 +386,7 @@ impl MembershipAgent {
                         code = %error.code.name,
                         "Failed to read member key after conflict"
                     );
+                    failed = Some(error);
                     RenewWriteOutcome::TransportError
                 }
             },
@@ -393,12 +398,13 @@ impl MembershipAgent {
                     code = %error.code.name,
                     "Failed to renew member advertisement"
                 );
+                failed = Some(error);
                 RenewWriteOutcome::TransportError
             }
         };
         let next = PresenceState::from(renew_step(&current, now, prior_expiry, outcome));
         *self.state.lock() = next.clone();
-        next
+        (next, failed)
     }
 
     /// Removes this process's record for good. A heartbeat that runs later writes nothing.
@@ -410,6 +416,8 @@ impl MembershipAgent {
             PresenceState::Lapsed { last_tag, .. } => last_tag,
             _ => None,
         };
+        // It has no advertisement any more, so it does not enter its pool on the one it had.
+        *self.state.lock() = PresenceState::Starting;
         if let Some(tag) = tag {
             let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
             if let Err(error) = self.records.member_standing(&self.pool, &self.node).withdraw(&tag, now).await {
@@ -423,28 +431,47 @@ impl MembershipAgent {
     /// was cancelled first, which withdraws the record.
     ///
     /// The process does no work before: over media that were moved away it would find nothing owed and record that. So a
-    /// register that does not answer is asked again, and other names end the process.
+    /// register that does not answer is asked again for [`ENTRY_WITHIN`]. After that, and at once where the pool has other
+    /// media or the process may not ask, the record is withdrawn and the process ends, which its platform shows.
     pub async fn enter(&self, cancellation: &CancellationToken) -> Result<bool> {
         let Some(opened) = &self.opened else { return Ok(true) };
         let interval = self.config.heartbeat_interval();
+        let began = tokio::time::Instant::now();
         while !self.entered.load(Ordering::Acquire) {
-            let state = self.renew_once().await;
+            let (state, mut failed) = self.renew().await;
+            let advertised_until = match state {
+                PresenceState::Displaced => return Err(displaced()),
+                PresenceState::Active { expires_at_millis, .. } => Some(expires_at_millis),
+                PresenceState::Starting | PresenceState::Lapsed { .. } => None,
+            };
             // An operator who moves the media takes the binding away before he lists the members. So this read comes after
             // the advertisement: he saw this process, or it sees what he did.
-            if matches!(state, PresenceState::Active { .. }) {
-                match self.records.confirm_pool_domain(&self.pool, opened).await {
-                    Ok(()) => {
-                        self.entered.store(true, Ordering::Release);
-                        break;
-                    }
-                    Err(error) if error.category() == AnomalyCategory::Incorrect => {
-                        self.withdraw().await;
-                        return Err(error);
-                    }
-                    Err(error) => tracing::warn!(code = %error.code.name, "Could not confirm the pool's storage domain; the process waits"),
+            if advertised_until.is_some() { failed = self.records.confirm_pool_domain(&self.pool, opened).await.err(); }
+            let answer = match &failed {
+                None if advertised_until.is_some() => MediaAnswer::Confirmed,
+                Some(error) if matches!(error.category(), AnomalyCategory::Incorrect | AnomalyCategory::Forbidden) => MediaAnswer::Refused,
+                _ => MediaAnswer::Unknown,
+            };
+            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            match entry_step(answer, advertised_until, now, began.elapsed().as_millis() as u64, ENTRY_WITHIN.as_millis() as u64) {
+                EntryStep::Enter => {
+                    self.entered.store(true, Ordering::Release);
+                    break;
                 }
+                EntryStep::End => {
+                    let error = failed.unwrap_or_else(|| Anomaly::from_code(
+                        rtdb_cell_records::errors::POOL_DOMAIN_UNKNOWN,
+                        "This process could not advertise itself for long enough to confirm the storage domain of its pool",
+                    ));
+                    tracing::error!(target: "rtdb::incident", pool = %self.pool, node = %self.node, code = %error.code.name,
+                        "The process could not enter its pool; it ends");
+                    // Peers forget the record after its time to live, so a withdrawal that takes longer does nothing more.
+                    let _ = tokio::time::timeout(self.config.ttl, self.withdraw()).await;
+                    return Err(error);
+                }
+                EntryStep::Wait => tracing::warn!(pool = %self.pool, node = %self.node, code = failed.as_ref().map(|error| error.code.name),
+                    "The pool's storage domain is not confirmed yet; the process waits"),
             }
-            if matches!(state, PresenceState::Displaced) { return Err(displaced()); }
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => {
@@ -486,6 +513,16 @@ impl MembershipAgent {
     }
 }
 
+fn mark_draining(role: &mut MemberRole, value: bool) {
+    match role {
+        MemberRole::Node { draining, .. }
+        | MemberRole::Worker { draining, .. }
+        | MemberRole::Follower { draining, .. }
+        | MemberRole::AnalyticalReader { draining, .. } => *draining = value,
+        MemberRole::Control { .. } => {}
+    }
+}
+
 fn displaced() -> Anomaly {
     Anomaly::from_code(
         rtdb_cell_records::errors::MEMBER_DISPLACED,
@@ -523,8 +560,12 @@ mod tests {
             assert!(records.read_member(&pool, &node).await.unwrap().is_none(), "it withdrew its advertisement");
         }
         records.bind_pool_domain(&pool, &opened).await.unwrap();
-        assert!(agent().enter(&CancellationToken::new()).await.unwrap());
-        assert!(records.read_member(&pool, &node).await.unwrap().is_some(), "an operator who moves the media sees it");
+        let agent = agent();
+        assert!(agent.enter(&CancellationToken::new()).await.unwrap());
+        let advertised = || async { records.read_member(&pool, &node).await.unwrap().unwrap().value };
+        assert!(advertised().await.draining(), "an operator who moves the media sees it, and no peer sends it work");
+        agent.renew_once().await;
+        assert!(!advertised().await.draining());
     }
 
     #[tokio::test]

@@ -102,7 +102,9 @@
         "rust/crates/cell-membership/src/membership/agent.rs"
       ],
       "require": {
-        "a process confirms its media after it advertised itself, and only a confirmation lets it enter": "pub async fn enter\\([\\s\\S]*?let state = self\\.renew_once\\(\\)\\.await;\\s*(?://[^\\n]*\\n\\s*)*if matches!\\(state, PresenceState::Active \\{ \\.\\. \\}\\) \\{\\s*match self\\.records\\.confirm_pool_domain\\(&self\\.pool, opened\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => \\{\\s*self\\.entered\\.store\\(true, Ordering::Release\\);\\s*break;\\s*\\}",
+        "a process confirms its media after it advertised itself, and only a confirmation lets it enter": "pub async fn enter\\([\\s\\S]*?let \\(state, mut failed\\) = self\\.renew\\(\\)\\.await;[\\s\\S]*?if advertised_until\\.is_some\\(\\) \\{ failed = self\\.records\\.confirm_pool_domain\\(&self\\.pool, opened\\)\\.await\\.err\\(\\); \\}\\s*let answer = match &failed \\{\\s*None if advertised_until\\.is_some\\(\\) => MediaAnswer::Confirmed,[\\s\\S]*?_ => MediaAnswer::Unknown,\\s*\\};\\s*let now = rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*match entry_step\\(answer, advertised_until, now, [\\s\\S]*?EntryStep::Enter => \\{\\s*self\\.entered\\.store\\(true, Ordering::Release\\);",
+        "a process that waits to enter takes no work": "if self\\.opened\\.is_some\\(\\) && !self\\.entered\\.load\\(Ordering::Acquire\\) \\{ mark_draining\\(&mut role, true\\); \\}",
+        "a process that may not enter tells it as an incident and ends": "EntryStep::End => \\{[\\s\\S]*?tracing::error!\\(target: \"rtdb::incident\",[\\s\\S]*?self\\.withdraw\\(\\)\\)\\.await;\\s*return Err\\(error\\);",
         "a process that runs has entered": "if !self\\.enter\\(&cancellation\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*loop \\{"
       }
     },

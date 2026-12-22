@@ -2,7 +2,7 @@
 // (`rust/crates/cell-membership/src/membership/renew_step.rs`) and of a published `PoolView`'s snapshot steps
 // (`rust/crates/cell-membership/src/membership/snapshot_step.rs`), a4f401bd49. `agent.rs` and `membership.rs` call them, as
 // `shells/membership.json` binds; `RTDB.Cell.Membership` states them as `renew`, `install`, `fresh` and `lookup`.
-use crate::renew::{RenewState, RenewWriteOutcome, owns_record, plan_renew, renew_step};
+use crate::renew::{EntryStep, MediaAnswer, RenewState, RenewWriteOutcome, entry_step, owns_record, plan_renew, renew_step};
 use crate::snapshot::{
     SnapshotView, is_snapshot_fresh, live_by_writer_key, lookup_by_node, lookup_by_writer_key,
     should_install_snapshot, snapshot_fresh,
@@ -164,6 +164,22 @@ pub fn a_fresh_snapshot_is_never_unknown(
     let by_key = lookup_by_writer_key(Some(snapshot), writer_key, now);
     let by_node = lookup_by_node(Some(snapshot), &node, now);
     assert(!(by_key is Unknown) && !(by_node is Unknown));
+}
+
+/// A process works only after its media were confirmed while its advertisement still held.
+pub fn a_process_enters_only_while_its_advertisement_holds(
+    answer: MediaAnswer, until: i64, now: i64, waited: u64, limit: u64,
+) {
+    let step = entry_step(answer, Some(until), now, waited, limit);
+    assert(step is Enter ==> answer is Confirmed && now < until);
+    let unadvertised = entry_step(answer, None, now, waited, limit);
+    assert(!(unadvertised is Enter));
+}
+
+/// No process waits past the limit, and one that was refused does not wait at all.
+pub fn a_process_waits_only_so_long(answer: MediaAnswer, until: Option<i64>, now: i64, waited: u64, limit: u64) {
+    let step = entry_step(answer, until, now, waited, limit);
+    assert(waited >= limit || answer is Refused ==> !(step is Wait));
 }
 
 }

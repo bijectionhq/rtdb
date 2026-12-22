@@ -769,11 +769,11 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let cancellation = driver.cancellation();
     let admission_cancellation = cancellation.clone();
-    driver.spawn(async move { admission.run(admission_time, admission_cancellation).await; Ok(()) });
+    driver.watch(async move { admission.run(admission_time, admission_cancellation).await });
     // Every node role answers reads, so each one keeps asking whether another region replaced its cell.
     if let Some(region) = region {
         let cancellation = cancellation.clone();
-        driver.spawn(async move { region.run(cancellation).await; Ok(()) });
+        driver.watch(async move { region.run(cancellation).await });
     }
     if !stateless_analytical {
         let (served, cancellation) = (Arc::clone(&logs), cancellation.clone());
@@ -787,7 +787,8 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
             served.run_served(cancellation).await
         });
     }
-    driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
+    // The store admission asks the keepers for the time, so their addresses are followed from the start.
+    driver.watch(async move { logs.run_keepers(cancellation).await });
     driver.hold(certification);
     Ok((handle, driver))
 }
@@ -883,7 +884,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     let session_state = session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
     let opened = domain.storage.opened.clone();
-    let ((server, server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)) =
+    let ((server, mut server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, memory, session_state,
             effects.clone(), settings.network.clone(),
@@ -1093,7 +1094,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let (agent, cancellation) = (Arc::clone(&agent), cancellation.clone());
         driver.enter_with(async move { agent.enter(&cancellation).await });
     }
+    driver.watch(server_driver.export());
     driver.spawn(server_driver.run());
+    { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.watch(async move { agent.watch(cancellation).await }); }
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     if let Some(client) = client {
         let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
@@ -1434,7 +1437,7 @@ async fn stateless_analytical_node(
     let session_state = staged_session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
     let opened = domain.storage.opened.clone();
-    let ((server, server_driver), (heads, views, roots)) =
+    let ((server, mut server_driver), (heads, views, roots)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, Arc::clone(&settings.memory), session_state,
             effects.clone(), settings.network.clone(),
@@ -1541,6 +1544,7 @@ async fn stateless_analytical_node(
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
     }
+    driver.watch(server_driver.export());
     driver.spawn(server_driver.run());
     let client_addr = client.as_ref().map(|client| client.local_addr());
     if let Some(client) = client {

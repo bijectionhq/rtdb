@@ -193,7 +193,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
     let placed = HostedOptions { pool_data: Some(pool_data), key_home: Some(Arc::clone(&storage.key_home)), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
-    let ((server, server_driver), ()) = Box::pin(ServerDriver::open_hosted_application_with(
+    let ((server, mut server_driver), ()) = Box::pin(ServerDriver::open_hosted_application_with(
         configuration, allocation_limit_bytes, Arc::clone(&memory), session_state, effects.clone(), network.clone(),
         crate::metric_export::Process::placed(crate::metric_export::Role::Follower, &identity),
         |_, _, _| Ok((placed, ())),
@@ -251,6 +251,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
         driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
     }
+    driver.watch(server_driver.export());
     driver.spawn(server_driver.run());
     let member = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),

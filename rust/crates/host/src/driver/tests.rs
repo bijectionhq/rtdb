@@ -111,12 +111,16 @@ async fn no_component_runs_and_nothing_serves_before_the_process_entered_its_poo
 
     let Supervision { mut driver, commands, mut lifecycle } = ready_driver();
     let (confirmed, entry) = tokio::sync::oneshot::channel::<()>();
+    let watched = Arc::new(AtomicBool::new(false));
+    let watcher = Arc::clone(&watched);
+    driver.watch(async move { watcher.store(true, Ordering::SeqCst); });
     let before = worked(&mut driver);
     driver.enter_with(async move { Ok(entry.await.is_ok()) });
     let after = worked(&mut driver);
     let run = tokio::spawn(driver.run());
     for _ in 0..16 { tokio::task::yield_now().await; }
     assert!(!before.load(Ordering::SeqCst) && !after.load(Ordering::SeqCst));
+    assert!(watched.load(Ordering::SeqCst), "what only watches does not wait");
     assert_eq!(lifecycle.current(), HostStatus::Starting);
     confirmed.send(()).unwrap();
     lifecycle.serving().await.unwrap();

@@ -497,6 +497,15 @@ impl Agent {
         self.presence.enter(self.residency.utilization(), cancellation).await
     }
 
+    /// Ends the process once its certificate expired or its cell no longer admits its build. It does no work, so it runs
+    /// beside [`Self::run`] from the start, while the process waits to enter its pool too.
+    pub async fn watch(&self, cancellation: CancellationToken) {
+        futures::join!(
+            mover::watch_standing(&self.mover, cancellation.clone()),
+            mover::watch_store_admission(&self.mover, self.store_admitted.clone(), cancellation),
+        );
+    }
+
     /// Runs the node until it is cancelled. It enters its pool first where the process did not.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         match self.enter(&cancellation).await {
@@ -511,9 +520,7 @@ impl Agent {
         futures::join!(
             self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
-            mover::watch_standing(&self.mover, cancellation.clone()),
             key_watch::watch_segment_keys(&self.mover, cancellation.clone()),
-            mover::watch_store_admission(&self.mover, self.store_admitted.clone(), cancellation.clone()),
             Arc::clone(&self.due_runner).run(cancellation.clone()),
             self.run_idle_reclamation(cancellation.clone()),
             self.restore_collections(cancellation.clone()),

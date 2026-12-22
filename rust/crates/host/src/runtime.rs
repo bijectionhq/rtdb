@@ -146,8 +146,45 @@ pub struct ServerDriver {
     grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     registrations: Vec<crate::metrics::MetricRegistration>,
-    tracing: Option<(crate::tracing::TraceExportHandle, crate::tracing::TraceExporter)>,
-    metric_export: Option<(crate::metric_export::MetricExportHandle, crate::metric_export::MetricsExporter)>,
+    exports: Exports,
+    /// `None` once they run apart from the server.
+    exporters: Option<Exporters>,
+}
+
+/// The server's hold on its exporters. It closes them once the server stopped, or was dropped before it ran.
+struct Exports {
+    tracing: Option<crate::tracing::TraceExportHandle>,
+    metrics: Option<crate::metric_export::MetricExportHandle>,
+    ended: CancellationToken,
+}
+
+impl Exports {
+    /// Closes the exporters. They still publish what they hold, for a bounded time.
+    fn close(&self) {
+        if let Some(tracing) = &self.tracing { tracing.close(); }
+        if let Some(metrics) = &self.metrics { metrics.close(); }
+    }
+}
+impl Drop for Exports { fn drop(&mut self) { self.close(); } }
+
+struct Exporters {
+    tracing: Option<crate::tracing::TraceExporter>,
+    metrics: Option<crate::metric_export::MetricsExporter>,
+    _ended: tokio_util::sync::DropGuard,
+}
+
+impl Exporters {
+    async fn run(self) {
+        let mut tasks = JoinSet::new();
+        if let Some(tracing) = self.tracing { tasks.spawn(tracing.run()); }
+        if let Some(metrics) = self.metrics { tasks.spawn(metrics.run()); }
+        while let Some(stopped) = tasks.join_next().await {
+            if let Err(error) = stopped {
+                let stopped = Anomaly::from_code(crate::errors::TRACING_TASK, rtdb_effects::task_stopped(&error));
+                ::tracing::error!(target: "rtdb::incident", code = %stopped.code.name, "An exporter stopped; its metrics or traces no longer leave the process");
+            }
+        }
+    }
 }
 impl ServerDriver {
     /// Opens the placed application engine and its connection services.
@@ -399,26 +436,37 @@ impl ServerDriver {
             pgwire: pgwire.as_ref().map(|(handle, _)| handle.clone()),
             node, auth, metrics, cancellation, disk_cache,
         };
-        Ok(((handle.clone(), Self { handle, node: driver, pgwire, grpc, flight, registrations, tracing, metric_export }), placement))
+        let ((tracing, trace_exporter), (metrics, metrics_exporter)) = (tracing.unzip(), metric_export.unzip());
+        let ended = CancellationToken::new();
+        let exporters = Exporters { tracing: trace_exporter, metrics: metrics_exporter, _ended: ended.clone().drop_guard() };
+        let exports = Exports { tracing, metrics, ended };
+        Ok(((handle.clone(), Self { handle, node: driver, pgwire, grpc, flight, registrations, exports, exporters: Some(exporters) }), placement))
     }
 
     /// Releases services and drains an unstarted node's resources without starting its workers.
     pub async fn close_without_run(self) -> Result<()> {
         self.handle.shutdown();
         drop(self.pgwire); drop(self.grpc); drop(self.flight);
-        if let Some((handle, _)) = &self.tracing { handle.close(); }
-        if let Some((handle, _)) = &self.metric_export { handle.close(); }
+        self.exports.close();
         let closed = self.node.close_without_run().await;
         if let Some(cache) = &self.handle.disk_cache { cache.close_and_wait().await; }
         closed
     }
 
-    pub async fn run(self) -> Result<()> {
+    /// The server's exporters, for a process that publishes its metrics before it lets the server run. They end once the
+    /// server stopped or was dropped. [`Self::run`] runs those that were not taken.
+    pub(crate) fn export(&mut self) -> impl Future<Output = ()> + Send + use<> {
+        let exporters = self.exporters.take();
+        async move {
+            if let Some(exporters) = exporters { exporters.run().await; }
+        }
+    }
+
+    pub async fn run(mut self) -> Result<()> {
         let guard = ShutdownGuard { node: self.handle.node.clone(), cancellation: self.handle.cancellation.clone() };
-        let _registrations = self.registrations;
         let mut exporters = JoinSet::new();
-        let tracing = self.tracing.map(|(handle, exporter)| { exporters.spawn(exporter.run()); handle });
-        let metric_export = self.metric_export.map(|(handle, exporter)| { exporters.spawn(exporter.run()); handle });
+        exporters.spawn(self.export());
+        let _registrations = self.registrations;
         let mut node = tokio::spawn(self.node.run());
         let mut listeners = JoinSet::new();
         let pgwire = self.pgwire.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
@@ -443,9 +491,8 @@ impl ServerDriver {
         while let Some(result) = listeners.join_next().await { remember(&mut failure, joined(result)); }
         self.handle.node.shutdown();
         if !node_finished { remember(&mut failure, joined(node.await)); }
-        if let Some(tracing) = tracing { tracing.close(); }
-        if let Some(metric_export) = metric_export { metric_export.close(); }
-        while let Some(result) = exporters.join_next().await { if let Err(error) = result { remember(&mut failure, Err(Anomaly::from_code(crate::errors::TRACING_TASK, rtdb_effects::task_stopped(&error)))); } }
+        self.exports.close();
+        self.exports.ended.cancelled().await;
         if let Some(cache) = &self.handle.disk_cache { cache.close_and_wait().await; }
         drop(guard);
         failure.map_or(Ok(()), Err)

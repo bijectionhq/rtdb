@@ -179,7 +179,13 @@ impl HostDriver {
         });
     }
 
-    /// Holds every component, and the process from serving, until `entry` answers `true`. An error of `entry` ends the
+    /// Adds a future that only watches: it tells an operator what happens, or ends a process that may not go on. It writes
+    /// nothing that another process reads, so it runs before the process entered its pool too.
+    pub(crate) fn watch(&mut self, watcher: impl Future<Output = ()> + Send + 'static) {
+        self.components.spawn(async move { watcher.await; Ok(()) });
+    }
+
+    /// Holds every component but the [watchers](Self::watch), and the process from serving, until `entry` answers `true`. An error of `entry` ends the
     /// process. `entry` watches the driver's cancellation and answers `false` for it.
     pub(crate) fn enter_with(&mut self, entry: impl Future<Output = Result<bool>> + Send + 'static) {
         self.enters = true;

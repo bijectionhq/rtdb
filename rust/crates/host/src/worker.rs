@@ -116,10 +116,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     if let Some(Telemetry { exporter, registrations }) = telemetry {
         driver.hold(registrations);
         let cancellation = cancellation.clone();
-        driver.spawn(async move {
-            exporter.run_until(cancellation).await;
-            Ok(())
-        });
+        driver.watch(exporter.run_until(cancellation));
     }
     let mut routes = vec![crate::jobs::route(job_endpoint, jobs, cancellation.clone())];
     let (mut cache, mut serves_cache) = (None, false);

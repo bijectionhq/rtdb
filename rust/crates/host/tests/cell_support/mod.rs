@@ -770,7 +770,7 @@ impl Cell {
         let agent_task = {
             let agent = Arc::clone(&agent);
             let cancellation = cancellation.clone();
-            tasks.spawn(async move { agent.run(cancellation).await; Ok(()) })
+            tasks.spawn(async move { tokio::join!(agent.watch(cancellation.clone()), Arc::clone(&agent).run(cancellation)); Ok(()) })
         };
         let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.acts().cell().clone());
         self.wait_for_member(&pool, &node_id).await?;
