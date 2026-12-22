@@ -1125,6 +1125,5 @@ impl FloorFrameRead for FollowedRead {
 
 #[async_trait::async_trait]
 impl ReadPipeline for FollowedRead {
-    async fn applied_head(&self) -> Result<HeadState> { self.head() }
-
+    async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> { Ok(self.head()?.frontier()) }
 }

@@ -39,7 +39,7 @@ pub mod table_history;
 #[cfg(test)]
 mod transaction_tests;
 
-pub use head::{HeadState, IndexRows};
+pub use head::{AppliedFrontier, HeadState, IndexRows};
 pub use head_extension::{BaseHead, HeadExtension};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite};
 

@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use logkeeper_contract::{Head, Lsn, Versioned};
+#[cfg(any(test, feature = "test-support"))]
 use rtdb_fold_persisted::HeadState;
 use rtdb_catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
@@ -15,8 +16,13 @@ use super::Seat;
 pub struct DatabaseMaintenance<'a>(pub(super) &'a Seat);
 
 impl DatabaseMaintenance<'_> {
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn applied_head(&self) -> Result<HeadState> {
         self.0.writes.applied_head().await
+    }
+
+    pub async fn instant_block_counts(&self, table: &rtdb_value::id::TableRef) -> Result<(rtdb_value::coord::Version, usize, usize)> {
+        self.0.writes.instant_block_counts(table).await
     }
 
     pub async fn flush(&self) -> Result<Option<Lsn>> {

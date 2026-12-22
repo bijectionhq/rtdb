@@ -584,6 +584,22 @@
       "require": {
         "a unary answer announces a cutoff within its custody and its release": "filter_map\\(DeliveryGrant::transport_deadline\\)\\s*\\.fold\\(DeliveryCutoff::answer_window\\(monotonic, wall\\), \\|window, custody\\| window\\.earlier\\(&custody\\)\\);\\s*match &self\\.release \\{\\s*Some\\(release\\) => window\\.bounded_by\\(release\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "production reaches no whole applied head outside the writer": "#\\[cfg\\(any\\(test, feature = \"test-support\"\\)\\)\\]\\s*pub async fn applied_head\\(&self\\) -> Result<HeadState> \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head/frontier.rs"
+      ],
+      "require": {
+        "the applied frontier carries no row and no catalog": "pub struct AppliedFrontier \\{\\s*pub cut: Cut,\\s*(?:///[^\\n]*\\s*)?pub version: Version,\\s*pub inherited_birth_version: Option<Version>,\\s*pub birth_root_lsn: Option<Lsn>,\\s*pub fence_floors: FenceRegister,\\s*pub holds_full_history: bool,\\s*\\}"
+      }
     }
   ]
 }

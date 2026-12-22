@@ -5758,6 +5758,7 @@ dependencies = [
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
+ "rtdb-writer",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -55,8 +55,8 @@ impl Seats {
         if matches!(&observed.head.value, Head::End { .. }) { return Ok(false); }
         if let Some((fence, _)) = crate::lifecycle::move_fence::MoveFence::open(log, observed).await? {
             let runtime = self.open_fork_runtime(log, observed).await?;
-            let applied = runtime.read.applied_head().await?;
-            let frontier = applied.applied_version().max(applied.meta.inherited_birth_version().unwrap_or(Version(0)));
+            let applied = runtime.read.applied_frontier().await?;
+            let frontier = applied.version.max(applied.inherited_birth_version.unwrap_or(Version(0)));
             if version > frontier { return Err(rtdb_log::moving(fence.id()?)); }
             fence.standing.require_unquarantined(fence.database)?;
             fence.standing.writer_admission().require_unsuspended(&log.db)?;

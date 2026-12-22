@@ -3851,8 +3851,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_pool_adoption_keeps_inherited_versions_distinct_from_positions(self):
         for law, original, mutant in (
             ("pool adoption reads the logical birth version from the checked source fold",
-             "let inherited_version = match folded.meta.inherited_birth_version() {\n            Some(inherited) => Some(inherited),\n            None => self.imported_birth(log.database()).await?.map(|imported| imported.birth_version()),\n        };",
-             "let inherited_version = folded.meta.birth_root_lsn().map(|lsn| Version(lsn.0));"),
+             "let inherited_version = match folded.inherited_birth_version {\n            Some(inherited) => Some(inherited),\n            None => self.imported_birth(log.database()).await?.map(|imported| imported.birth_version()),\n        };",
+             "let inherited_version = folded.birth_root_lsn.map(|lsn| Version(lsn.0));"),
             ("the adoption port carries a typed inherited version alongside the recorded position",
              "source: &DbRef, inherited_version: Option<Version>, origin: Option<BirthOrigin>",
              "source: &DbRef, inherited_version: Option<u64>, origin: Option<BirthOrigin>"),

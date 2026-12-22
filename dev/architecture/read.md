@@ -1508,6 +1508,8 @@ One stream's lapsed answer ends only that stream; the others on its connection k
 A stream's admitted cutoff only moves earlier, so a long-lived stream releases each batch of its frames by its own release instead:
 
 - A watch session carries a `WatchFrame::Event` with its database release or a `WatchFrame::Page` with its interval release.
+  Outside the writer, production reads the applied head only as an `AppliedFrontier`: its positions, fence floors and history flag, and no row or catalog.
+  A row is read from a head that a fresh read admission masks, with every ancestor's mark read afresh (`AncestorMarks::Fresh`).
   The database subscription rechecks each pending event.
   The pool feed releases each page after projecting row dues and counter wakes, including each fragment of a split delivery, before queuing it.
   `cell::service::watch_reply` spends each through `released_reply` and `ReleasedFrames` when the stream pulls it.

@@ -26,8 +26,8 @@ impl Seats {
             return Err(head_moved(db, "the terminal seal's parked head changed"));
         }
         let reader = self.databases.opener().recorded_reader_at_head(log, head).await?;
-        let folded = reader.applied_head().await?;
-        if !folded.holds_full_history() {
+        let folded = reader.applied_frontier().await?;
+        if !folded.holds_full_history {
             return Err(Anomaly::from_code(rtdb_database::errors::BASIS_UNRETAINED,
                 "Terminal sealing requires a parked head whose full history is held by Home"));
         }
@@ -59,11 +59,11 @@ impl Seats {
             // record the root's authenticated frontier in their lineage.
             root.root_publish.frontier
         } else {
-            let folded = reader.applied_head().await?;
+            let folded = reader.applied_frontier().await?;
             let lsn = rtdb_value::coord::Lsn(requested_lsn.0);
-            folded.meta.inherited_birth_version()
-                .filter(|_| folded.meta.birth_root_lsn() == Some(lsn))
-                .unwrap_or_else(|| folded.cut().basis.version())
+            folded.inherited_birth_version
+                .filter(|_| folded.birth_root_lsn == Some(lsn))
+                .unwrap_or_else(|| folded.cut.basis.version())
         };
         let recorded = if scoped {
             recorded_cut.time_micros

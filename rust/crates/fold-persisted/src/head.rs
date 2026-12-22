@@ -24,10 +24,12 @@ use rtdb_value::coord::TimedCut as Cut;
 use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::{RestoreRecord, UnitAnchor};
 
+mod frontier;
 mod rewritten;
 mod row_lookup;
 mod sketches;
 
+pub use frontier::AppliedFrontier;
 pub use rewritten::Rewritten;
 pub use row_lookup::{CapturedMask, ErasedRow, RowLookup, StoredKeptGroups};
 

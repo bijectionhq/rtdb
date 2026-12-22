@@ -20,12 +20,12 @@ impl Seats {
         } else {
             opener.recorded_reader_at_head(log, observed.head).await?
         };
-        let head = reader.applied_head().await?;
+        let applied = reader.applied_frontier().await?;
         let version = match cold {
-            Some(ColdRoot::Fork(_)) => head.meta.inherited_birth_version().ok_or_else(|| {
+            Some(ColdRoot::Fork(_)) => applied.inherited_birth_version.ok_or_else(|| {
                 Anomaly::from_code(rtdb_writer::errors::RESTORE_EVIDENCE, "The fork birth has no inherited version")
             })?,
-            _ => head.applied_version(),
+            _ => applied.version,
         };
         Ok((version, WriterEpoch(observed.writer_epoch)))
     }

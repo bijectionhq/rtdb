@@ -2458,6 +2458,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes a build of `rtdb-database`, `rtdb-cell` and `rtdb-adapter-server` with their unit tests (new: `head_access::listed_deadlines::tests`, whose fork test fails without the fix by reading),
   the host test `sealed_changes`, and the shell gates `authz-read-release` and `fired-row-dues` with their mutants.
   Unmeasured: the replay a page pays for each distinct fork it lists. Nothing was compiled or run.
+- refactor(writer): production code outside the writer reads an `AppliedFrontier` in place of the whole applied head.
+  Owes a build of `rtdb-fold-persisted`, `rtdb-writer`, `rtdb-database`, `rtdb-cell` and `rtdb-host` with and without `test-support`, a lock file check, the fork, restore, move and terminal seal suites and the edited shell gates. Nothing was compiled or run.
 - fix(data): a writer-port read relayed from a peer leaves under the witness its origin took, at the relaying node and at the cell ingress.
   Owes a build of `rtdb-adapter-server` and `rtdb-host`, the Flight adapter suite (`pool_data_calls_route_many_databases_locally_and_relay_the_write`), the ingress suites and the shell gate `authz-read-release`.
   Unmeasured: the keeper round a relayed reply now waits for. Open: relayed `SubscribeGlobalChanges` pages carry no witness. Nothing was compiled or run.

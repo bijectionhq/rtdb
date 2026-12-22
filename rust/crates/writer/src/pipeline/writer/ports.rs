@@ -861,8 +861,27 @@ impl WriterHandle {
         Ok(*custody.downcast::<T>().expect("the custody capture and its reply use the same type"))
     }
 
+    /// The whole applied head, for tests. A served row is read from a head a fresh admission masks.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn applied_head(&self) -> Result<HeadState> {
         self.call_control(WriterControl::AppliedHead).await
+    }
+
+    pub async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> {
+        Ok(self.call_control(WriterControl::AppliedHead).await?.frontier())
+    }
+
+    /// The census definitions of the applied head. They hold no row.
+    pub async fn applied_census_register(&self) -> Result<rtdb_format::census::CensusRegister> {
+        Ok(self.call_control(WriterControl::AppliedHead).await?.meta.census_register().clone())
+    }
+
+    /// The instant-series blocks of `table` the applied head holds, and the rows in them.
+    pub async fn instant_block_counts(&self, table: &rtdb_value::id::TableRef) -> Result<(Version, usize, usize)> {
+        let head = self.call_control(WriterControl::AppliedHead).await?;
+        let blocks = || head.instant_series().series.iter()
+            .filter(|(key, _)| key.table == *table).flat_map(|(_, store)| store.blocks());
+        Ok((head.applied_version(), blocks().count(), blocks().map(|block| block.row_count).sum()))
     }
 
     pub(crate) async fn authenticated_head_meta(&self) -> Result<Arc<rtdb_fold_persisted::history::DbHead>> {

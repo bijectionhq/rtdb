@@ -143,12 +143,12 @@ impl Seats {
             Head::Cold(_) | Head::Hot { .. } => opener.recorded_reader_at_head(log.clone(), head.clone()).await?,
         };
         let read = opener.runtime(Arc::new(reader)).await?.read;
-        let folded = read.applied_head().await?;
+        let folded = read.applied_frontier().await?;
         rtdb_cell_records::fences::require_move_cell(
-            log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
+            log.scope().cell.as_str(), self.own.scope.cell.as_str(), &folded.fence_floors,
         )?;
         // A regional replacement's history begins at its certified cut, which its imported birth root names.
-        let inherited_version = match folded.meta.inherited_birth_version() {
+        let inherited_version = match folded.inherited_birth_version {
             Some(inherited) => Some(inherited),
             None => self.imported_birth(log.database()).await?.map(|imported| imported.birth_version()),
         };

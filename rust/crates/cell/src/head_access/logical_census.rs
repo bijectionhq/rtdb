@@ -153,7 +153,7 @@ async fn census_at(
     }
     let inventory = inventory.ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::STORAGE_UNAVAILABLE, "The recorded census root is unavailable on this node"))?;
     let reader = inventory.0.recorded_reader_at_head(log.clone(), observed.head.clone()).await?;
-    let register = reader.applied_head().await?.meta.census_register().clone();
+    let register = reader.applied_census_register().await?;
     if !totals { return Ok((register, None)); }
     let (aggregate, moment_time) = reader.recorded_census_at(observed.cut.time_micros.map(Timestamp)).await?;
     Ok((register, Some(RecordedTotals { aggregate, moment_time, reader: Some(reader) })))

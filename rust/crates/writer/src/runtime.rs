@@ -252,7 +252,7 @@ impl FloorFrameRead for VerifiedFloorFrames {
 
 #[async_trait]
 pub trait ReadPipeline: FloorFrameRead {
-    async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
+    async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier>;
 }
 
 struct BasePipeline(Arc<WriterHandle>);
@@ -342,7 +342,7 @@ impl LifecyclePipeline for BasePipeline {
 
 #[async_trait]
 impl ReadPipeline for BasePipeline {
-    async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> { self.0.applied_head().await }
+    async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> { self.0.applied_frontier().await }
 }
 
 #[async_trait]

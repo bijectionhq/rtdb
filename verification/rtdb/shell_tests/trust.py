@@ -1134,6 +1134,15 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
+    def test_applied_frontier_mutants(self):
+        for law, original, mutant in (
+            ('production reaches no whole applied head outside the writer',
+             '    #[cfg(any(test, feature = "test-support"))]\n    pub async fn applied_head(', '    pub async fn applied_head('),
+            ('the applied frontier carries no row and no catalog',
+             '    pub holds_full_history: bool,\n', '    pub holds_full_history: bool,\n    pub head: HeadState,\n'),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

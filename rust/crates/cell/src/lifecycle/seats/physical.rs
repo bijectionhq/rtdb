@@ -212,18 +212,10 @@ impl Seats {
 
     pub async fn simulated_physical(&self, scope: &ServingScope) -> Result<(u64, usize, usize, u64)> {
         let seat = self.physical_seat(scope).await?;
-        let head = seat.maintenance().applied_head().await?;
-        let mut blocks = 0;
-        let mut slots = 0;
-        let table = history_table().table_ref();
-        for (key, store) in &head.instant_series().series {
-            if key.table != table { continue; }
-            blocks += store.blocks().len();
-            slots += store.blocks().iter().map(|block| block.row_count).sum::<usize>();
-        }
+        let (version, blocks, slots) = seat.maintenance().instant_block_counts(&history_table().table_ref()).await?;
         let generation = self.witness_generation(scope).await?;
         self.observed_seat(scope, &seat).await?;
-        Ok((head.applied_version().0, blocks, slots, generation))
+        Ok((version.0, blocks, slots, generation))
     }
 
     pub async fn simulated_purge_answers(&self, scope: &ServingScope) -> Result<u64> {

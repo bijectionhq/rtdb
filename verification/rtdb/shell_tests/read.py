@@ -755,10 +755,10 @@ class ReadShellTests(ShellCase):
              "if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {",
              ("if head.version.0 != version {", "if !matches!(&head.value, Head::Cold(_)) {")),
             ("terminal certification checks the exact Cold head and refuses any outside history",
-             "if !folded.holds_full_history() {",
+             "if !folded.holds_full_history {",
              ("if false {",)),
             ("terminal certification checks the exact Cold head and refuses any outside history",
-             "folded.holds_full_history()",
+             "folded.holds_full_history",
              ("true",)),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, mutants)

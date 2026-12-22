@@ -275,7 +275,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "pool adoption reads the logical birth version from the checked source fold": "let\\ MoveMembership\\ \\{\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?old\\.verify_move_evidence\\(\\&from_log\\.db,\\ inherited_version,[\\s\\S]*?let\\ read\\ =\\ opener\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?\\.read;\\s*let\\ folded\\ =\\ read\\.applied_head\\(\\)\\.await\\?;[\\s\\S]*?let\\ inherited_version\\ =\\ match\\ folded\\.meta\\.inherited_birth_version\\(\\)\\ \\{\\s*Some\\(inherited\\)\\ =>\\ Some\\(inherited\\),\\s*None\\ =>\\ self\\.imported_birth\\(log\\.database\\(\\)\\)\\.await\\?\\.map\\(\\|imported\\|\\ imported\\.birth_version\\(\\)\\),\\s*\\};\\s*Ok\\(MoveMembership\\ \\{\\ read,\\ inherited_version\\ \\}\\)"
+        "pool adoption reads the logical birth version from the checked source fold": "let\\ MoveMembership\\ \\{\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?old\\.verify_move_evidence\\(\\&from_log\\.db,\\ inherited_version,[\\s\\S]*?let\\ read\\ =\\ opener\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?\\.read;\\s*let\\ folded\\ =\\ read\\.applied_frontier\\(\\)\\.await\\?;[\\s\\S]*?let\\ inherited_version\\ =\\ match\\ folded\\.inherited_birth_version\\ \\{\\s*Some\\(inherited\\)\\ =>\\ Some\\(inherited\\),\\s*None\\ =>\\ self\\.imported_birth\\(log\\.database\\(\\)\\)\\.await\\?\\.map\\(\\|imported\\|\\ imported\\.birth_version\\(\\)\\),\\s*\\};\\s*Ok\\(MoveMembership\\ \\{\\ read,\\ inherited_version\\ \\}\\)"
       }
     },
     {
