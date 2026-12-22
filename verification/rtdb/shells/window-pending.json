@@ -128,10 +128,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/speculation.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "pending identity includes the receipt namespace and key": "if self\\.is_deciding\\(&TxKey \\{ namespace, key: key\\.clone\\(\\) \\}\\) \\{\\s*return Err\\(pending_error\\(\\)\\);\\s*\\}\\s*self\\.durable\\.tx_status\\(reads, key, namespace\\)"
+        "pending identity includes the receipt namespace and key": "let namespace = scope\\.map\\(\\|scope\\| scope\\.receipt_namespace\\);\\s*let deciding = self\\.database\\.seat\\.phase\\.serving\\(\\)\\s*\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&TxKey \\{ namespace, key: key\\.clone\\(\\) \\}\\)\\);\\s*Ok\\(self\\.durable_lookup\\(BTreeSet::new\\(\\), \\|state, set\\| inquiry::answer\\(\\s*deciding, state, &namespace, \\(set, key\\),\\s*\\|state, namespace, \\(set, key\\)\\| state\\.tx_status\\(set, key, \\*namespace\\),\\s*\\|\\| Err\\(crate::speculation::pending_error\\(\\)\\),"
       }
     },
     {

@@ -946,4 +946,28 @@ pub fn retry_after_succession(
         Err(protected) => assert(head < protected),
     }
 }
+
+// Recovery from a fresh checkpoint answers as if uninterrupted. The status inquiry decides its answer through
+// `inquiry::answer`, which reads only the durable summary, the principal and the query once the serving writer is not
+// deciding the queried key, and no writer decides a key at or below its durable cut (the recovering writer's fresh
+// pipeline decides nothing). Lean `CheckpointReadback.selected_replay` gives the recovered summary as the fold of the log
+// through the target, which the uninterrupted writer also holds (`CheckpointReadback.recovered_answers`), so the
+// summaries are equal. Then for every principal and every query the recovered writer gives the uninterrupted answer,
+// including whether that principal's receipt namespace holds the receipt at all.
+pub fn recovered_inquiry<S, P, Q, A, F: FnOnce(&S, &P, Q) -> A, G: FnOnce() -> A>(
+    recovered: &S, uninterrupted: &S, principal: &P, query: Q, again: Q,
+    read: F, reread: F, pending: G, repending: G, meaning: Ghost<spec_fn(S, P, Q) -> A>,
+)
+    requires
+        *recovered == *uninterrupted,
+        query == again,
+        call_requires(read, (recovered, principal, query)),
+        call_requires(reread, (uninterrupted, principal, again)),
+        forall|s: S, p: P, q: Q, a: A| #[trigger] call_ensures(read, (&s, &p, q), a) ==> a == meaning@(s, p, q),
+        forall|s: S, p: P, q: Q, a: A| #[trigger] call_ensures(reread, (&s, &p, q), a) ==> a == meaning@(s, p, q),
+{
+    let after = crate::inquiry::answer(false, recovered, principal, query, read, pending);
+    let before = crate::inquiry::answer(false, uninterrupted, principal, again, reread, repending);
+    assert(after == before);
+}
 }

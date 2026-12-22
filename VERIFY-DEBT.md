@@ -1801,3 +1801,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - test(deploy): a node reads its cell's keeper build admission and never writes it.
   Not run: `cargo test --locked -p rtdb-deploy --lib iam`.
+- refactor(writer): answer a status inquiry from the durable summary, the principal and the query alone.
+  Owes: cargo check/test -p rtdb-writer (current_tx_status via `inquiry::answer`, SpeculativeHead::tx_status deleted); Verus segment_boundary baseline + `recovered_inquiry_*` controls; Lean `RTDB.Recovery.CheckpointReadback` (`recovered_answers`, `epoch_answer_differs`); shell window-pending + writer.py mutants.

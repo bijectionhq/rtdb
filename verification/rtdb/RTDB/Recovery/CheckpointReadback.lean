@@ -403,6 +403,54 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
     exact (by simpa only [Nat.add_sub_add_right] using
       Tail.receipts_preserved answer log epoch target _ suffix out auth scanned)
 
+/-- Recovery from a fresh checkpoint answers as if uninterrupted. The production status
+inquiry (`inquiry::answer`, Verus `segment_boundary` `laws::recovered_inquiry`) answers from the
+durable summary, the principal and the query alone. The writer recovered through
+`selected_replay` holds the fold of the log through the target, and so does the writer that
+never stopped, having applied the same log through the same target. So every answer computed
+from the summary, including whether the principal may see it, is the uninterrupted answer, for
+every principal and every query. -/
+theorem recovered_answers {E M R P Q A : Type} [DecidableEq D] (F : Fold E M) (answer : Nat → E → Option R)
+    (decode : E → Option (Published D)) (interpret : D → M)
+    (log : List E) (pages : List (Tail.Reply log)) (limit epoch : Nat)
+    {target floor last anchor : Nat} {passes : List (Tail.PassReply log)} {future : Bool} {stop : Option Nat}
+    {e : Edges (Published D) Unit} {basis : Option (Edges (Published D) Unit)} (image : Installed D)
+    (loaded : Tail.readRetained target limit 1 0 (.target target) [] passes = some (floor, last, pages, stop))
+    (futureOnly : ∀ position, stop = some position → target < position)
+    (representable : last < 2 ^ 64)
+    (published : ∀ row ∈ pages.flatMap Tail.Reply.reads, ∀ p, decode row.entry = some p →
+      p.through < row.position ∧ interpret p.fold = F.run (log.take p.through))
+    (found : (native (floor - 1) target (announcements decode (pages.flatMap Tail.Reply.reads))).answer =
+      .image anchor future e basis)
+    (accepted : accepts image e.imageRoot = true)
+    (uninterrupted : Reader M) (ran : Holds F log uninterrupted) (reached : uninterrupted.applied = target)
+    (inquire : M → P → Q → A) :
+    let rows := pages.flatMap Tail.Reply.reads
+    let clipped := rows.take (target - (floor - 1))
+    let through := e.imageRoot.through
+    let suffix := clipped.drop (through - (floor - 1))
+    let out := suffix.map (fun x => (x.position, x.entry))
+    let reader : Reader M := ⟨through, epoch, interpret image.fold⟩
+    let recovered := replay F reader (out.map (Tail.deliver epoch))
+    ∀ principal query, inquire recovered.summary principal query =
+      inquire uninterrupted.summary principal query := by
+  intro rows clipped through suffix out reader recovered principal query
+  have summary : recovered.summary = F.run (log.take target) :=
+    (selected_replay F answer decode interpret log pages limit epoch image loaded futureOnly
+      representable published found accepted).2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  rw [summary, ran.2, reached]
+
+/-- Control: an answer that reads the reader's epoch, which recovery does not restore, can
+differ between two readers holding the same summary at the same position. Only answers that
+are functions of the summary carry over from the uninterrupted writer. -/
+theorem epoch_answer_differs :
+    let recovered : Reader Unit := ⟨1, 0, ()⟩
+    let uninterrupted : Reader Unit := ⟨1, 1, ()⟩
+    recovered.applied = uninterrupted.applied ∧ recovered.summary = uninterrupted.summary ∧
+      recovered.epoch ≠ uninterrupted.epoch := by
+  intro recovered uninterrupted
+  exact ⟨rfl, rfl, Nat.zero_ne_one⟩
+
 /-- The same bounds are attainable after checkpoint selection and readback.
 The only surviving frame announces exactly the requested prefix, after
 its last position. Readback accepts the published values, and the fold

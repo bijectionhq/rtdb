@@ -20,6 +20,8 @@ pub mod replay {
 }
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
 mod cursor;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/inquiry.rs"]
+mod inquiry;
 #[path = "../../../rust/crates/writer/src/pipeline/refresh.rs"]
 mod refresh;
 #[path = "../../../rust/crates/value/src/error/diagnostics.rs"]

@@ -25,7 +25,7 @@ use rtdb_tx::{
     replay::{Committed, StagedBatch, StagedFrame},
     request::{PublicationDecision, Request},
     transact::{
-        Frame, HeadState, Lookup,
+        Frame, HeadState,
         PreparedAppend, Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
     },
 };
@@ -503,14 +503,6 @@ impl SpeculativeHead {
         self.in_flight.is_deciding(key)
     }
 
-    /// `TxStatus`: a key still in flight reports `rtdb/transaction-pending`.
-    pub(crate) fn tx_status(&self, reads: &ReadSet, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
-        if self.is_deciding(&TxKey { namespace, key: key.clone() }) {
-            return Err(pending_error());
-        }
-        self.durable.tx_status(reads, key, namespace)
-    }
-
     /// The head and first-round read keys for any closed [`Request`].
     pub fn read_keys_for(
         &self,
@@ -894,7 +886,8 @@ fn invalid_record() -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")
 }
 
-fn pending_error() -> Anomaly {
+/// `rtdb/transaction-pending`: the key is still being decided.
+pub(crate) fn pending_error() -> Anomaly {
     Anomaly::from_code(
         crate::errors::TRANSACTION_PENDING,
         "The timed transaction is waiting for a terminal record",
@@ -908,7 +901,7 @@ mod tests {
     use rtdb_tx::{
         decide::WriteContext,
         request::PublicationRequest,
-        transact::{CatalogEffect, Decision, Declaration, Effects, RowEffect, Window},
+        transact::{CatalogEffect, Decision, Declaration, Effects, Lookup, RowEffect, Window},
         transaction_api::TIMED_TRANSACT,
     };
     use rtdb_value::id::{EntityId, TableRef};
@@ -1553,7 +1546,7 @@ mod tests {
         let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
         let prefetched = rtdb_fold_persisted::persisted::prefetch(durable_head, &storage, &keys, durable_head.cut(), &mut admission).await?;
 
-        let Lookup::Found(found) = head.tx_status(&prefetched, &key, None)? else {
+        let Lookup::Found(found) = head.durable().tx_status(&prefetched, &key, None)? else {
             panic!("the receipt was already prefetched");
         };
         assert_eq!(found, Receipt { replayed: true, ..committed });

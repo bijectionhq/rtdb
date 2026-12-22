@@ -1,6 +1,7 @@
 mod confirmed;
 mod decisions;
 mod erase_hold;
+mod inquiry;
 mod maintenance_authority;
 mod ports;
 mod publication;
@@ -3399,14 +3400,17 @@ impl WriteView<'_> {
         Ok(Some(self.project_receipt(receipt, Some(scope)).await?.into_receipt()))
     }
 
-    /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
+    /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving
+    /// writer reports a key it is still deciding as pending.
     pub(crate) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Receipt> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let writer = self.database.seat.phase.serving();
-        Ok(self.durable_lookup(BTreeSet::new(), |state, set| match writer {
-            Some(writer) => writer.pipeline.tx_status(set, key, namespace),
-            None => state.tx_status(set, key, namespace),
-        }).await?.0)
+        let deciding = self.database.seat.phase.serving()
+            .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }));
+        Ok(self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(
+            deciding, state, &namespace, (set, key),
+            |state, namespace, (set, key)| state.tx_status(set, key, *namespace),
+            || Err(crate::speculation::pending_error()),
+        )).await?.0)
     }
 
     pub(super) async fn project_receipt(
