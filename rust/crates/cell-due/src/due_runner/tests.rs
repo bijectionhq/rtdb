@@ -1946,6 +1946,92 @@ async fn a_due_left_in_a_pool_without_its_database_goes_to_the_pool_that_holds_i
     assert!(exec.purposes.lock().is_empty(), "the pool that does not hold the database runs nothing for it");
 }
 
+/// A provider leaf that takes no write into one pool's queue.
+struct RefusedQueue { inner: Arc<dyn rtdb_blob::BlobStore>, queue: &'static str }
+
+impl RefusedQueue {
+    fn admit(&self, key: &rtdb_blob::ObjectKey) -> rtdb_blob::Result<()> {
+        if key.to_string().contains(self.queue) {
+            return Err(rtdb_blob::Error::Remote { key: key.to_string(), message: "refused".into() });
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl rtdb_blob::BlobStore for RefusedQueue {
+    fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
+    async fn create(&self, key: &rtdb_blob::ObjectKey, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> {
+        self.admit(key)?;
+        self.inner.create(key, bytes).await
+    }
+    async fn replace(&self, key: &rtdb_blob::ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_blob::Result<rtdb_blob::ReplaceOutcome> {
+        self.admit(key)?;
+        self.inner.replace(key, tag, bytes).await
+    }
+    async fn delete_tagged(&self, key: &rtdb_blob::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::Result<rtdb_blob::DeleteOutcome> {
+        self.inner.delete_tagged(key, tag).await
+    }
+    async fn read(&self, key: &rtdb_blob::ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::Result<bytes::Bytes> {
+        self.inner.read(key, range, ctx).await
+    }
+    async fn head(&self, key: &rtdb_blob::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+    async fn get_tagged(&self, key: &rtdb_blob::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> {
+        self.inner.get_tagged(key, ctx).await
+    }
+    async fn list_page(
+        &self, prefix: Option<&rtdb_blob::ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_blob::Result<rtdb_blob::ListPage> {
+        self.inner.list_page(prefix, continuation, limit, ctx).await
+    }
+    async fn stage(&self, key: &rtdb_blob::ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::Result<rtdb_blob::UploadToken> { self.inner.stage(key, payload).await }
+    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+}
+
+/// The pool of the database does not take the due. An erase has alerts of its own, but only from its runs, and this one
+/// has none. So it fails, waits longer each time, and is told after an hour. The control is the same kind that fails here.
+#[tokio::test]
+async fn a_due_that_its_databases_pool_refuses_fails_and_is_told_whatever_its_kind() {
+    let hour = FAILING_AFTER;
+    for (kind, refused, tells) in [
+        (DueKind::Erasure, true, true), (DueKind::AfterErase, true, true), (DueKind::Collect, true, true), (DueKind::Erasure, false, false),
+    ] {
+        let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("refused-queue")
+            .open_decorated(&rtdb_blob::StorageRoot::root(), |inner| Arc::new(RefusedQueue { inner, queue: "due/there/" })).unwrap();
+        let registers = DueStore::new(opened.registers);
+        let (cell, here, there, db) = (Cell::new("cell"), Pool::new("p"), Pool::new("there"), Db(Uuid::from_u128(1)));
+        registers.control_records().publish_unnamed_route(&cell, &there, db).await.unwrap();
+        let exec = Arc::new(MockExecutor::default());
+        if refused { *exec.elsewhere.lock() = Some(there.clone()); }
+        *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
+        let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(0)));
+        let runner = DueRunner::new(DueRunnerParts {
+            cell, pool: here.clone(), node: NodeId::new("n"), registers: registers.clone(),
+            monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
+            config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+            executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
+        });
+        let after = crate::due::AfterErase::router_retirement(db.0, 0x2a);
+        let (mut marker, body) = match kind {
+            DueKind::AfterErase => (DueMarker::after_erase(here.clone(), db, &after), Some(serde_json::to_string(&after).unwrap())),
+            _ => (DueMarker::of_db(here.clone(), 0, kind, db), None),
+        };
+        registers.timers().arm_in_pool(&marker, "n", body.as_deref()).await.unwrap();
+        let start = 10 * hour;
+        for (step, at) in [start, start + 1, start + 2, start + 3, start + 4, start + hour].into_iter().enumerate() {
+            wall.0.store(at, Ordering::SeqCst);
+            marker = fired_once(&registers, &runner, &marker).await;
+            assert_eq!(counted(&runner), step as u64 + 1, "{kind:?}: each refusal is a failure");
+        }
+        let overdue = runner.failures().totals().find(|(name, phase, _)| (*name, *phase) == (kind.as_str(), "overdue")).unwrap().2;
+        assert_eq!(overdue, u64::from(tells), "{kind:?}");
+        assert!(registers.timers().markers_of(&there, marker.subject()).await.unwrap().is_empty());
+        assert_eq!(exec.purposes.lock().is_empty(), refused, "a pool runs nothing for a database that it does not hold");
+    }
+}
+
 /// The route brought the database back while the due was handed over, so it stays.
 #[tokio::test]
 async fn a_due_whose_database_came_back_stays() {

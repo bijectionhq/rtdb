@@ -1381,7 +1381,8 @@ impl Node {
                     | FireOutcome::Later { .. }
                     | FireOutcome::Deferred
                     | FireOutcome::Rerouted
-                    | FireOutcome::Failed { .. } => {}
+                    | FireOutcome::Failed { .. }
+                    | FireOutcome::NotHandedOver { .. } => {}
                 }
             }
             if changed {

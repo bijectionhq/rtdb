@@ -2707,6 +2707,7 @@ rule OnlyAFailedActCountsTowardEscalation {
     -- A later outcome re-times the item to the time the act named and clears its count; not_yet and deferred re-time it one escalation ceiling ahead and keep the count; rerouted re-times it one shard review ahead and keeps the count, so membership churn hands the act to the shard's next owner without an incident.
     -- The first failure since the last success gives the item its failing time, which waits, claims and pool moves keep and only a success clears. A new item of the same kind has none.
     -- From one hour after that time on, an escalated failure counts as overdue for its kind, which alerts an operator. Restore, Erasure and AfterErase have alerts of their own. Unbound can lawfully wait without a bound, so it counts once after a day and then once a week.
+    -- A due whose database is in another pool that does not take it has failed, for every kind, and counts as overdue from one hour on: no run of it can raise the alerts of its kind.
     -- An act whose precondition must eventually hold and never does is a failure, not a wait: an admitted drop whose head never seals answers failed and escalates (Pass C §3.3).
     when: DueAttemptSettled(attempt)
     ensures:

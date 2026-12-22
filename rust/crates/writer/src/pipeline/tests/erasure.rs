@@ -51,6 +51,25 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     assert!(child.flush_cut.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
 }
 
+/// The writer drops the sketches of an ancestor's erase and cuts no root after it. Its next root owes the chain's erase
+/// jobs all the same, and so does the first root of a successor, which finds the drop in the log. The control has no
+/// inherited erase to drop sketches for, and owes nothing.
+#[tokio::test(start_paused = true)]
+async fn a_sketch_drop_owes_the_chains_erase_jobs_before_any_root_follows_it() {
+    let (cell, mut parent, mut child) = erased_in_a_family().await;
+    let epoch = parent.authority().unwrap();
+    parent.flush_writer().drop_inherited_sketches(epoch).await.unwrap();
+    assert!(parent.flush_cut.unrooted.is_none(), "the parent inherits no erase");
+    assert!(!cell.reader(DATABASE).await.state().holds_unrooted_publication());
+
+    assert!(child.flush_cut.unrooted.is_none(), "the child's root before the erase ran what it owed");
+    let epoch = child.authority().unwrap();
+    child.flush_writer().drop_inherited_sketches(epoch).await.unwrap();
+    assert!(child.flush_cut.unrooted == Some(rtdb_fold_core::erasure::LedgerMark::empty()));
+    drop(child);
+    assert!(cell.reader(CHILD).await.state().holds_unrooted_publication(), "a successor finds the debt in the log");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_projection_is_overtaken_by_an_ancestors_erase_acknowledged_after_its_mark() {
     let (cell, mut parent, mut child) = erased_in_a_family().await;

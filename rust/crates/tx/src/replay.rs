@@ -198,7 +198,8 @@ pub struct Committed {
     /// and the publications before that `RootPublish` are already in the root. Cleared by a later `FlushCut` or the
     /// `RootPublish`.
     opened_before_publish: bool,
-    /// Whether a catalog publication was applied that neither the opened root nor a later `RootPublish` names.
+    /// Whether a catalog publication or a sketch drop was applied that neither the opened root nor a later `RootPublish`
+    /// covers.
     unrooted_publication: bool,
     /// The checkpoint basis and metadata still outside it.
     since_root: SinceRoot,
@@ -1492,8 +1493,8 @@ impl Committed {
         self.root_publishes.as_ref().map(|(_, newest)| newest).or(self.root.as_ref())
     }
 
-    /// Whether the log above the newest root published files that root does not name. No erase job finds them: each walks
-    /// the files of registered roots.
+    /// Whether the log above the newest root published files that root does not name, or dropped sketches, so that the
+    /// next root names pages no erase job reached. Each job walks the files of registered roots.
     pub fn holds_unrooted_publication(&self) -> bool { self.unrooted_publication }
 
     /// The position through which the opened root already holds every record's effect.
@@ -2204,6 +2205,7 @@ impl Committed {
                     let event = CatalogEvent::DropSketches(dropped.tables);
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
                         self.step_catalog(frame_version, event)?;
+                        self.unrooted_publication = true;
                     }
                 }
                 <rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME => {

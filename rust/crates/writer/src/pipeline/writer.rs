@@ -2337,8 +2337,8 @@ enum CutIntake {
 enum CutReady {
     Files(UploadedCut),
     Tables(Box<PreparedTables>),
-    Image(Box<PreparedRoot>, usize, bool),
-    Checkpoint(Box<PreparedCut>, usize, bool),
+    Image(Box<PreparedRoot>, usize),
+    Checkpoint(Box<PreparedCut>, usize),
     Segments(Box<SegmentEvidence>, Option<AbortOnDropHandle<Result<UploadedCut>>>),
 }
 
@@ -2402,7 +2402,7 @@ impl CutTask {
     }
 
     async fn checkpoint(
-        database: &mut WriterCore, epoch: AppendAuthority, work: CutWork, attempt: usize, dropped: bool,
+        database: &mut WriterCore, epoch: AppendAuthority, work: CutWork, attempt: usize,
         continuation: Continuation,
     ) -> Result<Option<Self>> {
         if attempt >= DROP_ATTEMPTS && !matches!(&work, CutWork::Segments(_)) {
@@ -2415,15 +2415,15 @@ impl CutTask {
         };
         let task = match work {
             CutWork::Image(cut) => {
-                let (checkpoint, removed) = database.settled_flush(epoch)?.prepare_cut(epoch, &cut).await?;
+                let checkpoint = database.settled_flush(epoch)?.prepare_cut(epoch, &cut).await?;
                 tokio::spawn(async move {
-                    Ok(CutReady::Image(Box::new(checkpoint.prepare().await?), attempt, dropped || removed))
+                    Ok(CutReady::Image(Box::new(checkpoint.prepare().await?), attempt))
                 })
             }
             CutWork::Retention(image) => {
                 let Some(plan) = database.settled_flush(epoch)?.prepare_retention(epoch, *image).await? else { return Ok(None) };
                 tokio::spawn(async move {
-                    Ok(CutReady::Checkpoint(Box::new(plan.prepare().await?), attempt, dropped))
+                    Ok(CutReady::Checkpoint(Box::new(plan.prepare().await?), attempt))
                 })
             }
             CutWork::Segments(scan) => {
@@ -2518,7 +2518,7 @@ async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mu
 async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>, continuation: Continuation) -> Result<CutStep> {
     let (epoch, phase) = ready?;
     let mut flush = database.settled_flush(epoch)?;
-    let (work, attempt, dropped) = match phase {
+    let (work, attempt) = match phase {
         CutReady::Files(uploaded) => {
             let Some(plan) = flush.plan_tables(uploaded).await? else { return Ok(CutStep::Retire) };
             let task = tokio::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
@@ -2526,19 +2526,19 @@ async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, 
         }
         CutReady::Tables(prepared) => {
             let Some(cut) = flush.commit_tables(epoch, *prepared).await? else { return Ok(CutStep::Retire) };
-            (CutWork::Image(cut), 0, false)
+            (CutWork::Image(cut), 0)
         }
-        CutReady::Image(image, attempt, dropped) => (CutWork::Retention(image), attempt, dropped),
-        CutReady::Checkpoint(prepared, attempt, dropped) => {
-            let Some(retry) = flush.commit_cut(epoch, *prepared, dropped).await? else { return Ok(CutStep::Retire) };
-            (retry, attempt + 1, dropped)
+        CutReady::Image(image, attempt) => (CutWork::Retention(image), attempt),
+        CutReady::Checkpoint(prepared, attempt) => {
+            let Some(retry) = flush.commit_cut(epoch, *prepared).await? else { return Ok(CutStep::Retire) };
+            (retry, attempt + 1)
         }
         CutReady::Segments(evidence, successor) => {
             flush.drop_prepared_segments(epoch, *evidence).await?;
             return Ok(successor.map_or(CutStep::Retire, |task| CutStep::Handoff(CutTask::Files { epoch, task })));
         }
     };
-    CutTask::checkpoint(database, epoch, work, attempt, dropped, continuation).await.map(CutStep::advance)
+    CutTask::checkpoint(database, epoch, work, attempt, continuation).await.map(CutStep::advance)
 }
 
 /// Keep derived publications queued through file, image and retention work and any retries.

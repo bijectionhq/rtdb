@@ -203,7 +203,13 @@ impl DueRunner {
         };
         let claim = crate::due_queue::Retimed { work: held, ..claim };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let moved = outcome != FireOutcome::HandedOver && self.due_place(&work.marker).await? != DuePlace::Here;
+        let told = match &outcome {
+            FireOutcome::NotHandedOver { .. } => Some(crate::due_queue::Told::NOT_HANDED_OVER),
+            _ => work.marker.kind.told(),
+        };
+        // A hand-over begins with the database elsewhere, so its own outcome stands.
+        let handover = matches!(&outcome, FireOutcome::HandedOver | FireOutcome::NotHandedOver { .. });
+        let moved = !handover && self.due_place(&work.marker).await? != DuePlace::Here;
         let outcome = if moved { FireOutcome::NotYet } else { outcome };
         match outcome {
             FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver => timers.settle(&claim.work, now).await?,
@@ -216,7 +222,7 @@ impl DueRunner {
             FireOutcome::Rerouted => {
                 timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Wait).await?;
             }
-            FireOutcome::Failed { error } => {
+            FireOutcome::Failed { error } | FireOutcome::NotHandedOver { error } => {
                 let attempts = u32::from(claim.failures) + 1;
                 let delay = self.retry_delay(attempts);
                 let escalated = crate::backoff::escalated(attempts, self.config.max_attempts);
@@ -224,12 +230,12 @@ impl DueRunner {
                 let failing = retried.as_ref().and_then(|retried| retried.failing_since).map_or(0, |since| now.saturating_sub(since));
                 // The attempt before this one was settled one wait before the time this one was due at.
                 let before = failing - now.saturating_sub(work.marker.at.saturating_sub(millis(self.retry_delay(claim.failures.into()))));
-                let overdue = escalated && work.marker.kind.told().is_some_and(|told| told.tells(before, failing));
+                let overdue = escalated && told.is_some_and(|told| told.tells(before, failing));
                 if let Some(retried) = retried {
                     self.failures.record(work.marker.kind, retried.failures, overdue);
                 }
                 if escalated {
-                    tracing::warn!(key = %work.marker.key(), kind = work.marker.kind.as_str(), attempts, minutes = failing / 60_000, overdue, code = error.as_str(), "A due item escalated");
+                    tracing::warn!(key = %work.marker.key(), kind = work.marker.kind.as_str(), attempts, minutes = failing / 60_000, overdue, handover, code = error.as_str(), "A due item escalated");
                 } else {
                     tracing::debug!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item backs off");
                 }
@@ -250,7 +256,10 @@ impl DueRunner {
         match self.due_place(marker).await? {
             DuePlace::Here => {}
             DuePlace::Held => return Ok(FireOutcome::NotYet),
-            DuePlace::Elsewhere(pool) => return self.hand_over(claimed, &pool).await,
+            DuePlace::Elsewhere(pool) => {
+                return Ok(self.hand_over(claimed, &pool).await
+                    .unwrap_or_else(|error| FireOutcome::NotHandedOver { error: error.code.name.to_owned() }));
+            }
         }
         let timers = self.registers.timers();
         let at_micros = marker.at.saturating_mul(1_000);
@@ -386,8 +395,8 @@ impl DueRunner {
     /// Arms the due in the pool that holds its database. It ends here only after that, and under the claim: a move that
     /// brings the database back arms its dues here again and marks the claim, and then the settlement keeps the due.
     ///
-    /// A failure is an attempt that failed, so it backs off and is told. The due of a pool that this node may not write
-    /// stays here until an operator acts.
+    /// A failure is an attempt that failed, so it backs off and is told ([`FireOutcome::NotHandedOver`]). The due of a pool
+    /// that this node may not write stays here until an operator acts.
     async fn hand_over(&self, claimed: &DueMarker, pool: &Pool) -> Result<FireOutcome> {
         let Some(due) = self.registers.timers().claimed_due(claimed).await? else { return Ok(FireOutcome::NotYet) };
         let placed = self.registers.arm_database_dues(&self.cell, Some(pool), &[due]).await?;

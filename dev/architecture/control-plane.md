@@ -220,7 +220,7 @@ The due of an earlier restore can still wait when a new one begins. The new rest
 A fire that waits for the turn of its database has not failed and raises nothing.
 For the other kinds of due the queue records when the first failure since the last success was settled (`MarkerBody::failing_since`), because a recurring due keeps the time it was armed for through every success.
 The one place that settles a failure (`DueRunner::fire_work`) counts it as `overdue` from one hour after that time on. `rtdb_due_failures_total` exports the count by kind, and `RtdbDueOverdue` alerts on it.
-`DueKind::told` says when each kind tells. An erase and a restore have alerts of their own. An unbound database can wait lawfully without a bound, so it tells after a day and then once a week. The [monitoring guide](../../monitoring/README.adoc) says what to do for each kind.
+`DueKind::told` says when each kind tells. A due that the pool of its database does not take tells after an hour for every kind (`FireOutcome::NotHandedOver`). An erase and a restore have alerts of their own. An unbound database can wait lawfully without a bound, so it tells after a day and then once a week. The [monitoring guide](../../monitoring/README.adoc) says what to do for each kind.
 An operator's restore of a serving database checks no suspension and tells nobody. So it is forbidden for a database of a hosted installation, which would lose commits and holds and then stop without a receipt. The service that runs the installation suspends it first. RTDB cannot tell such a database from another one, so it takes a `no_installation` that is false for it, and only the help of the command forbids it.
 An operator's restore carries no retry key, so each one is a new order. After a lost answer the operator reads `restore_points` first: at the same `last_commit` nothing was undone, and an order with a newer one undoes what was committed since.
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.
@@ -583,7 +583,7 @@ Each arm costs two reads of the route.
 A process that stops between its write and the second read can leave a due in a pool that does not hold the database.
 The runner of that pool hands it over when it is due: it arms the due where the head is, and removes its own copy after that (`DueRunner::hand_over`).
 Until then a row deadline left in this way keeps its row key in that pool, and no review of an erase finds it.
-A node may write only its own pool's queue on AWS, so an arm or a hand-over in another pool needs the grant or the relay that `rtdb-cell` owns. A refusal is an error: the caller still owes the due, and a hand-over backs off and is told.
+A node may write only its own pool's queue on AWS, so an arm or a hand-over in another pool needs the grant or the relay that `rtdb-cell` owns. A refusal is an error: the caller still owes the due, and a hand-over that fails backs off and is told after an hour, whatever the kind of the due, because the alerts of an erase come only from its runs.
 A timer that is armed again keeps its generation, so a removal by generation is safe because of that order.
 The whole index and the timers of a dropped or lost database go only after the last write of its fenced writer can have landed: the end of its leases, and then `REQUEST_IN_FLIGHT`.
 The row-deadline index belongs to the cell and the database, not to a pool, so a move copies and deletes no page.

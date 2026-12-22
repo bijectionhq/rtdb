@@ -299,6 +299,9 @@ pub enum FireOutcome {
     Superseded,
     /// The due is armed in the pool that holds its database, and ends here.
     HandedOver,
+    /// The pool that holds the database did not take the due, so it stays here. A failure, whatever the kind of the due:
+    /// nothing runs it until that pool has it.
+    NotHandedOver { error: String },
     /// Precondition not yet satisfied, with no time it will be (e.g. a pin or fork whose
     /// time the cell's fork floor has not passed): re-checked at the escalation ceiling, and not a failure.
     NotYet,

@@ -500,7 +500,8 @@ impl WriterCore {
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "The applied prefix does not reach the segment"))
     }
 
-    /// Owes the chain's erase jobs over files the replayed log published and no root names. The writer that published them
+    /// Owes the chain's erase jobs over files the replayed log published and no root names, and over the sketch pages of a
+    /// root that follows a replayed sketch drop. The writer that published them
     /// kept the mark they were masked under in memory alone, and a job that ran before it stopped passed them over, since
     /// a job walks the files of registered roots. The mark is lost, so they are owed from the start of every ledger and
     /// run for the next root, which names the files. A publication the opened root already holds owes nothing here, so a

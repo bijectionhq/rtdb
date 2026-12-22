@@ -215,7 +215,9 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 |Nothing is lost by the wait. Look in the logs for the warning `The successor of a declared loss waits`. In it `lost` names the database that was declared lost. If that database serves, nothing is to do: the successor ends once the database parks or gets a new writer. If it does not open, bring its keepers back. If they are gone for good, declare the loss again under a new key that names them. Without that warning the error code says what fails, mostly the control store or the keepers.
 |===
 
-Three kinds never count as `overdue`:
+A due of any kind, `restore` excepted, also counts as `overdue` when its database is in another pool and that pool does not take the due. The warning then has `handover=true`. The due does not run at all, so an erase makes no progress. Give the node the right to write the queue of that pool, or bring the control store of that pool back.
+
+Three kinds never count as `overdue` for another reason:
 
 * `restore` has its own alert, `RtdbRestoreUnfinished`.
 * `erasure` and `after_erase` answer an error while the erase waits for a reader, a legal hold, a fork or a recovery copy, which can lawfully take days. `RtdbErasureNearDeadline` and `RtdbErasureImagesHeldLate` tell from seven days before the deadline on.

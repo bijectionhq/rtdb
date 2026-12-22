@@ -201,6 +201,9 @@ pub(crate) struct Told {
 }
 
 impl Told {
+    /// For a due that its database's pool does not take. No alert of its kind can tell then, since those come from its runs.
+    pub(crate) const NOT_HANDED_OVER: Self = Self { after: crate::due_runner::FAILING_AFTER, every: None };
+
     /// Whether a failure tells that is settled `failing` after the first one. The attempt before it was settled `before`
     /// after the first one, and told what was to tell by then.
     pub(crate) fn tells(self, before: Millis, failing: Millis) -> bool {

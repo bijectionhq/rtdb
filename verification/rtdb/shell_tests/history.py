@@ -1230,7 +1230,7 @@ class HistoryShellTests(ShellCase):
             ("the writer withholds before append and clears only for its covered winner",
              "if self.database.flush_cut.unrooted.is_none() {", "if true {"),
             ("the writer withholds before append and clears only for its covered winner",
-             "if dropped && !self.database.flush_read().rerun_erasures().await {", "if false {"),
+             "        self.database.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());\n        self.database.writes()", "        self.database.writes()"),
             ("one opening derives its required positions from both floors and every live segment",
              "self.history.covers(root) && winner != Some(root)", "false"),
             ("wake and takeover resume the installed predecessor after catch up",

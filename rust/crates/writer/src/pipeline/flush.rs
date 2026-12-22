@@ -1050,18 +1050,16 @@ impl ForkScan {
 pub(super) struct JobCheckpoint {
     epoch: AppendAuthority,
     checkpoint: Checkpoint,
-    dropped: bool,
 }
 
 pub(super) struct JobRootImage {
     epoch: AppendAuthority,
     pages: PreparedRoot,
-    dropped: bool,
 }
 
 impl JobCheckpoint {
     pub(super) async fn prepare(self) -> Result<JobRootImage> {
-        Ok(JobRootImage { epoch: self.epoch, pages: self.checkpoint.prepare().await?, dropped: self.dropped })
+        Ok(JobRootImage { epoch: self.epoch, pages: self.checkpoint.prepare().await? })
     }
 }
 
@@ -1086,13 +1084,13 @@ impl FlushWriter<'_> {
     pub(super) async fn job_checkpoint(&mut self) -> Result<Option<JobCheckpoint>> {
         let epoch = self.database.settled_prefix()?.authority;
         if !self.catalog_due(epoch)? { return Ok(None); }
-        let (checkpoint, dropped) = self.prepare_cut(epoch, &RootCut::Head).await?;
-        Ok(Some(JobCheckpoint { epoch, checkpoint, dropped }))
+        let checkpoint = self.prepare_cut(epoch, &RootCut::Head).await?;
+        Ok(Some(JobCheckpoint { epoch, checkpoint }))
     }
 
     /// A concurrent group can make the image obsolete. Its next flush covers the publication.
     pub(super) async fn install_job_root(&mut self, image: JobRootImage) -> Result<Option<(AppendAuthority, SegmentScan)>> {
-        let JobRootImage { epoch, pages, dropped } = image;
+        let JobRootImage { epoch, pages } = image;
         self.database.flush_read().require_settled_root(epoch)?;
         let state = self.database.require_prefix()?;
         let basis = &pages.basis;
@@ -1106,7 +1104,7 @@ impl FlushWriter<'_> {
         let Some((stored, retires)) = self.stage_prepared_root(epoch, pages).await? else {
             return Ok(None);
         };
-        if self.append_root(epoch, stored, retires, Some(&mark), dropped).await?.is_some() {
+        if self.append_root(epoch, stored, retires, Some(&mark)).await?.is_some() {
             return Ok(Some((epoch, self.segment_scan()?)));
         }
         Ok(None)
@@ -1369,11 +1367,11 @@ impl FlushWriter<'_> {
     pub(super) async fn publish_root(&mut self, writer_epoch: AppendAuthority, cut: RootCut) -> Result<Lsn> {
         for _ in 0..DROP_ATTEMPTS {
             self.database.flush_read().require_settled_root(writer_epoch)?;
-            let dropped = self.drop_inherited_sketches(writer_epoch).await?;
+            self.drop_inherited_sketches(writer_epoch).await?;
             let Some((stored, retires)) = self.stage_root(writer_epoch, &cut).await? else {
                 continue;
             };
-            if let Some(root_published) = self.append_root(writer_epoch, stored, retires, None, dropped).await? {
+            if let Some(root_published) = self.append_root(writer_epoch, stored, retires, None).await? {
                 return Ok(root_published);
             }
         }
@@ -1383,19 +1381,25 @@ impl FlushWriter<'_> {
 
     /// The step before every root of a serving writer. It finishes an erase that still owes its masking mark, or fails with
     /// no root cut. Then it re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name
-    /// past its last drop, and each whose sketch page this writer cannot read. Answers whether it appended one.
+    /// past its last drop, and each whose sketch page this writer cannot read.
     /// The erase comes first: an entry that counts only after the drops were chosen would leave its sketches in the root.
-    async fn drop_inherited_sketches(&mut self, writer_epoch: AppendAuthority) -> Result<bool> {
+    ///
+    /// The next root names new sketch pages, which the chain's erase jobs have not reached, so it owes them from the start
+    /// of every ledger. The debt begins before the append and not at the root: the cut can fail in between, and an append
+    /// can land without an answer. A successor owes the same, since the drop is in its log
+    /// (`Committed::holds_unrooted_publication`).
+    pub(super) async fn drop_inherited_sketches(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.erasure_work().finish_owed_erasure().await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let tables = self.database.require_prefix()?.transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current());
-        if tables.is_empty() { return Ok(false) }
+        if tables.is_empty() { return Ok(()) }
         let state = self.database.require_prefix()?;
         let at = state.stream.version(next(state.head)?)?;
         state.transactions.head().step(at, &CatalogEvent::DropSketches(tables.clone()))?;
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::SketchesDropped { tables })?;
+        self.database.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
         self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
-        Ok(true)
+        Ok(())
     }
 
     /// Appends a masking `Punctured` for each erase of the lineage chain whose job's keyring swap punctured and which this
@@ -1450,11 +1454,11 @@ impl FlushWriter<'_> {
         })
     }
 
-    pub(super) async fn prepare_cut(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(Checkpoint, bool)> {
+    pub(super) async fn prepare_cut(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Checkpoint> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
-        let dropped = self.drop_inherited_sketches(writer_epoch).await?;
+        self.drop_inherited_sketches(writer_epoch).await?;
         let upload_expires = self.database.flush_read().upload_lease_expires().await?;
-        Ok((self.checkpoint(writer_epoch, cut, upload_expires).await?, dropped))
+        self.checkpoint(writer_epoch, cut, upload_expires).await
     }
 
     pub(super) async fn prepare_retention(
@@ -1477,7 +1481,7 @@ impl FlushWriter<'_> {
     /// A hold change needs fresh searches only. A changed image needs a new cut
     /// of the catalog, and a superseding boundary owns its own completion.
     pub(super) async fn commit_cut(
-        &mut self, writer_epoch: AppendAuthority, prepared: PreparedCut, dropped: bool,
+        &mut self, writer_epoch: AppendAuthority, prepared: PreparedCut,
     ) -> Result<Option<CutWork>> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
         let state = self.database.require_prefix()?;
@@ -1498,7 +1502,7 @@ impl FlushWriter<'_> {
         let read = self.database.flush_read();
         let retires = read.register_pending(writer_epoch, &root.root_publish, prepared.pages.retirement).await?;
         let stored = read.store_certified(writer_epoch, &root, prepared.certificate, upload_expires).await?;
-        if self.append_root(writer_epoch, stored, retires, Some(&basis.erase), dropped).await?.is_none() {
+        if self.append_root(writer_epoch, stored, retires, Some(&basis.erase)).await?.is_none() {
             return Ok(Some(CutWork::Image(retry)));
         }
         Ok(Some(CutWork::Segments(Box::new(self.segment_scan()?))))
@@ -1542,16 +1546,13 @@ impl FlushWriter<'_> {
     /// after every erase ran or was armed. A lost reply replays the same fold.
     async fn append_root(
         &mut self, writer_epoch: AppendAuthority, stored: Stored<RootPublish>, retires: bool,
-        planned: Option<&rtdb_fold_core::erasure::LedgerMark>, dropped: bool,
+        planned: Option<&rtdb_fold_core::erasure::LedgerMark>,
     ) -> Result<Option<Lsn>> {
         if !self.root_erasure_current(planned).await? { return Ok(None); }
         let root = (stored.named().through.0, stored.named().root);
         let Some(root_published) = self.database.writes().append_root_record(writer_epoch, stored).await? else { return Ok(None) };
-        // A job that cannot be armed is run here. While it is owed, neither the log shrinks nor the database parks, so that
-        // must not wait for a pool that refuses.
-        if dropped && !self.database.flush_read().rerun_erasures().await {
-            self.database.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
-        }
+        // The jobs run here, as in a successor. While one is owed, neither the log shrinks nor the database parks, so that
+        // must not wait for a pool that refuses its due.
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
@@ -2678,28 +2679,6 @@ impl FlushRead<'_> {
         Ok(self.database.require_live_seat().ok().map(|_| root.with_upload_expires(expires)))
     }
 
-    /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop. `false`: one is not
-    /// armed, and the caller runs them for the root. A domain with no due reporter arms no erase job at all.
-    async fn rerun_erasures(&self) -> bool {
-        if self.database.options.due_reporter.is_none() { return true; }
-        let chain = match self.database.durable_transactions().map(|transactions| transactions.head().meta.descent()) {
-            Ok(descent) => self.database.chain_of(descent).await,
-            Err(error) => Err(error),
-        };
-        match chain {
-            Ok(chain) => {
-                let mut armed = true;
-                for issuer in chain { armed &= self.database.erasure().arm_erasure(issuer).await; }
-                armed
-            }
-            Err(error) => {
-                tracing::warn!(code = %error.code, database = %self.database.options.database,
-                    "The erase jobs of a root that dropped sketches could not be armed; this writer runs them");
-                false
-            }
-        }
-    }
-
     /// Reports this database's `Collect` due item through Pass C's [`crate::due::DueReporter`] via
     /// [`rtdb_reclaim::due_items`], so a pass deletes what the root just published retired whether
     /// or not the writer is still running then.
@@ -3174,11 +3153,11 @@ pub(super) mod publication_tests {
         let epoch = writer.authority().unwrap();
         let upload = writer.flush_writer().begin_cut(epoch, Trigger::Policy).await.unwrap().unwrap();
         let cut = writer.flush_writer().append_tables(epoch, upload.upload().await.unwrap()).await.unwrap().unwrap();
-        let (checkpoint, dropped) = writer.flush_writer().prepare_cut(epoch, &cut).await.unwrap();
+        let checkpoint = writer.flush_writer().prepare_cut(epoch, &cut).await.unwrap();
         let image = checkpoint.prepare().await.unwrap();
         let plan = writer.flush_writer().prepare_retention(epoch, image).await.unwrap().unwrap();
         let prepared = plan.prepare().await.unwrap();
-        let work = writer.flush_writer().commit_cut(epoch, prepared, dropped).await.unwrap();
+        let work = writer.flush_writer().commit_cut(epoch, prepared).await.unwrap();
         let Some(CutWork::Segments(scan)) = work else { panic!("expected a published checkpoint") };
         let evidence = scan.prepare().await.unwrap();
         writer.flush_writer().drop_prepared_segments(epoch, evidence).await.unwrap();
