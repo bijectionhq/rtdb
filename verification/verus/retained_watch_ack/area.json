@@ -1,5 +1,5 @@
 {
-  "summary": "The writer confirms the longest admissible queue prefix and binds each staged request to its caller before Apply. Every retained slot probe agrees with the caller after a successful binding. A released receipt must match its original slot.",
+  "summary": "The writer confirms the longest admissible queue prefix. The pending cut determines its conflict position, signed live-index key and physical receipt origin. Publication binds the receipt slot, canonical request and any admission to the waiter. Every retained slot probe then agrees with the caller.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -10,7 +10,10 @@
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/tx/src/family/request.rs",
     "rust/crates/value/src/retry_identity.rs",
-    "rust/crates/writer/src/speculation.rs"
+    "rust/crates/writer/src/speculation.rs",
+    "rust/crates/tx/src/model.rs",
+    "rust/crates/tx/src/transact/state.rs",
+    "rust/crates/tx/src/transact/db_writer.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -61,7 +64,16 @@
     "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
     "proof::bound_waiters": "verification/verus/retained_watch_ack/proof.rs",
     "proof::slot::same_slot": "rust/crates/value/src/retry_identity/slot.rs",
-    "proof::retained_probe": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::retained_probe": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
+    "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
+    "proof::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
+    "proof::cut::Cut::version": "rust/crates/value/src/coord/cut.rs",
+    "proof::identity::matches_cut": "rust/crates/tx/src/model/identity.rs",
+    "proof::identity::TxKey::matches_staged": "rust/crates/tx/src/model/identity.rs",
+    "proof::order::candidate_position": "rust/crates/writer/src/speculation/order.rs",
+    "proof::staged_origin": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -1217,6 +1229,174 @@
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "retained_probe",
+        "category": "assertion failed"
+      }]
+    },
+    "staged_ignore_database": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "is_at(cut.basis.database_id(), cut.basis.position())",
+        "replace": "is_at(receipt.basis.database_id(), cut.basis.position())"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_ignore_receipt_position": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "is_at(cut.basis.database_id(), cut.basis.position())",
+        "replace": "is_at(cut.basis.database_id(), receipt.basis.position())"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_ignore_receipt_time": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "|| cut.system_time.0 != receipt.system_time.0",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_lose_overflow_precedence": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "return Some(false);",
+        "replace": "return None;"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_ignore_write_order": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "expected.tx_id.0 == write.tx_id.0 && ",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_ignore_write_time": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": " && expected.system_time.0 == write.system_time.0",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_accept_replay": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "!replayed && matches_cut(cut, receipt, write)",
+        "replace": "matches_cut(cut, receipt, write)"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_staged",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_accept_overflow": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "matches_cut(cut, receipt, write) == Some(true)",
+        "replace": "matches_cut(cut, receipt, write) != Some(false)"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_staged",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_ignore_slot": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "same_slot(self.key.as_bytes(), self.namespace, key.as_bytes(), namespace)",
+        "replace": "true"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_staged",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "candidate_ignore_grant": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "if position != issued.0",
+        "replace": "if false"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "candidate_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "candidate_ignore_rebound": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "if at != position",
+        "replace": "if false"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "candidate_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "candidate_require_rebound": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "    Some(position)\n",
+        "replace": "    footprint\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "candidate_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "origin_shift_offset": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "let original = original::original_position(database, offset, tx.basis, tx.replayed);",
+        "replace": "let original = original::original_position(database, 0, tx.basis, tx.replayed);"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_origin",
+        "category": "assertion failed"
+      }]
+    },
+    "origin_ignore_replay": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "receipt, tx.receipt.key, tx.receipt.namespace, tx.replayed);",
+        "replace": "receipt, tx.receipt.key, tx.receipt.namespace, false);"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_origin",
         "category": "assertion failed"
       }]
     }

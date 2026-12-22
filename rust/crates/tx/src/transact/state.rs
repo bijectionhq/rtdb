@@ -2020,9 +2020,7 @@ impl TransactState {
             let tx = frame.tx;
             let position = frame.cut.basis.position();
             self.check_staged_record(position, tx, head_cut, census_moment_floor)?;
-            if frame.cut != tx.receipt.timed_cut()
-                || frame.write.tx_key() != db_writer::tx_key(frame.cut)?
-            {
+            if !db_writer::matches_staged_cut(frame.cut, tx.receipt.timed_cut(), frame.write.tx_key())? {
                 return Err(invalid_record());
             }
             let (frame_taints, owed) = taints(frame.meta, tx, &tx.effects, frame.write, position)?;
@@ -2057,9 +2055,7 @@ impl TransactState {
     pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
         self.check_record(position, tx)?;
-        if cut != tx.receipt.timed_cut()
-            || meta.head() != cut || write.tx_key() != db_writer::tx_key(cut)?
-        {
+        if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
             return Err(invalid_record());
         }
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;

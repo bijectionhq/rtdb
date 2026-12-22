@@ -29,8 +29,15 @@ mod line;
 #[path = "../../../rust/crates/value/src/coord/cut.rs"]
 mod cut;
 mod coord {
-    pub use crate::{cut::Cut, line::Version};
+    pub use crate::{cut::{Cut, TimedCut}, line::Version};
 }
+
+#[path = "../../../rust/crates/value/src/position/key.rs"]
+mod position;
+#[path = "../../../rust/crates/tx/src/model/identity.rs"]
+mod identity;
+#[path = "../../../rust/crates/writer/src/speculation/order.rs"]
+mod order;
 
 #[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
 mod version_line;
@@ -157,6 +164,42 @@ fn retained_probe<F: Fn() -> Option<canonical::CanonicalRequest>>(
     assert((own != probe) == (tx.receipt.key.wire() != caller.request.key.wire()
         || tx.receipt.namespace != namespace));
     assert(!probe ==> !valid);
+}
+
+/// A pending decision names one timed cut. Derive the signed live-index
+/// key and physical receipt position through both partial translations.
+/// No equality of the proposal, footprint, staged receipt, pending owner,
+/// write or caller is assumed.
+fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
+    owner: &identity::TxKey, proposed: cut::TimedCut, footprint: Option<u64>,
+    write: position::TransactionKey, tx: &Staged, time: timestamp::Timestamp,
+    database: [u8; 16], caller: &Submitted<F>, at: u64, offset: i64,
+)
+    requires encodes(*caller),
+{
+    let receipt = cut::TimedCut { basis: tx.basis, system_time: time };
+    let placed = order::candidate_position(proposed, line::Version(tx.version), footprint);
+    let owned = owner.matches_staged(proposed, write, receipt, tx.receipt.key, tx.receipt.namespace, tx.replayed);
+    let adopt = identity::matches_cut(proposed, receipt, write);
+    assert(adopt.is_none() == (proposed == receipt && proposed.basis.version.0 > i64::MAX));
+    assert((placed.is_some() && owned) == (
+        proposed == receipt && tx.basis.version.0 == tx.version && !tx.replayed
+        && (footprint.is_none() || footprint == Some(tx.version))
+        && write.tx_id.0 as int == tx.version as int && write.system_time == time
+        && owner.namespace == tx.receipt.namespace && owner.key.wire() == tx.receipt.key.wire()));
+    assert(owned ==> adopt == Some(true));
+
+    let bound = binding::matches(database, tx.version, tx.basis, tx.replayed,
+        &tx.receipt, &caller.request, caller.encoded);
+    if placed.is_some() && owned && bound {
+        let version = version_line::version(at, offset);
+        let original = original::original_position(database, offset, tx.basis, tx.replayed);
+        let key = tx.basis.version().transaction_key(time);
+        assert(key == Some(write));
+        assert((version == Some(tx.version)) == (original == Some(at)));
+        assert((original == Some(at)) == (at + offset == write.tx_id.0 as int));
+        assert(owner.namespace == caller.request.namespace && owner.key.wire() == caller.request.key.wire());
+    }
 }
 
 /// In a confirmed writer interval every waiter consumes exactly one slot.

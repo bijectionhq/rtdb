@@ -1420,3 +1420,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   tests, the unscoped slot case and the anchored-receipts shell mutations are
   unexecuted. Projection from callers and the physical placement of a row
   remain separate from the checked predicate.
+- refactor(writer): derive pending position from its cut, check rebound
+  footprints and share staged identity through individual and group adoption.
+  The native overflow, scope, replay and footprint regressions and group-commit,
+  multi-replay, window-pending and xact-grouped shell controls are unexecuted.
+  Extraction of the staged values and physical publication remain outside the
+  checked identity and signed translation laws.

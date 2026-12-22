@@ -1514,6 +1514,10 @@ entity CensusFencedAppend {
 -- h - n + 1 through h in the prepared writer epoch. The last accepted record supplies the distinct read-back hash.
 -- The ordering authority fixes the optional receipt namespace. The request names its key and anchor.
 -- Staging, publication and retained reads use the same pair of namespace and complete retry ledger word.
+-- A decision takes its only position from its timed cut. The issued version and any rebound conflict footprint
+-- must agree there. The pending slot belongs to a fresh receipt at that same cut with the same signed
+-- transaction number and system time in the live write. A different receipt cut is a mismatch even when
+-- the proposed version cannot fit a signed transaction number.
 -- An absent namespace differs from every named namespace, including the all-zero name.
 -- Before Apply consumes the staged transactions, bind each one to its waiter in order. The staged receipt
 -- must be fresh at the database and granted version. Its namespace, complete retry key and canonical request

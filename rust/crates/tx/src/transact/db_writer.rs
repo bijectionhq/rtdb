@@ -53,8 +53,15 @@ pub(crate) fn need_reads() -> Anomaly {
 pub(crate) fn head_cut(head: &HeadState) -> Cut { head.cut() }
 
 pub(crate) fn tx_key(cut: Cut) -> Result<TransactionKey> {
-    cut.basis.version().transaction_key(cut.system_time)
-        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log position does not fit a transaction id"))
+    cut.basis.version().transaction_key(cut.system_time).ok_or_else(oversize_position)
+}
+
+pub(crate) fn matches_staged_cut(cut: Cut, receipt: Cut, write: TransactionKey) -> Result<bool> {
+    crate::model::matches_cut(cut, receipt, write).ok_or_else(oversize_position)
+}
+
+fn oversize_position() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log position does not fit a transaction id")
 }
 
 pub(crate) use crate::record_effect::{event_after, event_version, whole_table, written_after};

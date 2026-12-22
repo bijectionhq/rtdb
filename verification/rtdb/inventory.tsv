@@ -322,6 +322,9 @@ rust/crates/writer/src/pipeline/writer/stages/reply.rs	retained_watch_ack	verus	
 rust/crates/tx/src/family/request/canonical.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome canonical body bytes of the recorded and submitted requests	design	active
 rust/crates/writer/src/pipeline/writer/stages/binding.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome pre-Apply scope, original cut, key, admission and canonical request binding	design	active
 rust/crates/value/src/retry_identity/slot.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome identical retry-slot probes before Apply and after recovery	design	active
+rust/crates/value/src/position/key.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome signed write identifier computed from the receipt version	design	active
+rust/crates/tx/src/model/identity.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome exact staged cut, signed write key, original receipt and pending retry identity	design	active
+rust/crates/writer/src/speculation/order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome same version for the issued grant, prepared cut and any rebound footprint	design	active
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome one slot per waiter, matching retry ledger word, stable suffix on misses	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired

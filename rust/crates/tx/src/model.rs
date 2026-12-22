@@ -46,12 +46,9 @@ pub use reaction_layout::{LayoutRead, seal_layout_read};
 pub(crate) use reaction_layout::{LayoutWitness, open_layout_witness};
 pub use unique_claims::{UniqueClaim, UniqueClaims};
 
-/// A transaction's identity: its receipt namespace (scoped transacts) and typed retry identity.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TxKey {
-    pub namespace: Option<[u8; 32]>,
-    pub key: RetryIdentity,
-}
+mod identity;
+pub use identity::TxKey;
+pub(crate) use identity::matches_cut;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
