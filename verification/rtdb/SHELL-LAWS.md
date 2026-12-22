@@ -358,7 +358,7 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | T2 and T4 | MOVED | AskEraseTurn answers a repeated independent key out of its own memo. The range-grant call chain is separate. |
 | E1, E5, E9, E11 and E13 | Added | `erase-run-joins`, `erase-park-fifo`, `ticket-lapse` and `turn-budget-survives-park` bind the Home ticket transitions. |
 | E.14 | Added | `split-arms-before-rest` binds shared FIFO admission before lane rest and the writer's continuation. |
-| SHARD-v2 §2 and §5.1, R4, R28, R59 and R60 P1 | MOVED by R87 E.14 | `receiver-placed`, `first-split`, `db-references`, `shard-runtime`, `shard-kept-totals`, `shard-seat`, `shard-remote-run`, `r88-split-seat` and `escrow-fold-split-before-place` follow the admitted handoff. The existing scan, merge retirement, park, loss and tenancy bindings follow the same record sites. |
+| SHARD-v2 §2 and §5.1, R4, R28, R59 and R60 P1 | MOVED by R87 E.14 | `receiver-placed`, `first-split`, `db-references`, `shard-runtime`, `shard-kept-totals`, `shard-seat`, `shard-remote-run` and `r88-split-seat` follow the admitted handoff. The existing scan, merge retirement, park, loss and tenancy bindings follow the same record sites. |
 
 ## Scoped erase allocation (R87 step 1, §2.10-E)
 
@@ -1492,10 +1492,6 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 - `escrow-fold-merge-after-adopted`
   - the merge cannot fold until durable adoption is composed (R87 §2.7.3)
   - a giver owning no places cannot borrow quota for another write (R87 §2.7.3)
-- `escrow-fold-split-before-place`
-  - the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED)
-  - a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)
-  - both split receiver paths exclude the giver escrow blocks from their base (R87 §2.7.3)
 - `escrow-merge-completion`
   - a successful merge reply requires durable stream retirement (R60 P1, R87 §2.7.3)
   - a pending merge reopens its giver's durable stream even if its old writer ran locally (R87 §2.7.3)

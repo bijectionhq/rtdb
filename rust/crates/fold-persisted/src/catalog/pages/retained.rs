@@ -49,11 +49,4 @@ impl BoundedCatalog {
         let installed = Self::install(root, Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache), self.store.codec).await?;
         Ok(installed.with_successors(Arc::clone(&self.successors)))
     }
-
-    /// Excludes an owner-local table's files from a split receiver's copy of this catalog.
-    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
-        let mut next = self.clone();
-        next.tables.remove(table);
-        next
-    }
 }

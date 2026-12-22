@@ -36,6 +36,8 @@ mod schemas {
 pub mod snapshot;
 pub mod table_history;
 #[cfg(test)]
+mod live_index_tests;
+#[cfg(test)]
 mod transaction_tests;
 
 pub use head::{AppliedFrontier, HeadState, IndexRows};

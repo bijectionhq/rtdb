@@ -293,7 +293,8 @@ impl PartitionState {
         Ok(frozen)
     }
 
-    /// Drops the live rows at or below `hi` once its flush publications have been applied to the catalog.
+    /// Drops the live rows at or below `hi`, for a test that applies the flush of the cut by hand.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn absorb(&self, hi: TransactionKey) -> Result<()> {
         let mut value = self.value.write();
         let live = value.live.absorb(hi)?;

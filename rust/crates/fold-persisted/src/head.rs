@@ -1001,16 +1001,10 @@ fn coverage(live: &LiveIndex, catalog: &BoundedCatalog, cut: Version) -> Result<
 /// that table first, so a complete group drops both at once. After a group without it the times stay live: they are in
 /// no file, the head is still a lawful one to open, and `checkpoint` refuses a root over them until a cut writes them.
 fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
-    let tx_id = i64::try_from(hi.0).map(TxId)
-        .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A publication tail exceeds the transaction id range"))?;
-    let Some(timed) = coverage(live, catalog, hi)?.leaving.map(Version) else { return Ok(None) };
-    if live.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id) {
-        return Ok(live.without_batch_times(timed));
+    match coverage(live, catalog, hi)?.leaving {
+        Some(leaving) => live.leave(leaving),
+        None => Ok(None),
     }
-    let system_time = live.batch_times().get(&hi.0).copied()
-        .or_else(|| live.latest_completed_tx().map(|key| key.system_time))
-        .unwrap_or(Timestamp(0));
-    live.absorb_timed(TransactionKey { tx_id, system_time }, timed).map(Some)
 }
 
 /// Synchronizes `meta`'s compact per-table cold archive summaries onto `snapshot`'s `TrieCatalog`.
@@ -1198,7 +1192,7 @@ mod tests {
         assert_eq!(first.coverage(Version(2)).unwrap().root, Cover::RowsLive);
         let empty_group = both.coverage(Version(2)).unwrap();
         assert_eq!(empty_group.group, Group { times: true, tables: Vec::new() }, "a cut with no row still owes the times");
-        assert_eq!((empty_group.root, empty_group.leaving), (Cover::TimesLive, Some(0)));
+        assert_eq!((empty_group.root, empty_group.leaving.map(|leaving| leaving.timed())), (Cover::TimesLive, Some(0)));
         let owed = both.live().freeze(hi).unwrap();
         assert!(owed.is_empty());
         assert_eq!(owed.batches().keys().copied().collect::<Vec<_>>(), [1, 2]);

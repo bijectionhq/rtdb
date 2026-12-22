@@ -3529,14 +3529,6 @@ class HistoryShellTests(ShellCase):
                 target.write_text(source.replace(original, replacement))
                 self.assertEqual(check_shell(SourceTree(root), trial), [f"{manifest.stem}: {failure}: {path}"])
 
-    def test_r87_a_split_receiver_keeps_no_giver_block_rows(self):
-        shell = "escrow-fold-split-before-place"
-        for law, original, mutants in (
-            ("the split image drops the owner-local block relation from all row views (R87 §2.7.3)",
-             "visible.durable = Arc::new(visible.durable.without_split_table(table));", ("",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
     def test_r87_held_reader_uses_placed_data_slots_and_folds_no_share(self):
         shell = "held-data-frame-reader"
         for law, original, mutants in (

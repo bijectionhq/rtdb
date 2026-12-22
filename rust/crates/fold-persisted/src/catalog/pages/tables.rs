@@ -123,6 +123,7 @@ impl TopTables {
 
     pub(super) fn get_mut(&mut self, table: &TableRef) -> Option<&mut TableSlot> { self.slots.get_mut(table) }
 
+    #[cfg(test)]
     pub(super) fn remove(&mut self, table: &TableRef) { self.slots.remove(table); }
 
     pub(super) fn from_wire(entries: Vec<TopTable>, by_oid: &BTreeMap<u32, TableRef>) -> Result<Self> {

@@ -6,15 +6,19 @@
 // the set of positions it holds live, the set its files hold and the position its catalog counts as flushed.
 //
 // Contracts at the boundary, stated and not proved here:
-// - `views`: `HeadState::coverage` and `flush_cut` pass each table's oldest live position and flushed position.
+// - `views`: `HeadState::coverage` and `flush_cut` pass each table's oldest live position and flushed position. For the
+//   live index this follows from its segments (`segments_view`), where `lists` says what `LiveIndex::oldest_rows` answers.
 // - `views` over `lost`: `Rewritten::oldest_missing` passes every live row of a table to `lacking`, with whether the
 //   rebuilt file holds its version or an erase hides it. `oldest_lost` states what the walk then answers.
 // - `landed`: a published file holds the rows its table had live through the cut, and moves its flushed position there.
-// - `left`: `LiveIndex::absorb_timed` drops exactly the rows through the cut and the batch times through `leaving`.
+// - `left`: for the rows of a table it follows from `Leaving::stays` (`segments_leave`): `LiveIndex::leave` keeps the
+//   segments that `stays` names, and a segment holds rows within its span only (`within`). For the batch times it is the
+//   split of an ordered map at `Leaving::timed`.
+// - `let_go`: a rewrite, an erase or a restore takes a row out of the files only for a reason (`compact/account.rs`).
 // - `put`: a name enters an `InStore` after its put was confirmed, or after the provider answered for the object.
 // - `applied`: a `CatalogPublish` leaves the catalog the names it had, less those it takes out, and the record's own.
 // - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
-use crate::coverage::{Cover, Coverage, Covered, Extent, clear, decide, lacking, natural, rebuilt, selects, timed};
+use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, lacking, natural, rebuilt, selects, timed};
 use crate::page_statement::stores_every;
 use crate::stored::{Name, Publishable, Stored, all_stored, names_agree, outlasts};
 use vstd::prelude::*;
@@ -362,9 +366,16 @@ pub open spec fn decided(times: Extent, tables: Seq<Extent>, cut: u64, leaving: 
     }
 }
 
-/// Production's answer is one of them. `group_safe` and `lands` take it from here.
+/// How far the batch times leave under production's answer. Its rows leave at the cut that was asked about.
+pub open spec fn times_leaving(out: Coverage) -> Option<u64> {
+    match out.leaving { Some(leaving) => Some(leaving.times()), None => None }
+}
+
+/// Production's answer is one of them. `group_safe`, `lands` and `every_row_stays_live_or_stored` take it from here.
 pub fn answers(times: Extent, tables: &[Extent], cut: u64) -> (out: Coverage)
-    ensures decided(times, tables@, cut, out.leaving),
+    ensures
+        decided(times, tables@, cut, times_leaving(out)),
+        out.leaving matches Some(leaving) ==> leaving.cut() == cut,
 {
     let out = decide(times, tables, cut);
     proof {
@@ -577,6 +588,230 @@ proof fn reopened(t: Table, next: Table, wrote: Set<nat>, cut: u64)
     assert forall|p: nat| #[trigger] wrote.contains(p) implies next.live.contains(p) || next.held.contains(p) by {
         if p <= cut && t.live.contains(p) { assert(low(t, cut)); }
     }
+}
+
+/// The live rows of one table by segment: the span of the segment, and the positions where it holds a row of the table.
+pub struct Piece {
+    pub span: Span,
+    pub ghost rows: Set<nat>,
+}
+
+pub open spec fn within(piece: Piece) -> bool {
+    forall|p: nat| #[trigger] piece.rows.contains(p) ==> piece.span is Some && piece.span->0.0 <= p <= piece.span->0.1
+}
+
+pub open spec fn rows_of(pieces: Seq<Piece>) -> Set<nat> {
+    Set::new(|p: nat| exists|i: int| 0 <= i < pieces.len() && (#[trigger] pieces[i]).rows.contains(p))
+}
+
+/// The rows of the segments that `stays` keeps.
+pub open spec fn rows_kept(pieces: Seq<Piece>, stays: Seq<bool>) -> Set<nat> {
+    Set::new(|p: nat| exists|i: int| 0 <= i < pieces.len() && stays[i] && (#[trigger] pieces[i]).rows.contains(p))
+}
+
+/// `left` for the rows of a table: the segments that `stays` keeps hold exactly its rows above the cut.
+pub fn segments_leave(leaving: &Leaving, pieces: &[Piece]) -> (out: Option<Vec<bool>>)
+    requires forall|i: int| 0 <= i < pieces@.len() ==> within(#[trigger] pieces@[i]),
+    ensures
+        out matches Some(stays) ==> forall|p: nat| #[trigger] rows_kept(pieces@, stays@).contains(p)
+            == (rows_of(pieces@).contains(p) && leaving.cut() < p),
+{
+    let ghost span_of = |piece: Piece| piece.span;
+    let out = #[verus_spec(with Ghost(span_of))]
+        leaving.stays(pieces, |piece: &Piece| -> (found: Option<(u64, u64)>) ensures found == piece.span { piece.span });
+    proof {
+        if let Some(stays) = out {
+            assert forall|p: nat| #[trigger] rows_kept(pieces@, stays@).contains(p)
+                == (rows_of(pieces@).contains(p) && leaving.cut() < p) by {
+                if rows_kept(pieces@, stays@).contains(p) {
+                    let i = choose|i: int| 0 <= i < pieces@.len() && stays@[i] && (#[trigger] pieces@[i]).rows.contains(p);
+                    assert(within(pieces@[i]));
+                    assert(above(span_of(pieces@[i]), leaving.cut()));
+                }
+                if rows_of(pieces@).contains(p) && leaving.cut() < p {
+                    let i = choose|i: int| 0 <= i < pieces@.len() && (#[trigger] pieces@[i]).rows.contains(p);
+                    assert(within(pieces@[i]));
+                    assert(aside(span_of(pieces@[i]), leaving.cut()));
+                    assert(stays@[i]);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What `LiveIndex::oldest_rows` answers for a table: the first position of the first segment that holds a row of it.
+pub open spec fn lists(oldest: Option<u64>, pieces: Seq<Piece>) -> bool {
+    &&& forall|i: int, p: nat| 0 <= i < pieces.len() && #[trigger] pieces[i].rows.contains(p) && pieces[i].span is Some
+        ==> oldest is Some && oldest->0 <= pieces[i].span->0.0
+    &&& oldest is Some ==> exists|i: int, p: nat| 0 <= i < pieces.len() && #[trigger] pieces[i].rows.contains(p)
+        && pieces[i].span is Some && pieces[i].span->0.0 == oldest->0
+}
+
+/// `views` for a table of the live index, when the cut splits no segment. A cut that splits one is refused by `stays`,
+/// and no row leaves.
+pub proof fn segments_view(pieces: Seq<Piece>, e: Extent, t: Table, cut: u64)
+    requires
+        forall|i: int| 0 <= i < pieces.len() ==> within(#[trigger] pieces[i]) && aside(pieces[i].span, cut),
+        t.live == rows_of(pieces), lists(e.oldest, pieces), e.flushed == t.flushed,
+    ensures view_of(e, t, cut),
+{
+    assert forall|p: nat| #[trigger] t.live.contains(p) implies e.oldest is Some && e.oldest->0 <= p by {
+        let i = choose|i: int| 0 <= i < pieces.len() && (#[trigger] pieces[i]).rows.contains(p);
+        assert(within(pieces[i]));
+        assert(pieces[i].rows.contains(p));
+    }
+    if e.oldest is Some && e.oldest->0 <= cut {
+        let (i, p) = choose|i: int, p: nat| 0 <= i < pieces.len() && #[trigger] pieces[i].rows.contains(p)
+            && pieces[i].span is Some && pieces[i].span->0.0 == e.oldest->0;
+        assert(within(pieces[i]) && aside(pieces[i].span, cut));
+        assert(p <= cut);
+        assert(t.live.contains(p));
+    }
+}
+
+/// No table counts as flushed above the head's position.
+pub open spec fn marked(t: Table, at: nat) -> bool {
+    t.flushed is Some ==> t.flushed->0 <= at
+}
+
+/// Between two records: every row written is live or in a file, a table's files hold what it counts as flushed, and no
+/// table counts more than the head has applied.
+pub open spec fn sound(h: Head, w: Wrote, at: nat) -> bool {
+    &&& safe(h, w)
+    &&& marked(h.times, at)
+    &&& forall|i: int| 0 <= i < h.tables.len() ==> marked(#[trigger] h.tables[i], at)
+    &&& !w.times.contains(0)
+}
+
+pub open spec fn grows(t: Table, next: Table, wrote: Set<nat>, then: Set<nat>, at: nat) -> bool {
+    &&& next.held == t.held
+    &&& next.flushed == t.flushed
+    &&& forall|p: nat| #[trigger] then.contains(p) ==> wrote.contains(p) || p == at
+    &&& forall|p: nat| #[trigger] next.live.contains(p) == (t.live.contains(p) || (p == at && then.contains(p)))
+}
+
+/// `LiveIndex::apply` of the decision at `at`: `install::install` puts every row that it holds into the live index.
+pub open spec fn applied_at(h: Head, next: Head, w: Wrote, then: Wrote, at: nat) -> bool {
+    &&& grows(h.times, next.times, w.times, then.times, at)
+    &&& next.tables.len() == h.tables.len() && then.tables.len() == w.tables.len()
+    &&& forall|i: int| 0 <= i < h.tables.len() ==> grows(h.tables[i], #[trigger] next.tables[i], w.tables[i], then.tables[i], at)
+}
+
+/// `HeadState::step` on a file record at `at` with the tail through `cut`: one table gains the file, and the rows leave
+/// that `decide` lets go. `attaches_tail` admits the record only for a cut below it.
+pub open spec fn published_at(h: Head, next: Head, at: nat, cut: u64) -> bool {
+    exists|landing: Head, times: Extent, tables: Seq<Extent>, leaving: Option<u64>| {
+        &&& cut < at
+        &&& partly(h, landing, cut)
+        &&& views(times, tables, landing, cut)
+        &&& decided(times, tables, cut, leaving)
+        &&& #[trigger] absorbed_as(landing, next, times, tables, leaving, cut)
+    }
+}
+
+pub open spec fn absorbed_as(
+    landing: Head, next: Head, times: Extent, tables: Seq<Extent>, leaving: Option<u64>, cut: u64,
+) -> bool {
+    absorbed(landing, next, leaving, cut)
+}
+
+pub open spec fn lets_go(t: Table, next: Table, then: Set<nat>, wrote: Set<nat>) -> bool {
+    &&& next.live == t.live
+    &&& next.flushed == t.flushed
+    &&& forall|p: nat| #[trigger] then.contains(p) ==> wrote.contains(p) && (t.held.contains(p) ==> next.held.contains(p))
+}
+
+/// Any other record: the live rows and the flushed positions stay, and the files keep each row that no reason lets go.
+/// `then` is what was written less the rows let go.
+pub open spec fn let_go(h: Head, next: Head, w: Wrote, then: Wrote) -> bool {
+    &&& lets_go(h.times, next.times, then.times, w.times)
+    &&& next.tables.len() == h.tables.len() && then.tables.len() == w.tables.len()
+    &&& forall|i: int| 0 <= i < h.tables.len() ==> lets_go(h.tables[i], #[trigger] next.tables[i], then.tables[i], w.tables[i])
+}
+
+/// The state of a replay after some record: the head, what was written and not let go, and the position applied.
+pub ghost struct Moment {
+    pub head: Head,
+    pub wrote: Wrote,
+    pub at: nat,
+}
+
+pub open spec fn stepped(a: Moment, b: Moment) -> bool {
+    &&& a.at < b.at
+    &&& {
+        ||| applied_at(a.head, b.head, a.wrote, b.wrote, b.at)
+        ||| b.wrote == a.wrote && exists|cut: u64| #[trigger] published_at(a.head, b.head, b.at, cut)
+        ||| let_go(a.head, b.head, a.wrote, b.wrote)
+    }
+}
+
+proof fn a_step_is_sound(a: Moment, b: Moment)
+    requires sound(a.head, a.wrote, a.at), stepped(a, b),
+    ensures sound(b.head, b.wrote, b.at),
+{
+    let (h, next, w, then) = (a.head, b.head, a.wrote, b.wrote);
+    if applied_at(h, next, w, then, b.at) {
+        assert forall|i: int| 0 <= i < next.tables.len() implies
+            kept(#[trigger] next.tables[i], then.tables[i]) && marked(next.tables[i], b.at) by {
+            assert(kept(h.tables[i], w.tables[i]) && marked(h.tables[i], a.at));
+            assert(grows(h.tables[i], next.tables[i], w.tables[i], then.tables[i], b.at));
+        }
+    } else if let_go(h, next, w, then) {
+        assert forall|i: int| 0 <= i < next.tables.len() implies
+            kept(#[trigger] next.tables[i], then.tables[i]) && marked(next.tables[i], b.at) by {
+            assert(kept(h.tables[i], w.tables[i]) && marked(h.tables[i], a.at));
+            assert(lets_go(h.tables[i], next.tables[i], then.tables[i], w.tables[i]));
+        }
+    } else {
+        let cut = choose|cut: u64| #[trigger] published_at(h, next, b.at, cut);
+        let (landing, times, tables, leaving) = choose|landing: Head, times: Extent, tables: Seq<Extent>, leaving: Option<u64>| {
+            &&& cut < b.at
+            &&& partly(h, landing, cut)
+            &&& views(times, tables, landing, cut)
+            &&& decided(times, tables, cut, leaving)
+            &&& #[trigger] absorbed_as(landing, next, times, tables, leaving, cut)
+        };
+        group_safe(times, tables, h, landing, next, w, cut, leaving);
+        assert forall|i: int| 0 <= i < next.tables.len() implies marked(#[trigger] next.tables[i], b.at) by {
+            assert(marked(h.tables[i], a.at));
+            assert(landing.tables[i] == h.tables[i] || landed(h.tables[i], landing.tables[i], cut));
+            if leaving is Some { assert(left(landing.tables[i], next.tables[i], cut as nat)); }
+        }
+    }
+}
+
+/// The other half of `Installed`: along a whole replay no row that a record wrote is lost. After every record it is live
+/// or in a file, unless a record let it go. No table counts as flushed above the head, and what a table counts as flushed
+/// is in its files. The opening is `cold`: a complete root has every row at or below its cut in a file.
+pub proof fn every_row_stays_live_or_stored(run: Seq<Moment>, k: int)
+    requires
+        0 <= k < run.len(), sound(run[0].head, run[0].wrote, run[0].at),
+        forall|i: int| 0 < i < run.len() ==> stepped(run[i - 1], #[trigger] run[i]),
+    ensures
+        sound(run[k].head, run[k].wrote, run[k].at),
+        forall|i: int, p: nat| 0 <= i < run[k].head.tables.len() && #[trigger] run[k].wrote.tables[i].contains(p) ==>
+            run[k].head.tables[i].live.contains(p) || run[k].head.tables[i].held.contains(p),
+    decreases k,
+{
+    if k > 0 {
+        every_row_stays_live_or_stored(run, k - 1);
+        assert(stepped(run[k - 1], run[k]));
+        a_step_is_sound(run[k - 1], run[k]);
+    }
+    assert forall|i: int, p: nat| 0 <= i < run[k].head.tables.len() && #[trigger] run[k].wrote.tables[i].contains(p) implies
+        run[k].head.tables[i].live.contains(p) || run[k].head.tables[i].held.contains(p) by {
+        assert(kept(run[k].head.tables[i], run[k].wrote.tables[i]));
+    }
+}
+
+/// Separating case. A step that drops the rows of a table without a file of theirs loses them: the head after it is not
+/// sound. So `decided` is needed in `published_at`.
+pub proof fn rows_that_leave_early_are_lost(t: Table, next: Table, wrote: Set<nat>, p: nat, cut: nat)
+    requires left(t, next, cut), wrote.contains(p), p <= cut, !t.held.contains(p),
+    ensures !kept(next, wrote),
+{
+    assert(!next.live.contains(p) && !next.held.contains(p));
 }
 
 /// The collector's end of a claim: a keeper's floor at or past its deadline (`rtdb_value::lapse::lapsed`, called by

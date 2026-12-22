@@ -7,6 +7,11 @@
 //! (`rtdb_writer::flush_cut`, `FlushWriter::checkpoint`, `cut_root`) and for every node that replays the log
 //! (`HeadState::step`, `Committed::admit_publication`). `HeadState::coverage` projects a head onto its arguments.
 //!
+//! A row leaves the live index in one way: [`decide`] forms a [`Leaving`], and `LiveIndex::leave` takes it. What a
+//! `Leaving` rests on is the catalog of the head, whose flushed positions only a file record moves. The writer appends
+//! such a record only from `KeptRows`, the evidence that the file holds every frozen row. A node that replays the log has
+//! the record and no such value, so it asks the same question of the same catalog.
+//!
 //! The batch times are one more table. Their file comes first in the group, so a crash inside it leaves either nothing
 //! or a head whose times are in a file. The absorption asks for them again, by their own flushed position, so no group,
 //! whatever its order, can drop a time that no file holds.
@@ -58,8 +63,16 @@ pub enum Cover {
 pub struct Coverage {
     pub group: Group,
     pub root: Cover,
-    /// The rows through the cut may leave the live index, with the batch times through this position.
-    pub leaving: Option<u64>,
+    pub leaving: Option<Leaving>,
+}
+
+/// Evidence that the rows through its cut may leave the live index: every table that has one there has it in a file, and
+/// files hold the batch times through `timed`. Only [`decide`] forms one. The step that drops the rows takes it, and it
+/// has no copy, because a later record can add a row that no file holds.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Leaving {
+    through: u64,
+    timed: u64,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -117,6 +130,25 @@ impl Covered {
     pub closed spec fn cut(self) -> u64 { self.through }
 }
 
+impl Leaving {
+    pub closed spec fn cut(self) -> u64 { self.through }
+
+    pub closed spec fn times(self) -> u64 { self.timed }
+}
+
+/// A segment holds rows from its first position to its last. One without a row has no positions.
+pub type Span = Option<(u64, u64)>;
+
+/// The segment lies on one side of the cut.
+pub open spec fn aside(span: Span, cut: u64) -> bool {
+    match span { Some((first, last)) => !(first <= cut < last), None => true }
+}
+
+/// The segment lies above the cut, or has no row.
+pub open spec fn above(span: Span, cut: u64) -> bool {
+    match span { Some((first, _)) => cut < first, None => true }
+}
+
 proof fn selected(before: Seq<usize>, tables: Seq<Extent>, i: usize, cut: u64)
     requires
         i < tables.len(),
@@ -143,6 +175,67 @@ impl Covered {
     pub fn through(self) -> u64 { self.through }
 }
 
+impl Leaving {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
+    pub fn through(&self) -> u64 { self.through }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.times()))]
+    pub fn timed(&self) -> u64 { self.timed }
+
+    /// A cut that no catalog was asked about, for a test that publishes no file.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn unpublished(through: u64) -> Self { Self { through, timed: through } }
+
+    /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since its rows
+    /// leave together.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(span_of): Ghost<spec_fn(S) -> Option<(u64, u64)>>
+        requires
+            forall|segment: &S| #[trigger] span.requires((segment,)),
+            forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
+                ==> found == span_of(*segment),
+        ensures match out {
+            Some(stays) => stays@.len() == segments@.len()
+                && forall|i: int| 0 <= i < segments@.len() ==> aside(span_of(#[trigger] segments@[i]), self.cut())
+                    && stays@[i] == above(span_of(segments@[i]), self.cut()),
+            None => exists|i: int| 0 <= i < segments@.len() && !aside(span_of(#[trigger] segments@[i]), self.cut()),
+        },
+    ))]
+    pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {
+        let mut stays: Vec<bool> = Vec::new();
+        let mut i: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= segments@.len(), stays@.len() == i,
+                forall|segment: &S| #[trigger] span.requires((segment,)),
+                forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
+                    ==> found == span_of(*segment),
+                forall|k: int| 0 <= k < i ==> aside(span_of(#[trigger] segments@[k]), self.cut())
+                    && stays@[k] == above(span_of(segments@[k]), self.cut()),
+            decreases segments@.len() - i,
+        ))]
+        while i < segments.len() {
+            let found = span(&segments[i]);
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(found == span_of(segments@[i as int])); }
+            let stay = match found {
+                Some((first, last)) => {
+                    if first <= self.through && self.through < last {
+                        #[cfg(verus_keep_ghost)]
+                        proof! { assert(!aside(span_of(segments@[i as int]), self.cut())); }
+                        return None;
+                    }
+                    self.through < first
+                }
+                None => true,
+            };
+            stays.push(stay);
+            i += 1;
+        }
+        Some(stays)
+    }
+}
+
 impl Extent {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.live(cut)))]
     fn has_row(self, cut: u64) -> bool {
@@ -165,7 +258,8 @@ impl Extent {
         Cover::RowsLive => !clear(tables@, tables@.len() as int, cut),
     },
     (out.leaving is Some) == (out.group.tables@.len() == 0),
-    out.leaving matches Some(through) ==> through as nat == timed(natural(times.flushed), cut as nat),
+    out.leaving matches Some(leaving) ==> leaving.cut() == cut
+        && leaving.times() as nat == timed(natural(times.flushed), cut as nat),
 ))]
 pub fn decide(times: Extent, tables: &[Extent], cut: u64) -> Coverage {
     let mut owed: Vec<usize> = Vec::new();
@@ -194,7 +288,8 @@ pub fn decide(times: Extent, tables: &[Extent], cut: u64) -> Coverage {
     }
     let live = times.has_row(cut);
     let leaving = if owed.is_empty() {
-        Some(match times.flushed { Some(at) => if at < cut { at } else { cut }, None => 0 })
+        let timed = match times.flushed { Some(at) => if at < cut { at } else { cut }, None => 0 };
+        Some(Leaving { through: cut, timed })
     } else {
         None
     };
@@ -297,9 +392,9 @@ mod tests {
     fn a_cut_with_no_row_still_owes_the_batch_times_an_earlier_group_left() {
         let owed = decide(at(Some(4), Some(3)), &[at(None, Some(5))], 5);
         assert_eq!(owed.group, Group { times: true, tables: Vec::new() });
-        assert_eq!((owed.root, owed.leaving), (Cover::TimesLive, Some(3)));
+        assert_eq!((owed.root, owed.leaving), (Cover::TimesLive, Some(Leaving { through: 5, timed: 3 })));
         let written = decide(at(Some(4), Some(5)), &[at(None, Some(5))], 5);
-        assert_eq!((written.group.times, written.leaving), (false, Some(5)));
+        assert_eq!((written.group.times, written.leaving), (false, Some(Leaving { through: 5, timed: 5 })));
         assert_eq!(written.root, Cover::TimesLive, "a time still live is not yet absorbed");
     }
 
@@ -309,7 +404,16 @@ mod tests {
         for tables in [[held, open], [open, held]] {
             assert_eq!(decide(held, &tables, 5).leaving, None);
         }
-        assert_eq!(decide(held, &[held, held], 5).leaving, Some(5));
-        assert_eq!(decide(at(Some(4), None), &[held, held], 5).leaving, Some(0));
+        assert_eq!(decide(held, &[held, held], 5).leaving, Some(Leaving { through: 5, timed: 5 }));
+        assert_eq!(decide(at(Some(4), None), &[held, held], 5).leaving, Some(Leaving { through: 5, timed: 0 }));
+    }
+
+    #[test]
+    fn a_segment_goes_whole_or_refuses_the_step() {
+        let leaving = decide(at(None, None), &[at(Some(4), Some(5))], 5).leaving.unwrap();
+        let spans = |spans: &[Option<(u64, u64)>]| leaving.stays(spans, |span| *span);
+        assert_eq!(spans(&[Some((3, 5)), Some((6, 9)), None]), Some(vec![false, true, true]));
+        assert_eq!(spans(&[Some((3, 5)), Some((5, 6))]), None, "a row above the cut would go with it");
+        assert_eq!(spans(&[]), Some(vec![]));
     }
 }

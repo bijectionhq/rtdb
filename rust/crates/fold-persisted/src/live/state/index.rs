@@ -89,11 +89,9 @@ pub(super) struct LiveSection {
 }
 
 impl LiveSegment {
-    pub(super) fn remove_split_table(&mut self, table: &TableRef) {
-        if let Some(rows) = self.tables.remove(table) {
-            self.rows -= u64::from(rows.row_count());
-        }
-        self.last_rows_at.remove(table);
+    /// The positions of the first and the last transaction in this segment.
+    fn positions(&self) -> Option<(u64, u64)> {
+        self.span.map(|(first, last)| (first.version().unwrap_or_default().0, last.version().unwrap_or_default().0))
     }
 
     pub(super) fn meets_generation(&self, key: &rtdb_index::section::SectionKey) -> bool {
@@ -236,16 +234,6 @@ impl LiveIndex {
     /// The same selection supplies the writer's cut and checks the replayed section.
     pub fn boundary(&self) -> crate::live::Boundary {
         self.clock.select()
-    }
-
-    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
-        let mut next = self.clone();
-        for segment in next.sealed.iter_mut() {
-            segment.remove_split_table(table);
-        }
-        next.active.remove_split_table(table);
-        Arc::make_mut(&mut next.last_writes).remove(table);
-        next
     }
 
     pub fn row_count(&self) -> u64 {
@@ -534,33 +522,42 @@ impl LiveIndex {
         })
     }
 
-    /// Drops exactly the rows at or below `hi` (FL-1, FL-2) with their batch times; rows above stay.
-    pub fn absorb(&self, hi: TransactionKey) -> Result<LiveIndex> {
-        self.absorb_timed(hi, hi.version().unwrap_or_default())
+    /// This index without the rows and batch times that `leaving` lets go, `None` where it holds none of them. A row
+    /// leaves a live index here and nowhere else (FL-1, FL-2). Rows above the cut stay.
+    pub(crate) fn leave(&self, leaving: Leaving) -> Result<Option<LiveIndex>> {
+        let through = leaving.through();
+        let tx_id = i64::try_from(through).map(TxId).map_err(|_| invalid("A leaving cut exceeds the transaction id range"))?;
+        if self.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id) {
+            if self.batch_times.range(..=leaving.timed()).next().is_none() { return Ok(None); }
+            let mut next = self.clone();
+            next.drop_batch_times(leaving.timed());
+            return Ok(Some(next));
+        }
+        let system_time = self.batch_times.get(&through).copied()
+            .or_else(|| self.latest_completed_tx().map(|key| key.system_time))
+            .unwrap_or(Timestamp(0));
+        self.leave_at(TransactionKey { tx_id, system_time }, leaving).map(Some)
     }
 
-    /// [`Self::absorb`] where files hold the batch times through `timed` only: a time above `timed` stays live.
-    pub(crate) fn absorb_timed(&self, hi: TransactionKey, timed: Version) -> Result<LiveIndex> {
+    fn leave_at(&self, hi: TransactionKey, leaving: Leaving) -> Result<LiveIndex> {
         let Some(clock) = self.clock.absorb(hi) else { return Ok(self.clone()) };
-        if self.segments().filter_map(|segment| segment.span).any(|(first, last)| first.tx_id <= hi.tx_id && last.tx_id > hi.tx_id) {
-            return Err(invalid("An absorbed cut must end a live segment"));
-        }
+        // The active segment comes last.
+        let segments: Vec<&LiveSegment> = self.segments().collect();
+        let stays = leaving.stays(&segments, |segment| segment.positions())
+            .ok_or_else(|| invalid("An absorbed cut must end a live segment"))?;
         let mut next = self.clone();
-        next.sealed = self.sealed.iter().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id > hi.tx_id)).cloned().collect();
-        if self.active.span.is_some_and(|(_, last)| last.tx_id <= hi.tx_id) { next.active = LiveSegment::default(); }
-        let boundary = position(hi)?;
+        next.sealed = self.sealed.iter().zip(&stays).filter(|(_, stays)| **stays).map(|(segment, _)| segment.clone()).collect();
+        if stays.last() == Some(&false) { next.active = LiveSegment::default(); }
         Arc::make_mut(&mut next.last_writes).retain(|_, written| written.tx_id > hi.tx_id);
-        next.drop_batch_times(timed.0.min(boundary));
+        next.drop_batch_times(leaving.timed());
         next.clock = clock;
         Ok(next)
     }
 
-    /// This index without the batch times at or below `timed`, `None` where it holds none.
-    pub(crate) fn without_batch_times(&self, timed: Version) -> Option<LiveIndex> {
-        self.batch_times.range(..=timed.0).next()?;
-        let mut next = self.clone();
-        next.drop_batch_times(timed.0);
-        Some(next)
+    /// Drops the rows and batch times at or below `hi`, which no file need hold.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn absorb(&self, hi: TransactionKey) -> Result<LiveIndex> {
+        self.leave_at(hi, Leaving::unpublished(position(hi)?))
     }
 
     /// The absorbed cut while a batch time at or below it is in no file, which the next cut freezes even with no row.

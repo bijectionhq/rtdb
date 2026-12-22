@@ -3354,3 +3354,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build and tests of `rtdb-fold-core`, `rtdb-value` and `rtdb-fold-persisted` (`fold_metadata_and_sigma_cat_are_restored_by_install`), Verus `fold`, link `--area fold`, shell `multi-replay`, and the census.
 - verify(system): `OneDecision.one_decision_per_slot` says that the settled history decides a slot at one position at every later instant, and `lapsed_stays_refused` that a key whose bound was reached stays refused after a recovery. Not elaborated.
   Owes the Lean build of `RTDB.System`.
+- verify(fold-persisted)!: a live row leaves only with the value that `decide` forms, and along a replay every row stays live or in a file. Nothing was compiled, proved or run.
+  Owes Verus `root_cover` (new laws and three new controls), the tests of `rtdb-fold-persisted` (`live_index_tests` moved from `tests/`) and `rtdb-query` (now with the feature `test-support`), and the shell tests of `history`.

@@ -1,5 +1,5 @@
 {
-  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. The walk that finds a missing row answers the oldest live one the root owes and its file lacks. A file record is encoded only when each object it names was put or found in the store, so a catalog names its former objects and stored ones, and a rebuilt catalog names exactly those put for it. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. The files of a complete cut hold every row written at or below it. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
+  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. The walk that finds a missing row answers the oldest live one the root owes and its file lacks. A file record is encoded only when each object it names was put or found in the store, so a catalog names its former objects and stored ones, and a rebuilt catalog names exactly those put for it. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. Along a whole replay every row that a record wrote is live or in a file unless a record let it go, no table counts as flushed above the head, and rows leave the live index by whole segments, only with the value that the decision forms. The files of a complete cut hold every row written at or below it. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -57,7 +57,15 @@
     "proof::laws::cold": "verification/verus/root_cover/laws.rs",
     "proof::laws::window": "verification/verus/root_cover/laws.rs",
     "proof::laws::inventory_whole": "verification/verus/root_cover/laws.rs",
-    "proof::laws::every_written_key_is_stored": "verification/verus/root_cover/laws.rs"
+    "proof::laws::every_written_key_is_stored": "verification/verus/root_cover/laws.rs",
+    "proof::coverage::Leaving::through": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::Leaving::timed": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::Leaving::stays": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::laws::segments_leave": "verification/verus/root_cover/laws.rs",
+    "proof::laws::segments_view": "verification/verus/root_cover/laws.rs",
+    "proof::laws::a_step_is_sound": "verification/verus/root_cover/laws.rs",
+    "proof::laws::every_row_stays_live_or_stored": "verification/verus/root_cover/laws.rs",
+    "proof::laws::rows_that_leave_early_are_lost": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
     "a_table_at_its_flushed_position_is_written_again": {
@@ -116,8 +124,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "        Some(match times.flushed { Some(at) => if at < cut { at } else { cut }, None => 0 })\n",
-          "replace": "        Some(cut)\n"
+          "find": "        let timed = match times.flushed { Some(at) => if at < cut { at } else { cut }, None => 0 };\n",
+          "replace": "        let timed = cut;\n"
         }
       ],
       "expect": [
@@ -235,8 +243,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "    out.leaving matches Some(through) ==> through as nat == timed(natural(times.flushed), cut as nat),\n",
-          "replace": ""
+          "find": "\n        && leaving.times() as nat == timed(natural(times.flushed), cut as nat),\n",
+          "replace": ",\n"
         }
       ],
       "expect": [
@@ -346,6 +354,57 @@
           "file": "verification/verus/root_cover/laws.rs",
           "function": "every_written_key_is_stored",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_split_segment_leaves": {
+      "defect": "A segment that the cut splits leaves whole, with its rows above the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "                    if first <= self.through && self.through < last {\n",
+          "replace": "                    if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "stays",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_segment_below_the_cut_stays_out": {
+      "defect": "A segment that starts right above the cut leaves with the rows below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "                    self.through < first\n",
+          "replace": "                    self.through + 1 < first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "stays",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_file_record_names_its_own_position": {
+      "defect": "A tail may reach the position of its own record or pass it.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "        &&& cut < at\n        &&& partly(h, landing, cut)\n",
+          "replace": "        &&& partly(h, landing, cut)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_step_is_sound",
+          "category": "assertion failed"
         }
       ]
     }
