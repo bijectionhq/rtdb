@@ -107,6 +107,7 @@ The root's entries are the fork family's one record of the closure: every family
 The entry is written and the masking mark raised past it before the erase is acknowledged, and a family member reads the chain's marks afresh before it decides a write.
 Every member admits reads under the committed family mask through `admit_replica_read` and `FamilyClosure`, including before any local resolution (R52).
 `LineageErasures` records the originating erases from the chain and the local resolutions recorded by the member's own ledger.
+An issuer whose erase closed the units and left its rows to later entries (`Entry.rows_owed`, `Entry.part_of`) owes such a resolution itself ([Erasure](erasure.md#an-erase-of-more-rows-than-one-record-names)).
 The writer applies local resolution before freezing a flush cut, including on park and on recovery of an open cut (R56 K12).
 Before admitting the uploaded files, it checks the closure again and re-uploads under the new mask if a resolution tainted a table during the upload.
 

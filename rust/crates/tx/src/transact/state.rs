@@ -1664,7 +1664,7 @@ impl TransactState {
                     })
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-                | Effect::FamilyErase { .. } | Effect::FoldExpired { .. }
+                | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::FoldExpired { .. }
                 | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
             };
             if let Some(iid) = iid {
@@ -2185,7 +2185,7 @@ fn taints(
     if !write.has_erases()
         && !effects.iter().any(|effect| matches!(
             effect,
-            Effect::EraseVersions { .. } | Effect::FamilyErase { .. }
+            Effect::EraseVersions { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. }
         ) || matches!(
             effect,
             Effect::Put { table, .. } if table.table == "erased_units" && table.schema == "xt"
@@ -2203,14 +2203,23 @@ fn taints(
     let (mut taints, owed) = Taint::erased(at, t_e, erased);
     let (exact, owed) = OwedNotice::with_versions(owed, at, t_e, versions);
     taints.extend(exact);
-    let units = crate::record_effect::closed_by(effects).into_iter().map(|digest| digest.0).collect();
-    let owed = OwedNotice::with_units(owed, at, t_e, units);
-    // A fork family member's resolution owes its own entry, naming the family erase it resolves and its units.
-    let resolved = effects.iter().filter_map(|effect| match effect {
-        Effect::FamilyErase { issuer, position, units } => Some(((*issuer, *position), units.clone())),
+    // A part of a resolution resolves nothing and closes nothing: to its own ledger it is an erase of exact versions.
+    let part_of = effects.iter().find_map(|effect| match effect {
+        Effect::FamilyErase { issuer, position, more: true, .. } => Some((*issuer, *position)),
         _ => None,
-    }).collect();
-    let owed = OwedNotice::with_resolution(owed, at, t_e, resolved);
+    });
+    let owed = if part_of.is_some() { owed } else {
+        let units = crate::record_effect::closed_by(effects).into_iter().map(|digest| digest.0).collect();
+        let owed = OwedNotice::with_units(owed, at, t_e, units);
+        // A fork family member's resolution owes its own entry, naming the family erase it resolves and its units.
+        let resolved = effects.iter().filter_map(|effect| match effect {
+            Effect::FamilyErase { issuer, position, units, .. } => Some(((*issuer, *position), units.clone())),
+            _ => None,
+        }).collect();
+        OwedNotice::with_resolution(owed, at, t_e, resolved)
+    };
+    let rows_owed = effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }));
+    let owed = owed.map(|notice| notice.in_parts(rows_owed, part_of));
     let owed = owed.map(|notice| notice.with_kept_totals(effects.iter().flat_map(|effect| {
         let (table, counts) = match effect {
             Effect::EraseVersions { table, kept_counts, .. } => (Some(table), Some(kept_counts)),

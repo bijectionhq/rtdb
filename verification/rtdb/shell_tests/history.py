@@ -691,8 +691,10 @@ class HistoryShellTests(ShellCase):
              '.then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,',
              ('.then(|| crate::time_window::erase_by(cut.system_time, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND)).transpose()?,',)),
             ("a family resolution's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)",
-             'erasure: Some(crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?),',
-             ('erasure: Some(crate::time_window::erase_by(cut.system_time, std::time::Duration::ZERO)?),',)),
+             'let erase_by = crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?;',
+             ('let erase_by = crate::time_window::erase_by(cut.system_time, std::time::Duration::ZERO)?;',)),
+            ("a family resolution's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)",
+             'erase_by.min(first.erase_by)', ('erase_by',)),
             ("a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)",
              'Some(deadline) => records_erasure && deadline >= receipt.system_time,',
              ('Some(deadline) => records_erasure,', 'Some(deadline) => deadline >= receipt.system_time,')),
@@ -712,8 +714,8 @@ class HistoryShellTests(ShellCase):
              'self.deadlines.insert(position, Due { deadline: erase_by, observation: Observation::Admitted(now) });',
              ('self.deadlines.insert(position, Due { deadline: rtdb_history::erasure_time::legal_erase_by(now), observation: Observation::Admitted(now) });',)),
             ("a staged erase records the deadline its record's receipt stated (K11)",
-             'Effect::FamilyErase { .. } => meta = meta.record_erase(erase_by()?)?,',
-             ('Effect::FamilyErase { .. } => meta = meta.record_erase(rtdb_history::erasure_time::legal_erase_by(cut.system_time))?,',)),
+             'Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => meta = meta.record_erase(erase_by()?)?,',
+             ('Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => meta = meta.record_erase(rtdb_history::erasure_time::legal_erase_by(cut.system_time))?,',)),
             ("the node's databases decide under the deployment's stated legal erasure bound (K11)",
              'EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, settings.legal_erasure_bound,',
              ('EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,',)),
@@ -737,8 +739,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, 'erasure deadlines and the throttle read no wall clock (K11, X20)', original, (mutant,))
         for path_original, mutant in (
-            ('erasure: Some(crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?),',
-             'erasure: rtdb_history::erasure_time::legal_erase_by(cut.system_time),'),
+            ('let erase_by = crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?;',
+             'let erase_by = rtdb_history::erasure_time::legal_erase_by(cut.system_time).unwrap();'),
         ):
             self.check_forbidden_replacements(shell, "an erase's receipt and ledger entry never carry the default bound where a configured one is in force (K11)", path_original, (mutant,))
 
@@ -1095,9 +1097,9 @@ class HistoryShellTests(ShellCase):
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "versions: owed.versions(),", "versions: &[],"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
-             "resolves: owed.resolves(), scope,", "resolves: owed.resolves(), scope: vec![database],"),
+             "part_of: owed.part_of(), scope,", "part_of: owed.part_of(), scope: vec![database],"),
             ("placed-row-keys", "a placed delete never masks",
-             "Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,", "Effect::FamilyErase { .. } => true,"),
+             "Effect::EraseVersions { .. } | Effect::FamilyErase { .. }\n        | Effect::RowsOwed { .. } => true,", "Effect::FamilyErase { .. }\n        | Effect::RowsOwed { .. } => true,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(

@@ -59,7 +59,7 @@ pub fn hold_writes(effects: &[Effect]) -> HoldWrites {
             }
         }
     } else {
-        written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));
+        written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. } | Effect::RowsOwed { .. }));
     }
     written
 }
@@ -639,7 +639,8 @@ pub fn share_transaction(share: TransactionPayloadRef<'_>) -> Result<Transaction
 /// the head reads the definitions in force at its own system time, and a hold release changes no row.
 fn effect_masks(effect: &Effect) -> bool {
     match effect {
-        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,
+        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }
+        | Effect::RowsOwed { .. } => true,
         Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
         | Effect::CensusIndex { .. } => false,
         Effect::FoldExpired { .. } => false,
@@ -652,7 +653,7 @@ fn effect_masks(effect: &Effect) -> bool {
 /// A size or group tally follows the row effects of its record, an erase's included, and commits nothing of its own.
 pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
     match effect {
-        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }
+        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. }
         | Effect::CountGroup { .. } => false,
         Effect::Put { .. } | Effect::Delete { .. } => true,
         Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
@@ -839,7 +840,8 @@ mod tests {
             versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
         };
         assert!(hold_writes(&[erase.clone()]).touches_all);
-        let writes = hold_writes(&[erase, Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[5; 32]] }]);
+        let writes = hold_writes(&[erase, Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[5; 32]], part: 0, more: false }]);
+        assert!(hold_writes(&[Effect::RowsOwed { subjects: 3 }]).touches_all, "an erase that leaves its rows to later records reaches them all");
         assert!(!writes.touches_all);
         assert_eq!(writes.masked, [[5; 32]].into());
         assert!(writes.units.is_empty());

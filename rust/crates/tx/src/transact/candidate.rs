@@ -471,14 +471,19 @@ impl<'a> Candidate<'a> {
         }).collect()
     }
 
-    /// Records the family erase for which this member owes a ledger entry.
-    pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase) {
+    /// Records the family erase for which this member owes a ledger entry, or its `part` where `more` follow.
+    pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase, part: u64, more: bool) {
         self.effects.push(Effect::FamilyErase {
             issuer: erase.issuer,
             position: erase.position,
             units: erase.units.iter().copied().collect(),
+            part,
+            more,
         });
     }
+
+    /// Records that later records name the versions of the units this one closes.
+    pub(super) fn owe_rows(&mut self, subjects: u64) { self.effects.push(Effect::RowsOwed { subjects }); }
 
     /// Closes a unit at this decision in the marker table.
     fn close_unit(&mut self, unit: &[u8]) -> Result<()> {

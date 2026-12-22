@@ -53,8 +53,13 @@ pub enum Effect {
     CensusIndex { table: TableRef, rows: Vec<(Iid, Vec<(Interval, u64)>)> },
     /// A fork family member's resolution of the erase by unit `issuer` issued at `position`, closing `units`: the
     /// record's [`Self::EraseVersions`] name the versions of the member's own history carrying one of them. It stages
-    /// no event, and owes the member's own ledger entry, which records the resolution.
-    FamilyErase { issuer: [u8; 16], position: u64, units: Vec<[u8; 32]> },
+    /// no event, and owes the member's own ledger entry, which records the resolution. Where one record cannot name every
+    /// version, `part` counts the records and `more` says that a later one names the rest and resolves the erase. The
+    /// `issuer` owes such records itself where its erase left its rows to them ([`Self::RowsOwed`]).
+    FamilyErase { issuer: [u8; 16], position: u64, units: Vec<[u8; 32]>, part: u64, more: bool },
+    /// The record closes its units and names none of the versions that carry them: later [`Self::FamilyErase`] records of the
+    /// same database do. They add at most `subjects` to what the readers of its ledger hold.
+    RowsOwed { subjects: u64 },
     FoldExpired {
         table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32],
         events: BTreeSet<rtdb_typed::submit::ExpiredEvent>,
@@ -77,7 +82,7 @@ impl Effect {
             Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. }
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
-            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. }
+            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
             | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
@@ -105,7 +110,8 @@ impl Effect {
     }
 
     pub fn is_erase(&self) -> bool {
-        matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. } | Self::FamilyErase { .. })
+        matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. } | Self::FamilyErase { .. }
+            | Self::RowsOwed { .. })
     }
 
     /// Whether this effect records a legal erase deadline, including closure of a unit with no matching row.
@@ -118,7 +124,7 @@ impl Effect {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
-            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::FoldExpired { .. }
+            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::FoldExpired { .. }
             | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
@@ -128,7 +134,7 @@ impl Effect {
         match self {
             Self::Put { .. } | Self::Delete { .. } | Self::DeletePlaced { .. } | Self::Erase { .. } | Self::EraseIid { .. }
             | Self::CountGroup { .. } => true,
-            Self::EraseVersions { .. } | Self::FamilyErase { .. } | Self::LineageAttach(_) | Self::BindingPremise { .. }
+            Self::EraseVersions { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::LineageAttach(_) | Self::BindingPremise { .. }
             | Self::FoldExpired { .. } | Self::Place { .. } | Self::CensusIndex { .. } => false,
         }
     }
@@ -290,7 +296,7 @@ mod tests {
 
     #[test]
     fn a_family_resolution_closes_every_digest_it_names() {
-        let resolution = [Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![UnitDigest::of(b"a").0, UnitDigest::of(b"b").0] }];
+        let resolution = [Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![UnitDigest::of(b"a").0, UnitDigest::of(b"b").0], part: 0, more: false }];
         assert_eq!(closed_by(&resolution), vec![UnitDigest::of(b"a"), UnitDigest::of(b"b")]);
         assert!(closed_by(&[]).is_empty());
     }
@@ -313,7 +319,7 @@ mod tests {
             table: grants.clone(), valid: Interval::ALL,
             cells: StructFields::from([("_id".to_owned(), Value::Binary(b"g2".to_vec())), ("holder".to_owned(), Value::Utf8("alice".into()))]),
         };
-        let erase = Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![[1; 32]] };
+        let erase = Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![[1; 32]], part: 0, more: false };
         let row = |key: &[u8]| 1u64 << DomainBucket::of_row(key).index();
         let holder = 1u64 << DomainBucket::of_value("holder", &Value::Utf8("alice".into())).unwrap().index();
 

@@ -462,6 +462,14 @@ impl ResolvedTransact {
         {
             return Err(invalid_record());
         }
+        // Only an adapter erase that names no version and closes a unit leaves its rows to later records.
+        let owed = self.effects.iter().filter(|effect| matches!(effect, Effect::RowsOwed { .. })).count();
+        if owed > 1 || owed == 1 && (self.adapter_frame.is_none() || crate::record_effect::closed_by(&self.effects).is_empty()
+            || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. })
+                || matches!(effect, Effect::EraseVersions { table, .. } if *table != crate::typed::routers::router_models_table())))
+        {
+            return Err(invalid_record());
+        }
         if let Some(delta) = &self.metadata.instant_series {
             delta.require_cut(self.receipt.timed_cut())?;
             if self.adapter_frame.is_none() || matches!(self.receipt.outcome, super::Outcome::Refused { .. }) {

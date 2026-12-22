@@ -273,7 +273,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "a family resolution's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)": "erasure: Some\\(crate::time_window::erase_by\\(cut\\.system_time, legal_erasure_bound\\)\\?\\),"
+        "a family resolution's receipt states the deadline of the bound its decision ran under, refused past the range (K11, G3)": "let erase_by = crate::time_window::erase_by\\(cut\\.system_time, legal_erasure_bound\\)\\?;\\s*let erase_by = first\\.map_or\\(erase_by, \\|first\\| erase_by\\.min\\(first\\.erase_by\\)\\)\\.max\\(cut\\.system_time\\);[\\s\\S]*?erasure: Some\\(erase_by\\),"
       }
     },
     {
@@ -329,7 +329,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a staged erase records the deadline its record's receipt stated (K11)": "Effect::FamilyErase\\ \\{\\ \\.\\.\\ \\}\\ =>\\ meta\\ =\\ meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?,"
+        "a staged erase records the deadline its record's receipt stated (K11)": "Effect::FamilyErase\\ \\{\\ \\.\\.\\ \\}\\ \\|\\ Effect::RowsOwed\\ \\{\\ \\.\\.\\ \\}\\ =>\\ meta\\ =\\ meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?,"
       }
     },
     {

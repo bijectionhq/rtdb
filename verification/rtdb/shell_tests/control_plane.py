@@ -1737,12 +1737,16 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "an erase whose rows nothing records can have ended one at any place",
-            "None => return Ok(None),", ("None => {}",),
+            "(unnamed || !self.shares_erase(member, issuer, position).await?)", ("unnamed",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "an erase by unit is proven on another history only past a resolution that lies in it",
             "mask, self.entries.is_some(), resolution)",
             ("mask, false, resolution)", "mask, self.entries.is_some(), mask)",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "an erase by unit is proven on another history only past a resolution that lies in it",
+            "IssuedRows::Owed => return None,", ("IssuedRows::Owed => return Some(ordered),",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "an erase by unit is proven on another history only past a resolution that lies in it",
@@ -1761,7 +1765,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "the rows a member inherited from a fork are named by that fork's resolution",
-            "{ entries.push((ancestor, at)); }", ("{}",),
+            "{ entries.extend(named.map(|at| (ancestor, at))); }", ("{}",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "an ended deadline is judged by a head read after its timers were listed",

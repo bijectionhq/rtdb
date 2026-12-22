@@ -4038,7 +4038,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     for member in [parked, suspended] {
         let resolved = erase_ledger::resolution(node.storage().store().as_ref(), node.storage().domain_name(), member.0, parent.0, erased.position())
             .await.unwrap();
-        assert_eq!(resolved, None, "no member resolved the erase");
+        assert_eq!(resolved.last, None, "no member resolved the erase");
     }
     let purged = reader.erase_status(erased, &current, None).await.unwrap();
     settlement.observe(&receipt, purge_verdict(&purged)).unwrap_or_else(|violation| panic!("{violation}"));

@@ -238,7 +238,8 @@ class TransactionShellTests(ShellCase):
             ('hold-gate-per-unit', 'HG2 the fence refuses a transaction only for a matching written unit or a conservative all-unit erase (REDESIGNED \u00a72.10-H.18: the union over the applicable instances, every unit while a publication applies)',
              'GatedFrame::Transaction(writes) if gating.meets(writes) => return Err(fenced())', ('GatedFrame::Transaction(_) => return Err(fenced())',)),
             ('hold-gate-per-unit', 'H.9.1 an EraseVersions batch without a bound family erase intersects every fence',
-             'written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));', ('written.touches_all = false;',)),
+             'written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. } | Effect::RowsOwed { .. }));',
+             ('written.touches_all = false;', 'written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));')),
             ('hold-gate-per-unit', 'HG2 K9 checks written units while masking units participate only in fence matching',
              '=> Some(&writes.units),', ('=> Some(&writes.masked),',)),
             ('hold-gate-per-unit', 'HG2 an ancestor mark advance only refuses affected decisions writing a unit that ancestor closed (REDESIGNED \u00a72.10-H.1.3, H.17.2(1), H.19 G8)',
@@ -337,8 +338,8 @@ class TransactionShellTests(ShellCase):
         shell = "scoped-erase"
         for law, original, mutants in (
             ('a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)',
-             'Ok(matches!(state, ErasureState::Purged { .. }))',
-             ('Ok(true)', 'Ok(matches!(state, ErasureState::Pending { .. }))')),
+             'Ok(state) => Ok(observed(state)),',
+             ('Ok(_) => Ok(Some(Timestamp::MIN)),',)),
             ('the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)',
              'match self.settlement(position, entry).await? {\n            Settlement::Purged(settled) => settled,',
              ('match Settlement::Pending {\n            Settlement::Purged(settled) => settled,',)),
@@ -681,10 +682,10 @@ class TransactionShellTests(ShellCase):
     def test_member_resolution_requires_an_exact_attachment_digest(self):
         law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
         for original, mutants in (
-            ("units.iter().map(index::digest_entries).collect();\n    carrying_versions",
-             ("Vec::new();\n    carrying_versions",)),
-            ("|carried| carried.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))",
-             ("|_| true", "|carried| carried.iter().all(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))")),
+            ("units.iter().map(index::digest_entries).collect();\n    let erased",
+             ("Vec::new();\n    let erased",)),
+            ("carried.iter().any(erased)", ("true", "carried.iter().all(erased)")),
+            ("if !whole { return Ok((part, true)); }", ("if !whole { return Ok((part, false)); }",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
@@ -1785,9 +1786,9 @@ class TransactionShellTests(ShellCase):
              "        self.refresh_ledgers_now().await?;\n        self.resolve_family_erasures().await\n    }",
              "        self.refresh_ledgers().await?;\n        self.resolve_family_erasures().await\n    }"),
             ("local member resolution uses ordered apply and marks the result (R56 K12)",
-             "for erase in self.database.erasure_reader.current().unresolved() {", "for erase in [] {"),
+             "for erase in self.database.erasure_reader.current().unresolved() { self", "for erase in [] { self"),
             ("local member resolution uses ordered apply and marks the result (R56 K12)",
-             "                self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;\n", ""),
+             "            self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;\n", ""),
             ("a serial write decision holds the family closure before it reads (R5b)",
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_fresh_premises(premises)?;\n        closure?;",
              "self.database.require_fresh_premises(premises)?;"),
@@ -5128,8 +5129,8 @@ class TransactionShellTests(ShellCase):
             ("a family resolution transfers only its current expired event into the same lowered effects",
              "expiry_fold_projections(defined, at.0)", "expiry_fold_projections(&definitions[&table], i64::MIN)"),
             ("the family resolution applies the carry at the assigned erase cut",
-             "resolution_ops(view, &resolution.erase.units, cut)?",
-             "resolution_ops(view, &resolution.erase.units, view.cut)?"),
+             "resolution_ops(view, &resolution.erase.units, cut, resolution.budget)?",
+             "resolution_ops(view, &resolution.erase.units, view.cut, resolution.budget)?"),
             ("the family resolution applies the carry at the assigned erase cut",
              "candidate.execute_adapter(ops, Engine::writes())?;",
              "let _ = ops;"),

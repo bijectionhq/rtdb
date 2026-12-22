@@ -5,7 +5,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "H.9.1 an EraseVersions batch without a bound family erase intersects every fence": "if family_erase \\{[\\s\\S]*?written.masked.extend\\(units\\);[\\s\\S]*?else \\{\\s*written.touches_all = effects.iter\\(\\).any\\(\\|effect\\| matches!\\(effect, Effect::EraseVersions \\{ \\.\\. \\}\\)\\);"
+        "H.9.1 an EraseVersions batch without a bound family erase intersects every fence": "if family_erase \\{[\\s\\S]*?written.masked.extend\\(units\\);[\\s\\S]*?else \\{\\s*written.touches_all = effects.iter\\(\\).any\\(\\|effect\\| matches!\\(effect, Effect::EraseVersions \\{ \\.\\. \\} \\| Effect::RowsOwed \\{ \\.\\. \\}\\)\\);"
       }
     },
     {

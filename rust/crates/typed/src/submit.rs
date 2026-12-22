@@ -1882,6 +1882,9 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
+    /// Whether an erase of more versions than one record names may close its units and leave them to later records
+    /// ([`crate::erase::parts`]). Only a store that writes those records by itself answers true.
+    fn erases_in_parts(&self) -> bool { false }
     /// Additional versions the selected erase must capture under a hold, from a complete family cut held through the decision.
     fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<FamilyHoldVersion>, Refusal>;
     /// A prefetched predecessor loads generated hold destinations before the judge reads their versions.

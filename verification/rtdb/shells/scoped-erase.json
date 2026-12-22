@@ -39,7 +39,7 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)": "match self\\.state\\(erased, &committed, None, [|]_[|] 0\\)\\.await \\{\\s*Ok\\(state\\) => Ok\\(matches!\\(state, ErasureState::Purged \\{ [.]\\. \\}\\)\\)"
+        "a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)": "match self\\.state\\(erased, &committed, None, [|]_[|] 0\\)\\.await \\{\\s*Ok\\(state\\) => Ok\\(observed\\(state\\)\\),"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "let\\s+Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge,\\s*settlement,\\s*family_mask_digest\\s*\\}\\s*=\\s*match\\s+self\\.settlement\\(position,\\s*entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,"
+        "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "let\\s+Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge,\\s*settlement,\\s*family_mask_digest,\\s*parts\\s*\\}\\s*=\\s*match\\s+self\\.settlement\\(position,\\s*entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,"
       }
     },
     {

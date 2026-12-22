@@ -103,7 +103,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "the family resolution applies the carry at the assigned erase cut": "let ops = super::super::adapter_resolve::erasure::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\)\\?;\\s*candidate\\.execute_adapter\\(ops, Engine::writes\\(\\)\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase\\);"
+        "the family resolution applies the carry at the assigned erase cut": "let \\(ops, more\\) = super::super::adapter_resolve::erasure::resolution_ops\\(view, &resolution\\.erase\\.units, cut, resolution\\.budget\\)\\?;\\s*candidate\\.execute_adapter\\(ops, Engine::writes\\(\\)\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase, resolution\\.part, more\\);"
       }
     },
     {

@@ -1419,6 +1419,7 @@ fn materialize<'v, V: Predecessor>(
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
     let mut held_losses = BTreeMap::new();
+    let rows_owed = crate::erase::parts::deferred(view, condition.is_empty(), ops)?.is_some();
     let mut issued_bindings = BTreeMap::new();
     let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
@@ -1726,6 +1727,8 @@ fn materialize<'v, V: Predecessor>(
                     if !crate::erase::binding::is_system_table(&table) && let Some(row) = &current {
                         judged.require_visible(&table, row)?;
                     }
+                    // The closed units hide every row already, and later records name them and settle what they were charged.
+                    if rows_owed { continue; }
                     let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,

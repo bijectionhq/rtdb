@@ -371,7 +371,7 @@ pub(crate) mod tests {
         let database = DatabaseId::from_uuid(issuer);
         let entry = Entry {
             number: 1, erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0], recovery_bucket: None,
-            inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
+            inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![], rows_owed: false, part_of: None,
             purged_generations: Default::default(), kept_totals: BTreeSet::new(),
             custody_edep: None, page_set: 0, held_losses: Default::default(),
         };

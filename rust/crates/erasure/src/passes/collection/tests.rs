@@ -2226,10 +2226,10 @@ mod erase_retirement {
     async fn publish_erase(ledger: &EraseLedger, writer: &UnitStore, position: u64, units: &[[u8; 32]], generations: PurgedGenerations) {
         ledger.write_with_kept_totals(writer, OwedEntry {
             held_losses: Default::default(), after: None, erase_ordinals: Default::default(),
-            position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[], places: &BTreeSet::new(), units, resolves: &[],
+            position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[], places: &BTreeSet::new(), units, resolves: &[], rows_owed: false, part_of: None,
             scope: SCOPE.to_vec(), inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }, BTreeSet::new(), generations, None).await.unwrap();
-        ledger.publish_and_mark(position, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), time: ERASED, ordinals: &BTreeSet::new(), units, resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
+        ledger.publish_and_mark(position, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), time: ERASED, ordinals: &BTreeSet::new(), units, resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
     }
 
     async fn receipt(cell: &Fixture, position: u64, held: u64, child_settled: bool) -> ArchivedPurge {
@@ -2320,10 +2320,10 @@ mod erase_retirement {
         lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         ledger.write(&writer, OwedEntry {
             held_losses: Default::default(), after: None, erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
-            erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope: vec![DATABASE],
+            erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
             inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }).await.unwrap();
-        ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
+        ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
         let mask = observed_receipt(&cell, 8).await.evidence.family_mask_digest;
         let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
         let committed = records.committed(8).await.unwrap().unwrap();
@@ -2392,7 +2392,7 @@ mod erase_retirement {
         let resolve = async |member: Uuid, position| {
             EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), member, cell.erasure.masking_marks().cloned()).write(&writer, OwedEntry {
                 held_losses: Default::default(), erase_ordinals: Default::default(), position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[],
-                places: &BTreeSet::new(), units: &[], after: None, resolves: &[(DATABASE.into_bytes(), 8)], scope: vec![member],
+                places: &BTreeSet::new(), units: &[], after: None, resolves: &[(DATABASE.into_bytes(), 8)], rows_owed: false, part_of: None, scope: vec![member],
                 inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
             }).await.unwrap();
         };
@@ -2404,6 +2404,35 @@ mod erase_retirement {
         resolve(CHILD, 3).await;
         assert_eq!(naming(leaf).await, Some(vec![(DATABASE, 8), (leaf, 5), (CHILD, 3)]));
         assert_eq!(naming(CHILD).await, Some(vec![(DATABASE, 8), (CHILD, 3)]), "nothing below a member names its rows");
+    }
+
+    /// An erase that left its rows to later entries has them all named only once the last one stands, for the issuer and for a
+    /// member, and the parts of a member's own resolution count too.
+    #[tokio::test]
+    async fn the_entries_that_name_the_rows_of_an_erase_in_parts_are_known_only_with_the_last() {
+        let (cell, _, writer) = retirement_fixture();
+        let store = cell.store.as_ref();
+        lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        let erase = (DATABASE.into_bytes(), 8);
+        let write = async |member: Uuid, position, units: &[[u8; 32]], resolves: &[([u8; 16], u64)], rows_owed, part_of| {
+            EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), member, cell.erasure.masking_marks().cloned()).write(&writer, OwedEntry {
+                held_losses: Default::default(), erase_ordinals: Default::default(), position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[],
+                places: &BTreeSet::new(), units, after: None, resolves, rows_owed, part_of, scope: vec![member],
+                inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+            }).await.unwrap();
+        };
+        write(DATABASE, 8, &[[1; 32]], &[], true, None).await;
+        let entry = erase_ledger::entry(store, DOMAIN, DATABASE, 8).await.unwrap();
+        let naming = async |member| crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE))
+            .naming_entries(member, DATABASE, 8, &entry).await.unwrap();
+        assert_eq!(naming(DATABASE).await, None);
+        write(DATABASE, 9, &[], &[], false, Some(erase)).await;
+        write(CHILD, 4, &[], &[], false, Some(erase)).await;
+        write(CHILD, 5, &[[1; 32]], &[erase], false, None).await;
+        assert_eq!((naming(DATABASE).await, naming(CHILD).await), (None, None), "the issuer still owes rows");
+        write(DATABASE, 10, &[[1; 32]], &[erase], false, None).await;
+        assert_eq!(naming(DATABASE).await, Some(vec![(DATABASE, 8), (DATABASE, 9), (DATABASE, 10)]));
+        assert_eq!(naming(CHILD).await, Some(vec![(DATABASE, 8), (DATABASE, 9), (DATABASE, 10), (CHILD, 4), (CHILD, 5)]));
     }
 
     /// A birth attempt outlived its fork edge. Its parent is dropped and swept, and then it asks for the link. The parent's
@@ -2774,10 +2803,10 @@ mod erase_retirement {
             }
             ledger.write(&writer, OwedEntry {
                 held_losses: Default::default(), after: None, erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
-                erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope: vec![DATABASE],
+                erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
                 inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
             }).await.unwrap();
-            ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
+            ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
             let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
             let committed = records.committed(8).await.unwrap().unwrap();
             let erased = Cut::new(DATABASE.into_bytes(), 8);
@@ -2856,10 +2885,10 @@ mod erase_retirement {
         let scope = std::iter::once(DATABASE).chain(lineage::descendants(&cell.store, DATABASE).await.unwrap()).collect();
         ledger.write(&writer, OwedEntry {
             held_losses: Default::default(), after: None, erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
-            erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope,
+            erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope,
             inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }).await.unwrap();
-        ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
+        ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
         let _ = observed_receipt(&cell, 8).await;
         let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
         let committed = records.committed(8).await.unwrap().unwrap();

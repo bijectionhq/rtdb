@@ -120,15 +120,20 @@ impl<'a> ErasureRecords<'a> {
 
     /// Whether the erase at `position` settled (SHARD-v2 §2, R1), by the settlement [`Self::state`] reports `Purged` by. Its
     /// issuer says so only from the published receipt ([`Self::archive_settled`]). An erase with no committed entry has none.
-    pub async fn purge_landed(&self, position: u64) -> Result<bool> {
-        if self.retired(position).await?.is_some() {
-            return Ok(true);
-        }
-        let Some(committed) = self.committed(position).await? else { return Ok(false) };
+    pub async fn purge_landed(&self, position: u64) -> Result<bool> { Ok(self.settled_at(position).await?.is_some()) }
+
+    /// When the erase at `position` settled ([`Self::purge_landed`]), `None` while it has not.
+    async fn settled_at(&self, position: u64) -> Result<Option<Timestamp>> {
+        let observed = |state: ErasureState| match state {
+            ErasureState::Purged { observed, .. } => Some(observed),
+            _ => None,
+        };
+        if let Some(retired) = self.retired(position).await? { return Ok(observed(retired.state)); }
+        let Some(committed) = self.committed(position).await? else { return Ok(None) };
         let erased = Basis::new(self.issuer.into_bytes(), position);
         match self.state(erased, &committed, None, |_| 0).await {
-            Ok(state) => Ok(matches!(state, ErasureState::Purged { .. })),
-            Err(error) if error.code == crate::errors::ERASE_STAGING_HELD => Ok(false),
+            Ok(state) => Ok(observed(state)),
+            Err(error) if error.code == crate::errors::ERASE_STAGING_HELD => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -154,7 +159,7 @@ impl<'a> ErasureRecords<'a> {
         let target = rtdb_history::erasure_time::purge_target(entry.t_e).unwrap_or(erase_by);
         // The issuer's committed entry is the family mask: every member's reads admit it without resolving the erase.
         let family_masked = true;
-        let Settled { routers, kept_totals, purge, settlement, family_mask_digest } = match self.settlement(position, entry).await? {
+        let Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts } = match self.settlement(position, entry).await? {
             Settlement::Purged(settled) => settled,
             Settlement::Pending => return Ok(ErasureState::Pending {
                 erased, target, erase_by, family_masked, replica_unavailable_regions: Default::default(),
@@ -195,7 +200,7 @@ impl<'a> ErasureRecords<'a> {
         evidence.lost_regions = lost.destroyed;
         let settled = evidence.record_at();
         match (purge_standing(settled.is_some(), !lost.outstanding.is_empty()), settled) {
-            (PurgeStanding::Purged, Some(observed)) => Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence }),
+            (PurgeStanding::Purged, Some(observed)) => Ok(ErasureState::Purged { erased, observed: observed.max(parts), target, erase_by, evidence }),
             (standing, _) => {
                 let mut regions = BTreeMap::new();
                 if standing == PurgeStanding::SourceOutstanding {
@@ -355,7 +360,30 @@ impl<'a> ErasureRecords<'a> {
         if settlement.members.keys().any(|db| !purge.logs.contains_key(&db.uuid())) {
             return Ok(Settlement::Pending);
         }
-        Ok(Settlement::Purged(Settled { routers, kept_totals, purge, settlement, family_mask_digest }))
+        let Some(parts) = self.parts_settled(position, entry, &settlement).await? else { return Ok(Settlement::Pending) };
+        Ok(Settlement::Purged(Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts }))
+    }
+
+    /// When the last entry settled that names rows of the erase by unit at `position` in place of its own: those of an issuer
+    /// that left its rows to them, and those of a member whose resolution took several. `Timestamp::MIN` where no database
+    /// has any, and `None` while one is not settled. A database that is gone holds none of the rows.
+    async fn parts_settled(&self, position: u64, entry: &Entry, settlement: &DurableSettlement) -> Result<Option<Timestamp>> {
+        let mut settled = Timestamp::MIN;
+        if entry.units.is_empty() || !entry.resolves.is_empty() { return Ok(Some(settled)); }
+        for (database, discharge) in &settlement.members {
+            if matches!(discharge, MemberDischarge::Disposed { .. }) { continue; }
+            let member = database.uuid();
+            let resolution = erase_ledger::resolution(self.store, self.domain, member, self.issuer, position).await?;
+            let owes = member == self.issuer && entry.rows_owed;
+            if !owes && resolution.parts.is_empty() { continue; }
+            let Some(entries) = resolution.entries() else { return Ok(None) };
+            let records = ErasureRecords::new(self.store, self.domain, member, self.marks);
+            for at in entries {
+                let Some(observed) = Box::pin(records.settled_at(at)).await? else { return Ok(None) };
+                settled = settled.max(observed);
+            }
+        }
+        Ok(Some(settled))
     }
 
     /// The family purge receipt of the originating erase by unit at `position` ([`settle`]), with the progress records of
@@ -419,6 +447,8 @@ struct Settled {
     purge: MemberPurge,
     settlement: DurableSettlement,
     family_mask_digest: [u8; 32],
+    /// When the last of the other entries that name its rows settled ([`ErasureRecords::parts_settled`]).
+    parts: Timestamp,
 }
 
 enum Settlement {

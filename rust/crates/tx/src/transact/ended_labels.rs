@@ -85,7 +85,8 @@ fn slice(valid: Interval) -> ValidTime {
 /// unknown, and the batch concerns every label scope.
 pub(super) fn ends_unknown_labels(base: &HeadState, metadata: &super::Metadata, effects: &[crate::record_effect::Effect]) -> bool {
     // An ancestor's erase already hides the inherited rows it reached, whose labels this member can no longer read.
-    let resolves = effects.iter().any(|effect| matches!(effect, crate::record_effect::Effect::FamilyErase { .. }))
+    // An erase that leaves its rows to later records ends rows it does not name.
+    let resolves = effects.iter().any(|effect| matches!(effect, crate::record_effect::Effect::FamilyErase { .. } | crate::record_effect::Effect::RowsOwed { .. }))
         && base.meta.has_visibility_history();
     resolves || metadata.defines().iter().any(|(table, definition)| {
         base.meta.table(table).is_some_and(|before| {

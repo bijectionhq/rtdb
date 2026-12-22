@@ -160,6 +160,8 @@ impl Collector {
         let chain: Vec<_> = std::iter::once(member).chain(self.ancestors(member).await?).collect();
         let mark = erase_ledger::mark(store, domain, self.storage.masking_marks(), &chain).await?;
         let masks = erase_ledger::chain_erasures(store, domain, &chain, &mark).await?;
+        // The review runs all the same where the node has no room, as every reader of the ledgers does.
+        let _charge = self.storage.options().memory.try_reserve(masks.subjects().saturating_mul(erase_ledger::SUBJECT_BYTES as usize));
         let masks = current.as_ref().map(|(_, image)| image.source_erasures(&masks));
         let live = current.as_ref().zip(masks.as_ref()).map(|((catalog, image), masks)| LiveRows {
             census: image.census_fold(), tables: catalog.table_catalog(), masks, keys: &keys, reflected_at,

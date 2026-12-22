@@ -301,6 +301,15 @@ message Effect {
     optional bytes issuer = 1;
     optional uint64 position = 2;
     repeated bytes units = 3;
+    // The number of this part, from 0, where one record does not name every version. Left out for 0.
+    optional uint64 part = 4;
+    // Whether a later record names the rest, so this one resolves nothing. Left out for false.
+    optional bool more = 5;
+  }
+  // An erase by unit that closed its units and leaves the versions that carry them to later `family_erase` records of the
+  // same database. `subjects` is how much those add to what the ledger's readers hold.
+  message RowsOwed {
+    optional uint64 subjects = 1;
   }
   // SHARD-v2 §5.1 K2, K4, K6 (R56): a change of the anchor table row of the unit whose digest is `unit`, kept and folded at
   // the owner of the unit's anchor cell. A place is no bytes for home, its 4-byte iid prefix otherwise.
@@ -387,6 +396,7 @@ message Effect {
     Closure closure = 14;
     BindingPremise binding_premise = 15;
     LineageAttach lineage_attach = 16;
+    RowsOwed rows_owed = 17;
   }
 }
 
@@ -2106,4 +2116,6 @@ message ResolutionAdmission {
   optional bytes issuer = 1;
   optional uint64 position = 2;
   repeated bytes units = 3;
+  // The part of the resolution, left out for 0.
+  optional uint64 part = 4;
 }

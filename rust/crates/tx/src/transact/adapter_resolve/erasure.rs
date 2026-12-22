@@ -107,14 +107,81 @@ pub async fn retained_hold_versions(
     Ok(versions)
 }
 
-/// Every stored version, in every typed table, that carries a unit whose digest is one of `units` and that no erase
-/// already hides: what a fork family member's resolution of a family erase names, holding the units' digests alone.
+/// The versions one part of a resolution names, by row, each with the units of its postings that no later part needs.
+type Part = BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)>;
+
+/// The rows one decision reads before it looks whether its part is full.
+const PART_READ_ROWS: usize = 4096;
+
+/// The first stored versions, in the order of their tables and keys, that carry a unit whose digest is one of `units` and
+/// that no erase already hides, up to about `budget` bytes of a record, and whether more follow. This is what a resolution of a
+/// family erase names, holding the units' digests alone.
 /// The versions its ancestors' histories hold are hidden already, by the entries of the erases that named them, so
 /// only those of its own history are found. An ancestor's erase of the same row and unit hides no posting of the member's
-/// own here ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]).
-fn digest_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<UnitVersion>> {
+/// own here ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]). A part named nothing twice for the
+/// same reason: the masks of the parts before it hide what they named.
+fn part_versions(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>, budget: u64,
+) -> Result<(Part, bool)> {
     let ranges: Vec<KeyRange> = units.iter().map(index::digest_entries).collect();
-    carrying_versions(view, definitions, &ranges, |carried| carried.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))
+    let erased = |unit: &Vec<u8>| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0);
+    let dropped = dropped_typed_tables(view, definitions);
+    let mut rows = Vec::new();
+    for (name, defined, keys) in carrying_keys(view, definitions, &dropped, &ranges)? {
+        rows.extend(keys.into_iter().map(|key| (name, defined, key)));
+    }
+    let mut left = PartRoom { budget, spent: 0 };
+    let mut part = Part::new();
+    for chunk in rows.chunks(PART_READ_ROWS) {
+        let mut tables = BTreeMap::<&TableName, (Option<&Defined>, BTreeSet<Vec<u8>>)>::new();
+        for (name, defined, key) in chunk { tables.entry(*name).or_insert_with(|| (*defined, BTreeSet::new())).1.insert(key.clone()); }
+        let read = all_read(tables.into_iter().map(|(name, (defined, keys))| Ok((name, defined, points(view, &name.table_ref(), keys)?))))?;
+        let mut found = Vec::new();
+        for (name, defined, rows) in read {
+            carriers(view, name, defined, rows, &|carried: &BTreeSet<Vec<u8>>| carried.iter().any(erased), &mut found)?;
+        }
+        let mut carrying = BTreeMap::<(TableName, Vec<u8>), BTreeMap<VersionAt, BTreeSet<Vec<u8>>>>::new();
+        for version in found {
+            carrying.entry((version.table, version.key)).or_default()
+                .insert(version.version, version.units.into_iter().filter(|unit| erased(unit)).collect());
+        }
+        for (row, versions) in carrying {
+            let Some((named, postings, whole)) = left.take(row.1.len(), versions) else { return Ok((part, true)) };
+            part.insert(row, (named, postings));
+            if !whole { return Ok((part, true)); }
+        }
+    }
+    Ok((part, false))
+}
+
+/// The room one part has left.
+struct PartRoom {
+    budget: u64,
+    spent: u64,
+}
+
+impl PartRoom {
+    /// The oldest of one row's `versions` that still fit, the units of them that no version left behind carries, and whether
+    /// that is all of them. `None` where the part is full. An empty part always takes one version, so each part advances.
+    fn take(
+        &mut self, key: usize, versions: BTreeMap<VersionAt, BTreeSet<Vec<u8>>>,
+    ) -> Option<(BTreeSet<VersionAt>, BTreeSet<Vec<u8>>, bool)> {
+        use rtdb_typed::erase::parts::{VERSION_BYTES, row_bytes};
+        let units: BTreeSet<Vec<u8>> = versions.values().flatten().cloned().collect();
+        let row = row_bytes(key, &units);
+        let room = self.budget.saturating_sub(self.spent).saturating_sub(row) / VERSION_BYTES;
+        let room = match usize::try_from(room).unwrap_or(usize::MAX) {
+            0 if self.spent != 0 => return None,
+            room => room.max(1),
+        };
+        // A long history does not start in a part that others filled: only a row no part holds whole is split.
+        if room < versions.len() && self.spent != 0 { return None; }
+        let whole = room >= versions.len();
+        let kept: BTreeSet<Vec<u8>> = versions.values().skip(room).flatten().cloned().collect();
+        let named: BTreeSet<VersionAt> = versions.into_keys().take(room).collect();
+        self.spent = self.spent.saturating_add(row).saturating_add(VERSION_BYTES * named.len() as u64);
+        Some((named, units.difference(&kept).cloned().collect(), whole))
+    }
 }
 
 /// The typed tables whose newest definition is a drop. Their rows and their unit postings stay stored, and nothing but
@@ -135,49 +202,64 @@ fn carrying_versions(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&BTreeSet<Vec<u8>>) -> bool,
 ) -> Result<Vec<UnitVersion>> {
     let dropped = dropped_typed_tables(view, definitions);
+    let carrying = carrying_keys(view, definitions, &dropped, ranges)?;
+    let read = all_read(carrying.into_iter().map(|(name, defined, keys)| Ok((name, defined, points(view, &name.table_ref(), keys)?))))?;
+    let mut found = Vec::new();
+    for (name, defined, rows) in read { carriers(view, name, defined, rows, &carries, &mut found)?; }
+    Ok(found)
+}
+
+/// Each typed table, a dropped one without its definition, and the storage keys the `units` index entries in `ranges` name.
+#[allow(clippy::type_complexity)]
+fn carrying_keys<'d>(
+    view: &View<'_>, definitions: &'d BTreeMap<TableName, Defined>, dropped: &'d [TableName], ranges: &[KeyRange],
+) -> Result<Vec<(&'d TableName, Option<&'d Defined>, BTreeSet<Vec<u8>>)>> {
     let tables = definitions.iter().map(|(name, defined)| (name, Some(defined))).chain(dropped.iter().map(|name| (name, None)));
-    let carrying = all_read(tables.map(|(name, defined)| {
+    all_read(tables.map(|(name, defined)| {
         let entries = seeks(view, &Index::Units.of(name), ranges.iter().cloned())?;
         let keys: BTreeSet<Vec<u8>> = entries.into_iter().flatten().filter_map(|(entry, _)| index::unit_row(entry)).collect();
         Ok((name, defined, keys))
-    }))?;
-    let read = all_read(carrying.into_iter().map(|(name, defined, keys)| Ok((name, defined, points(view, &name.table_ref(), keys)?))))?;
-    let mut found = Vec::new();
-    for (name, defined, rows) in read {
-        let table = name.table_ref();
-        let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
-        for (key, events) in rows {
-            let id = &key;
-            // A version an erase already hides is dropped, and one an erase by unit named reads as its tombstone, so
-            // neither is found again; nothing below an erase of the whole entity is found either, whether or not its
-            // masks are loaded yet.
-            for event in unerased_carriers(unmasked_generation(view, &table, 0, events)) {
-                let (units, row) = match &event.operation {
-                    StoredOperation::Put(stored) => {
-                        let current = generation == 0 || cells::written_position(stored).is_some_and(|position| position >= generation);
-                        match defined.filter(|_| current) {
-                            Some(defined) => {
-                                let row = cells::row(defined, id, event.valid_time, stored)?;
-                                (row.units.clone(), Some(row))
-                            }
-                            None => (cells::attached_units(stored, name)?, None),
+    }))
+}
+
+/// Adds to `found` each version of the read `rows` of one table that `carries` and that no erase already hides.
+fn carriers(
+    view: &View<'_>, name: &TableName, defined: Option<&Defined>, rows: Vec<(Vec<u8>, &[StoredEvent])>,
+    carries: &impl Fn(&BTreeSet<Vec<u8>>) -> bool, found: &mut Vec<UnitVersion>,
+) -> Result<()> {
+    let table = name.table_ref();
+    let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
+    for (key, events) in rows {
+        let id = &key;
+        // A version an erase already hides is dropped, and one an erase by unit named reads as its tombstone, so
+        // neither is found again; nothing below an erase of the whole entity is found either, whether or not its
+        // masks are loaded yet.
+        for event in unerased_carriers(unmasked_generation(view, &table, 0, events)) {
+            let (units, row) = match &event.operation {
+                StoredOperation::Put(stored) => {
+                    let current = generation == 0 || cells::written_position(stored).is_some_and(|position| position >= generation);
+                    match defined.filter(|_| current) {
+                        Some(defined) => {
+                            let row = cells::row(defined, id, event.valid_time, stored)?;
+                            (row.units.clone(), Some(row))
                         }
+                        None => (cells::attached_units(stored, name)?, None),
                     }
-                    StoredOperation::Delete(units) => (units.iter().map(<[u8]>::to_vec).collect(), None),
-                    StoredOperation::Erase | StoredOperation::Redacted => continue,
-                };
-                if carries(&units) {
-                    let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
-                    let origin = match &event.operation {
-                        StoredOperation::Put(_) => rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position()),
-                        _ => version.version,
-                    };
-                    found.push(UnitVersion { table: name.clone(), key: key.clone(), version, units, row, origin });
                 }
+                StoredOperation::Delete(units) => (units.iter().map(<[u8]>::to_vec).collect(), None),
+                StoredOperation::Erase | StoredOperation::Redacted => continue,
+            };
+            if carries(&units) {
+                let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
+                let origin = match &event.operation {
+                    StoredOperation::Put(_) => rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position()),
+                    _ => version.version,
+                };
+                found.push(UnitVersion { table: name.clone(), key: key.clone(), version, units, row, origin });
             }
         }
     }
-    Ok(found)
+    Ok(())
 }
 
 /// The bound rows a resolution has read, at its erase time.
@@ -210,16 +292,14 @@ fn settle_ended(
 
 /// The operations of a member's resolution at `cut`: the erase of each version of its own history carrying one of `units`,
 /// with the change entry of each row it erases, the expiry carries of the rows that ends, and the ledger rows of the
-/// bounds that charged them.
-pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, cut: Cut) -> Result<Lowered> {
+/// bounds that charged them. They name about `budget` bytes of versions, and the answer says whether a later part has more
+/// to name.
+pub(in crate::transact) fn resolution_ops(
+    view: &View<'_>, units: &BTreeSet<[u8; 32]>, cut: Cut, budget: u64,
+) -> Result<(Lowered, bool)> {
     let at = cut.system_time;
     let definitions = definitions(view)?;
-    let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
-    for found in digest_versions(view, &definitions, units)? {
-        let (versions, carried) = rows.entry((found.table.clone(), found.key.clone())).or_default();
-        versions.insert(found.version);
-        carried.extend(found.units.iter().filter(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).cloned());
-    }
+    let (rows, more) = part_versions(view, &definitions, units, budget)?;
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried))| {
         // A dropped table shows no row, so nothing visible ends and no bound or expiry is settled.
         let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, false, Vec::new(), Vec::new())) };
@@ -271,7 +351,39 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
         batch = batch.other(EngineOp::FoldExpired { table, place, projection, events });
     }
     let settled = settle_ended(view, &definitions, &ended, at)?;
-    lowered(lower_onto(batch, &settled, at, &placed)?)
+    Ok((lowered(lower_onto(batch, &settled, at, &placed)?)?, more))
+}
+
+#[cfg(test)]
+mod part_tests {
+    use super::*;
+
+    fn history(versions: std::ops::Range<u64>, unit: impl Fn(u64) -> &'static [u8]) -> BTreeMap<VersionAt, BTreeSet<Vec<u8>>> {
+        versions.map(|at| (VersionAt { system_from: Timestamp(at as i64), version: at, ordinal: 0 }, [unit(at).to_vec()].into())).collect()
+    }
+
+    /// A row that no part holds whole is named over several, and the posting of a unit goes with the last version that
+    /// carries it: a posting erased earlier would hide the rest from the next part, and one left behind keeps the unit's name.
+    #[test]
+    fn a_long_history_is_split_and_each_posting_goes_with_its_last_version() {
+        let unit = |at| if at < 2 { b"old".as_slice() } else { b"new" };
+        let units: BTreeSet<Vec<u8>> = [b"old".to_vec(), b"new".to_vec()].into();
+        let budget = rtdb_typed::erase::parts::row_bytes(4, &units) + 3 * rtdb_typed::erase::parts::VERSION_BYTES;
+        let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, history(0..5, unit)).unwrap();
+        assert_eq!(named.iter().map(|version| version.version).collect::<Vec<_>>(), [0, 1, 2]);
+        assert_eq!((postings, whole), ([b"old".to_vec()].into(), false));
+        let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, history(3..5, unit)).unwrap();
+        assert_eq!((named.len(), postings, whole), (2, [b"new".to_vec()].into(), true));
+    }
+
+    #[test]
+    fn a_full_part_takes_no_other_row_and_an_empty_one_always_takes_a_version() {
+        let unit = |_| b"gone".as_slice();
+        let mut room = PartRoom { budget: 1, spent: 0 };
+        let (named, _, whole) = room.take(4, history(0..2, unit)).unwrap();
+        assert_eq!((named.len(), whole), (1, false));
+        assert!(room.take(4, history(0..1, unit)).is_none());
+    }
 }
 
 /// The versions of one entity's `events` that can carry a unit, newest first, above its newest erase marker: an erase of

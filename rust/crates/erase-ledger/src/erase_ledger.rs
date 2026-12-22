@@ -150,6 +150,14 @@ pub struct Entry {
     /// the erase's units. Empty for an erase the database issued itself, which every other member of its family owes
     /// such a resolution once it closed a unit.
     pub resolves: Vec<([u8; 16], u64)>,
+    /// Whether this erase by unit closed its units and named none of its rows yet. Later entries of the same ledger name them,
+    /// and the last of those resolves this erase.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rows_owed: bool,
+    /// The erase by unit whose rows this entry names in part, by its issuer and position. The entry that resolves the erase
+    /// follows in the same ledger. To its own ledger a part is an erase of exact versions like any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_of: Option<([u8; 16], u64)>,
     /// Identities of payload-free carries applied with this erase by its owner.
     #[serde(default)]
     pub kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
@@ -195,6 +203,11 @@ impl Entry {
         if self.resolves.is_empty() {
             erased.issue_family(*issuer.as_bytes(), position, self.units.iter().copied());
         }
+        if self.rows_owed {
+            erased.owe_rows(*issuer.as_bytes(), position);
+            erased.record_part(*issuer.as_bytes(), position, self.erase_by);
+        }
+        if let Some((family, at)) = self.part_of { erased.record_part(family, at, self.erase_by); }
         for (family, at) in &self.resolves { erased.resolve(*family, *at, Version(position)); }
         Ok(())
     }
@@ -804,6 +817,10 @@ pub struct Issued<'a> {
     pub units: &'a [[u8; 32]],
     /// The family erases it resolves, each by issuer and position.
     pub resolves: &'a [([u8; 16], u64)],
+    /// Whether later entries name its rows.
+    pub rows_owed: bool,
+    /// The erase by unit whose rows it names in part.
+    pub part_of: Option<([u8; 16], u64)>,
     pub rows: Rows<'a>,
 }
 
@@ -894,6 +911,9 @@ async fn publish_entry_keys(
     if !closes_the_record(&each_once(issued.units), &written.units) || each_once(issued.resolves) != written.resolves {
         return Err(corrupt("The sealed erase differs from the units or the family erases of its committed record"));
     }
+    if (issued.rows_owed, issued.part_of) != (written.rows_owed, written.part_of) {
+        return Err(corrupt("The sealed erase and its committed record differ in what later entries name"));
+    }
     let mut keys = vec![entry_key(domain, issuer, position)?];
     let mut standing: BTreeMap<TableRef, TableRows> = BTreeMap::new();
     for (index, (table, pages)) in written.tables.iter().enumerate() {
@@ -914,19 +934,39 @@ async fn publish_entry_keys(
     Ok(written.number)
 }
 
-/// The position of `member`'s entry that resolves the family erase `issuer` issued at `position`, where `member`'s
-/// ledger holds one: the member's own erase of the versions of its own history that carry the erase's units.
-pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: Uuid, position: u64) -> Result<Option<u64>> {
+/// The entries of one member's ledger that name the rows an erase by unit ended in its own history.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resolution {
+    /// The entries that name some of the rows, ascending, each before `last`.
+    pub parts: Vec<u64>,
+    /// The entry that resolves the erase, `None` until it is written.
+    pub last: Option<u64>,
+}
+
+impl Resolution {
+    /// Every entry of a finished resolution, ascending.
+    pub fn entries(&self) -> Option<impl Iterator<Item = u64> + '_> {
+        self.last.map(|last| self.parts.iter().copied().chain([last]))
+    }
+}
+
+/// `member`'s entries that name the rows of its own history which the erase by unit `issuer` issued at `position` ended.
+/// The erase's own entry is none of them.
+pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: Uuid, position: u64) -> Result<Resolution> {
     retirement::require_entry(store, domain, issuer, position).await?;
     let erase = (*issuer.as_bytes(), position);
     let before = retirement::frontier(store, domain, member).await?;
     let resolved = async {
+        let mut found = Resolution::default();
         for at in positions_above(store, domain, member, before.map(|record| record.through)).await? {
-            if open_entry(store, domain, member, at).await?.resolves.contains(&erase) {
-                return Ok(Some(at));
+            let entry = open_entry(store, domain, member, at).await?;
+            if entry.part_of == Some(erase) { found.parts.push(at); }
+            if entry.resolves.contains(&erase) {
+                found.last = Some(at);
+                break;
             }
         }
-        Ok(None)
+        Ok(found)
     }.await;
     // The head fences the ordered scan and every entry it opened, even when a read failed.
     require_frontier(store, domain, member, before).await?;
@@ -1089,7 +1129,7 @@ async fn write(
     let number = 1 + listed(sealing, domain, issuer).await?.into_iter().filter(|&at| at < position).count() as u64;
     write_entry(
         sealing, domain, issuer, position, number, t_e, erase_by, erased, versions, &BTreeSet::new(), units, resolves, scope,
-        inflight, BTreeSet::new(), Default::default(), custody_edep, BTreeSet::new(), BTreeMap::new(),
+        inflight, BTreeSet::new(), Default::default(), custody_edep, BTreeSet::new(), BTreeMap::new(), false, None,
     ).await
 }
 
@@ -1171,7 +1211,7 @@ async fn write_entry(
     resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-    custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>, held_losses: BTreeMap<u32, HeldLosses>,
+    custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>, held_losses: BTreeMap<u32, HeldLosses>, rows_owed: bool, part_of: Option<([u8; 16], u64)>,
 ) -> Result<()> {
     let FormedPages { tables, pages } = form_pages(Rows { erased, versions, places })?;
     let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;
@@ -1182,7 +1222,7 @@ async fn write_entry(
     let resolves = each_once(resolves);
     ciborium::into_writer(&Entry {
         number, tables, t_e, erase_by, scope, recovery_bucket: sealing.recovery_bucket().map(str::to_owned), inflight_micros, units, resolves, erase_ordinals,
-        kept_totals, purged_generations, custody_edep, page_set, held_losses,
+        kept_totals, purged_generations, custody_edep, page_set, held_losses, rows_owed, part_of,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
@@ -1210,6 +1250,10 @@ pub struct OwedEntry<'a> {
     pub after: Option<u64>,
     /// The family erases a member's resolution resolves, each by issuer and position.
     pub resolves: &'a [([u8; 16], u64)],
+    /// Whether later entries name the rows of this erase by unit.
+    pub rows_owed: bool,
+    /// The erase by unit whose rows this entry names in part, by issuer and position.
+    pub part_of: Option<([u8; 16], u64)>,
     /// The issuer and every descendant registered before the custody scan.
     pub scope: Vec<Uuid>,
     pub inflight: EraseInflight,
@@ -1320,6 +1364,7 @@ impl EraseLedger {
         write_entry(
             sealing, &self.domain, self.database, owed.position, number, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.places, owed.units,
             owed.resolves, &owed.scope, owed.inflight, kept_totals, purged_generations, custody_edep, owed.erase_ordinals, owed.held_losses,
+            owed.rows_owed, owed.part_of,
         ).await
     }
 
@@ -1928,7 +1973,7 @@ mod tests {
         put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
             number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
-            inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
+            inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(), rows_owed: false, part_of: None,
             kept_totals: BTreeSet::new(), purged_generations: Default::default(),
             custody_edep: None, page_set: 0, held_losses: Default::default(),
         };
@@ -1992,7 +2037,7 @@ mod tests {
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
         let reader = ErasureReader::new(Arc::clone(&units) as Arc<UnitStore>, "test".into(), issuer, Some(marks));
         ledger.write(sealing.as_ref(), OwedEntry {
-            held_losses: Default::default(), after: None, erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[], places: &BTreeSet::new(), units: &[[9; 32]], resolves: &[],
+            held_losses: Default::default(), after: None, erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[], places: &BTreeSet::new(), units: &[[9; 32]], resolves: &[], rows_owed: false, part_of: None,
             scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         let closed = BTreeSet::from([[9; 32]]);
@@ -2006,13 +2051,13 @@ mod tests {
             (Timestamp(60), [2, 7, 8].into()),
             (Timestamp(60), [2, 8].into()),
         ] {
-            let issued = Issued { held_losses: &Default::default(), time, ordinals: &ordinals, units: &[[9; 32]], resolves: &[], rows: Rows::NONE };
+            let issued = Issued { held_losses: &Default::default(), time, ordinals: &ordinals, units: &[[9; 32]], resolves: &[], rows_owed: false, part_of: None, rows: Rows::NONE };
             assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
             assert!(!reader.closes_any(issuer, &closed).await.unwrap());
         }
         // Nor may it close other units than the record, or resolve another family erase: every descendant would read
         // that entry as the whole erase.
-        let issued = Issued { held_losses: &Default::default(), time: Timestamp(60), ordinals: &[7, 2].into(), units: &[[9; 32], [9; 32]], resolves: &[], rows: Rows::NONE };
+        let issued = Issued { held_losses: &Default::default(), time: Timestamp(60), ordinals: &[7, 2].into(), units: &[[9; 32], [9; 32]], resolves: &[], rows_owed: false, part_of: None, rows: Rows::NONE };
         for other in [
             Issued { units: &[[8; 32], [9; 32]], ..issued },
             Issued { units: &[[8; 32]], ..issued },
@@ -2041,7 +2086,7 @@ mod tests {
         let sealed: Vec<_> = (0..=LEDGER_PAGE_SUBJECTS).map(|number| row(&docs, number)).collect();
         let at = BTreeSet::from([(docs.clone(), Iid([4; 16]))]);
         ledger.write(sealing.as_ref(), OwedEntry {
-            held_losses: Default::default(), after: None, erase_ordinals: [2].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &sealed, versions: &[], places: &at, units: &[], resolves: &[],
+            held_losses: Default::default(), after: None, erase_ordinals: [2].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &sealed, versions: &[], places: &at, units: &[], resolves: &[], rows_owed: false, part_of: None,
             scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
 
@@ -2052,7 +2097,7 @@ mod tests {
         let (elsewhere, nowhere) = (BTreeSet::from([(docs.clone(), Iid([5; 16]))]), BTreeSet::new());
         let issued = Issued {
             held_losses: &Default::default(),
-            time: Timestamp(60), ordinals: &ordinals, units: &[], resolves: &[], rows: Rows { erased: &sealed, versions: &[], places: &at },
+            time: Timestamp(60), ordinals: &ordinals, units: &[], resolves: &[], rows_owed: false, part_of: None, rows: Rows { erased: &sealed, versions: &[], places: &at },
         };
         for rows in [
             Rows { erased: &longer, ..issued.rows },
@@ -2091,7 +2136,7 @@ mod tests {
         let standing = Entry {
             number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs.clone(), 3)], t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: Vec::new(), purged_generations: Default::default(),
-            custody_edep: None, page_set: 0, held_losses: Default::default(), resolves: Vec::new(), kept_totals: BTreeSet::new(),
+            custody_edep: None, page_set: 0, held_losses: Default::default(), resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
         };
         let bytes = cbor(&|out| ciborium::into_writer(&standing, out).unwrap());
         put_unit(sealing.as_ref(), entry_key("test", issuer, 9).unwrap(), bytes).await.unwrap();
@@ -2100,7 +2145,7 @@ mod tests {
         let places = BTreeSet::from([(docs, Iid([4; 16]))]);
         let issued = Issued {
             held_losses: &Default::default(),
-            time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: Rows { erased: &erased, versions: &[], places: &places },
+            time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: Rows { erased: &erased, versions: &[], places: &places },
         };
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
     }
@@ -2125,12 +2170,12 @@ mod tests {
             let (_, sealing) = sealing_handle(&units, issuer).await;
             ledger.write(sealing.as_ref(), OwedEntry {
                 held_losses: Default::default(), after: None, erase_ordinals: BTreeSet::new(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &places,
-                units: &[], resolves: &[], scope: vec![issuer], inflight: EraseInflight::DEFAULT,
+                units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![issuer], inflight: EraseInflight::DEFAULT,
             }).await.unwrap();
         }
         let issued = Issued {
             held_losses: &Default::default(),
-            time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: Rows { erased: &erased, versions: &[], places: &places },
+            time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: Rows { erased: &erased, versions: &[], places: &places },
         };
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
         let (entry, subjects) = subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
@@ -2153,12 +2198,12 @@ mod tests {
         let (_, sealing) = sealing_handle(&units, issuer).await;
         ledger.write(sealing.as_ref(), OwedEntry {
             held_losses: Default::default(), after: None, erase_ordinals: BTreeSet::new(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &places,
-            units: &[], resolves: &[], scope: vec![issuer], inflight: EraseInflight::DEFAULT,
+            units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         raw.remove(&page_key("test", issuer, 9, 0, 0, 1).unwrap()).await;
 
         let rows = Rows { erased: &erased, versions: &[], places: &places };
-        let issued = Issued { held_losses: &Default::default(), time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows };
+        let issued = Issued { held_losses: &Default::default(), time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows };
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         let further = [(docs.clone(), Iid([1; 16]), 0), (docs, Iid([3; 16]), 0)];
         let (_, sealing) = sealing_handle(&units, issuer).await;
@@ -2201,13 +2246,13 @@ mod tests {
         let erased = [(docs.clone(), Iid([1; 16]), 0)];
         let places = BTreeSet::from([(docs.clone(), Iid([4; 16]))]);
         let rows = Rows { erased: &erased, versions: &[], places: &places };
-        let issued = Issued { held_losses: &Default::default(), time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows };
+        let issued = Issued { held_losses: &Default::default(), time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows };
         let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
         let (_, sealing) = sealing_handle(&units, issuer).await;
         ledger.write(sealing.as_ref(), OwedEntry {
             held_losses: Default::default(), after: None, erase_ordinals: BTreeSet::new(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &places,
-            units: &[], resolves: &[], scope: vec![issuer], inflight: EraseInflight::DEFAULT,
+            units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         publish_entry_keys(units.as_ref(), "test", issuer, 9, issued).await.unwrap();
 
@@ -2269,7 +2314,7 @@ mod tests {
         assert_eq!(entry(&store, "test", issuer, 5).await.unwrap().scope(), scope);
         assert_eq!(ledger().scope_to_seal(6).await.unwrap().unwrap(), [issuer, child, later]);
         assert!(probe.reads_under(&history) > before);
-        assert_eq!(ledger().publish_and_mark(5, None, Issued { held_losses: &Default::default(), time: Timestamp(50), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: Rows::NONE }).await.unwrap(), 5);
+        assert_eq!(ledger().publish_and_mark(5, None, Issued { held_losses: &Default::default(), time: Timestamp(50), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: Rows::NONE }).await.unwrap(), 5);
     }
 
     #[tokio::test]
@@ -2303,13 +2348,13 @@ mod tests {
         let erased = [(docs.clone(), Iid([3; 16]), 2)];
         let at = BTreeSet::from([(docs.clone(), Iid([4; 16])), (TableRef::new("public", "notes"), Iid([5; 16]))]);
         ledger.write(sealing.as_ref(), OwedEntry {
-            held_losses: Default::default(), after: None, erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &at, units: &[[9; 32], [9; 32]], resolves: &[],
+            held_losses: Default::default(), after: None, erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &at, units: &[[9; 32], [9; 32]], resolves: &[], rows_owed: false, part_of: None,
             scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         assert_eq!(places(units.as_ref(), "test", issuer, 9).await.unwrap(), at);
         assert_eq!(subjects(units.as_ref(), "test", issuer, 9).await.unwrap().1.table_refs(), BTreeSet::from([docs]), "a place is no subject");
         let rows = Rows { erased: &erased, versions: &[], places: &at };
-        let issued = Issued { held_losses: &Default::default(), time: Timestamp(60), ordinals: &[2, 7].into(), units: &[[9; 32], [9; 32]], resolves: &[], rows };
+        let issued = Issued { held_losses: &Default::default(), time: Timestamp(60), ordinals: &[2, 7].into(), units: &[[9; 32], [9; 32]], resolves: &[], rows_owed: false, part_of: None, rows };
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
         assert_eq!(ledger.listed().await.unwrap(), vec![9]);
         let (standing, subjects) = super::subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
@@ -2329,7 +2374,7 @@ mod tests {
         let base = Entry {
             number: 1, erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: vec![[9; 32]], purged_generations: Default::default(),
-            custody_edep: None, page_set: 0, held_losses: Default::default(), resolves: Vec::new(), kept_totals: BTreeSet::new(),
+            custody_edep: None, page_set: 0, held_losses: Default::default(), resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
         };
         use ciborium::value::Value;
         for (index, field) in ["shards", "anchors", "scoped_partitions", "confirmed_kept_totals"].into_iter().enumerate() {
@@ -2341,7 +2386,7 @@ mod tests {
             put_unit(sealing.as_ref(), entry_key("test", issuer, at).unwrap(), Bytes::from(bytes)).await.unwrap();
             keys.publish().await.unwrap();
             assert_eq!(ledger.scope_to_seal(at).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
-            let issued = Issued { held_losses: &Default::default(), time: base.t_e, ordinals: &base.erase_ordinals, units: &base.units, resolves: &[], rows: Rows::NONE };
+            let issued = Issued { held_losses: &Default::default(), time: base.t_e, ordinals: &base.erase_ordinals, units: &base.units, resolves: &[], rows_owed: false, part_of: None, rows: Rows::NONE };
             assert_eq!(ledger.publish_and_mark(at, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         }
     }
@@ -2856,7 +2901,7 @@ mod tests {
         let ledger = EraseLedger::new(Arc::clone(&store) as Arc<UnitStore>, store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
         ledger.write(store.as_ref(), OwedEntry {
             held_losses: Default::default(), after: None, erase_ordinals: Default::default(), position: 6, t_e: Timestamp(60), erase_by: Timestamp(90), erased: &[], versions: &[], places: &BTreeSet::new(),
-            units: &[gone], resolves: &[], scope: vec![root, fork], inflight: EraseInflight::DEFAULT,
+            units: &[gone], resolves: &[], rows_owed: false, part_of: None, scope: vec![root, fork], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         for masks in [own.refresh(&[root], AncestorMarks::Fresh).await.unwrap(),
             member.refresh(&[fork, root], AncestorMarks::Leased).await.unwrap()] {
@@ -3024,7 +3069,7 @@ mod tests {
         let places = BTreeSet::new();
         let owed = || OwedEntry {
             held_losses: Default::default(), after: None, erase_ordinals: Default::default(), position: 6, t_e: Timestamp(60), erase_by: Timestamp(90), erased: &[], versions: &[],
-            places: &places, units: &[[1; 32]], resolves: &[], scope: vec![root], inflight: EraseInflight::DEFAULT,
+            places: &places, units: &[[1; 32]], resolves: &[], rows_owed: false, part_of: None, scope: vec![root], inflight: EraseInflight::DEFAULT,
         };
         let reader = ErasureReader::new(Arc::clone(&store), "test".into(), root, None);
         reader.refresh(&[root], AncestorMarks::Fresh).await.unwrap();
@@ -3057,7 +3102,7 @@ mod tests {
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), member, Some(marks.clone()));
         let owed = reader.refresh(&[member, root], AncestorMarks::Fresh).await.unwrap().unresolved();
         assert_eq!(owed, vec![rtdb_fold_core::erasure::FamilyErase { issuer: *root.as_bytes(), position: 3, units: BTreeSet::from([gone]) }]);
-        assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap(), None);
+        assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap(), Resolution::default());
 
         let version = EraseMark { time: Timestamp(20), version: 0, ordinal: 1 };
         let docs = TableRef::new("public", "docs");
@@ -3073,12 +3118,47 @@ mod tests {
         assert!(resolved.resolved_by(root.into_bytes(), 3, Version(7)));
         assert_eq!(resolved.slot(&docs, Iid([5; 16]), version.time, version.version, version.ordinal), Some(rtdb_fold_core::erasure::Slot::Tombstone),
             "the member's own version carrying the unit reads as a tombstone");
-        assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap(), Some(7));
+        assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap().last, Some(7));
 
         let below = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), grandchild, Some(marks.clone()));
         let inherited = below.refresh(&[grandchild, member, root], AncestorMarks::Fresh).await.unwrap();
         assert_eq!(inherited.unresolved().len(), 1, "a member's resolution is no resolution of its fork's own history");
         assert!(inherited.erases(&docs, Iid([5; 16]), version.time, version.version, version.ordinal), "the fork reads its parent's version as erased");
+    }
+
+    /// The issuer closes its units first. Its later entries name the rows, and only the last of them resolves the erase.
+    #[tokio::test]
+    async fn an_erase_in_parts_hides_its_units_at_once_and_is_resolved_by_its_last_entry() {
+        let store = rtdb_unit_store::memory::writer();
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let (root, docs, gone) = (Uuid::from_u128(90), TableRef::new("public", "docs"), [0xdd; 32]);
+        let erase = (*root.as_bytes(), 3);
+        let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks.clone()));
+        let row = |iid: u8| (docs.clone(), Iid([iid; 16]), EraseMark { time: Timestamp(20), version: 0, ordinal: 1 });
+        type Written<'a> = (u64, u64, &'a [(TableRef, Iid, EraseMark)], &'a [[u8; 32]], &'a [([u8; 16], u64)], bool, Option<([u8; 16], u64)>);
+        let (first, second) = ([row(1)], [row(2)]);
+        let entries: [Written<'_>; 3] = [
+            (3, 60, &[], &[gone], &[], true, None),
+            (4, 61, &first, &[], &[], false, Some(erase)),
+            (5, 62, &second, &[gone], &[erase], false, None),
+        ];
+        for (number, (position, erase_by, versions, units, resolves, rows_owed, part_of)) in (1..).zip(entries) {
+            write_entry(
+                store.as_ref(), "test", root, position, number, Timestamp(30), Timestamp(erase_by), &[], versions, &BTreeSet::new(), units, resolves,
+                &[root], EraseInflight::default(), BTreeSet::new(), Default::default(), None, BTreeSet::new(), BTreeMap::new(), rows_owed, part_of,
+            ).await.unwrap();
+            marks.advance(&store, root, position).await.unwrap();
+            let masks = reader.refresh(&[root], AncestorMarks::Fresh).await.unwrap();
+            assert!(masks.closes(&gone));
+            assert_eq!(masks.has_unresolved(), position < 5, "the entry at {position}");
+            let parts = masks.resolution_parts(erase.0, erase.1).unwrap();
+            assert_eq!((parts.entries, parts.erase_by), (number.min(2), Timestamp(60)), "every part takes the deadline of the first");
+            let named = resolution(store.as_ref(), "test", root, root, 3).await.unwrap();
+            assert_eq!(named.last, (position == 5).then_some(5));
+            assert_eq!(named.parts, if position == 3 { Vec::new() } else { vec![4] });
+        }
+        let named = resolution(store.as_ref(), "test", root, root, 3).await.unwrap();
+        assert_eq!(named.entries().map(Iterator::collect::<Vec<_>>), Some(vec![4, 5]));
     }
 
     #[tokio::test]
@@ -3093,7 +3173,7 @@ mod tests {
                 &[member], None, EraseInflight::default()).await.unwrap();
         }
         let head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), member.simple())).unwrap();
-        assert_eq!(resolution(&store, "test", member, issuer, 3).await.unwrap(), Some(4));
+        assert_eq!(resolution(&store, "test", member, issuer, 3).await.unwrap().last, Some(4));
         assert_eq!(probe.reads_under(&head), 2);
         for at in [1, 4] {
             assert!(probe.reads_under(&Raw::at(&entry_key("test", member, at).unwrap())) > 0);

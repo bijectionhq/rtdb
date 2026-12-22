@@ -36,7 +36,8 @@ impl Reclamation<'_> {
                 result.pending += 1;
                 break;
             }
-            for &(ancestor, erase) in &entry.resolves {
+            // The entry of an erase and its parts are found through each other, so none goes before the erase they name.
+            for &(ancestor, erase) in entry.resolves.iter().chain(&entry.part_of) {
                 if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
                     result.pending += 1;
                     break 'positions;

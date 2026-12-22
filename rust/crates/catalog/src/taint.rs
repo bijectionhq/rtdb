@@ -36,6 +36,10 @@ pub struct OwedNotice {
     units: Vec<[u8; 32]>,
     /// The family erases a fork family member's resolution resolves, each by its issuer and position.
     resolves: Vec<([u8; 16], u64)>,
+    /// Whether later records name the rows of the units it closes.
+    rows_owed: bool,
+    /// The erase by unit whose rows it names in part, by its issuer and position.
+    part_of: Option<([u8; 16], u64)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     custody_edep: Option<u64>,
@@ -91,6 +95,13 @@ impl OwedNotice {
     }
 
     pub fn resolves(&self) -> &[([u8; 16], u64)] { &self.resolves }
+    pub fn rows_owed(&self) -> bool { self.rows_owed }
+    pub fn part_of(&self) -> Option<([u8; 16], u64)> { self.part_of }
+
+    /// This notice of an erase that names its rows in parts: `rows_owed` where it only closed the units, `part_of` where it
+    /// names some rows of an earlier erase and leaves the rest to a later record.
+    pub fn in_parts(self, rows_owed: bool, part_of: Option<([u8; 16], u64)>) -> Self { Self { rows_owed, part_of, ..self } }
+
     pub fn kept_totals(&self) -> &BTreeSet<KeptTotalIdentity> { &self.kept_totals }
 
     pub fn purged_generations(&self) -> &rtdb_value::unit_digest::PurgedGenerations { &self.purged_generations }
@@ -119,7 +130,7 @@ impl OwedNotice {
     }
 
     fn empty(at: Version, t_e: Timestamp) -> Self {
-        Self { at, after: None, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new(), held_losses: BTreeMap::new(), places: BTreeSet::new() }
+        Self { at, after: None, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new(), held_losses: BTreeMap::new(), places: BTreeSet::new() }
     }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed

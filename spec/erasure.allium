@@ -510,6 +510,11 @@ rule MemberResolvesFamilyEraseInOrder {
     -- An invalid closure refuses the entire replacement before any cached mask changes.
     -- A prepared entry, a sibling member's resolution and an empty mask cache cannot discharge it.
     -- Its legal deadline runs from the resolution, and its own erase job records the physical progress.
+    -- One log record names about 4 MiB of versions. A resolution of more takes several records in order, each with an entry of the member's ledger and its mark before the next.
+    -- The last one resolves the erase. Each one before it is a part: its entry names its versions and the erase, closes nothing and resolves nothing.
+    -- The number of parts is read from the member's own ledger, so a writer that opens after a crash goes on after the last one. No write, flush or job result passes before the last.
+    -- The legal deadline of every part is that of the first record. A part that lands after it is due at once.
+    -- An issuer owes its own erase a resolution where the erase left its rows to later records (IssuerErasesInParts).
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
     -- The resolution is charged to the node's memory and never waits for room under the unpublished limit, because only a flush makes that room and a flush resolves first.
     -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
@@ -526,6 +531,23 @@ rule MemberResolvesFamilyEraseInOrder {
     ensures:
         member.resolution_logged = true
         member.resolution_entry_written = true
+}
+
+rule IssuerErasesInParts {
+    -- An erase by unit whose versions take more than about 4 MiB of a record closes its units in its own record and names none of them.
+    -- The units close first, because a closed unit alone hides every row that carries it on every read path and refuses every later write of one. Rows named first would leave the others readable and let new ones in.
+    -- The set of rows to name can then only shrink.
+    -- Its ledger entry says that the rows are owed, and its mark is raised before the acknowledgement as for any other erase.
+    -- The issuer then resolves its own erase as a member resolves an inherited one, without a caller: at once after the acknowledgement, and before the next write, flush, job result or open that finds it owed.
+    -- A failed attempt counts rtdb_erase_parts_stalled_total.
+    -- The first record decides about a hold. It carries the copies of a hold of its own, and a hold ordered before it is honoured. One ordered later finds the units closed and keeps nothing of them.
+    -- A record cannot hold the copies in parts, so an erase whose copies do not fit is refused whole.
+    -- An erase in a batch with any other operation is never taken apart. It is refused where its record does not fit.
+    -- The rows' bounds, expiries and armed deadlines are settled by the part that ends them.
+    when: EraseRowsOwed(issuer)
+    ensures:
+        issuer.units_closed = true
+        issuer.unresolved_family_erase = true
 }
 
 rule FamilyReadAdmitsCommittedErase {
@@ -1292,6 +1314,8 @@ rule FamilyEraseCompletesInTwoPhases {
     -- The pending answer reports family_masked once the issuer's live masking mark covers the erase entry.
     -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
     -- From then on no admitted read returns a version carrying the unit.
+    -- An erase that left its rows to later entries is purged once each of those entries settled too, and a member that resolved it in several counts with every one of them. The receipt is dated by the latest.
+    -- An image or a frame of a history reflects such an erase once it reflects the last of those entries. Where the issuer ended first, each history that still holds the rows names them itself.
     -- It answers purged with its receipt only when durable records establish that its family window is purged.
     -- Before rewriting, a family pass claims its window from the current member roots and previously claimed members.
     -- The erase planner and image reviewer consume collection's retained cut, including staged catalogs, birth and fork pins.

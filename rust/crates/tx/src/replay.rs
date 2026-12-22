@@ -293,11 +293,13 @@ fn require_fits(body: &rtdb_history::Entry) -> Result<()> {
 }
 
 /// Says of an erase that fits no record that it did nothing and that no setting changes that. A caller would otherwise repeat it.
+/// Only a batch of erases by unit is recorded in parts ([`rtdb_typed::erase::parts`]).
 fn name_erase(mut refused: rtdb_value::error::Anomaly, erase: &ResolvedTransact) -> rtdb_value::error::Anomaly {
     if refused.code == rtdb_log::errors::RECORD_TOO_LARGE {
         refused.message = Some(format!(
             "Nothing was erased. The erase takes {} entries of the ledger, one for each row, version and unit and its boundary, and one log record \
-            cannot name them all. No setting raises that", erase.ledger_subjects()));
+            cannot hold it whole. No setting raises that. An erase by unit is recorded in parts where nothing else is in its batch \
+            and its copies under a hold fit", erase.ledger_subjects()));
     }
     refused
 }
@@ -3297,10 +3299,10 @@ mod stream_index_tests {
         ledger.write(&catalogs.store, OwedEntry {
             held_losses: Default::default(), after: None, erase_ordinals: Default::default(),
             position: 2, t_e: Timestamp(25), erase_by: Timestamp(100),
-            erased: &[], versions: &[], places: &Default::default(), units: &[unit.0], resolves: &[],
+            erased: &[], versions: &[], places: &Default::default(), units: &[unit.0], resolves: &[], rows_owed: false, part_of: None,
             scope: vec![issuer, database], inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         }).await?;
-        let issued = Issued { held_losses: &Default::default(), time: Timestamp(25), ordinals: &Default::default(), units: &[unit.0], resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE };
+        let issued = Issued { held_losses: &Default::default(), time: Timestamp(25), ordinals: &Default::default(), units: &[unit.0], resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE };
         ledger.publish_and_mark(2, None, issued).await?;
         let mask = LineageMask {
             erases: vec![(issuer.into(), Version(2))], rows: Vec::new(), subjects: Default::default(),

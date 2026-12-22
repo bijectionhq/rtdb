@@ -376,8 +376,18 @@ impl Writes<'_> {
     /// `MemberResolvesFamilyEraseInOrder`), answering the receipt of the one it committed before where it did. It holds
     /// no family closure first: holding the closure is what resolves.
     pub(in crate::pipeline) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
+        /// A record names this much of any row, so a part that is refused below it is refused for another reason.
+        const LEAST_PART_BYTES: u64 = 64 << 10;
         let read = self.database.missed_prefix();
-        let result = match Box::pin(self.apply_resolution_once(resolution)).await {
+        let mut part = resolution.clone();
+        let applied = loop {
+            match Box::pin(self.apply_resolution_once(&part)).await {
+                // The budget counts neither the bounds nor the expiries a part settles. A smaller part leaves more to the next.
+                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE && part.budget > LEAST_PART_BYTES => part.budget /= 2,
+                applied => break applied,
+            }
+        };
+        let result = match applied {
             Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
             applied => applied,
         };

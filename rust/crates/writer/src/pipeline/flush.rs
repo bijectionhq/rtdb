@@ -1693,7 +1693,9 @@ impl FlushWriter<'_> {
     /// the rows a family erase closed, and a redacted row no longer carries its unit. A resolution after the file is live
     /// would find none of this database's own rows: it would refund no bound, and a feed resumed past it would never be
     /// told. The resolution is an erase of this database's own ledger, which the job was not planned against, so the job
-    /// is refused as overtaken and planned again. Each family erase is resolved once, so it costs a job at most one refusal.
+    /// is refused as overtaken and planned again. Each family erase is resolved once, with every part of it before the job is
+    /// asked again, so it costs a job at most one refusal. An erase of this database that left its rows to later records is
+    /// resolved here for the same reason.
     pub(super) async fn publish_derived(&mut self, prepared: PreparedPublication) -> Result<Decision> {
         self.database.refresh().await?;
         let (writer_epoch, successor) = self.database.flush_read().publication_order()?;

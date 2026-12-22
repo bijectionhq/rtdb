@@ -755,6 +755,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Ok(&self.unit_versions)
     }
 
+    fn erases_in_parts(&self) -> bool { true }
+
     fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> std::result::Result<Vec<adapter::FamilyHoldVersion>, Refusal> {
         let versions = self.hold_family.as_deref().ok_or(Refusal::EvidenceUnavailable)?;
         let issuer = self.view.cut.basis.database_id();

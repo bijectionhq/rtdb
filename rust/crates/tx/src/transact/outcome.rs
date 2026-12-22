@@ -538,7 +538,7 @@ impl ResolvedTransact {
             Effect::CountGroup { .. } | Effect::EraseVersions { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
             | Effect::FoldExpired { .. } => effect_of(effect(carried)).is_ok_and(|read| read == *carried),
             Effect::Delete { .. } | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Place { .. }
-            | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::CensusIndex { .. } => true,
+            | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CensusIndex { .. } => true,
         }) && self.receipt.cancelled_deadlines.iter()
             .all(|ended| cancelled_deadline_of(cancelled_deadline(ended)).is_ok_and(|read| read == *ended));
         if !opens { return Err(invalid_record()); }
@@ -585,9 +585,11 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         Effect::DeletePlaced { table, id, iid: placed, valid, units } => Kind::DeletePlaced(message::DeletePlaced {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)), units: family::typed::set(units),
         }),
-        Effect::FamilyErase { issuer, position, units } => Kind::FamilyErase(message::FamilyErase {
+        Effect::FamilyErase { issuer, position, units, part, more } => Kind::FamilyErase(message::FamilyErase {
             issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
+            part: (*part != 0).then_some(*part), more: more.then_some(true),
         }),
+        Effect::RowsOwed { subjects } => Kind::RowsOwed(message::RowsOwed { subjects: Some(*subjects) }),
         Effect::BindingPremise { carrier, point, decision, adopted_from } => Kind::BindingPremise(message::BindingPremise {
             binding_cell: Some(point.cell),
             subject: Some(point.subject.to_vec()),
@@ -678,7 +680,9 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             issuer: array(required(family.issuer, "a family erase's issuer")?, "family erase issuer")?,
             position: required(family.position, "a family erase's position")?,
             units: family.units.into_iter().map(|unit| array(unit, "family erase unit")).collect::<Result<_>>()?,
+            part: family.part.unwrap_or_default(), more: family.more.unwrap_or_default(),
         },
+        Kind::RowsOwed(owed) => Effect::RowsOwed { subjects: required(owed.subjects, "what an erase owes its ledger")? },
         Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_) => return Err(rtdb_format::log_record::extension_unsupported()),
         Kind::BindingPremise(premise) => {
             use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
@@ -1051,7 +1055,8 @@ mod tests {
             Effect::Place { table: table.clone(), placement: PlacementClass::Group { name: "g".into(), column: "tenant".into() } },
             Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL, units: [b"unit/removal".to_vec()].into() },
             Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
-            Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]] },
+            Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]], part: 0, more: false },
+            Effect::RowsOwed { subjects: 7 },
         ]
     }
 
@@ -1182,8 +1187,10 @@ mod tests {
         ];
         let units = std::collections::BTreeSet::from([Vec::new(), vec![1]]);
         let mut effects = vec![
-            Effect::FamilyErase { issuer: [0; 16], position: u64::MAX, units: Vec::new() },
-            Effect::FamilyErase { issuer: [1; 16], position: 0, units: vec![[2; 32], [2; 32]] },
+            Effect::FamilyErase { issuer: [0; 16], position: u64::MAX, units: Vec::new(), part: 0, more: true },
+            Effect::RowsOwed { subjects: 0 },
+            Effect::RowsOwed { subjects: u64::MAX },
+            Effect::FamilyErase { issuer: [1; 16], position: 0, units: vec![[2; 32], [2; 32]], part: u64::MAX, more: false },
             Effect::CensusIndex { table: table.clone(), rows: Vec::new() },
             Effect::CensusIndex { table: table.clone(), rows: vec![(Iid([3; 16]), Vec::new()), (Iid([3; 16]), vec![(empty, 0), (Interval::ALL, u64::MAX)])] },
         ];

@@ -511,10 +511,15 @@ pub(in crate::transact) fn check_record(
                 }
             }
             if !partial && (rows.next().is_some() || definitions.next().is_some()) { return Err(invalid_record()); }
+            // An erase that leaves its rows to later records names none of its own.
+            if tx.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }))
+                && (partial || closed.is_empty() || writes.iter().any(|write| matches!(write, adapter::Write::Erase { .. })))
+            {
+                return Err(invalid_record());
+            }
             let effected = tx.effects.iter().filter(|effect| (partial || !ordered_row(effect))
                 && !effect.is_tally() && !matches!(effect,
-                Effect::Place { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
-
+                Effect::Place { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }
             )).map(|effect| match effect {
                 Effect::Put { table, cells, .. } => match cells.get("_id") {
                     Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0, None)),

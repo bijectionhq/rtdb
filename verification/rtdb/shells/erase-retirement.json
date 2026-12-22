@@ -45,7 +45,7 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "time-only retirement checks resolved ancestors before advancing the frontier": "for &\\(ancestor, erase\\) in &entry\\.resolves \\{\\s*if retirement::at\\(store, domain, Uuid::from_bytes\\(ancestor\\), erase\\)\\.await\\?\\.is_none\\(\\)"
+        "time-only retirement checks resolved ancestors before advancing the frontier": "for &\\(ancestor, erase\\) in entry\\.resolves\\.iter\\(\\)\\.chain\\(&entry\\.part_of\\) \\{\\s*if retirement::at\\(store, domain, Uuid::from_bytes\\(ancestor\\), erase\\)\\.await\\?\\.is_none\\(\\)"
       }
     },
     {

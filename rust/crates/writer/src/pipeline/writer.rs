@@ -2186,6 +2186,8 @@ impl Writer {
                         resolved.receipt
                     });
                     Box::pin(origin.reply(&database, result)).await;
+                    // An erase too large for one record left its versions to later ones. No caller waits for them.
+                    if Box::pin(database.erasure_work().resolve_after_burst()).await { status.publish(&database); }
                     if let Some(slot) = cuts.idle() && !database.log_roll_next(&relief_schedule, monotonic.now()) {
                         start_cut(&mut database, slot).await;
                         status.publish(&database);

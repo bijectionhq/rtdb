@@ -201,21 +201,52 @@ impl ErasureWork<'_> {
         // resolves nothing, its reads admitting the committed family mask and its versions leaving through the normal purge.
         self.finish_owed_erasure().await?;
         let resolved = async {
-            for erase in self.database.erasure_reader.current().unresolved() {
-                let resolution = rtdb_tx::request::FamilyResolution { erase };
-                let receipt = Box::pin(self.database.writes().apply_resolution(&resolution)).await?;
-                self.database.retire_staged_payload_keys().await?;
-                self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;
-            }
-            self.refresh_ledgers_now().await?;
+            for erase in self.database.erasure_reader.current().unresolved() { self.resolve_family_erase(erase).await?; }
             self.database.publish_exact_mirror();
             Ok(())
         }.await;
+        if let Err(error) = &resolved { self.report_parts_stalled(error); }
         self.database.erasure().report_due().await;
         resolved
     }
 
-    /// Resolves the family erase that a burst met with writes in flight, once they landed. The erase then waits neither
+    /// Tells the operator that an erase with a record here still owes rows after a failed attempt to name them.
+    fn report_parts_stalled(&self, error: &Anomaly) {
+        let current = self.database.erasure_reader.current();
+        for erase in current.unresolved() {
+            let Some(parts) = current.resolution_parts(erase.issuer, erase.position) else { continue };
+            let database = self.database.options.database;
+            self.database.options.incidents.record(rtdb_observe::Incident::new(
+                crate::incidents::ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED.name,
+                format!("The erase at {} of {} has {} records in this database and none after them names the rest of its rows, due by {}: \
+                    {error}. The next write or open tries again", erase.position, Uuid::from_bytes(erase.issuer), parts.entries, parts.erase_by.0),
+            ).with_database(database.to_string()));
+        }
+    }
+
+    /// Commits the records that name this database's versions under `erase`, each with its ledger entry and its mark before
+    /// the next, until the one that resolves it. The ledger counts them, so a writer that opens after a crash goes on after
+    /// the last one, and no write, flush or job result passes before the resolution.
+    async fn resolve_family_erase(&mut self, erase: rtdb_fold_core::erasure::FamilyErase) -> Result<()> {
+        let mut next = None;
+        loop {
+            let current = self.database.erasure_reader.current();
+            if !current.unresolved().contains(&erase) { return Ok(()); }
+            let part = current.resolution_parts(erase.issuer, erase.position).map_or(0, |parts| parts.entries);
+            if next.is_some_and(|next| part != next) {
+                return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER,
+                    format!("The ledger does not show the last part of the resolution of the erase at {}", erase.position)));
+            }
+            let resolution = rtdb_tx::request::FamilyResolution::new(erase.clone(), part);
+            let receipt = Box::pin(self.database.writes().apply_resolution(&resolution)).await?;
+            self.database.retire_staged_payload_keys().await?;
+            self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;
+            self.refresh_ledgers_now().await?;
+            next = Some(part + 1);
+        }
+    }
+
+    /// Resolves the family erase that a burst met with writes in flight, or that a write left to name, once they landed. The erase then waits neither
     /// for the refused callers to return nor for the next flush. A failure leaves it to the next write or flush.
     /// Answers whether there was one to resolve.
     pub(super) async fn resolve_after_burst(&mut self) -> bool {
@@ -587,6 +618,7 @@ impl ErasureView<'_> {
         let owed = self.owed_at(position)?;
         let issued = rtdb_erase_ledger::erase_ledger::Issued {
             time: owed.t_e(), ordinals: owed.erase_ordinals(), held_losses: owed.held_losses(), units: owed.units(), resolves: owed.resolves(),
+            rows_owed: owed.rows_owed(), part_of: owed.part_of(),
             rows: rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() },
         };
         let store = self.database.store.as_ref();
@@ -655,7 +687,7 @@ impl ErasureView<'_> {
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             after: owed.after().map(|after| after.0), erase_ordinals: owed.erase_ordinals().clone(), held_losses: owed.held_losses().clone(),
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
-            resolves: owed.resolves(), scope,
+            resolves: owed.resolves(), rows_owed: owed.rows_owed(), part_of: owed.part_of(), scope,
             inflight: self.database.options.erase_inflight,
         }, owed.kept_totals().clone(), owed.purged_generations().clone(), owed.custody_edep()).await
     }

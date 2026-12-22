@@ -288,6 +288,10 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |An erase was refused before it was recorded, because the ledgers would take more than `domainStorage.eraseLedgerBytes`. The log line states the bytes to set. See "How large an erase ledger may grow" in `dev/architecture/erasure.md`.
 |`RtdbEraseLedgerFull`
 
+|`rtdb_erase_parts_stalled_total`
+|An attempt to go on with an erase that is recorded in parts failed. The rows are hidden and still stored, and the database takes no write until an attempt succeeds. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
+|`RtdbErasePartsStalled`
+
 |`rtdb_root_object_damaged_total`
 |A writer opened a database whose newest root object, or birth object, does not open. Counted once for a recovery from an older root, and at each attempt that is refused. The section "A root object that does not open" of `dev/architecture/writer.md` says what to do.
 |`RtdbRootObjectDamaged`

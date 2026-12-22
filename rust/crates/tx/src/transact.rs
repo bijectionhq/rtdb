@@ -596,7 +596,7 @@ impl ResolvedTransact {
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
-            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::FoldExpired { .. }
+            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::FoldExpired { .. }
             | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
         }).collect()
     }
@@ -605,21 +605,23 @@ impl ResolvedTransact {
     pub fn has_non_row_writes(&self) -> bool {
         !self.metadata.is_empty()
             || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
-                | Effect::FamilyErase { .. } | Effect::Place { .. }
+                | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::Place { .. }
                 | Effect::BindingPremise { .. } | Effect::LineageAttach(_)))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
 
     /// The most by which the ledger entry of this transaction's erase raises what its readers hold
-    /// (`LineageErasures::subjects`): each row and each exact version as a mask and as a boundary, and each closed unit.
+    /// (`LineageErasures::subjects`): each row and each exact version as a mask and as a boundary, and each closed unit. An
+    /// erase that leaves its rows to later records counts them here, so none of those is refused for room.
     pub fn ledger_subjects(&self) -> usize {
         let rows: usize = self.effects.iter().map(|effect| match effect {
             Effect::Erase { .. } | Effect::EraseIid { .. } => 2,
             Effect::EraseVersions { versions, .. } => 1 + 2 * versions.len(),
+            Effect::RowsOwed { subjects } => usize::try_from(*subjects).unwrap_or(usize::MAX),
             _ => 0,
-        }).sum();
-        rows + crate::record_effect::closed_by(&self.effects).len() + usize::from(self.custody_edep().is_some())
+        }).fold(0, usize::saturating_add);
+        rows.saturating_add(crate::record_effect::closed_by(&self.effects).len()) + usize::from(self.custody_edep().is_some())
     }
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }

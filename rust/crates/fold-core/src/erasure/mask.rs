@@ -15,6 +15,10 @@
 //! a resolution of its own ([`FamilyErase`]): an erase of its own ledger that names the versions of its own history
 //! carrying one of the units and records which family erase it resolves. Until its ledger holds that resolution, the
 //! family erase is [`LineageErasures::unresolved`] for it.
+//!
+//! An erase whose rows one log record cannot name closes its units first and names the rows in later entries. The issuer
+//! then owes its own erase a resolution too ([`LineageErasures::owe_rows`]). The last of those entries resolves it, and
+//! each one before it is a part ([`LineageErasures::record_part`]).
 
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 
@@ -99,6 +103,15 @@ pub struct FamilyErase {
     pub units: BTreeSet<[u8; 32]>,
 }
 
+/// The entries of one ledger that each name some of the rows an erase by unit ended, before the entry that resolves it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolutionParts {
+    /// How many there are. The erase's own entry counts where it owes its rows.
+    pub entries: u64,
+    /// The legal deadline of the first, which every later one takes.
+    pub erase_by: Timestamp,
+}
+
 /// A ledger erase keeps its issuer and source coordinate until it is projected onto a receiving history.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LedgerBoundary {
@@ -175,6 +188,10 @@ pub struct LineageErasures {
     family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
     /// First local resolution version for each (issuer, issuer position) in the member’s own ledger.
     resolved: BTreeMap<([u8; 16], u64), Version>,
+    /// The erases by unit whose own entry named no row yet, by issuer and position.
+    rows_owed: BTreeSet<([u8; 16], u64)>,
+    /// How far each resolution in parts came, by the erase's issuer and position.
+    parts: BTreeMap<([u8; 16], u64), ResolutionParts>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
     /// (`rtdb_value::unit_digest::UnitDigest`), with each unit's earliest recorded in-flight deadline.
     closed: BTreeMap<[u8; 32], Timestamp>,
@@ -637,6 +654,27 @@ impl LineageErasures {
         }
     }
 
+    /// Records that the entry of the erase by unit `issuer` issued at `position` closed its units and named no row yet. Every
+    /// row under them is hidden, and `issuer` itself owes the erase a resolution.
+    pub fn owe_rows(&mut self, issuer: [u8; 16], position: u64) { self.rows_owed.insert((issuer, position)); }
+
+    /// Records an entry due by `erase_by` that names some of the rows the erase at `position` of `issuer` ended.
+    pub fn record_part(&mut self, issuer: [u8; 16], position: u64, erase_by: Timestamp) {
+        self.join_parts((issuer, position), ResolutionParts { entries: 1, erase_by });
+    }
+
+    fn join_parts(&mut self, erase: ([u8; 16], u64), more: ResolutionParts) {
+        self.parts.entry(erase).and_modify(|parts| {
+            parts.entries += more.entries;
+            parts.erase_by = parts.erase_by.min(more.erase_by);
+        }).or_insert(more);
+    }
+
+    /// The parts of its resolution of the erase at `position` of `issuer` that the reading database's own ledger holds.
+    pub fn resolution_parts(&self, issuer: [u8; 16], position: u64) -> Option<ResolutionParts> {
+        self.parts.get(&(issuer, position)).copied()
+    }
+
     /// Records that the ledger read resolved the family erase `issuer` issued at `position`.
     pub fn resolve(&mut self, issuer: [u8; 16], position: u64, local: Version) {
         self.resolved.entry((issuer, position)).and_modify(|first| *first = (*first).min(local)).or_insert(local);
@@ -654,7 +692,7 @@ impl LineageErasures {
 
     /// The erases by unit another database of the chain issued that the reading database's own ledger has not
     /// resolved yet, oldest issuer position first within each issuer: each still owes the versions of its own history
-    /// carrying one of its units their masking and purge.
+    /// carrying one of its units their masking and purge. One of its own is among them while its rows are owed.
     pub fn unresolved(&self) -> Vec<FamilyErase> {
         self.family.iter().filter(|(erase, _)| !self.resolved.contains_key(*erase))
             .map(|(&(issuer, position), units)| FamilyErase { issuer, position, units: units.clone() })
@@ -716,12 +754,26 @@ impl LineageErasures {
         }
     }
 
-    /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved.
+    /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved. An erase of its
+    /// own is owed a resolution only while its rows are, so it leaves the family erases once an entry resolves it.
     pub fn extend(&mut self, other: &Self) {
         self.merge(other);
         for (&(issuer, position), &local) in &other.resolved {
             self.resolve(issuer, position, local);
         }
+        for (&erase, &parts) in &other.parts { self.join_parts(erase, parts); }
+        for erase in &other.rows_owed {
+            self.rows_owed.insert(*erase);
+            if let Some(units) = other.family.get(erase) {
+                self.family.entry(*erase).or_default().extend(units.iter().copied());
+            }
+        }
+        let (family, resolved) = (&mut self.family, &self.resolved);
+        self.rows_owed.retain(|erase| {
+            let owed = !resolved.contains_key(erase);
+            if !owed { family.remove(erase); }
+            owed
+        });
     }
 
     /// The highest generation of this protection closed by the captured family ledger.
@@ -1246,6 +1298,49 @@ mod tests {
         fork.extend(&resolution);
         assert!(fork.unresolved().is_empty(), "the member's own resolution settles what it owed");
         assert!(fork.closes_on_member(&gone));
+    }
+
+    #[test]
+    fn an_erase_that_owes_its_rows_is_owed_by_its_issuer_until_the_last_part() {
+        let (root, member, gone) = ([1; 16], [2; 16], [7; 32]);
+        let mut opened = LineageErasures::default();
+        opened.close_units([gone], Timestamp(100));
+        opened.issue_family(root, 5, [gone]);
+        opened.owe_rows(root, 5);
+        opened.record_part(root, 5, Timestamp(900));
+        let mut issuer = LineageErasures::default();
+        issuer.extend(&opened);
+        assert!(issuer.closes(&gone), "every row under the unit is hidden before one is named");
+        assert_eq!(issuer.unresolved(), vec![FamilyErase { issuer: root, position: 5, units: [gone].into() }]);
+        assert!(!issuer.for_family_resolution_reads(|_| false).closes(&gone), "the parts still find the rows");
+
+        let mut part = LineageErasures::default();
+        part.record_part(root, 5, Timestamp(950));
+        issuer.extend(&part);
+        assert_eq!(issuer.resolution_parts(root, 5), Some(ResolutionParts { entries: 2, erase_by: Timestamp(900) }));
+        assert!(issuer.has_unresolved(), "a part resolves nothing");
+
+        let mut last = LineageErasures::default();
+        last.resolve(root, 5, Version(7));
+        issuer.extend(&last);
+        assert!(!issuer.has_unresolved() && !issuer.has_inherited_unit_masks());
+        assert!(issuer.closes(&gone));
+
+        // A member owes its own resolution whatever the issuer's ledger says of the issuer's rows.
+        let mut fork = LineageErasures::default();
+        fork.extend_inherited(&issuer);
+        fork.extend_inherited(&opened);
+        assert_eq!(fork.unresolved().len(), 1);
+        assert_eq!(fork.resolution_parts(root, 5), None, "the parts of another ledger are none of its own");
+        let mut own = LineageErasures::default();
+        own.record_part(root, 5, Timestamp(980));
+        fork.extend(&own);
+        assert_eq!(fork.resolution_parts(root, 5).map(|parts| parts.entries), Some(1));
+        assert!(fork.has_unresolved());
+        own.resolve(root, 5, Version(3));
+        fork.extend(&own);
+        assert!(!fork.has_unresolved());
+        assert!(fork.unresolved().iter().all(|erase| erase.issuer != member));
     }
 
     #[test]

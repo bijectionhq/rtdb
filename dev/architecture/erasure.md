@@ -355,9 +355,32 @@ The ledgers are charged to the memory of the whole node and not to the database'
 A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
 
-One erase is one log record, and no append carries more than 4 MiB of it after compression.
-By the fields that a row takes there, this is reached near 60,000 rows of one version, which nobody has measured.
-Such an erase is refused as `rtdb/log-record-too-large`, and no setting raises that.
+## An erase of more rows than one record names
+
+No append carries more than 4 MiB of a record after compression, and an erase names every version it ends.
+An erase by unit that would name more than about 4 MiB before compression (`rtdb_typed::erase::parts`) is recorded in parts.
+
+1. The first record closes the units and names no row (`Effect::RowsOwed`). A closed unit hides every row that carries it and refuses every new one, so nothing of the unit is readable from here on. Its ledger entry has `rows_owed`. The caller gets its answer now.
+2. Each later record names some of the rows (`Effect::FamilyErase` with `more`). Its entry has `part_of`, and to its own ledger it is an erase of exact versions like any other.
+3. The last record names the rest, and its entry resolves the erase (`Entry.resolves`).
+
+The units close first because the other order has two holes: the rows that no record names yet would stay readable, and new rows could still arrive.
+
+The writer goes on by itself after the answer (`resolve_family_erase`), and the database takes no write until the last part.
+After a crash the next open, write, flush or job result finds the erase owed in the ledger and goes on after the last entry.
+A failed attempt raises `rtdb_erase_parts_stalled_total`.
+
+- **Deadline.** Every part takes the legal deadline of the first record. A part that lands later is due at once.
+- **Purged.** The erase is purged only once the entry of each part is purged, and its receipt is dated by the latest.
+- **Holds.** The first record decides. It carries the copies of its own hold, and a hold ordered before it is honoured. A later one finds the units closed.
+- **Forks.** A fork that has too many rows of its own resolves in the same way. It names the rows it inherited itself where the issuer has not named them yet.
+- **Room.** The first record asks for the ledger room of all of them, so no part is refused for room.
+
+Until a part names its rows, the scores of a text index still count them, as in a fork that has not resolved an erase yet.
+The receipt lists no row deadline that a later part cancels.
+Each part reads the unit postings that are left into memory, so the time grows with the square of the number of parts.
+
+Three erases are not taken apart and are refused as `rtdb/log-record-too-large`, with nothing erased: one that names rows and not units, one in a batch with another operation, and one whose copies under a hold do not fit.
 
 ## Chains of successors
 

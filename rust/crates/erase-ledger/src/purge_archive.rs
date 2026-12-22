@@ -255,7 +255,7 @@ mod tests {
         Entry {
             number: 1, erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(200),
             scope: vec![issuer.into_bytes()], recovery_bucket: None, inflight_micros: 3_600_000_000,
-            units: vec![], resolves: vec![], purged_generations: Default::default(), kept_totals: Default::default(),
+            units: vec![], resolves: vec![], rows_owed: false, part_of: None, purged_generations: Default::default(), kept_totals: Default::default(),
             custody_edep: None, page_set: 0, held_losses: Default::default(),
         }
     }

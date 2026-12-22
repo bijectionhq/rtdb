@@ -60,6 +60,20 @@ pub(super) struct Resolutions {
     position: u64,
     /// `None` where no history owes a resolution: the erase names no unit, or it resolves another erase itself.
     entries: Option<BTreeMap<Uuid, u64>>,
+    issued: IssuedRows,
+}
+
+/// Which entry names the last of the issuer's own rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IssuedRows {
+    /// The entry of the erase names them all.
+    Whole,
+    /// The erase closed its units first, and the entry at this position of the issuer's ledger finished naming its rows.
+    Through(u64),
+    /// The issuer has rows to name.
+    Owed,
+    /// The issuer ended before it named them. Each history that still holds them names them itself.
+    Ended,
 }
 
 impl Resolutions {
@@ -74,7 +88,15 @@ impl Resolutions {
         let resolution = self.entries.iter().flatten()
             .filter(|&(database, &at)| image.contains_origin(Basis::new(*database.as_bytes(), at)))
             .map(|(_, &at)| at).min();
-        super::frame_bound::ordered(shared, self.position, mask, self.entries.is_some(), resolution)
+        let ordered = super::frame_bound::ordered(shared, self.position, mask, self.entries.is_some(), resolution)?;
+        // A history that shares the erase shares its closed units, which only hide the rows until entries name them.
+        let named = match self.issued {
+            IssuedRows::Whole => return Some(ordered),
+            IssuedRows::Through(last) => image.erase_on_history(*self.issuer.as_bytes(), last)?.0,
+            IssuedRows::Owed => return None,
+            IssuedRows::Ended => resolution?,
+        };
+        Some(ordered.max(named))
     }
 }
 
@@ -138,16 +160,30 @@ impl Collector {
     pub(super) async fn resolutions(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<Resolutions> {
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let entry = erase_ledger::entry(store, domain, issuer, position).await?;
-        if entry.units.is_empty() || !entry.resolves.is_empty() { return Ok(Resolutions { issuer, position, entries: None }); }
+        if entry.units.is_empty() || !entry.resolves.is_empty() { return Ok(Resolutions { issuer, position, entries: None, issued: IssuedRows::Whole }); }
         let mut entries = BTreeMap::new();
         for database in self.ancestors(member).await?.into_iter().chain([member]).filter(|database| *database != issuer) {
-            if let Some(at) = erase_ledger::resolution(store, domain, database, issuer, position).await? { entries.insert(database, at); }
+            if let Some(at) = erase_ledger::resolution(store, domain, database, issuer, position).await?.last { entries.insert(database, at); }
         }
-        Ok(Resolutions { issuer, position, entries: Some(entries) })
+        let issued = if !entry.rows_owed { IssuedRows::Whole } else {
+            match erase_ledger::resolution(store, domain, issuer, issuer, position).await?.last {
+                Some(at) => IssuedRows::Through(at),
+                None if self.ended(issuer).await? => IssuedRows::Ended,
+                None => IssuedRows::Owed,
+            }
+        };
+        Ok(Resolutions { issuer, position, entries: Some(entries), issued })
+    }
+
+    /// Whether `database` ended for good, so that it writes no entry any more.
+    async fn ended(&self, database: Uuid) -> Result<bool> {
+        Ok(self.storage.disposed(database).await?
+            || CollectionRecords::new(self.storage.store().as_ref()).final_retirement(database).await?.is_some())
     }
 
     /// The ledger entries that together name every row the erase at `position` of `issuer`, whose own entry is `entry`,
-    /// ended in `member`'s history. `None` while `member` has not resolved the erase.
+    /// ended in `member`'s history. `None` while `member` has not resolved the erase, or while the issuer still owes rows.
+    /// A resolution that took several entries counts with each of them.
     ///
     /// The issuer's entry names rows of the issuer's history. An erase by unit also ends the rows that carry its units in
     /// another member's history. A resolution names only the rows that no other entry of its member's chain hides, so the
@@ -158,15 +194,24 @@ impl Collector {
         &self, member: Uuid, issuer: Uuid, position: u64, entry: &erase_ledger::Entry,
     ) -> Result<Option<Vec<(Uuid, u64)>>> {
         let mut entries = vec![(issuer, position)];
-        if member == issuer || entry.units.is_empty() || !entry.resolves.is_empty() { return Ok(Some(entries)); }
+        if entry.units.is_empty() || !entry.resolves.is_empty() { return Ok(Some(entries)); }
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
-        match erase_ledger::resolution(store, domain, member, issuer, position).await? {
-            Some(at) => entries.push((member, at)),
-            None if self.shares_erase(member, issuer, position).await? => {}
-            None => return Ok(None),
+        let mut unnamed = false;
+        if entry.rows_owed {
+            let resolution = erase_ledger::resolution(store, domain, issuer, issuer, position).await?;
+            // What an issuer named before it ended is named all the same.
+            if resolution.last.is_none() && !self.ended(issuer).await? { return Ok(None); }
+            unnamed = resolution.last.is_none();
+            entries.extend(resolution.parts.into_iter().chain(resolution.last).map(|at| (issuer, at)));
         }
+        if member == issuer { return Ok(Some(entries)); }
+        let resolution = erase_ledger::resolution(store, domain, member, issuer, position).await?;
+        if resolution.last.is_none() && (unnamed || !self.shares_erase(member, issuer, position).await?) { return Ok(None); }
+        entries.extend(resolution.parts.into_iter().chain(resolution.last).map(|at| (member, at)));
         for ancestor in self.ancestors(member).await?.into_iter().filter(|ancestor| *ancestor != issuer) {
-            if let Some(at) = erase_ledger::resolution(store, domain, ancestor, issuer, position).await? { entries.push((ancestor, at)); }
+            let resolution = erase_ledger::resolution(store, domain, ancestor, issuer, position).await?;
+            // One without its last entry says nothing: the member resolved the erase in its own history then.
+            if let Some(named) = resolution.entries() { entries.extend(named.map(|at| (ancestor, at))); }
         }
         Ok(Some(entries))
     }
@@ -291,8 +336,7 @@ impl Collector {
     pub async fn awaits_writer(&self, issuer: Uuid, position: u64, member: Uuid) -> Result<bool> {
         let Some((entry, _)) = self.reviewed(issuer, position).await? else { return Ok(false) };
         let store = self.storage.store();
-        let records = CollectionRecords::new(store.as_ref());
-        if self.storage.disposed(member).await? || records.final_retirement(member).await?.is_some() { return Ok(false); }
+        if self.ended(member).await? { return Ok(false); }
         let cut = match current_roots_unbounded(store.as_ref(), member, false).await {
             // Collection replaces a damaged root, and wakes the member for it.
             Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(false),

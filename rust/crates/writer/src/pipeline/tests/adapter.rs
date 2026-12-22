@@ -5912,7 +5912,68 @@ async fn newest_erase(writer: &WriterCore, database: Uuid) -> u64 {
 
 /// The position of `member`'s entry resolving the erase `issuer` issued at `position`, where it holds one.
 async fn resolution_of(writer: &WriterCore, member: Uuid, issuer: Uuid, position: u64) -> Option<u64> {
-    rtdb_erase_ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap()
+    rtdb_erase_ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap().last
+}
+
+/// The first record closes the unit, so no cut shows a row of it and no new one lands while its rows are still stored. The
+/// writer stops twice: after the first record, and after a part whose ledger entry it did not write. Each next one goes on.
+#[tokio::test(start_paused = true)]
+async fn an_erase_of_more_rows_than_one_record_names_hides_them_at_once_and_goes_on_after_a_crash() {
+    use rtdb_erase_ledger::erase_ledger;
+
+    const ROWS: usize = 800;
+    // Long keys fill a record with fewer rows.
+    let name = |row: usize| [format!("{row:04}").as_bytes(), &[b'k'; 900]].concat();
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    for (batch, rows) in (0..ROWS).collect::<Vec<_>>().chunks(100).enumerate() {
+        let puts = rows.iter().map(|row| put_in_family(&name(*row), b"gone", &[UNIT])).collect();
+        let put = submission(&cell, &writer, batch as u8 + 1, vec![], puts);
+        assert!(matches!(submit(&mut writer, epoch, put).await.adapter, Some(Evidence::Applied { .. })));
+    }
+    let kept = submission(&cell, &writer, 20, vec![], vec![put_in_family(b"kept", b"row", &[b"unit/other"])]);
+    assert!(matches!(submit(&mut writer, epoch, kept).await.adapter, Some(Evidence::Applied { .. })));
+    let written = writer.head().cut();
+
+    let erase = submission(&cell, &writer, 21, vec![], vec![erase_unit(UNIT)]);
+    let receipt = submit(&mut writer, epoch, erase).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+    let position = receipt.basis.position();
+    let domain = writer.options.domain.clone();
+    let store = Arc::clone(&writer.store);
+    let opened = erase_ledger::entry(store.as_ref(), &domain, DATABASE, position).await.unwrap();
+    assert!(opened.rows_owed && opened.tables.is_empty(), "the first record names no row");
+    assert_eq!(receipt.erasure, Some(opened.erase_by));
+    for cut in [writer.head().cut(), written] {
+        let rows = adapter_rows_at(&writer, cut).await;
+        assert_eq!(rows.iter().map(|(id, _)| id.as_slice()).collect::<Vec<_>>(), [b"kept".as_slice()], "no cut shows a row of the unit");
+    }
+
+    let owed = writer.erasure_reader.current().unresolved();
+    assert_eq!(owed.len(), 1, "the issuer owes its own erase the rows");
+    let first = rtdb_tx::request::FamilyResolution::new(owed[0].clone(), 1);
+    writer.writes().apply_resolution(&first).await.unwrap();
+    drop(writer);
+
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let epoch = writer.authority().unwrap();
+    assert!(put_refused(&cell, &mut writer, epoch, 22, b"late", UNIT).await);
+    assert!(!writer.erasure_reader.current().has_unresolved(), "a write is decided only after the last part");
+    let resolution = erase_ledger::resolution(store.as_ref(), &domain, DATABASE, DATABASE, position).await.unwrap();
+    assert!(!resolution.parts.is_empty(), "one record did not name them all");
+    let mut named = std::collections::BTreeSet::new();
+    for at in resolution.entries().expect("the last part resolves the erase") {
+        let (entry, subjects) = erase_ledger::subjects(store.as_ref(), &domain, DATABASE, at).await.unwrap();
+        assert_eq!(entry.erase_by, opened.erase_by, "the deadline runs from the first record");
+        assert_eq!(entry.part_of.is_some(), entry.resolves.is_empty());
+        for iid in subjects.versions_of(&adapter_table().table_ref()).into_iter().flat_map(|rows| rows.keys()) {
+            assert!(named.insert(*iid), "a row is named once");
+        }
+    }
+    assert_eq!(named.len(), ROWS);
+    let rows = adapter_rows(&writer).await;
+    assert_eq!(rows.iter().map(|(id, _)| id.as_slice()).collect::<Vec<_>>(), [b"kept".as_slice()]);
 }
 
 /// A fork below a fork holds a row of the fork above it and one of its own when the root erases their unit. The fork that
@@ -7193,7 +7254,7 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
         async move {
             let mut resolved = Vec::new();
             for member in [CHILD, OTHER] {
-                let at = rtdb_erase_ledger::erase_ledger::resolution(store.as_ref(), &domain, member, DATABASE, position).await?;
+                let at = rtdb_erase_ledger::erase_ledger::resolution(store.as_ref(), &domain, member, DATABASE, position).await?.last;
                 resolved.push((member, at));
             }
             Ok::<_, rtdb_value::error::Anomaly>(resolved)

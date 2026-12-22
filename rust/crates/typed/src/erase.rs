@@ -9,6 +9,7 @@ use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row
 
 pub mod binding;
 pub mod dated_work;
+pub mod parts;
 
 const IMAGE_ENCODING: &[u8] = b"rtdb.legal-hold.row\x01";
 

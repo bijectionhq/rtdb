@@ -515,9 +515,8 @@ impl DomainJobs {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
-        let erased = Arc::new(erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, &ledger,
-        ).await?);
+        let erasures = self.chain_erasures(&chain, &ledger).await?;
+        let erased = Arc::clone(&erasures.value);
         let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
         let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
         let held = self.held_files(db_id, &catalog).await?;
@@ -544,9 +543,8 @@ impl DomainJobs {
         let Some(now) = self.cold_promotion_now(meta.as_ref()) else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
-        let erased = Arc::new(erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, &ledger,
-        ).await?);
+        let erasures = self.chain_erasures(&chain, &ledger).await?;
+        let erased = Arc::clone(&erasures.value);
         let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, false).await?;
         if exclusive {
             return Ok(Vec::new());
@@ -650,18 +648,26 @@ impl DomainJobs {
     }
 
     /// The partition `root` of `db_id` names, with `tables` resident, or `None` once collection has removed the root.
-    pub async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
+    pub async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[TableRef]>) -> Result<Option<Charged<Arc<PartitionValue>>>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let erased = self.chain_erasures_now(db_id, &catalog).await?;
-        partition_of(&catalog, self.head_codec, root.frontier(), tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
+        let Charged { value: erased, charge } = self.chain_erasures_now(db_id, &catalog).await?;
+        let value = partition_of(&catalog, self.head_codec, root.frontier(), tables, self.lineage_keys(db_id).await?, erased).await?;
+        Ok(Some(Charged { value, charge }))
     }
 
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
-    async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<LineageErasures>> {
+    async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Charged<Arc<LineageErasures>>> {
         let chain = self.catalog_chain(db_id, catalog).await?;
         let mark = self.counted_erases(&chain).await?;
-        let erased = erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark).await?;
-        Ok(Arc::new(erased))
+        self.chain_erasures(&chain, &mark).await
+    }
+
+    /// The erases of `chain` through `mark`, charged to the node's memory. A job cannot run without a mask, and an erase waits
+    /// for its jobs, so a node without room runs the job all the same and leaves the ledgers uncharged.
+    async fn chain_erasures(&self, chain: &[Uuid], mark: &LedgerMark) -> Result<Charged<Arc<LineageErasures>>> {
+        let erased = erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), chain, mark).await?;
+        let charge = self.memory.try_reserve(erased.subjects().saturating_mul(erase_ledger::SUBJECT_BYTES as usize));
+        Ok(Charged { value: Arc::new(erased), charge })
     }
 
     #[expect(clippy::too_many_arguments, reason = "the job's coordinates, each from a different source at the one caller")]
@@ -747,9 +753,10 @@ impl DomainJobs {
     }
 
     /// The head `catalog`'s root holds for `db_id`, under its chain's erasures as they stand now.
-    async fn root_head(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<HeadState> {
-        let erased = self.chain_erasures_now(db_id, catalog).await?;
-        head_of(catalog, self.head_codec, Some(&[]), self.lineage_keys(db_id).await?, erased).await
+    async fn root_head(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Charged<HeadState>> {
+        let Charged { value: erased, charge } = self.chain_erasures_now(db_id, catalog).await?;
+        let value = head_of(catalog, self.head_codec, Some(&[]), self.lineage_keys(db_id).await?, erased).await?;
+        Ok(Charged { value, charge })
     }
 
     /// A buffer pool over the domain's units for one section job's reads.
@@ -914,9 +921,8 @@ impl DomainJobs {
         let meta = self.open_head(&catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
         let chain = lineage_chain(self.store.as_ref(), db_id, meta.descent()).await?;
-        let erased = Arc::new(erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, &request.ledger,
-        ).await?);
+        let erasures = self.chain_erasures(&chain, &request.ledger).await?;
+        let erased = Arc::clone(&erasures.value);
         let publication = self.publication(db_id, root, meta.lineage_id());
         let head = HeadState::from_parts((*catalog).clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), self.lineage_keys(db_id).await?)?
             .make_resident(std::slice::from_ref(job.table())).await?
@@ -942,6 +948,17 @@ impl DomainJobs {
         }
         Ok(reply)
     }
+}
+
+/// A value that holds the erase ledgers of a chain, with what the node's memory pays for them.
+pub struct Charged<T> {
+    value: T,
+    charge: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
+}
+
+impl<T> std::ops::Deref for Charged<T> {
+    type Target = T;
+    fn deref(&self) -> &T { &self.value }
 }
 
 /// The partition `catalog`, exact at the version `frontier` its root covers, holds, with `tables` resident, or every

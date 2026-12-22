@@ -3409,8 +3409,8 @@ class WriterShellTests(ShellCase):
             ("a transaction's metadata commits beyond erasure",
              "if tx.metadata().has_non_staging_edits() || tx.custody_edep().is_some() {\n        return true;", "if false {\n        return true;"),
             ("erase tallies may pass but puts are commits",
-             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }\n        | Effect::CountGroup { .. } => false,",
-             "Effect::EraseIid { .. } | Effect::EraseVersions { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::FamilyErase { .. } => true,"),
+             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. }\n        | Effect::CountGroup { .. } => false,",
+             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::RowsOwed { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::FamilyErase { .. } => true,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 

@@ -277,6 +277,13 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             }
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::super::decide::router::erase_models(view, &digests, Version(position))?);
+            // The judge left the rows of the closed units to later records of this database.
+            if let Some(versions) = rtdb_typed::erase::parts::deferred(&predecessor, submit.selected_adds(*branch).is_empty(), selected)
+                .map_err(|_| invalid_record())?
+            {
+                // Each version is a mask and a boundary in the ledger's readers, and each part of the erase a few more.
+                decided.effects.push(Effect::RowsOwed { subjects: 3 * versions as u64 });
+            }
             decided.metadata.set_instant_series(Version(position), writes);
             decided.metadata.set_custody_edep(adapter.custody_edep, &decided.effects);
             if let Some(settlement) = &adapter.publication_settlement {
