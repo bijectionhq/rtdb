@@ -13,6 +13,7 @@ use {
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
+use rtdb_history::frame_header::FrameHeader;
 use uuid::Uuid;
 
 use super::receipt_seals;
@@ -272,16 +273,15 @@ impl<'a> Archive<'a> {
     }
 
     /// The commit time of the last timed frame in the pack of `range`. A decision is always timed, and times never fall
-    /// along the log, so none in the pack is later. `None` when it holds no timed frame or is already deleted.
+    /// along the log, so none in the pack is later. `None` when it holds no timed frame or is already deleted. A frame of a
+    /// kind this version does not know refuses: it can hold a later time than the frames below it.
     async fn last_time(&self, range: SegmentRange) -> Result<Option<Timestamp>> {
         let key = self.key(range)?;
         let mut at = range.last;
         while at >= range.first {
             let Some(mut page) = self.page(range, &key, at, 1, SealedFrames::open).await? else { return Ok(None); };
             let batch = page.pop().ok_or_else(seal_pack::malformed)?;
-            for frame in batch.frames().iter().rev() {
-                if let Ok(Some(time)) = frame.opening.header.system_time() { return Ok(Some(time)); }
-            }
+            if let Some(time) = last_committed(batch.frames().iter().map(|frame| &frame.opening.header))? { return Ok(Some(time)); }
             let before = batch.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?.previous_last;
             if before >= at { return Err(seal_pack::malformed()); }
             at = before;
@@ -434,9 +434,37 @@ impl<'a> Archive<'a> {
 
 }
 
+/// The time of the last timed frame of `headers`, which stand in log order.
+fn last_committed<'h>(headers: impl DoubleEndedIterator<Item = &'h FrameHeader>) -> Result<Option<Timestamp>> {
+    for header in headers.rev() {
+        if let Some(time) = header.system_time()? { return Ok(Some(time)); }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_of_an_unknown_kind_hides_the_last_time_of_its_pack() {
+        let header = |flags: u8, time: i64, rest: &[u8]| {
+            let mut bytes = vec![10, 0x81];
+            bytes.extend([1; 16]);
+            bytes.extend([4; 32]);
+            bytes.push(flags);
+            bytes.extend(time.to_be_bytes());
+            bytes.extend(1_u64.to_be_bytes());
+            bytes.extend(rest);
+            FrameHeader::decode(&bytes).unwrap()
+        };
+        let mut mark = vec![0x13];
+        mark.extend([2; 32]);
+        let (first, second, mark) = (header(0x11, 10, &[]), header(0x11, 20, &[]), header(0x19, 30, &mark));
+        assert_eq!(last_committed([&first, &second].into_iter()).unwrap(), Some(Timestamp(20)));
+        assert_eq!(last_committed([&mark, &second].into_iter()).unwrap(), Some(Timestamp(20)));
+        assert!(last_committed([&first, &mark].into_iter()).is_err());
+    }
 
     #[test]
     fn seal_manifest_refuses_pack_bytes_and_unknown_versions() {

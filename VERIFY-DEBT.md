@@ -3417,3 +3417,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build and tests of `rtdb-writer`, Verus `receipt_evidence` (two functions, the law `a_recovering_writer_gives_no_ground`, two new controls), shell `multi-replay` and the census.
 - docs(evidence): permanent evidence says what happened and not what is stored now. A birth and a boundary root publish rows without `KeptRows`, and nobody counts the rows of their source's files.
   Open: a restore mark that a stopped writer left ends only through the same retry digest. Until then every other read of the head is Busy, a wake, another restore and a drop included. A repair would let any later opener fence the marked segment and return the head when the fence shows it empty; a recorded one still needs its exposure finished.
+- fix(reclaim-ledger): the last commit time of an evidence pack is refused when its newest frame is of an unknown kind. The frame was skipped, so an earlier time could end the retention of the pack too soon.
+  Owes the build and tests of `rtdb-reclaim-ledger` (new: `a_frame_of_an_unknown_kind_hides_the_last_time_of_its_pack`) and the gate `restorable-floor`.
+  No test runs a collection pass over a pack that holds such a frame.
