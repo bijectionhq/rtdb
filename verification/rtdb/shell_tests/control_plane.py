@@ -431,6 +431,34 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
 
+    def test_every_hosted_lifecycle_request_asks_the_audience_first(self):
+        unasked = "a lifecycle request that asks for no audience"
+        late = "a lifecycle request that reaches the desk, a placement or a record before its audience"
+        for original in (
+            "self.require_reach_or_own_order(capability, creator, database, &key, OwnOrder::Drop(database)).await?;",
+            "self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await?;",
+            "self.require_reach_or_own_order(capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await?;",
+            "self.require_reach_or_own_order(capability, creator, req.scope.database_id, &key, OwnOrder::Request(&cell_req)).await?;",
+            "self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await?;",
+            "self.require_reach(capability, creator, scope.database_id).await?;",
+        ):
+            for law in (unasked, late):
+                self.check_forbidden_replacements("lifecycle-receipts", law, original, ("",))
+        # A new request that asks nothing, one that asks too late, and one that hides under a wildcard.
+        first = "            Request::Suspend(req) => {\n"
+        self.check_forbidden_replacements("lifecycle-receipts", unasked, first, (
+            "            Request::Merge(req) => self.merge(caller, req).await,\n" + first,
+        ))
+        self.check_forbidden_replacements("lifecycle-receipts", late, first, (
+            "            Request::Merge(req) => {\n"
+            "                let head = self.desk.read(caller, req.read()).await;\n"
+            "                self.require_reach(capability, creator, req.db).await?;\n"
+            "                render(head)\n            }\n" + first,
+        ))
+        self.check_forbidden_replacements("lifecycle-receipts", "a lifecycle dispatch with an arm that names no request", first, (
+            "            other => self.extension(caller, other).await,\n" + first,
+        ))
+
     def test_pending_dues_scope(self):
         """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
         self.check_rejected_replacements(

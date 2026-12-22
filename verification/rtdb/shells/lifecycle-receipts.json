@@ -221,7 +221,13 @@
         "a grant over one database attaches only a fork of it": "let Coverage::Database \\{ id, \\.\\. \\} = capability\\.coverage\\(\\)\\s*\\{[\\s\\S]*?if prepared\\.is_some_and\\(\\|source\\| source\\.parent == parent\\) \\{\\s*self\\.require_reach_or_own_order\\(Some\\(capability\\), creator, parent, &reservation, fork\\)\\.await\\?;\\s*\\} else \\{\\s*(?://[^\\n]*\\s*)*self\\.require_own_order\\(&reservation, fork\\)\\.await\\?;",
         "a hosted split checks the audience before it reads the database": "self\\.require_reach_or_own_order\\(capability, creator, db, &key, OwnOrder::Request\\(&cell_req\\)\\)\\.await\\?;\\s*if mode == proto::LifecycleMode::ReplayOnly \\{\\s*let name = self\\.resolve_name_for_db\\(db\\)",
         "a hosted restore checks the audience before the desk, and names who sends it": "LifecycleRequest::Restore \\{[^}]*sender: sender\\(caller, capability\\),[^}]*\\};\\s*self\\.require_reach_or_own_order\\(capability, creator, req\\.scope\\.database_id, &key, OwnOrder::Request\\(&cell_req\\)\\)\\.await\\?;"
-      }
+      },
+      "forbid": {
+        "a lifecycle request that asks for no audience": "^            Request::(?!(?:Create|Attach)\\()\\w+\\((?:(?!\\n            Request::|\\n        \\}\\n|self\\.require_reach\\w*\\(capability, creator, [^;]*\\)\\.await\\?;)[\\s\\S])*(?=\\n            Request::|\\n        \\}\\n)",
+        "a lifecycle request that reaches the desk, a placement or a record before its audience": "^            Request::(?!(?:Create|Attach)\\()\\w+\\((?:(?!\\n            Request::|\\n        \\}\\n|self\\.require_reach\\w*\\(capability, creator, [^;]*\\)\\.await\\?;)[\\s\\S])*?self\\s*\\.(?:desk\\s*\\.(?!cell\\(\\))|placement\\b|recorded_source\\b|resolve_name_for_db\\b|render_)",
+        "a lifecycle dispatch with an arm that names no request": "^        match request \\{(?:(?!\\n        \\}\\n)[\\s\\S])*?\\n            (?!Request::|\\}|//| )"
+      },
+      "note": "Create names no existing database. Attach names a fork that has no audience yet: Control admits it only to the caller that forked it, and only for an audience within the parent's."
     },
     {
       "paths": [
