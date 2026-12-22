@@ -31,6 +31,7 @@ mod chain;
 
 mod admission;
 mod lookup;
+mod storage;
 
 use lookup::{spans, split};
 

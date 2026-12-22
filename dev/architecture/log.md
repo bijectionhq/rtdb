@@ -230,6 +230,17 @@ An untimed cap uses two ascending big-endian words, position then marker.
 A timed cap uses two descending words, marker then position, followed by its signed microsecond instant.
 This costs 16 or 24 bytes per mark.
 Equal words, an instant at position zero and an explicitly stored lower timestamp endpoint are invalid.
+
+These lengths are [worst-case minima](../../verification/verus/restore_spans/storage.rs) for the projected marker query when an older mark is the only varying input.
+Fix two later marks including the signed predecessor version.
+Write `R = 2^62` and ask for the restore hiding version `R + 1`.
+Every cap from `1` through `R` and every marker from `2R` through `3R - 1` covers that version.
+The answer returns both endpoints and the time when present.
+There are `2^124` untimed answers and at least `2^186` timed answers, allowing `R` different times.
+Even all strings shorter than 16 or 24 bytes, respectively, cannot name these answers.
+This bound applies when all information that changes with the answer is charged to the encoding.
+It leaves open joint compression across many correlated records and the set of histories an external issuer can sign.
+
 Each write advances the big-endian 128-bit revision from the complete object under the provider tag.
 A short header or exhausted revision refuses the write before submission.
 The logical head version can repeat after cancellation.

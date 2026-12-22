@@ -79,6 +79,12 @@
       }
     },
     {
+      "paths": ["rust/crates/log/src/scoped_head.rs"],
+      "require": {
+        "the scoped restore lookup uses the authenticated marker and the requested version": "Ok\\(decode_restores\\(db,\\s+self\\.evidence\\(\\)\\.map_err\\(crate::log_error\\)\\?\\.restores,\\s+self\\.facts\\(\\),\\s+self\\.replication\\)\\?\\s+\\.and_then\\(\\|head\\|\\s+marks::undone\\(\\&head\\.prior,\\s+head\\.last\\.mark\\(\\),\\s+version\\.0\\)\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
       "require": {
         "checkpoint admission compares every named compact and full restore": "(?s)fn validate_restore_chain\\(&self\\) -> Result<\\(\\)> \\{\\s*if !chain::valid\\(\\s*&self\\.evicted_restore, &self\\.restores,\\s*\\|entry\\| \\(entry\\.previous_marker, entry\\.link\\),\\s*\\|entry\\| \\(entry\\.previous_marker, entry\\.link\\(\\)\\),\\s*\\) \\{\\s*return Err\\(super::snapshots::invalid\\(\"The retained restores do not form a complete history\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"

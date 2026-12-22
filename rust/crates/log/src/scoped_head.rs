@@ -212,14 +212,6 @@ struct RestoreHeadEvidence {
     prior: Vec<RestoreMark>,
 }
 
-impl RestoreHeadEvidence {
-    fn undone(&self, position: u64) -> Option<RestoreMark> {
-        let last = self.last.mark();
-        if last.span().contains(position) { return Some(last); }
-        rtdb_history::basis::UndoneSpan::newest(&self.prior, position, |mark| mark.span()).copied()
-    }
-}
-
 #[derive(Clone, Copy)]
 enum HeadView<'a> {
     Current(Option<&'a RestoreTurn>),
@@ -353,7 +345,7 @@ impl HeadObservation {
 
     pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> rtdb_value::error::Result<Option<RestoreMark>> {
         Ok(decode_restores(db, self.evidence().map_err(crate::log_error)?.restores, self.facts(), self.replication)?
-            .and_then(|evidence| evidence.undone(version.0)))
+            .and_then(|head| marks::undone(&head.prior, head.last.mark(), version.0)))
     }
 
     /// Revalidates the parked head whose complete envelope the move CAS will preserve.

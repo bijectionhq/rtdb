@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. The scoped head stores one mark in two or three words. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. The scoped head stores one mark in two or three words. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
   "flags": [
     "--edition",
     "2024",
@@ -21,6 +21,14 @@
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs"
   ],
   "required_functions": {
+    "proof::marks::undone": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::storage::coordinates": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::isolate": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::probe": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::rank_bound": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::faithful": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::capacity_gap": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::minimum_width": "verification/verus/restore_spans/storage.rs",
     "proof::compact_field": "verification/verus/restore_spans/proof.rs",
     "proof::marks::recover": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::append": "rust/crates/log/src/scoped_head/marks.rs",
@@ -134,6 +142,96 @@
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "newest",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_ignore_last": {
+      "defect": "Miss the newest authenticated marker even when it covers the requested position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if last.span().contains(position) { return Some(last); }",
+          "replace": "if last.span().contains(position) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_oldest": {
+      "defect": "Substitute the last mark for every older projected span.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "|mark: &RestoreMark| -> UndoneSpan { mark.span() }",
+          "replace": "|mark: &RestoreMark| -> UndoneSpan { last.span() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "undone",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "mark_fewer": {
+      "defect": "Collapse endpoint choices in the lower-bound family.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "position: (1 + i % (R as int)) as u64,",
+          "replace": "position: (1 + i % (R as int / 2)) as u64,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "coordinates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_width": {
+      "defect": "Claim that the timed mark needs an additional byte.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "if timed { 24 } else { 16 }",
+          "replace": "if timed { 25 } else { 16 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "probe",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "capacity_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_probe_edge": {
+      "defect": "Read a potentially visible cap in place of the shared hidden version.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "crate::marks::undone(&prior, last, R + 1);",
+          "replace": "crate::marks::undone(&prior, last, R);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "probe",
+          "category": "precondition not satisfied"
         }
       ]
     },

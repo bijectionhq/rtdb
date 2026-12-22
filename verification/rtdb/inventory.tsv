@@ -995,6 +995,8 @@ verification/verus/restore_spans/admission.rs	-	verus	keep	r-w1-core	Exact obser
 verification/verus/restore_spans/admission.rs	restore_spans	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
 verification/verus/restore_spans/lookup.rs	-	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
 verification/verus/restore_spans/lookup.rs	restore_spans	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
+verification/verus/restore_spans/storage.rs	-	verus	keep	r-w1-core	Minimum worst-case marker bytes under a fixed hidden-version query [N-T, A9]	design	active
+verification/verus/restore_spans/storage.rs	restore_spans	verus	keep	r-w1-core	Minimum worst-case marker bytes under a fixed hidden-version query [N-T, A9]	design	active
 verification/verus/restore_spans/area.json	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/area.json	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/proof.rs	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active

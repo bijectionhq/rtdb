@@ -5,13 +5,23 @@
 #![allow(unexpected_cfgs)]
 
 use crate::head_word as word;
-use rtdb_history::lineage::RestoreMark;
+use rtdb_history::{basis::UndoneSpan, lineage::RestoreMark};
+#[cfg(verus_keep_ghost)]
+use crate::interval::{clear, covers, wins};
 use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub(super) open spec fn span(mark: RestoreMark) -> UndoneSpan {
+    UndoneSpan { cap: mark.position, marker: mark.at }
+}
+
+pub(super) open spec fn history(prior: Seq<RestoreMark>) -> Seq<UndoneSpan> {
+    prior.map_values(|m: RestoreMark| span(m))
+}
+
 pub(super) open spec fn canonical(mark: RestoreMark) -> bool {
     mark.position < mark.at && (mark.position != 0 || mark.cap.0 == i64::MIN)
 }
@@ -127,4 +137,34 @@ pub(super) fn split(raw: &[u8]) -> Option<(RestoreMark, &[u8])> {
         assert(raw@ =~= frame(mark) + tail@);
     }
     Some((mark, tail))
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn answers(
+    prior: Seq<RestoreMark>, last: RestoreMark, position: u64, out: Option<RestoreMark>,
+) -> bool {
+    &&& out is None <==> !covers(span(last), position) && clear(history(prior), position, 0)
+    &&& covers(span(last), position) ==> out == Some(last)
+    &&& forall|i: int| !covers(span(last), position) && #[trigger] wins(history(prior), position, i)
+        ==> out == Some(prior[i])
+}
+}
+
+/// Prefer the authenticated last record. Only a position it leaves
+/// visible can obtain an answer from the compact history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures answers(prior@, last, position, out),
+))]
+pub(super) fn undone(prior: &[RestoreMark], last: RestoreMark, position: u64) -> Option<RestoreMark> {
+    if last.span().contains(position) { return Some(last); }
+    let project = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == span(*mark)))]
+        |mark: &RestoreMark| -> UndoneSpan { mark.span() }
+    };
+    let found = UndoneSpan::newest(
+        prior, position, project,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(history(prior@)) },
+    )?;
+    Some(*found)
 }
