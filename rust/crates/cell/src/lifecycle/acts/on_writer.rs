@@ -77,6 +77,7 @@ impl LifecycleActs {
         Fut: Future<Output = Result<T>> + Send,
         T: Send,
     {
+        self.settle_incident(db, tenancy).await?;
         let (_, _, standing) = self.heads.read_standing(db).await?;
         standing.require_not_resuming()?;
         if tenancy.held().is_some() {
@@ -97,7 +98,7 @@ impl LifecycleActs {
         let acted = act(WriterSeat::Transient).await;
         let parked = self.park_locked(db, tenancy).await;
         if parked.is_err() && self.residency.has_unserved_seat(db) {
-            self.heads.release(db).await;
+            self.release_locked(db, tenancy).await;
         }
         let value = acted?;
         match parked? {
@@ -111,7 +112,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         if self.residency.has_unserved_seat(db) {
-            self.heads.release(db).await;
+            self.release_locked(db, &tenancy).await;
         }
     }
 }

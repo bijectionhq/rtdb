@@ -13,7 +13,7 @@ use rtdb_cell_due::due_runner::Deadlines;
 use crate::databases::catalog_name;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};
-use rtdb_writer::SeatGrant;
+use rtdb_writer::{EquivocationReport, SeatGrant};
 
 use crate::lifecycle::tenure::Tenure;
 use crate::seat::{Seat, SeatKind};
@@ -139,6 +139,20 @@ impl Tenancy {
             _ => None,
         }
     }
+
+    /// Keeps the equivocation a closed writer reported until [`Self::settle_incident`]. The first report stands.
+    pub(crate) fn owe_incident(&self, report: EquivocationReport) {
+        self.holdings.lock().entries.get_mut(&self.db).expect("tenancy handle owns the entry").incident.get_or_insert(report);
+    }
+
+    /// The equivocation this database's closed writer reported and nobody recorded yet.
+    pub(crate) fn owed_incident(&self) -> Option<EquivocationReport> {
+        self.holdings.lock().entries[&self.db].incident.clone()
+    }
+
+    pub(crate) fn settle_incident(&self) {
+        self.holdings.lock().entries.get_mut(&self.db).expect("tenancy handle owns the entry").incident = None;
+    }
 }
 
 impl Drop for Tenancy {
@@ -146,7 +160,7 @@ impl Drop for Tenancy {
         let mut holdings = self.holdings.lock();
         drop(self.turn.take());
         let entry = &holdings.entries[&self.db];
-        if matches!(entry.state, TenancyState::Released) && Arc::strong_count(&entry.turn) == 1 {
+        if matches!(entry.state, TenancyState::Released) && entry.incident.is_none() && Arc::strong_count(&entry.turn) == 1 {
             holdings.entries.remove(&self.db);
         }
     }
@@ -157,6 +171,8 @@ struct Entry {
     turn: Arc<tokio::sync::Mutex<()>>,
     attachment: Option<ServingAttachment>,
     wakes: usize,
+    /// An equivocation the last writer reported, until an act records it. No writer is seated over it.
+    incident: Option<EquivocationReport>,
 }
 
 impl Entry {
@@ -167,7 +183,7 @@ impl Entry {
 
 impl Default for Entry {
     fn default() -> Self {
-        Self { state: TenancyState::Released, turn: Arc::default(), attachment: None, wakes: 0 }
+        Self { state: TenancyState::Released, turn: Arc::default(), attachment: None, wakes: 0, incident: None }
     }
 }
 
@@ -177,6 +193,8 @@ pub(crate) struct ServingAttachment {
     pub(crate) due: Option<Instant>,
     pub(crate) appended: Option<Instant>,
     pub(crate) idle_since: Option<Instant>,
+    /// When this seat next reads whether another node quarantined its head.
+    pub(crate) standing_due: Instant,
     pub(crate) jobs: JobPlan,
 }
 

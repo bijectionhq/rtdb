@@ -591,7 +591,7 @@ impl NodeServing {
             let mut holdings = self.residency.holdings.lock();
             let attached = holdings.attach(db_id, &serving, ServingAttachment {
                 erase_only, usage: Usage::Serving(1), due: None, appended: None, idle_since: None,
-                jobs: JobPlan::Deferred { recovering: rolled },
+                standing_due: now + STANDING_READ_EVERY, jobs: JobPlan::Deferred { recovering: rolled },
             }, now);
             if attached {
                 let effective = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
@@ -884,6 +884,11 @@ impl NodeServing {
             });
             (Arc::clone(&seated.seat), tenancy.usage, transient_erase, park_due)
         };
+        if let Err(error) = self.read_standing_for(db, &serving, now).await {
+            tracing::warn!(%db, code = %error.code.name, "Could not read whether a held database is quarantined");
+            self.visit_soon_for(db_id, &serving);
+            return;
+        }
         if !transient_erase && usage != Usage::Parking && let Err(error) = self.plan_jobs_for(db_id, Some(&serving)).await {
             tracing::warn!(%db, code = %error.code.name, "Could not publish writer maintenance demand");
             self.visit_soon_for(db_id, &serving);
@@ -923,6 +928,22 @@ impl NodeServing {
         if notify {
             self.residency.rescheduled.notify_one();
         }
+    }
+
+    /// Every [`STANDING_READ_EVERY`], before the visit parks or rolls: releases the held writer if another node
+    /// quarantined its head over an incident of the writer it replaced. Appends schedule visits, so a writer that keeps
+    /// acknowledging finds the mark within that period and one tick.
+    async fn read_standing_for(&self, db: Db, expected: &Arc<Seat>, now: tokio::time::Instant) -> Result<()> {
+        let due = self.residency.holdings.lock().get(&DatabaseId::from(db.0))
+            .is_some_and(|(seated, attachment)| Arc::ptr_eq(&seated.seat, expected) && attachment.standing_due <= now);
+        if !due { return Ok(()); }
+        self.acts.release_stale(db, &DispatchBudget::standard(&self.monotonic)).await?;
+        if let Some((seated, attachment)) = self.residency.holdings.lock().get_mut(&DatabaseId::from(db.0))
+            && Arc::ptr_eq(&seated.seat, expected)
+        {
+            attachment.standing_due = now + STANDING_READ_EVERY;
+        }
+        Ok(())
     }
 
     /// Publishes an obligation on real writer progress or a recovering seat before that seat can park.
@@ -1015,6 +1036,10 @@ impl NodeServing {
 
 }
 
+/// How often a visited seat reads its head for a quarantine another node wrote. One register read per period and
+/// written database.
+const STANDING_READ_EVERY: Duration = Duration::from_secs(5);
+
 /// High-water open-slot utilization above which `idle_park` tightens adaptively.
 const IDLE_PARK_HIGH_WATER: f64 = 0.75;
 
@@ -1081,7 +1106,7 @@ fn attach_for_test(
         opened: Opened { feed_key: Vec::new(), rolled: false },
     }));
     assert!(residency.holdings.lock().attach(db, &seat, ServingAttachment {
-        erase_only, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(at),
+        erase_only, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(at), standing_due: at,
         jobs: JobPlan::Deferred { recovering: false },
     }, at));
 }
@@ -1155,7 +1180,7 @@ async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
 
     let now = Instant::now();
     assert!(residency.holdings.lock().attach(db_id, &first, ServingAttachment {
-        erase_only: None, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(now),
+        erase_only: None, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(now), standing_due: now,
         jobs: JobPlan::Deferred { recovering: false },
     }, now));
     assert!(!residency.has_unserved_seat(db), "attaching the serving region clears unserved state");

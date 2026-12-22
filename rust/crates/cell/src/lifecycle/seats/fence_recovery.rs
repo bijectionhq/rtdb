@@ -35,6 +35,9 @@ impl Seats {
                 let db = Db(database.uuid());
                 let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
                 if observed.writer_epoch != epoch { return Err(registers_unavailable()); }
+                // A quarantined head waits for its resolution. The seal refuses a mark that lands after this read,
+                // because it compares the control section of the head judged here.
+                Standing::read_live(&self.log(db), &observed.head).await?.require_unquarantined(db)?;
                 let subject = HotWriter::bound(&self.log(db), &observed.head).ok_or_else(registers_unavailable)?;
                 let deadline = &DispatchBudget::standard(self.own.monotonic());
                 let NamedWriter::Absent(absence) =

@@ -619,6 +619,7 @@ rule NamedWriterAbsenceSettled {
     -- The nomination names the database, Hot head version, segment, writer key and node.
     -- A wake that locates a different head version or writer discards it and redirects, and the keeper seal compares the same version.
     -- Demand wake, the awake timer and the receiving SealAbsent each resolve their own exact read.
+    -- SealAbsent, like every other recovery of an absent writer, refuses a quarantined head: only ClearQuarantine or a Drop moves it.
     -- The awake timer reevaluates this node's own head, redirects to a writer live at read start and answers Done; a writer neither live nor settled absent is recovered only under rule AwakeRecoversCertifiedQuorumFence.
     when: WriterAbsenceNominated(predecessor, binding_verified, read, settled_at, nomination)
     requires: binding_verified
@@ -1617,16 +1618,19 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- Any other revision at selection or a later roll before the clearance reread refuses even with identical standing.
     -- Clearance requires both the installed revision and the full verified standing.
     -- An incident that records no held batch is never cleared: no submitted seal matches it.
+    -- A head that already continues the held batch, Hot or Cold, carries the certificate of its end, so its keepers are not asked for the disputed segment again.
+    -- Clearing a suspended database seats no writer, and its Resume does.
     -- Clearance and a recovery roll alone never authorize disposal.
     -- A parked Drop retains its root and binds its predecessor.
     -- A quarantined operator Drop fixes the observed revision and incident digest in its authenticated plan.
-    -- From Hot it opens that database's immutable evidence and requires the current genesis and exact held batch corroborated by keepers.
-    -- When the incident records no held batch, that Drop first fences the current segment.
+    -- From Hot it opens that database's immutable evidence and ends at the exact held batch if the current genesis is the disputed one and keepers corroborate the batch.
+    -- Otherwise that Drop first fences the current segment, which can be a successor of the disputed one.
+    -- Unbound and discarded-fork ends of a quarantined Hot head take the same fenced end.
     -- It then ends the segment empty, or at a batch that a quorum of fenced keepers holds as its last.
     -- At any time at most one batch has that quorum, and it follows every acknowledged record, because keepers replace no record.
     -- That End says where the log ends and never which writer was honest.
     -- Without such a batch, or while the keepers still hear a writer, the Drop is refused and the head is unchanged.
-    -- Its envelope binds the predecessor, database, cut, final batch and conflicting send, and reopens only the incident without a held batch.
+    -- Its envelope binds the predecessor, database, cut, final batch and the whole incident.
     -- The empty-memo End selects the incident bytes and original Drop in its exact predecessor CAS without seating, parking or replay.
     -- Reopen the incident from the selected last genesis, database, sent bytes and any held bytes it recorded.
     -- Require the complete held seal in the installed End and the signed terminal fence at its chain.

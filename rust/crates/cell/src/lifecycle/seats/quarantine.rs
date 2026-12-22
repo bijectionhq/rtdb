@@ -2,22 +2,28 @@
 //! batch's bound is verified against the keepers' recovery, and its exact successor is installed by a direct roll
 //! that continues the held batch, before the quarantine clears.
 
-use logkeeper_contract::{BatchSeal, WriteError, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentRef};
-use rtdb_log::{log_error, segment_continuity::SegmentContinuation as _, write_error};
+use logkeeper_contract::{BatchSeal, WriteError, Lsn, Refusal, SegmentGenesis, SegmentRef};
+use rtdb_log::{log_error, write_error};
 use rtdb_cell_records::standing::quarantined;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::Seats;
 use crate::decide::{self, Place};
-use crate::lifecycle::quarantine_bound::reaches_acknowledged;
+use crate::lifecycle::{incident::continues_held, quarantine_bound::reaches_acknowledged};
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 
 impl Seats {
     /// The position through which the keepers' recovered seal reseals the held batch `seal` of `db`'s
-    /// quarantined segment: the held batch's own last position, or the evidence is refused.
+    /// quarantined segment: the held batch's own last position, or the evidence is refused. A head that already
+    /// continues the held batch carries the keepers' certificate of that end, and its keepers may have dropped the
+    /// segment since, so they are not asked again.
     pub async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if continues_held(&observed.head.value, &segment.genesis, &held, self.own.verifier.as_ref()) {
+            return Ok(held.last.0);
+        }
         let verified = self.own.segments.recovery_bound(&segment, &held).await.map_err(log_error)?;
         if verified != held {
             return Err(corrupt());
@@ -27,9 +33,10 @@ impl Seats {
 
     /// Installs the exact successor of the held batch `seal` of `db`'s quarantined segment, at the verified head revision.
     /// A head still naming the quarantined segment is fenced, the fence must admit the bound,
-    /// and the head is sealed onward by a direct roll; a head an earlier attempt already sealed onward is accepted
-    /// only if its segment continues the held batch. The successor's capability is dropped: the database still
-    /// has no writer, and the wake after the quarantine clears seals it onward.
+    /// and the head is sealed onward by a direct roll. A head already sealed onward, by an earlier attempt, by the
+    /// writer that replaced the reporting one or by a park, is accepted only if its own certificate continues the held
+    /// batch. The installed successor's capability is dropped: the database still has no writer, and the wake after the
+    /// quarantine clears seals it onward.
     pub async fn install_quarantine_successor(
         &self,
         db: Db,
@@ -46,8 +53,6 @@ impl Seats {
         if let Place::Ended { .. } = decide::place(&head, self.me, &self.pool) {
             return Err(super::ended(db));
         }
-        let continues = |next: &SegmentRef| matches!(&next.genesis.predecessor, Predecessor::Segment { .. })
-            && next.genesis.continuation_of(&segment.genesis, Some(&held), Some(self.own.verifier.as_ref())).is_ok();
         let installed = if head.value.segment().as_ref() == Some(&segment) {
             let sealed = self.log(db).recover_hot_at(head.version, held).await.map_err(|error| match error {
                 WriteError::Definite(Refusal::InvalidFence) => outside_bound(db, through),
@@ -58,10 +63,12 @@ impl Seats {
             }
             sealed.head().clone()
         } else {
-            // Lost reply. A later replacement lacks the direct predecessor.
+            // A lost reply, or a successor of the reporting writer. A later one lacks the direct predecessor.
             head
         };
-        installed.value.segment().filter(continues).ok_or_else(|| outside_bound(db, through))?;
+        if !continues_held(&installed.value, &segment.genesis, &held, self.own.verifier.as_ref()) {
+            return Err(outside_bound(db, through));
+        }
         Ok(installed.version.0)
     }
 

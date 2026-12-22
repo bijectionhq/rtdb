@@ -101,11 +101,11 @@ impl Seats {
         let (sealed_at, recorded) = (won.version, won.value.recorded());
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
-            let _ = serving.shutdown().await;
+            self.close(&self.residency.tenancy(db), &serving).await;
             return Ok(SealOutcome::Equivocated(report));
         }
         let Role::Writer(WriterEpoch(opened_epoch)) = serving.writer().status().role else {
-            let _ = serving.shutdown().await;
+            self.close(&self.residency.tenancy(db), &serving).await;
             return Err(not_held(db));
         };
         // The seal carried the decided standing, so the head at its exact version still holds it.
@@ -116,7 +116,7 @@ impl Seats {
         let tenure = match confirmed {
             Ok(tenure) => tenure,
             Err(error) => {
-                let _ = serving.shutdown().await;
+                self.close(&self.residency.tenancy(db), &serving).await;
                 return Err(error);
             }
         };
@@ -294,14 +294,14 @@ impl Seats {
         };
         let (serving, opened) = self.open_won(db, won, grant).await?;
         let Role::Writer(WriterEpoch(writer_epoch)) = serving.writer().status().role else {
-            // The replay withdrew the writer (an equivocated segment): the next wake seals onward and records it.
-            let _ = serving.shutdown().await;
+            // The replay withdrew the writer. An equivocation it met is recorded by the act that rolled.
+            self.close(&tenancy, &serving).await;
             return Ok(Rolled::Released);
         };
         let scoped = self.log(db).scoped_heads.is_some();
         if !tenure::continues(prior_epoch, writer_epoch, scoped) {
             // A self-seal under scoped heads keeps its tenure's writer epoch; never seat a mismatched epoch.
-            let _ = serving.shutdown().await;
+            self.close(&tenancy, &serving).await;
             return Ok(Rolled::Released);
         }
         let confirmed = self.reobserve(db, &serving, writer_epoch).await.and_then(|(_, serves)| {
@@ -311,7 +311,7 @@ impl Seats {
         let tenure = match confirmed {
             Ok(tenure) => tenure,
             Err(error) => {
-                let _ = serving.shutdown().await;
+                self.close(&tenancy, &serving).await;
                 return Err(error);
             }
         };

@@ -2406,3 +2406,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Owes Verus `answer_evidence` (now 4 functions and 10 controls), the tests of `rtdb-adapter-api evidence`, `rtdb-trust trust_roots`,
   `rtdb-adapter-server cell::heads::route` and every `rtdb-host` test that reads a pool feed, the `pool-feed`, `adapter-erase`, `adapter-controls` and `view-cache` shell gates with their mutants and `persisted-names`.
   No test drives a streaming feed under an open pool signer through `pool_page`, nor across a signer rotation.
+- fix(cell): record every equivocation before its writer is let go, quarantine a replaced writer's successor only if its history can hold the disputed batch, and make every quarantine resolvable. Nothing was compiled, proved or run.
+  Owes Verus `quarantine_bound` (baseline + 11 controls; new `dispute` module and 2 laws), `cargo test --locked -p rtdb-cell -p rtdb-host`, and the `standing`, `terminal-successor`, `drop-deadline`, `route-journal`, `seal-evidence`, `due-report` and `membership` shell gates with their mutants, and a regenerated `census.tsv`.
+  No test drives a serving writer's equivocation through the residency tick, a live marked successor to its release, Clear over a Cold or an already continuing head, the Drop of a quarantined unnamed database, or `SealAbsent` over a quarantined head.
+  The Lean link area covers neither `excludes` nor its laws.

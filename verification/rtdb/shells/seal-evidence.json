@@ -216,11 +216,12 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/quarantine.rs"
+        "rust/crates/cell/src/lifecycle/seats/quarantine.rs",
+        "rust/crates/cell/src/lifecycle/incident.rs"
       ],
       "require": {
-        "quarantine requires a direct roll continuing the exact held batch": "let\\s+continues\\s+=\\s+\\|next:\\s+\\&SegmentRef\\|\\s+matches!\\(\\&next\\.genesis\\.predecessor,\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+next\\.genesis\\.continuation_of\\(\\&segment\\.genesis,\\s+Some\\(\\&held\\),\\s+Some\\(self\\.own\\.verifier\\.as_ref\\(\\)\\)\\)\\.is_ok\\(\\);",
-        "quarantine checks fresh and retained successors at the selected revision": "(?s)if head\\.version\\.0 != expected_version.*?let installed = if head\\.value\\.segment\\(\\)\\.as_ref\\(\\) == Some\\(&segment\\).*?recover_hot_at\\(head\\.version, held\\).*?expected_version\\.checked_add\\(1\\) != Some\\(sealed\\.head\\(\\)\\.version\\.0\\).*?sealed\\.head\\(\\)\\.clone\\(\\).*?else.*?head\\s+\\};\\s+installed\\.value\\.segment\\(\\)\\.filter\\(continues\\)\\.ok_or_else\\(\\|\\| outside_bound\\(db, through\\)\\)\\?;\\s+Ok\\(installed\\.version\\.0\\)"
+        "quarantine requires a head continuing the exact held batch": "(?s)fn\\s+continues_held\\(.*?genesis\\.continuation_of\\(disputed,\\s+Some\\(held\\),\\s+Some\\(verifier\\)\\)\\.is_ok\\(\\),.*?Head::Cold\\(_\\)\\s+=>\\s+left_at\\(head,\\s+disputed,\\s+verifier\\)\\s+==\\s+Some\\(batch\\(held\\)\\.end\\),",
+        "quarantine checks fresh and retained successors at the selected revision": "(?s)if head\\.version\\.0 != expected_version.*?let installed = if head\\.value\\.segment\\(\\)\\.as_ref\\(\\) == Some\\(&segment\\).*?recover_hot_at\\(head\\.version, held\\).*?expected_version\\.checked_add\\(1\\) != Some\\(sealed\\.head\\(\\)\\.version\\.0\\).*?sealed\\.head\\(\\)\\.clone\\(\\).*?else.*?head\\s+\\};\\s+if\\s+!continues_held\\(&installed\\.value,\\s+&segment\\.genesis,\\s+&held,\\s+self\\.own\\.verifier\\.as_ref\\(\\)\\)\\s+\\{\\s*return\\s+Err\\(outside_bound\\(db,\\s+through\\)\\);\\s*\\}\\s+Ok\\(installed\\.version\\.0\\)"
       }
     },
     {

@@ -69,7 +69,7 @@ use rtdb_cell_records::records::{
     ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
 };
 use rtdb_cell_due::due_store::DueStore;
-use crate::residency::{Opened, Residency, Seated, TenancyState};
+use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
 use rtdb_cell_records::standing::{ExpectedHead, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
@@ -355,9 +355,23 @@ impl Seats {
 
         if let TenancyState::Held(Seated { seat, .. }) = prior {
             self.residency.stop_serving(db).await;
-            if let Err(error) = seat.shutdown().await {
-                tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "The writer did not shut down cleanly");
+            self.close(&tenancy, &seat).await;
+        }
+    }
+
+    /// Shuts down a writer of `tenancy`'s database. The equivocation it withdrew over, if nobody took it, moves to the
+    /// tenancy first, where the next act under the turn records it: a closed writer reports nothing.
+    pub(super) async fn close(&self, tenancy: &Tenancy, seat: &Seat) {
+        let db = tenancy.db();
+        match seat.writer().take_equivocation().await {
+            Ok(Some(report)) => tenancy.owe_incident(report),
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A closing writer could not say whether it equivocated");
             }
+        }
+        if let Err(error) = seat.shutdown().await {
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "The writer did not shut down cleanly");
         }
     }
 
@@ -452,16 +466,22 @@ impl Seats {
         Ok(gone)
     }
 
-    /// Releases any writer this node still holds for `db` once the head left its tenure, under the caller's turn. Read
-    /// errors propagate (I05-07, I05-08).
+    /// Releases any writer this node still holds for `db` once the head left its tenure or was quarantined, under the
+    /// caller's turn. Another node can quarantine a head this writer serves: an incident of the writer it replaced.
+    /// Read errors propagate (I05-07, I05-08).
     pub async fn hygiene(&self, db: Db) -> Result<()> {
         let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(()) };
         if crate::residency::occupancy(&held.seat).releases(held.writer_epoch()) {
             self.release(db).await;
             return Ok(());
         }
-        let current = self.observe(db).await?;
-        if !current.is_some_and(|observed| self.in_tenure(&observed, &held.seat, held.writer_epoch())) {
+        let serves = match self.observe(db).await? {
+            Some(observed) if self.in_tenure(&observed, &held.seat, held.writer_epoch()) => {
+                !Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
+            }
+            _ => false,
+        };
+        if !serves {
             self.release(db).await;
         }
         Ok(())

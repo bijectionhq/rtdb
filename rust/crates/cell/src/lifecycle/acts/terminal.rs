@@ -333,13 +333,17 @@ impl LifecycleActs {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head changed during quarantine clearance")));
         }
         let next_standing = installed.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
+        let suspended = next_standing.is_suspended();
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
         let clearance = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
         let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, clearance);
         if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             return Err(quarantined_during("quarantine clearance"));
         }
-        self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?;
+        // A suspended database holds no idle seat, so its clearance ends here and its Resume seats the writer.
+        if !suspended {
+            self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?;
+        }
         Ok(LifecycleOutcome::QuarantineCleared { database: db })
     }
 

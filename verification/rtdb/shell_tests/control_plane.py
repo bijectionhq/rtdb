@@ -1237,8 +1237,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_quarantine_cancels_only_the_unadopted_move(self):
         law = "an authenticated quarantine clears only the unadopted Move and preserves the adopted digest"
         for original, mutant in (
-            ("self.records.read_quarantine_evidence(&self.cell, db, &mark.evidence_digest).await?;",
+            ("let incident = self.records.read_quarantine_evidence(&self.cell, db, &mark.evidence_digest).await?;",
              ""),
+            ("|| excludes_dispute(&observed.head.value, incident, local.verifier.as_ref())", "|| true"),
             ("owner.finish_move(&observed, id, fence.standing.encode()?).await",
              "owner.compare_control_annex(observed.head.clone(), fence.standing.encode()?).await"),
             ("fence.original_digest = Some(fence.selected_digest(&observed.head)?);",
@@ -3585,14 +3586,14 @@ class ControlPlaneShellTests(ShellCase):
             ("an undisputed Drop from Hot fences the segment and is admitted only where no Hot install fits",
              "DropScope::Ordinary) if only_ends(&committed.head) =>",
              ("DropScope::Ordinary) =>",)),
-            ("a Drop without a held batch binds its incident and ends only at a tail that Logkeeper certifies",
-             "*version == predecessor && incident.digest() == *evidence_digest", ("true",)),
-            ("a Drop without a held batch binds its incident and ends only at a tail that Logkeeper certifies",
+            ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
+             "*version == predecessor && incident.database == db && incident.digest() == *evidence_digest", ("true",)),
+            ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
              "(DropEvidence::Named { scope: DropScope::Quarantined { .. }, .. }, None) => false,",
              ("(DropEvidence::Named { scope: DropScope::Quarantined { .. }, .. }, None) => true,",)),
-            ("a Drop without a held batch binds its incident and ends only at a tail that Logkeeper certifies",
+            ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
              "?.0 == genesis.predecessor_end()", ("?.0 >= genesis.predecessor_end()",)),
-            ("a Drop without a held batch binds its incident and ends only at a tail that Logkeeper certifies",
+            ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
              "match seal_end(&log, db, committed.head.version, next, envelope, batch).await? {",
              ("match seal_end(&log, db, committed.head.version, next, envelope, None).await? {",)),
             ("the terminal ending passes the requested position to the versioned seal",
@@ -4431,8 +4432,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_planned_handoff_uses_the_caller_cutoff_at_the_turn(self):
         self.check_rejected_replacements(
             "membership", "a source waiting for its database turn spends the caller deadline before fencing",
-            "        let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;\n        self.heads.fence_for_move(db, target).await",
-            ("        let _turn = tenancy.lock_turn().await;\n        self.heads.fence_for_move(db, target).await",),
+            "        let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;\n        if self.settle_incident(db, &tenancy).await? {",
+            ("        let _turn = tenancy.lock_turn().await;\n        if self.settle_incident(db, &tenancy).await? {",),
         )
 
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):

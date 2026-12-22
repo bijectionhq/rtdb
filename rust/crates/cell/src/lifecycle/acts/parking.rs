@@ -6,7 +6,7 @@ use super::*;
 use rtdb_cell_due::due::Disposition;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::Standing;
-use super::verbs::ended;
+use super::verbs::{ended, quarantined_during};
 
 impl LifecycleActs {
     /// Idle park of a held database: the plan writes both cover and exact (its cover equals its
@@ -30,6 +30,9 @@ impl LifecycleActs {
 
     /// [`Self::park`] for a caller that already holds `tenancy`'s turn.
     pub(super) async fn park_locked(&self, db: Db, tenancy: &Tenancy) -> Result<SealOutcome> {
+        if self.settle_incident(db, tenancy).await? {
+            return Err(quarantined_during("park"));
+        }
         let (version, _, current) = self.heads.read_standing(db).await?;
         if let Standing::Ended(_) = current {
             return Err(ended(db));

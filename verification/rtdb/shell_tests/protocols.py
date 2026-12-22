@@ -1014,7 +1014,7 @@ class ProtocolsShellTests(ShellCase):
     def test_continuity_callers_use_their_own_held_evidence_before_advancing(self):
         recovery = "segment.genesis.continuation_of(&older.genesis, None, Some(log.verifier.as_ref()))"
         history = "genesis.continuation_of(&prior.genesis, Some(before), Some(log.verifier.as_ref())).is_ok()"
-        quarantine = "next.genesis.continuation_of(&segment.genesis, Some(&held), Some(self.own.verifier.as_ref())).is_ok()"
+        quarantine = "genesis.continuation_of(disputed, Some(held), Some(verifier)).is_ok()"
         for law, original, replacement in (
             ("recovery checks a certified direct predecessor before walking the tail above a root",
              "!tail_stopped && matches!(key, SegmentKeyState::Live)", "!tail_stopped"),
@@ -1038,9 +1038,9 @@ class ProtocolsShellTests(ShellCase):
             ("the reader preserves the declared writer and segment before deriving the recorded cut", "let segment = logkeeper_contract::SegmentRef { id, genesis };",
              "let segment = logkeeper_contract::SegmentRef::new(genesis);"),
             ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
-            ("quarantine requires a direct roll continuing the exact held batch", quarantine, quarantine.replace("Some(&held)", "None")),
+            ("quarantine requires a head continuing the exact held batch", quarantine, quarantine.replace("Some(held)", "None")),
             ("quarantine checks fresh and retained successors at the selected revision",
-             "installed.value.segment().filter(continues).ok_or_else(|| outside_bound(db, through))?;", "installed.value.segment().ok_or_else(|| outside_bound(db, through))?;"),
+             "if !continues_held(&installed.value, &segment.genesis, &held, self.own.verifier.as_ref()) {", "if false {"),
             ("a hot watch waits only behind a checked direct roll", "genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref()))",
              "genesis.continuation_of(previous, None, Some(self.log.verifier.as_ref()))"),
             ("a hot watch waits only behind a checked direct roll", "Err(ContinuityRefusal::HeldBehind) => return Ok(false),",

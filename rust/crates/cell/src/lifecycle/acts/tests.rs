@@ -1028,6 +1028,25 @@ async fn accepting_a_quarantine_verifies_the_held_bound_installs_its_successor_t
     assert!(trace.events.lock().is_empty(), "a retry after the clearance replays it");
 }
 
+/// A writer closed before anyone recorded its equivocation leaves the report on its tenancy. The next wake records it and
+/// seats nobody.
+#[tokio::test]
+async fn a_report_left_by_a_closed_writer_is_recorded_before_the_next_seat() {
+    let db = Db(Uuid::from_u128(59));
+    let (trace, acts, records, residency) = harness((4, 10, Standing::default()));
+    let report = EquivocationReport { genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
+    residency.tenancy(db).owe_incident(report);
+    assert!(residency.get(db).is_some(), "an owed report outlives the last caller's handle");
+
+    let refused = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
+    assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
+    assert!(trace.standing.lock().2.is_quarantined());
+    assert!(!trace.events.lock().iter().any(|event| event.starts_with("seat:")));
+    let evidence = quarantine_evidence(db);
+    assert_eq!(records.read_quarantine_evidence(&Cell::new("c1"), db, &evidence.digest()).await.unwrap(), evidence);
+    assert!(residency.get(db).is_none(), "a recorded report is forgotten");
+}
+
 /// An incident without a held batch can be dropped. No seal clears it, not even the send it records.
 #[tokio::test]
 async fn no_seal_clears_an_incident_that_records_no_held_batch() {

@@ -1,5 +1,5 @@
 {
-  "summary": "Quarantine recovery bound: the withdrawn writer reports the keeper's held seal only when its acknowledged end lies at or before the sent batch's predecessor end, and the cell admits the held seal only when it reaches that end, so the recovery cut keeps every acknowledged append (RTDB System.SuccessorCut WriterBound and heldBound).",
+  "summary": "Quarantine recovery bound: the withdrawn writer reports the keeper's held seal only when its acknowledged end lies at or before the sent batch's predecessor end, and the cell admits the held seal only when it reaches that end, so the recovery cut keeps every acknowledged append (RTDB System.SuccessorCut WriterBound and heldBound). A late report leaves a head unmarked only if its certified predecessor end excludes the held batch.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -9,6 +9,8 @@
     "--verify-module",
     "writer_bound",
     "--verify-module",
+    "dispute",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
@@ -16,7 +18,12 @@
     "proof::writer_bound::bounds": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
     "proof::laws::a_reported_held_seal_reaches_every_acknowledged_end": "verification/verus/quarantine_bound/laws.rs",
     "proof::laws::a_writer_past_the_sent_predecessor_reports_no_held_seal": "verification/verus/quarantine_bound/laws.rs",
-    "proof::laws::a_held_seal_before_the_sent_predecessor_is_refused": "verification/verus/quarantine_bound/laws.rs"
+    "proof::laws::a_held_seal_before_the_sent_predecessor_is_refused": "verification/verus/quarantine_bound/laws.rs",
+    "proof::dispute::same_chain": "rust/crates/cell/src/lifecycle/dispute.rs",
+    "proof::dispute::same_end": "rust/crates/cell/src/lifecycle/dispute.rs",
+    "proof::dispute::excludes": "rust/crates/cell/src/lifecycle/dispute.rs",
+    "proof::laws::an_excluded_history_does_not_hold_the_disputed_batch": "verification/verus/quarantine_bound/laws.rs",
+    "proof::laws::a_history_at_the_held_batch_is_marked": "verification/verus/quarantine_bound/laws.rs"
   },
   "controls": {
     "writer_reports_past_the_bound": {
@@ -144,6 +151,79 @@
         {
           "file": "verification/verus/quarantine_bound/laws.rs",
           "function": "a_reported_held_seal_reaches_every_acknowledged_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "held_history_excluded": {
+      "defect": "A head that continues the held batch is left unmarked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "find": "            if same_end(left, &held.end) {\n                return false;\n            }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "function": "excludes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unlinked_history_excluded": {
+      "defect": "A head is left unmarked by position alone when the two batches follow different ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "find": "let forked_here = same_end(&held.previous, &dispute.sent.previous);",
+          "replace": "let forked_here = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "function": "excludes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chain_prefix_compared": {
+      "defect": "Two chain digests are the same when all but the last byte agree.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "find": "    while i < 32 {",
+          "replace": "    while i < 31 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "function": "same_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dispute_contract_dropped": {
+      "defect": "The exclusion check promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "find": "    ensures out == dispute.excluded(*left),",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "function": "an_excluded_history_does_not_hold_the_disputed_batch",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "function": "a_history_at_the_held_batch_is_marked",
           "category": "assertion failed"
         }
       ]

@@ -90,7 +90,7 @@ impl LifecycleActs {
         seat_grant(&standing, kind)?;
         let op = SealOp::Seat { expected_version, writer_epoch: standing_floor(&standing), next_standing: standing };
         match self.heads.apply_seal(db, op).await? {
-            SealOutcome::Sealed { lsn, writer_epoch, .. } => self.report_seat(db, kind, writer_epoch, lsn).await?,
+            SealOutcome::Sealed { lsn, writer_epoch, .. } => self.report_seat(db, &tenancy, kind, writer_epoch, lsn).await?,
             SealOutcome::Equivocated(report) => {
                 self.record_equivocation_quarantine(db, &tenancy, &report).await?;
                 return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while seating")));
@@ -112,7 +112,18 @@ impl LifecycleActs {
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.heads.roll(db, reopening).await
+        self.roll_locked(db, &tenancy, reopening).await
+    }
+
+    /// A writer withdrawn over an equivocation asks for a roll too. Its report is recorded first: the roll would release
+    /// the seat, and the report with it. A roll whose replay met an equivocation records it before answering.
+    async fn roll_locked(&self, db: Db, tenancy: &Tenancy, reopening: Reopening) -> Result<Rolled> {
+        if self.settle_incident(db, tenancy).await? {
+            return Ok(Rolled::Released);
+        }
+        let rolled = self.heads.roll(db, reopening).await;
+        self.settle_incident(db, tenancy).await?;
+        rolled
     }
 
     /// Rolls `db` under its turn ONLY if `expected` is still the held seat, ignoring delayed
@@ -125,7 +136,7 @@ impl LifecycleActs {
         if !tenancy.held().is_some_and(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected)) {
             return Ok(Rolled::Kept);
         }
-        self.heads.roll(db, reopening).await
+        self.roll_locked(db, &tenancy, reopening).await
     }
 
     /// Fences the local writer under the database turn and returns its predecessor for the planned handoff.
@@ -140,6 +151,9 @@ impl LifecycleActs {
     ) -> Result<Option<Handed>> {
         let tenancy = self.residency.tenancy(db);
         let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
+        if self.settle_incident(db, &tenancy).await? {
+            return Ok(None);
+        }
         self.heads.fence_for_move(db, target).await
     }
 
@@ -149,9 +163,18 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         {
             let _turn = tenancy.lock_turn().await;
-            self.heads.release(db).await;
+            self.release_locked(db, &tenancy).await;
         }
 
+    }
+
+    /// Releases the held writer and records what it reported. A report that cannot be recorded now stays owed on the
+    /// tenancy, which refuses the next seat until it is.
+    pub(super) async fn release_locked(&self, db: Db, tenancy: &Tenancy) {
+        self.heads.release(db).await;
+        if let Err(error) = self.settle_incident(db, tenancy).await {
+            tracing::error!(target: "rtdb::incident", %db, code = %error.code.name, "A released writer's equivocation is not recorded yet");
+        }
     }
 
     /// Releases the writer this node holds of `db` if the head left its tenure, under the turn: a request found the
@@ -159,7 +182,9 @@ impl LifecycleActs {
     pub async fn release_stale(&self, db: Db, budget: &DispatchBudget) -> Result<()> {
         let tenancy = self.residency.tenancy(db);
         let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
-        self.heads.run_hygiene(db).await
+        self.settle_incident(db, &tenancy).await?;
+        self.heads.run_hygiene(db).await?;
+        self.settle_incident(db, &tenancy).await.map(drop)
     }
 
     /// Where `db`'s head leaves this node, read without the turn: `None` when it does not exist.
@@ -170,6 +195,7 @@ impl LifecycleActs {
     pub(super) async fn wake_locked(
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
     ) -> Result<Outcome> {
+        self.settle_incident(db, tenancy).await?;
         let drops_withdrawn = basis.drops_withdrawn() || handed.is_some();
         if keeps_writer(tenancy, drops_withdrawn) {
             // A writer whose tenure the head left is released, and the wake goes on from the head.
@@ -183,6 +209,8 @@ impl LifecycleActs {
         let mut silence_waits = 0;
         let mut moved = 0;
         while moved < WAKE_ATTEMPTS {
+            // An attempt whose writer opened, equivocated and then lost its seat left its report here.
+            self.settle_incident(db, tenancy).await?;
             let Some((version, place)) = self.heads.locate(db).await? else { return Ok(Outcome::Gone) };
             if let Some(handed) = handed {
                 let hot = matches!(place, Place::Here)
@@ -235,7 +263,7 @@ impl LifecycleActs {
                     return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while seating; database quarantined")));
                 }
             };
-            self.report_seat(db, seated, writer_epoch, lsn).await?;
+            self.report_seat(db, tenancy, seated, writer_epoch, lsn).await?;
             self.heads.run_hygiene(db).await?;
             return Ok(Outcome::Writing { db });
         }
@@ -245,7 +273,7 @@ impl LifecycleActs {
     /// The seat report: the exact report of the seal that seated the writer. A writer whose report did not land
     /// is released, so none serves before its report. It is ranked at the writer epoch, as that writer's own reports are
     /// ([`ReportPosition`]): the standing the seat committed may already have moved the head past the epoch.
-    async fn report_seat(&self, db: Db, kind: SeatKind, writer_epoch: u64, lsn: u64) -> Result<()> {
+    async fn report_seat(&self, db: Db, tenancy: &Tenancy, kind: SeatKind, writer_epoch: u64, lsn: u64) -> Result<()> {
         let disposition = match kind {
             SeatKind::Serving => Disposition::Serving,
             SeatKind::Erasure => Disposition::Parked,
@@ -255,7 +283,7 @@ impl LifecycleActs {
             Err(error) => Err(error),
         };
         if reported.is_err() {
-            self.heads.release(db).await;
+            self.release_locked(db, tenancy).await;
         }
         reported
     }

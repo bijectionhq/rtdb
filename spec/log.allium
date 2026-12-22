@@ -589,6 +589,8 @@ entity SegmentLog {
     lost_end: history/LogPosition?
     terminal_sealed: Boolean
     quarantined: Boolean
+    incident_recorded: Boolean
+    history_excludes_held_batch: Boolean
     appended_by_epoch: Map<history/LogPosition, WriterEpoch>
     -- The database was created of class ledger (control-plane.allium DatabaseClass).
     ledger: Boolean
@@ -1193,12 +1195,30 @@ rule EquivocationQuarantinesDatabase {
     -- A quorum containing the batch only as an earlier prefix cannot certify its retirement at that position.
     -- Keeper equivocation withdraws the writer and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
     -- An incident without a held seal is resolved only by an explicit drop, at the empty segment or at a batch a fenced quorum holds as its last.
+    -- The report is recorded before the reporting writer or its tenancy is let go, and no writer of that node is seated over an unrecorded report.
+    -- A crash between the keeper's answer and the record loses the report, and the writer with it.
+    -- A report can arrive after another writer replaced the reporting one, so the mark is judged against the head it is written over.
+    -- The head version judged is the version the mark compares; a moved head is judged again.
+    -- The judgment reads the certified end where the head's history left the disputed segment, from the Hot genesis or the Cold checkpoint, and compares it with both batches.
+    -- A head that leaves the held batch out stays unmarked: rule LateEquivocationIsRecordedWithoutMark.
+    -- A head that continues the held batch, still names the disputed segment, or decides nothing is quarantined.
     when: EquivocationDetected(log, seat)
-    requires: seat.segment == log.active_segment.segment
+    requires: seat.segment == log.active_segment.segment or not log.history_excludes_held_batch
 
     ensures:
         log.quarantined = true
         seat.fenced = true
+}
+
+rule LateEquivocationIsRecordedWithoutMark {
+    -- The writer was replaced, and its successor's certified predecessor end proves that the history holds no batch of the disputed held history.
+    -- The create-only evidence record and the incident log line are what an operator sees.
+    -- The successor keeps writing, because no acknowledged write of its history is in dispute.
+    when: LateEquivocationReported(log, seat)
+    requires: seat.segment != log.active_segment.segment and log.history_excludes_held_batch
+
+    ensures:
+        log.incident_recorded = true
 }
 
 rule ResumeInstallsTheSelectedKeeperEpoch {
@@ -1373,7 +1393,18 @@ rule RecoverWriterlessBoundary {
         log.sealed_through.value = recovered.value and not log.terminal_sealed
 }
 
+invariant EveryQuarantineCanBeResolved {
+    -- Every mark ends through ClearQuarantine or an explicit Drop, whoever wrote it and whether or not a writer is left.
+    -- ClearQuarantine needs the held batch. It accepts a head that carries the certificate of that end, Hot or Cold, or the disputed segment once a keeper quorum corroborates the batch.
+    -- Drop needs neither. It ends a Cold head at its root, and a Hot head at the end its own fenced keepers hold, also when the head no longer names the disputed segment.
+    -- The end of an unnamed database, an expired fork or a discarded fork uses the same Drop.
+    -- Both need a keeper quorum that answers and is silent toward the old writer; without one they refuse and can be retried.
+}
+
 invariant NoAppendWhileQuarantined {
+    -- The writer that reports is withdrawn before its report is recorded, and no seal but a resolution passes a quarantined head.
+    -- A successor on another node that already serves when its head is marked reads the mark at its next standing read and releases its writer.
+    -- Until that read it can still acknowledge. A resolution fences it first and keeps, on Clear, every write of a history that continues the held batch.
     for seat in SeatWriter:
         seat.log.quarantined implies seat.fenced
 }

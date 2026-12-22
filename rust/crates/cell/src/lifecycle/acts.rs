@@ -462,6 +462,23 @@ impl LifecycleActs {
         self.seal_terminal(db, evidence).await
     }
 
+    /// Records the equivocation this database's last writer reported, under the turn, before that writer or its tenancy
+    /// is let go: from the held seat it withdrew, or from the tenancy that closed it. Answers whether there was one.
+    /// Until the record lands the report stays owed, a withdrawn seat stays held for the writer tick to retry, and no
+    /// writer is seated over it.
+    pub(super) async fn settle_incident(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
+        if let Some(seated) = tenancy.held()
+            && crate::residency::occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff
+            && let Some(report) = seated.seat.writer().take_equivocation().await?
+        {
+            tenancy.owe_incident(report);
+        }
+        let Some(report) = tenancy.owed_incident() else { return Ok(false) };
+        self.record_equivocation_quarantine(db, tenancy, &report).await?;
+        tenancy.settle_incident();
+        Ok(true)
+    }
+
     async fn record_equivocation_quarantine(
         &self,
         db: Db,
@@ -522,7 +539,11 @@ impl LifecycleActs {
         }
 
         // 2. Execute seal; abort before End on equivocation and record quarantine instead.
-        let outcome = self.heads.apply_seal(db, plan.seal).await?;
+        let outcome = self.heads.apply_seal(db, plan.seal).await;
+        if outcome.is_err() {
+            self.settle_incident(db, tenancy).await?;
+        }
+        let outcome = outcome?;
         let exact_position = match &outcome {
             SealOutcome::Sealed { version, lsn, .. } => ReportPosition::sealed(*version, Lsn(*lsn)),
             SealOutcome::Equivocated(report) => {
@@ -535,6 +556,9 @@ impl LifecycleActs {
         // hygiene failures are retried separately without leaving a seat held on Suspended/Ended.
         if releases_tenancy {
             self.release_sealed_tenancy(tenancy).await;
+        }
+        if let Err(error) = self.settle_incident(db, tenancy).await {
+            tracing::error!(target: "rtdb::incident", %db, code = %error.code.name, "A released writer's equivocation is not recorded yet");
         }
 
         // 3. Create-only post-seal record writes.
