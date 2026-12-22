@@ -798,19 +798,19 @@ impl VersionedRetractions {
         }
         // Strip rows already retracted in `base` or any delta seen at `committed_at`.
         retracted -= &self.base;
-        let seen = retraction_cut::seen_at(&self.deltas, committed_at);
-        for (_, bm) in &self.deltas[..seen] {
+        let slot = retraction_cut::slot_at(&self.deltas, committed_at);
+        for (_, bm) in &self.deltas[..slot.seen] {
             retracted -= bm;
         }
         if retracted.is_empty() {
             return 0;
         }
         let added = retracted.len() as usize;
-        // The deltas ascend strictly, so a delta at `committed_at` is the last one seen, and a new one goes right
-        // after the seen prefix.
-        match seen.checked_sub(1).filter(|&last| self.deltas[last].0 == committed_at) {
+        // A delta at `committed_at` is the last one seen; a new one goes right after the seen prefix, which keeps
+        // the deltas ascending (`retraction_cut::slot_at`).
+        match slot.merge {
             Some(last) => self.deltas[last].1 |= retracted,
-            None => self.deltas.insert(seen, (committed_at, retracted)),
+            None => self.deltas.insert(slot.seen, (committed_at, retracted)),
         }
         added
     }

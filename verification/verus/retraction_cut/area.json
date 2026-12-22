@@ -1,5 +1,5 @@
 {
-  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix.",
+  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix. slot_at is record_delta's placement: a delta at a recorded version merges into the last seen one, any other is inserted right after the seen prefix, which keeps the deltas ascending (inserted_ascends).",
   "caller_sources": [
     "rust/crates/format/src/timeseries.rs"
   ],
@@ -17,7 +17,9 @@
     "proof::laws::a_delta_is_seen_iff_committed_by_the_cut": "verification/verus/retraction_cut/laws.rs",
     "proof::laws::a_later_cut_sees_more": "verification/verus/retraction_cut/laws.rs",
     "proof::laws::a_delta_at_the_cut_is_the_last_seen": "verification/verus/retraction_cut/laws.rs",
-    "proof::laws::a_new_delta_goes_after_the_seen_prefix": "verification/verus/retraction_cut/laws.rs"
+    "proof::laws::a_new_delta_goes_after_the_seen_prefix": "verification/verus/retraction_cut/laws.rs",
+    "proof::retraction_cut::slot_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::inserted_ascends": "rust/crates/format/src/timeseries/retraction_cut.rs"
   },
   "controls": {
     "a_delta_at_the_cut_is_unseen": {
@@ -68,6 +70,40 @@
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "seen_at",
           "category": "decreases not satisfied at end of loop"
+        }
+      ]
+    },
+    "a_delta_merges_into_an_older_one": {
+      "defect": "A delta at a new version is merged into the newest older delta, so a read between the two versions sees it early.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "    if seen > 0 && deltas[seen - 1].0.0 == committed_at.0 {\n",
+          "replace": "    if seen > 0 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "slot_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_delta_goes_first": {
+      "defect": "A new delta is inserted before the seen prefix, so the deltas stop ascending.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "    DeltaSlot { seen, merge: None }\n",
+          "replace": "    DeltaSlot { seen: 0, merge: None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "slot_at",
+          "category": "postcondition not satisfied"
         }
       ]
     }
