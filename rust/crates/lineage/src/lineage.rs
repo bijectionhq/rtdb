@@ -1239,6 +1239,8 @@ enum Word {
     Fold { succeeds: bool },
     /// No fold was read. Its birth record says whether another database bore it.
     BirthRecord,
+    /// Another database led to it. Its birth record has to say that no database of this storage domain bore it.
+    Above,
 }
 
 impl Descent {
@@ -1250,25 +1252,30 @@ impl Descent {
     /// For a database whose fold was not read.
     pub fn unfolded(ancestors: Vec<Uuid>) -> Self { Self { ancestors, word: Word::BirthRecord } }
 
+    /// For an ancestor, with the ancestors behind it, or for the lost database of a loss.
+    fn above(ancestors: Vec<Uuid>) -> Self { Self { ancestors, word: Word::Above } }
+
     /// Refuses where `own`, the manifest of `database`, records no birth and `database` was born of another database of
     /// this storage domain. The birth record is read only where the manifest records none and a founder is not certain.
     async fn require(&self, store: &UnitStore, database: Uuid, own: &Lineage) -> Result<()> {
         let recorded = own.born_of.is_some() || own.unlinked;
         if recorded || matches!(self.word, Word::Fold { succeeds: false } if self.ancestors.is_empty()) { return Ok(()); }
         let origin = super::lineage_secrets::origin(store, database).await?;
-        let succeeds = match self.word {
-            Word::Fold { succeeds } => succeeds,
-            Word::BirthRecord => origin == Some(Origin::Member),
+        let (ancestors, abroad) = (!self.ancestors.is_empty(), origin == Some(Origin::Abroad));
+        let born = match self.word {
+            Word::Fold { succeeds } => chain::is_born_here(ancestors, succeeds, abroad),
+            Word::BirthRecord => chain::is_born_here(ancestors, origin == Some(Origin::Member), abroad),
+            Word::Above => chain::is_born_above(ancestors, origin == Some(Origin::Founder), abroad),
         };
-        let born = chain::is_born_here(!self.ancestors.is_empty(), succeeds, origin == Some(Origin::Abroad));
         if chain::is_missing(born, recorded) { return Err(unrecorded()); }
         Ok(())
     }
 }
 
 /// `database` and every database whose erases reach it: the ancestors of `descent`, and what declared losses join to any
-/// of them. An ancestor has a linked child and so a manifest: one that is not there refuses the chain, and so does a
-/// manifest of `database` that does not record the birth `descent` tells of.
+/// of them. An ancestor has a linked child and so a manifest: one that is not there refuses the chain. So does a manifest of
+/// `database` that does not record the birth `descent` tells of, and one of a database above it that records no birth where
+/// its birth record does not say that it has none: a later child writes a lost manifest again, without the birth.
 pub async fn chain_of(store: &UnitStore, database: Uuid, descent: Descent) -> Result<Vec<Uuid>> {
     let lost = links_of(store, database, &descent).await?;
     Ok(std::iter::once(database).chain(through_losses(database, descent.ancestors, &lost)).collect())
@@ -1277,7 +1284,10 @@ pub async fn chain_of(store: &UnitStore, database: Uuid, descent: Descent) -> Re
 /// The declared losses that [`chain_of`] crosses, refused alike.
 pub async fn links_of(store: &UnitStore, database: Uuid, descent: &Descent) -> Result<LossLinks> {
     let seeds = std::iter::once((database, false)).chain(descent.ancestors.iter().map(|&ancestor| (ancestor, true))).collect();
-    walk_losses(store, &BTreeMap::from([(database, descent.clone())]), seeds).await
+    let mut told: BTreeMap<_, _> = descent.ancestors.iter().enumerate()
+        .map(|(at, &ancestor)| (ancestor, Descent::above(descent.ancestors[at + 1..].to_vec()))).collect();
+    told.insert(database, descent.clone());
+    walk_losses(store, &told, seeds).await
 }
 
 /// [`loss_links`] from databases whose folds are not at hand. Refused where a seed's birth record says that another
@@ -1298,7 +1308,7 @@ fn unrecorded() -> Anomaly {
 }
 
 /// Each pending database comes with whether something proves that its manifest was written. `told` has what is known of
-/// the descent of some of them.
+/// the descent of some of them. Another one that a loss led to is asked like an ancestor.
 async fn walk_losses(
     store: &UnitStore, told: &BTreeMap<Uuid, Descent>, mut pending: Vec<(Uuid, bool)>,
 ) -> Result<LossLinks> {
@@ -1314,7 +1324,11 @@ async fn walk_losses(
         if chain::is_missing(needed, present) { return Err(unrecorded()); }
         seen.insert(from, present);
         let own = decode(observed.bytes.as_ref())?;
-        if let Some(descent) = told.get(&from) { descent.require(store, from, &own).await?; }
+        match told.get(&from) {
+            Some(descent) => descent.require(store, from, &own).await?,
+            None if needed => Descent::above(Vec::new()).require(store, from, &own).await?,
+            None => {}
+        }
         let lost = own.born_of.filter(|born| born.birth == Birth::DeclaredLoss).map(|born| born.database);
         if let (Loss::Joins, Some(lost)) = (chain::loss(false, own.unlinked, lost.is_some()), lost) {
             links.insert((lost, from));
@@ -2111,6 +2125,9 @@ mod tests {
         let [parent, lost, successor, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
         let born = || async {
             let store = rtdb_unit_store::memory::units();
+            for (database, bore) in [(parent, parent), (lost, parent), (successor, lost), (fork, lost)] {
+                crate::lineage_secrets::write_birth(&store, database, bore).await.unwrap();
+            }
             record_child(&store, parent, lost, FORK, None).await.unwrap();
             record_child(&store, lost, fork, FORK, None).await.unwrap();
             record_loss(&store, lost, successor, 7, None).await.unwrap();
@@ -2130,6 +2147,24 @@ mod tests {
             forget(&store, manifest(register).key().unwrap()).await;
             assert_eq!(chain_of(&store, database, Descent::folded(ancestors, None)).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST, "{register}");
         }
+
+        // A later fork writes the register of the successor again, without its birth. Then nothing but the birth record tells
+        // that the erases of the lost database reach that fork too. The same holds one loss further.
+        let later = Uuid::from_u128(5);
+        for (above, below) in [(successor, vec![successor]), (successor, vec![successor, parent]), (lost, vec![successor])] {
+            let store = born().await;
+            forget(&store, manifest(above).key().unwrap()).await;
+            record_child(&store, above, later, FORK, None).await.unwrap();
+            assert!(exists(&store, above).await.unwrap());
+            let descent = Descent::folded(below, None);
+            let database = if above == successor { later } else { Uuid::from_u128(9) };
+            if above == lost { record_child(&store, successor, database, FORK, None).await.unwrap(); }
+            assert_eq!(chain_of(&store, database, descent).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST, "{above}");
+        }
+        let store = born().await;
+        crate::lineage_secrets::forget_birth(&store, parent).await.unwrap();
+        assert_eq!(chain_of(&store, fork, Descent::folded(vec![lost, parent], None)).await.unwrap_err().code,
+            crate::errors::LINEAGE_MANIFEST, "nothing says that the last ancestor founded the family");
 
         let store = born().await;
         for index in [LOSSES, CHILDREN] { forget(&store, child_entry(lost, index, successor).unwrap().key().clone()).await; }

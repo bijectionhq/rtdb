@@ -23,8 +23,15 @@
   {
     "name": "asks_a_replacement",
     "file": "rust/crates/lineage/src/lineage/chain.rs",
-    "find": "-> bool { ancestors || (succeeds && !abroad) }\n\n/// The successor's",
-    "replace": "-> bool { ancestors || succeeds }\n\n/// The successor's",
+    "find": "-> bool { ancestors || (succeeds && !abroad) }\n\n/// The register of a database",
+    "replace": "-> bool { ancestors || succeeds }\n\n/// The register of a database",
     "theorem": "link_born_here"
+  },
+  {
+    "name": "takes_a_missing_record_for_a_founder",
+    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "find": "-> bool { born_here(ancestors, !founded, abroad) }",
+    "replace": "-> bool { born_here(ancestors, false, abroad) }",
+    "theorem": "link_born_above"
   }
 ]

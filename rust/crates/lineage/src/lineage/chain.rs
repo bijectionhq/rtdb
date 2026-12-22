@@ -33,6 +33,10 @@ pub open spec fn missing(needed: bool, present: bool) -> bool { needed && !prese
 /// not declared `abroad`.
 pub open spec fn born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds && !abroad) }
 
+/// The register of a database that another one leads to has to record its birth, unless its birth record says that it
+/// founded its family, or came with it from another Cell and has no ancestor.
+pub open spec fn born_above(ancestors: bool, founded: bool, abroad: bool) -> bool { born_here(ancestors, !founded, abroad) }
+
 /// The successor's own register joins it to the lost database.
 pub open spec fn joins(spent: bool, recorded: bool) -> bool { recorded && !spent }
 
@@ -93,6 +97,11 @@ pub fn is_missing(needed: bool, present: bool) -> bool { needed && !present }
 /// loss that another Cell declared, and has no register.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == born_here(ancestors, succeeds, abroad)))]
 pub fn is_born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds && !abroad) }
+
+/// [`is_born_here`] for a database that was reached from another one: an ancestor, or the lost database of a loss. Its fold is
+/// not at hand, so its birth record decides (`founded`, `abroad`). One without a birth record is not taken for a founder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == born_above(ancestors, founded, abroad)))]
+pub fn is_born_above(ancestors: bool, founded: bool, abroad: bool) -> bool { is_born_here(ancestors, !founded, abroad) }
 
 /// Whether a loss joins a successor to the lost database, by the successor's register: `spent` is whether its id is
 /// spent, `recorded` whether it records that birth, and `listed` whether the lost database's listing led to it. A link
@@ -245,6 +254,14 @@ mod tests {
         assert!(!is_born_here(false, false, false));
         assert!(is_born_here(true, false, false));
         assert!(is_born_here(true, true, true), "a successor of a replacement lists the replacement");
+    }
+
+    #[test]
+    fn a_database_above_is_a_founder_only_by_its_birth_record() {
+        assert!(!is_born_above(false, true, false));
+        assert!(!is_born_above(false, false, true), "a replacement");
+        assert!(is_born_above(true, false, true), "a successor of a replacement");
+        assert!(is_born_above(false, false, false), "a member of the family, or no birth record");
     }
 
     #[test]

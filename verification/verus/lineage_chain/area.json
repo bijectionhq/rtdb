@@ -22,7 +22,8 @@
     "proof::chain::take": "rust/crates/lineage/src/lineage/chain.rs",
     "proof::chain::grow": "rust/crates/lineage/src/lineage/chain.rs",
     "proof::chain::closure": "rust/crates/lineage/src/lineage/chain.rs",
-    "proof::chain::is_born_here": "rust/crates/lineage/src/lineage/chain.rs"
+    "proof::chain::is_born_here": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::is_born_above": "rust/crates/lineage/src/lineage/chain.rs"
   },
   "controls": {
     "a_link_is_passed_over": {
@@ -140,6 +141,23 @@
         {
           "file": "rust/crates/lineage/src/lineage/chain.rs",
           "function": "is_born_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewritten_register_above_is_no_loss": {
+      "defect": "An ancestor whose register lost its birth passes for a founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "pub fn is_born_above(ancestors: bool, founded: bool, abroad: bool) -> bool { is_born_here(ancestors, !founded, abroad) }",
+          "replace": "pub fn is_born_above(ancestors: bool, founded: bool, abroad: bool) -> bool { { let _ = founded; is_born_here(ancestors, false, abroad) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "is_born_above",
           "category": "postcondition not satisfied"
         }
       ]

@@ -15,15 +15,19 @@ nothing and reports nothing, so a chain that is short looks like one that is who
   every loss of the databases it visits.
 * `told_reaches_descendant`: so an erase that such a database reported is read by the descendant.
 * `own_register`: the database's own register is asked for exactly where another database of the domain bore it.
+* `register_above`: so is the register of an ancestor and of a lost database, by its birth record. Without that record it is
+  asked too.
 * `quiet_successor`, `replacement_serves`: why the ancestors alone, or the succession alone, do not decide that.
-* `cut_chain`, `lost_register`, `founder_has_none`: one separating history for each guard.
+* `cut_chain`, `lost_register`, `rewritten_register`, `founder_has_none`: one separating history for each guard.
 
 The premises are named where they are used. `holds` speaks of the ancestors that a fold records, and that these are the
 databases of its births (`DbHead::with_ancestors`) is a premise. `written` says that a register is written before the
 listing and before the successor exists, and that neither goes while the successor lives (`record_parent`,
 `finish_child_edit`). `Says` is what a fold and a birth record say of each way to be born (`fork_child`,
-`succeeding_loss`, `imported_birth`, `record_birth`). An ancestor's register that was lost and written again by a later
-child is outside `written`: only the database's own is compared with its birth.
+`succeeding_loss`, `imported_birth`, `record_birth`), and `Records` is what the birth record alone says. `record_birth` writes
+it before any link of a birth, and a disposal forgets it only after it spent the id in the register. One case stays
+outside `Records`: a successor in an imported family whose predecessor never published a root, reached over a loss only.
+Its birth record is that of a replacement, and nothing at hand lists an ancestor of it.
 -/
 
 namespace RTDB.System.Compose.LineageChain
@@ -33,6 +37,9 @@ def isMissing (needed present : Bool) : Bool := needed && !present
 
 /-- Lean form of `born_here`. -/
 def bornHere (ancestors succeeds abroad : Bool) : Bool := ancestors || (succeeds && !abroad)
+
+/-- Lean form of `born_above`. -/
+def bornAbove (ancestors founded abroad : Bool) : Bool := bornHere ancestors (!founded) abroad
 
 /-- Lean form of `joins`. -/
 def joinsBy (spent recorded : Bool) : Bool := recorded && !spent
@@ -64,8 +71,8 @@ theorem chain_reads_all {database : Nat} {chain ancestor : Nat → Prop} {lost :
 
 /-! ## The links -/
 
-/-- What the store holds. `registered` says that a register is there, and of the
-database whose chain is gathered that it records its birth, `birth a b` that the register of `b` records the
+/-- What the store holds. `registered` says that a register is there and records the birth of its database where it has one
+(`own_register`, `register_above`), `birth a b` that the register of `b` records the
 loss of `a`, `spent` that the id is spent, and `listed a b` that `a` lists `b`. -/
 structure Store where
   registered : Nat → Bool
@@ -136,6 +143,27 @@ theorem own_register {o : Origin} {ancestors succeeds abroad : Bool} (says : Say
   cases o <;> cases ancestors <;> cases succeeds <;> cases abroad <;>
     simp_all [Says, bornHere, Origin.borne]
 
+/-- What the birth record says of a database that another one led to: that it founded its family, or came with it from another
+Cell. `ancestors` are those behind it in the chain. A database without the record is no founder by it. -/
+def Records : Origin → Bool → Bool → Bool → Prop
+  | .founder, ancestors, founded, abroad => ancestors = false ∧ founded = true ∧ abroad = false
+  | .fork, _, founded, abroad => founded = false ∧ abroad = false
+  | .successor, ancestors, founded, abroad => founded = false ∧ (abroad = true → ancestors = true)
+  | .replacement, ancestors, founded, abroad => ancestors = false ∧ founded = false ∧ abroad = true
+
+/-- **So is the register of a database above.** -/
+theorem register_above {o : Origin} {ancestors founded abroad : Bool} (says : Records o ancestors founded abroad) :
+    bornAbove ancestors founded abroad = true ↔ o.borne := by
+  cases o <;> cases ancestors <;> cases founded <;> cases abroad <;>
+    simp_all [Records, bornAbove, bornHere, Origin.borne]
+
+/-- Two succeeds one and its register was lost. Then four was forked from two, which wrote the register again. It is there and
+names no loss, so the chain of four would end at two. The birth record of two asks for the birth and refuses it, and so does
+a birth record that is missing. -/
+theorem rewritten_register :
+    isMissing true true = false ∧ joinsBy false false = false ∧ isMissing (bornAbove false false false) false = true := by
+  decide
+
 /-- A successor of an empty database, once it has a root of its own. Its ancestors alone make it a founder. -/
 theorem quiet_successor : Says .successor false true false ∧ bornHere false true false = true ∧
     bornHere false false false = false := by simp [Says, bornHere]
@@ -190,6 +218,7 @@ theorem founder_has_none : isMissing true false = true ∧ isMissing false false
 #print axioms chain_reads_all
 #print axioms links_are_all
 #print axioms own_register
+#print axioms register_above
 #print axioms told_reaches_descendant
 
 end RTDB.System.Compose.LineageChain

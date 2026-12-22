@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.System.Compose.LineageChain
 
 /-! What a register says while a chain of ledgers is gathered. `lineage/src/lineage/chain.rs` states `is_missing`,
-`is_born_here` and `loss` over these functions, which are the ones of Lean `LineageChain`. -/
+`is_born_here`, `is_born_above` and `loss` over these functions, which are the ones of Lean `LineageChain`. -/
 
 namespace RTDB.Link.lineage_chain
 
@@ -16,6 +16,11 @@ theorem link_born_here (ancestors succeeds abroad : Bool) :
     born_here ancestors succeeds abroad ↔ LineageChain.bornHere ancestors succeeds abroad = true := by
   cases ancestors <;> cases succeeds <;> cases abroad <;> simp [born_here, LineageChain.bornHere]
 
+theorem link_born_above (ancestors founded abroad : Bool) :
+    born_above ancestors founded abroad ↔ LineageChain.bornAbove ancestors founded abroad = true := by
+  cases ancestors <;> cases founded <;> cases abroad <;>
+    simp [born_above, born_here, LineageChain.bornAbove, LineageChain.bornHere]
+
 theorem link_joins (spent recorded : Bool) :
     joins spent recorded ↔ LineageChain.joinsBy spent recorded = true := by
   cases spent <;> cases recorded <;> simp [joins, LineageChain.joinsBy]
@@ -26,6 +31,7 @@ theorem link_broken (listed spent recorded : Bool) :
 
 #print axioms link_missing
 #print axioms link_born_here
+#print axioms link_born_above
 #print axioms link_joins
 #print axioms link_broken
 

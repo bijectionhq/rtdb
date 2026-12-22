@@ -509,6 +509,7 @@
     "rust/crates/lineage/src/lineage/chain.rs": {
       "missing": "RTDB.System.Compose.LineageChain.isMissing",
       "born_here": "RTDB.System.Compose.LineageChain.bornHere",
+      "born_above": "RTDB.System.Compose.LineageChain.bornAbove",
       "joins": "RTDB.System.Compose.LineageChain.joinsBy",
       "broken": "RTDB.System.Compose.LineageChain.isBroken"
     }
