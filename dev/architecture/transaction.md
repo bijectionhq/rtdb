@@ -935,6 +935,12 @@ So no change can be matched and stay unnamed. The Verus law `a_judged_range_leav
 An erase that reached no version changed no row: it wakes nothing and signs nothing.
 Three changes have no address by design: a series edit, which the head retains itself, the rows that a family erase or a scoped erase ends without naming them, and an inherited erase. The owner orders the last two itself, and no firing has to be authorized over them.
 The enroller can withdraw its interest through the same Submit route.
+A withdrawal states in `owed` what happens to work the enrollment still owes: a wake, armed or fired, that nobody consumed.
+There is no default, and a request without the statement is invalid.
+`refuse` turns the withdrawal down with a conflict while such a wake exists. The conflict is not recorded, so the same request can be sent again after the wake is consumed.
+`give up` ends every such wake, and no reaction follows for the changes behind it.
+The writer judges `refuse` before the append, for every arm of the request, and again in the append against the slots it is about to end.
+A change of the withdrawing commit itself wakes nothing, because withdrawals apply before the commit's rows are matched.
 
 ### Native retries after a name rebind
 

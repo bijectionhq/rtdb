@@ -6617,7 +6617,7 @@ fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
         Err(Refusal::Reaction(error)) if error.is(&Kind::Incorrect(IncorrectKind::KeyColumnChanged))));
     assert_eq!(db.cut(), before);
 
-    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Withdraw(id))]);
+    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
     assert!(matches!(apply(&mut db, 4, vec![put(1, "west", b"fixture/u")]), Evidence::Applied { .. }));
 }
 
@@ -6674,7 +6674,13 @@ fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     assert_eq!(db.cut(), before);
     assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), fired);
 
-    apply(&mut db, 5, vec![put(5, "withdrawal write", b"fixture/u"), Mutation::Reaction(ReactionMutation::Withdraw(id))]);
+    let owed = request(40, vec![put(5, "unapplied", b"fixture/u"),
+        Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::Refuse })]);
+    let refused = db.submit(&owed, [4; 32], &visibility, Timestamp(5));
+    assert!(matches!(refused, Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::Conflict))));
+    assert_eq!((db.cut(), db.fired_deadlines(rows, None, 0).unwrap()), (before, fired.clone()));
+
+    apply(&mut db, 5, vec![put(5, "withdrawal write", b"fixture/u"), Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
     db.fire_due_deadlines(Timestamp(5)).unwrap();
     assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
     db.restore(before.basis.position(), Timestamp(6)).unwrap();
@@ -7372,7 +7378,7 @@ fn keyed_layout_witness_requires_the_enroller_and_the_current_layout() {
     let visibility = DecisionVisibility::unrestricted();
     assert!(matches!(db.submit(&guarded(3), [5; 32], &visibility, Timestamp(3)), Err(Refusal::InvalidReadWitness)));
     assert!(matches!(db.submit(&guarded(3), [4; 32], &visibility, Timestamp(3)), Ok(Evidence::Applied { .. })));
-    apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw(id))]);
+    apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
     assert!(matches!(db.submit(&guarded(5), [4; 32], &visibility, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
 }
 
@@ -7411,7 +7417,7 @@ fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
     assert_eq!(db.restore(2, Timestamp(4)).unwrap_err().kind, Kind::NotFound(NotFoundKind::CutRetired));
     assert_eq!(db.cut().basis.version(), Version(3));
 
-    apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw(reaction))]);
+    apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
     assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(4));
 }
 

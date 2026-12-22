@@ -298,7 +298,19 @@ message ReactionEdit {
     }
     KeyHashRange range = 5;
   }
-  message Withdraw { bytes id = 1; }
+  message Withdraw {
+    // What happens to the work the enrollment still owes: a wake that is armed or fired and not yet consumed.
+    enum Owed {
+      // Refused. The caller states one of the two.
+      OWED_UNSPECIFIED = 0;
+      // Refuse the withdrawal with a conflict and change nothing. Withdraw again once every wake is consumed.
+      OWED_REFUSE = 1;
+      // End every such wake. No reaction follows for the changes behind them.
+      OWED_GIVE_UP = 2;
+    }
+    bytes id = 1;
+    Owed owed = 2;
+  }
   message Advance {
     bytes id = 1;
     bytes place = 2;

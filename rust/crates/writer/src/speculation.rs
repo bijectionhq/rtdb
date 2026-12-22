@@ -2410,7 +2410,9 @@ mod tests {
             permit: [9; 32],
             hold: None,
         });
-        let reaction = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw(uuid::Uuid::from_bytes([2; 16])));
+        let reaction = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw {
+            id: uuid::Uuid::from_bytes([2; 16]), owed: rtdb_typed::submit::reaction::OwedWork::Refuse,
+        });
         let fence = Mutation::Fence(rtdb_typed::fence::FenceWrite::Raise {
             key: rtdb_typed::fence::FenceKey::from_bytes([3; 32]),
             value: rtdb_typed::fence::FenceValue::at(1).unwrap(),

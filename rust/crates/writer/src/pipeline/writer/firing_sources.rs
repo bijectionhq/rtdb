@@ -33,7 +33,7 @@ use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, Res
 use rtdb_typed::{
     changes::{ChangeLimits, KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}, series_label},
     instant::{Edit, Op},
-    submit::{Mutation, SWEEP_PRINCIPAL, Submit, reaction::{SourceConsume, gated_consumes}},
+    submit::{Mutation, SWEEP_PRINCIPAL, Submit, reaction::{OwedWork, ReactionMutation, SourceConsume, gated_consumes}},
 };
 use rtdb_value::{
     coord::Version,
@@ -90,11 +90,29 @@ struct KeyedEdit {
 }
 
 impl WriterCore {
+    /// Refuses a withdrawal that would end work its caller did not give up, unrecorded, so that the same Submit can be sent
+    /// again. Every arm is judged before one is selected, as a gated firing is. The append judges the selected arm once more
+    /// (`DeadlineEdits::stage`): it sees what its own group commits before, but there a refusal ends the whole group.
+    async fn refuse_owed_withdrawals(&self, principal: [u8; 32], submit: &Submit) -> Result<()> {
+        let withdrawn = withdrawals(submit);
+        if withdrawn.is_empty() { return Ok(()); }
+        let (log, roots, _) = self.gate_read_head().await?;
+        let objects = self.options.row_deadline_store.as_ref().ok_or_else(authority_unavailable)?;
+        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()));
+        for id in withdrawn {
+            let Some(enrollment) = index.reaction_enrollment(roots, id).await? else { continue };
+            enrollment.require_principal(principal)?;
+            OwedWork::Refuse.admit(!index.reaction_slots(roots, &enrollment).await?.is_empty())?;
+        }
+        Ok(())
+    }
+
     /// Runs the firing gate over every gated arm of `request` (G1 steps 3 and 4). An unrecorded refusal (a structural
     /// refusal, a transient Withhold, the definite drift refusal or an anomaly) is an error: nothing is recorded or
     /// retired.
     pub(super) async fn gate_firing(&self, request: &GuardedWrite) -> Result<Gated> {
         let Some((principal, submit)) = request.adapter_submit() else { return Ok(Gated::Judge) };
+        self.refuse_owed_withdrawals(*principal, submit).await?;
         let edits = gated_edits(submit)?;
         if edits.is_empty() { return Ok(Gated::Judge); }
         let (log, roots, at) = self.gate_read_head().await?;
@@ -426,6 +444,14 @@ fn unsigned() -> Anomaly {
     Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the reaction's last consumed change")
 }
 
+/// The enrollments that an arm of `submit` withdraws only if they owe nothing.
+fn withdrawals(submit: &Submit) -> Vec<uuid::Uuid> {
+    submit.all_ops().filter_map(|op| match op {
+        Mutation::Reaction(ReactionMutation::Withdraw { id, owed: OwedWork::Refuse }) => Some(*id),
+        _ => None,
+    }).collect()
+}
+
 /// The source-consuming edits of every gated arm of `submit`, each once: an arm is gated when it consumes a source and
 /// bears an effect, and a Submit consumes one reaction place at most once across its arms.
 fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
@@ -620,7 +646,7 @@ mod tests {
             interest: uuid::Uuid::from_u128(1), place: b"p".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(3),
             lost: lost(2, LossReason::Inherited),
         });
-        let effect = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw(uuid::Uuid::from_u128(9)));
+        let effect = Mutation::Reaction(ReactionMutation::Withdraw { id: uuid::Uuid::from_u128(9), owed: OwedWork::Refuse });
         assert!(gated_edits(&submit(vec![advance.clone()])).is_err());
         assert_eq!(gated_edits(&submit(vec![advance, effect])).unwrap().len(), 1);
     }

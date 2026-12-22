@@ -7384,7 +7384,7 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     }
 
     let withdraw = submission(&cell, &writer, 75, vec![], vec![
-        adapter::Mutation::Reaction(ReactionMutation::Withdraw(id)), put_value(b"d", b"fourth"),
+        adapter::Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp }), put_value(b"d", b"fourth"),
     ]);
     assert!(matches!(submit(&mut writer, epoch, withdraw).await.adapter, Some(Evidence::Applied { .. })));
     let after = log.head().await.unwrap();
@@ -7479,7 +7479,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::Db;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
+    use rtdb_typed::submit::{reaction::{OwedWork, ReactionAddress, ReactionInterest, ReactionMutation}};
 
     struct Timers;
     impl DueReporter for Timers {
@@ -7545,11 +7545,18 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     assert_eq!(root().await.1, roots);
     assert_eq!(writer.adapter_writer().await.unwrap().epoch, binding.epoch);
 
+    // The fired wake is not consumed, so the enrollment stays.
+    let owed = stage(5, vec![adapter::Mutation::Reaction(ReactionMutation::Withdraw { id, owed: OwedWork::Refuse })]).await;
+    let error = publish(owed).await.unwrap_err();
+    assert!(error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)));
+    assert_eq!(root().await.1, roots);
+    assert_eq!(writer.adapter_writer().await.unwrap().epoch, binding.epoch);
+
     let cursor = stage(3, vec![advance(armed.event_id)]).await;
     cell.reach(300);
     assert!(matches!(publish(cursor).await.unwrap().0.adapter, Some(Evidence::Applied { .. })));
     assert!(index.slots(root().await.1, &row).await.unwrap().is_empty());
-    let withdraw = stage(4, vec![adapter::Mutation::Reaction(ReactionMutation::Withdraw(id))]).await;
+    let withdraw = stage(4, vec![adapter::Mutation::Reaction(ReactionMutation::Withdraw { id, owed: OwedWork::Refuse })]).await;
     assert!(index.reaction_enrollment(root().await.1, id).await.unwrap().is_some());
     cell.reach(400);
     assert!(matches!(publish(withdraw).await.unwrap().0.adapter, Some(Evidence::Applied { .. })));

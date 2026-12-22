@@ -853,7 +853,7 @@ mod tests {
         let ops = vec![
             tx::Mutation::Reaction(ReactionMutation::Enroll(enroll)),
             tx::Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"member".to_vec(), event, through: Version(9), lost: None }),
-            tx::Mutation::Reaction(ReactionMutation::Withdraw(id)),
+            tx::Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp }),
         ];
         let submit = tx::Submit {
             fence_lineage: None, blinding: None,

@@ -835,10 +835,12 @@ impl DeadlineEdits {
                     EnrollmentEdit::Repartition { principal, id, expected_generation, lane_count } => {
                         roots = index.stage_repartition(roots, *principal, *id, *expected_generation, *lane_count, reactions.version()).await?;
                     }
-                    EnrollmentEdit::Withdraw { principal, id } => {
+                    EnrollmentEdit::Withdraw { principal, id, owed } => {
                         let (next, withdrawn) = index.stage_reaction_withdraw(roots, *principal, *id).await?;
                         if let Some(withdrawn) = withdrawn {
-                            for (address, slot) in index.reaction_slots(roots, &withdrawn).await? {
+                            let slots = index.reaction_slots(roots, &withdrawn).await?;
+                            owed.admit(!slots.is_empty())?;
+                            for (address, slot) in slots {
                                 cancelled.extend(slot.armed().map(|(role, armed)| rtdb_row_deadlines::RowDeadlineTimer {
                                     table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
                                     at_micros: armed.at_micros, event_id: armed.event_id, target: self.target,
@@ -1167,15 +1169,16 @@ impl MemoryReactions {
                     let entry = self.enrollments.get_mut(id).ok_or_else(|| stale_reaction("The reaction enrollment is absent"))?;
                     entry.repartition(*principal, *expected_generation, *lane_count, reactions.version())?;
                 }
-                EnrollmentEdit::Withdraw { principal, id } => {
+                EnrollmentEdit::Withdraw { principal, id, owed } => {
                     let Some(prior) = self.enrollments.get(id) else { continue };
                     if prior.principal != *principal {
                         return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                             "The authenticated principal does not own the reaction interest"));
                     }
-                    self.enrollments.remove(id);
                     let withdrawn: Vec<RowAddress> = self.slots.keys()
                         .filter(|row| ReactionAddress::parts(&row.row_key).is_some_and(|(_, interest)| interest == *id)).cloned().collect();
+                    owed.admit(!withdrawn.is_empty())?;
+                    self.enrollments.remove(id);
                     for row in withdrawn {
                         if let Some(slot) = self.slots.remove(&row).and_then(|slots| slots.get(REACTION_PURPOSE)) {
                             ended.push(due(&row, slot.schedule()));
@@ -1452,6 +1455,57 @@ mod tests {
         assert_eq!(deadlines.next_expiry(), Some(5), "an adoption repeated adds nothing more");
         deadlines.stage_automatic(&[AutomaticExpiryEdits::dropping(BTreeSet::from([late.row.table.clone()]))]);
         assert_eq!(deadlines.next_expiry(), None);
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_ends_owed_work_only_where_its_caller_gives_it_up() {
+        use rtdb_typed::submit::reaction::OwedWork;
+
+        let objects = DeadlineStore::in_memory();
+        let budget = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &budget, "cell", Db(Uuid::from_u128(1)))
+            .with_lineage(&rtdb_keys::memory::lineage_keys());
+        let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
+        let id = Uuid::from_u128(73);
+        let interest = rtdb_typed::submit::reaction::ReactionInterest::new(id, table.clone(), None, None).unwrap();
+        let address = ReactionAddress::new(table.table_ref(), b"p", id).unwrap();
+        let principal = [1; 32];
+        let withdraw = |at, owed| {
+            let mut decision = ReactionDecision::new(Version(at));
+            decision.edit_enrollment(EnrollmentEdit::Withdraw { principal, id, owed });
+            DeadlineEdits::with_reactions(None, decision).unwrap()
+        };
+        let mut enrolled = ReactionDecision::new(Version(2));
+        enrolled.edit_enrollment(EnrollmentEdit::Enroll { principal, interest });
+        enrolled.observe(address.clone());
+        let enrolled = DeadlineEdits::with_reactions(None, enrolled).unwrap();
+
+        let (mut timers, mut refired, mut ended) = (Timers::new(), Vec::new(), Vec::new());
+        let roots = enrolled.stage(&index, RowDeadlineRoots::default(), &mut timers, &mut refired, &mut ended).await.unwrap();
+        let armed = timers.clone();
+        let refused = withdraw(3, OwedWork::Refuse).stage(&index, roots, &mut timers, &mut refired, &mut ended).await.unwrap_err();
+        assert!(refused.is(&Kind::Conflict(ConflictKind::Conflict)));
+        assert!(timers == armed && ended.is_empty());
+        let gone = withdraw(3, OwedWork::GiveUp).stage(&index, roots, &mut timers, &mut refired, &mut ended).await.unwrap();
+        assert!(index.reaction_enrollment(gone, id).await.unwrap().is_none());
+        assert!(index.all_slots(gone).await.unwrap().is_empty());
+
+        let memory = MemoryDeadlines::default();
+        memory.settle_all(std::slice::from_ref(&enrolled)).unwrap();
+        let slots = memory.reaction_slots();
+        assert!(memory.settle_all(&[withdraw(3, OwedWork::Refuse)]).unwrap_err().is(&Kind::Conflict(ConflictKind::Conflict)));
+        assert_eq!((memory.reaction_enrollments().len(), memory.reaction_slots()), (1, slots));
+        assert_eq!(memory.settle_all(&[withdraw(3, OwedWork::GiveUp)]).unwrap().len(), 1);
+        assert!(memory.reaction_enrollments().is_empty());
+        memory.settle_all(&[{
+            let mut quiet = ReactionDecision::new(Version(4));
+            quiet.edit_enrollment(EnrollmentEdit::Enroll {
+                principal, interest: rtdb_typed::submit::reaction::ReactionInterest::new(id, table, None, None).unwrap(),
+            });
+            DeadlineEdits::with_reactions(None, quiet).unwrap()
+        }]).unwrap();
+        memory.settle_all(&[withdraw(5, OwedWork::Refuse)]).unwrap();
+        assert!(memory.reaction_enrollments().is_empty(), "nothing is owed");
     }
 
     #[tokio::test]

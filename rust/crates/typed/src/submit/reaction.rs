@@ -529,11 +529,31 @@ fn firing_not_pending() -> Anomaly {
         "The exact keyed reaction firing is no longer pending")
 }
 
+/// What a withdrawal does with the work its enrollment still owes: a wake that is armed or fired and not yet consumed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum OwedWork {
+    /// Nothing is owed, or the withdrawal is refused.
+    Refuse,
+    /// Every such wake ends, and no reaction follows for the changes behind it.
+    GiveUp,
+}
+
+impl OwedWork {
+    /// Judges a withdrawal against the slots its enrollment holds. A consumed wake holds none.
+    pub fn admit(self, owes: bool) -> Result<()> {
+        match self {
+            Self::Refuse if owes => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
+                "The reaction enrollment still owes work")),
+            Self::Refuse | Self::GiveUp => Ok(()),
+        }
+    }
+}
+
 /// An enrollment edit or guarded advance of one member's consumer cursor.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum ReactionMutation {
     Enroll(ReactionInterest),
-    Withdraw(Uuid),
+    Withdraw { id: Uuid, owed: OwedWork },
     Advance {
         interest: Uuid,
         place: Vec<u8>,
@@ -558,7 +578,7 @@ impl ReactionMutation {
     pub fn id(&self) -> Uuid {
         match self {
             Self::Enroll(interest) => interest.id,
-            Self::Withdraw(id) | Self::Advance { interest: id, .. } | Self::Repartition { id, .. } => *id,
+            Self::Withdraw { id, .. } | Self::Advance { interest: id, .. } | Self::Repartition { id, .. } => *id,
             Self::Lane(lane) => lane.reaction,
         }
     }
@@ -568,14 +588,14 @@ impl ReactionMutation {
         match self {
             Self::Advance { lost, .. } => *lost,
             Self::Lane(lane) => lane.commit.lost(),
-            Self::Enroll(_) | Self::Withdraw(_) | Self::Repartition { .. } => None,
+            Self::Enroll(_) | Self::Withdraw { .. } | Self::Repartition { .. } => None,
         }
     }
 
     pub fn check(&self) -> Result<()> {
         let valid = match self {
             Self::Enroll(interest) => return interest.check(),
-            Self::Withdraw(id) => !id.is_nil(),
+            Self::Withdraw { id, .. } => !id.is_nil(),
             Self::Repartition { id, expected_generation, .. } => !id.is_nil() && *expected_generation != Version(0),
             Self::Advance { interest, place, event, through, lost } =>
                 !interest.is_nil() && !event.is_nil() && !place.is_empty() && place.len() <= MAX_KEY_BYTES
@@ -680,7 +700,7 @@ mod gated_tests {
 
     #[test]
     fn only_an_arm_with_a_consume_and_an_effect_is_gated() {
-        let erase = Mutation::Reaction(ReactionMutation::Withdraw(Uuid::from_u128(9)));
+        let erase = Mutation::Reaction(ReactionMutation::Withdraw { id: Uuid::from_u128(9), owed: OwedWork::GiveUp });
         assert_eq!(gated_consumes(&[advance()]), None, "a bare consume is not gated");
         assert_eq!(gated_consumes(&[lane()]), None);
         assert_eq!(gated_consumes(&[erase.clone()]), None, "an arm without a consume is not gated");

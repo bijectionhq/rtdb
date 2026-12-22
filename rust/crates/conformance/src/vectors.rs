@@ -2208,7 +2208,9 @@ impl Fixture {
                 },
                 dues(self.time(4), None, vec![]),
                 debt(HERE, 0, 0, false),
-                applied(self.batch(5, vec![Mutation::Reaction(ReactionMutation::Withdraw(reaction))]), "withdrawn"),
+                applied(self.batch(5, vec![Mutation::Reaction(ReactionMutation::Withdraw {
+                    id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::Refuse,
+                })]), "withdrawn"),
             ],
         }
     }

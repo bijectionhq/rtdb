@@ -2009,6 +2009,7 @@ rule RefuseIncompatibleDefinition {
 -- The embedded decision uses the same reaction registry and slot transitions and publishes them with its rows and receipt.
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
 -- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
+-- A withdrawal states whether it gives up the wakes, armed or fired, that its enrollment holds. One that does not is refused as an unrecorded conflict while a slot exists, in every arm before the append and in the selected arm in the append that would end the slots. A request without the statement is invalid.
 -- The cursor's event and consumed version settle with the handler's guarded writes.
 -- An Advance or CheckFiring beside any other effect is re-authorized against every source it consumes before its arm is judged.
 -- A refused source of a keyed firing is retired in the frameless recorded ReactionSourcesRetired refusal, which moves the lane guard so a stale arm is refused.

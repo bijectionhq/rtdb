@@ -1307,7 +1307,16 @@ message ReactionEdit {
     }
     optional KeyHashRange range = 5;
   }
-  message Withdraw { optional bytes id = 1; }
+  message Withdraw {
+    enum Owed {
+      OWED_UNSPECIFIED = 0;
+      OWED_REFUSE = 1;
+      OWED_GIVE_UP = 2;
+    }
+    optional bytes id = 1;
+    // What the caller said of work the enrollment still owed.
+    optional Owed owed = 2;
+  }
   message LostHistory {
     enum Reason {
       REASON_UNSPECIFIED = 0;

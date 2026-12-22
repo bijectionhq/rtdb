@@ -66,7 +66,7 @@ The source-derived byte controls bind the following unchanged encoders to the fr
 | Dedicated turn | Standalone `Ended` at sequence twelve has section bytes `080c1a00`. A zero sequence is invalid. The same turn can accompany a transaction, and a lapse with that batch refuses. |
 | Trust-only batch | The singleton nonempty revocation vector is pinned in the Tx test with its current batch identity. Swapping the identity refuses with `BehindSchema`, and a companion section refuses under the transaction owner's carrier rule. |
 | Ordered lease clock | At time forty the two empty roots and unbounded timing produce `0a0210001202100018502801`. Replaying preserves the root and advances the publication clock. The same unchanged-root edit with no time refuses, and the timed edit cannot accompany a transaction. |
-| Reaction | A canonical withdrawal in the typed mutation uses its existing oneof tag and a sixteen-byte interest. A withdrawal with no interest ID refuses. |
+| Reaction | A canonical withdrawal in the typed mutation uses its existing oneof tag, a sixteen-byte interest and what happens to work still owed. A withdrawal without either refuses. |
 | Stored receipt | A keyed successful receipt pins the database cut, time, fingerprint and namespace. The canonical redacted form omits the fingerprint while preserving its key. A publication intent without a fingerprint refuses. |
 
 The descriptor and fixture tree pins above come from source inspection.

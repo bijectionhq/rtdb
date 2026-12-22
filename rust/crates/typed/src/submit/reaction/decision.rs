@@ -13,7 +13,7 @@ use rtdb_domain::{
 };
 use uuid::Uuid;
 
-use super::{ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
+use super::{OwedWork, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
 use crate::{changes::lanes::{LaneCount, stale_layout}, submit::Mutation};
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.
@@ -66,7 +66,7 @@ impl ReactionRegistry {
         }) {
             edit.check()?;
             let id = edit.id();
-            if matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw(_) | ReactionMutation::Repartition { .. })
+            if matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw { .. } | ReactionMutation::Repartition { .. })
                 && (advances.contains(&id) || !registry_edits.insert(id))
             {
                 return Err(invalid("The submission edits the same reaction enrollment twice"));
@@ -75,8 +75,8 @@ impl ReactionRegistry {
                 ReactionMutation::Enroll(interest) => {
                     decision.enrollments.push(EnrollmentEdit::Enroll { principal, interest: interest.clone() });
                 }
-                ReactionMutation::Withdraw(id) => {
-                    decision.enrollments.push(EnrollmentEdit::Withdraw { principal, id: *id });
+                ReactionMutation::Withdraw { id, owed } => {
+                    decision.enrollments.push(EnrollmentEdit::Withdraw { principal, id: *id, owed: *owed });
                 }
                 ReactionMutation::Repartition { id, expected_generation, lane_count } => {
                     decision.enrollments.push(EnrollmentEdit::Repartition {
@@ -147,7 +147,7 @@ impl ReactionRegistry {
                     let entry = entries.get_mut(id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
                     entry.repartition(*principal, *expected_generation, *lane_count, at)?;
                 }
-                EnrollmentEdit::Withdraw { principal, id } => {
+                EnrollmentEdit::Withdraw { principal, id, owed: _ } => {
                     if let Some(entry) = entries.get(id) {
                         entry.require_principal(*principal)?;
                         entries.remove(id);
@@ -171,7 +171,8 @@ pub struct ReactionDecision {
 
 pub enum EnrollmentEdit {
     Enroll { principal: Digest, interest: ReactionInterest },
-    Withdraw { principal: Digest, id: Uuid },
+    /// Whoever ends the enrollment's slots judges `owed` against them first ([`OwedWork::admit`]).
+    Withdraw { principal: Digest, id: Uuid, owed: OwedWork },
     Repartition { principal: Digest, id: Uuid, expected_generation: Version, lane_count: LaneCount },
 }
 

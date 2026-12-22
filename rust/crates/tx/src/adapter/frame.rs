@@ -497,7 +497,7 @@ mod tests {
         let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
         let mut submit = rtdb_typed::submit::Submit {
             database_id: [1; 32], retry_key: opened.retry_key().clone(), guards: vec![], within: None,
-            ops: vec![Mutation::Reaction(ReactionMutation::Withdraw(uuid::Uuid::from_u128(1)))],
+            ops: vec![Mutation::Reaction(ReactionMutation::Withdraw { id: uuid::Uuid::from_u128(1), owed: rtdb_typed::submit::reaction::OwedWork::Refuse })],
             alternative: None, fence_lineage: None, blinding: None,
         };
         let check = |submit: &rtdb_typed::submit::Submit| {

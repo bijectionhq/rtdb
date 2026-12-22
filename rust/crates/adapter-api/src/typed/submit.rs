@@ -7,7 +7,7 @@ use rtdb_typed::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{BoundedAdd, Condition, GlobalRef, Guard, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
-use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation, reaction_id};
+use rtdb_typed::submit::reaction::{OwedWork, ReactionInterest, ReactionMutation, reaction_id};
 use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::GenerationUnit};
 use rtdb_domain::{cell::KeyHashRange};
 use tonic::Status;
@@ -49,7 +49,7 @@ pub fn dedicated_turn_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto
 }
 
 fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Status> {
-    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Repartition, Withdraw, enroll::Members};
+    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Repartition, Withdraw, enroll::Members, withdraw::Owed};
 
     edit.check().map_err(|_| invalid("invalid reaction edit"))?;
     let edit = match edit {
@@ -74,7 +74,13 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
                 }
             }
         }
-        ReactionMutation::Withdraw(interest) => Edit::Withdraw(Withdraw { id: Bytes::copy_from_slice(interest.as_bytes()) }),
+        ReactionMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
+            id: Bytes::copy_from_slice(id.as_bytes()),
+            owed: match owed {
+                OwedWork::Refuse => Owed::Refuse,
+                OwedWork::GiveUp => Owed::GiveUp,
+            }.into(),
+        }),
         ReactionMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
             id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
             event_id: Bytes::copy_from_slice(event.as_bytes()), through: Some(through.0),
@@ -89,7 +95,7 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
 }
 
 pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation, Status> {
-    use proto::reaction_edit::{Edit, enroll::Members};
+    use proto::reaction_edit::{Edit, enroll::Members, withdraw::Owed};
 
     let id = |bytes: &[u8]| reaction_id(bytes).ok_or_else(|| invalid("a reaction id must be a nonzero UUID"));
     let edit = match wire.edit.as_ref().ok_or_else(|| invalid("missing reaction edit"))? {
@@ -108,7 +114,14 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
             ReactionMutation::Enroll(ReactionInterest::new(id(&enroll.id)?, super::table(enroll.table.as_ref())?, members, range)
                 .map_err(|_| invalid("invalid reaction enrollment"))?)
         }
-        Edit::Withdraw(withdraw) => ReactionMutation::Withdraw(id(&withdraw.id)?),
+        Edit::Withdraw(withdraw) => ReactionMutation::Withdraw {
+            id: id(&withdraw.id)?,
+            owed: match Owed::try_from(withdraw.owed) {
+                Ok(Owed::Refuse) => OwedWork::Refuse,
+                Ok(Owed::GiveUp) => OwedWork::GiveUp,
+                Ok(Owed::Unspecified) | Err(_) => return Err(invalid("A withdrawal states what happens to work still owed")),
+            },
+        },
         Edit::Advance(advance) => ReactionMutation::Advance {
             interest: id(&advance.id)?, place: advance.place.to_vec(), event: id(&advance.event_id)?,
             through: Version(advance.through.ok_or_else(|| invalid("missing consumed reaction position"))?),
@@ -560,6 +573,22 @@ fn column_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
 mod tests {
     use super::*;
     use rtdb_typed::{changes::KeySelector, submit::PutRow};
+
+    #[test]
+    fn a_withdrawal_states_what_happens_to_work_still_owed() {
+        use proto::reaction_edit::{Edit, withdraw::Owed};
+        let id = uuid::Uuid::from_u128(74);
+        for (owed, sent) in [(OwedWork::Refuse, Owed::Refuse), (OwedWork::GiveUp, Owed::GiveUp)] {
+            let edit = ReactionMutation::Withdraw { id, owed };
+            let wire = reaction_to_wire(&edit).unwrap();
+            assert!(matches!(&wire.edit, Some(Edit::Withdraw(withdraw)) if withdraw.owed == sent as i32));
+            assert_eq!(reaction_from_wire(&wire).unwrap(), edit);
+        }
+        for owed in [Owed::Unspecified as i32, 3] {
+            let edit = Edit::Withdraw(proto::reaction_edit::Withdraw { id: Bytes::copy_from_slice(id.as_bytes()), owed });
+            assert!(reaction_from_wire(&proto::ReactionEdit { edit: Some(edit) }).is_err());
+        }
+    }
 
     #[test]
     fn keyed_enrollment_is_encoded_with_an_explicit_validated_count() {

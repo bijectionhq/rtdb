@@ -456,14 +456,17 @@ impl State {
         if !decision.lane_edits().is_empty() { sort_feed(feed); }
         let mut keyed = ReactionDecision::new(at);
         self.observe_keyed(&registry, feed, db, &mut keyed)?;
-        let withdrawn: BTreeSet<_> = decision.enrollments().iter().filter_map(|edit| match edit {
-            EnrollmentEdit::Withdraw { id, .. } => Some(*id),
+        let withdrawn: BTreeMap<_, _> = decision.enrollments().iter().filter_map(|edit| match edit {
+            EnrollmentEdit::Withdraw { id, owed, .. } => Some((*id, *owed)),
             EnrollmentEdit::Enroll { .. } | EnrollmentEdit::Repartition { .. } => None,
         }).collect();
         if !withdrawn.is_empty() {
-            self.deadlines.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
+            for row in self.deadlines.keys() {
+                if let Some(owed) = ReactionAddress::parts(&row.row_key).and_then(|(_, id)| withdrawn.get(&id)) { owed.admit(true)?; }
+            }
+            self.deadlines.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none_or(|(_, id)| !withdrawn.contains_key(&id)));
             self.reaction_progress = self.reaction_progress.iter()
-                .filter(|(address, _)| ReactionAddress::parts(&address.row().row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)))
+                .filter(|(address, _)| ReactionAddress::parts(&address.row().row_key).is_none_or(|(_, id)| !withdrawn.contains_key(&id)))
                 .map(|(address, progress)| (address.clone(), progress.clone()))
                 .collect();
         }

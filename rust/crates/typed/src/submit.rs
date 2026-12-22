@@ -1230,7 +1230,7 @@ impl Submit {
                 Mutation::ExpireIndexStage(expiry) => { tables.insert(expiry.table.clone()); }
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
                 Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
-                Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_) | reaction::ReactionMutation::Repartition { .. }) => {}
+                Mutation::Reaction(reaction::ReactionMutation::Withdraw { .. } | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_) | reaction::ReactionMutation::Repartition { .. }) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::Add(_) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
             }

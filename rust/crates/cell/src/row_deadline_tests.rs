@@ -803,7 +803,7 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
         assert_eq!(held, ImagesHeld::Wake { enrollment });
     }
 
-    submit(5, vec![Mutation::Reaction(ReactionMutation::Withdraw(enrollment))]).await;
+    submit(5, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: enrollment, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]).await;
     writer.retained_root(None).await.unwrap();
     assert_eq!(reviewed(|standing| *standing == ImageStanding::Settled).await, ImageStanding::Settled);
 }

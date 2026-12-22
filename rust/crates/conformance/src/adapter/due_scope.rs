@@ -74,7 +74,9 @@ impl Adapter {
                 return Err(format!("a scoped due page held {:?}, expected {expected} of the fired due", page.dues).into());
             }
         }
-        let withdrawn = self.submit_batch(&batch(4, vec![Mutation::Reaction(ReactionMutation::Withdraw(reaction))])).await?;
+        let withdrawn = self.submit_batch(&batch(4, vec![Mutation::Reaction(ReactionMutation::Withdraw {
+            id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp,
+        })])).await?;
         if !matches!(withdrawn, Decision::Applied(_)) {
             return Err(format!("the due scope reaction was not withdrawn: {withdrawn:?}").into());
         }

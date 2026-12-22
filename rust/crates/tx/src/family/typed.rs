@@ -863,8 +863,8 @@ pub(super) fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<St
 }
 
 fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::ReactionEdit {
-    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Repartition, Withdraw, enroll::Members, enroll_keyed::By};
-    use rtdb_typed::{changes::KeySelector, submit::reaction::ReactionMutation};
+    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Repartition, Withdraw, enroll::Members, enroll_keyed::By, withdraw::Owed};
+    use rtdb_typed::{changes::KeySelector, submit::reaction::{OwedWork, ReactionMutation}};
     use rtdb_value::place::Selector;
 
     let edit = match edit {
@@ -889,7 +889,13 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
                 }),
             }
         }
-        ReactionMutation::Withdraw(id) => Edit::Withdraw(Withdraw { id: Some(id.as_bytes().to_vec()) }),
+        ReactionMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
+            id: Some(id.as_bytes().to_vec()),
+            owed: Some(match owed {
+                OwedWork::Refuse => Owed::Refuse,
+                OwedWork::GiveUp => Owed::GiveUp,
+            } as i32),
+        }),
         ReactionMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
             id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
             event_id: Some(event.as_bytes().to_vec()), through: Some(through.0), lost: lost.map(lost_history),
@@ -903,9 +909,9 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
 }
 
 fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
-    use proto::reaction_edit::{Edit, Enroll, enroll::Members, enroll_keyed::By};
+    use proto::reaction_edit::{Edit, Enroll, enroll::Members, enroll_keyed::By, withdraw::Owed};
     use rtdb_domain::cell::KeyHashRange;
-    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{OwedWork, ReactionInterest, ReactionMutation}};
     use rtdb_value::{coord::Version, place::Selector};
 
     let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
@@ -933,7 +939,14 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
             ReactionMutation::Enroll(ReactionInterest::new_keyed(id(interest)?, table_name_of(table)?, members(places)?,
                 key, LaneCount::try_from(required(enroll.lane_count, "a keyed reaction lane count")?)?)?)
         }
-        Edit::Withdraw(withdraw) => ReactionMutation::Withdraw(id(withdraw.id)?),
+        Edit::Withdraw(withdraw) => ReactionMutation::Withdraw {
+            id: id(withdraw.id)?,
+            owed: match Owed::try_from(required(withdraw.owed, "what happens to work still owed")?) {
+                Ok(Owed::Refuse) => OwedWork::Refuse,
+                Ok(Owed::GiveUp) => OwedWork::GiveUp,
+                Ok(Owed::Unspecified) | Err(_) => return Err(invalid("A withdrawal states what happens to work still owed")),
+            },
+        },
         Edit::Advance(advance) => ReactionMutation::Advance {
             interest: id(advance.id)?, place: required(advance.place, "a reaction member place")?,
             event: id(advance.event_id)?, through: Version(required(advance.through, "a reaction cursor position")?),
@@ -2188,21 +2201,26 @@ mod tests {
     }
 
     #[test]
-    fn frozen_reaction_withdrawal_bytes_require_an_interest_id() {
+    fn frozen_reaction_withdrawal_bytes_require_an_interest_id_and_a_word_on_owed_work() {
         let interest = uuid::Uuid::from_bytes([7; 16]);
-        let input = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw(interest));
-        let frozen = b"\x6a\x14\x12\x12\x0a\x10\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07";
+        let input = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw {
+            id: interest, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp,
+        });
+        let frozen = b"\x6a\x16\x12\x14\x0a\x10\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x10\x02";
         assert_eq!(mutation(&input).encode_to_vec().as_slice(), frozen);
         assert_eq!(mutation_of(proto::Mutation::decode(frozen.as_slice()).unwrap()).unwrap(), input);
 
-        let absent = proto::Mutation::decode(b"\x6a\x02\x12\x00".as_slice()).unwrap();
-        assert_eq!(mutation_of(absent).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+        let silent = b"\x6a\x14\x12\x12\x0a\x10\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07";
+        for incomplete in [b"\x6a\x02\x12\x00".as_slice(), silent] {
+            let incomplete = proto::Mutation::decode(incomplete).unwrap();
+            assert_eq!(mutation_of(incomplete).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+        }
     }
 
     #[test]
     fn reaction_mutations_round_trip_in_the_canonical_request() {
         use rtdb_domain::cell::KeyHashRange;
-        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{OwedWork, ReactionInterest, ReactionMutation}};
         use rtdb_value::{coord::Version, place::Selector};
         let id = uuid::Uuid::from_u128(73);
         let edits = [
@@ -2212,7 +2230,8 @@ mod tests {
                 Some(Selector::Family(b"orders".to_vec())), KeySelector::DeclaredColumn("tenant".into()),
                 LaneCount::try_from(16).unwrap()).unwrap()),
             ReactionMutation::Repartition { id, expected_generation: Version(3), lane_count: LaneCount::ONE },
-            ReactionMutation::Withdraw(id),
+            ReactionMutation::Withdraw { id, owed: OwedWork::Refuse },
+            ReactionMutation::Withdraw { id, owed: OwedWork::GiveUp },
             ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8),
                 lost: Some(rtdb_typed::changes::LostHistory { through: Version(5), reason: rtdb_typed::changes::LossReason::Unsigned }) },
         ];
