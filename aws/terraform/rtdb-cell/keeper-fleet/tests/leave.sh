@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# A keeper's instance goes only on the keeper's own permission. Run on Linux
+# with an empty scratch directory. No container, AWS call or systemd is used.
+set -euo pipefail
+
+fleet=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source "$fleet/keeper.sh"
+
+scratch=$(cd -- "${1:?supply an empty scratch directory}" && pwd)
+[[ -z $(find "$scratch" -mindepth 1 -maxdepth 1 -print -quit) ]]
+keeper=13f27657-81a7-8dd1-88c4-043353d85520
+printf '%s\n' '{"cell":"cell-a","registers_bucket":"registers","group_prefix":"cell-a-keepers-","drain_hook":"logkeeper-drain"}' \
+    > "$scratch/deployment.json"
+
+# The case's inputs: `target`, the state that the instance goes to;
+# `permitted_at` and `accepted_at`, the turn from which the keeper permits and
+# Auto Scaling has an action (0: never); and `serves_at`, the turn from which
+# the keeper serves. A case ends at `turns`.
+turns=6
+turn() { wc -l < "$scratch/turns"; }
+from() { (( $1 > 0 && $(turn) >= $1 )); }
+sleep() { echo >> "$scratch/turns"; }
+timeout() { shift; "$@"; }
+systemd-notify() { :; }
+imds() { printf '%s\n' "$target"; }
+keeper_metrics() { from "$serves_at"; }
+container_running() { [[ ! -e $scratch/stopped ]] && (( $(turn) <= turns )); }
+docker() {
+    echo "docker $*" >> "$scratch/calls"
+    case "$1" in
+        exec) from "$permitted_at" || { echo "keeper $keeper may not go"; return 1; } ;;
+        stop) touch "$scratch/stopped" ;;
+        kill) ;;
+        *) fail "Unexpected docker call: $*" ;;
+    esac
+}
+aws() {
+    echo "aws $*" >> "$scratch/calls"
+    from "$accepted_at" || { echo "ValidationError: no active lifecycle action"; return 1; }
+}
+
+watch() {
+    rm -f "$scratch/stopped"
+    : > "$scratch/calls"
+    echo > "$scratch/turns"
+    (monitor_keeper "$scratch/deployment.json" i-1 euw1-az1 "$keeper") > "$scratch/out" 2>&1
+}
+count() { grep -c -- "$1" "$scratch/calls" || :; }
+
+# In service: nobody drains, asks or completes.
+target=InService serves_at=1 permitted_at=1 accepted_at=1
+if watch; then fail "The watch of a running keeper ended"; fi
+[[ ! -s $scratch/calls ]]
+
+# Permitted: one drain, the question names this keeper, then CONTINUE, then the stop.
+target=Terminated serves_at=1 permitted_at=3 accepted_at=1
+watch
+[[ $(count 'docker kill --signal USR1 logkeeper') == 1 ]]
+[[ $(count "leave --cell cell-a --keeper $keeper --bucket s3://registers ") == 3 ]]
+[[ $(count 'aws autoscaling complete-lifecycle-action') == 1 ]]
+grep -F -- '--instance-id i-1 --lifecycle-hook-name logkeeper-drain --auto-scaling-group-name cell-a-keepers-euw1-az1 --lifecycle-action-result CONTINUE' \
+    "$scratch/calls" >/dev/null
+[[ $(tail -n 1 "$scratch/calls") == 'docker stop --time 60 logkeeper' ]]
+
+# Refused: nothing is completed and the keeper is not stopped.
+permitted_at=0
+if watch; then fail "A refused keeper let its instance go"; fi
+[[ $(count 'aws ') == 0 && $(count 'docker stop') == 0 ]]
+[[ $(grep -c 'This instance stays' "$scratch/out") == 1 ]]
+
+# Retained: the permission has no action to complete until an operator
+# terminates the instance again. The keeper serves until then.
+permitted_at=1 accepted_at=4
+watch
+[[ $(count 'aws autoscaling complete-lifecycle-action') == 4 && $(count 'docker stop') == 1 ]]
+
+# Not serving yet: the drain signal would kill it.
+serves_at=0 permitted_at=1 accepted_at=1
+if watch; then fail "A keeper that never served let its instance go"; fi
+[[ ! -s $scratch/calls ]]
+
+# A stop of the unit does not drain.
+serves_at=1
+rm -f "$scratch/stopped"
+: > "$scratch/calls"
+echo > "$scratch/turns"
+stop_keeper
+[[ $(cat "$scratch/calls") == 'docker stop --time 60 logkeeper' ]]

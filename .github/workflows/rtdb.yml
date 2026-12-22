@@ -80,6 +80,8 @@ jobs:
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
           bash aws/terraform/rtdb-cell/keeper-fleet/tests/identity.sh "$scratch"
+          leave=$(mktemp -d)
+          bash aws/terraform/rtdb-cell/keeper-fleet/tests/leave.sh "$leave"
 
   workspace:
     name: Cargo workspace

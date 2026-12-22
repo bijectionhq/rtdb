@@ -16,7 +16,7 @@ ExecStartPre=-/usr/bin/docker rm -f logkeeper
 ExecStart=/usr/local/sbin/logkeeper-keeper
 ExecStop=/usr/local/sbin/logkeeper-keeper stop
 ExecStopPost=-/usr/bin/docker rm -f logkeeper
-TimeoutStopSec=195
+TimeoutStopSec=90
 Restart=on-failure
 RestartSec=15
 

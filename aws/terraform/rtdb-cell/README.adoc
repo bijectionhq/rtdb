@@ -236,14 +236,28 @@ At startup, each keeper discovers application pools from the durable `PoolDomain
 The pinned Logkeeper release loads this list at startup, so a pool added after startup requires a rolling keeper refresh to enable its owner feed on the running fleet.
 Pool-set changes require no cell apply.
 For a pool-set or launch-template change, start an ASG instance refresh for one availability zone at a time with `ScaleInProtectedInstances=Refresh` and `SkipMatching=false`.
-Wait for that zone to finish and advertise healthy keepers.
-That alone does not permit the next zone: a new keeper holds none of the segments that lost a member in the first zone.
-Refresh the next zone only when `logkeeper_segments_shared{store="<store>"}` is 0 or absent on every keeper that answers, for each store that the first zone lost, and every keeper answers.
-A keeper that does not answer counts as unknown, not as 0.
-Before you terminate a single keeper by hand, drain it and run `logkeeper leave --wait 1800` for it, and stop if that fails.
-The lifecycle hook below drains for at most 120 seconds and does not ask this question.
+A keeper leaves only with its own permission.
+Its host drains it when Auto Scaling wants to terminate it, asks `logkeeper leave`, and completes the lifecycle action once the keeper says that each segment it holds keeps its two other members.
+Within 1800 seconds without that answer, the group retains the instance (`Terminating:Retained`) and terminates nothing.
+So a second zone that is refreshed too early keeps its keepers: they are refused while a segment still names a store that the first zone lost.
+Auto Scaling still starts the replacements, and an instance refresh does not stop or fail because of a retained instance.
+After each refresh, look for retained instances before you start the next zone: the group metric `GroupTerminatingRetainedInstances` counts them, and nothing here alarms on it.
+
+A retained keeper goes on serving its segments, drained, and its host goes on asking.
+The host's journal (`journalctl -u logkeeper`) says `This instance stays` with the reason, and the keeper's log names the stores that it waits for.
+Call `aws autoscaling terminate-instance-in-auto-scaling-group --instance-id <id> --no-should-decrement-desired-capacity` to try again.
+The instance goes as soon as the keeper has its permission, and is retained again otherwise.
+Logkeeper's operator guide, "When the next keeper may go", says how to free a segment that no writer moves.
+
+A dead host cannot answer, so its instance is retained too and never goes by a timeout.
+Its disk may be the second copy of a segment.
+First try to bring the host back, for example with a reboot, which keeps the disk.
+To give the disk up, first check that every other keeper answers its scrape and reports no `logkeeper_segments_shared{store="<store>"}` above 0 for its store.
+Then terminate the instance with the call above, and complete the new action by hand with `aws autoscaling complete-lifecycle-action --instance-id <id> --lifecycle-hook-name logkeeper-drain --auto-scaling-group-name <name>-keepers-<zone> --lifecycle-action-result CONTINUE`.
+The same two calls end the keepers of a cell that you destroy.
+
 Keepers ship container output to `/ec2/<name>/logkeeper` in CloudWatch Logs and the host monitors the loopback metrics endpoint for container health.
-Auto Scaling gives each terminating instance a lifecycle interval in which the host enters Logkeeper drain and stops the container.
+A stop or restart of the `logkeeper` unit keeps the disk and does not drain, because a keeper that got its permission stays drained for good.
 Set `keepers.packages_prebaked` when the AMI already includes the host packages required by the fleet.
 Keepers create the empty directory head and the empty zone root using conditional writes before reading either.
 The keeper role lists only RTDB pool bindings.

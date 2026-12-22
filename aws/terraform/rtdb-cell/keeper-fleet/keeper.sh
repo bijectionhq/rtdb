@@ -337,41 +337,68 @@ container_running() {
     [[ $(docker inspect --format '{{.State.Running}}' logkeeper 2>/dev/null) == true ]]
 }
 
+# A stop keeps the disk, and the next start serves it again. It must not drain:
+# a drained keeper soon states that it may go, and it stays drained after that.
 stop_keeper() {
-    local deployment=$1 deadline=$((SECONDS + 120)) metrics
     container_running || return 0
-    docker kill --signal USR1 logkeeper >/dev/null
-    while (( SECONDS < deadline )) && container_running; do
-        if metrics=$(keeper_metrics "$deployment") &&
-            awk '$1 == "logkeeper_segments_live" && $2 == 0 { drained = 1 } END { exit !drained }' <<< "$metrics"; then
-            break
-        fi
-        sleep 5
-    done
-    if container_running; then
-        docker stop --time 60 logkeeper >/dev/null
-    fi
+    docker stop --time 60 logkeeper >/dev/null
 }
 
+# Whether keeper `id` states that its disk may go: each segment it holds keeps
+# its two other members (Logkeeper's operator guide, "Ask whether a keeper may
+# go"). Any failure means no. Prints the answer or the reason.
+may_leave() {
+    local deployment=$1 id=$2 cell bucket
+    cell=$(jq -er '.cell' "$deployment") &&
+        bucket=$(jq -er '.registers_bucket' "$deployment") &&
+        timeout 10 docker exec logkeeper /usr/local/bin/logkeeper leave --cell "$cell" --keeper "$id" \
+            --bucket "s3://$bucket" --certificate /etc/logkeeper/certificate.pem \
+            --private-key /etc/logkeeper/private-key.pem --ca /etc/logkeeper/ca.pem 2>&1
+}
+
+# Watches the keeper, and lets Auto Scaling terminate the instance only once
+# the keeper has said that it may go. The host never says anything else: after
+# a refusal, or if the host is dead, the lifecycle hook times out and the group
+# retains the instance. A retained keeper goes on serving, drained. When an
+# operator terminates it again, the new lifecycle action gets the answer.
 monitor_keeper() {
-    local deployment=$1 instance=$2 zone=$3 group hook lifecycle ready=0
+    local deployment=$1 instance=$2 zone=$3 id=$4 group hook lifecycle answer said="" ready=0 draining=0
     group=$(jq -er '.group_prefix' "$deployment")$zone
     hook=$(jq -er '.drain_hook' "$deployment")
     while container_running; do
-        if lifecycle=$(imds autoscaling/target-lifecycle-state 2>/dev/null) && [[ $lifecycle == Terminated ]]; then
-            # Keep the watchdog from interrupting the bounded drain and Docker stop.
-            systemd-notify WATCHDOG=1 WATCHDOG_USEC=220000000 STATUS="Draining for Auto Scaling"
-            stop_keeper "$deployment"
-            aws autoscaling complete-lifecycle-action --instance-id "$instance" --lifecycle-hook-name "$hook" \
-                --auto-scaling-group-name "$group" --lifecycle-action-result CONTINUE
-            return
-        fi
         if keeper_metrics "$deployment" >/dev/null 2>&1; then
             if (( ready == 0 )); then
                 systemd-notify --ready
                 ready=1
             fi
             systemd-notify WATCHDOG=1
+        fi
+        # Before it serves, the keeper has no handler for the drain signal.
+        if (( ready == 1 )) && lifecycle=$(imds autoscaling/target-lifecycle-state 2>/dev/null) &&
+            [[ $lifecycle == Terminated ]]; then
+            if (( draining == 0 )); then
+                docker kill --signal USR1 logkeeper >/dev/null
+                draining=1
+                systemd-notify STATUS="Draining for Auto Scaling"
+            fi
+            if answer=$(may_leave "$deployment" "$id"); then
+                # This fails while the instance is retained: it has no
+                # lifecycle action then.
+                if answer=$(timeout 10 aws autoscaling complete-lifecycle-action --instance-id "$instance" \
+                    --lifecycle-hook-name "$hook" --auto-scaling-group-name "$group" \
+                    --lifecycle-action-result CONTINUE 2>&1); then
+                    echo "Keeper $id may go: Auto Scaling terminates this instance"
+                    # The stop can outlast the unit's watchdog.
+                    systemd-notify WATCHDOG=1 WATCHDOG_USEC=90000000
+                    stop_keeper
+                    return
+                fi
+                answer="Keeper $id may go, but no lifecycle action took it: $answer"
+            fi
+            if [[ $answer != "$said" ]]; then
+                echo "This instance stays: $answer" >&2
+                said=$answer
+            fi
         fi
         sleep 5
     done
@@ -426,13 +453,13 @@ start_keeper() {
         --mount "type=bind,source=$runtime,target=/etc/logkeeper,readonly" \
         --env "AWS_REGION=$region" \
         "$image" >/dev/null
-    monitor_keeper "$deployment" "$instance" "$zone"
+    monitor_keeper "$deployment" "$instance" "$zone" "$id"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     case "${1:-}" in
         "") start_keeper ;;
-        stop) stop_keeper /etc/logkeeper/deployment.json ;;
+        stop) stop_keeper ;;
         renew) renew_loop ;;
         renew-once) renew_once ;;
         metrics) run_metrics_agent ;;

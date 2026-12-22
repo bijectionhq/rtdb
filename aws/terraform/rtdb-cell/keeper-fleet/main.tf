@@ -283,9 +283,10 @@ resource "aws_launch_template" "keeper" {
   }
 }
 
-# One group per zone, of a fixed size. A failed instance is replaced by a
-# new keeper; every keeper is protected from scale-in, so a smaller size
-# terminates nothing until an operator chooses which keeper goes.
+# One group per zone, of a fixed size. A failed instance gets a replacement
+# and is retained (`instance_lifecycle_policy`). Every keeper is protected from
+# scale-in, so a smaller size terminates nothing until an operator chooses
+# which keeper goes.
 resource "aws_autoscaling_group" "keeper" {
   depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers, aws_iam_role_policy.keeper_keys, aws_iam_role_policy.keeper_metrics]
   for_each                         = local.zones
@@ -303,6 +304,7 @@ resource "aws_autoscaling_group" "keeper" {
   termination_policies             = ["Default"]
   max_instance_lifetime            = 0
   ignore_failed_scaling_activities = true
+  enabled_metrics                  = ["GroupTerminatingRetainedInstances"]
 
   # Publish a new default without replacing stateful keepers in every zone at once.
   # Operators start one zone's instance refresh at a time.
@@ -316,6 +318,13 @@ resource "aws_autoscaling_group" "keeper" {
     max_healthy_percentage = 200
   }
 
+  # Without this, a termination hook that times out still terminates.
+  instance_lifecycle_policy {
+    retention_triggers {
+      terminate_hook_abandon = "retain"
+    }
+  }
+
   tag {
     key                 = "LogkeeperZone"
     value               = each.key
@@ -323,12 +332,14 @@ resource "aws_autoscaling_group" "keeper" {
   }
 }
 
-
+# keeper.sh completes this action only when `logkeeper leave` permits it. A
+# refusal and a dead host both end in the timeout, and the group then retains
+# the instance until an operator terminates it.
 resource "aws_autoscaling_lifecycle_hook" "drain" {
   for_each               = aws_autoscaling_group.keeper
   name                   = local.drain_hook
   autoscaling_group_name = each.value.name
   lifecycle_transition   = "autoscaling:EC2_INSTANCE_TERMINATING"
-  heartbeat_timeout      = 300
-  default_result         = "CONTINUE"
+  heartbeat_timeout      = 1800
+  default_result         = "ABANDON"
 }

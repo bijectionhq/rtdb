@@ -106,9 +106,19 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
       one(group.launch_template).version == "$Default"
       ]) && length(aws_autoscaling_lifecycle_hook.drain) == 3 && alltrue([
       for hook in aws_autoscaling_lifecycle_hook.drain :
-      hook.lifecycle_transition == "autoscaling:EC2_INSTANCE_TERMINATING" && hook.heartbeat_timeout > 195
+      hook.lifecycle_transition == "autoscaling:EC2_INSTANCE_TERMINATING" && hook.heartbeat_timeout == 1800
     ])
     error_message = "A rolling refresh starts replacements before terminating keepers and gives keepers time to drain."
+  }
+
+  assert {
+    condition = alltrue([
+      for hook in aws_autoscaling_lifecycle_hook.drain : hook.default_result == "ABANDON"
+      ]) && alltrue([
+      for group in aws_autoscaling_group.keeper :
+      one(one(group.instance_lifecycle_policy).retention_triggers).terminate_hook_abandon == "retain"
+    ])
+    error_message = "A keeper that did not say that it may go, or a dead host, is retained when the hook times out."
   }
 }
 

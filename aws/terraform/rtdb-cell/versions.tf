@@ -3,7 +3,7 @@ terraform {
   required_providers {
     aws = {
       source                = "hashicorp/aws"
-      version               = ">= 6.22, < 7.0"
+      version               = ">= 6.56, < 7.0"
       configuration_aliases = [aws.replica]
     }
     random = {
