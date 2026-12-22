@@ -21,7 +21,8 @@ RTDB is a Rust workspace built with Cargo.
 
 ## Worktrees and remote sccache hygiene
 
-* Acquire isolated worktrees via `dev/worktree-slot.sh acquire <branch>` (canonical paths `/tmp/wt-rtdb-{1..8}`) instead of ad-hoc `mktemp` directories, and run `dev/worktree-slot.sh release <path>` when done so workspace crates reuse identical `CARGO_MANIFEST_DIR` sccache keys.
+* Create a private worktree at any path, as many as the work needs, with `git worktree add -b <branch> <path> origin/main`.
+  Remove yours with `git worktree remove <path>` once its work is on `origin/main`.
 * Never export an absolute `CARGO_TARGET_DIR` (leave it unset or relative `target`).
 * Never inject `$PWD` or absolute worktree paths into `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`.
 * Never add `relative = true` entries under `[env]` in `.cargo/config.toml`.
