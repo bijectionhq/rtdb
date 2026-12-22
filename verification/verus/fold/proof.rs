@@ -15,6 +15,7 @@ pub mod coord {
 }
 
 mod ack;
+mod foldable_log;
 mod laws;
 mod projections;
 mod ready;
