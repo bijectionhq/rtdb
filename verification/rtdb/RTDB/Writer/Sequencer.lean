@@ -9,7 +9,8 @@ Source, bound step by step in `shells/funded-clock-range.json`:
 - `writer/src/pipeline/sequencer.rs`: `Sequencer::{grant, batch, took, resume}`, `home` and `issue`.
   Production uses the aligned line, the owner gate and one observed floor per batch.
   `witnessed_batch` and `witnessed_iff` derive the grants before checking the parallel path's
-  signed id and time limits. A single decision may still receive a grant whose clock refuses.
+  signed id and time limits. `parallel_iff` derives those checks from every assigned key.
+  A single decision may still receive a grant whose clock refuses.
   Framed, heterogeneous and gated requests below are reference cases only.
   `verification/verus/system_time` checks the parallel cursor, both traversals and its endpoint checks.
 - `writer/src/pipeline.rs`: `Speculation::{grant_at_floor, grant_batch_at_floor, after_grant, take_grant}`.
@@ -382,6 +383,90 @@ theorem witnessed_versions (floor : Int) (first : Nat) (previous : Option Int) (
   induction count generalizing first previous with
   | zero => rfl
   | succ n ih => simp [witnessed, ih, List.range']
+
+section
+open RTDB.Core
+
+/-- The extra work required before launching a parallel wave. The grant
+    must have an assignment and its version must fit the signed id. -/
+def Grant.transactionKey (g : Grant) : Option (Nat × Int) :=
+  if g.version < 2 ^ 63 then g.time.toOption.map (g.version, ·) else none
+
+/-- The two passes over the native batch observe these same keys. -/
+def parallelKeys (first : Nat) (atTime : Int) (count : Nat) : List (Nat × Int) :=
+  (List.range count).map fun i => (first + i, atTime + i)
+
+private theorem parallelKeys_succ (first n : Nat) (t : Int) :
+    parallelKeys first t (n + 1) = (first, t) :: parallelKeys (first + 1) (t + 1) n := by
+  simp only [parallelKeys, List.range_succ_eq_map, List.map_cons, List.map_map,
+    Function.comp_def, Nat.add_zero, Int.natCast_zero, Int.add_zero]
+  congr 1
+  apply List.map_congr_left
+  intro i _
+  exact Prod.ext (by dsimp; omega) (by dsimp; omega)
+
+/-- Check each key of an arbitrary batch, including the first failed
+    assignment and the first out-of-range version. Both endpoints suffice. -/
+theorem witnessed_keys (first : Nat) (previous : Option Int) (floor : Int) (count : Nat) :
+    (witnessed floor first previous count).mapM Grant.transactionKey =
+    let t := stepPast previous floor
+    if count = 0 ∨ (first + count ≤ 2 ^ 63 ∧ tMin ≤ t ∧ t + count ≤ tMax)
+    then some (parallelKeys first t count) else none := by
+  induction count generalizing first previous with
+  | zero => rfl
+  | succ n ih =>
+    let t := stepPast previous floor
+    have low : floor ≤ t := by
+      cases previous with
+      | none => exact Int.le_refl _
+      | some p => exact Int.le_max_left _ _
+    have after : stepPast (some t) floor = t + 1 := Int.max_eq_right (by omega)
+    dsimp only
+    rw [witnessed, List.mapM_cons, parallelKeys_succ]
+    by_cases good : tMin ≤ t ∧ t < tMax
+    · have granted : assign none previous (.observed floor) = .ok t := finish_ok.mpr ⟨good, rfl⟩
+      simp only [granted, advance, ih, after, Grant.transactionKey, Except.toOption, Option.map_some,
+        Option.bind_eq_bind, Nat.succ_ne_zero, false_or]
+      grind
+    · have refused : assign none previous (.observed floor) = .error .exhausted := by
+        simp [assign, finish, show ¬ (tMin ≤ stepPast previous floor ∧ stepPast previous floor < tMax) from good]
+      simp only [refused, Grant.transactionKey, Except.toOption, Option.map_none, ite_self]
+      grind
+
+theorem witnessed_keys_iff {first count : Nat} {previous : Option Int} {floor : Int}
+    {out : List (Nat × Int)} :
+    (witnessed floor first previous count).mapM Grant.transactionKey = some out ↔
+    let t := stepPast previous floor
+    (count = 0 ∨ (first + count ≤ 2 ^ 63 ∧ tMin ≤ t ∧ t + count ≤ tMax)) ∧
+    out = parallelKeys first t count := by
+  rw [witnessed_keys]
+  dsimp only
+  split <;> grind
+
+/-- Exactly when all scalar grants can be used as parallel transaction keys.
+    At a nonnegative offset the signed version bound already gives room for
+    the physical successor, even for the last usable transaction id. -/
+theorem parallel_iff {b : StreamBasis} {after : Predecessor} {last count : Nat}
+    {floor : Int} {grants : List Grant} {out : List (Nat × Int)} :
+    (grant last b after .owner (List.replicate count (.observed floor false)) = .ok grants ∧
+      grants.mapM Grant.transactionKey = some out) ↔
+    let first := after.nextLsn + b.offset
+    let t := stepPast after.time floor
+    (count = 0 ∨ (last < first ∧ first + count ≤ 2 ^ 63 ∧ tMin ≤ t ∧ t + count ≤ tMax)) ∧
+    grants = witnessed floor first after.time count ∧ out = parallelKeys first t count := by
+  dsimp only
+  rw [witnessed_iff]
+  constructor
+  · rintro ⟨⟨ordered, rfl⟩, converted⟩
+    rw [witnessed_keys_iff] at converted
+    exact ⟨by grind, rfl, converted.2⟩
+  · rintro ⟨valid, rfl, rfl⟩
+    refine ⟨⟨?_, rfl⟩, witnessed_keys_iff.mpr ⟨?_, rfl⟩⟩
+    · unfold wordLimit
+      omega
+    · grind
+
+end
 
 /-- One request's grant on the aligned line checks its version against its log position and names its terminal and
 its time. -/

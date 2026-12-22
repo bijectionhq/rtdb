@@ -253,17 +253,24 @@ theorem batch_grant_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
     · simp [room, show ¬last + 1 + (n + 1) ≤ wordLimit by omega, Except.toOption]
 
 open Writer.Sequencer in
+/-- Resume, reserve the witnessed grants and advance every append cursor.
+    The admission and application decisions remain separate. -/
+def Recovery.takeBatch (r : Recovery) (basis : StreamBasis) (through : Nat)
+    (previous : Option Int) (floor : Int) (count : Nat) : Option (List Grant × Home) :=
+  (basis.resume r.head through).bind (fun pair => do
+    let gs ← (grant pair.1 basis ⟨pair.2, previous⟩ .owner
+      (List.replicate count (.observed floor false))).toOption
+    let home ← gs.foldlM (took basis) ⟨pair.1, pair.2⟩
+    some (gs, home))
+
+open Writer.Sequencer in
 /-- Raw bounds for a recovered writer to grant a positive batch and
     advance both counters if every member appends. This does not assume
     that the application actually admits those decisions. -/
 theorem batch_take_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
     {previous : Option Int} {floor : Int} {grants : List Grant} {taken : Home} :
     (r.admits = true ∧
-      (basis.resume r.head through).bind (fun pair => do
-        let gs ← (grant pair.1 basis ⟨pair.2, previous⟩ .owner
-          (List.replicate (n + 1) (.observed floor false))).toOption
-        let home ← gs.foldlM (took basis) ⟨pair.1, pair.2⟩
-        some (gs, home)) = some (grants, taken)) ↔
+      r.takeBatch basis through previous floor (n + 1) = some (grants, taken)) ↔
     let start := max through (r.head + basis.offset) + 1
     let last := start + n
     ((r.acknowledged ≤ r.head ∧ ∀ endAt, r.installed = some endAt → endAt ≤ r.head) ∧
@@ -271,7 +278,7 @@ theorem batch_take_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
     last < wordLimit ∧ last + 1 - basis.offset < wordLimit ∧
     grants = witnessed floor start previous (n + 1) ∧
     taken = ⟨last, last + 1 - basis.offset⟩ := by
-  dsimp only
+  dsimp only [Recovery.takeBatch]
   rw [admits_iff]
   apply and_congr_right
   intro _
@@ -304,6 +311,54 @@ theorem batch_take_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
     simp only [aligned, ← stamp, show last + 1 + (n + 1) ≤ wordLimit ↔ last + 1 + n < wordLimit by omega,
       show next + (n + 1) = last + 1 + n + 1 - basis.offset by omega]
     simp
+
+open Writer.Sequencer Core.History.Time Core in
+/-- The extra checks on a parallel wave imply both machine-word bounds of
+    `batch_take_iff`. All successful single-decision grants and their signed
+    transaction keys are recovered in order from the original observations. -/
+theorem parallel_take_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
+    {previous : Option Int} {floor : Int} {grants : List Grant} {taken : Home}
+    {out : List (Nat × Int)} :
+    ((r.admits = true ∧
+      r.takeBatch basis through previous floor (n + 1) = some (grants, taken)) ∧
+      grants.mapM Grant.transactionKey = some out) ↔
+    let first := max through (r.head + basis.offset) + 1
+    let t := stepPast previous floor
+    ((r.acknowledged ≤ r.head ∧ ∀ endAt, r.installed = some endAt → endAt ≤ r.head) ∧
+     r.prefixEpoch ≤ r.writerEpoch ∧ r.floor ≤ r.acknowledged + 1) ∧
+    first + n < 2 ^ 63 ∧ tMin ≤ t ∧ t + n < tMax ∧
+    grants = witnessed floor first previous (n + 1) ∧
+    out = parallelKeys first t (n + 1) ∧ taken = ⟨first + n, first + n + 1 - basis.offset⟩ := by
+  dsimp only
+  rw [batch_take_iff]
+  constructor
+  · rintro ⟨⟨admit, _, _, rfl, rfl⟩, converted⟩
+    rw [witnessed_keys_iff] at converted
+    simp only [Nat.succ_ne_zero, false_or] at converted
+    exact ⟨admit, by omega, converted.1.2.1, by grind, rfl, converted.2, rfl⟩
+  · rintro ⟨admit, id, low, high, rfl, rfl, rfl⟩
+    refine ⟨⟨admit, ?_, ?_, rfl, rfl⟩, witnessed_keys_iff.mpr ⟨Or.inr ⟨by omega, low, by grind⟩, rfl⟩⟩ <;>
+      unfold wordLimit <;> omega
+
+open Core.History.Time Core in
+/-- Largest parallel reservation from this recovered cursor. Admission,
+    the signed id and the open clock bound are independent checks. -/
+def Recovery.parallelCapacity (r : Recovery) (basis : StreamBasis)
+    (through : Nat) (previous : Option Int) (floor : Int) : Nat :=
+  let first := max through (r.head + basis.offset) + 1
+  let t := stepPast previous floor
+  if r.admits ∧ tMin ≤ t then min (2 ^ 63 - first) (tMax - t).toNat else 0
+
+open Writer.Sequencer Core.History.Time Core in
+theorem parallel_capacity_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
+    {previous : Option Int} {floor : Int} :
+    (∃ grants taken out, ((r.admits = true ∧
+      r.takeBatch basis through previous floor (n + 1) = some (grants, taken)) ∧
+      grants.mapM Grant.transactionKey = some out)) ↔
+    n + 1 ≤ r.parallelCapacity basis through previous floor := by
+  simp only [parallel_take_iff, Recovery.parallelCapacity]
+  rw [← admits_iff]
+  split <;> simp <;> grind
 
 open Writer.Sequencer Core.History.Time in
 /-- Characterize the first ordinary grant after checking recovery and
