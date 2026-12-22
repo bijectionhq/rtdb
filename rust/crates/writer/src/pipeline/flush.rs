@@ -3571,7 +3571,7 @@ pub(super) mod publication_tests {
             .read_object(&manifest.entries[0].data_key, rtdb_store::ObjectRead::Whole)
             .await
             .unwrap();
-        assert_eq!(rtdb_format::DataFormat::from_magic(&cold_bytes), Some(rtdb_format::DataFormat::Parquet));
+        assert_eq!(rtdb_format::detect_format(&cold_bytes), Some(rtdb_format::DataFormat::Parquet));
 
         let after_root = pipeline.job_root().await.unwrap().unwrap();
         assert!(

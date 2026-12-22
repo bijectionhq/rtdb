@@ -51,17 +51,6 @@ impl DataFormat {
             None
         }
     }
-
-    /// Sniffs the format from the leading file magic (`ARROW1` or `PAR1`), or `None` if unrecognized.
-    pub fn from_magic(prefix: &[u8]) -> Option<Self> {
-        if prefix.starts_with(b"PAR1") {
-            Some(Self::Parquet)
-        } else if prefix.starts_with(b"ARROW1") {
-            Some(Self::ArrowIpc)
-        } else {
-            None
-        }
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
@@ -472,9 +461,6 @@ mod catalog_retirement_tests {
         assert_eq!(DataFormat::from_key(&slug.data_key(&l2)), Some(DataFormat::ArrowIpc));
         assert_eq!(DataFormat::from_key(&slug.parquet_data_key(&l2)), Some(DataFormat::Parquet));
         assert_eq!(DataFormat::from_key("tables/16384/data/l02-rc-b00.bin"), None);
-        assert_eq!(DataFormat::from_magic(b"ARROW1\x00\x00"), Some(DataFormat::ArrowIpc));
-        assert_eq!(DataFormat::from_magic(b"PAR1rest"), Some(DataFormat::Parquet));
-        assert_eq!(DataFormat::from_magic(b"NOPE"), None);
 
         assert!(is_compacted_primary_file(&slug.data_key(&l2)));
         assert!(is_compacted_primary_file(&slug.parquet_data_key(&l2)));
