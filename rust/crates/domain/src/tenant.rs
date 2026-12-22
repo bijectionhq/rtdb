@@ -251,7 +251,7 @@ impl TryFrom<Vec<ExplicitCeiling>> for ExplicitCeilings {
 
     fn try_from(mut entries: Vec<ExplicitCeiling>) -> Result<Self> {
         entries.sort();
-        let distinct = entries.windows(2).all(|pair| pair[0].identity != pair[1].identity);
+        let distinct = entries.iter().zip(entries.iter().skip(1)).all(|(entry, next)| entry.identity != next.identity);
         if !distinct || entries.iter().any(|entry| {
             !matches!(entry.identity, TenantSelector::CapabilityKey { .. }) || entry.rights.is_empty()
         }) {
@@ -335,7 +335,8 @@ mod key_hex {
         }
         let mut key = [0; 32];
         for (index, byte) in key.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&encoded[index * 2..index * 2 + 2], 16).map_err(|_| invalid())?;
+            let digits = encoded.get(index * 2..index * 2 + 2).ok_or_else(invalid)?;
+            *byte = u8::from_str_radix(digits, 16).map_err(|_| invalid())?;
         }
         Ok(key)
     }

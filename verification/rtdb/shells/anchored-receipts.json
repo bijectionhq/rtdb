@@ -50,7 +50,7 @@
         "rust/crates/fold-core/src/temporal/time_map.rs"
       ],
       "require": {
-        "the home receipt id is a 16-byte digest": "let mut digest = \\[0; 16\\];\\s*digest\\.copy_from_slice\\(&hash\\.finalize\\(\\)\\[\\.\\.16\\]\\);\\s*digest\\s*\\}[\\s\\S]*?pub fn receipt_id\\([^\\n]*\\{\\s*anchored_receipt_id\\(Place::Home, namespace, key\\)\\s*\\}",
+        "the home receipt id is a 16-byte digest": "let mut digest = \\[0; 16\\];\\s*let hash: \\[u8; 32\\] = hash\\.finalize\\(\\)\\.into\\(\\);\\s*digest\\.copy_from_slice\\(&hash\\[\\.\\.16\\]\\);\\s*digest\\s*\\}[\\s\\S]*?pub fn receipt_id\\([^\\n]*\\{\\s*anchored_receipt_id\\(Place::Home, namespace, key\\)\\s*\\}",
         "a placed receipt appends its recorded anchor to the unchanged Home digest": "pub fn anchored_receipt_id\\([^\\n]*\\{\\s*EntityId::Binary\\(address::encode\\(receipt_digest\\(namespace, key\\), anchor\\)\\)\\s*\\}",
         "receipt_anchor requires the exact digest and reads its suffix as the recorded anchor": "pub fn receipt_anchor\\([^\\n]*\\{\\s*address::decode\\(receipt_digest\\(namespace, key\\), id\\)\\s*\\}"
       }

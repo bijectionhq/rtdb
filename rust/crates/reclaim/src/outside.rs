@@ -120,8 +120,10 @@ impl OutsideWalk {
                 Ok(Again::Settled) => break,
                 Ok(Again::List(owners)) => self.relist = owners,
                 Err(changing) => return OutsideStep::StillChanging(changing),
-                Ok(Again::Visit(_) | Again::Read(_)) => {
-                    unreachable!("Everyone unread is visited first, and a database without a root ends the walk")
+                // Everyone unread is visited first, and a database without a root ends the walk. A round that still asks for
+                // one proves no scope.
+                Ok(Again::Visit(due) | Again::Read(due)) => {
+                    return due.first().map_or(OutsideStep::TooMany, |&database| OutsideStep::StillChanging(StillChanging { database }));
                 }
             }
         }

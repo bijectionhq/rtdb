@@ -3140,11 +3140,10 @@ class HistoryShellTests(ShellCase):
         )
 
     def test_packed_page_reader_reads_exact_referenced_page_range(self):
-        span = "Ok(Bytes::copy_from_slice(&bytes[start..end]))"
+        span = "let page = bytes.get(start..end)"
         self.check_rejected_replacements(
             "ordered-packs", "the packed page reader slices the exact referenced range",
-            span, ("Ok(Bytes::copy_from_slice(&bytes[..end]))",
-                   "Ok(Bytes::copy_from_slice(&bytes[start..]))"),
+            span, ("let page = bytes.get(..end)", "let page = bytes.get(start..)"),
         )
 
     def test_ordered_reader_verifies_the_pinned_declaration_section_and_version(self):

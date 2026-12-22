@@ -58,7 +58,7 @@ impl Readings {
 
     pub fn is_empty(&self) -> bool { self.read == 0 }
 
-    fn reading(&self, member: Uuid) -> Option<Reading> { self.ids.get(&member).and_then(|&id| self.readings[id]) }
+    fn reading(&self, member: Uuid) -> Option<Reading> { self.ids.get(&member).and_then(|&id| self.readings.get(id).copied().flatten()) }
 
     fn place(&mut self, database: Uuid) -> usize {
         *self.ids.entry(database).or_insert_with(|| {
@@ -74,7 +74,7 @@ impl Readings {
     /// still names.
     pub fn unread(&mut self) -> Option<Uuid> {
         while let Some(id) = self.pending.pop() {
-            if self.readings[id].is_none() { return Some(self.members[id]); }
+            if let (Some(None), Some(&member)) = (self.readings.get(id), self.members.get(id)) { return Some(member); }
         }
         None
     }
@@ -82,7 +82,7 @@ impl Readings {
     /// Records `member`, or replaces its reading. `relatives` were read with the births of `reading`.
     pub fn record(&mut self, member: Uuid, reading: Reading, relatives: Relatives) {
         let id = self.place(member);
-        if self.readings[id].replace(reading).is_none() { self.read += 1; }
+        if self.readings.get_mut(id).is_some_and(|slot| slot.replace(reading).is_none()) { self.read += 1; }
         if let Some(parent) = relatives.parent {
             let owner = self.place(parent);
             self.births.insert((owner, id));
@@ -115,7 +115,7 @@ impl Readings {
     pub(crate) fn again(&self) -> Again<Uuid> {
         let named: Vec<_> = self.births.iter().map(|&(owner, child)| Named { owner, child }).collect();
         let members = |due: Vec<usize>| {
-            due.into_iter().collect::<BTreeSet<_>>().into_iter().map(|id| self.members[id]).collect()
+            due.into_iter().collect::<BTreeSet<_>>().into_iter().filter_map(|id| self.members.get(id).copied()).collect()
         };
         match reading_order::onward(&self.readings, &named) {
             Again::Settled => Again::Settled,

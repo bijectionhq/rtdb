@@ -1643,6 +1643,7 @@ impl ErasureReader {
 
     /// Reads the exact subjects of a newly reflected ancestor suffix from the captured committed prefix.
     /// The upper bound must name an entry in that prefix, even if a later refresh has advanced the capture.
+    #[allow(clippy::indexing_slicing, reason = "Each bound is a cut that a search of the same slice returned.")]
     pub async fn inherited_subjects(
         &self, issuer: Uuid, after: Option<u64>, through: u64,
     ) -> Result<Vec<ErasedSubjects>> {
@@ -1668,6 +1669,7 @@ impl ErasureReader {
 
     /// Opens the committed portions newly reflected by one member record.
     /// Every upper bound comes from that record and every lower bound from its applied predecessor.
+    #[allow(clippy::indexing_slicing, reason = "Each bound is a cut that a search of the same slice returned.")]
     pub async fn open_inherited_masks(
         &self, ranges: &[([u8; 16], Option<u64>, u64)],
     ) -> Result<LineageErasures> {
@@ -1780,7 +1782,7 @@ impl ErasureReader {
                 let (mut ledger, suffix) = match cached {
                     Some(ledger) => {
                         let start = positions.partition_point(|position| Some(*position) <= ledger.newest());
-                        (ledger.as_ref().clone(), &positions[start..])
+                        (ledger.as_ref().clone(), positions.get(start..).unwrap_or_default())
                     }
                     None => {
                         let mut masks = LineageErasures::default();

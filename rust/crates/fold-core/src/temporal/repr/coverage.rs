@@ -83,19 +83,22 @@ impl Coverage {
         }
         let spans = self.spans();
         let from = spans.partition_point(|span| separated(span.upper().0, valid.lower().0));
-        let to = from
-            + spans[from..].partition_point(|span| !separated(valid.upper().0, span.lower().0));
-        let merged = if from == to {
-            valid
-        } else {
-            let extent = (spans[from].lower().0, spans[to - 1].upper().0);
-            let (lower, upper) = join_connected((valid.lower().0, valid.upper().0), extent);
-            Interval::from_micros(lower, upper)?
+        let reaching = spans.get(from..).unwrap_or_default();
+        let connected = reaching.partition_point(|span| !separated(valid.upper().0, span.lower().0));
+        let to = from + connected;
+        let joined = reaching.get(..connected).unwrap_or_default();
+        let merged = match (joined.first(), joined.last()) {
+            (Some(first), Some(last)) => {
+                let extent = (first.lower().0, last.upper().0);
+                let (lower, upper) = join_connected((valid.lower().0, valid.upper().0), extent);
+                Interval::from_micros(lower, upper)?
+            }
+            _ => valid,
         };
         self.admit(self.spans().len() - (to - from) + 1)?;
         let result = (|| {
             let mut lower = valid.lower();
-            for span in &self.spans()[from..to] {
+            for span in self.spans().iter().take(to).skip(from) {
                 if lower < span.lower() {
                     emit(Interval::new(lower, span.lower())?)?;
                 }
@@ -118,11 +121,8 @@ impl Coverage {
             }
         } else if self.spans.is_empty() {
             self.first = Some(merged);
-        } else if from == to {
-            self.spans.insert(from, merged);
         } else {
-            self.spans[from] = merged;
-            drop(self.spans.drain(from + 1..to));
+            drop(self.spans.splice(from..to, [merged]));
         }
         self.state.advance(header, step);
         result

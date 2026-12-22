@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
 mod split_step;
@@ -384,18 +385,10 @@ fn merge(rows: Vec<Row>, edits: &[Edit]) -> Vec<Row> {
     let mut merged = Vec::with_capacity(rows.len().saturating_add(edits.len()));
     let mut rows = rows.into_iter().peekable();
     for edit in edits {
-        while rows
-            .peek()
-            .is_some_and(|row| row.key.as_slice() < edit.key())
-        {
-            merged.push(rows.next().expect("one existing row was present"));
+        while let Some(row) = rows.next_if(|row| row.key.as_slice() < edit.key()) {
+            merged.push(row);
         }
-        if rows
-            .peek()
-            .is_some_and(|row| row.key.as_slice() == edit.key())
-        {
-            rows.next();
-        }
+        rows.next_if(|row| row.key.as_slice() == edit.key());
         if let Edit::Put(row) = edit {
             merged.push(row.clone());
         }
@@ -434,7 +427,7 @@ async fn apply_edits(
     if edits.is_empty() {
         return Ok(base.cloned());
     }
-    if edits.windows(2).any(|pair| pair[0].key() >= pair[1].key()) {
+    if !edits.is_sorted_by(|left, right| left.key() < right.key()) {
         return Err(invalid("Edits must be strictly ordered by key"));
     }
     let admit_leaf_edits = input.is_some();
@@ -508,7 +501,7 @@ pub async fn scan(
     let mut rows = Vec::new();
     let mut charge = memory.reserve(0)?;
     visit(store, root, range, memory, |row| {
-        let allocation = Arc::get_mut(&mut charge).expect("unpublished rows own their reservation");
+        let allocation = Arc::get_mut(&mut charge).ok_or_else(|| invalid("Another holder shares the reservation of unpublished rows"))?;
         allocation.grow_to(
             allocation
                 .bytes()
@@ -635,15 +628,15 @@ pub async fn diff(
         let next = match (base.front(), head.front()) {
             (None, None) => return Ok(()),
             (Some(DiffItem::Row(row)), other) if other.is_none_or(|other| other.starts_after(&row.key)) => {
-                Some(Difference::Removed(base.pop_row()))
+                Some(Difference::Removed(base.pop_row()?))
             }
             (other, Some(DiffItem::Row(row))) if other.is_none_or(|other| other.starts_after(&row.key)) => {
-                Some(Difference::Inserted(head.pop_row()))
+                Some(Difference::Inserted(head.pop_row()?))
             }
             (Some(DiffItem::Row(before)), Some(DiffItem::Row(after))) => {
                 debug_assert_eq!(before.key, after.key);
-                let before = base.pop_row();
-                let after = head.pop_row();
+                let before = base.pop_row()?;
+                let after = head.pop_row()?;
                 (before.value != after.value)
                     .then_some(Difference::Replaced { key: before.key, before: before.value, after: after.value })
             }
@@ -731,19 +724,19 @@ impl DiffCursor {
         self.pending.last()
     }
 
-    fn pop_row(&mut self) -> Row {
-        let Some(DiffItem::Row(row)) = self.pending.pop() else { unreachable!("the diff front is a row") };
+    fn pop_row(&mut self) -> Result<Row> {
+        let Some(DiffItem::Row(row)) = self.pending.pop() else { return Err(invalid("The front of a diff is not a row")) };
         if !matches!(self.pending.last(), Some(DiffItem::Row(_))) {
             self.leaf = None;
         }
-        row
+        Ok(row)
     }
 
     async fn expand(&mut self, store: &dyn PageReader, range: &Range<Vec<u8>>, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (root, edge) = match self.pending.pop() {
             Some(DiffItem::Root(root)) => (root, None),
             Some(DiffItem::Subtree(edge)) => (edge.root.clone(), Some(edge)),
-            _ => unreachable!("the expanded diff front is a page"),
+            Some(DiffItem::Row(_)) | None => return Err(invalid("The front of a diff is not a page")),
         };
         let (page, charge) = load(store, &root, edge.as_ref(), Some(memory)).await?;
         match page {
@@ -851,10 +844,8 @@ impl PageReader for PackedPageStore {
         let length = usize::try_from(page.length).map_err(|_| invalid("Packed page length out of range"))?;
         let end = start.checked_add(length).ok_or_else(|| invalid("Packed page range overflow"))?;
         let bytes = self.bytes.lock();
-        if end > bytes.len() {
-            return Err(invalid("Packed page lies outside its object"));
-        }
-        Ok(Bytes::copy_from_slice(&bytes[start..end]))
+        let page = bytes.get(start..end).ok_or_else(|| invalid("Packed page lies outside its object"))?;
+        Ok(Bytes::copy_from_slice(page))
     }
 }
 

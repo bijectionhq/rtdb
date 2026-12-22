@@ -13,7 +13,7 @@
         "rust/crates/cow-tree/src/lib.rs"
       ],
       "require": {
-        "the packed page reader slices the exact referenced range": "impl PageReader for PackedPageStore \\{\\s*async fn get_page\\(&self, page: &RootRef\\) -> Result<Bytes> \\{\\s*let start = usize::try_from\\(page\\.address\\.sequence\\)\\.map_err\\([^\\n]+\\)\\?;\\s*let length = usize::try_from\\(page\\.length\\)\\.map_err\\([^\\n]+\\)\\?;\\s*let end = start\\.checked_add\\(length\\)\\.ok_or_else\\([^\\n]+\\)\\?;\\s*let bytes = self\\.bytes\\.lock\\(\\);\\s*if end > bytes\\.len\\(\\) \\{\\s*return Err\\(invalid\\([^\\n]+\\)\\);\\s*\\}\\s*Ok\\(Bytes::copy_from_slice\\(&bytes\\[start\\.\\.end\\]\\)\\)",
+        "the packed page reader slices the exact referenced range": "impl PageReader for PackedPageStore \\{\\s*async fn get_page\\(&self, page: &RootRef\\) -> Result<Bytes> \\{\\s*let start = usize::try_from\\(page\\.address\\.sequence\\)\\.map_err\\([^\\n]+\\)\\?;\\s*let length = usize::try_from\\(page\\.length\\)\\.map_err\\([^\\n]+\\)\\?;\\s*let end = start\\.checked_add\\(length\\)\\.ok_or_else\\([^\\n]+\\)\\?;\\s*let bytes = self\\.bytes\\.lock\\(\\);\\s*let page = bytes\\.get\\(start\\.\\.end\\)\\.ok_or_else\\([^\\n]+\\)\\?;\\s*Ok\\(Bytes::copy_from_slice\\(page\\)\\)",
         "cow tree load decodes every page through decode_referenced": "let page = decode_referenced\\(store\\.get_page\\(root\\)\\.await\\?, root\\)\\?;"
       }
     },

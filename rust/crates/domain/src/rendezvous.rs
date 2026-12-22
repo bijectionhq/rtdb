@@ -10,16 +10,18 @@ use sha2::{Digest, Sha256};
 /// and caller-owned domains isolate unrelated rings without embedding application names.
 pub fn score(domain: &[u8], key: &str, worker: &str) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    let domain_len = u32::try_from(domain.len()).expect("bounded rendezvous domain");
-    hasher.update(domain_len.to_be_bytes());
+    let domain_len = length_prefix(domain);
+    hasher.update(domain_len);
     hasher.update(domain);
     for identity in [key, worker] {
-        let length = u32::try_from(identity.len()).expect("bounded rendezvous identity");
-        hasher.update(length.to_be_bytes());
+        hasher.update(length_prefix(identity.as_bytes()));
         hasher.update(identity.as_bytes());
     }
     hasher.finalize().into()
 }
+
+/// Total: every length from 4 GiB up shares one prefix, so a score never fails.
+fn length_prefix(bytes: &[u8]) -> [u8; 4] { u32::try_from(bytes.len()).unwrap_or(u32::MAX).to_be_bytes() }
 
 /// Every worker, most preferred first. Ties break on the worker identity so the order is total
 /// and deterministic regardless of input order.

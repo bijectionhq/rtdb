@@ -11,6 +11,7 @@ use repr::Coverage;
 
 pub mod basis;
 mod basis_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod ceiling_step;
 mod event_step;
 mod label_project;
@@ -45,8 +46,7 @@ impl Polygon {
     pub fn range_count(&self) -> usize { self.system_time_ceilings.len() }
 
     pub fn recency(&self) -> Timestamp {
-        range_recency(self.valid_times.windows(2).zip(&self.system_time_ceilings)
-            .map(|(valid, &system_to)| (valid[0], valid[1], system_to)))
+        range_recency(cells(&self.valid_times, &self.system_time_ceilings))
     }
 }
 
@@ -56,6 +56,11 @@ impl TryFrom<PolygonParts> for Polygon {
 }
 impl From<Polygon> for PolygonParts {
     fn from(polygon: Polygon) -> Self { Self { valid_times: polygon.valid_times, system_time_ceilings: polygon.system_time_ceilings } }
+}
+
+/// Each valid-time cell with its lower bound, upper bound and system-time ceiling.
+fn cells(valid_times: &[Timestamp], ceilings: &[Timestamp]) -> impl DoubleEndedIterator<Item = (Timestamp, Timestamp, Timestamp)> {
+    valid_times.iter().zip(valid_times.iter().skip(1)).zip(ceilings).map(|((&from, &to), &system_to)| (from, to, system_to))
 }
 
 fn range_recency(ranges: impl DoubleEndedIterator<Item = (Timestamp, Timestamp, Timestamp)>) -> Timestamp {
@@ -76,6 +81,7 @@ pub struct PolygonView<'a> {
 }
 
 impl<'a> PolygonView<'a> {
+    #[allow(clippy::indexing_slicing, reason = "`cell_window` proves `first <= last < ceilings.len()`, and a polygon has one more bound than ceilings.")]
     fn new(valid_times: &'a [Timestamp], system_time_ceilings: &'a [Timestamp], interval: Interval) -> Self {
         let (first, last) = ceiling_step::cell_window(valid_times, system_time_ceilings, interval.lower(), interval.upper());
         Self { valid_times: &valid_times[first..last + 2], system_time_ceilings: &system_time_ceilings[first..=last], interval }
@@ -84,9 +90,9 @@ impl<'a> PolygonView<'a> {
     /// Yields each clipped valid-time lower bound, upper bound, and system-time ceiling in ascending valid-time order.
     /// An empty valid-time interval produces one zero-width range.
     pub fn ranges(&self) -> impl DoubleEndedIterator<Item = (Timestamp, Timestamp, Timestamp)> + '_ {
-        self.valid_times.windows(2).zip(self.system_time_ceilings)
-            .map(move |(valid, &system_to)| {
-                let (lower, upper) = ceiling_step::clip_cell((valid[0], valid[1]), (self.interval.lower(), self.interval.upper()));
+        cells(self.valid_times, self.system_time_ceilings)
+            .map(move |(valid_from, valid_to, system_to)| {
+                let (lower, upper) = ceiling_step::clip_cell((valid_from, valid_to), (self.interval.lower(), self.interval.upper()));
                 (lower, upper, system_to)
             })
     }

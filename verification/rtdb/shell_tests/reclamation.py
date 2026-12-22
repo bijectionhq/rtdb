@@ -1809,8 +1809,8 @@ class ReclamationShellTests(ShellCase):
             ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
              "        held,\n        successor_rooted_or_ended", "        held: None,\n        successor_rooted_or_ended"),
             ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
-             "kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),",
-             "kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Sweep,"),
+             "| kernel_step::Disposal::Gone => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),",
+             "| kernel_step::Disposal::Gone => DisposalVerdict::Sweep,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -184,7 +184,7 @@ impl CellMask {
     /// The mask whose maximal runs are `runs`, refused unless they are sorted, disjoint and apart: the one spelling a
     /// decoded mask may have.
     pub fn from_runs(runs: Vec<CellRange>) -> Result<Self> {
-        if runs.windows(2).any(|pair| u128::from(pair[1].start) <= pair[0].end_wide()) {
+        if !runs.is_sorted_by(|run, next| run.end_wide() < u128::from(next.start)) {
             return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell mask's runs are out of order, overlap or touch"));
         }
         Ok(Self(runs))
@@ -199,7 +199,7 @@ impl CellMask {
     pub fn holds(&self, cell: Cell) -> bool {
         let Cell::At(cell) = cell else { return false };
         let after = self.0.partition_point(|run| run.start <= cell);
-        after.checked_sub(1).is_some_and(|index| u128::from(cell) < self.0[index].end_wide())
+        after.checked_sub(1).and_then(|index| self.0.get(index)).is_some_and(|run| u128::from(cell) < run.end_wide())
     }
 
     /// Whether some cell of `range` lies in the mask.

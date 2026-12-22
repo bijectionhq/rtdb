@@ -45,8 +45,7 @@ impl StagedPayloadKey {
         if *version != 2 { return Err(bad_key(key, "unknown staged payload custody format")); }
         let count = u32::from_be_bytes(*count) as usize;
         if count.checked_mul(32) != Some(bytes.len()) { return Err(bad_key(key, "invalid staged payload units")); }
-        let units: BTreeSet<UnitDigest> = bytes.chunks_exact(32)
-            .map(|unit| UnitDigest(<[u8; 32]>::try_from(unit).expect("a 32-byte chunk"))).collect();
+        let units: BTreeSet<UnitDigest> = bytes.as_chunks::<32>().0.iter().map(|&unit| UnitDigest(unit)).collect();
         let units = (units.len() == count).then(|| ProtectedUnits::new(units)).flatten()
             .ok_or_else(|| bad_key(key, "staged payload custody names no units"))?;
         Ok(Self {

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::retirement::{self, Retirement};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod decision;
 
 use decision::{ProvedMark, ToldThrough, is_whole, may_pass, proved_mark};

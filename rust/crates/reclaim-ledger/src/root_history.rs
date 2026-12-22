@@ -4,9 +4,13 @@
 use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod coverage;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod projection;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod publication;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod search;
 pub use coverage::{RootCheckpoint, RootHistory};
 

@@ -140,6 +140,7 @@ impl<'a> PurgeArchive<'a> {
 
     // ErasureRecords::state emits issuer first, then the remaining log keys in database order.
     // Keep the original Log line as an independent commitment to the expanded sequence.
+    #[allow(clippy::indexing_slicing, reason = "`end` stays above `extras` by the issuer's slot and one for each member left.")]
     fn reopen(&self, mut receipt: ArchivedPurge, issuer: Uuid, position: u64) -> Result<ArchivedPurge> {
         let evidence = &mut receipt.evidence;
         let settlement = evidence.durable_settlement.as_ref().ok_or_else(missing_settlement)?;

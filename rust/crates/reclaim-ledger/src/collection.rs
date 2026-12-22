@@ -52,15 +52,21 @@ pub const COLLECTION_FORMAT: u8 = 1;
 
 
 mod basis;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves every index in bounds and every unwrapped value present.")]
 mod boundary;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod codec;
 mod edit;
 mod opening;
 mod parked;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod readback;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod register;
 mod trim;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves every index in bounds and every unwrapped value present.")]
 mod validation;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod winners;
 pub use opening::WriterRoots;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
@@ -866,9 +872,11 @@ pub struct CollectionRecords<'a> {
 
 mod ending;
 pub use ending::StoredEnding;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frontier;
 pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod release;
 mod retirement;
 mod staged_payload;
@@ -2099,7 +2107,7 @@ impl<'a> CollectionRecords<'a> {
                     }
                     follows += 1;
                     if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS && index + 1 < pending.len() {
-                        let served = &pending[..=index];
+                        let served = pending.get(..=index).unwrap_or_default();
                         self.update_key_leases(database, |next| {
                             next.rotate_served_prefix(served);
                             Ok(())

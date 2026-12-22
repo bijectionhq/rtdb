@@ -74,6 +74,7 @@ pub fn batch_pos(iid: Iid) -> Option<u64> {
     rest.iter().all(|&byte| byte == 0).then(|| u64::from_be_bytes(*pos))
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod address;
 
 fn receipt_digest(namespace: Option<[u8; 32]>, key: &[u8]) -> [u8; 16] {
@@ -89,7 +90,8 @@ fn receipt_digest(namespace: Option<[u8; 32]>, key: &[u8]) -> [u8; 16] {
     hash.update((key.len() as u64).to_be_bytes());
     hash.update(key);
     let mut digest = [0; 16];
-    digest.copy_from_slice(&hash.finalize()[..16]);
+    let hash: [u8; 32] = hash.finalize().into();
+    digest.copy_from_slice(&hash[..16]);
     digest
 }
 

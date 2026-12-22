@@ -55,25 +55,28 @@ impl RowDeadlineIndex<'_> {
 
     pub(super) async fn keyed_at(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Option<Digest>, at: Version,
-    ) -> Result<(AdmittedInterest, Layout)> {
+    ) -> Result<(AdmittedInterest, KeySelector, Layout)> {
         let (place, id) = ReactionAddress::parts(&address.row().row_key).ok_or_else(|| invalid("Invalid reaction address"))?;
         let entry = self.reaction_enrollment(roots, id).await?.ok_or_else(|| invalid("The reaction is not enrolled"))?;
         if let Some(principal) = principal { entry.require_principal(principal)?; }
-        let layout = entry.layout().ok_or_else(|| invalid("The reaction is not enrolled for keyed Changes"))?;
+        let (Some(keyed), Some(layout)) = (entry.interest.keyed(), entry.layout()) else {
+            return Err(invalid("The reaction is not enrolled for keyed Changes"));
+        };
+        let key = keyed.key().clone();
         if entry.interest.table.table_ref() != address.row().table
             || entry.interest.members.as_ref().is_some_and(|members| !members.admits(place))
             || layout.generation > at
         {
             return Err(invalid("The lane is outside its reaction enrollment"));
         }
-        Ok((entry, layout))
+        Ok((entry, key, layout))
     }
 
     /// The first posting materializes progress in the same reservation that arms its lane.
     pub async fn stage_reaction_observation(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Digest, at: Version,
     ) -> Result<(RowDeadlineRoots, Layout)> {
-        let (entry, layout) = self.keyed_at(roots, address, Some(principal), at).await?;
+        let (entry, _, layout) = self.keyed_at(roots, address, Some(principal), at).await?;
         let roots = match self.stored_reaction_progress(roots, address, at).await? {
             Some(_) => roots,
             None => self.write_reaction_progress(roots, address, &self.initial_progress(roots, &entry).await?).await?,
@@ -85,13 +88,13 @@ impl RowDeadlineIndex<'_> {
     pub async fn open_reaction_lane(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Digest, at: Version, guard: LaneGuard,
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
-        let (entry, layout) = self.keyed_at(roots, address, Some(principal), at).await?;
+        let (entry, key, layout) = self.keyed_at(roots, address, Some(principal), at).await?;
         let progress = match self.stored_reaction_progress(roots, address, at).await? {
             Some(progress) => progress,
             None => self.initial_progress(roots, &entry).await?,
         };
         let lane = progress.guarded(layout, guard)?;
-        Ok((entry.interest.keyed().expect("authenticated keyed enrollment").key().clone(), lane))
+        Ok((key, lane))
     }
 
     pub async fn reaction_lane_for_firing(
@@ -111,7 +114,7 @@ impl RowDeadlineIndex<'_> {
         &self, roots: RowDeadlineRoots, firing: &ReactionFiring, principal: Digest, at: Version,
     ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
         let address = firing.address();
-        let (entry, layout) = self.keyed_at(roots, address, Some(principal), at).await?;
+        let (entry, key, layout) = self.keyed_at(roots, address, Some(principal), at).await?;
         let progress = match self.stored_reaction_progress(roots, address, at).await? {
             Some(progress) => progress,
             None => {
@@ -122,7 +125,6 @@ impl RowDeadlineIndex<'_> {
             }
         };
         let lane = firing.current_lane(layout, &progress)?;
-        let key = entry.interest.keyed().expect("authenticated keyed enrollment").key().clone();
         Ok(ReactionLaneLookup { key, lane })
     }
 
@@ -135,10 +137,9 @@ impl RowDeadlineIndex<'_> {
         newest: impl FnOnce(&KeySelector, &Lane<WriterChangeCursor>) -> Result<Option<(u32, WriterChangeCursor)>>,
     ) -> Result<StagedReactionLanes> {
         let predecessor = Version(at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction lane version"))?);
-        let (entry, layout) = self.keyed_at(roots, address, Some(principal), predecessor).await?;
+        let (entry, key, layout) = self.keyed_at(roots, address, Some(principal), predecessor).await?;
         let (guard, _) = commit.firing();
         if guard.layout_generation != layout.generation { return Err(stale_layout()); }
-        let key = entry.interest.keyed().expect("authenticated keyed enrollment").key();
         let lane_address = address.lane(layout.generation, guard.start);
         let slot = self.slots(roots, lane_address.row()).await?.get(REACTION_PURPOSE);
         let prior = match self.stored_reaction_progress(roots, address, predecessor).await? {
@@ -147,7 +148,7 @@ impl RowDeadlineIndex<'_> {
             None => return Err(invalid("A keyed reaction wake has no place progress")),
         };
         let Some(decision) = LanePublication::stage(layout, &prior, commit, at, slot,
-            |lane, through| validate_cursor(key, lane, through), |lane| newest(key, lane))? else {
+            |lane, through| validate_cursor(&key, lane, through), |lane| newest(&key, lane))? else {
             return Ok(StagedReactionLanes { roots, armed: Vec::new(), ended: Vec::new() });
         };
         let armed = decision.successor.get(REACTION_PURPOSE)
@@ -166,7 +167,7 @@ impl RowDeadlineIndex<'_> {
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, retirement: &LaneRetirement<WriterChangeCursor>, at: Version,
     ) -> Result<RowDeadlineRoots> {
         let predecessor = Version(at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction lane version"))?);
-        let (_, layout) = self.keyed_at(roots, address, None, predecessor).await?;
+        let (_, _, layout) = self.keyed_at(roots, address, None, predecessor).await?;
         if retirement.lane.layout_generation != layout.generation { return Err(stale_layout()); }
         let lane_address = address.lane(layout.generation, retirement.lane.start);
         let slot = self.slots(roots, lane_address.row()).await?.get(REACTION_PURPOSE);
@@ -186,14 +187,13 @@ impl RowDeadlineIndex<'_> {
         let old_address = firing.lane_address();
         let Some(old) = firing.exact_slot(self.reaction_firing_slot(roots, firing).await?) else { return Ok(None); };
         let address = firing.address();
-        let (entry, layout) = self.keyed_at(roots, address, None, at).await?;
+        let (_, key, layout) = self.keyed_at(roots, address, None, at).await?;
         if !firing.is_superseded_by(layout) { return Ok(None); }
-        let key = entry.interest.keyed().expect("authenticated keyed enrollment").key();
         let progress = self.stored_reaction_progress(roots, address, at).await?
             .ok_or_else(|| invalid("A superseded reaction wake has no place progress"))?;
         let mut rows = BTreeMap::from([(old_address.row().clone(), Slots::default())]);
         let mut armed = Vec::new();
-        for wake in firing.conversion_wakes(layout, &progress, at, |lane| newest(key, lane)) {
+        for wake in firing.conversion_wakes(layout, &progress, at, |lane| newest(&key, lane)) {
             let wake = wake?;
             let mut slots = self.slots(roots, &wake.row).await?;
             if let Some(next) = wake.observe(&mut slots)? {

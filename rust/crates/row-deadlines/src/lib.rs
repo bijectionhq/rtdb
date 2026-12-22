@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
 
@@ -77,7 +78,7 @@ fn automatic_prefix(key: Vec<u8>) -> Vec<u8> {
 
 fn prefix_keys(prefix: Vec<u8>) -> Range<Vec<u8>> {
     let mut end = prefix.clone();
-    *end.last_mut().expect("a deadline prefix has a tag or terminator") += 1;
+    if let Some(last) = end.last_mut() { *last += 1; }
     prefix..end
 }
 
@@ -206,7 +207,7 @@ pub fn folded_row_ranges(row: &FoldedRow) -> [(Vec<u8>, Vec<u8>); 2] {
 pub fn folded_table_range(table: &TableRef) -> (Vec<u8>, Vec<u8>) {
     let start = table_prefix(table);
     let mut end = start.clone();
-    *end.last_mut().expect("a table prefix ends with its terminator") = 1;
+    if let Some(terminator) = end.last_mut() { *terminator = 1; }
     (start, end)
 }
 
@@ -355,6 +356,7 @@ struct DeadlinePages<'a> {
 }
 
 impl<'a> DeadlinePages<'a> {
+    #[allow(clippy::expect_used, reason = "An open database's registers already lie under the same scope.")]
     fn new(store: &'a DeadlineStore, cell: &str, database: Db) -> Self {
         let prefix = INDEX_PAGES.key(cell, &[&database.to_string()]).expect("a cell's name is a register scope").into_string();
         Self {
@@ -389,7 +391,7 @@ impl<'a> DeadlinePages<'a> {
         let [shard, ..] = digest.0;
         let mut key = format!("{}/{shard:02x}/{kind}/", self.prefix);
         for byte in digest.0 {
-            write!(key, "{byte:02x}").expect("writing to a string succeeds");
+            let _ = write!(key, "{byte:02x}");
         }
         key
     }

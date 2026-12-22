@@ -125,7 +125,7 @@ impl VerifiedCache {
         let Some(index) = matched else {
             return false;
         };
-        if self.entries[index].verified.elapsed(clock) >= self.ttl {
+        if self.entries.get(index).is_none_or(|entry| entry.verified.elapsed(clock) >= self.ttl) {
             self.entries.remove(index);
             return false;
         }

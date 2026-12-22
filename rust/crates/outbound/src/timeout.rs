@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{num::NonZeroU64, time::Duration};
 
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,9 @@ impl NonZeroTimeout {
         }
         Ok(Self(duration))
     }
+
+    /// A timeout that the type already shows to be positive, for a constant.
+    pub const fn of_secs(secs: NonZeroU64) -> Self { Self(Duration::from_secs(secs.get())) }
 
     pub fn from_millis(millis: u64) -> Result<Self> {
         Self::new(Duration::from_millis(millis))
@@ -53,5 +56,6 @@ mod tests {
         assert_eq!(NonZeroTimeout::new(Duration::ZERO).unwrap_err().code.name, "rtdb/outbound-timeout");
         assert_eq!(NonZeroTimeout::from_millis(0).unwrap_err().code.name, "rtdb/outbound-timeout");
         assert_eq!(NonZeroTimeout::from_secs(5).unwrap().as_duration(), Duration::from_secs(5));
+        assert_eq!(NonZeroTimeout::of_secs(NonZeroU64::new(5).unwrap()), NonZeroTimeout::from_secs(5).unwrap());
     }
 }

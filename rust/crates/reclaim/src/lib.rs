@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod admission;
 pub mod cold_erasure;
@@ -10,10 +11,12 @@ pub mod disposal;
 pub mod due;
 pub mod evidence;
 pub mod history;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod kernel_step;
 pub mod outside;
 pub mod physical;
 pub mod reach;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod reading_order;
 mod readings;
 pub mod removal;

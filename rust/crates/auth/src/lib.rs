@@ -1,6 +1,7 @@
 //! Native authentication, rights-based authorization, and capability admission.
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod oidc;
 mod password;
@@ -384,8 +385,7 @@ impl AccessPolicy {
 
     /// The stable identity of every configured entry of this policy for `actor`: its `*` default and each database.
     fn grant_ids(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Vec<[u8; 32]> {
-        std::iter::once("*").chain(self.overrides.keys().map(String::as_str)).map(|database| {
-            let grant = if database == "*" { &self.default } else { &self.overrides[database] };
+        std::iter::once(("*", &self.default)).chain(self.overrides.iter().map(|(database, grant)| (database.as_str(), grant))).map(|(database, grant)| {
             rtdb_trust::actor::configured_grant(actor, database, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
         }).collect()
     }

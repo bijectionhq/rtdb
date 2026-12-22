@@ -243,12 +243,15 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         kernel_step::Disposal::AwaitSuccessor(Some(successor)) => {
             DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor })
         }
-        kernel_step::Disposal::AwaitSuccessor(None) => unreachable!("a recorded loss has already retired"),
-        kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
+        kernel_step::Disposal::AwaitCoverage
+        // A recorded loss has retired, and the authorities above take an admitted incident and a condemned series.
+        // Without one of them nothing is certified, so the database stays.
+        | kernel_step::Disposal::AwaitSuccessor(None)
+        | kernel_step::Disposal::RecordUnread
+        | kernel_step::Disposal::Gone => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
         kernel_step::Disposal::AwaitForkStaging => DisposalVerdict::Await(AwaitReason::ForkStagingActive),
         kernel_step::Disposal::AwaitLineage => DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
         kernel_step::Disposal::AwaitHoldInstance => DisposalVerdict::Await(AwaitReason::HoldInstanceStands),
-        kernel_step::Disposal::RecordUnread => unreachable!("an unread range to record is admitted"),
         kernel_step::Disposal::Retire { include_root_objects, tombstone_names_parent } => {
             DisposalVerdict::Retire(FinalRetirementPlan {
                 database: db,
@@ -257,7 +260,6 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
             })
         }
         kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,
-        kernel_step::Disposal::Gone => unreachable!("a database that is gone has its series condemned"),
     }
 }
 

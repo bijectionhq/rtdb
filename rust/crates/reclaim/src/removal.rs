@@ -195,6 +195,7 @@ pub struct RetainedRootReplacement {
 /// Own-root keep reasons (`NewestRoot`, `PreviousRoot`, `AboveNewestRoot`) are computed over the listed root
 /// objects against the register's publications alone, and are never withheld here: a database's end releases its own
 /// roots only through disposal, after its terminal retention hold (Pass D §3.5, N16).
+#[allow(clippy::indexing_slicing, reason = "`rank_roots` asks its projections only below `ordered.len()`.")]
 pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecision)> {
     let mut ordered = input.listed.clone();
     ordered.sort_by(|a, b| (a.through, a.epoch, a.key.as_str()).cmp(&(b.through, b.epoch, b.key.as_str())));

@@ -34,7 +34,7 @@ impl RowDeadlineIndex<'_> {
         let entry = self.reaction_enrollment(roots, reaction).await?.ok_or_else(|| invalid("The reaction is not enrolled"))?;
         let address = ReactionAddress::new(entry.interest.table.table_ref(), place, reaction)
             .ok_or_else(|| invalid("The lane edit names an invalid custody address"))?;
-        let (entry, layout) = self.keyed_at(roots, &address, Some(principal), at).await?;
+        let (entry, key, layout) = self.keyed_at(roots, &address, Some(principal), at).await?;
         let (guard, firing) = commit.firing();
         if guard.layout_generation != layout.generation { return Err(rtdb_typed::changes::lanes::stale_layout()); }
         let slot = self.slots(roots, address.lane(layout.generation, guard.start).row()).await?.get(REACTION_PURPOSE);
@@ -45,7 +45,6 @@ impl RowDeadlineIndex<'_> {
         };
         let lane = LanePublication::pending_lane(layout, &prior, guard, firing, slot)?;
         LaneProgress::require_unconsumed(&lane, commit.through(), at)?;
-        let key = entry.interest.keyed().expect("authenticated keyed enrollment").key().clone();
         Ok(GatedLane { address, key, lane })
     }
 

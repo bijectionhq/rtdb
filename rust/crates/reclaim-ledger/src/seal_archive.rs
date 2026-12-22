@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use super::receipt_seals;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod kept;
 pub use kept::{KeptRecords, SegmentRange};
 use kept::{Entry, first_missing, whole_prefix, whole_through};
@@ -183,6 +184,7 @@ impl<'a> Archive<'a> {
 
     /// The bytes of the packs wholly below `floor` that collection has not deleted. No read needs them: they are the evidence
     /// of retries whose horizon has not passed ([`Self::evidence_bound`]), and what collection is about to delete.
+    #[allow(clippy::indexing_slicing, reason = "`seek` returns a cut of these packs.")]
     pub async fn bytes_below(&self, floor: Lsn) -> Result<u64> {
         let (manifest, _) = self.manifest().await?;
         Ok(manifest.packs[..manifest.seek(floor)].iter().fold(0, |sum, pack| sum.saturating_add(pack.bytes)))
@@ -280,6 +282,7 @@ impl<'a> Archive<'a> {
     /// A pack also stays while its segment is in `owed`, the segments whose drop is not settled
     /// ([`super::collection::CollectionRecords::segments_owed_a_drop`]). When every keeper of such a segment is lost, only a
     /// pack still describes it, and without a description its key can never be destroyed.
+    #[allow(clippy::indexing_slicing, reason = "`whole_prefix` returns at most the cut that `seek` made.")]
     pub async fn evidence_bound(&self, floor: Lsn, lower: Option<Timestamp>, owed: &BTreeSet<u128>) -> Result<EvidenceBound> {
         let (manifest, _) = self.manifest().await?;
         let mut passed = manifest.retired_through;
@@ -318,6 +321,7 @@ impl<'a> Archive<'a> {
         Ok(None)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`seek` returns a cut of these packs.")]
     pub async fn retired(&self, floor: Lsn) -> Result<Vec<ObjectKey>> {
         if floor == Lsn(0) { return Ok(Vec::new()); }
         let (manifest, _) = self.manifest().await?;
@@ -341,8 +345,8 @@ impl<'a> Archive<'a> {
                 count += 1;
             }
             let count = whole_prefix(&manifest.packs, manifest.retired_through, count);
-            if count == 0 { return Ok(()); }
-            manifest.retired_through = manifest.packs[count - 1].range.last;
+            let Some(last) = count.checked_sub(1).and_then(|at| manifest.packs.get(at)) else { return Ok(()); };
+            manifest.retired_through = last.range.last;
             manifest.packs.drain(..count);
             if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
         }
@@ -402,7 +406,7 @@ impl<'a> Archive<'a> {
         if after >= through || max == 0 { return Ok(Vec::new()); }
         let (manifest, _) = self.manifest().await?;
         let mut result = Vec::new();
-        for pack in &manifest.packs[manifest.seek(Lsn(after.0 + 1))..] {
+        for pack in manifest.packs.iter().skip(manifest.seek(Lsn(after.0 + 1))) {
             let range = pack.range;
             let next = Lsn(after.0 + 1);
             if range.first > next || result.len() >= max { break; }

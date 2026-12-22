@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -59,6 +59,7 @@ pub struct OidcTransport {
 }
 
 const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(4 << 20).unwrap();
+const EXCHANGE_TIMEOUT: NonZeroTimeout = NonZeroTimeout::of_secs(NonZeroU64::new(30).unwrap());
 
 struct JsonResponse {
     status: u16,
@@ -111,7 +112,7 @@ impl IssuerExchange {
         HttpRequest {
             destination: endpoint.0.clone(), security: self.security.clone(), method, headers: Vec::new(),
             body: Vec::new().into(), auth: HttpAuth::None,
-            timeout: NonZeroTimeout::from_secs(30).expect("positive OIDC deadline"),
+            timeout: EXCHANGE_TIMEOUT,
             maximum_response_bytes: MAXIMUM_RESPONSE_BYTES,
         }
     }

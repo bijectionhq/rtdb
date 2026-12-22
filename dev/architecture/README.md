@@ -101,6 +101,7 @@ No core crate reads an ambient runtime (`Handle::current`, `spawn_blocking`, `In
 `tools/crate-graph/purity.py` refuses an OS clock read in the production code of every crate below the roots, except the readers its `CLOCK_READERS` names with their reasons.
 It also refuses a hash map or hash set in the crates its `DECIDING` names, unless the file allows `clippy::disallowed_types` and says why no walk decides anything.
 Deciding crates also deny the methods in the root `clippy.toml`, which resolves types and so sees `Instant::elapsed`.
+A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `panic` and `unreachable` there may not panic: a state that should be impossible is a typed refusal, or a narrow allowance names what rules it out.
 Observation recorders and exporters belong at the roots.
 
 **Allowed dependencies.** Foundation only, plus Logkeeper's dependency-free `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, and `logkeeper-contract` for its `effects` port.

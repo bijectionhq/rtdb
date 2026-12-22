@@ -4,7 +4,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rtdb_unit_store::passthrough::{framed, unframed};
 pub use rtdb_keys::family_head::recovery::replaced::{
@@ -178,7 +178,8 @@ pub async fn record_region_destruction(
     };
     let statement = checked_statement(store, statement).await?.signed().clone();
     let recorded = RegionDestruction { recorded_at, statement };
-    let body = serde_json::to_vec(&recorded).expect("a destruction record serializes");
+    let body = serde_json::to_vec(&recorded).map_err(|error| Anomaly::from_code(crate::errors::BIRTH_RECORD,
+        format!("The destruction record of loss {} does not serialize: {error}", lost.loss())))?;
     match destruction_record(lost.loss())?.write(store, framed(DESTROYED_FORMAT, &body)).await {
         Ok(()) => Ok(recorded),
         Err(StorageError::ConflictingObject(_)) => region_destruction(store, lost).await?.map(CheckedRegionDestruction::into_record).ok_or_else(|| Anomaly::from_code(
@@ -356,7 +357,7 @@ impl KeyHomeLineageSecrets {
     /// Destroys the lineage key of the fork family `founder` founded, once its last member is disposed and every birth
     /// record of the family is gone: every keyring and keyed iid of the family becomes underivable.
     pub async fn destroy(&self, founder: Uuid) -> Result<()> {
-        self.0.founders.lock().expect("no founder lookup panics").retain(|_, known| *known != founder);
+        self.0.founders.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, known| *known != founder);
         self.0.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
@@ -406,14 +407,14 @@ impl LineageSecrets for KeyHomeLineageSecrets {
 
 impl Families {
     async fn founder(&self, database: Uuid) -> Result<Uuid> {
-        let known = self.founders.lock().expect("no founder lookup panics").get_mut(&database).copied();
+        let known = self.founders.lock().unwrap_or_else(PoisonError::into_inner).get_mut(&database).copied();
         if let Some(founder) = known {
             return Ok(founder);
         }
         let founder = lineage_of(self.store.as_ref(), database).await?;
         // A family's key is created when its first publication is sealed, which can come after its first open.
         self.keys.create(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))?;
-        self.founders.lock().expect("no founder lookup panics").insert(database, founder, 1);
+        self.founders.lock().unwrap_or_else(PoisonError::into_inner).insert(database, founder, 1);
         Ok(founder)
     }
 

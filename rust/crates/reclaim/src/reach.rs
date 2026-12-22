@@ -181,7 +181,7 @@ pub fn reach(
 /// The walk's integer id of `database`, interning it on first sight.
 fn member_id(members: &mut Vec<Uuid>, ids: &mut BTreeMap<Uuid, u64>, database: Uuid) -> u64 {
     *ids.entry(database).or_insert_with(|| {
-        let id = u64::try_from(members.len()).expect("lineage member index fits in a reach id");
+        let id = members.len() as u64;
         members.push(database);
         id
     })

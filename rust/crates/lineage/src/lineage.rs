@@ -21,6 +21,7 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain;
 mod custody;
 pub mod hold_fence;
@@ -1601,7 +1602,7 @@ pub async fn chain_of(store: &UnitStore, database: Uuid, descent: Descent) -> Re
 pub async fn links_of(store: &UnitStore, database: Uuid, descent: &Descent) -> Result<LossLinks> {
     let seeds = std::iter::once((database, false)).chain(descent.ancestors.iter().map(|&ancestor| (ancestor, true))).collect();
     let mut told: BTreeMap<_, _> = descent.ancestors.iter().enumerate()
-        .map(|(at, &ancestor)| (ancestor, Descent::above(descent.ancestors[at + 1..].to_vec()))).collect();
+        .map(|(at, &ancestor)| (ancestor, Descent::above(descent.ancestors.iter().copied().skip(at + 1).collect()))).collect();
     told.insert(database, descent.clone());
     walk_losses(store, &told, seeds).await
 }
