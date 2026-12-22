@@ -67,6 +67,11 @@ pub enum Compare {
 }
 
 impl Compare {
+    /// Whether the comparison holds between operands ordered so. A `NaN` leaves them unordered, and only `Ne` holds.
+    pub(crate) fn holds_partial(self, ordering: Option<Ordering>) -> bool {
+        ordering.map_or(self == Self::Ne, |ordering| self.holds(ordering))
+    }
+
     pub(crate) fn holds(self, ordering: Ordering) -> bool {
         match self {
             Self::Eq => ordering.is_eq(),

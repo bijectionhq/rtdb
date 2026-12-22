@@ -1,6 +1,6 @@
 //! A predicate over the composed tuples of a join, tested after matching.
 //!
-//! Comparison is total and two-valued: null is below every value and equal to null, so `Not` is exact and an unmatched
+//! Comparison is two-valued: null is below every value and equal to null, and floats follow IEEE 754, so `Not` is exact and an unmatched
 //! left partner tests like any other null. A condition that restricts which partners match belongs to the relation's
 //! own read instead, because under a left join the two answer differently. Computed scalar predicates evaluate through
 //! [`ScalarExpr`](super::tuple_expr::ScalarExpr) and propagate checked arithmetic or cast errors.
@@ -158,7 +158,7 @@ impl<C> TuplePredicate<C> {
                     Operand::Value(constant) => constant,
                     Operand::Column(column) => value(column),
                 };
-                Ok(op.holds(try_compare_values(value(left), right_val)?))
+                Ok(op.holds_partial(try_compare_values(value(left), right_val)?))
             }
             Self::Expr(expr) => expr.holds(value),
             Self::All(terms) => {

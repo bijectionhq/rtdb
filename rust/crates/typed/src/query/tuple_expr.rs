@@ -1,19 +1,20 @@
 //! Passive computed scalar expressions over the composed tuples of a join.
 //!
 //! Expressions evaluate under the relation IR's exact semantics:
-//! - Comparisons are total and two-valued: `Null` is below every non-null value and equal to `Null`,
-//!   `Float64` uses the binary64 total order (`-0 < +0 < +inf < NaN`), and `Decimal` compares numerically
-//!   across scales without rounding.
+//! - Comparisons are two-valued: `Null` is below every non-null value and equal to `Null`, `Decimal` compares
+//!   numerically across scales without rounding, and `Float64` follows IEEE 754, where both zeros are equal and only
+//!   `Ne` holds with a `NaN` side. Keys, groups and orders keep the binary64 total order ([`compare_values`]).
 //! - Logical `And`, `Or` and `Not` follow three-valued SQL logic and short-circuit left-to-right so
 //!   unreachable operands never trigger checked arithmetic errors.
 //! - `Coalesce` and `Case` short-circuit so unreachable branches never evaluate.
-//! - `Membership` tests equality under the total value order, so `Null` matches only a list containing `Null`.
+//! - `Membership` tests the same equality, so `Null` matches only a list containing `Null`.
 //! - Checked arithmetic (`Add`, `Subtract`, `Multiply`, `Divide`, `AddMicros`) returns `Null` on a `Null`
 //!   operand, refuses `Int64`/`Decimal`/`Timestamp` overflow as [`ScalarError::OutOfRange`], returns `Null`
 //!   for integer divide-by-zero and non-finite floating results, and refuses rounding in checked decimal casts
 //!   as [`ScalarError::TypeInexact`].
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_INEXACT, SCALAR_OVERFLOW},
+    filter::Compare,
     model::{F64, MAX_DECIMAL_PRECISION, MAX_FILTER_TERMS, Value},
 };
 use rtdb_value::error::Anomaly;
@@ -307,7 +308,7 @@ impl<C> ScalarExpr<C> {
                 }
                 let mut matched = false;
                 for member in members {
-                    if try_compare_values(&tested, member)?.is_eq() {
+                    if try_compare_values(&tested, member)? == Some(Ordering::Equal) {
                         matched = true;
                     }
                 }
@@ -505,16 +506,19 @@ pub fn compare_values(left: &Value, right: &Value) -> Ordering {
     }
 }
 
-/// Domain-checked relation-IR comparison for scalar comparisons and membership tests.
-/// Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`)
+/// Domain-checked relation-IR order of two operands of a comparison or membership test, `None` where a `NaN` leaves
+/// them unordered. Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`)
 /// instead of falling through to enum-discriminant order.
-pub fn try_compare_values(left: &Value, right: &Value) -> Result<Ordering, ScalarError> {
+pub fn try_compare_values(left: &Value, right: &Value) -> Result<Option<Ordering>, ScalarError> {
     if !same_value_domain(left, right) {
         return Err(ScalarError::Invalid(format!(
             "Cannot compare values of incompatible domains: {left:?} and {right:?}"
         )));
     }
-    Ok(compare_values(left, right))
+    Ok(match (left, right) {
+        (Value::Float64(left), Value::Float64(right)) => left.0.partial_cmp(&right.0),
+        _ => Some(compare_values(left, right)),
+    })
 }
 
 /// Compare two composite key tuples componentwise under [`compare_values`].
@@ -622,17 +626,16 @@ fn eval_apply<'v, C>(
             }
             let left = args[0].eval(read)?;
             let right = args[1].eval(read)?;
-            let ord = try_compare_values(&left, &right)?;
-            let holds = match op {
-                ScalarOp::Eq => ord.is_eq(),
-                ScalarOp::Ne => ord.is_ne(),
-                ScalarOp::Lt => ord.is_lt(),
-                ScalarOp::Le => ord.is_le(),
-                ScalarOp::Gt => ord.is_gt(),
-                ScalarOp::Ge => ord.is_ge(),
+            let compare = match op {
+                ScalarOp::Eq => Compare::Eq,
+                ScalarOp::Ne => Compare::Ne,
+                ScalarOp::Lt => Compare::Lt,
+                ScalarOp::Le => Compare::Le,
+                ScalarOp::Gt => Compare::Gt,
+                ScalarOp::Ge => Compare::Ge,
                 _ => unreachable!(),
             };
-            Ok(Value::Bool(holds))
+            Ok(Value::Bool(compare.holds_partial(try_compare_values(&left, &right)?)))
         }
         ScalarOp::And | ScalarOp::Or => {
             if args.is_empty() {
@@ -1088,6 +1091,26 @@ mod tests {
         assert_eq!(null_cond_case.eval(&read).unwrap(), Value::Int64(99));
     }
 
+    /// Every comparison of two floats is the IEEE 754 one, and membership is its equality.
+    #[test]
+    fn float_comparisons_follow_ieee_754() {
+        let samples = [f64::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f64::INFINITY, f64::NAN];
+        for left in samples {
+            for right in samples {
+                let row = [Value::Float64(F64(left)), Value::Float64(F64(right))];
+                let read = |at: &usize| &row[*at];
+                for (op, holds) in [
+                    (ScalarOp::Eq, left == right), (ScalarOp::Ne, left != right), (ScalarOp::Lt, left < right),
+                    (ScalarOp::Le, left <= right), (ScalarOp::Gt, left > right), (ScalarOp::Ge, left >= right),
+                ] {
+                    assert_eq!(apply(op, vec![col(0), col(1)]).eval(&read).unwrap(), Value::Bool(holds), "{left} {op:?} {right}");
+                }
+                let member = ScalarExpr::Membership { value: Box::new(col(0)), members: vec![row[1].clone()] };
+                assert_eq!(member.eval(&read).unwrap(), Value::Bool(left == right));
+            }
+        }
+    }
+
     #[test]
     fn cross_domain_and_non_comparable_comparisons_refuse() {
         use super::{is_comparable_scalar, same_value_domain, try_compare_values};
@@ -1115,7 +1138,7 @@ mod tests {
         assert!(!same_value_domain(&row[0], &row[3]));
 
         // Exact numeric cross-domain (Int64 vs Decimal) succeeds.
-        assert_eq!(try_compare_values(&row[0], &row[2]).unwrap(), Ordering::Equal);
+        assert_eq!(try_compare_values(&row[0], &row[2]).unwrap(), Some(Ordering::Equal));
         assert_eq!(apply(ScalarOp::Eq, vec![col(0), col(2)]).eval(&read).unwrap(), Value::Bool(true));
 
         // Int64 vs Float64 and Decimal vs Float64 refuse instead of enum-discriminant order.

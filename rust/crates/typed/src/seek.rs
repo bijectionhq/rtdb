@@ -602,7 +602,8 @@ pub fn conjuncts(filter: &Filter) -> impl Iterator<Item = &Filter> {
     })
 }
 
-/// The non-null values required by equality or membership, intersected across conjuncts.
+/// The values equality, membership or a null test require, intersected across conjuncts. Equality and membership hold
+/// on no null, so only the null test pins one.
 fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
     let mut found: Option<BTreeSet<Value>> = None;
     for term in conjuncts(filter) {
@@ -613,6 +614,7 @@ fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
             Filter::In { column: Column::Field(name), values } if name == column => {
                 values.iter().filter(|value| !value.is_null()).cloned().collect()
             }
+            Filter::IsNull(Column::Field(name)) if name == column => BTreeSet::from([Value::Null]),
             _ => continue,
         };
         found = Some(match found {
@@ -1410,6 +1412,12 @@ mod tests {
             vec![Value::Binary(vec![1]), Value::Int64(3)],
             vec![Value::Binary(vec![2]), Value::Int64(3)],
         ]));
+        let null = Filter::IsNull(Column::Field("part".into()));
+        let one = Filter::Compare { column: Column::Field("rank".into()), op: Compare::Eq, value: Value::Int64(3) };
+        let nulls = Filter::And(vec![null.clone(), one.clone()]);
+        assert_eq!(spatial_prefixes(&fields, Some(&nulls)), Some(vec![vec![Value::Null, Value::Int64(3)]]));
+        let neither = Filter::And(vec![null, Filter::In { column: Column::Field("part".into()), values: vec![Value::Null] }, one]);
+        assert_eq!(spatial_prefixes(&fields, Some(&neither)), Some(Vec::new()), "a membership test holds on no null");
     }
 
     #[test]
