@@ -40,12 +40,16 @@ is that some registered object reaches the cut. An object that opens without
 an entry is no licence: a collection may take it before the drop lands
 (`unregisteredLoses`).
 
-`Move.release` carries what production owes. `RootRegister::for_writer` at a
-new epoch keeps a logged entry only through the recovered history, and
-`RootRegister::park` keeps the park's own entry alone. That the history holds
-the entry or a further one, and that a park is the furthest, is shown by
-neither contract. Removing the register of a disposed database is not a move
-here, because nothing recovers that database.
+`Move.edit` is one write of `CollectionRecords::edit_roots`, and `Kept` is the
+contract it cites. In production `Kept` is `boundary::reaches`. The function
+`RootRegister::keeps_newest` decides it from the two newest entries (`newest`),
+and `edit_roots` refuses any other edit before it is sent. The postconditions
+of `RootRegister::for_writer` and `RootRegister::park` give `Kept` when the
+recovered history carries the logged entries (`winners::carried`) and when no
+entry lies past the park. The async callers supply those two facts, and no
+Verus proof reaches them. That every entry an edit leaves has a stored object
+stays a premise of `Move.edit`. Removing the register of a disposed database is
+not a move here, because nothing recovers that database.
 
 Scope. The entries are one decoded observation of the register. `RootRegister`
 also requires covered roots to ascend strictly by position, so it holds at most
@@ -261,14 +265,29 @@ structure Shelf (D : Type) where
   registered : Entry D → Prop
   stored : Entry D → Prop
 
-/-- One change. An entry leaves the register only behind another at or beyond
-its cut, and an object is collected only once no entry names it. -/
+/-- The contract of a register edit, `boundary::reaches`: every entry has one
+at or beyond its cut afterwards. -/
+def Kept (old next : Entry D → Prop) : Prop :=
+  ∀ e, old e → ∃ further, next further ∧ e.cut ≤ further.cut
+
+/-- `RootRegister::keeps_newest`: comparing the newest entries decides the
+contract. -/
+theorem newest {old next : Entry D → Prop} {held kept : Entry D} (named : old held)
+    (top : ∀ e, old e → e.cut ≤ held.cut) (last : next kept)
+    (high : ∀ e, next e → e.cut ≤ kept.cut) : Kept old next ↔ held.cut ≤ kept.cut := by
+  constructor
+  · intro contract
+    obtain ⟨further, there, beyond⟩ := contract held named
+    exact Nat.le_trans beyond (high further there)
+  · intro beyond e there
+    exact ⟨kept, last, Nat.le_trans (top e there) beyond⟩
+
+/-- One change. An edit of the register keeps the contract, and an object is
+collected only once no entry names it. -/
 inductive Move (s : Shelf D) : Shelf D → Prop
   | upload (e : Entry D) : Move s ⟨s.registered, fun x => s.stored x ∨ x = e⟩
-  | register (e : Entry D) (there : s.stored e) : Move s ⟨fun x => s.registered x ∨ x = e, s.stored⟩
-  | release (e further : Entry D) (named : s.registered further) (there : s.stored further)
-      (other : further ≠ e) (beyond : e.cut ≤ further.cut) :
-      Move s ⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩
+  | edit (next : Entry D → Prop) (kept : Kept s.registered next)
+      (there : ∀ e, next e → s.stored e) : Move s ⟨next, s.stored⟩
   | collect (e : Entry D) (free : ¬ s.registered e) :
       Move s ⟨s.registered, fun x => s.stored x ∧ x ≠ e⟩
 
@@ -286,14 +305,9 @@ theorem reachingStable (n : Nat) : Stable Move (Reaching (D := D) n) := by
   obtain ⟨x, named, there, reaches⟩ := held
   cases move with
   | upload _ => exact ⟨x, named, Or.inl there, reaches⟩
-  | register _ _ => exact ⟨x, Or.inl named, there, reaches⟩
-  | release e further next stored other beyond =>
-    rcases Classical.em (x = e) with same | differs
-    · have low : n ≤ e.cut := by
-        rw [← same]
-        exact reaches
-      exact ⟨further, ⟨next, other⟩, stored, Nat.le_trans low beyond⟩
-    · exact ⟨x, ⟨named, differs⟩, there, reaches⟩
+  | edit next kept stored =>
+    obtain ⟨further, after, beyond⟩ := kept x named
+    exact ⟨further, after, stored further after, Nat.le_trans reaches beyond⟩
   | collect e free =>
     refine ⟨x, named, ⟨there, fun same => free ?_⟩, reaches⟩
     rw [← same]
@@ -325,13 +339,20 @@ theorem Trim.licence {book : List (Entry D)} {store : Store A D} {ref : RootRef 
 /-- The entry a drop was decided on can leave the register before the drop
 lands. The licence stands, because a further entry took its place. -/
 theorem ownEntryEnds {s : Shelf D} {e further : Entry D} (named : s.registered e)
-    (there : s.stored e) (next : s.registered further) (stored : s.stored further)
+    (stored : ∀ x, s.registered x → s.stored x) (next : s.registered further)
     (other : further ≠ e) (beyond : e.cut ≤ further.cut) :
     ∃ t, Move s t ∧ ¬ t.registered e ∧ recovery.Licence Move (fun p => p ≤ e.cut) t := by
+  have kept : Kept s.registered (fun x => s.registered x ∧ x ≠ e) := by
+    intro x there
+    rcases Classical.em (x = e) with same | differs
+    · refine ⟨further, ⟨next, other⟩, ?_⟩
+      rw [same]
+      exact beyond
+    · exact ⟨x, ⟨there, differs⟩, Nat.le_refl _⟩
   have move : Move s ⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩ :=
-    .release e further next stored other beyond
+    .edit _ kept (fun x left => stored x left.1)
   have given : recovery.Licence Move (fun p => p ≤ e.cut) s :=
-    licensed ⟨e, named, there, Nat.le_refl _⟩
+    licensed ⟨e, named, stored e named, Nat.le_refl _⟩
   exact ⟨⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩, move, fun still => still.2 rfl, given.later (Later.one move)⟩
 
 /-- The object opens and no entry names it. The drop is harmless in the state

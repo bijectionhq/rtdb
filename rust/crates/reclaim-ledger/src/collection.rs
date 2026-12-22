@@ -1034,6 +1034,11 @@ impl<'a> CollectionRecords<'a> {
     ///   of them lands and the loser's next pass observes the winner. The exact predecessor still standing leaves
     ///   the send in flight and surfaces `OUTCOME_UNKNOWN` to the caller, whose retry schedules another identity
     ///   under the same predecessor, of which at most one lands.
+    ///
+    /// An edit that would lower the newest covered cut is refused as `ROOT_REGRESSED` before any send, and the stored
+    /// register stands. A log prefix may already have gone on that cut. The refusal does not depend on timing, so this
+    /// command never retries it. Two edits can meet it. A takeover whose replay lacks the newest covered root fails its
+    /// open or restore, which withdraws the writer. A park sealed below that root fails after the writer has left.
     async fn edit_roots<T>(
         &self, database: Uuid, epoch: u64, edit: impl Fn(&mut RootRegister) -> Result<T>,
     ) -> Result<T> {
@@ -1075,6 +1080,14 @@ impl<'a> CollectionRecords<'a> {
             let answer = edit(&mut next)?;
             if &next == current { return Ok(answer); }
             let write = RootWrite::schedule(&next, observed.as_ref())?;
+            if !current.keeps_newest(&next) {
+                let newest = |register: &RootRegister| register.covered.last().map(|entry| entry.root.0);
+                return Err(Anomaly::from_code(
+                    crate::errors::ROOT_REGRESSED,
+                    format!("Epoch {epoch} would move the newest covered root of {database} from {:?} back to {:?}",
+                        newest(current), newest(&next)),
+                ));
+            }
             match write.send(self.store, &key).await? {
                 RootSend::Applied => return Ok(answer),
                 RootSend::Refused => {}
@@ -1105,6 +1118,8 @@ impl<'a> CollectionRecords<'a> {
         }).await
     }
 
+    /// Installs a register outright. One that ends below the stored register replaces it through a deletion, since no
+    /// edit may lower the newest covered cut.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn write_root_register(
         &self, database: Uuid, epoch: u64, live: impl IntoIterator<Item = RegisteredRoot>,
@@ -1114,8 +1129,12 @@ impl<'a> CollectionRecords<'a> {
         let mut pending: Vec<_> = pending.into_iter().filter(|root| !covered.iter().any(|entry| entry.root == *root)).collect();
         covered.sort_by_key(|entry| entry.root);
         pending.sort();
+        let next = RootRegister { epoch, covered, pending };
+        if self.read_root_register(database).await?.is_some_and(|held| held.permits(epoch) && !held.keeps_newest(&next)) {
+            delete_missing_ok(self.store, &CollectionKey::RootRegister { database }.encode()?).await?;
+        }
         self.edit_roots(database, epoch, |current| {
-            *current = RootRegister { epoch, covered: covered.clone(), pending: pending.clone() };
+            *current = next.clone();
             Ok(())
         }).await
     }
@@ -3675,6 +3694,43 @@ mod tests {
         assert_eq!(current.pending, [pending, replacement]);
         records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&logged(replacement), Some(replacement), None, &required)).await.unwrap();
         assert_eq!(records.read_root_register(db).await.unwrap().unwrap().root_published().collect::<Vec<_>>(), [replacement]);
+    }
+
+    /// A takeover whose replay lacks the newest covered root, and a park below it, would let the root go that an
+    /// earlier trim rests on. Both are refused with the stored bytes untouched, and the replay that holds the root lands.
+    #[tokio::test]
+    async fn an_edit_that_lowers_the_newest_covered_cut_is_refused_and_leaves_the_register() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
+        let (older, newest) = ((4, [1; 32]), (7, [2; 32]));
+        let required = BTreeSet::new();
+        let mut history = logged(older);
+        history.publish(8, newest).unwrap();
+        history.cover(9, 8, newest).unwrap();
+        let open = async |epoch, history: &RootHistory| records.register_writer_roots(
+            db, AppendAuthority::fixture(epoch), &WriterRoots::fixture(history, None, None, &required),
+        ).await;
+        open(2, &history).await.unwrap();
+        let stored = store.get_tagged(&key).await.unwrap().unwrap();
+
+        for short in [RootHistory::default(), logged(older)] {
+            let refused = open(3, &short).await.unwrap_err();
+            assert_eq!(refused.code, crate::errors::ROOT_REGRESSED);
+            assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored);
+        }
+        open(2, &RootHistory::default()).await.unwrap();
+        assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored, "the same epoch keeps its own entries");
+        let parked = records.edit_roots(db, 3, |current| { current.park(3, test_seal(older)); Ok(()) }).await.unwrap_err();
+        assert_eq!(parked.code, crate::errors::ROOT_REGRESSED);
+        assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored);
+
+        open(3, &history).await.unwrap();
+        let held = records.read_root_register(db).await.unwrap().unwrap();
+        assert_eq!((held.epoch, held.root_published().collect::<Vec<_>>()), (3, vec![newest]));
+        records.edit_roots(db, 4, |current| { current.park(4, test_seal(newest)); Ok(()) }).await.unwrap();
+        assert!(records.registered_root(db, newest.0, newest.1).await.unwrap());
     }
 
     #[tokio::test]

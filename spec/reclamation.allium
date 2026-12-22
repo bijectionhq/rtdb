@@ -426,6 +426,7 @@ entity SegmentRetirement {
 --   lease: a history pin, cursor hold or reader lease holds its root until its witnessed lapse, and the published reader lease floor bounds root retirement; owner the fold's pins and the RootPublish.
 --   reclamation: a segment drop rests on a published root (SegmentRetirement.DropRestsOnAPublishedRoot); a segment key's leases hold its plaintext until the witnessed deadline stored on settlement.
 -- The root register is one durable register command (Rust CollectionRecords::edit_roots, Lean RTDB.System.Multi.DurableRegister).
+-- No edit lowers the newest covered cut (Rust RootRegister::keeps_newest): one that would is refused before any send and the stored register stands, so a trim decided on an entry keeps a covered root at or beyond its cut.
 -- Every logical edit schedules fresh stored bytes carrying a fresh write identity under the observed tag and write identity, so equal registers written by distinct edits never share bytes or a content-derived tag while the register exists.
 -- The stored bytes are the format, the write identity and the register fields in fixed order, each at a fixed width or behind its count (Rust collection::codec).
 -- Published roots are stored by position and held roots by position, then catalog, so the order carries no information.

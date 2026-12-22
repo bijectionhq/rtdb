@@ -2048,6 +2048,7 @@
    "rtdb/root-overtaken",
    "rtdb/root-registry",
    "rtdb/root-registry-format",
+   "rtdb/root-regressed",
    "rtdb/root-unsettled",
    "rtdb/row-index",
    "rtdb/run-end-fields",

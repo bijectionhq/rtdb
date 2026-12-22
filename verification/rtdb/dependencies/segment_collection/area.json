@@ -331,6 +331,7 @@
     "proof::register::RootRegister::promotion_consistent": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::may_retry": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::retry_preserves": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::register::RootRegister::keeps_newest": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::permits": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::pending_slot": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -387,6 +388,8 @@
     "proof::register::RootRegister::winner_at": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::same_winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::writer_retry": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::winners::crowned": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::winners::retained": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::available": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::retain": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::request": "rust/crates/reclaim-ledger/src/collection/winners.rs",
@@ -4735,6 +4738,40 @@
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "park",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "newest_oldest": {
+      "defect": "The regression check reads the oldest covered cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "self.covered[held - 1].root.0 <=",
+          "replace": "self.covered[0].root.0 <="
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "keeps_newest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "newest_equal": {
+      "defect": "The regression check refuses an edit that keeps the newest cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "self.covered[held - 1].root.0 <=",
+          "replace": "self.covered[held - 1].root.0 <"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "keeps_newest",
+          "category": "assertion failed"
         }
       ]
     },

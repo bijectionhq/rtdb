@@ -220,6 +220,9 @@ Every root-register edit goes through one passive command, `CollectionRecords::e
 An equal register written by another edit therefore never shares stored bytes or a content-derived tag, so a delayed send scheduled against an earlier revision (for example a first-split release against a hold that was released and taken again) is refused.
 A lost reply is settled by one read-back of the same key through Logkeeper's `settle_tagged_mutation`: the edit's own stored bytes return its answer, another write or absence recomputes the edit, and a still-standing predecessor surfaces `OUTCOME_UNKNOWN`.
 The command never credits an edit from an equal decoded register.
+No edit lowers the newest covered cut: `RootRegister::keeps_newest` compares the two newest entries, and `edit_roots` refuses the write with `rtdb/root-regressed` before it is sent.
+A takeover carries every sealed entry itself and every logged one through its replay, and a park's seal ends at or past every applied record, so neither meets the refusal while the log keeps what it acknowledged.
+A refused takeover fails to open and withdraws its writer. Only disposal removes a register.
 A caller names its writer epoch with `rtdb_log::AppendAuthority`, which other crates obtain only from an observed head or from the head a seal replaces.
 A fenced writer still holds the lower epoch it installed, so the register compares the epoch on every pass.
 `WriterRoots` carries the history, newest root, proposed upload and required positions of one opened writer, so an edit cannot combine two openings.

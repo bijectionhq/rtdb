@@ -1068,6 +1068,8 @@ class HistoryShellTests(ShellCase):
              "let mut next = initial.clone();\n            let answer = edit(&mut next)?;"),
             ("each contested writer edit uses its own epoch checked register, tag and write identity",
              "if !current.permits(epoch) {", "if false {"),
+            ("an edit that lowers the newest covered cut is refused before its send",
+             "if !current.keeps_newest(&next) {", "if false {"),
             ("checkpoint winners are unique and ordered before indexed reuse",
              "self.open(through).ok_or_else(malformed)", "self.open(u64::MAX).ok_or_else(malformed)"),
             ("writer checkpoint and register share the requested floors and segment predecessors",

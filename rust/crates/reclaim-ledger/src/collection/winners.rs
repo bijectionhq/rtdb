@@ -11,7 +11,7 @@ use super::register::{CoveredRoot, ImageConstraint, RegisteredEntry, RegisteredR
 #[cfg(not(verus_keep_ghost))]
 use crate::root_history::RootHistory;
 #[cfg(verus_keep_ghost)]
-use super::{boundary::positioned, coverage::{self, RootHistory}, projection};
+use super::{boundary::{positioned, reaches}, coverage::{self, RootHistory}, projection};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
@@ -167,6 +167,57 @@ pub(super) open spec fn selects(
         if requested.contains(p) || greatest(prior, all, replay, p) { winner(prior, all, replay, p) }
         else { None }
     &&& forall|p: u64| #[trigger] greatest(out, true, replay, p) == #[trigger] greatest(prior, all, replay, p)
+}
+
+// The replay holds a covered root at or beyond every entry that the
+// takeover does not carry over itself.
+pub(super) open spec fn carried(prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>) -> bool {
+    forall|i: int| 0 <= i < prior.len() ==> eligible(#[trigger] prior[i], all)
+        || exists|j: int| 0 <= j < replay.len() && prior[i].root.0 <= (#[trigger] replay[j]).root.0
+}
+
+proof fn crowned(prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, at: u64) -> (top: u64)
+    requires winner(prior, all, replay, at).is_some(),
+    ensures top >= at, greatest(prior, all, replay, top),
+    decreases u64::MAX - at,
+{
+    if greatest(prior, all, replay, at) { at } else {
+        let p = choose|p: u64| p > at && (#[trigger] winner(prior, all, replay, p)).is_some();
+        assert(p > at && winner(prior, all, replay, p).is_some());
+        crowned(prior, all, replay, p)
+    }
+}
+
+proof fn retained(
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, wanted: Set<u64>, out: Seq<RegisteredEntry>,
+)
+    requires
+        positioned(prior), carried(prior, all, replay),
+        selects(prior, all, replay, wanted, out),
+    ensures reaches(prior, out),
+{
+    assert forall|i: int| 0 <= i < prior.len() implies exists|j: int| 0 <= j < out.len()
+        && (#[trigger] prior[i]).root.0 <= (#[trigger] out[j]).root.0 by {
+        let at = prior[i].root.0;
+        let from = if eligible(prior[i], all) { at } else {
+            let j = choose|j: int| 0 <= j < replay.len() && at <= (#[trigger] replay[j]).root.0;
+            replay[j].root.0
+        };
+        if eligible(prior[i], all) {
+            found(prior, at, i);
+            assert(offered(prior, all, at) == Some(prior[i]));
+        } else {
+            let j = choose|j: int| 0 <= j < replay.len() && at <= (#[trigger] replay[j]).root.0;
+            assert(holds(replay, from, j));
+            assert(lookup(replay, from).is_some());
+        }
+        assert(winner(prior, all, replay, from).is_some());
+        let top = crowned(prior, all, replay, from);
+        assert(lookup(out, top) == winner(prior, all, replay, top));
+        let k = choose|k: int| holds(out, top, k);
+        assert(holds(out, top, k));
+        assert(at <= out[k].root.0);
+    }
 }
 
 // One source is read up to a cut.
@@ -521,6 +572,7 @@ pub(super) open spec fn reply(
 impl RootRegister {
     /// Select from the register actually observed for this edit. A
     /// requested position can be consumed only once, including on replay.
+    /// The newest cut stands if the replay carries every entry a takeover drops.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
             self.consistent(), self.epoch <= epoch,
@@ -537,6 +589,8 @@ impl RootRegister {
             forall|r: RegisteredRoot| #[trigger] out.0.withheld(r) ==
                 (((self.epoch == epoch && self.withheld(r) && required@.contains(r.0))
                     || newest == Some(r) || staging == Some(r)) && out.0.lookup(r).is_none()),
+            carried(self.covered@, self.epoch == epoch, history.covered@)
+                ==> reaches(self.covered@, out.0.covered@),
     ))]
     pub(super) fn for_writer(
         &self, epoch: u64, history: &RootHistory, newest: Option<RegisteredRoot>,
@@ -556,6 +610,9 @@ impl RootRegister {
                 assert(targets.contains(root.0));
                 answered(self.covered@, same_epoch, history.covered@, targets, next.covered@, root.0);
                 next.winner_record(root.0);
+            }
+            if carried(self.covered@, same_epoch, history.covered@) {
+                retained(self.covered@, same_epoch, history.covered@, targets, next.covered@);
             }
         }
         (next, answer)

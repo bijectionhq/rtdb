@@ -25,6 +25,13 @@ pub(super) open spec fn positioned(entries: Seq<RegisteredEntry>) -> bool {
         #[trigger] entries[i].root.0 < #[trigger] entries[j].root.0
 }
 
+// Every covered cut has one at or beyond it after the edit. A trim decided
+// on an old entry then still has a covered root that answers for it.
+pub(super) open spec fn reaches(old: Seq<RegisteredEntry>, new: Seq<RegisteredEntry>) -> bool {
+    forall|i: int| 0 <= i < old.len() ==> exists|j: int| 0 <= j < new.len()
+        && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0
+}
+
 impl RootRegister {
     pub(super) closed spec fn newer(self, at: u64) -> bool {
         exists|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root.0 > at
@@ -535,6 +542,43 @@ impl RootRegister {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.epoch <= epoch)))]
     pub(super) fn permits(&self, epoch: u64) -> bool { self.epoch <= epoch }
 
+    /// Whether `next` still covers a root at or beyond every cut this register covers.
+    /// The newest entry is stored last, so the two newest cuts decide it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.consistent(), next.consistent(),
+        ensures out == reaches(self.covered@, next.covered@),
+    ))]
+    pub(super) fn keeps_newest(&self, next: &Self) -> bool {
+        let held = self.covered.len();
+        let kept = next.covered.len();
+        if held == 0 { return true; }
+        if kept == 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(self.covered@[0].root.0 >= 0); }
+            return false;
+        }
+        let out = self.covered[held - 1].root.0 <= next.covered[kept - 1].root.0;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let old = self.covered@;
+            let new = next.covered@;
+            if out {
+                assert forall|i: int| 0 <= i < old.len() implies exists|j: int| 0 <= j < new.len()
+                    && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0 by {
+                    if i < held - 1 { assert(old[i].root.0 < old[held - 1].root.0); }
+                    assert(old[i].root.0 <= new[kept - 1].root.0);
+                }
+            } else {
+                assert forall|j: int| 0 <= j < new.len() implies
+                    (#[trigger] new[j]).root.0 < old[held - 1].root.0 by {
+                    if j < kept - 1 { assert(new[j].root.0 < new[kept - 1].root.0); }
+                }
+                assert(!reaches(old, new));
+            }
+        }
+        out
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires self.consistent(), old(next).consistent(), old(next).pending@.len() == 0,
             btree_set_inv(required),
@@ -634,7 +678,8 @@ impl RootRegister {
         (next, winner)
     }
 
-    /// Parking replaces the writer's obligations with one installed head.
+    /// Parking replaces the writer's obligations with one installed head. It
+    /// keeps the newest cut exactly when no covered root lies past that head.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).epoch <= epoch, record.well_formed(),
         ensures
@@ -647,6 +692,7 @@ impl RootRegister {
                 Coverage::Seal { object } => Some(object),
                 _ => None,
             }),
+            reaches(old(self).covered@, final(self).covered@) == !old(self).newer(record.root.0),
     ))]
     pub(super) fn park(&mut self, epoch: u64, record: CoveredRoot) {
         self.epoch = epoch;
@@ -658,6 +704,18 @@ impl RootRegister {
             assert(self.covered@ =~= seq![record.observation()]);
             self.position_of(0);
             self.publication_at(0);
+            let prior = old(self).covered@;
+            assert(self.covered@[0].root == record.root);
+            if old(self).newer(record.root.0) {
+                let i = choose|i: int| 0 <= i < prior.len() && prior[i].root.0 > record.root.0;
+                assert(prior[i].root.0 > record.root.0);
+                assert(!reaches(prior, self.covered@));
+            } else {
+                assert forall|i: int| 0 <= i < prior.len() implies exists|j: int| 0 <= j < self.covered@.len()
+                    && (#[trigger] prior[i]).root.0 <= (#[trigger] self.covered@[j]).root.0 by {
+                    assert(prior[i].root.0 <= self.covered@[0].root.0);
+                }
+            }
         }
     }
 

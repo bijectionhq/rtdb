@@ -1964,8 +1964,14 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(lean): state the reader floor and the trim basis as `Logkeeper.Licence`.
   Unbuilt.
   Owes: Lean `RTDB.Reclaim.ReleaseBeforeDeletion` (`Closed.licence`, `sent`, `late_session_loses`), `RTDB.System.Multi.RegisteredDrop` (`reachingStable`, `Trim.licence`, `unregisteredLoses`) and `check_inventory.py`.
-  Open: `RootRegister::for_writer` and `RootRegister::park` do not state that the newest covered cut never falls.
-  By reading, their callers ensure it: a successor replays the acknowledged `RootCovered` record, and a park's seal ends at or past every applied record.
+  The register's side is stated by the next entry.
+
+- fix(reclaim-ledger): refuse a root register edit that lowers the newest covered cut.
+  Nothing was compiled, tested or proved. `tools/crate-graph/persisted-names.json` holds the new error code by hand.
+  Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-fold-persisted -p rtdb-erasure -p rtdb-writer -p rtdb-maintenance`, whose fixtures now delete a register before lowering it,
+  the Verus area `segment_collection` (`RootRegister::{keeps_newest,park,for_writer}`, `winners::{crowned,retained}`) with its controls `newest_oldest` and `newest_equal`,
+  the Lean module `RTDB.System.Multi.RegisteredDrop` (`newest`, `reachingStable`, `ownEntryEnds`), the `registered-retained-roots` shell gate with its control, and `check_inventory.py`.
+  Open: the async callers are outside Verus, so `winners::carried` and the park's bound are argued by reading and enforced by the refusal.
 
 - verify(lean): make the root register an instance of `Logkeeper.Seat`.
   Unbuilt.

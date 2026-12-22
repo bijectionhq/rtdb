@@ -6,5 +6,7 @@ pub const RETIREMENT_FORMAT: Code = Code::new("rtdb/retirement-format", Kind::Un
 pub const RETIREMENT_RECORD: Code = Code::new("rtdb/retirement-record", Kind::Fault(FaultKind::Internal));
 pub const ROOT_REGISTRY: Code = Code::new("rtdb/root-registry", Kind::Fault(FaultKind::Internal));
 pub const ROOT_REGISTRY_FORMAT: Code = Code::new("rtdb/root-registry-format", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// An edit would leave a `RootRegister` without a covered root at or beyond its newest one.
+pub const ROOT_REGRESSED: Code = Code::new("rtdb/root-regressed", Kind::Fault(FaultKind::Regressed));
 /// A stale writer epoch tried to overwrite a `RootRegister`.
 pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));
