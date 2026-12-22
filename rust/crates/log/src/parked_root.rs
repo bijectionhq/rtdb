@@ -130,7 +130,7 @@ impl DatabaseLog {
 /// What a park seals: the encoded root, exact at an end that was compared.
 ///
 /// This crate cannot read the root's bytes, so [`Self::cut`] takes their position from the caller. Only the writer's
-/// `CutRoot::park` calls it, and a source rule refuses any other caller.
+/// `CutRoot::park` calls it, on a root that only the writer cuts, and a source rule refuses any other caller.
 #[derive(Clone, Debug)]
 pub struct ParkedRoot {
     root: Bytes,

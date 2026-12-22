@@ -12,6 +12,7 @@
     "rust/crates/erase-ledger/src/erase_ledger.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/flush/cut_root.rs",
     "rust/crates/writer/src/pipeline/fork/boundary.rs",
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",

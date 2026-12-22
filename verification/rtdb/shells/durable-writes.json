@@ -93,7 +93,7 @@
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
         "rust/crates/*/src/**/test_support.rs",
-        "rust/crates/writer/src/pipeline/flush.rs",
+        "rust/crates/writer/src/pipeline/flush/cut_root.rs",
         "rust/crates/writer/src/pipeline/park.rs",
         "rust/crates/writer/src/pipeline/restore.rs"
       ],

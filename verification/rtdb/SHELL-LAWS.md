@@ -37,6 +37,11 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | --- | --- |
 | `UnreadAdmission has a private field and one construction site` | `UnreadAdmission` is private to `reclaim/src/admission.rs`, and `UnreadAdmission::decide` is the one function there that makes one, from the kernel's own step. It is no longer `Copy`. `MarkCloseAdmission` beside it follows the same rule. |
 
+| Prior law of `checkpoint-made` | What enforces it now |
+| --- | --- |
+| `one place makes a cut root` | The field of `CutRoot` is private to `writer/src/pipeline/flush/cut_root.rs`, which holds `cut_root` and `park` and nothing else. The rest of the flush cannot make one. |
+| `a parked root is made in one place there` | `ParkedRoot::cut` is reached from that module alone: the law `only the writer's cut root makes a parked root` now excludes only it. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

@@ -258,8 +258,13 @@
       ],
       "require": {
         "an upload that can hold a row is claimed to a keeper's deadline or refused": "async fn upload_lease_expires\\(&self\\) -> Result<u64> \\{\\s*let now = self\\.upload_time\\(\\)\\?\\.witness_scope\\(\\)\\.await\\?;\\s*let deadline = [^;]+WRITER_UPLOAD_LEASE\\)\\?\\.as_micros\\(\\);\\s*u64::try_from\\(deadline\\)\\.ok\\(\\)\\.filter\\(\\|expires\\| \\*expires > 0\\)\\.ok_or_else",
-        "a parked root's pages are written under a claim that ends and outlasts their registration": "let publication = self\\.database\\.flush_read\\(\\)\\.publications_under_leased\\(writer_epoch, upload_expires\\)\\?\\.publication\\(\\);\\s*let image = RootImage::write\\([\\s\\S]*?register_pending\\(writer_epoch, &root_publish, prepared\\)\\.await\\?;\\s*(?://[^\\n]*\\s+)*if !self\\.database\\.flush_read\\(\\)\\.has_upload_lease_margin\\(upload_expires\\)\\.await\\? \\{\\s*return Err",
         "a resumed residual sweep stops at the end of its trim basis": "let\\s+drop_limit\\s+=\\s+self\\.basis\\.limit\\(database\\.drop_limit\\(\\)\\?\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/flush/cut_root.rs"],
+      "require": {
+        "a parked root's pages are written under a claim that ends and outlasts their registration": "let publication = self\\.database\\.flush_read\\(\\)\\.publications_under_leased\\(writer_epoch, upload_expires\\)\\?\\.publication\\(\\);\\s*let image = RootImage::write\\([\\s\\S]*?register_pending\\(writer_epoch, &root_publish, prepared\\)\\.await\\?;\\s*(?://[^\\n]*\\s+)*if !self\\.database\\.flush_read\\(\\)\\.has_upload_lease_margin\\(upload_expires\\)\\.await\\? \\{\\s*return Err"
       }
     },
     {

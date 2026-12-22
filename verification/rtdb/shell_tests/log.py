@@ -1649,11 +1649,6 @@ class LogShellTests(ShellCase):
             ("only a test names an end that was not compared",
              "    #[cfg(any(test, feature = \"test-fixtures\"))]\n    pub fn assumed(through: Lsn, chain: Digest32)",
              ("    pub fn assumed(through: Lsn, chain: Digest32)",)),
-            ("one place makes a cut root", "    fn deref(&self) -> &RootRef { &self.0 }\n}\n\nimpl CutRoot {",
-             ("    fn deref(&self) -> &RootRef { &self.0 }\n}\n\nimpl CutRoot {\n    pub fn trust(root: RootRef) -> Self { CutRoot(root) }\n",)),
-            ("a parked root is made in one place there", "        rtdb_log::ParkedRoot::cut(root, self.through, self.last_masking, end)",
-             ("        let _ = rtdb_log::ParkedRoot::cut(root.clone(), end.through(), self.last_masking, end);\n"
-              "        rtdb_log::ParkedRoot::cut(root, self.through, self.last_masking, end)",)),
             ("one comparison makes what continues a loss", "        Some(Self { successor, durable: given_up.or(durable) })\n    }",
              ("        Some(Self { successor, durable: given_up.or(durable) })\n    }\n\n    pub fn trust(successor: (PoolId, DbId), durable: Option<Checkpoint>) -> Self { Self { successor, durable } }",)),
             ("a prepared park is built there only for its digest", "    let envelope = SealEnvelope::new(db, expected, cut).with_annex(annex.clone());",

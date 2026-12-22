@@ -1855,6 +1855,8 @@ class WriterShellTests(ShellCase):
              "stream.require_aligned()?.own_lsn(frontier)?", "Lsn(frontier.0)"),
             ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
              "claim_log_tail(self.database, self.through, &keys)", "claim_log_tail(self.database, Lsn(self.frontier.0), &keys)"),
+            ("a parked root takes the masking mark of the erases below it",
+             "image.publish(covered, told, end,", "image.publish(covered, since_told, end,"),
             ("every new root of a writer takes the masking mark of the erases below it",
              "require_told_root(told, covered.database(), covered.through())?;\n",
              ""),
