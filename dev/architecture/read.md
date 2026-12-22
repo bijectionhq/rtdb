@@ -454,6 +454,8 @@ The read counts logical candidates independent of the number of files.
 `typed/src/ordered_merge.rs` owns that merge for the general reader, index-only rows and late materialization.
 `ordered_merge/page.rs` clips each planned range at a position, after it for a continuation and through it for a footprint.
 A page followed by its continuation gives the rows of one unbounded read at the cut, once each.
+The encodings of indexed values and ids are prefix-free and sort as the values do, so an entry's suffix is its row's position.
+A continuation inside one row resumes at the slice with the next valid start.
 Late materialization refuses a candidate that names two instances.
 Its candidate holds every entry at one suffix and place, so a row limit or work bound never falls inside a tie, and the slices of a row ascend by valid start.
 A range whose next key precedes the one it just gave is refused as a corrupt section.
@@ -462,7 +464,9 @@ At the ordinary page work bound, `ordered_answer` has drained all equal suffix a
 `page::stops_short` makes this stop decision for all three row readers.
 One pending merge head establishes that work remains, without allocating its group or finding a passing row.
 The fragment retains the full planned ranges and continues after the last examined candidate.
-An empty merge is terminal here, while strictly funded subject reads still stop at their allowance.
+An empty merge is terminal here.
+A strictly funded subject read stops at its allowance whether or not candidates remain (`page::stops_at_allowance`), so its last page can be empty.
+Replay reaches the bound with the pending candidate in hand, so it stops where serving did.
 An ordinary count or byte overflow instead clips the ranges through the excluded match and resumes after the last delivered row.
 A sparse fragment can contain no matches.
 The continuation routes back to the exact retained cut and binds the query, section generation, restore incarnation, erasure admission and effective read scope.

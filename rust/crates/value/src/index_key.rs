@@ -40,8 +40,10 @@ impl FieldValue<'_> {
 }
 
 mod bound;
+mod field;
 mod ordered;
 pub use bound::successor;
+use field::{Scalar, append_scalar, signed_order};
 pub use ordered::{ordered_bytes, ordered_place};
 
 #[inline]
@@ -130,52 +132,41 @@ pub fn prefix_range(prefix: Vec<u8>) -> KeyRange {
 }
 
 /// A signed instant or integer as eight bytes ordered as the numbers are.
-pub fn ordered_instant(micros: i64) -> [u8; 8] { ((micros as u64) ^ (1 << 63)).to_be_bytes() }
+pub fn ordered_instant(micros: i64) -> [u8; 8] { crate::big_endian::encode(signed_order(micros)) }
 
 /// An f64 as eight bytes ordered by the total order.
 pub fn ordered_float(float: f64) -> [u8; 8] { crate::float_order::f64_key(float).to_be_bytes() }
 
-/// Appends the ordered form of one indexed value: a tag ordering the variants, then a body ordered within it and
-/// prefix-free. `false` for a value no ordered key holds (a vector, a point, a list or a struct).
+/// Appends the ordered form of one indexed value ([`append_scalar`]). Every NaN has one form, which sorts last.
+/// `false` for a value no ordered key holds (a decimal, a vector, a point, a geometry, a list or a struct), which appends nothing.
 pub fn ordered_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
-    append_field(value, out, ordered_float)
+    append_field(value, out, crate::float_bits::key)
 }
 
 /// Encodes a scalar in the stable Total ledger or residual index payload format.
 /// The format retains the original NaN bits, including group addresses whose source rows are gone.
 pub fn retained_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
-    append_field(value, out, |float| {
-        let bits = float.to_bits();
-        (if bits >> 63 == 0 { bits ^ (1 << 63) } else { !bits }).to_be_bytes()
-    })
+    append_field(value, out, |bits| if bits >> 63 == 0 { bits ^ (1 << 63) } else { !bits })
 }
 
-fn append_field(value: &FieldValue<'_>, out: &mut Vec<u8>, float_key: impl FnOnce(f64) -> [u8; 8]) -> bool {
-    match value {
-        FieldValue::Null => out.push(1),
-        FieldValue::Bool(flag) => out.extend_from_slice(&[2, u8::from(*flag)]),
-        FieldValue::Int64(number) => { out.push(3); out.extend_from_slice(&ordered_instant(*number)); }
-        FieldValue::Float64(float) => { out.push(4); out.extend_from_slice(&float_key(*float)); }
-        FieldValue::Utf8(text) => {
-            out.reserve(text.len().saturating_add(3));
-            out.push(5);
-            ordered_bytes(text.as_bytes(), out);
-        }
-        FieldValue::Binary(bytes) => {
-            out.reserve(bytes.len().saturating_add(3));
-            out.push(6);
-            ordered_bytes(bytes, out);
-        }
-        FieldValue::Timestamp(micros) => { out.push(7); out.extend_from_slice(&ordered_instant(*micros)); }
-        FieldValue::Id(bytes) => {
-            out.reserve(bytes.len().saturating_add(3));
-            out.push(8);
-            ordered_bytes(bytes, out);
-        }
+fn append_field(value: &FieldValue<'_>, out: &mut Vec<u8>, float_word: impl FnOnce(u64) -> u64) -> bool {
+    let scalar = match value {
+        FieldValue::Null => Scalar::Null,
+        FieldValue::Bool(flag) => Scalar::Bool(*flag),
+        FieldValue::Int64(number) => Scalar::Int64(*number),
+        FieldValue::Float64(float) => Scalar::Float64(float_word(float.to_bits())),
+        FieldValue::Utf8(text) => Scalar::Utf8(text.as_bytes()),
+        FieldValue::Binary(bytes) => Scalar::Binary(bytes),
+        FieldValue::Timestamp(micros) => Scalar::Timestamp(*micros),
+        FieldValue::Id(bytes) => Scalar::Id(bytes),
         FieldValue::Decimal(_) | FieldValue::Vector(_) | FieldValue::Point { .. } | FieldValue::Geometry(_) | FieldValue::Composite => {
             return false
         }
+    };
+    if let Scalar::Utf8(bytes) | Scalar::Binary(bytes) | Scalar::Id(bytes) = scalar {
+        out.reserve(bytes.len().saturating_add(3));
     }
+    append_scalar(scalar, out);
     true
 }
 
@@ -279,6 +270,48 @@ mod tests {
         }
         for unkeyed in [FieldValue::Vector(Cow::Borrowed(&[1.0])), FieldValue::Point { lon: 0.0, lat: 0.0 }, FieldValue::Composite] {
             assert!(!ordered_field(&unkeyed, &mut Vec::new()));
+        }
+    }
+
+    /// Every pair of the values below, alone and with bytes after it, sorts by value and never by what follows.
+    #[test]
+    fn no_ordered_value_begins_equals_or_missorts_another() {
+        let long = [0xFF; 9];
+        let ascending = [
+            FieldValue::Null, FieldValue::Bool(false), FieldValue::Bool(true),
+            FieldValue::Int64(i64::MIN), FieldValue::Int64(-256), FieldValue::Int64(-1), FieldValue::Int64(0), FieldValue::Int64(255),
+            FieldValue::Int64(256), FieldValue::Int64(i64::MAX),
+            FieldValue::Float64(f64::NEG_INFINITY), FieldValue::Float64(f64::MIN), FieldValue::Float64(-f64::from_bits(1)),
+            FieldValue::Float64(-0.0), FieldValue::Float64(0.0), FieldValue::Float64(f64::from_bits(1)), FieldValue::Float64(f64::MAX),
+            FieldValue::Float64(f64::INFINITY), FieldValue::Float64(f64::NAN),
+            FieldValue::Utf8(""), FieldValue::Utf8("\0"), FieldValue::Utf8("\0\0"), FieldValue::Utf8("\0\u{1}"), FieldValue::Utf8("\u{1}"),
+            FieldValue::Utf8("a"), FieldValue::Utf8("a\0"), FieldValue::Utf8("a\u{1}"), FieldValue::Utf8("\u{10ffff}"),
+            FieldValue::Binary(b""), FieldValue::Binary(b"\0"), FieldValue::Binary(b"\0\x01"), FieldValue::Binary(b"\0\xFF"),
+            FieldValue::Binary(b"\xFF"), FieldValue::Binary(b"\xFF\0"), FieldValue::Binary(&long[..8]), FieldValue::Binary(&long),
+            FieldValue::Timestamp(i64::MIN), FieldValue::Timestamp(i64::MAX),
+            FieldValue::Id(b"\0"), FieldValue::Id(b"\xFF"),
+        ].map(encode);
+        for (i, left) in ascending.iter().enumerate() {
+            for right in &ascending[i + 1..] {
+                for (low, high) in [(&long[..0], &long[..0]), (&long[..], &long[..0]), (&long[..0], &long[..])] {
+                    let left = [left.as_slice(), low].concat();
+                    let right = [right.as_slice(), high].concat();
+                    assert!(left < right, "{left:?} before {right:?}");
+                    assert!(!right.starts_with(&left));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_without_an_ordered_form_appends_nothing() {
+        for value in [
+            FieldValue::Decimal(1), FieldValue::Vector(Cow::Borrowed(&[1.0])), FieldValue::Point { lon: 0.0, lat: 0.0 },
+            FieldValue::Geometry(b"g"), FieldValue::Composite,
+        ] {
+            let mut out = vec![9];
+            assert!(!ordered_field(&value, &mut out) && !retained_field(&value, &mut out));
+            assert_eq!(out, [9]);
         }
     }
 

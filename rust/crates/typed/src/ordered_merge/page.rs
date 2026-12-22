@@ -43,6 +43,19 @@ pub open spec fn resumes(
     }
 }
 
+pub open spec fn reversed(order: Ordering) -> Ordering {
+    match order {
+        Ordering::Less => Ordering::Greater,
+        Ordering::Equal => Ordering::Equal,
+        Ordering::Greater => Ordering::Less,
+    }
+}
+
+/// A comparison of position values so far, after the next pair compares as `next`.
+pub open spec fn refined(settled: Ordering, next: Ordering, descending: bool) -> Ordering {
+    if settled != Ordering::Equal { settled } else if descending { reversed(next) } else { next }
+}
+
 proof fn extension_is_not_before(key: Seq<u8>, prefix: Seq<u8>)
     requires extends(key, prefix),
     ensures !lex::before(key, prefix),
@@ -291,6 +304,61 @@ pub(crate) fn through(
         lex::order(place@, last.1@);
     }
     clip(range, position_key(prefix, last.0), reverse, ties)
+}
+
+/// Extends the comparison of two positions by their next value. The first difference decides.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == refined(settled, next, descending)))]
+pub(crate) fn refine(settled: Ordering, next: Ordering, descending: bool) -> Ordering {
+    match settled {
+        Ordering::Equal => if descending {
+            match next {
+                Ordering::Less => Ordering::Greater,
+                Ordering::Equal => Ordering::Equal,
+                Ordering::Greater => Ordering::Less,
+            }
+        } else {
+            next
+        },
+        decided => decided,
+    }
+}
+
+/// Whether a row comes after a row cursor, given how its order values and id compare with the cursor's.
+/// Tied rows follow by place and then by valid start, ascending in either page direction.
+/// A cursor without a place or without a start excludes the whole tie at that point.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (values == Ordering::Greater || (values == Ordering::Equal && match place.1 {
+        None => false,
+        Some(at) => lex::before(at@, place.0@)
+            || (place.0@ == at@ && match start.1 { None => false, Some(from) => start.0 > from }),
+    })),
+))]
+pub(crate) fn row_follows(values: Ordering, place: (&[u8], Option<&[u8]>), start: (i64, Option<i64>)) -> bool {
+    match values {
+        Ordering::Greater => true,
+        Ordering::Less => false,
+        Ordering::Equal => match place.1 {
+            None => false,
+            Some(at) => match lex::compare(place.0, at) {
+                Ordering::Greater => true,
+                Ordering::Less => false,
+                Ordering::Equal => match start.1 {
+                    None => false,
+                    Some(from) => start.0 > from,
+                },
+            },
+        },
+    }
+}
+
+/// Whether a strict read stops: at its allowance of candidates or rows, whether or not candidates remain.
+/// It differs from [`stops_short`] because a member exchange funds exactly that allowance, so the read returns its position
+/// there and its caller takes an empty next page as the end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (examined == work || rows == limit),
+))]
+pub(crate) fn stops_at_allowance(examined: usize, work: usize, rows: usize, limit: usize) -> bool {
+    examined == work || rows == limit
 }
 
 /// Whether a page that examined its whole work allowance leaves candidates for a continuation.

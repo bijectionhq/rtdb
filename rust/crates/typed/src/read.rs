@@ -52,7 +52,7 @@ use crate::{
     filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect},
     index_projection::{ordered_slices, section_key},
     maintained::{RankedIndexVersion, TextCorpusMode},
-    ordered_merge::{Candidate, OrderedMerge, order_slices},
+    ordered_merge::{Candidate, OrderedMerge, order_slices, page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
     query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     seek::{self as index, Index, ReadSeek},
@@ -2901,7 +2901,7 @@ async fn ordered_answer<S: SectionSource>(
         // head witnesses pending work, even if its entire group is a hole.
         // A strict read stops at its allowance whether or not work remains.
         if ordered.stops_short(row_work.examined, row_work.limit)
-            || row_work.strict && (row_work.examined == row_work.limit || rows.len() == limit)
+            || row_work.strict && page::stops_at_allowance(row_work.examined, row_work.limit, rows.len(), limit)
         {
             let stop = last_examined.expect("each page can examine a candidate");
             // A continuation also observes that at least one candidate remains after the work cap.

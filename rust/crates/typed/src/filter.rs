@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_value::place::{family_of, row_key};
 
+use super::ordered_merge::page;
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
 
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
@@ -130,8 +131,13 @@ impl Keyset {
 
     /// Tests the exclusive page bound using exactly the tie-break fields it carries.
     pub fn precedes_row(&self, order: &[OrderKey], row: &Row) -> bool {
-        let next = Self::of_page(order, row, self.place(order).is_some(), self.valid_start(order).is_some());
-        self.precedes_position(order, &next)
+        let (place, start) = (self.place(order), self.valid_start(order));
+        let values = order.len() + 1;
+        if self.0.len() != values + usize::from(place.is_some()) + usize::from(start.is_some()) { return false; }
+        let ordering = Self::compare_prefix(order, values, |index| {
+            order.get(index).map_or(&Column::Id, |key| &key.column).value(row)
+        }, self);
+        page::row_follows(ordering, (row.place.as_slice(), place), (row.valid.from, start))
     }
 
     pub fn place(&self, order: &[OrderKey]) -> Option<&[u8]> {
@@ -151,14 +157,18 @@ impl Keyset {
     }
 
     fn compare_values<V: Borrow<Value>>(order: &[OrderKey], len: usize, left: impl Fn(usize) -> V, right: &Self) -> Ordering {
+        Self::compare_prefix(order, len, left, right).then_with(|| len.cmp(&right.0.len()))
+    }
+
+    /// Compares the first `len` values. Values past the order's keys ascend.
+    fn compare_prefix<V: Borrow<Value>>(order: &[OrderKey], len: usize, left: impl Fn(usize) -> V, right: &Self) -> Ordering {
+        let mut settled = Ordering::Equal;
         for (index, right) in right.0.iter().take(len).enumerate() {
-            let ordering = left(index).borrow().cmp(right);
-            let ordering = if order.get(index).is_some_and(|key| key.descending) { ordering.reverse() } else { ordering };
-            if ordering.is_ne() {
-                return ordering;
-            }
+            let descending = order.get(index).is_some_and(|key| key.descending);
+            settled = page::refine(settled, left(index).borrow().cmp(right), descending);
+            if settled.is_ne() { break; }
         }
-        len.cmp(&right.0.len())
+        settled
     }
 }
 
@@ -946,6 +956,10 @@ mod tests {
             let position = short.clone().with_ties(place, start, true, true);
             assert_eq!(cursor.precedes_position(&order, &position), follows);
             assert!(!short.precedes_position(&order, &position));
+            let mut next = row(b"a", place, 5);
+            next.valid = ValidTime { from: start, to: None };
+            assert_eq!(cursor.precedes_row(&order, &next), follows, "a continuation resumes at the row's next slice");
+            assert!(!short.precedes_row(&order, &next), "a position without ties excludes its whole row");
         }
     }
 

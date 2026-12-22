@@ -17,7 +17,7 @@ use crate::{
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, OnExpire, Row, TableDef, TableName},
     query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, effective_limit},
-    ordered_merge::{order_slices, ordered_position},
+    ordered_merge::{order_slices, ordered_position, page},
     read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, row_answer_with_staged, rows_with_staged},
     seek::{self, OrderedPage},
     workspace::Workspace,
@@ -614,7 +614,8 @@ impl RecordedAnswer {
         let mut resume = None;
         let mut previous = None;
         for (examined, group) in candidates.chunk_by_mut(|(a, left), (b, right)| a == b && left.place == right.place).enumerate() {
-            if examined == SECTION_PAGE_WORK {
+            // The group in hand is the candidate still pending when serving stops here.
+            if page::stops_short(examined, SECTION_PAGE_WORK, 1) {
                 let (suffix, place) = previous.expect("a section page examines at least one candidate");
                 let position = SectionPosition::Rows { suffix, place };
                 let rows = page.iter().map(ProjectedRow::new).collect();

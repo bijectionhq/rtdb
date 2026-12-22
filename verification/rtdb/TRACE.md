@@ -2164,7 +2164,12 @@ The [page contracts](../../rust/crates/typed/src/ordered_merge/page.rs) clip a p
 `every_chain_of_pages_is_one_read` composes any row and candidate stops into the unbounded read at the cut, and `rows_have_one_order` makes each row occur once.
 `clipped_hydration_keeps_every_later_row` hydrates only the candidates a continuation's ranges hold, as late materialization does.
 Hydration is one function of the cut and the candidate there, with strictly ascending valid starts.
-That each range's iterator yields all of the range's admitted entries in page direction, that two distinct suffixes differ before either ends, that hydration is that function, and that `Keyset::precedes_row` agrees with the slice order remain caller obligations.
+[`append_scalar`](../../rust/crates/value/src/index_key/field.rs) and [`ordered_bytes`](../../rust/crates/value/src/index_key/ordered.rs) carry the encoding of each indexed value and id.
+`rows_split` finds a byte inside both suffixes of two different rows that orders them by value and then by id, so no suffix begins or equals another's.
+`a_sorted_range_always_continues` follows: the merge refuses only a range whose stored keys are out of order.
+`keyset_values_follow_the_suffix` and `the_row_test_resumes_at_the_next_slice` relate `Keyset::precedes_row` to the slice order through `page::refine` and `page::row_follows`.
+Four caller obligations remain: a typed value lowers to its scalar and compares as that scalar does, the keyset's columns are the suffix's, each range's iterator yields all of the range's admitted entries in page direction, and hydration is that function.
+SQL ordered indexes use their own key codec and are outside this area.
 The harness and its controls have not been executed.
 
 ## Retained pass scheduling

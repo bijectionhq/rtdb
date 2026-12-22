@@ -1,5 +1,7 @@
 use crate::lex;
-use crate::page::{after, apart, entry, resumes, stops_short, through, within};
+use crate::field::{Key, row_code};
+use crate::keys::suffixes_are_one_or_apart;
+use crate::page::{after, entry, resumes, row_follows, stops_at_allowance, stops_short, through, within};
 use crate::production::{Head, Position, Rank, advance, least, least_survives, no_later, ordered_from, ordered_position, position_before, position_order,
     rank, rank_before, rank_no_later, rank_order, root_is_least, succeeded};
 use vstd::prelude::*;
@@ -492,10 +494,12 @@ pub proof fn every_chain_of_pages_is_one_read(
 // LAW READ-PAGE-5-PRODUCTION-RANGES. The ranges production clips for a continuation hold the candidates the law keeps.
 pub fn production_resumes_the_candidates_the_law_keeps(
     range: (Vec<u8>, Vec<u8>), prefix: &[u8], place: &[u8], reverse: bool, last: (&[u8], &[u8]), within_row: bool,
-    Ghost(suffix): Ghost<Seq<u8>>, Ghost(tail): Ghost<Seq<u8>>, Ghost(start): Ghost<int>,
+    Ghost(row): Ghost<(Seq<Key>, Seq<u8>)>, Ghost(stop): Ghost<(Seq<Key>, Seq<u8>)>, Ghost(tail): Ghost<Seq<u8>>, Ghost(start): Ghost<int>,
 )
-    requires suffix == last.0@ || apart(suffix, last.0@),
+    requires row.0.len() == stop.0.len(), last.0@ == row_code(stop.0, stop.1),
 {
+    let ghost suffix = row_code(row.0, row.1);
+    proof { suffixes_are_one_or_apart(row.0, row.1, stop.0, stop.1); }
     let ghost planned = range;
     let ghost at = (last.0@, last.1@);
     let ghost cursor = if within_row { Cursor::Row((at, start)) } else { Cursor::Candidate(at) };
@@ -507,12 +511,14 @@ pub fn production_resumes_the_candidates_the_law_keeps(
 // LAW READ-PAGE-6-PARTITION. A page's footprint and its exclusive continuation split each range with no gap or overlap.
 pub fn observed_and_remaining_ranges_partition(
     range: (Vec<u8>, Vec<u8>), again: (Vec<u8>, Vec<u8>), prefix: &[u8], place: &[u8], reverse: bool, last: (&[u8], &[u8]),
-    Ghost(suffix): Ghost<Seq<u8>>, Ghost(tail): Ghost<Seq<u8>>,
+    Ghost(row): Ghost<(Seq<Key>, Seq<u8>)>, Ghost(stop): Ghost<(Seq<Key>, Seq<u8>)>, Ghost(tail): Ghost<Seq<u8>>,
 )
     requires
         range.0@ == again.0@, range.1@ == again.1@,
-        suffix == last.0@ || apart(suffix, last.0@),
+        row.0.len() == stop.0.len(), last.0@ == row_code(stop.0, stop.1),
 {
+    let ghost suffix = row_code(row.0, row.1);
+    proof { suffixes_are_one_or_apart(row.0, row.1, stop.0, stop.1); }
     let ghost planned = range;
     let observed = through(range, prefix, place, reverse, last);
     let remaining = after(again, prefix, place, reverse, (last.0, Some(last.1)), false);
@@ -525,6 +531,44 @@ pub fn observed_and_remaining_ranges_partition(
 pub fn an_exact_allowance_ends_only_a_drained_read(work: usize, pending: usize) {
     let short = stops_short(work, work, pending);
     assert(!short ==> pending == 0);
+}
+
+// LAW READ-PAGE-8-SLICE. The row test delivers exactly the slices after the cursor's, inside its row and beyond it.
+// `keys::keyset_values_follow_the_suffix` discharges what is required of `values`.
+pub fn the_row_test_resumes_at_the_next_slice(
+    reverse: bool, values: std::cmp::Ordering, last: (&[u8], &[u8], i64), row: (&[u8], &[u8], i64),
+)
+    requires
+        (values == std::cmp::Ordering::Greater)
+            == (if reverse { lex::before(row.0@, last.0@) } else { lex::before(last.0@, row.0@) }),
+        (values == std::cmp::Ordering::Equal) == (row.0@ == last.0@),
+{
+    let follows = row_follows(values, (row.1, Some(last.1)), (row.2, Some(last.2)));
+    proof {
+        lex::order(row.0@, last.0@);
+        lex::order(row.1@, last.1@);
+    }
+    let ghost cursor = Cursor::Row(((last.0@, last.1@), last.2 as int));
+    assert(follows == delivers(reverse, cursor, ((row.0@, row.1@), row.2 as int)));
+}
+
+// LAW READ-PAGE-9-REPLAY. Replay holds the pending candidate in its hand, so its stop is serving's stop.
+pub fn replay_and_serving_stop_together(examined: usize, work: usize, pending: usize)
+    requires pending > 0,
+{
+    let replayed = stops_short(examined, work, 1);
+    let served = stops_short(examined, work, pending);
+    assert(replayed == served);
+}
+
+// LAW READ-PAGE-10-STRICT. A strict read goes on only inside its allowance, and stops wherever an ordinary page would.
+pub fn a_strict_read_stops_at_its_allowance(examined: usize, work: usize, rows: usize, limit: usize, pending: usize)
+    requires examined <= work, rows <= limit,
+{
+    let strict = stops_at_allowance(examined, work, rows, limit);
+    let short = stops_short(examined, work, pending);
+    assert(short ==> strict);
+    assert(!strict ==> examined < work && rows < limit);
 }
 
 // Entries of one key in two sections, or two slices of one key, are equal successors and must be admitted.
