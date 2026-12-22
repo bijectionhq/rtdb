@@ -1529,12 +1529,13 @@ impl DatabaseLog {
         let turn = claim.turn(registers, &self.db)?;
         let input = turn.register_input();
         let native = Arc::new(registers.restore_log(&turn.db, input.clone())?);
+        let bounded = crate::key_use::KeyUse::over(native.clone(), self.monotonic.clone());
         Ok(Self {
             heads: HeadActs::new(Arc::new(ScopedHeads {
-                inner: native.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)),
+                inner: bounded.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)),
             })),
-            head_reads: native.clone(),
-            segments: native.clone(),
+            head_reads: bounded.clone(),
+            segments: bounded,
             maintenance: native,
             restore: Some(turn),
             ..self.clone()

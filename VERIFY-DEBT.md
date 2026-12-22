@@ -2893,3 +2893,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test drives a quarantined drop with a held batch, a lost range above the root, or a final refusal through `admit_close`. Every disposal of a rootless End with a masking record and a relative now replays the log once.
 
 - Unrun: `RestoreLink::below_floor` in the `restore_spans` area with its control `collected_early`, and the writer test `a_legal_hold_passes_an_evicted_restore_only_once_the_floor_reaches_its_marker`. That collection deletes a restored root only below the floor its database's head folded is a premise of `capture_undone_cuts`, discharged by root retirement and not by this contract.
+
+- fix(log): a restore's private log ends its key-holding calls at the same limit. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-log`, the restore suites of `rtdb-cell` and `rtdb-host`, and the shell gate `hold-private-rewind`.
+  No test holds a restore's seal or page read past the limit.
