@@ -4528,3 +4528,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test covers: the purge of such an erase to its receipt, a fork whose resolution takes several records, an issuer that ends between two parts, a part refused as too large and halved, and a legal hold between two parts. `ERASE_PART_BYTES` and the bytes of a row are estimates that nobody measured.
   Not proved: that the parts of one resolution name every version. By reading, the postings of what is left stay visible because each part erases a posting only with the last version that carries its unit.
   Seen and not changed: the receipt of an ordinary erase by unit can settle before a fork's own resolution entry has settled. Only resolutions in parts are waited for.
+- refactor(verify): Lean `RTDB.Core.Values` loses its copy of the scalar, field and struct type join. `RTDB.Query.TypeJoin` holds the only one, and its case `lean-TypeJoin` checks it. Nothing used the copy. Nothing was elaborated.
+  Owes `lake build RTDB` and the case `lean-TrieSiblingOrder`, which compiles `RTDB.Core.Values`.
+  Read, and left as they are: no generic semilattice, monoid or prefix-free law was added. Verus proves one join law (`clock_envelope::joined_least`) and one prefix-free law (`writer_seal::codec::prefix_iff`), so a shared one would replace nothing.
