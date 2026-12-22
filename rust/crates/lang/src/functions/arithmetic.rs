@@ -619,14 +619,16 @@ fn eval_sinh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f6
 fn eval_cosh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::cosh) }
 fn eval_tanh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::tanh) }
 
-/// `GREATEST` and `LEAST`: NULL beside any NULL argument, else the arguments folded by MAX's and MIN's verified rule
-/// (`extremum::replaces`, Lean `Aggregates.replaces`), so the answer is an argument at or beyond every other one
-/// (`extremum_mem`, `extremum_least`, `extremum_greatest`) and a tie keeps the earlier argument.
+/// `GREATEST` and `LEAST`, as MAX and MIN read their inputs: a NULL argument is skipped, and the present ones are
+/// folded by the verified rule (`extremum::replaces`). This loop is Lean `Aggregates.scalarExtremum`, equal to the
+/// aggregate's `extremum` over the arguments (`scalarExtremum_eq`): NULL exactly when every argument is NULL
+/// (`scalarExtremum_none_iff`), else a present argument at or beyond every other one (`scalarExtremum_mem`,
+/// `scalarExtremum_least`, `scalarExtremum_greatest`), a tie keeping the earlier argument.
 fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> Result<Value> {
     let mut best: Option<(rtdb_value::order::OwnedOrderKey, &Value)> = None;
     for arg in args {
         if is_null(arg) {
-            return Ok(Value::Null);
+            continue;
         }
         let key = OrderKey::from_value(arg, ctx.timezone)?.into_owned();
         let order = best.as_ref().map(|(candidate, _)| key.cmp(candidate).into());

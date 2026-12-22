@@ -61,8 +61,6 @@ pub enum ArgumentOrder {
     IntervalOriginSource,
     /// A cast of a non-nullable input can be deferred until the other argument is present.
     DeferNonNullCast,
-    /// Stop at the first null argument on each row.
-    UntilNull,
 }
 
 /// What must still be evaluated when a literal already determines a null result.

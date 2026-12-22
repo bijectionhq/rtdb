@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_can_defer_folding_of_a_literal_calls_operands() {
+    fn greatest_folds_every_literal_operand() {
         let catalog = FunctionCatalog::builtins();
         let effects = DeterministicEffects::new(Seed(13), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 20);
@@ -171,11 +171,9 @@ mod tests {
                 Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0))),
             ],
         };
-        let folded = fold_unconditional_immutable(&expr, &catalog, &ctx).unwrap();
-        assert_eq!(folded, expr);
-        let program = Program::bind(&folded, &Schema::default(), &catalog).unwrap();
-        let params = BoundParameters::empty();
-        assert_eq!(ProgramRun::new(&program, &catalog, &params).eval_scalar(&ctx).unwrap(), Value::Null);
+        // A NULL argument is skipped, not a stop, so every operand is read and the division refuses at bind fold.
+        let err = fold_unconditional_immutable(&expr, &catalog, &ctx).unwrap_err();
+        assert_eq!(err.code.name, "rtdb.lang/division-by-zero");
     }
 
     #[test]

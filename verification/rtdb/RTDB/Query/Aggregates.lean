@@ -24,6 +24,10 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
   no input is present (`extremum_none_iff`), is one of the inputs (`extremum_mem`), and is at or below every input for
   MIN (`extremum_least`), at or above it for MAX (`extremum_greatest`), under any order that is antisymmetric and
   transitive, the one order of values included. A tie keeps the earlier value, so the zeros may come back either way.
+* `GREATEST` and `LEAST` are the same fold over a row's arguments (`scalarExtremum`, Rust `eval_extremum`): a NULL
+  argument is skipped, so the answer is MAX's or MIN's over the arguments (`scalarExtremum_eq`), NULL exactly when
+  every argument is NULL (`scalarExtremum_none_iff`). `Controls.nullBeside_breaks_presence`: the rule that answered
+  NULL beside any NULL argument breaks that law.
 * `EVERY` and `ANY` fold one step (`junction`, Rust `junction::joins`, link area `junction`) over the present
   booleans: NULL exactly when none is present (`junctionFold_none_iff`), else their conjunction (`every_all`) or
   disjunction (`any_any`), independent of row order (`junctionFold_perm`). A non-boolean, non-null input is refused
@@ -495,7 +499,85 @@ theorem extremum_greatest (antisymm : ∀ a b, order b a = (order a b).swap)
   exact extremum_least (fun a b => order b a) (fun a b => antisymm b a) (fun a b c ab bc => trans c b a bc ab)
     xs r h
 
+/-! #### GREATEST and LEAST -/
+
+/-- One argument of `GREATEST` (`minimum = false`) or `LEAST`: a NULL argument leaves the candidate, a present one
+takes MAX's or MIN's step. -/
+def scalarStep (minimum : Bool) (candidate : Option α) : Option α → Option α
+  | none => candidate
+  | some v => step order minimum candidate v
+
+/-- `GREATEST(args)` or `LEAST(args)`: the arguments read in order (Rust `eval_extremum`). -/
+def scalarExtremum (minimum : Bool) (args : List (Option α)) : Option α :=
+  args.foldl (scalarStep order minimum) none
+
+theorem scalarFold_present (minimum : Bool) :
+    ∀ (args : List (Option α)) (c : Option α),
+      args.foldl (scalarStep order minimum) c = (present args).foldl (step order minimum) c := by
+  intro args
+  induction args with
+  | nil => intro c; rfl
+  | cons x args ih =>
+    intro c
+    cases x with
+    | none => exact ih c
+    | some v => exact ih (step order minimum c v)
+
+/-- `GREATEST` and `LEAST` are `MAX` and `MIN` over the present arguments. -/
+theorem scalarExtremum_eq (minimum : Bool) (args : List (Option α)) :
+    scalarExtremum order minimum args = extremum order minimum args :=
+  scalarFold_present order minimum args none
+
+/-- NULL exactly when every argument is NULL. -/
+theorem scalarExtremum_none_iff (minimum : Bool) (args : List (Option α)) :
+    scalarExtremum order minimum args = none ↔ ∀ x ∈ args, x = none := by
+  rw [scalarExtremum_eq, extremum_none_iff, List.length_eq_zero_iff]
+  exact List.filterMap_eq_nil_iff
+
+/-- The answer is a present argument. -/
+theorem scalarExtremum_mem (minimum : Bool) (args : List (Option α)) (r : α)
+    (h : scalarExtremum order minimum args = some r) : some r ∈ args := by
+  rw [scalarExtremum_eq] at h
+  obtain ⟨x, mx, e⟩ := List.mem_filterMap.mp (extremum_mem order minimum args r h)
+  have e' : x = some r := e
+  rw [← e']
+  exact mx
+
+/-- `LEAST` is at or below every present argument. -/
+theorem scalarExtremum_least (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans : ∀ a b c, order a b ≠ .gt → order b c ≠ .gt → order a c ≠ .gt)
+    (args : List (Option α)) (r : α) (h : scalarExtremum order true args = some r) :
+    ∀ v, some v ∈ args → order r v ≠ .gt := by
+  rw [scalarExtremum_eq] at h
+  intro v m
+  exact extremum_least order antisymm trans args r h v (List.mem_filterMap.mpr ⟨some v, m, rfl⟩)
+
+/-- `GREATEST` is at or above every present argument. -/
+theorem scalarExtremum_greatest (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans : ∀ a b c, order a b ≠ .gt → order b c ≠ .gt → order a c ≠ .gt)
+    (args : List (Option α)) (r : α) (h : scalarExtremum order false args = some r) :
+    ∀ v, some v ∈ args → order v r ≠ .gt := by
+  rw [scalarExtremum_eq] at h
+  intro v m
+  exact extremum_greatest order antisymm trans args r h v (List.mem_filterMap.mpr ⟨some v, m, rfl⟩)
+
 end Extremum
+
+namespace Controls
+
+/-- The rule `GREATEST` replaced: NULL beside any NULL argument. -/
+def nullBeside (args : List (Option Nat)) : Option Nat :=
+  if args.contains none then none else scalarExtremum compare false args
+
+/-- It answers NULL beside a present argument, so it breaks `scalarExtremum_none_iff`, which therefore constrains
+the rule. -/
+theorem nullBeside_breaks_presence :
+    ¬ ∀ args : List (Option Nat), nullBeside args = none ↔ ∀ x ∈ args, x = none := by
+  intro law
+  have all := (law [none, some 1]).mp (by decide)
+  exact nomatch all (some 1) (by simp)
+
+end Controls
 
 /-! ### EVERY and ANY -/
 

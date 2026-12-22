@@ -43,7 +43,7 @@
 -- Its result remains nullable only when all operands can be null.
 -- Preparation and execution use the same rule for aggregate arguments.
 -- NULLIF applies that coercion to its second argument when its first argument is temporal.
--- GREATEST and LEAST evaluate arguments in order and yield null when they reach a null argument.
+-- GREATEST and LEAST evaluate every argument, skip the null ones as MAX and MIN do, and yield null only when every argument is null.
 -- LIKE_REGEX reads literal flags, evaluates nonliteral flag controls, and compiles selected patterns before consuming matching inputs.
 -- Common value operands of SQL predicates need parentheses around boolean predicates.
 -- SQL expression parsing and binding respect the parser budget independently of the calling thread stack.

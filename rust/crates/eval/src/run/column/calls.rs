@@ -1,5 +1,3 @@
-use arrow_buffer::BooleanBuffer;
-
 use super::*;
 
 impl ProgramRun<'_> {
@@ -147,16 +145,6 @@ impl ProgramRun<'_> {
                 } else {
                     vec![subsequent, initial]
                 }
-            }
-            (ArgumentOrder::UntilNull, _) => {
-                let mut demand = BooleanBuffer::new_set(len);
-                let mut inputs = Vec::with_capacity(args.len());
-                for arg in args {
-                    let value = self.eval_demanded(arg, batch, mask, &demand, ctx)?;
-                    demand = &demand & &value.present(len);
-                    inputs.push(value);
-                }
-                inputs
             }
             _ => args
                 .iter()

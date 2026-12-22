@@ -63,4 +63,4 @@ SELECT LEAST(5, t1._id, 12, 8), GREATEST(5, t1._id, 12, 8), GREATEST(5, t1.missi
 ----
 1
 12
-NULL
+12

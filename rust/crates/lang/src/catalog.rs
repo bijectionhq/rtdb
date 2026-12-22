@@ -544,7 +544,6 @@ impl ComputeDispatch {
             S::Log => ArgumentOrder::PresentSecond,
             S::DateBin => ArgumentOrder::IntervalOriginSource,
             S::Age => ArgumentOrder::DeferNonNullCast,
-            S::Greatest | S::Least => ArgumentOrder::UntilNull,
             _ => ArgumentOrder::Eager,
         };
         policy.literal_null = match scalar {
@@ -855,7 +854,7 @@ impl FunctionCatalogBuilder {
         Self {
             scalars: crate::functions::builtin_scalars(),
             defer_bind_fold: BTreeSet::from([
-                ScalarId::LikeRegex, ScalarId::RegexpReplace, ScalarId::Greatest, ScalarId::Least,
+                ScalarId::LikeRegex, ScalarId::RegexpReplace,
             ]),
             aggregates: crate::aggregate::builtin_aggregates(),
             windows: crate::functions::builtin_windows(),

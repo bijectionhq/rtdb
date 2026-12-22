@@ -39,9 +39,13 @@ async fn short_sql_in_lists_keep_literal_casts_and_larger_lists_keep_row_values(
 }
 
 #[tokio::test]
-async fn greatest_and_least_reject_empty_calls_and_keep_null_short_circuit_results() {
+async fn greatest_and_least_reject_empty_calls_and_skip_null_arguments() {
     for source in ["SELECT GREATEST()", "SELECT LEAST()"] { assert!(query(source, "UTC").await.is_err()); }
-    assert_eq!(query("SELECT GREATEST(NULL, 1 / 0), LEAST(NULL, 1 / 0)", "UTC").await.unwrap(), [Value::Null, Value::Null]);
+    assert_eq!(query("SELECT GREATEST(NULL, 2, 1), LEAST(3, NULL, 1)", "UTC").await.unwrap(), [Value::I64(2), Value::I64(1)]);
+    assert_eq!(query("SELECT GREATEST(NULL, NULL), LEAST(NULL)", "UTC").await.unwrap(), [Value::Null, Value::Null]);
+    for source in ["SELECT GREATEST(NULL, 1 / 0)", "SELECT LEAST(NULL, 1 / 0)"] {
+        assert_eq!(query(source, "UTC").await.unwrap_err().code.name, "rtdb.lang/division-by-zero", "{source}");
+    }
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
