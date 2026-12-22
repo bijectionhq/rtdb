@@ -4,26 +4,20 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 
 /-!
-SHARD-v1 §8 ("Root of roots"), §11 F6/F7: home's `RootPublish` carries the frame chain at its beacon.
+A `RootPublish` carries the frame chain of the log through the position that it covers (SHARD-v1 §8).
 
-Home's root group is appended with the log to itself (`Home::append_exclusive`): its records, a `Beacon` at `p − 1` and
-the `RootPublish` at `p` with `through = p − 1`. `Home::append_rooted` appends the records first, checks the
-`RootPublish` lands right after the record it covers (`through + 1 = at`, `from ≤ at`), reads the chain
-`fold(chain_link, c0, evidence(f) for f in from..=through)` back from the durable log (`HomeLog::chain`), seals it into
-the `RootPublish` and appends that alone. `(c0, from)` is the anchor `CatalogFlush` holds: at the start the newest
-root's `(chain, through + 1)` or `(chain_seed(database), log_floor)` (`FlushRead::chain_scan`), after each flush the
-sealed chain and the `RootPublish`'s own position, `(sealed, p)`.
+A root at `p` covers `p - 1`, and its chain links every frame through `p - 1`. The writer does not read the whole log for
+it: it links on from an anchor, which is the newest root's `(chain, through + 1)`, or the seed at the log's first frame
+(`FlushRead::chain_scan`). After the root is published, the anchor is its own chain and position.
 
-Laws:
-- the sealed chain is `FlushRead::chain_at`'s for a root covering `p − 1` (both link from the newest root's anchor);
-- linking composes, so after any ascending sequence of flushes the anchor's chain is the chain linked from the seed over
-  every frame below the anchor's position: each root's chain is the whole log's chain at its beacon, whatever roots
-  came between;
-- the `RootPublish` covers exactly the records before it: every record of its group lies in `from..=through`;
-- a failed chain read appends no `RootPublish`, and its version leaves the outstanding set unappended: a hole.
+* A root's chain is the one that `chain_at` gives for the position it covers.
+* Linking composes. So after any ascending sequence of roots the anchor's chain is the chain from the seed over every
+  frame below the anchor's position, whatever roots came between.
 
-Production correspondence (`shells/root-chain.json`): `rust/crates/writer/src/pipeline/flush.rs` implements `FlushRead::{chain_scan, chain_at}`
-with `replay/chain.rs` `FrameChain`, whose Verus laws in area `fold` are `chainThrough` and `chains_compose` over the production type.
+Production correspondence: `tx/src/replay/chain.rs` `FrameChain` keeps a chain with its position, and
+`writer/src/pipeline/flush.rs` `FlushRead::{chain_scan, chain_at}` reads and links the frames (`shells/root-chain.json`).
+Verus area `fold` proves that production's chain is `linked`, and that `linked` is `counted`. The link area `root_chain`
+proves `counted` equal to `linkN`.
 -/
 
 namespace RTDB.Multi.RootChain
@@ -64,7 +58,7 @@ theorem chains_compose (link : D → D → D) (ev : Nat → D) (c : D) (lo p q :
 
 /-! ## One flush -/
 
-/-- The chain `append_rooted` seals for a `RootPublish` at `p` (covering `p − 1`) from the anchor `(c0, from)`. -/
+/-- The chain of a `RootPublish` at `p`, which covers `p − 1`, linked from the anchor `(c0, from)`. -/
 def «seal» (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) : D :=
   chainThrough link ev anchor.1 anchor.2 (p - 1)
 
@@ -119,37 +113,6 @@ theorem the_seed_is_the_empty_chain (link : D → D → D) (ev : Nat → D) (c0 
   have : from0 - 1 + 1 - from0 = 0 := by omega
   rw [this] <;> rfl
 
-/-! ## The group and its `RootPublish` -/
-
-/-- `append_rooted`'s check: the `RootPublish` lands at `at`, right after the record it covers, and the anchor's position
-is not above it. -/
-def coversTheRecordBefore (through pos lo : Nat) : Prop := through + 1 = pos ∧ lo ≤ pos
-
-/-- The group's records land at `next .. at − 1` and its `RootPublish` at `at`: when the check passes, every record of
-the group lies in the linked range `from..=through`, and the root's frame itself does not. -/
-theorem the_root_covers_every_record_of_its_group (through pos lo next : Nat) (hcheck : coversTheRecordBefore through pos lo)
-    (hfrom : lo ≤ next) : ∀ q, next ≤ q → q < pos → lo ≤ q ∧ q ≤ through := by
-  intro q hq hlt
-  obtain ⟨h1, h2⟩ := hcheck
-  omega
-
-/-- `append_rooted`'s outcome: the frames appended and the sealed chain, or `none` when the chain read fails, after the
-group's records were appended and before the `RootPublish` is. -/
-def appendRooted (records : List Nat) (root : Nat) (chainRead : Option D) : List Nat × Option D :=
-  match chainRead with
-  | some sealed => (records ++ [root], some sealed)
-  | none => (records, none)
-
-/-- `append_exclusive` takes every version of the group out of the outstanding set, appended or not. -/
-def afterGroup (outstanding versions : List Nat) : List Nat := outstanding.filter (fun v => decide (v ∉ versions))
-
-theorem a_failed_chain_read_leaves_the_root_s_version_a_hole (records : List Nat) (root : Nat) (outstanding : List Nat)
-    (fresh : root ∉ records) :
-    root ∉ (appendRooted (D := D) records root none).1 ∧ root ∉ afterGroup outstanding (records ++ [root]) := by
-  constructor
-  · simpa [appendRooted] using fresh
-  · simp [afterGroup]
-
 /-! ## Controls -/
 
 namespace Controls
@@ -179,8 +142,7 @@ theorem a_frozen_seed_anchor_gives_the_same_chain :
     «seal» link ev (0, 1) 6 = «seal» link ev (afterFlush link ev (0, 1) 4) 6 := by
   decide
 
-/-- Mutation: the `RootPublish` goes in the same append as its records; the chain read before that append sees only the
-frames durable before the group (here frame 1 of a group at 2 and 3), not its records. -/
+/-- Mutation: a root at 4 takes a chain that was read before the frames at 2 and 3 were durable. -/
 theorem sealing_before_the_records_land_misses_them :
     chainThrough link ev 0 1 (2 - 1) ≠ «seal» link ev (0, 1) 4 := by
   decide

@@ -74,6 +74,7 @@
     "proof::journal_checkpoint::indexed_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_trim": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::link_resident_suffix": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::linked_is_counted": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_after_trim": "verification/verus/fold/journal_checkpoint.rs",

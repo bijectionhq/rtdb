@@ -27,7 +27,7 @@ def positioned (applied through frontier : Nat) (cut : Option Nat) : Bool :=
   | none => through + 1 == applied
   | some point => point == frontier
 
-/-- With no cut open the publication lands right after the record it covers (`RootChain`: `through + 1 = at`). -/
+/-- With no cut open the publication lands right after the record it covers (`through + 1 = at`). -/
 theorem positioned_after_record (applied through frontier : Nat) :
     positioned applied through frontier none = true ↔ through + 1 = applied := by
   simp [positioned]

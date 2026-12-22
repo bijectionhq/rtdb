@@ -1,0 +1,16 @@
+[
+  {
+    "name": "the_first_frame_is_skipped",
+    "file": "verification/verus/fold/journal_checkpoint.rs",
+    "find": "(count - 1) as nat), log(base + count))",
+    "replace": "(count - 1) as nat), log(base + count + 1))",
+    "theorem": "link_counted"
+  },
+  {
+    "name": "a_frame_is_linked_twice",
+    "file": "verification/verus/fold/journal_checkpoint.rs",
+    "find": "if count == 0 { seed } else { step(counted(",
+    "replace": "if count == 0 { step(seed, log(base)) } else { step(counted(",
+    "theorem": "link_counted"
+  }
+]
