@@ -656,6 +656,7 @@ entity LogTier {
 -- Recovery shipping publishes the manifest only after every chain-checked chunk is durable.
 -- Recovery shipping checks both segment and successor geneses under the verifier's replication policy, and classifies keeper read refusals (PlainRootMismatch as Corrupted, Busy, quorum NotInScope, minimum advancing Trimmed base, quorum NotFound) without masking them as Unreachable.
 -- A ciphertext shipper has no key-home observation and retries a keeper tombstone quorum as Unreachable.
+-- One member's trim base or failed check never decides a shipment. The shipper reports Trimmed or Corrupted only on a quorum, and each member leads one attempt before a wrong chain fails it.
 -- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
 -- The terminal head, recovery request and selected control must agree on the complete held batch, including absence.
 -- Its selected annex commits the predecessor and the immutable incident in the same End that retains the fenced checkpoint and last genesis.

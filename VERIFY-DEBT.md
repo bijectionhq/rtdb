@@ -2105,3 +2105,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Lean `RTDB.Writer.LogRelief` (risks: `rfl` and `decide` over 1024 Boolean cases in four theorems, `cases moves` argument names).
   It assumes that each step's checkpoint completes, and says nothing of writes admitted between two steps. It is a hand model of
   `LogLoad::relief`, checked against the code by reading only.
+- fix(log): let no single keeper trim, condemn or block a segment shipment.
+  Owes `cargo test --locked -p rtdb-log recovery_history` and the `restorable-floor` shell gate. Nothing was compiled or run.

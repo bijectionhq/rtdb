@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::{BufMut, Bytes, BytesMut};
 use logkeeper::KeeperPort;
 use logkeeper_contract::{
-    DbRef, Digest32, IdentityVerifier, Lsn, MemberReadKind, MemberReadTally, Predecessor, ReadOutcome, Refusal,
+    DbRef, Digest32, IdentityVerifier, Lsn, MemberReadKind, Predecessor, ReadOutcome, Refusal, Refusals,
     SegmentId, SegmentRef, chain_base, chain_step,
 };
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
@@ -65,25 +65,42 @@ impl SegmentShipper {
         // Authenticate the full chain before writing any immutable chunk. Then bind every uploaded
         // chunk to its boundaries in that verified chain. A retry can prove exactly the same bytes,
         // even when a different member supplies the read.
+        //
+        // Only the end of the chain is authenticated, so a wrong page shows no earlier than there and names no member.
+        // Each member leads one attempt, and one faulty member cannot keep the segment from the history.
+        let mut failed = crate::log_error(Refusal::Corrupted);
+        for lead in 0..segment.members().len() {
+            match self.boundaries(segment, quorum, lead, *base, *end).await {
+                Ok((boundaries, chain)) if chain == fenced_chain => {
+                    for (first, last, previous, expected) in boundaries {
+                        let (bytes, next) = self.read_chunk(segment, quorum, lead, first, last, previous).await?;
+                        if next != expected {
+                            return Err(crate::log_error(Refusal::Corrupted));
+                        }
+                        self.history.ship(&keys.chunk(first)?, bytes).await?;
+                    }
+                    self.history.ship(&manifest, encoded).await?;
+                    return Ok(());
+                }
+                Ok(_) => failed = crate::log_error(Refusal::Corrupted),
+                Err(error) => failed = error,
+            }
+        }
+        Err(failed)
+    }
+
+    /// The chain before and after each chunk, read from `lead` first, and the chain at `end`.
+    async fn boundaries(
+        &self, segment: &SegmentRef, quorum: usize, lead: usize, base: Lsn, end: Lsn,
+    ) -> Result<(Vec<(Lsn, Lsn, Digest32, Digest32)>, Digest32)> {
         let mut chain = chain_base(segment.id);
         let mut boundaries = Vec::new();
-        for (first, last) in chunks(*base, *end)? {
-            let (_, next) = self.read_chunk(segment, quorum, first, last, chain).await?;
+        for (first, last) in chunks(base, end)? {
+            let (_, next) = self.read_chunk(segment, quorum, lead, first, last, chain).await?;
             boundaries.push((first, last, chain, next));
             chain = next;
         }
-        if chain != fenced_chain {
-            return Err(crate::log_error(Refusal::Corrupted));
-        }
-        for (first, last, previous, expected) in boundaries {
-            let (bytes, next) = self.read_chunk(segment, quorum, first, last, previous).await?;
-            if next != expected {
-                return Err(crate::log_error(Refusal::Corrupted));
-            }
-            self.history.ship(&keys.chunk(first)?, bytes).await?;
-        }
-        self.history.ship(&manifest, encoded).await?;
-        Ok(())
+        Ok((boundaries, chain))
     }
 
     /// The drop journal supplies the same extent after a crash. Tombstone every slot, including
@@ -98,16 +115,19 @@ impl SegmentShipper {
         Ok(())
     }
 
+    /// Reads one chunk, asking `lead` first. A trim base or a failed check is one member's vote, and only a quorum of them
+    /// ends the read as trimmed or corrupted.
     async fn read_chunk(
-        &self, segment: &SegmentRef, quorum: usize, first: Lsn, last: Lsn, mut chain: Digest32,
+        &self, segment: &SegmentRef, quorum: usize, lead: usize, first: Lsn, last: Lsn, mut chain: Digest32,
     ) -> Result<(Bytes, Digest32)> {
         let mut bytes = BytesMut::new();
         let mut next = first;
         while next <= last {
             let mut page = None;
-            let mut tally = MemberReadTally::new(quorum);
+            let mut tally = Refusals::new(quorum);
             let max = (last.0 - next.0 + 1) as u32;
-            for member in segment.members() {
+            let (before, from_lead) = segment.members().split_at(lead);
+            for member in from_lead.iter().chain(before) {
                 let request = SegRequest::Read { segment: segment.id, from: next, max };
                 match self.port.call_member(member, request).await {
                     Ok(SegReply::Records { chain: previous, records, .. })
@@ -119,7 +139,7 @@ impl SegmentShipper {
                         break;
                     }
                     Ok(SegReply::Refused(SegRefusal::PlainRootMismatch { .. })) => {
-                        return Err(crate::log_error(Refusal::Corrupted));
+                        tally.observe(next.0, MemberReadKind::Corrupted);
                     }
                     Ok(SegReply::Refused(SegRefusal::Busy)) => {
                         tally.observe(next.0, MemberReadKind::Busy);

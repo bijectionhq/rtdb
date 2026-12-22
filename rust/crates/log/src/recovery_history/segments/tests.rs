@@ -59,6 +59,8 @@ impl SegmentKeyReconciliation for AcknowledgedKey {
 struct SealedKeeperRecords {
     segment: SegmentId,
     records: Vec<Record>,
+    /// One member serves this first record in place of its own.
+    faulty: Option<(KeeperId, Record)>,
 }
 
 impl KeeperPort for SealedKeeperRecords {
@@ -71,14 +73,19 @@ impl KeeperPort for SealedKeeperRecords {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "This read-only port does not sign"))
     }
 
-    fn call(&self, _: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+    fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async move {
             let SegRequest::Read { segment, from, max } = request else { panic!("shipping only reads") };
             assert_eq!(segment, self.segment);
             let accepted = Lsn(self.records.len() as u64);
             let offset = (from.0 - 1) as usize;
             let records = self.records.iter().skip(offset).take(max as usize).enumerate()
-                .map(|(index, record)| (Lsn(from.0 + index as u64), record.clone())).collect();
+                .map(|(index, record)| (Lsn(from.0 + index as u64), record.clone())).collect::<Vec<_>>();
+            let records = match &self.faulty {
+                Some((faulty, wrong)) if *faulty == keeper && from == Lsn(1) =>
+                    records.into_iter().map(|(at, record)| (at, if at == Lsn(1) { wrong.clone() } else { record })).collect(),
+                _ => records,
+            };
             Ok(SegReply::Records {
                 state: SegState {
                     fencing: PositionState::Fenced, accepted, commit: accepted, last_masking: Lsn(0),
@@ -139,7 +146,7 @@ impl ClosedFixture {
     }
 
     fn shipper(&self, archive: Arc<Archive>, records: Vec<Record>) -> SegmentShipper {
-        let port = Arc::new(SealedKeeperRecords { segment: self.segment.id, records });
+        let port = Arc::new(SealedKeeperRecords { segment: self.segment.id, records, faulty: None });
         SegmentShipper::new(port, RecoveryHistory::new(archive))
     }
 }
@@ -170,6 +177,23 @@ async fn segment_shipping_checks_the_fence_and_preserves_exact_ciphertext() {
     assert!(archive.get(keys.chunk(Lsn(1)).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(archive.get(keys.chunk(Lsn(CHUNK_RECORDS + 1)).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.is_err());
+}
+
+#[tokio::test]
+async fn one_member_with_a_wrong_record_does_not_block_shipping() {
+    let fixture = ClosedFixture::new();
+    for faulty in 1..=3 {
+        let archive = Arc::new(Archive(MemoryRegisters::new()));
+        let port = Arc::new(SealedKeeperRecords {
+            segment: fixture.segment.id, records: fixture.records.clone(),
+            faulty: Some((KeeperId(faulty), logkeeper_testkit::sealed_fixture(false, b"wrong"))),
+        });
+        let shipper = SegmentShipper::new(port, RecoveryHistory::new(archive.clone()));
+        shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
+        let keys = SegmentKeys::new(fixture.segment.db(), fixture.segment.id);
+        let (chunk, _) = archive.get(keys.chunk(Lsn(1)).unwrap().as_str()).await.unwrap().unwrap();
+        assert_eq!(&chunk[4..36], &fixture.records[0].plain_commit);
+    }
 }
 
 #[tokio::test]
@@ -266,14 +290,26 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
     let error = trimmed.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
     assert_eq!(error.code, crate::log_error(Refusal::Trimmed { base: Lsn(3) }).code);
 
-    // PlainRootMismatch maps immediately to Corrupted, never Unreachable.
+    // One member's trim base is no floor, whichever member reports it.
+    for keeper in 1..=3 {
+        let port = Arc::new(RefusingKeeperPort {
+            replies: [(KeeperId(keeper), SegRefusal::Trimmed { base: Lsn(5) })].into_iter().collect(),
+        });
+        let shipper = SegmentShipper::new(port, RecoveryHistory::new(archive.clone()));
+        let error = shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
+        assert_eq!(error.code, crate::log_error(Refusal::Unreachable).code);
+    }
+
+    // A quorum of failed checks condemns the segment. One member's does not.
     let Predecessor::Segment { seal: Some(batch_seal), .. } = &fixture.successor.genesis.predecessor else { unreachable!() };
-    let mismatch_port = Arc::new(RefusingKeeperPort {
-        replies: [(KeeperId(1), SegRefusal::PlainRootMismatch { seal: *batch_seal })].into_iter().collect(),
-    });
-    let mismatch = SegmentShipper::new(mismatch_port, RecoveryHistory::new(archive.clone()));
-    let error = mismatch.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
-    assert_eq!(error.code, crate::log_error(Refusal::Corrupted).code);
+    for (members, expected) in [(1, Refusal::Unreachable), (2, Refusal::Corrupted)] {
+        let mismatch_port = Arc::new(RefusingKeeperPort {
+            replies: (1..=members).map(|keeper| (KeeperId(keeper), SegRefusal::PlainRootMismatch { seal: *batch_seal })).collect(),
+        });
+        let mismatch = SegmentShipper::new(mismatch_port, RecoveryHistory::new(archive.clone()));
+        let error = mismatch.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
+        assert_eq!(error.code, crate::log_error(expected).code);
+    }
 
     // Quorum NotInScope maps to NotInScope rather than Unreachable.
     let scope_port = Arc::new(RefusingKeeperPort {
