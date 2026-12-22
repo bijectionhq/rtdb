@@ -490,6 +490,8 @@ rule MemberResolvesFamilyEraseInOrder {
     -- That index keeps the entries of a dropped table and of a table's earlier generations, so the issuer's erase and each resolution name those versions too. A version of a dropped table ends no visible row and settles no bound.
     -- The issuer erased the posting of its own version whole. A member that wrote the same row again with the unit has a posting with the same key. For the resolution, an erase of a posting by another database hides only the postings of the shared history, so the member finds its own version (RTDB.Erase.NamingEntries.a_resolution_leaves_out_only_what_an_entry_names).
     -- A root cut without a writer keeps those postings too.
+    -- The same record posts the change of each row it erases, as the issuer's erase does, so a guard on an earlier basis is judged against the loss.
+    -- A posted change and a refund belong to the erasure, so a suspension blocks neither the issuer's erase nor a resolution for them.
     -- The same record refunds each bound for the rows it ends, except in a total that keeps erased rows.
     -- A row inherited from the issuer's history is masked rather than ended here, and its bound stays charged.
     -- An embedded member publishes the same resolution before it decides a write, or when its caller purges, and refunds the same rows there.

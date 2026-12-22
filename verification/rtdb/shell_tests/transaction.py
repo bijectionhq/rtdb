@@ -23,9 +23,9 @@ class TransactionShellTests(ShellCase):
         condition = "a condition holds or fails as its guards do together"
         basis = "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit"
         for law, original, mutant in (
-            (posting, "index::put_entries(table, row, position)", "index::put_entries(table, row, 0)"),
-            (posting, "index::removal_entries(table, key, position, false, units)", "None"),
-            (posting, "index::removal_entries(table, key, position, true, units)", "None"),
+            (posting, "index::put_row(batch, table, row, edit(valid, stored), note)", "Some(batch)"),
+            (posting, "index::remove_row(batch, table, key, false, units, edit, note)", "Some(batch)"),
+            (posting, "batch = erase_row(batch, table, key, units, versions, Some(*permit), *ends_visible, is_placed)?;", ""),
             (edges, "changes.images.push((Version(image.at),", "changes.images.push((since,"),
             (edges, "else { return Ok(false); };\n    for image in images", "else { return Ok(true); };\n    for image in images"),
             (told, "!told(left(slot), left(hidden), left(now))", "false"),
@@ -1805,7 +1805,7 @@ class TransactionShellTests(ShellCase):
             ("an erase by unit closes each of its units in its own decision",
              "                        self.close_unit(&unit)?;\n", "                        let _ = unit;\n"),
             ("a submit's erases close their units before any of its rows are lowered",
-             "        ops.push(LoweredOp::CloseUnits(closed.clone()));\n", ""),
+             "        batch = batch.other(EngineOp::CloseUnits(closed.clone()));\n", ""),
             ("a typed submit reads the marker of every unit it puts in its first round",
              "    for unit in submit.put_units() {\n        keys.insert(",
              "    for unit in Vec::<Vec<u8>>::new() {\n        keys.insert("),
@@ -3882,8 +3882,8 @@ class TransactionShellTests(ShellCase):
             ("a bound's identity starts with its table's prefix and its generation's, so no declaration reads another's rows (SHARD-v2 R59)",
              "generation_prefix(table, index, self.generation)", ("generation_prefix(table, index, 0)",)),
             ("a bound row's delete ends no index entry, as its put writes none (SHARD-v2 R59)",
-             "if !rtdb_typed::bound::is_bound_table(table) {\n                    let entries = index::removal_entries(",
-             ("if true {\n                    let entries = index::removal_entries(",)),
+             "rtdb_typed::bound::is_bound_table(table).then(||",
+             ("false.then(||",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -5132,7 +5132,7 @@ class TransactionShellTests(ShellCase):
              "resolution_ops(view, &resolution.erase.units, view.cut)?"),
             ("the family resolution applies the carry at the assigned erase cut",
              "candidate.execute_adapter(ops, Engine::writes())?;",
-             "candidate.execute_adapter(Vec::new(), Engine::writes())?;"),
+             "let _ = ops;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

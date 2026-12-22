@@ -319,7 +319,7 @@ impl<'a> Candidate<'a> {
 
     /// Applies the operations that a typed submission or a decision of the database's own lowers to.
     pub(super) fn execute_adapter(
-        &mut self, ops: Vec<super::adapter_resolve::LoweredOp>, author: Author,
+        &mut self, ops: super::adapter_resolve::Lowered, author: Author,
     ) -> Result<()> {
         self.author = author;
         let cut = self.terms();
@@ -334,7 +334,8 @@ impl<'a> Candidate<'a> {
                         let def = rtdb_typed::model::Defined::fresh(def);
                         super::adapter_resolve::require_vacant_unit_binding(self.view, &def, &id, cut.system_time)?;
                     }
-                    let definition = self.write_definition(&table)?;
+                    // An erase by unit reaches the rows of a dropped table, and posts their changes as any erase does.
+                    let definition = if rtdb_typed::seek::is_changes(&table) { self.erase_definition(&table)? } else { self.write_definition(&table)? };
                     if let Some(visibility) = &definition.visibility {
                         if !cells.contains_key(&visibility.column) { return Err(invalid_label()); }
                         if !valid.is_some_and(ValidTime::is_literal) { return Err(labelled_time_error()); }

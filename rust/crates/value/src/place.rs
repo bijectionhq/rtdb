@@ -5,6 +5,12 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+mod key;
+
+pub use key::{row_key_into, split_key};
+#[cfg(verus_keep_ghost)]
+pub use key::row_key_spec;
+
 /// The family a place belongs to: its bytes up to the member separator, a zero byte.
 pub fn family_of(place: &[u8]) -> &[u8] {
     place.iter().position(|byte| *byte == 0).map_or(place, |end| &place[..end])
@@ -24,23 +30,6 @@ pub fn with_row_key<R>(place: &[u8], id: &[u8], lookup: impl FnOnce(&[u8]) -> R)
         row_key_into(place, id, key);
         lookup(key)
     })
-}
-
-/// Replace a scratch buffer with one storage key.
-pub fn row_key_into(place: &[u8], id: &[u8], key: &mut Vec<u8>) {
-    key.clear();
-    key.reserve(2 + place.len() + id.len());
-    let length = u16::try_from(place.len()).unwrap_or(u16::MAX);
-    key.extend_from_slice(&length.to_be_bytes());
-    key.extend_from_slice(place);
-    key.extend_from_slice(id);
-}
-
-/// The place and id a storage key names.
-pub fn split_key(key: &[u8]) -> Option<(&[u8], &[u8])> {
-    let length = usize::from(u16::from_be_bytes(key.get(..2)?.try_into().ok()?));
-    let place = key.get(2..2 + length)?;
-    Some((place, &key[2 + length..]))
 }
 
 /// The storage-key range of every row of `place`: the keys that carry its length and bytes as prefix, `[start, end)` with the

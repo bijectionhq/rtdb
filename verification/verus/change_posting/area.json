@@ -1,5 +1,5 @@
 {
-  "summary": "An indexed row write carries its published change through successful ordered lowering, for any unit and expiry entries.",
+  "summary": "A batch changes a row of an indexed table only together with the entry that posts the row's identity at the batch's position, for any other steps, units and expiry entries, and the entry reaches its operation constructor whole.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -9,46 +9,22 @@
     "proof::index_key::ordered_bytes": "rust/crates/value/src/index_key/ordered.rs",
     "proof::index_key::ordered_place": "rust/crates/value/src/index_key/ordered.rs",
     "proof::posting::changes_key": "rust/crates/typed/src/seek/posting.rs",
-    "proof::posting::row_entries": "rust/crates/typed/src/seek/posting.rs",
-    "proof::posting::RowEntries::try_lower": "rust/crates/typed/src/seek/posting.rs",
-    "proof::published_change_reaches_batch": "verification/verus/change_posting/proof.rs",
-    "proof::posting::Entry::lower": "rust/crates/typed/src/seek/posting.rs"
+    "proof::posting::Entry::lower": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::RowBatch::new": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::RowBatch::position": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::RowBatch::other": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::RowBatch::entry": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::RowBatch::change": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::RowBatch::into_steps": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::with_entries": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::still_posted": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::ChangedRow::into_parts": "rust/crates/typed/src/seek/posting.rs",
+    "proof::place::row_key_into": "rust/crates/value/src/place/key.rs",
+    "proof::place::split_key": "rust/crates/value/src/place/key.rs",
+    "proof::a_changed_row_is_posted_at_its_batch": "verification/verus/change_posting/proof.rs",
+    "proof::a_batch_without_posts_changes_no_row": "verification/verus/change_posting/proof.rs"
   },
   "controls": {
-    "miss_removal": {
-      "defect": "A removal loses its change posting.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/seek/posting.rs",
-          "find": "        if let Some(entry) = self.put_place {",
-          "replace": "        if self.put_place.is_none() { return Ok(()); }\n        if let Some(entry) = self.put_place {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/seek/posting.rs",
-          "function": "try_lower",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "omit_put": {
-      "defect": "A put only updates the places index.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/seek/posting.rs",
-          "find": "        }\n        ops.push(lower(self.change)?);",
-          "replace": "            return Ok(());\n        }\n        ops.push(lower(self.change)?);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/seek/posting.rs",
-          "function": "try_lower",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "wrong_stamp": {
       "defect": "A position byte repeats the low byte.",
       "mutate": [
@@ -83,23 +59,6 @@
         }
       ]
     },
-    "skip_additional": {
-      "defect": "Successful lowering stops before the last unit or expiry entry.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/seek/posting.rs",
-          "find": "            ops.push(lower(entry)?);\n        }\n    }",
-          "replace": "            return Ok(());\n        }\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/seek/posting.rs",
-          "function": "try_lower",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "swap_key_row": {
       "defect": "The put constructor receives the storage key as the posting key and the posting key as the row.",
       "mutate": [
@@ -119,6 +78,108 @@
           "file": "rust/crates/typed/src/seek/posting.rs",
           "function": "lower",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_row_is_not_posted": {
+      "defect": "A row changes and the change index does not name it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "        steps.push(Step::Entry(change, note));\n",
+          "replace": "        let _ = change;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "change",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_post_precedes_an_unposted_row": {
+      "defect": "A row step enters a batch without its entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "        steps.push(Step::Row(row, edit, note));\n        if let",
+          "replace": "        let _ = (row, edit);\n        if let"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "change",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_row_is_posted": {
+      "defect": "The change entry names no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "            row.extend_from_slice(&key);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "change",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_batch_is_posted": {
+      "defect": "The change is posted at the first position, before every basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "changes_key(place, position, id);\n            #[cfg",
+          "replace": "changes_key(place, 0, id);\n            #[cfg"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "change",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unit_entries_stop_early": {
+      "defect": "The entries stop before the last unit or expiry entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "        steps.push(Step::Entry(entry, note));\n    }\n}",
+          "replace": "        steps.push(Step::Entry(entry, note));\n        return steps;\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "with_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_loses_a_length_byte": {
+      "defect": "The place of a row key is read one byte short.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/key.rs",
+          "find": "let place = &key[2..2 + length];",
+          "replace": "let place = &key[2..1 + length];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/key.rs",
+          "function": "split_key",
+          "category": "assertion failed"
         }
       ]
     }

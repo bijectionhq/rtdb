@@ -2,6 +2,66 @@
 
 use super::*;
 
+/// What a typed batch does to one row.
+pub(in crate::transact) enum RowEdit {
+    Put { valid: Option<ValidTime>, cells: StructFields<Value> },
+    Delete { valid: Option<ValidTime>, units: BTreeSet<Vec<u8>> },
+    /// Masks exactly `versions`. `ends_visible` as in [`LoweredOp::EraseVersions`].
+    Erase { versions: Vec<EraseMark>, permit_digest: Option<[u8; 32]>, ends_visible: bool },
+}
+
+/// A row of a table that holds bounds. Those tables have no index and take no guard, so its change has no entry.
+pub(in crate::transact) struct BoundRow { table: TableName, key: Vec<u8> }
+
+impl BoundRow {
+    fn of(table: &TableName, key: &[u8]) -> Option<Self> {
+        rtdb_typed::bound::is_bound_table(table).then(|| Self { table: table.clone(), key: key.to_vec() })
+    }
+}
+
+/// An operation of a typed batch that changes no row of an indexed table: none of them can name one.
+pub(in crate::transact) enum EngineOp {
+    Catalog(CatalogEffect),
+    TypedStorage { table: TableRef, columns: StructFields<LogicalType>, domain: Option<rtdb_value::domain::DomainDecl> },
+    /// Records a table's definition in the registry.
+    Define { id: Vec<u8>, cells: StructFields<Value> },
+    /// Ends a table's definition in the registry.
+    Undefine { id: Vec<u8> },
+    Bound { row: BoundRow, edit: RowEdit, placed: bool },
+    CloseUnits(BTreeSet<Vec<u8>>),
+    FoldExpired { table: TableName, place: Vec<u8>, projection: [u8; 32], events: BTreeSet<ExpiredEvent> },
+}
+
+/// How a row and its index entries are written.
+#[derive(Clone, Copy, Default)]
+pub(in crate::transact) struct Placing<'a> {
+    /// Whether the table is placed, so that the row and each entry name their place.
+    pub(super) placed: bool,
+    pub(super) permit: Option<[u8; 32]>,
+    /// The legal-hold copy that the row is.
+    pub(super) held: Option<&'a typed::Row>,
+}
+
+/// A typed batch under construction. A row of an indexed table changes only through [`index::put_row`] and
+/// [`index::remove_row`], which write its change entry in the same step.
+pub(super) type TypedBatch<'a> = index::RowBatch<RowEdit, Placing<'a>, EngineOp>;
+
+/// The operations of one typed batch, in order. Only [`lowered`] makes them, from a batch whose changed rows are posted.
+pub(in crate::transact) struct Lowered(Vec<LoweredOp>);
+
+impl std::ops::Deref for Lowered {
+    type Target = [LoweredOp];
+
+    fn deref(&self) -> &[LoweredOp] { &self.0 }
+}
+
+impl IntoIterator for Lowered {
+    type Item = LoweredOp;
+    type IntoIter = std::vec::IntoIter<LoweredOp>;
+
+    fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
+}
+
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
 pub(in crate::transact) enum LoweredOp {
@@ -53,51 +113,23 @@ pub(in crate::transact) fn closed_units(ops: &[adapter::Mutation]) -> BTreeSet<V
 pub(in crate::transact) fn lower(
     writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64, commit_time: Timestamp,
     placed: &dyn Fn(&TableRef) -> bool,
-) -> Result<Vec<LoweredOp>> {
-    use rtdb_value::time::Interval;
-    let from_commit = || Interval::new(commit_time, Timestamp::MAX).map(ValidTime::Literal);
-    let registry = cells::definitions();
-    let mut ops = Vec::with_capacity(writes.len() + 1);
+) -> Result<Lowered> {
+    let mut batch = TypedBatch::new(position);
     if !closed.is_empty() {
-        ops.push(LoweredOp::CloseUnits(closed.clone()));
+        batch = batch.other(EngineOp::CloseUnits(closed.clone()));
     }
+    lowered(lower_onto(batch, writes, commit_time, placed)?)
+}
+
+/// `batch`, then the steps of `writes` at its position.
+pub(super) fn lower_onto<'a>(
+    mut batch: TypedBatch<'a>, writes: &'a [adapter::Write], commit_time: Timestamp,
+    placed: &dyn Fn(&TableRef) -> bool,
+) -> Result<TypedBatch<'a>> {
+    use rtdb_value::time::Interval;
+    let position = batch.position();
+    let from_commit = || Interval::new(commit_time, Timestamp::MAX).map(ValidTime::Literal);
     let mut defined_placed: BTreeSet<TableRef> = BTreeSet::new();
-    let put = |table: TableRef, id: &[u8], cells: StructFields<Value>, valid| LoweredOp::Put {
-        table, id: entity_id(id), valid, cells,
-    };
-    // The row `id` of a placed table, named with the locality value that places it: its key's place.
-    let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
-    let lower_entry = |entry: index::Entry, permit: Option<[u8; 32]>, placed: bool, held: Option<&typed::Row>| {
-        let put_entry = |index, key: Vec<u8>, row, place| {
-            let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
-            if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
-            if let Some(held) = held.filter(|_| index::is_held_units(&index)) {
-                for column in ["source_table", "source_place", "source_id"] {
-                    if let Some(value) = held.columns.get(column) {
-                        cells.insert(column.to_owned(), cells::stored(value)?);
-                    }
-                }
-                cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
-                    Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
-            }
-            Ok::<_, Anomaly>(put(index, &key, cells, None))
-        };
-        let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
-            LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
-        } else {
-            LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit })
-        };
-        let end = |index, key: Vec<u8>, place: Vec<u8>| if placed {
-            LoweredOp::Row(RowEffect::DeletePlaced {
-                table: index, rows: vec![located(&key, &place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
-            })
-        } else {
-            LoweredOp::Row(RowEffect::Delete {
-                table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
-            })
-        };
-        entry.lower(put_entry, erase, end)
-    };
     for write in writes {
         match write {
             adapter::Write::Define { def, lineage, visibility, uncovered_fields } => {
@@ -109,47 +141,43 @@ pub(in crate::transact) fn lower(
                     let class = def.place_by.as_ref().map_or(rtdb_value::id::PlacementClass::Home, |_|
                         rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() });
                     for placed_table in std::iter::once(table.clone()).chain(Index::ALL.map(|kind| kind.of(&def.table))) {
-                        ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: placed_table, change: Declaration::Place(class.clone()) }));
+                        batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: placed_table, change: Declaration::Place(class.clone()) }));
                     }
                 }
                 if def.place_by.is_some() { defined_placed.insert(table.clone()); }
                 let places_entries = def.place_by.is_some() || placed(&table);
-                ops.push(LoweredOp::TypedStorage { table: table.clone(), columns: system_schema(), domain: def.domain.clone() });
+                batch = batch.other(EngineOp::TypedStorage { table: table.clone(), columns: system_schema(), domain: def.domain.clone() });
                 if let Some(visibility) = visibility {
-                    ops.push(LoweredOp::Catalog(CatalogEffect::Declare {
+                    batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare {
                         table, change: Declaration::Visibility(visibility.clone()),
                     }));
                 }
                 for kind in Index::ALL {
-                    ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries), domain: None });
+                    batch = batch.other(EngineOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries), domain: None });
                 }
                 let id = cells::definition_id(&def.table);
                 let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
-                ops.push(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]), None));
+                batch = batch.other(EngineOp::Define { id, cells: StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]) });
             }
             adapter::Write::Drop(table) => {
-                ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: table.table_ref(), change: Declaration::Drop }));
-                ops.extend(Index::ALL.map(|kind| LoweredOp::Catalog(CatalogEffect::Declare { table: kind.of(table), change: Declaration::Drop })));
-                ops.push(LoweredOp::Row(RowEffect::Delete { table: registry.clone(), ids: vec![entity_id(&cells::definition_id(table))], valid: None }));
+                for dropped in std::iter::once(table.table_ref()).chain(Index::ALL.map(|kind| kind.of(table))) {
+                    batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: dropped, change: Declaration::Drop }));
+                }
+                batch = batch.other(EngineOp::Undefine { id: cells::definition_id(table) });
             }
             adapter::Write::Put { table, row } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
+                let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
                 let stored = cells::cells(row)?;
-                let is_bound = rtdb_typed::bound::is_bound_table(table);
-                let valid = if is_bound {
-                    // Escrow state starts at the cut ordered by its fence.
-                    from_commit()?
-                } else {
-                    ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?)
-                };
-                ops.push(put(table.table_ref(), &row.key(), stored, Some(valid)));
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
-                // shard, and no index entry of it lies anywhere else.
-                if !is_bound {
-                    let held = table.is_legal_hold().then_some(row);
-                    index::put_entries(table, row, position)
-                        .try_lower(&mut ops, |entry| lower_entry(entry, None, is_placed, held))?;
-                }
+                // shard, and no index entry of it lies anywhere else. Escrow state starts at the cut ordered by its fence.
+                batch = if let Some(bound) = BoundRow::of(table, &row.key()) {
+                    batch.other(EngineOp::Bound { row: bound, edit: edit(from_commit()?, stored), placed: is_placed })
+                } else {
+                    let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?);
+                    let note = Placing { placed: is_placed, permit: None, held: table.is_legal_hold().then_some(row) };
+                    index::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
+                };
             }
             adapter::Write::Delete { table, key, valid, units } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
@@ -159,41 +187,118 @@ pub(in crate::transact) fn lower(
                     adapter::DeleteValidTime::Interval(valid) =>
                         Some(ValidTime::Literal(Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?)),
                 };
-                ops.push(LoweredOp::Delete {
-                    table: table.table_ref(), id: entity_id(key),
-                    locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(place)),
-                    valid, units: units.clone(),
-                });
+                let edit = RowEdit::Delete { valid, units: units.clone() };
                 // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
-                if !rtdb_typed::bound::is_bound_table(table) {
-                    let entries = index::removal_entries(table, key, position, false, units).ok_or_else(invalid_record)?;
-                    entries.try_lower(&mut ops, |entry| lower_entry(entry, None, is_placed, None))?;
-                }
+                batch = if let Some(bound) = BoundRow::of(table, key) {
+                    batch.other(EngineOp::Bound { row: bound, edit, placed: is_placed })
+                } else {
+                    let note = Placing { placed: is_placed, ..Placing::default() };
+                    index::remove_row(batch, table, key, false, units, edit, note).ok_or_else(invalid_record)?
+                };
             }
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
-                ops.push(LoweredOp::EraseVersions {
-                    table: table.table_ref(), id: entity_id(key),
-                    versions: versions.iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect(),
-                    permit_digest: Some(*permit),
-                    ends_visible: *ends_visible,
-                });
-                let entries = index::removal_entries(table, key, position, true, units).ok_or_else(invalid_record)?;
-                entries.try_lower(&mut ops, |entry| lower_entry(entry, Some(*permit), is_placed, None))?;
+                batch = erase_row(batch, table, key, units, versions, Some(*permit), *ends_visible, is_placed)?;
             }
             adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
             adapter::Write::EndExpiries { table, key, expiries } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 for entry in index::expiry_ends(table, key, expiries) {
-                    ops.push(lower_entry(entry, None, is_placed, None)?);
+                    batch = batch.entry(entry, Placing { placed: is_placed, ..Placing::default() });
                 }
             }
             adapter::Write::FoldExpired { table, place, projection, events } => {
-                ops.push(LoweredOp::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, events: events.clone() });
+                batch = batch.other(EngineOp::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, events: events.clone() });
             }
         }
     }
-    Ok(ops)
+    Ok(batch)
+}
+
+/// `batch`, then the erase of exactly `versions` of the row at storage key `key`, which carried `units`. The commit
+/// judge's erase by unit and a fork's resolution of its family's erase both end here, so a guard hears of either.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn erase_row<'a>(
+    batch: TypedBatch<'a>, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>, versions: &[VersionAt],
+    permit_digest: Option<[u8; 32]>, ends_visible: bool, placed: bool,
+) -> Result<TypedBatch<'a>> {
+    let versions = versions.iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect();
+    let edit = RowEdit::Erase { versions, permit_digest, ends_visible };
+    index::remove_row(batch, table, key, true, units, edit, Placing { placed, permit: permit_digest, held: None }).ok_or_else(invalid_record)
+}
+
+/// The operations of a finished batch, one for each step, in order.
+pub(super) fn lowered(batch: TypedBatch<'_>) -> Result<Lowered> {
+    batch.into_steps().into_iter().map(|step| match step {
+        index::Step::Row(row, edit, note) => {
+            let (table, key) = row.into_parts();
+            Ok(row_op(&table, &key, edit, note.placed))
+        }
+        index::Step::Entry(entry, note) => entry_op(entry, note),
+        index::Step::Other(op) => Ok(engine_op(op)),
+    }).collect::<Result<Vec<_>>>().map(Lowered)
+}
+
+fn row_op(table: &TableName, key: &[u8], edit: RowEdit, is_placed: bool) -> LoweredOp {
+    match edit {
+        RowEdit::Put { valid, cells } => LoweredOp::Put { table: table.table_ref(), id: entity_id(key), valid, cells },
+        RowEdit::Delete { valid, units } => LoweredOp::Delete {
+            table: table.table_ref(), id: entity_id(key),
+            locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(place)),
+            valid, units,
+        },
+        RowEdit::Erase { versions, permit_digest, ends_visible } =>
+            LoweredOp::EraseVersions { table: table.table_ref(), id: entity_id(key), versions, permit_digest, ends_visible },
+    }
+}
+
+fn engine_op(op: EngineOp) -> LoweredOp {
+    match op {
+        EngineOp::Catalog(effect) => LoweredOp::Catalog(effect),
+        EngineOp::TypedStorage { table, columns, domain } => LoweredOp::TypedStorage { table, columns, domain },
+        EngineOp::Define { id, cells } => LoweredOp::Put { table: cells::definitions(), id: entity_id(&id), valid: None, cells },
+        EngineOp::Undefine { id } =>
+            LoweredOp::Row(RowEffect::Delete { table: cells::definitions(), ids: vec![entity_id(&id)], valid: None }),
+        EngineOp::Bound { row, edit, placed } => row_op(&row.table, &row.key, edit, placed),
+        EngineOp::CloseUnits(units) => LoweredOp::CloseUnits(units),
+        EngineOp::FoldExpired { table, place, projection, events } => LoweredOp::FoldExpired { table, place, projection, events },
+    }
+}
+
+/// The write of one index entry. An entry of a placed table names the place of its row.
+fn entry_op(entry: index::Entry, note: Placing<'_>) -> Result<LoweredOp> {
+    let Placing { placed, permit, held } = note;
+    // The row `id` of a placed table, named with the locality value that places it: its key's place.
+    let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
+    let put_entry = |index, key: Vec<u8>, row, place| {
+        let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
+        if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
+        if let Some(held) = held.filter(|_| index::is_held_units(&index)) {
+            for column in ["source_table", "source_place", "source_id"] {
+                if let Some(value) = held.columns.get(column) {
+                    cells.insert(column.to_owned(), cells::stored(value)?);
+                }
+            }
+            cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
+                Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
+        }
+        Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })
+    };
+    let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
+        LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
+    } else {
+        LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit })
+    };
+    let end = |index, key: Vec<u8>, place: Vec<u8>| if placed {
+        LoweredOp::Row(RowEffect::DeletePlaced {
+            table: index, rows: vec![located(&key, &place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+        })
+    } else {
+        LoweredOp::Row(RowEffect::Delete {
+            table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+        })
+    };
+    entry.lower(put_entry, erase, end)
 }
 
 /// Lower the escrow maintenance of a refused arm, whose complete effect set is bound by the frame.

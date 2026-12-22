@@ -71,7 +71,7 @@
       ],
       "require": {
         "a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)": "Err\\(Refusal::BoundUnread \\{ keys \\}\\) => \\{\\s*predecessor\\.read_bound_rows\\(view, keys\\)\\?;\\s*\\}",
-        "a bound row's delete ends no index entry, as its put writes none (SHARD-v2 R59)": "if\\s+!rtdb_typed::bound::is_bound_table\\(table\\)\\s+\\{\\s+let entries = index::removal_entries\\(table, key, position, false, units\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s+entries\\.try_lower\\(&mut ops,"
+        "a bound row's delete ends no index entry, as its put writes none (SHARD-v2 R59)": "rtdb_typed::bound::is_bound_table\\(table\\)\\.then\\(\\|\\| Self \\{ table: table\\.clone\\(\\), key: key\\.to_vec\\(\\) \\}\\)[\\s\\S]*?batch = if let Some\\(bound\\) = BoundRow::of\\(table, key\\) \\{\\s+batch\\.other\\(EngineOp::Bound \\{ row: bound, edit, placed: is_placed \\}\\)\\s+\\} else \\{"
       }
     },
     {

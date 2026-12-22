@@ -1,14 +1,15 @@
-//! A put, delete and erase all publish the row identity at the batch position.
+//! The steps of a batch over indexed tables. A put, a delete and an erase of a row all go through [`RowBatch::change`],
+//! which publishes the row's identity at the batch's position in the same step.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::index_key::ordered_bytes;
+use rtdb_value::{index_key::ordered_bytes, place::split_key};
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::index_key::ordered_spec;
+use rtdb_value::{index_key::ordered_spec, place::row_key_spec};
 
 /// One index entry a batch writes. Every entry names the `place` of the row it indexes: where its table is placed
 /// (SHARD-v2), the entry lies at that place, as the row does.
@@ -100,102 +101,291 @@ pub fn changes_key(place: &[u8], position: u64, id: &[u8]) -> Vec<u8> {
     key
 }
 
-/// The change is mandatory. Unit and expiry entries follow it, never replacing it.
-pub struct RowEntries<Table> {
-    put_place: Option<Entry<Table>>,
-    change: Entry<Table>,
-    additional: Vec<Entry<Table>>,
+/// One row of an indexed table that a batch changes. Only [`RowBatch::change`] makes one, and it adds the row's change
+/// entry in the same step.
+pub struct ChangedRow<Name> { table: Name, key: Vec<u8> }
+
+/// One step of a batch, in the order the batch writes them.
+pub enum Step<Name, Table, Edit, Note, Other> {
+    /// Changes a row as `Edit` says.
+    Row(ChangedRow<Name>, Edit, Note),
+    /// Writes an index entry.
+    Entry(Entry<Table>, Note),
+    /// Changes no row of an indexed table.
+    Other(Other),
+}
+
+/// The steps that one batch takes at its position. A row of an indexed table changes only through [`Self::change`], so
+/// each changed row has its change entry behind it.
+pub struct RowBatch<Name, Table, Edit, Note, Other> {
+    position: u64,
+    steps: Vec<Step<Name, Table, Edit, Note, Other>>,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-impl<Table> View for RowEntries<Table> {
-    type V = Seq<Entry<Table>>;
+/// `posted` is the change entry's key for the row at storage key `key`, at `position`.
+pub open spec fn change_of(key: Seq<u8>, position: u64, posted: Seq<u8>) -> bool {
+    exists|place: Seq<u8>, id: Seq<u8>| key == #[trigger] row_key_spec(place, id) && posted == changes_key_spec(place, position, id)
+}
 
-    closed spec fn view(&self) -> Self::V {
-        let mandatory = match self.put_place {
-            Some(entry) => seq![entry, self.change],
-            None => seq![self.change],
-        };
-        mandatory + self.additional@
+/// The key and the row that an entry puts.
+pub open spec fn put_of<Table>(entry: Entry<Table>) -> Option<(Seq<u8>, Seq<u8>)> {
+    match entry { Entry::Put { index: _, key, row, place: _ } => Some((key@, row@)), _ => None }
+}
+
+/// Behind each changed row lies an entry that puts its change. `rows` has the storage key of the row that each step
+/// changes, and `puts` the key and the row of each entry put.
+pub open spec fn every_row_posted(rows: Seq<Option<Seq<u8>>>, puts: Seq<Option<(Seq<u8>, Seq<u8>)>>, position: u64) -> bool {
+    forall|i: int| 0 <= i < rows.len() ==> #[trigger] row_posted(rows, puts, position, i)
+}
+
+pub open spec fn row_posted(rows: Seq<Option<Seq<u8>>>, puts: Seq<Option<(Seq<u8>, Seq<u8>)>>, position: u64, i: int) -> bool {
+    match rows[i] {
+        Some(key) => exists|j: int| i < j < puts.len() && #[trigger] posts_row(puts[j], key, position),
+        None => true,
     }
 }
+
+pub open spec fn posts_row(put: Option<(Seq<u8>, Seq<u8>)>, key: Seq<u8>, position: u64) -> bool {
+    match put { Some(entry) => entry.1 == key && change_of(key, position, entry.0), None => false }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out@.len() == additional@.len() + if put_place.is_some() { 2nat } else { 1nat },
-        match put_place { Some(entry) => out@[0] == entry, None => true },
-        out@.skip(if put_place.is_some() { 2 } else { 1 }) == additional@,
-        match out@[if put_place.is_some() { 1 } else { 0 }] {
-            Entry::Put { index, key, row, place: at_place } =>
-                published_spec(changes, place@, position, id@, storage_key@, index, key@, row@, at_place@),
-            _ => false,
-        },
+impl<Name> ChangedRow<Name> {
+    pub closed spec fn named(&self) -> (Name, Seq<u8>) { (self.table, self.key@) }
+}
+
+impl<Name, Table, Edit, Note, Other> Step<Name, Table, Edit, Note, Other> {
+    pub open spec fn row(self) -> Option<Seq<u8>> {
+        match self { Step::Row(row, _, _) => Some(row.named().1), _ => None }
+    }
+
+    pub open spec fn put(self) -> Option<(Seq<u8>, Seq<u8>)> {
+        match self { Step::Entry(entry, _) => put_of(entry), _ => None }
+    }
+}
+
+pub open spec fn rows_of<Name, Table, Edit, Note, Other>(steps: Seq<Step<Name, Table, Edit, Note, Other>>) -> Seq<Option<Seq<u8>>> {
+    Seq::new(steps.len(), |i: int| steps[i].row())
+}
+
+pub open spec fn puts_of<Name, Table, Edit, Note, Other>(steps: Seq<Step<Name, Table, Edit, Note, Other>>) -> Seq<Option<(Seq<u8>, Seq<u8>)>> {
+    Seq::new(steps.len(), |i: int| steps[i].put())
+}
+
+pub open spec fn all_posted<Name, Table, Edit, Note, Other>(steps: Seq<Step<Name, Table, Edit, Note, Other>>, position: u64) -> bool {
+    every_row_posted(rows_of(steps), puts_of(steps), position)
+}
+
+/// Steps added behind a batch leave its rows posted, and need their own entries.
+proof fn still_posted<Name, Table, Edit, Note, Other>(
+    before: Seq<Step<Name, Table, Edit, Note, Other>>, after: Seq<Step<Name, Table, Edit, Note, Other>>, position: u64,
+)
+    requires
+        all_posted(before, position),
+        before.len() <= after.len(),
+        forall|i: int| 0 <= i < before.len() ==> #[trigger] after[i] == before[i],
+        forall|i: int| before.len() <= i < after.len() ==> #[trigger] row_posted(rows_of(after), puts_of(after), position, i),
+    ensures all_posted(after, position),
+{
+    let (rows, puts) = (rows_of(after), puts_of(after));
+    assert forall|i: int| 0 <= i < rows.len() implies #[trigger] row_posted(rows, puts, position, i) by {
+        if i < before.len() {
+            assert(row_posted(rows_of(before), puts_of(before), position, i));
+            assert(after[i] == before[i]);
+            if let Some(key) = rows[i] {
+                let j = choose|j: int| i < j < puts_of(before).len() && #[trigger] posts_row(puts_of(before)[j], key, position);
+                assert(after[j] == before[j]);
+                assert(posts_row(puts[j], key, position));
+            }
+        }
+    }
+}
+
+impl<Name, Table, Edit, Note, Other> RowBatch<Name, Table, Edit, Note, Other> {
+    pub closed spec fn at(&self) -> u64 { self.position }
+
+    pub closed spec fn taken(&self) -> Seq<Step<Name, Table, Edit, Note, Other>> { self.steps@ }
+
+    #[verifier::type_invariant]
+    closed spec fn posted(&self) -> bool { all_posted(self.steps@, self.position) }
+}
+}
+
+/// `batch`, then one step for each entry, in order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@.len() == batch@.len() + entries@.len(),
+    forall|i: int| 0 <= i < batch@.len() ==> #[trigger] out@[i] == batch@[i],
+    forall|i: int| 0 <= i < entries@.len() ==>
+        #[trigger] out@[batch@.len() + i] == Step::<Name, Table, Edit, Note, Other>::Entry(entries@[i], note),
 ))]
-pub(super) fn row_entries<Table>(
-    changes: Table, place: &[u8], position: u64, id: &[u8], storage_key: &[u8],
-    put_place: Option<Entry<Table>>, additional: Vec<Entry<Table>>,
-) -> RowEntries<Table> {
-    let mut row = Vec::new();
-    row.extend_from_slice(storage_key);
-    let mut at_place = Vec::new();
-    at_place.extend_from_slice(place);
-    let key = changes_key(place, position, id);
-    let change = Entry::Put { index: changes, key, row, place: at_place };
-    let entries = RowEntries { put_place, change, additional };
+fn with_entries<Name, Table, Edit, Note: Copy, Other>(
+    batch: Vec<Step<Name, Table, Edit, Note, Other>>, entries: Vec<Entry<Table>>, note: Note,
+) -> Vec<Step<Name, Table, Edit, Note, Other>> {
     #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(row@ == storage_key@);
-        assert(at_place@ == place@);
-        assert(entries@[if put_place.is_some() { 1 } else { 0 }] == change);
-        assert(entries@.skip(if put_place.is_some() { 2 } else { 1 }) =~= additional@);
+    proof_decl! {
+        let ghost made = batch@;
+        let ghost all = entries@;
     }
-    entries
+    let mut steps = batch;
+    let mut pending = entries.into_iter();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(all.skip(0) =~= all); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+        made.len() <= steps@.len() <= made.len() + all.len(),
+        forall|i: int| 0 <= i < made.len() ==> #[trigger] steps@[i] == made[i],
+        forall|i: int| 0 <= i < steps@.len() - made.len() ==>
+            #[trigger] steps@[made.len() + i] == Step::<Name, Table, Edit, Note, Other>::Entry(all[i], note),
+        IteratorSpec::remaining(&pending) == all.skip(steps@.len() - made.len()),
+        IteratorSpec::obeys_prophetic_iter_laws(&pending),
+        IteratorSpec::decrease(&pending) is Some,
+        made == batch@,
+        all == entries@,
+        decreases IteratorSpec::decrease(&pending)->Some_0,
+    ))]
+    loop {
+        let Some(entry) = pending.next() else { return steps };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(entry == all[steps@.len() - made.len()]); }
+        steps.push(Step::Entry(entry, note));
+    }
 }
 
-impl<Table> RowEntries<Table> {
-    /// Append the places entry (put only), the change and all additional entries in order.
-    /// On error the caller discards the batch.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires forall|entry: Entry<Table>| #[trigger] lower.requires((entry,)),
-        ensures out is Ok ==> {
-            let start = old(ops)@.len();
-            &&& final(ops)@.take(start as int) == old(ops)@
-            &&& final(ops)@.len() == start + self@.len()
-            &&& forall|i: int| 0 <= i < self@.len() ==>
-                #[trigger] lower.ensures((self@[i],), Ok(final(ops)@[start + i]))
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<Name> ChangedRow<Name> {
+    /// The row's table and storage key.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures (out.0, out.1@) == self.named()))]
+    pub fn into_parts(self) -> (Name, Vec<u8>) { (self.table, self.key) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Other> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.at() == position, out.taken().len() == 0))]
+    pub fn new(position: u64) -> Self {
+        Self { position, steps: Vec::new() }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
+    pub fn position(&self) -> u64 { self.position }
+
+    /// The batch, then a step that changes no row of an indexed table.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.at() == self.at(),
+        out.taken() == self.taken().push(Step::Other(op)),
+    ))]
+    pub fn other(self, op: Other) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(&self); }
+        let Self { position, mut steps } = self;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = steps@; }
+        steps.push(Step::Other(op));
+        #[cfg(verus_keep_ghost)]
+        proof! { still_posted(before, steps@, position); }
+        Self { position, steps }
+    }
+
+    /// The batch, then an index entry that goes with no change of its row, as the end of a lapsed expiry entry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.at() == self.at(),
+        out.taken() == self.taken().push(Step::Entry(entry, note)),
+    ))]
+    pub fn entry(self, entry: Entry<Table>, note: Note) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(&self); }
+        let Self { position, mut steps } = self;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = steps@; }
+        steps.push(Step::Entry(entry, note));
+        #[cfg(verus_keep_ghost)]
+        proof! { still_posted(before, steps@, position); }
+        Self { position, steps }
+    }
+
+    /// The batch, then one change of the row at storage key `key` of `table` with all its entries, in order: its place
+    /// (a put only), its change in `changes`, then its unit and expiry entries. `None` for a key that names no row.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(next) ==> {
+            let start = self.taken().len() as int;
+            let change = start + if put_place.is_some() { 2int } else { 1int };
+            &&& next.at() == self.at()
+            &&& next.taken().len() == change + 1 + additional@.len()
+            &&& next.taken().take(start) == self.taken()
+            &&& next.taken()[start] matches Step::Row(row, done, _) && row.named() == (table, key@) && done == edit
+            &&& put_place matches Some(place) ==> next.taken()[start + 1] == Step::<Name, Table, Edit, Note, Other>::Entry(place, note)
+            &&& next.taken()[change] matches Step::Entry(Entry::Put { index, key: posted, row, place }, _)
+                && exists|id: Seq<u8>| key@ == row_key_spec(place@, id)
+                    && #[trigger] published_spec(changes, place@, self.at(), id, key@, index, posted@, row@, place@)
+            &&& posts_row(next.taken()[change].put(), key@, self.at())
+            &&& forall|i: int| 0 <= i < additional@.len() ==>
+                #[trigger] next.taken()[change + 1 + i] == Step::<Name, Table, Edit, Note, Other>::Entry(additional@[i], note)
         },
     ))]
-    pub fn try_lower<Op, Error>(
-        self, ops: &mut Vec<Op>, lower: impl Fn(Entry<Table>) -> Result<Op, Error>,
-    ) -> Result<(), Error> {
-        if let Some(entry) = self.put_place {
-            ops.push(lower(entry)?);
-        }
-        ops.push(lower(self.change)?);
-        let mut pending = self.additional.into_iter();
+    pub(super) fn change(
+        self, table: Name, changes: Table, key: Vec<u8>, edit: Edit, note: Note,
+        put_place: Option<Entry<Table>>, additional: Vec<Entry<Table>>,
+    ) -> Option<Self> {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(&self); }
+        let Self { position, mut steps } = self;
+        let (change, row) = {
+            let (place, id) = split_key(&key)?;
+            let mut row = Vec::with_capacity(key.len());
+            row.extend_from_slice(&key);
+            let mut at_place = Vec::with_capacity(place.len());
+            at_place.extend_from_slice(place);
+            let posted = changes_key(place, position, id);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(row@ =~= key@);
+                assert(at_place@ =~= place@);
+                assert(published_spec(changes, at_place@, position, id@, key@, changes, posted@, row@, at_place@));
+                assert(key@ == row_key_spec(place@, id@));
+                assert(change_of(key@, position, posted@));
+            }
+            (Entry::Put { index: changes, key: posted, row, place: at_place }, ChangedRow { table, key })
+        };
         #[cfg(verus_keep_ghost)]
         proof_decl! {
-            let ghost start = old(ops)@.len();
+            let ghost before = steps@;
+            let ghost start = before.len() as int;
+            let ghost at = start + if put_place.is_some() { 2int } else { 1int };
+            let ghost all = additional@;
+            let ghost named = row.named().1;
         }
-        #[cfg_attr(verus_keep_ghost, verus_spec(invariant
-            start == old(ops)@.len(),
-            ops@.take(start as int) == old(ops)@,
-            start <= ops@.len() <= start + self@.len(),
-            IteratorSpec::remaining(&pending) == self@.skip(ops@.len() - start),
-            IteratorSpec::obeys_prophetic_iter_laws(&pending),
-            IteratorSpec::decrease(&pending) is Some,
-            forall|entry: Entry<Table>| #[trigger] lower.requires((entry,)),
-            forall|i: int| 0 <= i < ops@.len() - start ==>
-                #[trigger] lower.ensures((self@[i],), Ok(ops@[start + i])),
-            decreases IteratorSpec::decrease(&pending)->Some_0,
-        ))]
-        loop {
-            let Some(entry) = pending.next() else { return Ok(()) };
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(entry == self@[ops@.len() - start]); };
-            ops.push(lower(entry)?);
+        steps.push(Step::Row(row, edit, note));
+        if let Some(place) = put_place {
+            steps.push(Step::Entry(place, note));
         }
+        steps.push(Step::Entry(change, note));
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost made = steps@; }
+        let steps = with_entries(steps, additional, note);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (rows, puts) = (rows_of(steps@), puts_of(steps@));
+            assert forall|i: int| before.len() <= i < steps@.len() implies #[trigger] row_posted(rows, puts, position, i) by {
+                assert(steps@[at] == made[at]);
+                assert(posts_row(puts[at], named, position));
+                if i < made.len() {
+                    assert(steps@[i] == made[i]);
+                } else {
+                    assert(steps@[made.len() + (i - made.len())] == Step::<Name, Table, Edit, Note, Other>::Entry(all[i - made.len()], note));
+                }
+            }
+            still_posted(before, steps@, position);
+            assert(steps@.take(start) =~= before);
+        }
+        Some(Self { position, steps })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out@ == self.taken(),
+        all_posted(out@, self.at()),
+    ))]
+    pub fn into_steps(self) -> Vec<Step<Name, Table, Edit, Note, Other>> {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(&self); }
+        self.steps
     }
 }

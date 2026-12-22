@@ -703,7 +703,9 @@ The judge deletes a row when every visible version has expired at the commit tim
 This uses the normal row delete, change entry and row-deadline release, with a tombstone spanning all valid time.
 The sweep ends each nominated entry of a removed row or whose expiry no visible version carries.
 An entry still carried by a version of a kept row remains available to guards.
-The hosted guard follows mandatory `row_entries` through the committed change seek to the full history of each distinct storage key.
+A row of an indexed table changes only through `RowBatch::change` (`rtdb_typed::seek::posting`), which adds the row's change entry in the same step, so no code path can write one without the other.
+The commit judge's puts, deletes and erases go through it, and so does a fork's resolution of its family's erase.
+The hosted guard follows those entries through the committed change seek to the full history of each distinct storage key.
 Fast rebinding derives the postings from the frame and consumes them once each in staged rows and effects before patching their positions.
 Duplicate addresses leave the fast path.
 A malformed change key, mismatched stored address or unreadable membership range supplies no negative evidence.
@@ -736,7 +738,7 @@ Each edit adds at most two outer edges and one put, and each indexed slice leave
 For n retained events and m later edits per key, basis coverage and replay take O(n log(n+1)) ordered work and O(n) transient slots including O(n) images, plus payload bytes, decoding, mask lookups and separate expiry and registry reads.
 Overlapping predicates still pay per distinct basis and selection.
 The Lean list relation records local reuse witnesses and compares every prefix without modeling tree cost or proving storage completeness.
-Mandatory postings follow indexed puts, deletes and erases through `RowEntries::try_lower` and whole-record replay independently of the seek.
+Mandatory postings follow indexed puts, deletes and erases through `RowBatch` and whole-record replay independently of the seek.
 An empty range cannot detect storage that silently lost a posting.
 `RTDB.Query.Phantom.unchanged_absence` uses the put images in a complete change history for one admitted place at a fixed valid point.
 It reads the retained capture at the held position and the prefetched predecessor, with the assigned clock for expiry.

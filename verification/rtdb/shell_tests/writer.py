@@ -3478,9 +3478,12 @@ class WriterShellTests(ShellCase):
             ("if submission.kept_ops().iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {", "if true {"),
             ("tables.insert(held.table.table_ref());", ""),
             # Every put in an erase-only record is derived, whatever its table.
-            ("!matches!(effect, Effect::Put { table, .. } if derived.contains(table))", "!matches!(effect, Effect::Put { .. })"),
+            ("Effect::Put { table, .. } => derived.contains(table),", "Effect::Put { .. } => true,"),
+            # A member's resolution posts the changes of the rows that it erases, and any other order of the database derives nothing.
+            ("None => resolves.then(|| posted_changes(effects)),", "None => None,"),
+            ("None => resolves.then(|| posted_changes(effects)),", "None => Some(posted_changes(effects)),"),
             # The defect: no put is ever derived, so the backstop refuses the erase's change entries and held copies.
-            ("effect_commits_beyond_erasure(effect) && !matches!(effect, Effect::Put { table, .. } if derived.contains(table))",
+            ("effect_commits_beyond_erasure(effect) && !derives(effect)",
              "effect_commits_beyond_erasure(effect)"),
             # A router state write is erase work only when it taints the very model this record erases.
             ("taint && matched", "taint"),

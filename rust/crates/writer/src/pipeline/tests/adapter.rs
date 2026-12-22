@@ -6314,6 +6314,43 @@ async fn a_family_resolution_waits_for_the_writes_in_flight() {
     assert!(!rows.iter().any(|(id, _)| id == b"own"));
 }
 
+/// Unrun. A guard of a fork whose basis lies before the fork's resolution of a family erase fails on the row that the
+/// resolution ended: the resolution posts the row's change, as the issuer's erase does. The same guard holds where the
+/// erase named none of the fork's rows, and a basis at the resolution holds again.
+#[tokio::test(start_paused = true)]
+async fn a_guard_sees_the_row_that_a_family_resolution_ended() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for unit in [UNIT, b"unit/other".as_slice()] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        let own = submission(&cell, &fork, 1, vec![], vec![put_unit(b"own", b"value", unit)]);
+        let since = submit(&mut fork, fork_epoch, own).await.basis.position();
+        end_idle_hold(&fork).await;
+        let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+        fork.erasure_work().hold_family_closure().await.unwrap();
+        let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
+
+        let unchanged = |since| Guard::Unchanged { predicate: ids_between(b"a", b"z"), since };
+        let guarded = submission(&cell, &fork, 2, vec![unchanged(since)], vec![put_value(b"zz", b"x")]);
+        let answer = submit(&mut fork, fork_epoch, guarded).await;
+        if unit == UNIT {
+            assert!(matches!(answer.adapter,
+                Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }))),
+                "the resolution ended the row after the basis: {answer:?}");
+            let guarded = submission(&cell, &fork, 3, vec![unchanged(resolved)], vec![put_value(b"zz", b"x")]);
+            let answer = submit(&mut fork, fork_epoch, guarded).await;
+            assert!(matches!(answer.adapter, Some(Evidence::Applied { .. })), "nothing changed after the resolution: {answer:?}");
+        } else {
+            assert!(matches!(answer.adapter, Some(Evidence::Applied { .. })), "the erase named none of the fork's rows: {answer:?}");
+        }
+    }
+}
+
 /// A family erase met by a full pipeline is resolved after the writes in flight, although writes keep arriving: the
 /// writer takes no group behind them, and it resolves without the next flush. The writes in flight and the one that
 /// waited outside are applied.

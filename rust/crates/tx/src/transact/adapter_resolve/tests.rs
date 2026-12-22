@@ -792,7 +792,7 @@ fn a_definition_with_an_ordered_index_declares_no_table_for_it_and_writes_no_ent
     };
     let fixed: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
     let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
-    for op in &fresh {
+    for op in fresh.iter() {
         if let LoweredOp::TypedStorage { table, .. } = op {
             assert!(fixed.contains(table), "{table} is declared beside the typed table");
         }

@@ -1153,6 +1153,15 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     } };
     assert!(beyond(Some(&typed(vec![erase(true), client])), &copies()), "a client's put beside an erase is never derived");
     assert!(beyond(None, &copies()), "a record without its request derives nothing");
+
+    let resolves = Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[5; 32]] };
+    let resolution = |written: Effect| [erased.clone(), written, resolves.clone()];
+    let balance = || put(rtdb_typed::bound::bounds_table().table.table_ref());
+    assert!(!beyond(None, &resolution(put(Index::Changes.of(&notes)))), "a resolution posts the change of the row it erases");
+    assert!(beyond(None, &resolution(put(notes.table_ref()))), "a resolution puts no row");
+    assert!(!beyond(None, &resolution(balance())), "a resolution gives back what the row took from its bound");
+    assert!(!beyond(Some(&typed(vec![erase(false)])), &[erased.clone(), balance()]), "and so does an erase");
+    assert!(beyond(None, &[balance()]), "a bound changed by nothing that erases");
 }
 
 #[test]

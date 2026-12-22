@@ -31,6 +31,9 @@ pub mod index_key {
     pub type KeyRange = (Vec<u8>, Vec<u8>);
 }
 
+#[path = "../../../rust/crates/value/src/place/key.rs"]
+pub mod place;
+
 #[path = "../../../rust/crates/typed/src/seek/posting.rs"]
 pub mod posting;
 

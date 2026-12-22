@@ -48,7 +48,7 @@ theorem published_iff (changes : Table) (place : Bytes) (position : Nat) (id sto
       index = changes ∧ posted = key place position id ∧ row = storageKey ∧ atPlace = place := by
   simp [published, make]
 
-/-- The mandatory projection of the indexed edits consumed by row_entries.
+/-- The mandatory projection of the indexed edits that a batch takes.
 Place, expiry and unit entries do not participate in this projection. -/
 structure Edit (Table : Type) where
   changes : Table

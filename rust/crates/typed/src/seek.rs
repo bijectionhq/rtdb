@@ -106,6 +106,11 @@ pub fn is_units(table: &TableRef) -> bool {
     table.table.rsplit_once('$').is_some_and(|(_, suffix)| suffix == Index::Units.suffix())
 }
 
+/// Whether `table` holds the `changes` entries of a typed table.
+pub fn is_changes(table: &TableRef) -> bool {
+    table.table.rsplit_once('$').is_some_and(|(_, suffix)| suffix == Index::Changes.suffix())
+}
+
 /// The held-image postings also carry the hold's erasure attachments.
 pub fn is_held_units(table: &TableRef) -> bool {
     table.table.strip_suffix("$units").is_some_and(|name| rtdb_value::id::matches_legal_hold_table(&table.schema, name))
@@ -159,7 +164,7 @@ mod posting;
 mod reach;
 mod row_postings;
 pub(crate) mod term;
-pub use posting::changes_key;
+pub use posting::{ChangedRow, Step, changes_key};
 pub use reach::{changed_after, expiring_at, family_entries};
 pub use row_postings::expires_key;
 pub(crate) use row_postings::{swept, unneeded};
@@ -182,31 +187,33 @@ pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
 /// A typed index entry names the table holding its posting.
 pub type Entry = posting::Entry<TableRef>;
 
-/// One indexed row write, including its mandatory change.
-pub type RowEntries = posting::RowEntries<TableRef>;
+/// The steps of one typed batch, each changed row with its change entry behind it.
+pub type RowBatch<Edit, Note, Other> = posting::RowBatch<TableName, TableRef, Edit, Note, Other>;
 
 /// Each unit's index and digest, as its entry names it.
 fn unit_digests(table: &TableName, units: &BTreeSet<Vec<u8>>) -> Vec<(TableRef, [u8; 32])> {
     units.iter().map(|unit| (Index::Units.of(table), UnitDigest::of(unit).0)).collect()
 }
 
-/// The entries a put of `row` into `table` by the batch at `position` writes.
-pub fn put_entries(table: &TableName, row: &Row, position: u64) -> RowEntries {
+/// `batch`, then the put `edit` of `row` into `table` with the entries it writes. `None` for a row with no storage key.
+pub fn put_row<Edit, Note: Copy, Other>(
+    batch: RowBatch<Edit, Note, Other>, table: &TableName, row: &Row, edit: Edit, note: Note,
+) -> Option<RowBatch<Edit, Note, Other>> {
     let key = row.key();
     let places = Entry::Put { index: Index::Places.of(table), key: places_key(&row.place), row: key.clone(), place: row.place.clone() };
     let expires = row.expires.map(|at| (Index::Expires.of(table), at));
     let entries = row_postings::put_postings(unit_digests(table, &row.units), expires, &row.place, &row.id, &key);
-    posting::row_entries(Index::Changes.of(table), &row.place, position, &row.id, &key, Some(places), entries)
+    batch.change(table.clone(), Index::Changes.of(table), key, edit, note, Some(places), entries)
 }
 
-/// The entries a delete or erase writes for a well-formed storage key.
-/// A delete posts its units and an erase removes the postings of the erased units.
-pub fn removal_entries(
-    table: &TableName, key: &[u8], position: u64, erased: bool, units: &BTreeSet<Vec<u8>>,
-) -> Option<RowEntries> {
-    let (place, id) = split_key(key)?;
+/// `batch`, then the delete or erase `edit` of the row at storage key `key` with the entries it writes. A delete posts its
+/// units, and an erase removes the postings of the erased units. `None` for a key that names no row.
+pub fn remove_row<Edit, Note: Copy, Other>(
+    batch: RowBatch<Edit, Note, Other>, table: &TableName, key: &[u8], erased: bool, units: &BTreeSet<Vec<u8>>, edit: Edit, note: Note,
+) -> Option<RowBatch<Edit, Note, Other>> {
+    let (place, _) = split_key(key)?;
     let additional = row_postings::unit_postings(unit_digests(table, units), place, key, erased);
-    Some(posting::row_entries(Index::Changes.of(table), place, position, id, key, None, additional))
+    batch.change(table.clone(), Index::Changes.of(table), key.to_vec(), edit, note, None, additional)
 }
 
 /// Where a predicate's rows are sought: the whole table where it selects every place, and otherwise each explicit
@@ -939,18 +946,21 @@ mod tests {
             key: [b"a\0\xffb\0\x01".as_slice(), &position.to_be_bytes(), &row.id].concat(),
             row: row.key(), place: row.place.clone(),
         };
-        let mut ops = Vec::new();
-        put_entries(&table, &row, position).try_lower(&mut ops, Ok::<_, ()>).unwrap();
-        assert_eq!(ops.len(), 4);
-        assert_eq!(ops[1], expected);
+        let begin = || RowBatch::<&str, (), ()>::new(position);
+        let entries = |batch: RowBatch<&'static str, (), ()>, edited: &str| {
+            let mut steps = batch.into_steps().into_iter();
+            let Some(Step::Row(changed, edit, ())) = steps.next() else { panic!("the row leads its entries") };
+            assert_eq!((changed.into_parts(), edit), ((table.clone(), row.key()), edited));
+            steps.map(|step| match step { Step::Entry(entry, ()) => entry, _ => panic!("one row changes") }).collect::<Vec<_>>()
+        };
+        let put = entries(put_row(begin(), &table, &row, "put", ()).unwrap(), "put");
+        assert_eq!(put.len(), 4);
+        assert_eq!(put[1], expected);
         for erased in [false, true] {
-            let start = ops.len();
-            removal_entries(&table, &row.key(), position, erased, &row.units).unwrap()
-                .try_lower(&mut ops, Ok::<_, ()>).unwrap();
-            assert_eq!(ops.len(), start + 2);
-            assert_eq!(ops[start], expected);
-            assert_eq!(ops[1], expected);
-            assert!(removal_entries(&table, &[], position, erased, &row.units).is_none());
+            let removed = entries(remove_row(begin(), &table, &row.key(), erased, &row.units, "remove", ()).unwrap(), "remove");
+            assert_eq!(removed.len(), 2);
+            assert_eq!(removed[0], expected);
+            assert!(remove_row(begin(), &table, &[], erased, &row.units, "remove", ()).is_none());
         }
     }
 

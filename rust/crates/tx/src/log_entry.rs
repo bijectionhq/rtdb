@@ -669,14 +669,9 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
 pub(crate) fn erasure_derived_tables(
     submission: &crate::transact::RecordedSubmission, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
-    use rtdb_typed::{submit::Mutation, seek::Index, model::{TableName, legal_hold_definition}};
+    use rtdb_typed::{submit::Mutation, seek::Index, model::legal_hold_definition};
     if !submission.erased_only() { return None; }
-    let mut tables: std::collections::BTreeSet<_> = effects.iter().filter_map(|effect| match effect {
-        Effect::EraseVersions { table, .. } => {
-            Some(Index::Changes.of(&TableName { schema: table.schema.clone(), name: table.table.clone() }))
-        }
-        _ => None,
-    }).collect();
+    let mut tables = posted_changes(effects);
     tables.insert(crate::erased_units::marker_table());
     if submission.kept_ops().iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {
         let held = legal_hold_definition();
@@ -686,14 +681,37 @@ pub(crate) fn erasure_derived_tables(
     Some(tables)
 }
 
+/// The `changes` index of each typed table that `effects` erase versions of. Every such erase posts its row there.
+fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_value::id::TableRef> {
+    use rtdb_typed::{seek::Index, model::TableName};
+    effects.iter().filter_map(|effect| match effect {
+        Effect::EraseVersions { table, .. } => {
+            Some(Index::Changes.of(&TableName { schema: table.schema.clone(), name: table.table.clone() }))
+        }
+        _ => None,
+    }).collect()
+}
+
 /// Whether `effects`, of the transaction that applied `submission`, commit anything beyond erasure: any effect that does
-/// ([`effect_commits_beyond_erasure`]) other than a put the erasure itself derives ([`erasure_derived_tables`]): the
-/// closed-unit markers, change entries and `sys.held` copies of an erase-only submit. A suspension never blocks the right to erasure, a
-/// hold's copies included; a put is classified by its origin, so a client's put is never erasure-derived.
+/// ([`effect_commits_beyond_erasure`]) other than a write the erasure itself derives ([`erasure_derived_tables`]): the
+/// closed-unit markers, change entries and `sys.held` copies of an erase-only submit, the change entries of a fork's
+/// resolution, which has no submission, and what either gives back to the bounds of the rows it ends. A suspension never
+/// blocks the right to erasure, a hold's copies included; a put is classified by its origin, so a client's put is never
+/// erasure-derived.
 pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact::RecordedSubmission>, effects: &[Effect]) -> bool {
     use crate::typed::routers::{decode_generation, router_generations_table, router_models_table};
     use rtdb_index::generation::RouterGenerationState;
-    let derived = submission.and_then(|submission| erasure_derived_tables(submission, effects)).unwrap_or_default();
+    let resolves = effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }));
+    let derived = match submission {
+        Some(submission) => erasure_derived_tables(submission, effects),
+        None => resolves.then(|| posted_changes(effects)),
+    };
+    let derives = |effect: &Effect| derived.as_ref().is_some_and(|derived| match effect {
+        Effect::Put { table, .. } | Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. }
+            if rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::bound::is_bound_table(&name)) => true,
+        Effect::Put { table, .. } => derived.contains(table),
+        _ => false,
+    });
     let models = effects.iter().filter_map(|effect| match effect {
         Effect::EraseVersions { table, id, .. } if *table == router_models_table() => Some(id),
         _ => None,
@@ -707,7 +725,7 @@ pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact:
         _ => false,
     };
     effects.iter().filter(|effect| !router_taint(effect)).any(|effect| {
-        effect_commits_beyond_erasure(effect) && !matches!(effect, Effect::Put { table, .. } if derived.contains(table))
+        effect_commits_beyond_erasure(effect) && !derives(effect)
     })
 }
 
