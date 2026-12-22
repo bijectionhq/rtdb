@@ -4065,11 +4065,11 @@ mod tests {
             unimplemented!("clock-only witness test harness")
         }
         fn read<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: logkeeper_contract::Lsn, _: usize)
-            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
             unimplemented!("clock-only witness test harness")
         }
         fn read_sealed<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint, _: logkeeper_contract::Lsn, _: usize)
-            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
             unimplemented!("clock-only witness test harness")
         }
         fn predecessor<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef)

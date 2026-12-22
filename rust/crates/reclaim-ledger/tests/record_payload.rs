@@ -166,7 +166,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
     let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_contract::PoolId::new(logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap()), db: DbId(1) };
     let genesis = SegmentGenesis {
         writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
-        format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32], writer_node: NodeId(1),
+        format: LOG_FORMAT, admission: 0, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32], writer_node: NodeId(1),
         segment_key: signer.public_key(), base: Lsn(1), predecessor: Predecessor::Empty,
         members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
         masking_base: Lsn(0), nonce: 1,

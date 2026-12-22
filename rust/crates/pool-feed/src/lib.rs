@@ -1243,30 +1243,25 @@ impl PoolFeedVerifier {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.clone());
         let floor = before.max(genesis.predecessor_end());
-        let mut current = None::<logkeeper_contract::PlainBatch>;
         let mut through = at;
         while through > floor {
             let from = Lsn((floor.0 + 1).max(through.0.saturating_sub(31)));
             let count = (through.0 - from.0 + 1) as usize;
-            let mut records = match log.segments.read(&segment, from, count).await {
-                Ok(page) => page.records,
+            let mut page = match log.segments.read(&segment, from, count).await {
+                Ok(page) => page,
                 Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
                 Err(error) => return Err(rtdb_log::log_anomaly(error)),
             };
-            if records.len() != count || records.last().is_none_or(|(position, _)| *position != through) {
-                records = match log.segments.read(&segment, through, 1).await {
-                    Ok(page) if page.records.first().is_some_and(|(position, _)| *position == through) => page.records,
+            if page.from != from || page.records.len() != count {
+                page = match log.segments.read(&segment, through, 1).await {
+                    Ok(page) if page.from == through && !page.records.is_empty() => page,
                     Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(WatchTime::Missing),
                     Err(error) => return Err(rtdb_log::log_anomaly(error)),
                 };
             }
-            through = Lsn(records[0].0.0 - 1);
-            for (at, record) in records.iter().rev() {
-                if current.as_ref().is_none_or(|batch| !batch.seal().holds(*at)) {
-                    current = Some(log.segments.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?);
-                }
-                let batch = current.as_ref().expect("loaded the packet for this position");
-                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, batch, log.verifier.replication())?;
+            through = Lsn(page.from.0 - 1);
+            for (at, _) in page.records.iter().rev() {
+                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, *at, log.verifier.replication())?;
                 if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
                     return Ok(WatchTime::Batch(time.0));
                 }

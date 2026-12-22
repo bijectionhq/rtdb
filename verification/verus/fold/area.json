@@ -33,7 +33,6 @@
     "proof::journal_checkpoint::resume_cursor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::packet::next": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::page": "rust/crates/log/src/segment_log/packet.rs",
-    "proof::packet::point": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::append": "rust/crates/log/src/segment_log/packet.rs",
     "proof::journal_checkpoint::packet_first_failure": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::page_prefix": "verification/verus/fold/journal_checkpoint.rs",
@@ -383,53 +382,53 @@
         }
       ]
     },
-    "packet_checks_first_only": {
-      "defect": "Ignore a later missing or duplicated position in the same page.",
+    "packet_wrong_start": {
+      "defect": "Accept a page that starts at another position than the one asked for.",
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "if at != request.from + i as u64",
-          "replace": "if i == 0 && at != request.from + i as u64"
+          "find": "if request.from == 0 || from != request.from || count == 0",
+          "replace": "if request.from == 0 || count == 0"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/packet.rs",
           "function": "page",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "postcondition not satisfied"
         }
       ]
     },
     "packet_point_surplus": {
-      "defect": "A point read accepts an extra record after the selected one.",
+      "defect": "Accept more rows than the request asked for.",
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "from: at, limit: 1",
-          "replace": "from: at, limit: 2"
+          "find": "count > page_limit(from, last, request.limit)",
+          "replace": "count > page_limit(from, last, usize::MAX)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "point",
+          "function": "page",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "packet_point_understates_end": {
-      "defect": "Treat a head covering only the selected point as confirmation of the signed packet.",
+      "defect": "Treat a head covering only the first requested row as confirmation of the signed packet.",
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "page(request, last, committed, records, position)?",
-          "replace": "page(request, at, committed, records, position)?"
+          "find": "    if committed < last { return Err(Issue::Weaker); }",
+          "replace": "    if committed < request.from { return Err(Issue::Weaker); }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "point",
+          "function": "page",
           "category": "postcondition not satisfied"
         }
       ]
@@ -439,18 +438,13 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "if committed < last { Err(Issue::Weaker) }\n            else if fits",
-          "replace": "if committed <= last { Err(Issue::Weaker) }\n            else if fits"
+          "find": "    out == if committed < last {",
+          "replace": "    out == if committed <= last {"
         },
         {
           "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "if committed < last { return Err(Issue::Weaker); }",
-          "replace": "if committed <= last { return Err(Issue::Weaker); }"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "            committed >= last,",
-          "replace": "            committed > last,"
+          "find": "    if committed < last { return Err(Issue::Weaker); }",
+          "replace": "    if committed <= last { return Err(Issue::Weaker); }"
         }
       ],
       "expect": [
@@ -463,11 +457,6 @@
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "packet_progress",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "point",
-          "category": "postcondition not satisfied"
         }
       ]
     },

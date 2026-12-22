@@ -10,8 +10,8 @@ use std::{fmt, future::Future};
 use bytes::Bytes;
 use futures::{StreamExt, stream::FuturesOrdered};
 use logkeeper_contract::{
-    AppendExpectation, AppendVerificationError, BatchSeal, Fresh, Lsn, Record as KeeperRecord,
-    Refusal, SegmentId, SegmentRef, Stamps, Unknown, UnknownCause, VerifiedAppend, VerifiedAppendError,
+    AcceptedPage, AppendExpectation, AppendVerificationError, BatchSeal, Fresh, Lsn, Record as KeeperRecord,
+    Refusal, SegmentId, SegmentRef, Stamps, Tail, Unknown, UnknownCause, VerifiedAppend, VerifiedAppendError,
     VerifiedPacket, WriteError, WriteResult,
 };
 use rtdb_history::Entry as Sections;
@@ -80,6 +80,8 @@ struct Page {
     /// True if the stand that selected the segment had no successor for it.
     active: bool,
     records: Vec<(Lsn, Bytes)>,
+    /// Where the page after this one must open. None when this page released only a prefix of what it accepted.
+    tail: Option<Tail>,
 }
 
 impl Page {
@@ -820,7 +822,7 @@ impl SegmentLog {
 
     /// The frame at `at` if its page still names the same retained floor and ends there.
     pub async fn unchanged_tail(&self, at: Lsn, floor: Lsn) -> Result<Option<Bytes>> {
-        let page = match self.page(at, 1, commitment::OpeningPurpose::Read).await {
+        let page = match self.page(None, at, 1, commitment::OpeningPurpose::Read).await {
             Ok(page) => page,
             Err(SegmentLogError::Trimmed { .. }) => return Ok(None),
             Err(error) => return Err(segment_log_error(error)),
@@ -828,7 +830,12 @@ impl SegmentLog {
         Ok(page.unchanged_tail(at, floor))
     }
 
-    async fn page(&self, from: Lsn, limit: usize, purpose: commitment::OpeningPurpose) -> SegmentLogResult<Page> {
+    /// Reads from `from` and takes the page only if it continues `stood`: the same segment's chain from there, or the
+    /// segment whose genesis records exactly that end. A reader with no stand takes its first page's own opening, which
+    /// the page proves on the segment's chain. RTDB joins that page to its root by the Fold's chain over the entries.
+    async fn page(
+        &self, stood: Option<Tail>, from: Lsn, limit: usize, purpose: commitment::OpeningPurpose,
+    ) -> SegmentLogResult<Page> {
         let seat = self.seated_on()?;
         let stand = seat.stand();
         let floor = stand.floor();
@@ -846,30 +853,21 @@ impl SegmentLog {
             (Err(Refusal::Trimmed { base }), end) => match logkeeper_contract::trimmed_read(from.0, base.0) {
                 logkeeper_contract::TrimmedRead::BelowFloor { .. } => return Err(SegmentLogError::Trimmed { base }),
                 logkeeper_contract::TrimmedRead::PastEnd { committed } if end.is_none() && base.0 > 0 => {
-                    return Ok(Page { floor, head: Lsn(committed), active, records: Vec::new() });
+                    return Ok(Page { floor, head: Lsn(committed), active, records: Vec::new(), tail: stood });
                 }
                 logkeeper_contract::TrimmedRead::PastEnd { .. } => return Err(SegmentLogError::Corrupted),
             },
             (Err(Refusal::Equivocated { sent, .. }), _) => return Err(self.commitment_fault(segment, from, *sent).await),
             (Err(error), _) => return Err(log_error(error)),
         };
+        // The page proves its rows, not that they are the ones asked for.
+        if page.segment != segment.id || page.from != from { return Err(SegmentLogError::Corrupted); }
+        let mut tail = stood.unwrap_or_else(|| page.opening());
+        tail.advance(&page).map_err(log_error)?;
         let mut records = Vec::with_capacity(page.records.len());
-        let mut batch = None::<logkeeper_contract::PlainBatch>;
-        for (at, record) in page.records {
-            if batch.as_ref().is_none_or(|batch| !batch.seal().holds(at)) {
-                batch = Some(match seat.log.segments.plain_batch(segment, at).await {
-                    Ok(batch) => batch,
-                    Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, at, *sent).await),
-                    Err(error) => match log_error(error) {
-                        // The rows already opened are verified. The caller's next page asks again from `at`, and an
-                        // outage that persists there refuses that page.
-                        SegmentLogError::Unavailable if !records.is_empty() => break,
-                        error => return Err(error),
-                    },
-                });
-            }
-            let batch = batch.as_ref().expect("batch holding the record was read");
-            let bytes = match self.open_frame_for(at, &record, segment, batch, purpose).await {
+        for &(at, ref record) in &page.records {
+            let batch = page.packet(at).ok_or(SegmentLogError::Corrupted)?;
+            let bytes = match self.open_frame_for(at, record, segment, batch, purpose).await {
                 Ok(Some(bytes)) => bytes,
                 Ok(None) if records.is_empty() => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
                 Ok(None) => break,
@@ -879,7 +877,8 @@ impl SegmentLog {
             };
             records.push((at, bytes));
         }
-        Ok(Page { floor, head: page.committed, active, records })
+        let tail = (records.len() == page.records.len()).then_some(tail);
+        Ok(Page { floor, head: page.committed, active, records, tail })
     }
 
     pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
@@ -921,7 +920,7 @@ impl SegmentLog {
     /// follows it. A reader below the retained floor also has a record to apply.
     async fn committed_after(&self, applied: Lsn) -> Result<Lsn> {
         let from = next(applied)?;
-        match self.page(from, 1, commitment::OpeningPurpose::Read).await {
+        match self.page(None, from, 1, commitment::OpeningPurpose::Read).await {
             Ok(page) if page.records.is_empty() => Ok(page.head.min(applied)),
             Ok(page) => Ok(page.head.max(from)),
             Err(SegmentLogError::Trimmed { .. }) => Ok(from),
@@ -1210,6 +1209,13 @@ impl SegmentLog {
     }
 
     pub async fn open_restore_opening(
+        &self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef,
+    ) -> SegmentLogResult<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
+        let (record, batch) = commitment::accepted_row(page, segment, at).ok_or(SegmentLogError::Corrupted)?;
+        self.open_restore_row(at, record, segment, batch).await
+    }
+
+    async fn open_restore_row(
         &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
     ) -> SegmentLogResult<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
@@ -1221,9 +1227,8 @@ impl SegmentLog {
         }
     }
 
-    pub async fn open_frame(
-        &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
-    ) -> SegmentLogResult<Option<Bytes>> {
+    pub async fn open_frame(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef) -> SegmentLogResult<Option<Bytes>> {
+        let (record, batch) = commitment::accepted_row(page, segment, at).ok_or(SegmentLogError::Corrupted)?;
         self.open_frame_for(at, record, segment, batch, commitment::OpeningPurpose::Read).await
     }
 
@@ -1288,7 +1293,15 @@ impl SegmentLog {
         SegmentLogError::Equivocated { held: None, sent: seal }
     }
 
-    pub async fn puncture_frame(&self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch) -> Result<()> {
+    pub async fn puncture_frame(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef) -> Result<()> {
+        let (record, batch) = commitment::accepted_row(page, segment, at)
+            .ok_or_else(|| segment_log_error(SegmentLogError::Corrupted))?;
+        self.puncture_row(at, record, segment, batch).await
+    }
+
+    async fn puncture_row(
+        &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+    ) -> Result<()> {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await.map_err(segment_log_error)?;
         let fault = match self.open_verified(at, record, segment, batch, &frame, protection, commitment::OpeningPurpose::Read).await {
             Ok(None) => return Ok(()),
@@ -2602,9 +2615,9 @@ mod tests {
         let protection = Arc::new(ProbeProtection::default());
         let log = SegmentLog::aligned(Uuid::from_u128(7), logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
 
-        assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
-        assert_eq!(log.open_restore_opening(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
-        assert_eq!(log.puncture_frame(at, &record, &segment, &batch).await.unwrap_err().code,
+        assert_eq!(log.open_frame_for(at, &record, &segment, &batch, commitment::OpeningPurpose::Read).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
+        assert_eq!(log.open_restore_row(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
+        assert_eq!(log.puncture_row(at, &record, &segment, &batch).await.unwrap_err().code,
             rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(protection.faults.load(Ordering::Relaxed), 0);
 
@@ -2612,14 +2625,14 @@ mod tests {
         bad_commit.plain_commit[0] ^= 1;
         let foreign = BatchSeal::sign_batch(&Signer::from_seed(&[2; 32]), segment.id, at, Lsn(0), chain, chain, root, at);
         let bad_seal = PlainBatch::new(foreign, vec![commit]).unwrap();
-        assert!(matches!(log.open_frame(at, &bad_commit, &segment, &bad_seal).await, Err(SegmentLogError::Equivocated { .. })));
-        assert!(matches!(log.open_frame(at, &record, &segment, &bad_seal).await, Err(SegmentLogError::Equivocated { .. })));
+        assert!(matches!(log.open_frame_for(at, &bad_commit, &segment, &bad_seal, commitment::OpeningPurpose::Read).await, Err(SegmentLogError::Equivocated { .. })));
+        assert!(matches!(log.open_frame_for(at, &record, &segment, &bad_seal, commitment::OpeningPurpose::Read).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(protection.faults.load(Ordering::Relaxed), 2);
 
         let installed = Arc::new(ProbeProtection { rejects_contents: true, ..ProbeProtection::default() });
         let log = log.with_record_protection(installed.clone());
         let batch = PlainBatch::new(seal, vec![commit]).unwrap();
-        assert!(matches!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
+        assert!(matches!(log.open_frame_for(at, &record, &segment, &batch, commitment::OpeningPurpose::Read).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
     }
 
@@ -2653,15 +2666,15 @@ mod tests {
 
         let mut bad = record.clone();
         bad.plain_commit[0] ^= 1;
-        assert!(matches!(log.open_frame(at, &bad, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
+        assert!(matches!(log.open_frame_for(at, &bad, &segment, &batch, commitment::OpeningPurpose::Read).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(protection.opened.load(Ordering::Relaxed), 0);
         let expected = SegmentLogError::Extension { at, kind: ExtensionKind::Record };
         for _ in 0..2 {
-            assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(expected.clone()));
+            assert_eq!(log.open_frame_for(at, &record, &segment, &batch, commitment::OpeningPurpose::Read).await, Err(expected.clone()));
         }
         assert_eq!(protection.opened.load(Ordering::Relaxed), 2);
-        assert_eq!(log.open_restore_opening(at, &record, &segment, &batch).await, Err(expected));
-        assert_eq!(log.puncture_frame(at, &record, &segment, &batch).await.unwrap_err().code,
+        assert_eq!(log.open_restore_row(at, &record, &segment, &batch).await, Err(expected));
+        assert_eq!(log.puncture_row(at, &record, &segment, &batch).await.unwrap_err().code,
             rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
         assert_eq!(protection.faults.load(Ordering::Relaxed), 1);
 
@@ -2670,7 +2683,7 @@ mod tests {
             ..ProbeProtection::default()
         });
         let log = log.with_record_protection(installed.clone());
-        assert!(matches!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
+        assert!(matches!(log.open_frame_for(at, &record, &segment, &batch, commitment::OpeningPurpose::Read).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
     }
 
@@ -3685,7 +3698,7 @@ mod tests {
     #[test]
     fn record_scan_unchanged_tail_requires_the_same_head_floor_and_position() {
         let frame = Bytes::from_static(b"frame");
-        let page = Page { floor: Lsn(2), head: Lsn(3), active: true, records: vec![(Lsn(3), frame.clone())] };
+        let page = Page { floor: Lsn(2), head: Lsn(3), active: true, records: vec![(Lsn(3), frame.clone())], tail: None };
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(2)), Some(frame));
         assert_eq!(page.clone().unchanged_tail(Lsn(2), Lsn(2)), None);
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(1)), None);
@@ -3702,7 +3715,7 @@ mod tests {
         let wrong_position = Page { records: vec![(Lsn(2), Bytes::new())], ..page };
         assert_eq!(wrong_position.unchanged_tail(Lsn(3), Lsn(2)), None);
         let last = Lsn(u64::MAX);
-        let tip = Page { floor: last, head: last, active: true, records: vec![(last, Bytes::from_static(b"tip"))] };
+        let tip = Page { floor: last, head: last, active: true, records: vec![(last, Bytes::from_static(b"tip"))], tail: None };
         assert_eq!(tip.unchanged_tail(last, last), Some(Bytes::from_static(b"tip")));
     }
 
@@ -3819,7 +3832,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
         let genesis = SegmentHeader {
             writer_binding: [5; 32],
-            format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db,
+            format: LOG_FORMAT, admission: 0, feed_key: FeedKey::for_database(db.db), db,
             writer: [1; 32], writer_node: NodeId(1), segment_key: [2; 32], base: Lsn(3),
             predecessor_digest: [3; 32], masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(100),
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
@@ -3933,6 +3946,7 @@ mod tests {
         let genesis = SegmentHeader {
             writer_binding: [5; 32],
             format: LOG_FORMAT,
+            admission: 0,
             feed_key: FeedKey::for_database(db.db),
             db,
             writer: [1; 32],
@@ -4286,7 +4300,7 @@ mod tests {
         assert_eq!(sample_5s.lower(), Timestamp(t2 - 5_000_000));
         assert_eq!(db_log.clock_bounds().max_ahead_us, 5_000_000);
         assert_eq!(db_log.policy_floor(), configured_3s);
-        let page1 = log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
+        let page1 = log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
         assert_eq!(page1.records.len(), 1);
         let unframed1 = unframe(&page1.records[0].1).unwrap();
         assert_eq!(unframed1.witnessed[0].safe_lower().as_micros(), t1 - 3_000_000);
@@ -4358,7 +4372,7 @@ mod tests {
         replacement.tail.found.send_replace(42);
         assert!(wake.has_changed().unwrap());
         assert_eq!(replacement.replication(), db_log_reopen.verifier.replication());
-        let reopened_tail = log_reopen.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
+        let reopened_tail = log_reopen.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
         assert_eq!(reopened_tail.records.len(), 2);
         assert_eq!(unframe(&reopened_tail.records[0].1).unwrap().witnessed[0].safe_lower().as_micros(), t1 - 3_000_000);
         assert_eq!(unframe(&reopened_tail.records[1].1).unwrap().witnessed[0].safe_lower().as_micros(), t3 - 5_000_000);
@@ -4470,34 +4484,34 @@ mod tests {
         // Missing keeper history on fenced tail segment s1 MUST return NotFound, never Trimmed.
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
         assert_eq!(
-            log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
+            log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::NotFound)
         );
 
         // Punctured active segment s2 MUST return Unavailable, never Trimmed { base: from + 1 }.
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
         assert_eq!(
-            log.page(Lsn(2), 16, commitment::OpeningPurpose::Read).await,
+            log.page(None, Lsn(2), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Unavailable)
         );
 
         // Punctured fenced tail segment s1 advances to its successor's base (Lsn(2)), not from + 1.
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
         assert_eq!(
-            log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
+            log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Trimmed { base: Lsn(2) })
         );
 
         // A trim at or past `from` on fenced tail s1 breaks the trim law: Corrupted.
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(1) }));
         assert_eq!(
-            log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
+            log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Corrupted)
         );
 
         // The same trim on active s2 is past its committed end (`law::TrimmedRead::PastEnd`), never Corrupted (bug #3).
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(2) }));
-        let past_end = log.page(Lsn(2), 16, commitment::OpeningPurpose::Read).await.unwrap();
+        let past_end = log.page(None, Lsn(2), 16, commitment::OpeningPurpose::Read).await.unwrap();
         assert_eq!((past_end.head, past_end.records.len()), (Lsn(1), 0));
 
         // Concurrent trim past the requested open end (`floor > end`) returns HISTORY_WINDOW instead of an empty prefix (C15-10).
@@ -4576,7 +4590,7 @@ mod tests {
 
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
         assert_eq!(
-            log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
+            log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Trimmed { base: Lsn(3) })
         );
 
@@ -4894,12 +4908,12 @@ mod tests {
                     epoch: WriterEpoch(next_head.version.0),
                     witnessed: Arc::new(crate::WitnessedTime::new()),
                 });
-            let page = reopened.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
+            let page = reopened.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
             assert_eq!(page.records.len(), 4);
             assert_eq!(unframe(&page.records[0].1).unwrap().witnessed[0].safe_lower().as_micros(), 20_000_000);
             assert_eq!(unframe(&page.records[1].1).unwrap().witnessed[0].safe_lower().as_micros(), 38_500_000);
             assert_eq!(unframe(&page.records[3].1).unwrap().witnessed[0].safe_lower().as_micros(), 68_500_000);
-            let page2 = reopened.page(s2.genesis.base, 16, commitment::OpeningPurpose::Read).await.unwrap();
+            let page2 = reopened.page(None, s2.genesis.base, 16, commitment::OpeningPurpose::Read).await.unwrap();
             assert_eq!(page2.records.len(), 1);
             assert_eq!(unframe(&page2.records[0].1).unwrap().witnessed[0].safe_lower().as_micros(), 40_000_000);
             head_version = next_head.version;

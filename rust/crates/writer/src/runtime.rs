@@ -381,9 +381,7 @@ async fn aligned_fork_stream(log: &DatabaseLog, head: &Head) -> Result<FrameCoor
         return Ok(FrameCoordinates::default());
     }
     let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
-    let (_, record) = page.records.first().filter(|(at, _)| *at == newest).ok_or_else(unreadable_stream)?;
-    let batch = log.segments.plain_batch(&segment, newest).await.map_err(log_error)?;
-    let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, newest, record, &batch, log.verifier.replication())?;
+    let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, newest, log.verifier.replication())?;
     let header = &proof.opening().header;
     if header.requires_extension() {
         return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,

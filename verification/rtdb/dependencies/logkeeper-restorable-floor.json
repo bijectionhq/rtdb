@@ -1,18 +1,21 @@
 {
   "checks": [
     {
-      "paths": ["law/src/keyhome.rs"],
+      "paths": [
+        "law/src/keyhome.rs"
+      ],
       "require": {
         "closure includes the boundary generation": "pub fn generation_open\\(closed_through: u64, generation: u64\\) -> bool \\{\\s+closed_through < generation\\s+\\}"
       }
     },
     {
-      "paths": ["keyhome/src/home/commit.rs"],
+      "paths": [
+        "keyhome/src/home/commit.rs"
+      ],
       "require": {
-        "guarded replacement preserves the floor on its one primary base": "(?s)Commit::Change\\(Change::ReplaceThrough \\{ base, payload, generation \\}\\) => \\{\\s+self\\.replace\\(&path, base, payload, Some\\(generation\\)\\)\\.await\\?.*?if !base\\.primary \\{\\s+return Err.*?if generation\\.is_some_and\\(\\|g\\| !generation_open\\(base\\.closed_through, g\\)\\) \\{\\s+return Err.*?let bytes = envelope\\(revision, base\\.closed_through, payload, self\\.runtime\\.entropy\\.as_ref\\(\\)\\)\\?;\\s+let mut sends = MutationSends::default\\(\\);\\s+let result = self\\.put\\(path, bytes, revision, Condition::Matches\\(base\\.tag\\.clone\\(\\)\\), &mut sends\\)\\.await;.*?if generation\\.is_some\\(\\) && sends\\.in_doubt\\(\\)",
-        "only a followed covering revision yields a path receipt": "(?s)async fn close\\(.*?let settled = self\\.commit\\(path\\.clone\\(\\), Commit::CloseThrough\\(generation\\)\\)\\.await\\?;\\s*let followed = match settled\\.held \\{\\s*Held::Live\\(key\\) if key\\.closed_through >= generation => Followed::Live \\{\\s*revision: key\\.revision,\\s*closed_through: key\\.closed_through,\\s*tag: key\\.tag,.*?Held::Live\\(_\\) => return Err.*?Held::Absent => return Err.*?Held::Retired => Followed::Retired,\\s*\\};\\s*Ok\\(Closure \\{ buckets: self, path, followed \\}\\)",
-        "confirmation checks scope and follows advances even at the same floor": "(?s)async fn confirm_closure\\(.*?if generation == 0 \\|\\| !std::ptr::eq\\(self, closure\\.buckets\\) \\|\\| closure\\.path != path \\{\\s*return Err.*?let Followed::Live \\{ revision, closed_through, tag \\} = &closure\\.followed else \\{\\s*return Ok\\(Closed::Retired\\);\\s*\\};\\s*if generation > \\*closed_through \\{\\s*return Err.*?let \\(bytes, current_tag\\) = self\\.primary\\.get\\(path\\)\\.await\\?.*?unwrap_envelope\\(&bytes\\)\\?;.*?if at < \\*revision \\|\\| live\\.closed_through < \\*closed_through \\|\\|\\s*\\(at == \\*revision && \\(&current_tag != tag \\|\\| live\\.closed_through != \\*closed_through\\)\\)\\s*\\{\\s*return Err.*?if at == \\*revision\\s*&& !logkeeper_contract::buggify!\\(\"keyhome_confirm_closure_force_follow\", 250\\)\\s*\\{\\s*return Ok\\(closure\\.state\\(\\)\\);.*?None => Closed::Retired,\\s*\\};\\s*self\\.follow\\(path, Some\\(\\(&bytes, at\\)\\)\\)\\.await\\?;\\s*Ok\\(state\\)",
-        "closure follows the selected revision and retries only the current payload": "(?s)Commit::CloseThrough\\(generation\\) => self\\.close_through\\(&path, generation\\)\\.await\\?.*?Some\\(\\(bytes, tag\\)\\) => \\{\\s+let \\(revision, live\\) = unwrap_envelope\\(&bytes\\)\\?;\\s+self\\.follow\\(&path, Some\\(\\(&bytes, revision\\)\\)\\)\\.await\\?;.*?async fn close_through\\(.*?if !generation_open\\(live\\.closed_through, generation\\) \\{\\s+return Ok\\(\\(false, current\\)\\);.*?let closed = envelope\\(next, generation, &live\\.payload, self\\.runtime\\.entropy\\.as_ref\\(\\)\\)\\?;\\s+let \\(won, held\\) = self\\.put\\(\\s+path, closed, next, Condition::Matches\\(tag\\.clone\\(\\)\\), &mut MutationSends::default\\(\\),\\s+\\)\\.await\\?;.*?current = held;.*?self\\.primary\\.put_if\\(path, bytes\\.clone\\(\\), condition\\.clone\\(\\)\\)\\.await"
+        "guarded replacement preserves the floor on its one primary base": "Change::ReplaceThrough\\s+\\{\\s+base,\\s+payload,\\s+generation\\s+\\}\\s+=>\\s+\\{\\s+\\(self\\.replace\\(\\&path,\\s+base,\\s+Some\\(generation\\)\\)\\?,\\s+payload\\)\\s+\\}[\\s\\S]*?if\\s+!base\\.primary\\s+\\{\\s+return\\s+Err[\\s\\S]*?Turn::replace\\(base\\.revision,\\s+base\\.closed_through,\\s+base\\.tag\\.clone\\(\\),\\s+generation\\)",
+        "only a followed covering revision yields a path receipt": "let\\s+answer\\s+=\\s+self\\.run\\(\\&path,\\s+\\&\\[\\],\\s+Turn::begin\\(Goal::Close\\s+\\{\\s+generation\\s+\\}\\)\\)\\.await\\?;\\s+let\\s+followed\\s+=\\s+followed\\(\\&path,\\s+answer\\)\\?;\\s+Ok\\(Closure\\s+\\{\\s+buckets:\\s+self,\\s+path,\\s+followed\\s+\\}\\)[\\s\\S]*?fn\\s+followed\\(path:\\s+\\&str,\\s+answer:\\s+Answer<Bytes>\\)\\s+\\->\\s+Result<Followed>\\s+\\{\\s+let\\s+\\(Answer::Settled\\s+\\{\\s+held:\\s+Some\\(object\\),\\s+\\.\\.\\s+\\}\\s+\\|\\s+Answer::Current\\(object\\)\\)\\s+=\\s+answer\\s+else\\s+\\{\\s+return\\s+Err[\\s\\S]*?Stored::Live\\s+\\{\\s+revision,\\s+closed_through\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(Followed::Live\\s+\\{\\s+revision,\\s+closed_through,\\s+tag:\\s+object\\.tag\\s+\\}\\)\\s+\\}\\s+Stored::Tombstone\\s+=>\\s+Ok\\(Followed::Retired\\),",
+        "confirmation checks scope and follows advances even at the same floor": "async\\s+fn\\s+confirm_closure\\([\\s\\S]*?if\\s+generation\\s+==\\s+0\\s+\\|\\|\\s+!std::ptr::eq\\(self,\\s+closure\\.buckets\\)\\s+\\|\\|\\s+closure\\.path\\s+!=\\s+path\\s+\\{\\s+return\\s+Err[\\s\\S]*?if\\s+generation\\s+>\\s+\\*closed_through\\s+\\{\\s+return\\s+Err[\\s\\S]*?let\\s+goal\\s+=\\s+Goal::Confirm\\s+\\{\\s+revision:\\s+\\*revision,\\s+closed_through:\\s+\\*closed_through,\\s+tag:\\s+tag\\.clone\\(\\),\\s+reuse:\\s+!logkeeper_contract::buggify!\\(\"keyhome_confirm_closure_force_follow\",\\s+250\\),\\s+\\};\\s+let\\s+answer\\s+=\\s+self\\.run\\(path,\\s+\\&\\[\\],\\s+Turn::begin\\(goal\\)\\)\\.await\\?;\\s+Ok\\(followed\\(path,\\s+answer\\)\\?\\.state\\(\\)\\)"
       }
     },
     {
@@ -25,7 +28,9 @@
       }
     },
     {
-      "paths": ["contract/src/head.rs"],
+      "paths": [
+        "contract/src/head.rs"
+      ],
       "require": {
         "the native record stages and settles the same annex before projection": "(?s)pub\\s+fn\\s+prepare_annex\\(\\s+\\&mut\\s+self,\\s+expected:\\s+HeadVersion,\\s+requested:\\s+Bytes,\\s+\\)\\s+\\->\\s+Result<\\(\\),\\s+logkeeper_law::Refusal>\\s+\\{\\s+self\\.stage\\(expected,\\s+requested,\\s+Head::shape,\\s+Bytes::len\\)\\s+\\}.*?pub\\s+fn\\s+settle_annex\\(\\&self,\\s+observed:\\s+\\&Self\\)\\s+\\->\\s+logkeeper_law::Verdict<logkeeper_law::CasDecision>\\s+\\{\\s+self\\.judge\\(observed,\\s+Head::shape,\\s+Bytes::as_ref\\)\\s+\\}"
       }
@@ -71,6 +76,16 @@
       ],
       "require": {
         "the seal CAS and ambiguous readback both carry the original envelope": "(?s)fn\\s+judge_head_put\\(record:\\s+\\&HeadRecord,\\s+current:\\s+\\&HeadRecord\\)\\s+\\->\\s+CasOutcome<\\(\\),\\s+\\(\\)>\\s+\\{\\s+CasOutcome::from_verdict\\(record\\.settle_put\\(current\\),\\s+\\(\\)\\)\\s+\\}.*?async fn write_head_record\\(.*?Some\\(envelope\\) => self\\.register\\.put_for_seal\\(&key, bytes, condition, envelope\\)\\.await,.*?async fn read_ambiguous_head\\(.*?self\\.read_head_for\\(db, envelope\\)\\.await.*?async fn put_head\\(.*?self\\.write_head_record\\(record, condition, envelope\\)\\.await\\?\\s*\\{\\s*CasOutcome::Unknown\\s+=>\\s+\\{\\s+let\\s+judge\\s+=\\s+\\|current:\\s+HeadRecord\\|\\s+judge_head_put\\(record,\\s+\\&current\\);\\s*settle\\(self\\.read_ambiguous_head\\(&record\\.db, envelope\\), judge\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "keyhome/src/home/turn.rs"
+      ],
+      "require": {
+        "a guarded replacement keeps the open floor it read and sends only over that tag": "fn\\s+replace\\(\\s+revision:\\s+u64,\\s+closed_through:\\s+u64,\\s+tag:\\s+Tag,\\s+generation:\\s+Option<u64>,\\s+\\)\\s+\\->\\s+Result<Self,\\s+Refused>\\s+\\{\\s+if\\s+let\\s+Some\\(generation\\)\\s+=\\s+generation\\s+\\{\\s+if\\s+!generation_open\\(closed_through,\\s+generation\\)\\s+\\{\\s+return\\s+Err\\(Refused::Closed\\);\\s+\\}\\s+\\}[\\s\\S]*?goal:\\s+Goal::Write\\s+\\{\\s+guarded:\\s+generation\\.is_some\\(\\)\\s+\\},[\\s\\S]*?at:\\s+At::Seal\\s+\\{\\s+revision,\\s+closed_through,\\s+keep:\\s+None,\\s+over:\\s+Some\\(tag\\)\\s+\\},",
+        "a confirmed copy still stands at its followed revision and tag or is followed again": "let\\s+same_tag\\s+=\\s+object\\.tag\\.0\\s+==\\s+tag\\.0;\\s+if\\s+at\\s+<\\s+\\*revision\\s+\\|\\|\\s+floor\\s+<\\s+\\*closed_through\\s+\\|\\|\\s+\\(at\\s+==\\s+\\*revision\\s+\\&\\&\\s+\\(!same_tag\\s+\\|\\|\\s+floor\\s+!=\\s+\\*closed_through\\)\\)\\s+\\{\\s+return\\s+Next::Stop\\(Stop::Diverged\\(Divergence::Receipt\\)\\);\\s+\\}\\s+at\\s+==\\s+\\*revision\\s+\\&\\&\\s+\\*reuse[\\s\\S]*?\\(true,\\s+Some\\(object\\)\\)\\s+=>\\s+Next::Done\\(Answer::Current\\(object\\)\\),\\s+\\(_,\\s+found\\)\\s+=>\\s+self\\.follow\\(found,\\s+false,\\s+false,",
+        "closure follows the selected revision and retries only the current payload": "Goal::Close\\s+\\{\\s+generation\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?if\\s+generation_open\\(closed_through,\\s+generation\\)\\s+\\{\\s+return\\s+match\\s+next_revision\\(revision\\)\\s+\\{[\\s\\S]*?Some\\(next\\)\\s+=>\\s+self\\.seal\\(\\s+next,\\s+generation,\\s+Some\\(object\\.image\\.body\\),\\s+Some\\(object\\.tag\\),[\\s\\S]*?self\\.follow\\(Some\\(object\\),\\s+false,\\s+false,"
       }
     }
   ]

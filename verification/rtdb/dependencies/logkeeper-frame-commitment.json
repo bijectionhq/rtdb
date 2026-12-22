@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["contract/src/verify.rs"],
+      "paths": [
+        "contract/src/verify.rs"
+      ],
       "require": {
         "writerless construction carries the next boundary and both masking floors": "(?s)if\\s+!sealed\\.consistent\\(\\).*?\\|\\|\\s+end\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(hot\\.base\\.0\\)\\s+\\|\\|\\s+!Self::names_root\\(&root\\)\\s+\\{\\s+return\\s+Err\\(CheckpointError::Malformed\\);.*?if\\s+last_masking\\s+<\\s+sealed\\.genesis\\.masking_base\\.max\\(hot\\.masking_base\\)\\s+\\|\\|\\s+last_masking\\s+>\\s+\\*end\\s+\\{\\s+return\\s+Err\\(CheckpointError::Malformed\\);",
         "a root request authenticates the checkpoint evidence first": "let\\s+reference\\s+=\\s+self\\.requested\\(\\s+\\|candidate\\|\\s+candidate\\.verify_evidence\\(verifier\\),\\s+CheckpointError::RootUnavailable,\\s+\\)\\?;\\s+Ok\\(RootRequest\\s+\\{\\s+reference,\\s+verifier\\s+\\}\\)",
@@ -10,13 +12,17 @@
       }
     },
     {
-      "paths": ["contract/src/segment.rs"],
+      "paths": [
+        "contract/src/masking_fold.rs"
+      ],
       "require": {
-        "masking pages advance from a valid floor without wrapping": "(?s)pub fn masking_fold\\(.*?if last >= next \\{\\s+return None;\\s+\\}.*?let after = next\\.0\\.checked_add\\(u64::try_from\\(records\\.len\\(\\)\\)\\.ok\\(\\)\\?\\)\\?;\\s+if !records\\.is_empty\\(\\) && after - 1 > end\\.0 \\{\\s+return None;\\s+\\}\\s+let mut last = last;\\s+for \\(expected, \\(at, record\\)\\) in \\(next\\.0\\.\\.after\\)\\.zip\\(records\\) \\{\\s+if at\\.0 != expected \\{\\s+return None;\\s+\\}\\s+last = Lsn\\(logkeeper_law::masking_step\\(last\\.0, expected - 1, record\\.masking\\)\\);\\s+\\}\\s+Some\\(\\(last, Lsn\\(after\\)\\)\\)"
+        "masking pages advance from a valid floor without wrapping": "pub\\s+fn\\s+masking_fold\\([\\s\\S]*?if\\s+last\\.0\\s+>=\\s+next\\.0\\s+\\{\\s+return\\s+None;\\s+\\}[\\s\\S]*?let\\s+after\\s+=\\s+next\\.0\\.checked_add\\(records\\.len\\(\\)\\s+as\\s+u64\\)\\?;\\s+if\\s+!records\\.is_empty\\(\\)\\s+\\&\\&\\s+after\\s+\\-\\s+1\\s+>\\s+end\\.0\\s+\\{\\s+return\\s+None;\\s+\\}[\\s\\S]*?while\\s+i\\s+<\\s+records\\.len\\(\\)\\s+\\{\\s+let\\s+expected\\s+=\\s+next\\.0\\s+\\+\\s+i\\s+as\\s+u64;\\s+let\\s+\\(at,\\s+record\\)\\s+=\\s+\\&records\\[i\\];\\s+if\\s+at\\.0\\s+!=\\s+expected\\s+\\{\\s+return\\s+None;\\s+\\}\\s+mark\\s+=\\s+masking_step\\(mark,\\s+expected\\s+\\-\\s+1,\\s+record\\.masking\\);[\\s\\S]*?Some\\(\\(Lsn\\(mark\\),\\s+Lsn\\(after\\)\\)\\)"
       }
     },
     {
-      "paths": ["contract/src/roles.rs"],
+      "paths": [
+        "contract/src/roles.rs"
+      ],
       "require": {
         "split release checks the enclosing basis and resolves a successor-owned request": "(?s)match\\s+basis\\.request\\(successor,\\s+\\*through,\\s+chain,\\s+current\\.genesis\\.masking_base,\\s+None,\\s+verifier\\)\\s+\\{\\s+Ok\\(Some\\(request\\)\\)\\s+=>\\s+named\\.push\\(request\\),\\s+Ok\\(None\\)\\s+=>\\s+\\{\\}\\s+Err\\(_\\)\\s+=>\\s+break\\s+false,.*?match\\s+head\\.value\\.basis_request\\(successor,\\s+verifier\\)\\s+\\{\\s+Ok\\(Some\\(request\\)\\)\\s+=>\\s+named\\.push\\(request\\),\\s+Ok\\(None\\)\\s+=>\\s+\\{\\}\\s+Err\\(_\\)\\s+=>\\s+return\\s+false,.*?if\\s+read\\s+&&\\s+!names_parent\\s+\\{\\s+for\\s+basis\\s+in\\s+named\\s+\\{\\s+if\\s+let\\s+BasisRequest::Own\\(request\\)\\s+=\\s+basis\\s+&&\\s+request\\.reference\\(\\)\\.db\\.same_database\\(successor\\)\\s+&&\\s+request\\.resolve\\(fetch\\)\\.await\\.is_ok\\(\\)\\s+\\{\\s+own_basis\\s+=\\s+true;",
         "verification resolves the request with its own lookup and separates misses from outages": "match roots\\.fetch_root\\(self\\.reference\\(\\)\\)\\.await \\{\\s+RootLookup::Found\\(root\\) => self\\.finish\\(root\\),\\s+RootLookup::Absent => Err\\(CheckpointError::RootAbsent\\),\\s+RootLookup::Unavailable => Err\\(CheckpointError::RootUnavailable\\),\\s+\\}\\s+\\}\\s+\\}\\s+impl Checkpoint \\{[^{}]+\\{\\s+self\\.request\\(verifier\\)\\?\\.resolve\\(roots\\)\\.await\\s+\\}",
@@ -41,7 +47,7 @@
       ],
       "require": {
         "live extension refuses incomplete ordered seal coverage": "frontier::extension\\(self\\.accepted\\(\\),\\s+from,\\s+records\\.len\\(\\),\\s+seals,\\s+\\|seal\\|\\s+\\{\\s+self\\.check_batch\\(seal,\\s+records\\)\\.err\\(\\)\\s+\\}\\)\\.map_err\\(\\|error\\|\\s+match\\s+error\\s+\\{\\s+frontier::ExtensionError::Coverage\\s+=>\\s+SegRefusal::Forged,",
-        "the keeper checks the captured commitments against the seal": "inner\\.history\\.plan_batch\\(&inner\\.window,\\s+seal,\\s+self\\.genesis\\.base,\\s+self\\.accepted\\(\\),\\s+records\\)\\?\\s+\\};\\s+let\\s+commits\\s+=\\s+plan\\.finish\\(\\)\\?;\\s+if\\s+!seal\\.matches_plain_slice\\(&commits\\)\\s+\\{\\s+return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\}\\s+Ok\\(commits\\)"
+        "the keeper checks the captured commitments against the seal": "inner\\.history\\.plan_batch\\(\\s+\\&inner\\.window,\\s+Lsn\\(u64::MAX\\),\\s+seal,\\s+self\\.genesis\\.base,\\s+self\\.accepted\\(\\),\\s+records,\\s+\\)\\s+\\};\\s+Self::check_plan\\(seal,\\s+plan\\)[\\s\\S]*?fn\\s+check_plan\\(seal:\\s+\\&BatchSeal,\\s+plan:\\s+PagePlan\\)\\s+\\->\\s+Result<Vec<Digest32>,\\s+SegRefusal>\\s+\\{\\s+let\\s+commits\\s+=\\s+plan\\?\\.finish\\(\\)\\?;\\s+if\\s+!seal\\.matches_plain_slice\\(\\&commits\\)\\s+\\{\\s+return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\}\\s+Ok\\(commits\\)"
       }
     },
     {
@@ -49,19 +55,21 @@
         "keeper/src/core/trim.rs"
       ],
       "require": {
-        "drop replays a dropped slot after the fence": "if\\s+!live\\.fenced\\(\\)\\s+\\{\\s+return\\s+refused\\(SegRefusal::NotFenced\\);\\s+\\}\\s+let\\s+state\\s+=\\s+live\\.state\\(\\);\\s+let\\s+event\\s+=\\s+Event::Dropped\\s+\\{\\s+segment:\\s+id\\s+\\};\\s+if\\s+let\\s+Err\\(refusal\\)\\s+=\\s+self\\.replay\\(event\\.clone\\(\\)\\)\\s+\\{\\s+return\\s+refused\\(refusal\\);\\s+\\}\\s+\\(SegReply::State\\(state\\),\\s+vec!\\[event\\]\\)"
+        "a drop is decided only on a fenced slot": "if\\s+!live\\.fenced\\(\\)\\s+\\{\\s+return\\s+refused\\(SegRefusal::NotFenced\\);\\s+\\}\\s+let\\s+state\\s+=\\s+live\\.state\\(\\);\\s+let\\s+mut\\s+events\\s+=\\s+Vec::new\\(\\);\\s+if\\s+let\\s+Err\\(refusal\\)\\s+=\\s+self\\.record_drop\\(id,\\s+\\&mut\\s+events\\)\\s+\\{\\s+return\\s+refused\\(refusal\\);\\s+\\}\\s+\\(SegReply::State\\(state\\),\\s+events\\)"
       }
     },
     {
       "paths": [
-        "keeper/src/core/apply.rs"
+        "keeper/src/core/slot.rs"
       ],
       "require": {
-        "dropping replaces the live segment with its tombstone": "(?s)fn\\s+drop_slot\\(&mut\\s+self,\\s+segment:\\s+SegmentId\\)\\s+->\\s+Result<\\(\\),\\s+SegRefusal>\\s+\\{\\s+let\\s+tombstone\\s+=\\s+match\\s+self\\.slots\\.get\\(&segment\\)\\s+\\{\\s+Some\\(Slot::Live\\(live\\)\\)\\s+=>\\s+Tombstone::of\\(live\\)\\?,\\s+Some\\(Slot::Tombstone\\(_\\)\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+None\\s+=>\\s+return\\s+Err\\(SegRefusal::NotFound\\),\\s+\\};\\s+self\\.restore_slot\\(segment,\\s+Slot::Tombstone\\(tombstone\\)\\);.*?Event::Dropped\\s+\\{\\s+segment\\s+\\}\\s+=>\\s+self\\.drop_slot\\(segment\\)\\?,"
+        "dropping replaces the live segment with its tombstone": "fn\\s+drop_live<[\\s\\S]*?let\\s+tombstone\\s+=\\s+match\\s+slots\\.get\\(\\&id\\)\\s+\\{\\s+Some\\(Slot::Live\\(live\\)\\)\\s+=>\\s+match\\s+capture\\(live\\)\\s+\\{\\s+Ok\\(tombstone\\)\\s+=>\\s+tombstone,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(error\\),\\s+\\},\\s+Some\\(Slot::Tombstone\\(_\\)\\)\\s+=>\\s+return\\s+Ok\\(None\\),\\s+None\\s+=>\\s+return\\s+Err\\(missing\\),\\s+\\};\\s+match\\s+replace\\(slots,\\s+dropped,\\s+indexing,\\s+id,\\s+Slot::Tombstone\\(tombstone\\)\\)\\s+\\{"
       }
     },
     {
-      "paths": ["law/src/segment.rs"],
+      "paths": [
+        "law/src/segment.rs"
+      ],
       "require": {
         "accepted ends cannot regress or skip a position": "pub fn accepted_seal_end\\([^{}]+\\{\\s+if before < last && covered <= last && previous <= covered && previous < last \\{\\s+Some\\(last\\)\\s+\\} else \\{\\s+None",
         "only an installed cut excludes and only the claim's own packet is admitted": "pub fn settle_append\\(evidence: AppendEvidence, at: u64, last: u64\\) -> AppendSettled \\{\\s+match evidence \\{\\s+AppendEvidence::Lost => AppendSettled::Lost,\\s+AppendEvidence::Installed \\{ end, own_packet \\} => \\{\\s+if end < at \\{\\s+AppendSettled::Excluded\\s+\\} else if end < last \\|\\| !own_packet \\{\\s+AppendSettled::Corrupted\\s+\\} else \\{\\s+AppendSettled::Admitted\\s+\\}\\s+\\}\\s+AppendEvidence::Live\\(LiveQuorum::Short\\) => AppendSettled::Undecided,\\s+AppendEvidence::Live\\(LiveQuorum::Own\\) => AppendSettled::Admitted,\\s+AppendEvidence::Live\\(LiveQuorum::Foreign\\) => AppendSettled::Corrupted,",
@@ -69,76 +77,100 @@
       }
     },
     {
-      "paths": ["keeper/src/core/frontier.rs"],
+      "paths": [
+        "keeper/src/core/frontier.rs"
+      ],
       "require": {
         "an extension begins immediately after the accepted cut and covers every record": "if accepted\\.0\\.checked_add\\(1\\) != Some\\(at\\.0\\) \\|\\| !covered\\(at, count, seals\\) \\{\\s*return Err\\(ExtensionError::Coverage\\);"
       }
     },
     {
-      "paths": ["keeper/src/core/batch_commits.rs"],
+      "paths": [
+        "keeper/src/core/batch_commits.rs"
+      ],
       "require": {
         "the trimmed prefix indexes history from genesis and the suffix from the accepted frontier": "(?s)let limit = history_base\\.0\\.min\\(accepted\\.0\\.saturating_add\\(1\\)\\);\\s*let n = paging::split\\(first, count, limit\\)\\.count;\\s*\\(if n == 0 \\{ 0 \\} else \\{ first - genesis\\.0 \\}, n\\).*?let at = self\\.before \\+ out\\.len\\(\\) as u64 \\+ 1;\\s*let source = if at <= self\\.accepted \\{\\s*Source::Held\\(Lsn\\(at\\)\\)\\s*\\} else \\{\\s*Source::Incoming\\(\\(at - self\\.accepted - 1\\) as usize\\)\\s*\\};.*?let Some\\(commit\\) = read\\(source\\) else \\{ return false; \\};\\s*out\\.push\\(commit\\);"
       }
     },
     {
-      "paths": ["keeper/src/core/history.rs"],
+      "paths": [
+        "keeper/src/core/history.rs"
+      ],
       "require": {
         "trim moves the original commitment before advancing the base": "if\\s+base\\s+>\\s+self\\.base\\(\\)\\s+\\{\\s+self\\.transfer\\(window,\\s+base,\\s+\\|record\\|\\s+record\\.plain_commit\\);\\s+\\}"
       }
     },
     {
-      "paths": ["contract/src/checkpoint_record.rs"],
+      "paths": [
+        "contract/src/checkpoint_record.rs"
+      ],
       "require": {
         "only authenticated nonempty references issue a request": "witness\\(self\\)\\?;\\s+if\\s+!self\\.has_root\\(\\)\\s+\\{\\s+return\\s+Err\\(unavailable\\);\\s+\\}\\s+Ok\\(self\\.reference\\(\\)\\)"
       }
     },
     {
-      "paths": ["contract/src/root_fetch.rs"],
+      "paths": [
+        "contract/src/root_fetch.rs"
+      ],
       "require": {
         "completion checks the requested reference and independent stored witness": "let\\s+Some\\(cp\\)\\s+=\\s+self\\.stored\\(\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};\\s+if\\s+!key\\.matches_parts\\(&cp\\.db,\\s+cp\\.through,\\s+&cp\\.chain,\\s+&cp\\.root,\\s+cp\\.last_masking\\)\\s+\\|\\|\\s+!cp\\.names_with\\(&self\\.bytes,\\s+digest\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+if\\s+let\\s+RootBasis::Lost\\s+\\{\\s+certificate,\\s+\\.\\.\\s+\\}\\s+=\\s+&self\\.basis\\s+\\{\\s+if\\s+!loss\\(certificate\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+\\}\\s+witness\\(cp\\)",
         "the fetched reference comes from its own decoded checkpoint and root bytes": "(?s)let\\s+cp\\s+=\\s+self\\.basis\\.checkpoint\\(\\)\\?;\\s+if\\s+self\\.db\\s+==\\s+cp\\.db\\s+&&\\s+self\\.through\\.0\\s+==\\s+cp\\.through\\.0\\s+&&\\s+digest_eq\\(&self\\.chain,\\s+&cp\\.chain\\)\\s+\\{\\s+Some\\(cp\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}.*?let\\s+cp\\s+=\\s+self\\.stored\\(\\)\\?;\\s+if\\s+!cp\\.names_with\\(&self\\.bytes,\\s+digest\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+Some\\(cp\\.reference\\(\\)\\)"
       }
     },
     {
-      "paths": ["contract/src/loss_record.rs"],
+      "paths": [
+        "contract/src/loss_record.rs"
+      ],
       "require": {
         "a stored loss requires its loss certificate, whose attestation names the configured loss quorum": "if\\s+!self\\.evidence\\.covers_with_replication\\(&self\\.members,\\s+policy\\)\\s+\\{\\s+return\\s+Err\\(unproven\\);\\s+\\}"
       }
     },
     {
-      "paths": ["contract/src/installed.rs"],
+      "paths": [
+        "contract/src/installed.rs"
+      ],
       "require": {
         "an authentic packet spans exactly the claim under the segment key": "seal\\.previous_last\\.0\\s+==\\s+self\\.at\\(\\)\\.0\\s+-\\s+1\\s+&&\\s+seal\\.last\\.0\\s+==\\s+self\\.last\\(\\)\\.0\\s+&&\\s+seal\\.commit\\.0\\s+<=\\s+cutoff\\.0\\s+&&\\s+self\\.matches_content\\(base,\\s+seal,\\s+initial\\)\\s+&&\\s+seal\\.checked_batch\\(segment,\\s+key,\\s+&verify\\)",
         "an installed cut reads no packet past its end and walks only linked seals": "(?s)if\\s+end\\.0\\s+<\\s+self\\.last\\(\\)\\.0\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+Some\\(self\\.at\\(\\)\\)\\s+\\}.*?settle_append\\(AppendEvidence::Installed\\s+\\{\\s+end:\\s+end\\.0,\\s+own_packet:\\s+own\\s+\\},\\s+self\\.at\\(\\)\\.0,\\s+self\\.last\\(\\)\\.0\\).*?if\\s+self\\.previous_last\\.0\\s+>\\s+packet\\.last\\.0\\s+\\{\\s+Step::Earlier\\(self\\.previous_last\\)\\s+\\}\\s+else\\s+if\\s+self\\.reseals\\(packet\\)\\s+\\|\\|\\s+self\\.links_onto\\(packet\\)\\s+\\{\\s+Step::Reached\\s+\\}\\s+else\\s+\\{\\s+Step::Conflict\\s+\\}"
       }
     },
     {
-      "paths": ["contract/src/plain_tree.rs"],
+      "paths": [
+        "contract/src/plain_tree.rs"
+      ],
       "require": {
         "a tree is released only at the exact count and signed root": "(?s)if\\s+self\\.plain_count\\(\\)\\?\\s+!=\\s+count\\s+\\{\\s+return\\s+None;\\s+\\}.*?if\\s+!logkeeper_law::digest_eq\\(&root,\\s+&self\\.plain_root\\)\\s+\\{.*?return\\s+None;\\s+\\}\\s+Some\\(tree\\)"
       }
     },
     {
-      "paths": ["contract/src/plain_path.rs"],
+      "paths": [
+        "contract/src/plain_path.rs"
+      ],
       "require": {
         "an opening folds from its exact position to the signed root": "(?s)let\\s+Some\\(index\\)\\s+=\\s+self\\.plain_index\\(at\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};\\s+if\\s+path\\.index\\s+!=\\s+index\\s+as\\s+u64\\s+\\{\\s+return\\s+false;\\s+\\}.*?let\\s+start\\s+=\\s+leaf\\(at,\\s+commit\\);.*?let\\s+Some\\(root\\)\\s+=\\s+fold_path\\(count,\\s+index,\\s+start,\\s+&path\\.siblings,\\s+&node\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};.*?logkeeper_law::digest_eq\\(&root,\\s+&self\\.plain_root\\)"
       }
     },
     {
-      "paths": ["keeper/src/core/history/pinned.rs"],
+      "paths": [
+        "keeper/src/core/history/pinned.rs"
+      ],
       "require": {
         "a trim moves both intervals under the pin already held": "let\\s+from\\s+=\\s+self\\.base\\(\\);\\s+let\\s+\\(commits,\\s+seals\\)\\s+=\\s+match\\s+&self\\.cold\\s+\\{\\s+Some\\(pin\\)\\s+=>\\s+\\(pin\\.commits,\\s+pin\\.seals\\),\\s+None\\s+=>\\s+\\(0,\\s+0\\),\\s+\\};\\s+let\\s+moved\\s+=\\s+source\\.trim\\(from,\\s+base,\\s+&mut\\s+self\\.commits_from,\\s+&mut\\s+self\\.commits,\\s+commits,\\s+commit\\);"
       }
     },
     {
-      "paths": ["keeper/src/core/history/batches.rs"],
+      "paths": [
+        "keeper/src/core/history/batches.rs"
+      ],
       "require": {
-        "trimmed and held commitments resolve at their original positions": "(?s)let\\s+Some\\(batch\\)\\s+=\\s+batch_commits::layout\\(seal,\\s+genesis,\\s+self\\.base\\(\\),\\s+accepted,\\s+incoming\\.len\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\};.*?let\\s+row\\s+=\\s+match\\s+source\\s+\\{\\s+Source::Held\\(at\\)\\s+=>\\s+window\\.record\\(at\\),\\s+Source::Incoming\\(i\\)\\s+=>\\s+incoming\\.get\\(i\\),\\s+\\};\\s+match\\s+row\\s+\\{\\s+Some\\(r\\)\\s+=>\\s+Some\\(r\\.plain_commit\\),\\s+None\\s+=>\\s+None,\\s+\\}",
+        "trimmed and held commitments resolve at their original positions": "(?s)let\\s+base\\s+=\\s+self\\.base\\(\\);\\s+let\\s+until\\s+=\\s+if\\s+page\\.0\\s+<\\s+base\\.0\\s+\\{\\s+page\\s+\\}\\s+else\\s+\\{\\s+base\\s+\\};\\s+let\\s+Some\\(batch\\)\\s+=\\s+batch_commits::layout\\(seal,\\s+genesis,\\s+until,\\s+accepted,\\s+incoming\\.len\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\};.*?let\\s+row\\s+=\\s+match\\s+source\\s+\\{\\s+Source::Held\\(at\\)\\s+=>\\s+window\\.record\\(at\\),\\s+Source::Incoming\\(i\\)\\s+=>\\s+incoming\\.get\\(i\\),\\s+\\};\\s+match\\s+row\\s+\\{\\s+Some\\(r\\)\\s+=>\\s+Some\\(r\\.plain_commit\\),\\s+None\\s+=>\\s+None,\\s+\\}",
         "the suffix extends precisely the pinned cold prefix or refuses": "(?s)let\\s+Some\\(mut\\s+plan\\)\\s+=\\s+self\\.plan\\(batch\\.from,\\s+batch\\.prefix\\)\\s+else\\s+\\{\\s+return\\s+Err\\(SegRefusal::Busy\\);\\s+\\};.*?if\\s+!batch\\.finish\\(&mut\\s+plan\\.out,\\s+read\\)\\s+\\{.*?return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\}.*?Ok\\(plan\\)"
       }
     },
     {
-      "paths": ["keeper/src/store/wal_event.rs"],
+      "paths": [
+        "keeper/src/store/wal_event.rs"
+      ],
       "require": {
         "stored accepted events use the live coverage decision before replay": "(?s)Event::Accepted\\s+\\{\\s+at,\\s+records,\\s+seals,\\s+\\.\\.\\s+\\}\\s+=>\\s+frontier::covered\\(\\*at,\\s+records\\.len\\(\\),\\s+seals\\),.*?Event::Created\\s+\\{\\s+genesis\\s+\\}\\s+=>\\s+check\\(genesis\\),\\s+Event::SealNoted\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+false,\\s+_\\s+=>\\s+covers\\(e\\),.*?Self::parse\\(\\s+bytes,\\s+event,\\s+admit,\\s+advancing,\\s+genesis,"
       }

@@ -223,7 +223,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32],
+            format: LOG_FORMAT, admission: 0, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32],
             writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty,
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
             masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),

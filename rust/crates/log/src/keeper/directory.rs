@@ -5,7 +5,7 @@
 
 use std::{io, num::NonZeroUsize, sync::Arc};
 
-use logkeeper::{HintDiscovery, Log, MemberLookup, Objects, RegisterError, TrieCache, keeper_set_ranked, node_hints};
+use logkeeper::{AdmissionReader, HintDiscovery, Log, MemberLookup, Objects, RegisterError, TrieCache, keeper_set_ranked, node_hints};
 use logkeeper_contract::effects::WallClock;
 use logkeeper_contract::{CellId, KeeperId, Zone};
 use tokio::sync::Mutex;
@@ -15,6 +15,8 @@ use tokio::sync::Mutex;
 pub struct KeeperDirectory {
     wall: Arc<dyn WallClock>,
     objects: Arc<dyn Objects>,
+    /// The cell's keeper admission, read again for each segment placed on this directory's keepers.
+    admission: Arc<AdmissionReader>,
     cell: CellId,
     zones: Vec<Zone>,
     buckets: NonZeroUsize,
@@ -34,7 +36,8 @@ impl KeeperDirectory {
         zones.dedup();
         let lookup = MemberLookup::new(objects.clone(), cell.clone(), zones.clone());
         let discovery = Arc::new(HintDiscovery::new(seed, lookup));
-        Ok(Self { wall, objects, cell, zones, buckets, discovery, tries: Mutex::default() })
+        let admission = Arc::new(AdmissionReader::new(objects.clone(), cell.as_str()));
+        Ok(Self { wall, objects, admission, cell, zones, buckets, discovery, tries: Mutex::default() })
     }
 
     pub fn discovery(&self) -> &Arc<HintDiscovery> {
@@ -49,7 +52,7 @@ impl KeeperDirectory {
             self.buckets.get(), &mut tries, now).await?;
         *current = tries;
         self.discovery.learn(hints.iter().filter(|ranked| ranked.hint.live(now)).map(|ranked| ranked.hint.clone()));
-        log.set_keepers(keeper_set_ranked(&hints, now));
+        log.set_keepers(keeper_set_ranked(&hints, now, Arc::clone(&self.admission)));
         Ok(hints.iter().filter(|ranked| ranked.hint.eligible(now)).count())
     }
 }

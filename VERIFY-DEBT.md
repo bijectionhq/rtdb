@@ -1841,7 +1841,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `python3.14 -B verification/rtdb/shell_gate.py lost-roots registered-retained-roots held-copy-subject-erase`.
   `verification/rtdb/census.tsv` still lists `maintenance/src/unit_backfill.rs` until the census is next generated.
 
-
 - verify(lean): a Logkeeper-backed deployment backend that proves Bijection's journal clauses.
   Owes: Lean `RTDB.Log.Logkeeper` (`journal_init_empty`, `journal_getElem?_some`, `journal_slot`; `List.getElem?_ofFn` form unchecked) and `RTDB.System.Compose.LogkeeperJournal` (`reachable`, `emptyAtStart`, `frameAtPosition`, `readBackAtPosition`); RTDB default Lean target (new import in `RTDB.System.Compose`); `check_inventory.py`.
 
@@ -1871,3 +1870,11 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - verify(lean): the Logkeeper-backed backend authenticates the keeper coordinates of claim and head replies.
   Owes: Lean `RTDB.System.Compose.LogkeeperJournal` (`ClaimHeld`, `HeadSampled`, `journalOf` match, `claimHeld`, `headSampled`) and the Bijection instantiations that build `others` (claim/head observations now also need the keeper facts).
+- refactor(log): pin Logkeeper 52c2eeee and take every row from its `AcceptedPage`.
+  The pin moved in `Cargo.toml`, `Cargo.lock`, `bench/Cargo.lock`, the RTDB Lean lakefile and manifest, the keeper fleet `UPSTREAM` and
+  `tools/crate-graph/logkeeper-persisted.json`; none was resolved by cargo or lake, and nothing here was compiled.
+  Owes `cargo check --workspace --all-targets --locked`, `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-pool-feed -p rtdb-host`,
+  Verus `fold` with the rewritten `packet::page`, `packet_point`, `packet_progress`, `packet_trace` and their five changed controls,
+  the shell gate with `--logkeeper-root`, whose rules and mutants for replay, puncture, live points, restore, the watch and fourteen
+  Logkeeper sites were matched by text search only, and the RTDB Lean build at the new pin.
+  A deployment needs keepers at this pin with empty media (log format 30, store version 18) that have provisioned `hint/<cell>/_admission`.

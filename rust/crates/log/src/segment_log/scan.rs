@@ -2,7 +2,7 @@ use std::{future::Future, ops::RangeInclusive, pin::Pin, task::{Context, Poll}};
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::{self, BoxStream}};
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, Tail};
 use rtdb_value::error::Anomaly;
 
 use super::{commitment::OpeningPurpose, SegmentLog, SegmentLogError, SegmentLogResult, PAGE_SIZE, Page, replay_order};
@@ -62,18 +62,18 @@ impl Stream for Records<'_> {
 impl SegmentLog {
     /// Reads the entire inclusive range in order, or stops at the first unreadable position.
     pub fn records(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
-        records_from(Demand::Through(range), |from, limit| self.page(from, limit, OpeningPurpose::Read))
+        records_from(Demand::Through(range), |stood, from, limit| self.page(stood, from, limit, OpeningPurpose::Read))
     }
 
     /// Reads the ordered replay input after keeper verification and record custody.
     /// The caller checks predecessor admission before using the trust carrier's body.
     pub fn records_for_replay(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
-        records_from(Demand::Through(range), |from, limit| self.page(from, limit, OpeningPurpose::OrderedReplay))
+        records_from(Demand::Through(range), |stood, from, limit| self.page(stood, from, limit, OpeningPurpose::OrderedReplay))
     }
 
     /// Only an empty page below an unpromised position can end a tail probe.
     pub(super) fn probe_for_replay(&self, at: Lsn) -> Records<'_> {
-        records_from(Demand::Probe(at), |from, limit| self.page(from, limit, OpeningPurpose::OrderedReplay))
+        records_from(Demand::Probe(at), |stood, from, limit| self.page(stood, from, limit, OpeningPurpose::OrderedReplay))
     }
 
     /// Finds the first record the transaction predicate accepts.
@@ -100,6 +100,7 @@ struct ScanPage {
     floor: Lsn,
     head: Lsn,
     records: std::vec::IntoIter<(Lsn, Bytes)>,
+    tail: Option<Tail>,
 }
 
 enum Demand {
@@ -109,7 +110,7 @@ enum Demand {
 
 fn records_from<'a, Read, Reading>(demand: Demand, read: Read) -> Records<'a>
 where
-    Read: FnMut(Lsn, usize) -> Reading + Send + 'a,
+    Read: FnMut(Option<Tail>, Lsn, usize) -> Reading + Send + 'a,
     Reading: Future<Output = SegmentLogResult<Page>> + Send + 'a,
 {
     let probe = matches!(demand, Demand::Probe(_));
@@ -123,7 +124,8 @@ where
         let Some(expected) = cursor else { return Ok(None) };
         if page.as_ref().is_none_or(|page| page.records.len() == 0) {
             let limit = replay_order::page_limit(expected.0, end.0, PAGE_SIZE);
-            let next = match read(expected, limit).await {
+            let stood = page.as_ref().and_then(|page| page.tail);
+            let next = match read(stood, expected, limit).await {
                 Ok(next) => next,
                 Err(SegmentLogError::Trimmed { base: floor }) => return Err(ScanError::Trimmed { floor }),
                 Err(error @ SegmentLogError::Extension { at, .. }) => return Err(replay_order::refusal(
@@ -141,7 +143,7 @@ where
             // A page's head is the commit evidence of the quorum that answered its read, which another quorum, or a
             // keeper restarted since, can report lower (Logkeeper K7). Every record already supplied stays committed;
             // a page whose evidence stops below the next position supplies no record there and ends the scan in `Gap`.
-            page = Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter() });
+            page = Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter(), tail: next.tail });
         }
         let current = page.as_mut().expect("the scan fetched a page");
         let Some((at, bytes)) = current.records.next() else { return Err(ScanError::Gap) };
@@ -169,12 +171,13 @@ mod tests {
             head: Lsn(head),
             active: true,
             records: positions.iter().map(|&at| (Lsn(at), Bytes::from_static(b"frame"))).collect(),
+            tail: None,
         })
     }
 
     fn scan(start: u64, end: u64, pages: impl IntoIterator<Item = (u64, SegmentLogResult<Page>)>) -> Records<'static> {
         let mut pages: VecDeque<_> = pages.into_iter().collect();
-        records_from(Demand::Through(Lsn(start)..=Lsn(end)), move |at, limit| {
+        records_from(Demand::Through(Lsn(start)..=Lsn(end)), move |_, at, limit| {
             let (expected, answer) = pages.pop_front().expect("only the requested pages are read");
             assert_eq!(at, Lsn(expected));
             assert_eq!(limit, (end - expected).min(PAGE_SIZE as u64 - 1) as usize + 1);
@@ -330,7 +333,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_an_empty_probe_below_the_requested_position_can_finish_early() {
-        let probe = |head, positions: &'static [u64]| records_from(Demand::Probe(Lsn(4)), move |at, limit| {
+        let probe = |head, positions: &'static [u64]| records_from(Demand::Probe(Lsn(4)), move |_, at, limit| {
             assert_eq!((at, limit), (Lsn(4), 1));
             ready(page(1, head, positions))
         });
@@ -342,7 +345,7 @@ mod tests {
 
     #[tokio::test]
     async fn replacement_seal_cannot_end_an_active_probe() {
-        let probe = |head, positions: &'static [u64]| records_from(Demand::Probe(Lsn(4)), move |_, _| {
+        let probe = |head, positions: &'static [u64]| records_from(Demand::Probe(Lsn(4)), move |_, _, _| {
             ready(page(1, head, positions).map(|p| Page { active: false, ..p }))
         });
         let mut missing = probe(3, &[]);
@@ -355,7 +358,7 @@ mod tests {
 
     #[tokio::test]
     async fn malformed_bounds_and_trim_take_precedence_over_an_empty_probe() {
-        let probe = |floor, head| records_from(Demand::Probe(Lsn(4)), move |_, _| ready(page(floor, head, &[])));
+        let probe = |floor, head| records_from(Demand::Probe(Lsn(4)), move |_, _, _| ready(page(floor, head, &[])));
         let corrupt = Some(Err(ScanError::Read(SegmentLogError::Corrupted)));
         assert_eq!(probe(0, 3).next().await, corrupt);
         assert_eq!(probe(5, 3).next().await, corrupt);

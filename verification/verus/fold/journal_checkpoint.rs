@@ -10,16 +10,22 @@ use vstd::std_specs::iter::IteratorSpec;
 
 verus! {
 
+/// The rows of one accepted page. Logkeeper makes a page only from rows
+/// dense from its first position, so the reader never checks them again.
+spec fn dense<T>(records: Seq<(u64, T)>) -> bool {
+    forall |i: int| 0 <= i < records.len() ==> (#[trigger] records[i]).0 == records[0].0 + i
+}
+
 /// A point read can rely only on a singleton at the selected ordinal.
 /// A page from a weaker quorum has priority even over invalid shape.
-fn packet_point<T>(at: u64, last: u64, head: u64, records: &[(u64, T)]) {
-    let position = |p: u64| -> (q: u64) ensures q == p { p };
-    let result = #[verus_spec(with Ghost(|p: u64| p))]
-        packet::point(at, last, head, records, position);
+fn packet_point<T>(at: u64, last: u64, head: u64, records: &[(u64, T)])
+    requires dense(records@),
+{
+    let from = if records.len() == 0 { at } else { records[0].0 };
+    let result = packet::page(packet::Request { from: at, limit: 1 }, last, head, from, records.len());
     assert((result == Err(packet::Issue::Weaker)) == (head < last));
     assert((result is Ok) == (head >= last && 0 < at <= last &&
         records@.len() == 1 && records@[0].0 == at));
-    assert(result matches Ok(v) ==> *v == records@[0].1);
 }
 
 /// The request is derived from the count of completed openings. An
@@ -28,22 +34,26 @@ fn packet_point<T>(at: u64, last: u64, head: u64, records: &[(u64, T)]) {
 fn packet_progress<T>(
     previous: u64, last: u64, count: usize, opened: usize,
     head: u64, records: &[(u64, T)],
-) {
+)
+    requires dense(records@),
+{
     let request = packet::next(previous, last, count, opened);
     assert((request is Err) == (previous >= last || last != previous + count || opened > count));
     assert((request == Ok(None)) == (previous < last && last == previous + opened && count == opened));
     let Ok(Some(r)) = request else { return };
     assert(r.from == previous + opened + 1 && r.limit == count - opened);
-    let position = |p: u64| -> (q: u64) ensures q == p { p };
-    let accepted = #[verus_spec(with Ghost(|p: u64| p))]
-        packet::page(r, last, head, records, position);
+    let from = if records.len() == 0 { r.from } else { records[0].0 };
+    let accepted = packet::page(r, last, head, from, records.len());
     let ghost fit = 0 < records@.len() && opened + records@.len() <= count &&
         forall |i: int| 0 <= i < records@.len() ==>
             (#[trigger] records@[i]).0 == previous + opened + i + 1;
     assert((accepted == Err(packet::Issue::Weaker)) == (head < last));
     assert((accepted is Ok) == (head >= last && fit));
-    if let Ok(page) = accepted {
-        assert(page == records);
+    proof {
+        if fit { assert(records@[0].0 == previous + opened + 0 + 1); }
+    }
+    if accepted.is_ok() {
+        let page = records;
         let held = opened + page.len();
         let next = packet::next(previous, last, count, held);
         assert(next is Ok);
@@ -119,6 +129,7 @@ proof fn page_prefix(previous: u64, last: u64, pages: Seq<Response>, n: int, m: 
 /// byte of its projected digest and its order survive all page splits.
 fn packet_trace(previous: u64, last: u64, count: usize, pages: Vec<Response>)
     -> (out: Option<Vec<[u8; 32]>>)
+    requires forall |n: int| 0 <= n < pages@.len() ==> dense((#[trigger] pages@[n]).1@),
     ensures
         (out is Some) == exact(previous, last, count, pages@),
         out matches Some(items) ==> items@.len() == count &&
@@ -156,9 +167,12 @@ fn packet_trace(previous: u64, last: u64, count: usize, pages: Vec<Response>)
             }
         }
         let Ok(Some(r)) = packet::next(previous, last, count, opened.len()) else { return None };
-        let position = |p: u64| -> (q: u64) ensures q == p { p };
-        let check = #[verus_spec(with Ghost(|p: u64| p))]
-            packet::page(r, last, head, records.as_slice(), position);
+        let from = if records.len() == 0 { r.from } else { records[0].0 };
+        let check = packet::page(r, last, head, from, records.len());
+        assert(dense(records@));
+        proof {
+            if valid(previous, last, pages@, i + 1) { assert(records@[0].0 == previous + opened@.len() + 1 + 0); }
+        }
         if check.is_err() { return None; }
         let decode = |row: Result<[u8; 32], u64>| -> (v: Result<[u8; 32], u64>)
             ensures v == row { row };
@@ -369,6 +383,7 @@ fn takeover_packet(
 fn packet_resident(
     previous: u64, last: u64, count: usize, pages: Vec<Response>, first: u64, through: u64,
 ) -> (out: Option<Vec<u8>>)
+    requires forall |n: int| 0 <= n < pages@.len() ==> dense((#[trigger] pages@[n]).1@),
     ensures
         (out is Some) == (exact(previous, last, count, pages@) &&
             previous < first <= end_of_read(last, through) &&

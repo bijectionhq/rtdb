@@ -10,7 +10,7 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef,
     FenceCertificate, FetchedRoot, Fresh, Head, HeadReads, HeadVersion, Heads, IdentityVerifier,
-    KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode, Page, PoolId, Query, ReadResult,
+    KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode, AcceptedPage, PoolId, Query, ReadResult,
     Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
     Witnessed, WriteError, WriteResult, Writer as LogWriter,
 };
@@ -507,10 +507,10 @@ impl SegmentReads for Hooked {
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> {
         SegmentReads::query(&*self.inner, segment)
     }
-    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
+    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
         SegmentReads::read(&*self.inner, segment, from, max)
     }
-    fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
+    fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
         SegmentReads::read_sealed(&*self.inner, segment, sealed, from, max)
     }
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {

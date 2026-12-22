@@ -259,8 +259,8 @@ impl WriteView<'_> {
         let last = seals.last().ok_or_else(invalid_evidence)?.last;
         if last != at { return Err(invalid_evidence()); }
         let page = log.segments.read(segment, at, 1).await.map_err(log_error)?;
-        let [(position, record)] = <[_; 1]>::try_from(page.records).map_err(|_| invalid_evidence())?;
-        if position != at { return Err(invalid_evidence()); }
+        if page.segment != segment.id || page.from != at { return Err(invalid_evidence()); }
+        let [(_, record)] = page.records.as_slice() else { return Err(invalid_evidence()); };
         let opening = StoredFrame::opening(&record.bytes)?;
         if opening.commitment()? != record.plain_commit || !opening.header.is_genesis() {
             return Err(invalid_evidence());
@@ -415,24 +415,15 @@ impl WriteView<'_> {
             None
         };
         let mut next = segment.genesis.base;
-        let mut batch = None::<logkeeper_contract::PlainBatch>;
         while next <= through {
             let page = match &sealed {
                 Some(checkpoint) => log.segments.read_sealed(segment, checkpoint, next, ARCHIVE_PAGE).await,
                 None => log.segments.read(segment, next, ARCHIVE_PAGE).await,
             }.map_err(log_error)?;
-            if page.records.is_empty() { return Err(invalid_evidence()); }
-            for (at, record) in page.records {
-                if at != next || at > through { return Err(invalid_evidence()); }
-                if batch.as_ref().is_none_or(|batch| !batch.seal().holds(at)) {
-                    batch = Some(match &sealed {
-                        Some(checkpoint) => log.segments.plain_batch_sealed(segment, checkpoint, at).await,
-                        None => log.segments.plain_batch(segment, at).await,
-                    }.map_err(log_error)?);
-                }
-                let current_batch = batch.as_ref().expect("batch holding the record was read");
-                self.database.db_log
-                    .puncture_frame(at, &record, segment, current_batch).await?;
+            if page.records.is_empty() || page.segment != segment.id || page.from != next { return Err(invalid_evidence()); }
+            for &(at, _) in &page.records {
+                if at > through { return Err(invalid_evidence()); }
+                self.database.db_log.puncture_frame(&page, at, segment).await?;
                 next = rtdb_log::segment_log::next(at)?;
             }
         }
@@ -598,9 +589,8 @@ impl ArchiveFeed {
             'records: loop {
                 let max = (last.0 - at.0 + 1).min(ARCHIVE_PAGE as u64) as usize;
                 let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
-                if page.records.is_empty() { return Err(invalid_evidence()); }
-                for (position, record) in page.records {
-                    if position != at { return Err(invalid_evidence()); }
+                if page.records.is_empty() || page.segment != segment.id || page.from != at { return Err(invalid_evidence()); }
+                for (_, record) in &page.records {
                     let opening = StoredFrame::opening(&record.bytes)?;
                     if opening.commitment()? != record.plain_commit { return Err(invalid_evidence()); }
                     openings.push(opening);

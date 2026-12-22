@@ -247,7 +247,7 @@
 -- Every hosted or multi-zone deployment uses three replicas in distinct keeper zones with a quorum of two.
 -- In a cloud cell, Logkeeper reads keeper hints and conditionally updates heads through its S3 object port at the bucket root.
 -- The fence-recovery census lists and reads those same head objects.
--- Keeper advertisements use Logkeeper keeper-hint/v9 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.
+-- Keeper advertisements use Logkeeper keeper-hint/v11 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.
 -- Each zone's hint trie uses Logkeeper hint-bucket/v2: a split names the children its keepers created, and a walk descends only into named children.
 -- Every configured zone has keepers, which provision its root leaf create-only before their first walk.
 -- A node's keeper refresh fails when any configured zone's named bucket is missing, denied or undecodable, and keeps the last placement it read.

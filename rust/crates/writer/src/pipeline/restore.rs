@@ -177,9 +177,7 @@ impl super::WriterCore {
             Some(opening) => opening,
             None => {
                 let page = log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
-                let (_, record) = page.records.into_iter().find(|(found, _)| *found == at).ok_or_else(invalid_restore)?;
-                let batch = log.segments.plain_batch(&segment, at).await.map_err(log_anomaly)?;
-                self.db_log.open_restore_opening(at, &record, &segment, &batch).await
+                self.db_log.open_restore_opening(&page, at, &segment).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?
             }
         };
@@ -456,14 +454,13 @@ impl Forks<'_> {
         let recovered = Self::recover_restore_frame(log, &attempt, at, hold_gate.as_deref()).await?;
         let mut private = None;
         let (frame, accepted, restore_opening) = match &recovered {
-            Some((segment, _, frame)) => {
-                let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
+            Some((segment, _, page)) => {
                 let db_log = &self.database.db_log;
-                let accepted = db_log.open_frame(at, frame, segment, &batch).await
+                let accepted = db_log.open_frame(page, at, segment).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
-                let opening = db_log.open_restore_opening(at, frame, segment, &batch).await
+                let opening = db_log.open_restore_opening(page, at, segment).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
-                (frame.clone(), accepted, opening)
+                (page.records[0].1.clone(), accepted, opening)
             },
             None => {
                 let history = self.database.fork_history();
@@ -771,11 +768,10 @@ impl Forks<'_> {
         let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through);
         let recovered = Self::recover_restore_frame(log, attempt, at, gate.as_deref()).await?;
         let mut private = None;
-        let (frame, accepted) = if let Some((segment, _, frame)) = &recovered {
-            let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
-            let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
+        let (frame, accepted) = if let Some((segment, _, page)) = &recovered {
+            let accepted = self.database.db_log.open_frame(page, at, segment).await
                 .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
-            (frame.clone(), accepted)
+            (page.records[0].1.clone(), accepted)
         } else {
             let mut entry = Entry {
                 epoch: WriterEpoch(scope.successor_epoch), record: Record::Beacon, sections,
@@ -976,7 +972,7 @@ impl Forks<'_> {
     async fn recover_restore_frame(
         log: &DatabaseLog, attempt: &RestoreAttempt<'_>, at: Lsn,
         hold_gate: Option<&rtdb_lineage::lineage::hold_fence::HoldGate>,
-    ) -> Result<Option<(SegmentRef, [u8; 32], logkeeper_contract::Record)>> {
+    ) -> Result<Option<(SegmentRef, [u8; 32], logkeeper_contract::AcceptedPage)>> {
         let RestoreAttempt::Fenced(fence) = attempt else { return Ok(None) };
         let segment = fence.segment();
         if segment.genesis.base != at { return Err(invalid_restore()); }
@@ -995,11 +991,8 @@ impl Forks<'_> {
         let (end, chain) = fence.recovered();
         if end != at { return Err(invalid_restore()); }
         let page = log.segments.read(segment, at, 1).await.map_err(log_anomaly)?;
-        let mut records = page.records.into_iter();
-        match (records.next(), records.next()) {
-            (Some((found, frame)), None) if found == at => Ok(Some((segment.clone(), chain, frame))),
-            _ => Err(invalid_restore()),
-        }
+        if page.segment != segment.id || page.from != at || page.records.len() != 1 { return Err(invalid_restore()); }
+        Ok(Some((segment.clone(), chain, page)))
     }
 
     /// The singleton header binds the private segment reserved for this restore.

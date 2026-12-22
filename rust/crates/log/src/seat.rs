@@ -1912,7 +1912,7 @@ mod tests {
         use std::sync::atomic::AtomicI64;
 
         use futures::{FutureExt, poll};
-        use logkeeper_contract::{Member, Page, PlainBatch, Query, QuorumFenceOutcome, Scope, Stamps};
+        use logkeeper_contract::{Member, AcceptedPage, PlainBatch, Query, QuorumFenceOutcome, Scope, Stamps};
         use tokio::sync::Semaphore;
 
         use super::*;
@@ -1931,10 +1931,10 @@ mod tests {
             fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> {
                 self.inner.query(segment)
             }
-            fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
+            fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
                 self.inner.read(segment, from, max)
             }
-            fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
+            fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
                 self.inner.read_sealed(segment, sealed, from, max)
             }
             fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {

@@ -17,7 +17,7 @@ class LogkeeperShellTests(ShellCase):
             (LOGKEEPER_FRAME_COMMITMENT, "writerless construction carries the next boundary and both masking floors",
              "sealed.genesis.masking_base.max(hot.masking_base)", "sealed.genesis.masking_base"),
             (LOGKEEPER_FRAME_COMMITMENT, "masking pages advance from a valid floor without wrapping",
-             "if last >= next {", "if last > next {"),
+             "if last.0 >= next.0 {", "if last.0 > next.0 {"),
             (LOGKEEPER_FRAME_COMMITMENT, "masking pages advance from a valid floor without wrapping",
              "next.0.checked_add(", "next.0.wrapping_add("),
             (LOGKEEPER_FRAME_COMMITMENT, "masking pages advance from a valid floor without wrapping",
@@ -54,27 +54,27 @@ class LogkeeperShellTests(ShellCase):
             (LOGKEEPER_FRAME_COMMITMENT, "the fetched reference comes from its own decoded checkpoint and root bytes",
              "if !cp.names_with(&self.bytes, digest) { return None; }", ""),
             (LOGKEEPER_RESTORABLE_FLOOR, "only a followed covering revision yields a path receipt",
-             "key.closed_through >= generation", "key.closed_through > 0"),
+             "Turn::begin(Goal::Close { generation })", "Turn::begin(Goal::Keep)"),
             (LOGKEEPER_RESTORABLE_FLOOR, "confirmation checks scope and follows advances even at the same floor",
              "!std::ptr::eq(self, closure.buckets) || closure.path != path", "false"),
             (LOGKEEPER_RESTORABLE_FLOOR, "confirmation checks scope and follows advances even at the same floor",
              "if generation > *closed_through {", "if false {"),
-            (LOGKEEPER_RESTORABLE_FLOOR, "confirmation checks scope and follows advances even at the same floor",
-             "if at == *revision\n", "if at >= *revision\n"),
-            (LOGKEEPER_RESTORABLE_FLOOR, "confirmation checks scope and follows advances even at the same floor",
-             "self.follow(path, Some((&bytes, at))).await?;", ""),
+            (LOGKEEPER_RESTORABLE_FLOOR, "a confirmed copy still stands at its followed revision and tag or is followed again",
+             "at == *revision && *reuse", "*reuse"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "a confirmed copy still stands at its followed revision and tag or is followed again",
+             "(!same_tag || floor != *closed_through)", "false"),
             (LOGKEEPER_RESTORABLE_FLOOR, "closure includes the boundary generation",
              "    closed_through < generation\n}", "    closed_through <= generation\n}"),
             (LOGKEEPER_RESTORABLE_FLOOR, "guarded replacement preserves the floor on its one primary base",
-             "base, payload, Some(generation)", "base, payload, None"),
-            (LOGKEEPER_RESTORABLE_FLOOR, "guarded replacement preserves the floor on its one primary base",
-             "envelope(revision, base.closed_through, payload, self.runtime.entropy.as_ref())?",
-             "envelope(revision, 0, payload, self.runtime.entropy.as_ref())?"),
+             "self.replace(&path, base, Some(generation))?", "self.replace(&path, base, None)?"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "a guarded replacement keeps the open floor it read and sends only over that tag",
+             "At::Seal { revision, closed_through, keep: None, over: Some(tag) }",
+             "At::Seal { revision, closed_through: 0, keep: None, over: Some(tag) }"),
             (LOGKEEPER_RESTORABLE_FLOOR, "closure follows the selected revision and retries only the current payload",
-             "envelope(next, generation, &live.payload, self.runtime.entropy.as_ref())?",
-             "envelope(next, generation, &old.payload, self.runtime.entropy.as_ref())?"),
+             "next, generation, Some(object.image.body), Some(object.tag),",
+             "next, generation, None, Some(object.tag),"),
             (LOGKEEPER_RESTORABLE_FLOOR, "closure follows the selected revision and retries only the current payload",
-             "self.follow(&path, Some((&bytes, revision))).await?;", ""),
+             "self.follow(Some(object), false, false,", "self.follow(None, false, false,"),
         ):
             self.check_rejected_replacements(
                 manifest.stem, law, original, (changed,), source=self.logkeeper, manifest=manifest,
@@ -335,13 +335,14 @@ class LogkeeperShellTests(ShellCase):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         end = "certificate.check_recovery(segment, verifier)?"
-        verifies = "|| !logkeeper_law::digest_eq(&seal.chain, &chain)\n"
+        verifies = "&& digest_eq(&tip.chain, chain)"
         certificate = "fence: r.certificate,\n                    checkpoint: checkpoint.map(Box::new),"
         move_certificate = "fence: r.certificate,\n                    checkpoint: None,"
         for law, original, changed in (
             ("each attempt derives the recovered end from its own fenced quorum", end, "other.check_recovery(segment, verifier)?"),
             ("each attempt derives the recovered end from its own fenced quorum", "let quorum = self.reader.quorum();", "let quorum = 1;"),
-            ("recovery verifies its certificate against the chosen segment chain and end", verifies, "\n"),
+            ("a recovered tip is the signed seal at exactly the certified end and chain", verifies, ""),
+            ("recovery verifies its certificate against the chosen segment chain and end", "end, &chain, verifies)", "end, &chain, |_| true)"),
             ("the hot successor carries this attempt's certificate for its predecessor", certificate, certificate.replace("r.certificate", "other_certificate")),
             ("the moved successor carries this attempt's certificate for its predecessor", move_certificate, move_certificate.replace("r.certificate", "other_certificate")),
         ):

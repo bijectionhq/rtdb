@@ -256,8 +256,9 @@ impl WriterCore {
             if page.records.is_empty() {
                 return Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING, "The sealed segment's keepers hold no record at the next position"));
             }
-            (last, next) = logkeeper_contract::masking_fold(last, next, end, &page.records)
-                .ok_or_else(|| ambiguous("A sealed segment page skips a position or reaches past its end"))?;
+            (last, next) = (page.segment == sealed.id)
+                .then(|| logkeeper_contract::masking_fold(last, next, end, &page.records)).flatten()
+                .ok_or_else(|| ambiguous("A sealed segment page starts elsewhere or reaches past its end"))?;
         }
         Ok(last)
     }

@@ -1154,6 +1154,7 @@ mod tests {
         let genesis = SegmentGenesis {
             writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
             format: LOG_FORMAT,
+            admission: 0,
             db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("pool").unwrap()), db: DbId(1) },
             feed_key: FeedKey::for_database(DbId(1)),
             writer: [1; 32],

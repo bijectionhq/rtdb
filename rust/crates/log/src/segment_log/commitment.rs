@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use crate::sealed_frame::{FrameProof, SealedFrame};
 use crate::writer_seal::WriterSeal;
-use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, Replication, SegmentRef};
+use logkeeper_contract::{AcceptedPage, BatchSeal, Lsn, PlainBatch, Record, Replication, SegmentRef};
 use rtdb_history::{
     fork_filter::ForkFilter,
     frame_header::{
@@ -127,8 +127,9 @@ pub fn frame_digest(bytes: &[u8]) -> Result<[u8; 32]> {
 }
 
 pub fn verify_opening(
-    segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch, replication: Replication,
+    segment: &SegmentRef, page: &AcceptedPage, at: Lsn, replication: Replication,
 ) -> Result<VerifiedOpening> {
+    let (record, batch) = accepted_row(page, segment, at).ok_or_else(invalid)?;
     let (_, opening, _) = verify_stored_frame(segment, at, record, batch, replication)?;
     Ok(opening)
 }
@@ -176,6 +177,13 @@ impl From<packet::Issue> for FrameBatchError {
             packet::Issue::Malformed => Self::Opening(invalid()),
         }
     }
+}
+
+/// The row at `at` and the packet that admitted it, if `page` is a page of `segment` that holds it.
+pub(super) fn accepted_row<'a>(page: &'a AcceptedPage, segment: &SegmentRef, at: Lsn) -> Option<(&'a Record, &'a PlainBatch)> {
+    if page.segment != segment.id { return None; }
+    let row = usize::try_from(at.0.checked_sub(page.from.0)?).ok()?;
+    Some((&page.records.get(row)?.1, page.packet(at)?))
 }
 
 impl crate::DatabaseLog {
@@ -258,7 +266,7 @@ impl crate::DatabaseLog {
                     .into_option_or_loss();
             }
         };
-        let (_, record) = page.records.first().filter(|(position, _)| *position == at).ok_or_else(invalid)?;
+        let (_, record) = page.records.first().filter(|_| page.segment == segment.id && page.from == at).ok_or_else(invalid)?;
         let frame = StoredFrame::decode(&record.bytes)?;
         if frame.opening != birth.frame.opening || record.plain_commit != birth.frame.opening.commitment()? {
             return Err(invalid());
@@ -281,7 +289,10 @@ impl crate::DatabaseLog {
         loop {
             match self.open_frame_point(segment, at, segment_end).await {
                 Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
-                Err(FrameBatchError::Keeper(Refusal::NotFound)) if segment_end.is_none() && backoff.pause(self.monotonic.as_ref()).await => {}
+                Err(FrameBatchError::Keeper(refusal)) if segment_end.is_none()
+                    && matches!(&refusal, Refusal::NotFound | Refusal::Trimmed { .. })
+                    && !matches!(&refusal, Refusal::Trimmed { base } if *base > at)
+                    && backoff.pause(self.monotonic.as_ref()).await => {}
                 Err(FrameBatchError::Keeper(refusal)) => {
                     return self.classify_unpinned_frame_batch_refusal(segment, at, segment_end, refusal)
                         .await
@@ -429,19 +440,27 @@ impl crate::DatabaseLog {
         {
             return Err(invalid().into());
         }
-        let batch = self.segments.plain_batch(segment, at).await.map_err(FrameBatchError::Keeper)?;
+        let page = self.committed_page(segment, at, 1).await?;
+        let (record, batch) = accepted_row(&page, segment, at).ok_or_else(invalid)?;
         let seal = batch.seal();
-        if !seal.holds(at) || end.is_some_and(|end| seal.last > end) {
-            return Err(invalid().into());
-        }
-        let page = self.segments.read(segment, at, 1).await.map_err(FrameBatchError::Keeper)?;
-        let record = packet::point(at.0, seal.last.0, page.committed.0, &page.records, |position| position.0)?;
+        if end.is_some_and(|end| seal.last > end) { return Err(invalid().into()); }
+        packet::page(packet::Request { from: at.0, limit: 1 }, seal.last.0, page.committed.0, page.from.0, page.records.len())?;
         let replication = self.verifier.replication();
-        let (_, verified, path) = verify_stored_frame(segment, at, record, &batch, replication)?;
+        let (_, verified, path) = verify_stored_frame(segment, at, record, batch, replication)?;
         Ok(SealedFrame {
             witness: WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) },
             frame: FrameProof::new(verified.into_opening(), path, replication),
         })
+    }
+
+    /// One accepted page of `segment` from `at`. A page whose quorum has not committed `at` yet has no rows to judge.
+    async fn committed_page(&self, segment: &SegmentRef, at: Lsn, limit: usize)
+        -> std::result::Result<AcceptedPage, FrameBatchError>
+    {
+        let page = self.segments.read(segment, at, limit).await.map_err(FrameBatchError::Keeper)?;
+        if page.segment != segment.id || page.from != at { return Err(invalid().into()); }
+        if page.committed < at { return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound)); }
+        Ok(page)
     }
 
     async fn open_frame_batch(&self, segment: &SegmentRef, at: Lsn, end: Option<Lsn>)
@@ -455,16 +474,20 @@ impl crate::DatabaseLog {
             return Err(invalid().into());
         }
 
-        let batch = self.segments.plain_batch(segment, at).await.map_err(FrameBatchError::Keeper)?;
-        if !batch.seal().holds(at) || end.is_some_and(|end| batch.seal().last > end) { return Err(invalid().into()); }
+        let page = self.committed_page(segment, at, 1).await?;
+        let batch = page.packet(at).ok_or_else(invalid)?.clone();
         let seal = batch.seal();
+        if end.is_some_and(|end| seal.last > end) { return Err(invalid().into()); }
         let count = batch.commits().len();
+        let mut held = Some(page).filter(|_| at.0 - 1 == seal.previous_last.0);
         let mut openings = Vec::with_capacity(count);
         while let Some(request) = packet::next(seal.previous_last.0, seal.last.0, count, openings.len())? {
-            let page = self.segments.read(segment, Lsn(request.from), request.limit)
-                .await.map_err(FrameBatchError::Keeper)?;
-            packet::page(request, seal.last.0, page.committed.0, &page.records, |position| position.0)?;
-            openings = packet::append(openings, page.records, |record| -> Result<FrameOpening> {
+            let page = match held.take() {
+                Some(page) => page,
+                None => self.committed_page(segment, Lsn(request.from), request.limit).await?,
+            };
+            packet::page(request, seal.last.0, page.committed.0, page.from.0, page.records.len())?;
+            openings = packet::append(openings, page.into_records(), |record| -> Result<FrameOpening> {
                 let opening = StoredFrame::decode(&record.bytes)?.opening;
                 if opening.commitment()? != record.plain_commit { return Err(invalid()); }
                 Ok(opening)
@@ -487,38 +510,22 @@ mod tests {
     };
 
     #[test]
-    fn packet_page_keeps_short_prefixes_and_refuses_missing_or_surplus_members() {
-        let page = |head, positions: &[u64]| logkeeper_contract::Page {
-            committed: Lsn(head), sealed: false, chain: [0; 32],
-            records: positions.iter().map(|&at| (Lsn(at), Record::plain(Bytes::new(), [0; 32]))).collect(),
+    fn packet_page_keeps_short_prefixes_and_refuses_missing_or_surplus_rows() {
+        let check = |committed, from, count| {
+            packet::page(packet::Request { from: 4, limit: 3 }, 6, committed, from, count).map_err(FrameBatchError::from)
         };
-        let check = |page: &logkeeper_contract::Page, from, last| {
-            packet::page(packet::Request { from, limit: 3 }, last, page.committed.0, &page.records, |p| p.0)
-                .map(|_| ()).map_err(FrameBatchError::from)
-        };
-        let accepts = |head, positions: &[u64]| check(&page(head, positions), 4, 6).is_ok();
-        assert!(accepts(6, &[4]));
-        assert!(accepts(9, &[4, 5, 6]));
-        for positions in [&[][..], &[5], &[4, 6], &[4, 4], &[4, 6, 5], &[4, 5, 6, 7]] {
-            assert!(!accepts(9, positions));
+        assert!(check(6, 4, 1).is_ok());
+        assert!(check(9, 4, 3).is_ok());
+        for (from, count) in [(4, 0), (5, 1), (3, 2), (4, 4)] {
+            assert!(matches!(check(9, from, count), Err(FrameBatchError::Opening(_))));
         }
-        for weaker in [page(3, &[]), page(5, &[4, 5])] {
-            assert!(matches!(check(&weaker, 4, 6),
+        for (committed, count) in [(3, 0), (5, 2), (5, 4)] {
+            assert!(matches!(check(committed, 4, count),
                 Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::Busy))));
         }
         let end = u64::MAX;
-        assert!(check(&page(end, &[end]), end, end).is_ok());
-    }
-
-    #[test]
-    fn a_point_page_requires_one_record_and_evidence_for_the_whole_packet() {
-        let records = [(Lsn(4), "four"), (Lsn(5), "five")];
-        let point = |head, count: usize| packet::point(4, 6, head, &records[..count], |at| at.0).copied();
-        assert!(matches!(point(6, 1), Ok("four")));
-        assert!(matches!(point(6, 0), Err(packet::Issue::Malformed)));
-        assert!(matches!(point(6, 2), Err(packet::Issue::Malformed)));
-        assert!(matches!(point(5, 2), Err(packet::Issue::Weaker)));
-        assert!(matches!(packet::point(5, 6, 6, &records[..1], |at| at.0), Err(packet::Issue::Malformed)));
+        assert!(packet::page(packet::Request { from: end, limit: 1 }, end, end, end, 1).is_ok());
+        assert!(matches!(packet::page(packet::Request { from: 4, limit: 1 }, 6, 6, 4, 2), Err(packet::Issue::Malformed)));
     }
 
     #[test]

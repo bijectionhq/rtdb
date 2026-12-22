@@ -1643,10 +1643,8 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(seal.previous_last.0 + 1, at.0);
     assert_eq!(seal.last, at);
     let page = seat.log.segments.read(&segment, at, 1).await.unwrap();
-    let [(position, frame)] = page.records.as_slice() else { panic!("expected the birth frame"); };
-    assert_eq!(*position, at);
-    let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
-    let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
+    assert_eq!((page.from, page.records.len()), (at, 1));
+    let opened = writer.db_log.open_frame(&page, at, &segment).await.unwrap().unwrap();
     assert_filtered_genesis(&writer.db_log, at, &opened, &fork, range);
     assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
 }
@@ -1805,9 +1803,8 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let segment = seat.segment();
     let at = segment.genesis.base;
     let page = seat.log.segments.read(&segment, at, 1).await.unwrap();
-    let [(_, frame)] = page.records.as_slice() else { panic!("expected the birth frame"); };
-    let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
-    let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
+    assert_eq!(page.records.len(), 1);
+    let opened = writer.db_log.open_frame(&page, at, &segment).await.unwrap().unwrap();
     assert_filtered_genesis(&writer.db_log, at, &opened, &fork, filter);
     assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
 }

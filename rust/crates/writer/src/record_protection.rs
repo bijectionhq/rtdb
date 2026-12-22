@@ -275,9 +275,9 @@ mod tests {
     #[tokio::test]
     async fn non_restored_control_frame_carrying_restore_digest_is_quarantined_and_still_punctured() {
         use logkeeper_contract::{
-            BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch,
-            Predecessor, Record as KeeperRecord, SegmentGenesis, SegmentRef, Signer, Zone,
-            chain_base, plain_root,
+            AcceptedPage, BatchSeal, CellId, CommitBound, DbId, DbRef, FeedKey, Key32, KeeperId, LOG_FORMAT, Member,
+            NodeId, PositionState, Predecessor, Record as KeeperRecord, Replication, SealedRun, SegState,
+            SegmentGenesis, SegmentRef, Signer, StateRound, Zone, chain_base, chain_step, plain_root, seal_record_payload,
         };
         let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
@@ -320,6 +320,7 @@ mod tests {
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
+            admission: 0,
             feed_key: FeedKey::for_database(db_ref.db),
             db: db_ref,
             writer: [1; 32],
@@ -341,14 +342,28 @@ mod tests {
         let commit = opening.commitment().unwrap();
         let commits = vec![commit];
         let root = plain_root(Lsn(1), commits.iter().copied()).unwrap();
-        let seal = BatchSeal::sign_batch(
-            &signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1),
-        );
-        let batch = PlainBatch::new(seal, commits).unwrap();
         let segment = SegmentRef::new(genesis);
         let stored = StoredFrame { opening: opening.clone(), ciphertext: &sealed }.encode().unwrap();
-        let keeper_record = KeeperRecord::plain(stored, commit);
-        let err = log.puncture_frame(Lsn(1), &keeper_record, &segment, &batch).await.unwrap_err();
+        let key = Key32::new([9; 32]);
+        let mut held = KeeperRecord::plain(stored, commit);
+        held.bytes = seal_record_payload(&key, segment.id, Lsn(1), held.masking, &held.bytes).unwrap().into();
+        let base = chain_base(segment.id);
+        let seal = BatchSeal::sign_batch(
+            &signer, segment.id, Lsn(1), Lsn(0), base, chain_step(&base, &held), root, Lsn(1),
+        );
+        let rows = vec![(Lsn(1), held)];
+        let run = SealedRun::check(&segment, base, &rows, vec![seal], &[]).unwrap();
+        let mut round = StateRound::ask(&segment, Replication::Standard, &mut (), |_, _, _| {}).unwrap();
+        for slot in 0..segment.members().len() {
+            let state = SegState {
+                fencing: PositionState::Open, accepted: Lsn(1), commit: Lsn(1), last_masking: Lsn(0), base: Lsn(1),
+                tip: None, signed: None, stamp: None,
+            };
+            round.take(slot, Ok(state), || true);
+        }
+        let cut = round.finish().unwrap();
+        let page = AcceptedPage::open(&key, &run, None, rows, CommitBound::Quorum(&cut)).unwrap();
+        let err = log.puncture_frame(&page, Lsn(1), &segment).await.unwrap_err();
         assert_eq!(err.code, rtdb_log::errors::WRITER_EQUIVOCATED);
         let recorded = incidents.take();
         assert_eq!(recorded.len(), 1);

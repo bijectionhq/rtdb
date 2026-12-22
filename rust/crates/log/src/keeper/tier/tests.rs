@@ -13,7 +13,7 @@ use logkeeper_contract::{
     RootFetch, Scope, Sealed, WriteError,
 };
 use logkeeper_net::Discovery;
-use logkeeper_proto::{HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, index_hint, provision_zone};
+use logkeeper_proto::{Admission, HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, index_hint, provision_zone};
 use logkeeper_testkit::{
     CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys, TestIdentities,
 };
@@ -1066,8 +1066,10 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> KeeperHint {
     ).with_load(0, 10)
 }
 
-/// Indexes `hint` as its keeper's round does: the zone's root is provisioned create-only, then joined from the root.
+/// Indexes `hint` as its keeper's round does: the cell's admission and the zone's root are provisioned create-only,
+/// then the hint is joined from the root.
 async fn advertise(store: &dyn Objects, cell: &str, hint: &KeeperHint) {
+    Admission::provision(store, cell).await.unwrap();
     provision_zone(store, cell, &hint.zone).await.unwrap();
     index_hint(store, cell, hint, now_ms(), &mut NamedBuckets::default()).await.unwrap();
 }
@@ -1453,10 +1455,10 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     fn query<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
         self.inner.query(segment)
     }
-    fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+    fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
         self.inner.read(segment, from, max)
     }
-    fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+    fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
         self.inner.read_sealed(segment, sealed, from, max)
     }
     fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
@@ -1540,10 +1542,10 @@ impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
     fn query<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
         self.inner.query(segment)
     }
-    fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+    fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
         self.inner.read(segment, from, max)
     }
-    fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+    fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
         self.inner.read_sealed(segment, sealed, from, max)
     }
     fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {

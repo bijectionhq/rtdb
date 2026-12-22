@@ -4,7 +4,7 @@ use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
 use logkeeper_net::Discovery;
 use logkeeper_proto::{Bucket as _, Objects as _};
-use logkeeper_proto::{HintState, KeeperHint, NamedBuckets, index_hint, provision_zone};
+use logkeeper_proto::{Admission, HintState, KeeperHint, NamedBuckets, index_hint, provision_zone};
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_log::CellLimits;
 
@@ -301,6 +301,7 @@ async fn logs_for_pool_with_port(
     let cell = CellId::new("cell").unwrap();
     let port = port(me, LogNode(identity.node().as_uuid().as_u128()), cell, logkeeper_testkit::test_pool(pool));
     let hints = Arc::new(logkeeper::MemoryRegisters::new());
+    Admission::provision(hints.as_ref(), "cell").await.unwrap();
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     let members = keepers.members();
     for member in &members {

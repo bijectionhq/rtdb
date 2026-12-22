@@ -1328,9 +1328,8 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(*position, at);
     assert!(frame.masking);
     assert_eq!(recorded.marker.frame_digest, rtdb_log::segment_log::commitment::frame_digest(&frame.bytes).unwrap());
-    let plain = handle.segments.plain_batch(&segment, at).await.unwrap();
-    let opened = restorer.db_log.open_frame(at, frame, &segment, &plain).await.unwrap().expect("unpunctured restore frame");
-    let restore_opening = restorer.db_log.open_restore_opening(at, frame, &segment, &plain).await.unwrap().expect("authenticated restore opening");
+    let opened = restorer.db_log.open_frame(&page, at, &segment).await.unwrap().expect("unpunctured restore frame");
+    let restore_opening = restorer.db_log.open_restore_opening(&page, at, &segment).await.unwrap().expect("authenticated restore opening");
     let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(sealed_restore.opening, restore_opening);
     let entry = restorer.db_log.decode(at, &opened).unwrap();
@@ -1978,16 +1977,15 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let through = parked.root.through.0;
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let available = child.segments.read(&segment, at, 1).await.unwrap().records.pop().unwrap().1;
-    let batch = child.segments.plain_batch(&segment, at).await.unwrap();
-    assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_some());
+    let available = child.segments.read(&segment, at, 1).await.unwrap();
+    assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
     let coverage = cold.value.checkpoint().unwrap();
     let basis = writer.write_view().trim_basis(rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
     let above = Lsn(coverage.through.0 + 1);
     assert!(writer.write_view().puncture_segment_records(&child, &segment, above, &basis).await.is_err(), "nothing above the basis goes");
-    assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_some());
+    assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
     writer.write_view().puncture_segment_records(&child, &segment, coverage.through, &basis).await.unwrap();
-    assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_none());
+    assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_none());
     assert_eq!(child.frame_batch(&segment, at).await.unwrap().frames(), &[frame.clone()]);
 
     let store = cell.store.as_ref();
@@ -2041,8 +2039,7 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_epoch_an
     assert_eq!(birth.created(), Some((DATABASE.into(), WriterEpoch(2))));
     assert_eq!(birth.witness.genesis.predecessor, logkeeper_contract::Predecessor::Empty);
     let page = handle.segments.read(&segment, Lsn(1), 1).await.unwrap();
-    let batch = handle.segments.plain_batch(&segment, Lsn(1)).await.unwrap();
-    let opened = writer.db_log.open_frame(Lsn(1), &page.records[0].1, &segment, &batch).await.unwrap().unwrap();
+    let opened = writer.db_log.open_frame(&page, Lsn(1), &segment).await.unwrap().unwrap();
     let body = rtdb_log::segment_log::unframe(&opened).unwrap();
     assert!(body.record.is_empty());
 
@@ -6417,7 +6414,7 @@ fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
     let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) };
     let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
         writer_binding: logkeeper_testkit::unbound_writer(),
-        format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32],
+        format: LOG_FORMAT, admission: 0, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32],
         writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty,
         members: (1..=3).map(|id| Member {
             keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(),

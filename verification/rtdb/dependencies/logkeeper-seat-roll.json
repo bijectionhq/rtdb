@@ -33,8 +33,8 @@
         "src/seal_plan.rs"
       ],
       "require": {
-        "the hot successor carries this attempt's certificate for its predecessor": "(?s)fn fenced_successor\\b.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint, last_allowed \\}\\) => \\{\\s*return Ok\\(Planned::Install \\{\\s*base: Lsn\\(base\\),\\s*last_allowed: seal_cutoff\\(r\\.cut\\.through, last_allowed\\)\\?,\\s*masking: r\\.cut\\.last_masking,\\s*predecessor: Box::new\\(Predecessor::Segment \\{\\s*id: segment\\.id,\\s*base: segment\\.genesis\\.base,\\s*end: r\\.cut\\.through,\\s*members: segment\\.genesis\\.members,\\s*chain: r\\.cut\\.chain,\\s*seal: r\\.seal,\\s*fence: r\\.certificate,",
-        "the moved successor carries this attempt's certificate for its predecessor": "(?s)fn fenced_successor\\b.*?\\(law::Transition::Install \\{ base \\}, Next::Move \\{ \\.\\. \\}\\) => \\{\\s*return Ok\\(Planned::Install \\{\\s*base: Lsn\\(base\\),\\s*last_allowed: seal_cutoff\\(r\\.cut\\.through, None\\)\\?,\\s*masking: r\\.cut\\.last_masking,\\s*predecessor: Box::new\\(Predecessor::Segment \\{\\s*id: segment\\.id,\\s*base: segment\\.genesis\\.base,\\s*end: r\\.cut\\.through,\\s*members: segment\\.genesis\\.members,\\s*chain: r\\.cut\\.chain,\\s*seal: r\\.seal,\\s*fence: r\\.certificate,\\s*checkpoint: None,"
+        "the hot successor carries this attempt's certificate for its predecessor": "(?s)fn fenced_successor\\b.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint, last_allowed \\}\\) => \\{\\s*return Ok\\(Planned::Install \\{\\s*base: Lsn\\(base\\),\\s*last_allowed: seal_cutoff\\(r\\.cut\\.through, last_allowed\\)\\?,\\s*masking: r\\.cut\\.last_masking,\\s*predecessor: Box::new\\(Predecessor::Segment \\{\\s*id: segment\\.id,\\s*base: segment\\.genesis\\.base,\\s*end: r\\.cut\\.through,\\s*members: segment\\.genesis\\.members,\\s*chain: r\\.cut\\.chain,\\s*seal: r\\.tip\\.seal\\(\\),\\s*fence: r\\.certificate,",
+        "the moved successor carries this attempt's certificate for its predecessor": "(?s)fn fenced_successor\\b.*?\\(law::Transition::Install \\{ base \\}, Next::Move \\{ \\.\\. \\}\\) => \\{\\s*return Ok\\(Planned::Install \\{\\s*base: Lsn\\(base\\),\\s*last_allowed: seal_cutoff\\(r\\.cut\\.through, None\\)\\?,\\s*masking: r\\.cut\\.last_masking,\\s*predecessor: Box::new\\(Predecessor::Segment \\{\\s*id: segment\\.id,\\s*base: segment\\.genesis\\.base,\\s*end: r\\.cut\\.through,\\s*members: segment\\.genesis\\.members,\\s*chain: r\\.cut\\.chain,\\s*seal: r\\.tip\\.seal\\(\\),\\s*fence: r\\.certificate,\\s*checkpoint: None,"
       }
     },
     {
@@ -42,7 +42,7 @@
         "src/log/genesis.rs"
       ],
       "require": {
-        "prepare waits for the segment key before it can return ready": "(?s)let replication = self\\.verifier\\(\\)\\.replication\\(\\);.*?let key_fut = self\\s*\\.segments\\s*\\.segment_keys\\s*\\.create\\(db, segment\\.id, expected, &data_key\\);.*?let \\(key_res, replies\\) = logkeeper_contract::effects::join2\\(key_fut, keepers_fut\\)\\.await;.*?match law::genesis_step\\(\\s*key_res\\.is_ok\\(\\),\\s*created,\\s*members\\.len\\(\\),\\s*attempt \\+ 1 == GENESIS_ATTEMPTS,\\s*replication\\.quorum\\(\\),\\s*\\) \\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(segment, signer, data_key\\)\\);"
+        "prepare waits for the segment key before it can return ready": "(?s)let replication = self\\.verifier\\(\\)\\.replication\\(\\);.*?let key_fut = self\\s*\\.segments\\s*\\.segment_keys\\s*\\.create\\(db, segment\\.id, expected, &data_key\\);.*?let \\(key_res, replies\\) = logkeeper_contract::effects::join2\\(key_fut, keepers_fut\\)\\.await;.*?match\\s+law::genesis_round\\(\\s+key_res\\.is_ok\\(\\),\\s+\\&created,\\s+attempt\\s+\\+\\s+1\\s+==\\s+GENESIS_ATTEMPTS,\\s+replication\\.quorum\\(\\),\\s+\\)\\s+\\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(segment, signer, data_key\\)\\);"
       }
     },
     {
@@ -69,8 +69,8 @@
         "src/log/maintenance/fence.rs"
       ],
       "require": {
-        "each attempt derives the recovered end from its own fenced quorum": "(?s)let\\s+quorum\\s+=\\s+self\\.reader\\.quorum\\(\\);.*?if\\s+fenced\\.len\\(\\)\\s+<\\s+quorum\\s+\\{.*?let\\s+replies\\s+=\\s+collect_fences\\(&fenced,\\s+requested\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+let\\s+certificate\\s+=\\s+FenceCertificate\\s+\\{\\s+replies\\s+\\};\\s+let\\s+verifier\\s+=\\s+self\\.reader\\.heads\\.verifier\\.as_ref\\(\\);\\s+let\\s+\\(end,\\s+chain,\\s+initial\\)\\s+=\\s+certificate\\.check_recovery\\(segment,\\s+verifier\\)\\?;",
-        "recovery verifies its certificate against the chosen segment chain and end": "(?s)let\\s+\\(end,\\s+chain,\\s+initial\\)\\s+=\\s+certificate\\.check_recovery\\(segment,\\s+verifier\\)\\?;.*?let\\s+\\(source,\\s+state\\)\\s+=\\s+fenced\\.get\\(initial\\.index\\)\\.copied\\(\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;.*?let\\s+seal\\s+=\\s+state\\.tip\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+if\\s+seal\\.last\\s+!=\\s+end\\s+\\|\\|\\s+!logkeeper_law::digest_eq\\(&seal\\.chain,\\s+&chain\\)\\s+\\|\\|\\s+!seal_verifies\\(&segment\\.genesis,\\s+segment\\.id,\\s+&seal\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);"
+        "each attempt derives the recovered end from its own fenced quorum": "let\\s+quorum\\s+=\\s+self\\.reader\\.quorum\\(\\);[\\s\\S]*?if\\s+let\\s+Some\\(why\\)\\s+=\\s+shortfall\\(\\&self\\.slots,\\s+quorum\\)\\s+\\{\\s+return\\s+Err[\\s\\S]*?Some\\(batch\\)\\s+=>\\s+held_fences\\(\\&fenced,\\s+batch,\\s+verifies\\),\\s+None\\s+=>\\s+collect_fences\\(\\&fenced,\\s+None\\)\\.map\\(\\|replies\\|\\s+\\(fenced,\\s+replies\\)\\),\\s+\\};\\s+let\\s+\\(fenced,\\s+replies\\)\\s+=\\s+selected\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+let\\s+certificate\\s+=\\s+FenceCertificate\\s+\\{\\s+replies\\s+\\};\\s+let\\s+verifier\\s+=\\s+self\\.reader\\.heads\\.verifier\\.as_ref\\(\\);\\s+let\\s+\\(end,\\s+chain,\\s+initial\\)\\s+=\\s+certificate\\.check_recovery\\(segment,\\s+verifier\\)\\?;",
+        "recovery verifies its certificate against the chosen segment chain and end": "let\\s+\\(end,\\s+chain,\\s+initial\\)\\s+=\\s+certificate\\.check_recovery\\(segment,\\s+verifier\\)\\?;[\\s\\S]*?let\\s+\\(source,\\s+state\\)\\s+=\\s+fenced\\.get\\(initial\\.index\\)\\.copied\\(\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+let\\s+seal\\s+=\\s+recovered_tip\\(state,\\s+segment\\.genesis\\.predecessor_end\\(\\),\\s+end,\\s+\\&chain,\\s+verifies\\)\\s+\\.map_err\\(\\|\\(\\)\\|\\s+Refusal::Corrupted\\)\\?;"
       }
     },
     {
@@ -115,7 +115,9 @@
       }
     },
     {
-      "paths": ["contract/src/member_votes.rs"],
+      "paths": [
+        "contract/src/member_votes.rs"
+      ],
       "require": {
         "signed member positions honor the requested nonce and the certified zone": "(?s)pub fn member_of<.*?if member\\.keeper\\.0 == self\\.keeper\\.0 && store_answer_counts\\(member\\.store\\.0, self\\.store\\.0\\) \\{\\s*return Some\\(member\\);.*?fn certified_member<.*?if base\\.0 == 0 \\|\\| self\\.accepted\\.0 < base\\.0 - 1 \\|\\| self\\.accepted\\.0 > cutoff\\.0 \\{\\s*return false;\\s*\\}\\s*if let Some\\(nonce\\) = nonce \\{\\s*if !digest_eq\\(&self\\.nonce, nonce\\) \\{\\s*return false;\\s*\\}\\s*\\}\\s*let Some\\(member\\) = self\\.member_of\\(members\\) else \\{ return false; \\};\\s*let Some\\(zone\\) = self\\.checked_zone\\(id, check\\) else \\{ return false; \\};\\s*member\\.zone\\.same\\(&zone\\)"
       }
@@ -145,37 +147,49 @@
       }
     },
     {
-      "paths": ["src/writer/receipts.rs"],
+      "paths": [
+        "src/writer/receipts.rs"
+      ],
       "require": {
         "an acknowledgement takes the policy quorum from signed slots": "votes::take_quorum\\(slots, policy\\.quorum\\(\\), end, #\\[cfg\\(verus_keep_ghost\\)\\] height\\)"
       }
     },
     {
-      "paths": ["src/writer/ends.rs"],
+      "paths": [
+        "src/writer/ends.rs"
+      ],
       "require": {
         "the endpoint projection preserves both the position and the original chain": "let end = &ends\\[i\\];\\s*\\(end\\.last\\.0, &end\\.chain\\)\\s*\\};\\s*\\(ends\\.len\\(\\), read\\)"
       }
     },
     {
-      "paths": ["contract/src/segment.rs"],
+      "paths": [
+        "contract/src/segment.rs"
+      ],
       "require": {
         "reply verification binds the segment, lane, observed position and retained endpoints": "self\\.certified_append\\(\\s*segment\\.id,\\s*&genesis\\.members,\\s*lane,\\s*genesis\\.base,\\s*genesis\\.last_allowed,\\s*observed,\\s*count,\\s*read,\\s*&crate::identity::check_identity\\(verifier\\),\\s*\\)"
       }
     },
     {
-      "paths": ["contract/src/member_votes.rs"],
+      "paths": [
+        "contract/src/member_votes.rs"
+      ],
       "require": {
         "an append accepts only an open signed endpoint from the addressed lane with zero nonce": "(?s)if lane >= members\\.len\\(\\) \\|\\| self\\.accepted\\.0 != observed\\.0 \\|\\| !matches!\\(self\\.state, PositionState::Open\\) \\{\\s*return false;\\s*\\}\\s*if !logkeeper_law::stamp_in_ends\\(\\s*self\\.accepted\\.0, &self\\.chain, count, read,\\s*#\\[cfg\\(verus_keep_ghost\\)\\] ends,\\s*\\) \\{\\s*return false;\\s*\\}\\s*let one = &members\\[lane\\.\\.lane\\+1\\];.*?self\\.certified_member\\(id, one, base, cutoff, Some\\(&ZERO_NONCE\\), check\\)"
       }
     },
     {
-      "paths": ["src/writer/queue.rs"],
+      "paths": [
+        "src/writer/queue.rs"
+      ],
       "require": {
         "a candidate acknowledgement takes its front batch, quorum stamps and covering links": "let\\s+Some\\(\\(stamps,\\s+top\\)\\)\\s+=\\s+receipts::take\\(sent\\.acks\\.as_mut_slice\\(\\),\\s+policy\\)\\s+else\\s+\\{\\s+return\\s+None;\\s+\\};\\s+let\\s+links\\s+=\\s+covering_links\\(entries,\\s+Lsn\\(top\\)\\);\\s+let\\s+packet\\s+=\\s+receipts::appended\\(segment,\\s+seal,\\s+stamps,\\s+links\\);"
       }
     },
     {
-      "paths": ["keeper/src/core/position_reply.rs"],
+      "paths": [
+        "keeper/src/core/position_reply.rs"
+      ],
       "require": {
         "each fence response signs the keeper's accepted prefix for this segment": "(?s)let\\s+was\\s+=\\s+self\\.fenced\\(\\);\\s+let\\s+raw\\s+=\\s+match\\s+challenge\\s+\\{\\s+Some\\(nonce\\)\\s+=>\\s+self\\.attest\\(false,\\s+nonce,\\s+read,\\s+sign\\),\\s+None\\s+=>\\s+self\\.sign_fence\\(read,\\s+sign\\),\\s+\\};.*?Some\\(Ok\\(stamp\\)\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+state\\s+=\\s+self\\.state\\(\\);\\s+state\\.stamp\\s+=\\s+Some\\(stamp\\);\\s+let\\s+mut\\s+events\\s+=\\s+Vec::new\\(\\);\\s+if\\s+!was\\s+&&\\s+self\\.fenced\\(\\)\\s+\\{\\s+events\\.push\\(Event::Fenced\\s+\\{\\s+segment:\\s+self\\.id\\s+\\}\\);\\s+\\}\\s+\\(SegReply::State\\(state\\),\\s+events\\)"
       }
@@ -186,6 +200,14 @@
       ],
       "require": {
         "a position is answered from the live slot under its own writer key": "live\\.answer_position\\(\\s+request,\\s+writer,\\s+stamper\\.now_ms,\\s+quiet_ms,\\s+\\|genesis,\\s+id,\\s+proof\\|\\s+proof\\.verifies\\(id,\\s+&genesis\\.segment_key\\),\\s+Live::check_plain,\\s+\\|log,\\s+row\\|\\s+log\\.chain\\(row\\),\\s+stamper\\.position\\(\\),\\s+\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/log/maintenance/fence_positions.rs"
+      ],
+      "require": {
+        "a recovered tip is the signed seal at exactly the certified end and chain": "fn\\s+recovered_tip<[\\s\\S]*?if\\s+end\\.0\\s+==\\s+before\\.0\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?if\\s+tip\\.last\\.0\\s+==\\s+end\\.0\\s+\\&\\&\\s+digest_eq\\(\\&tip\\.chain,\\s+chain\\)\\s+\\&\\&\\s+verifies\\(tip\\)\\s+\\{\\s+Ok\\(Some\\(\\*tip\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(\\(\\)\\)\\s+\\}"
       }
     }
   ]

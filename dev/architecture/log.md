@@ -108,7 +108,9 @@ One head at `head/<domain>/<hh>/<db:032x>` holds the authoritative pool and writ
 A destination node pulls a move with one conditional swap.
 A Hot move fences and installs its successor, and a checkpointed move parks at the source before the destination rehomes the Cold image.
 Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transport.
-The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v9` and resolves a keeper by its identity.
+The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v11` and resolves a keeper by its identity.
+A segment placed on hinted keepers names the build admission generation read from `hint/<cell>/_admission` when it is created.
+Keepers provision that record at their first start, and placement by hints fails while it is missing.
 The directory walks each configured zone's `logkeeper/hint-bucket/v2` trie only through children a parent names, and caches those splits in a `TrieCache`.
 A missing, denied or undecodable named bucket fails the whole refresh; the node keeps the placement it last read.
 Member lookup reads only the walk to the keeper's leaf, never its presence object.
@@ -655,6 +657,11 @@ Record authentication, floor evidence and async reads are outside both proofs.
 `DatabaseLog::open_frame_batch` derives the next LSN from the signed predecessor and the number of accepted openings.
 `PlainBatch::new` fixes the count from the ordered commitments, with a limit of 4096.
 A short page can advance the read if its quorum covers the signed end.
+Every row comes from a Logkeeper `AcceptedPage`, which exists only for dense rows that whole signed packets and a quorum or certified end admit.
+A reader takes a row's packet from its own page with `page.packet(at)`, so a row and its packet never come from two reads.
+Each reader checks that the page is of the segment it named and starts at the position it asked for.
+A replay scan also carries the page's `Tail` and refuses a page that does not continue it.
+A scan starts with no `Tail`, so its first page is joined to the replayed state by the Fold's own chain.
 A weaker answer can stop the attempt without revoking an earlier observation.
 `LogEnded::certify_held_tail` checks the segment chain and each position before recording coverage.
 A crash before completion leaves the certification unavailable and no inferred retry authority.

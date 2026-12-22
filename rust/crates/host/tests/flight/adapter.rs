@@ -1461,6 +1461,7 @@ mod pool_desk {
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
+            admission: 0,
             db: DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db },
             feed_key: FeedKey::for_database(db),
             writer: [1; 32],
