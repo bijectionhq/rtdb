@@ -577,7 +577,10 @@ First admission of an unindexed history and a fork or restore seed the index onc
 
 ## Fencing and staging
 
-RTDB has no Store-writer fence; the writer reacts to `log`'s segment `Fenced` refusal by tearing down and re-waking rather than rolling in place.
+The writer reacts to `log`'s segment `Fenced` refusal by tearing down and re-waking rather than rolling in place.
+The seat's cell write fence refuses the same way when the cell no longer admits the process's build ([control-plane.md](control-plane.md#store-admission)).
+Every send takes the fence's current ceiling beside the bound its members' decisions need, so a batch sent again takes a new one.
+A `WallAhead` refusal from a member's own bound makes the writer decide the group again, and one from the fence's ceiling alone is retried once as an ordinary definite refusal.
 Cold park archives the seated segment's Exact evidence through the proposed cut while Logkeeper still serves its committed frames.
 The writer then invalidates the segment lease before requesting the keeper fence and returns a park for sealing only when the recovered end matches that cut.
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.

@@ -1,6 +1,7 @@
 {
   "api": "rtdb.adapter.v1",
   "features": [
+    "admission.current-revision",
     "admission.served-revision",
     "cell.genesis-databases",
     "cell.pool-agnostic-policy",

@@ -1626,6 +1626,21 @@ Written, not run (no cargo, no terraform under the owner rule):
   `append-witness` caller shell remain unexecuted after the stamp and entry move.
   Verus checks the writer epoch and physical stamp in the prepared append,
   using RTDB's local physical-position carrier for the Logkeeper number.
+- `feat(cell): admit only the RTDB builds a cell records to write`.
+  Nothing was compiled. Written and unrun: `cargo test --locked -p rtdb-domain revision`,
+  `cargo test --locked -p rtdb-adapter-api requirement`, `cargo test --locked -p rtdb-adapter-api client`,
+  `cargo test --locked -p rtdb-cell-records store_admission`, `cargo test --locked -p rtdb-cell store_admission`,
+  `cargo test --locked -p rtdb-log a_writer_that_pauses_after_its_check_is_refused_by_the_keepers`,
+  `cargo test --locked -p rtdb-writer each_send_takes_the_bound_the_cell_allows_at_that_send`,
+  `cargo test --locked -p rtdb-cli store_admission`, the operator RPC classification in `rtdb-adapter-server`, the IAM and disposal family tests,
+  and `python3.14 -m unittest rust/release/test_build.py` for the capability list.
+  Every append of a node now carries a keeper ceiling, so group commit, idle beacons, erase holds, restore and row-deadline appends need a rerun, and their latency was not measured.
+  No test excludes a running node: the drain, the refusal to start and the loop that observes the record are source only.
+  No clock wider than the default bounds was tried against the 20 second term.
+  Shell rules that read `append.rs`, `seat.rs`, `segment_log.rs`, `restore.rs`, `agent.rs` or `process.rs` need a rerun.
+  Two `group-commit` rules now name `member_ceiling`, and their mutants were not run.
+  `tools/crate-graph/persisted-names.json` owes the `store-admission` family and its record.
+
 - `feat(adapter): hold each Data call to the RTDB commits its caller accepts`.
   Written and unrun: `cargo test --locked -p rtdb-adapter-api requirement`,
   `cargo test --locked -p rtdb-adapter-server served_revision`,

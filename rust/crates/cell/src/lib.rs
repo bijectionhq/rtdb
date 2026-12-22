@@ -50,6 +50,7 @@ pub mod followers;
 pub mod pool_reads;
 pub mod peer;
 pub mod residency;
+pub mod store_admission;
 pub mod zone_peers;
 
 use rtdb_log::PoolLog;

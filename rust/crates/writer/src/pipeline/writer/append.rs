@@ -471,7 +471,7 @@ impl Authority {
         self.budget = budget;
         let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
         let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
-        Ok(Prepared { witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })
+        Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })
     }
 
     #[cold]
@@ -529,6 +529,9 @@ impl Authority {
             return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
         };
         let sending = seat.clone();
+        // Read before the seat's own check. A batch sent again takes the bound of its new send.
+        let mut batch = batch;
+        batch.witness_ceiling = seat.log.bounded_append(batch.member_ceiling);
         if batch.row_deadlines.is_some() {
             let Some(writer) = self.deadline_writer() else {
                 if let Some(ticket) = ticket { ticket.unsent(); }
@@ -644,7 +647,10 @@ fn drive_claim<T: Send + 'static>(
 
 /// A batch encoded and checked for the log by [`Authority::prepare`], not yet claimed.
 pub(in crate::pipeline) struct Prepared {
+    /// The bound the keepers judge: `member_ceiling`, within what the cell's write fence allows at the newest send.
     pub(super) witness_ceiling: Option<i64>,
+    /// The bound the members' decisions need. A keeper past it makes the writer decide them again.
+    pub(super) member_ceiling: Option<i64>,
     pub(super) decided_wall_us: Option<i64>,
     pub(super) records: Arc<Vec<(Lsn, logkeeper_contract::Record)>>,
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
@@ -1331,6 +1337,40 @@ mod tests {
         assert!(matches!(authority.prepare(vec![write]).await, Err(AttemptError::BeforeAppend(_))));
         assert_eq!(authority.next, first);
         assert_eq!(authority.budget.retained_bytes, 17);
+    }
+
+    #[tokio::test]
+    async fn each_send_takes_the_bound_the_cell_allows_at_that_send() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        use logkeeper_contract::{BoxFuture, CellId, ReadResult};
+
+        struct Until(AtomicI64);
+
+        impl rtdb_log::database_scope::CellWriteFence for Until {
+            fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> { Box::pin(async { Ok(()) }) }
+
+            fn append_ceiling(&self) -> Option<i64> { Some(self.0.load(Ordering::SeqCst)) }
+        }
+
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let until = Arc::new(Until(AtomicI64::new(i64::MIN)));
+        let mut seat = authority.db_log.seat().unwrap().clone();
+        seat.log = seat.log.pool().with_cell_write_fence(until.clone()).database(DATABASE);
+        authority.db_log = authority.db_log.seated(seat);
+        let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
+        assert_eq!(batch.member_ceiling, None);
+
+        let Sending::Sent(late) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
+        let Err(AppendFailed::Definite { error, batch }) = late.await else { panic!("a keeper past the bound refuses") };
+        assert!(matches!(error, AttemptError::SegmentLog(SegmentLogError::WallAhead { .. })));
+        until.0.store(i64::MAX, Ordering::SeqCst);
+        let Sending::Sent(again) = authority.send(*batch, AppendKind::Other).await else { panic!("claim again") };
+        assert!(again.await.is_ok());
     }
 
     #[tokio::test]

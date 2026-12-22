@@ -34,6 +34,8 @@ service Operator {
   rpc Drain(DrainRequest) returns (Completed);
   rpc FinishBlock(FinishBlockRequest) returns (FinishBlockReply);
   rpc SetReservationLimits(SetReservationLimitsRequest) returns (SetReservationLimitsReply);
+  rpc ReadStoreAdmission(ReadStoreAdmissionRequest) returns (StoreAdmission);
+  rpc SetStoreAdmission(SetStoreAdmissionRequest) returns (SetStoreAdmissionReply);
 }
 
 // The operator JSON command and its typed outcome use the cell administration schema.
@@ -73,6 +75,26 @@ message SetReservationLimitsReply {
   uint64 revision = 1;
   ReservationLimits limits = 2;
   bool recorded = 3;
+}
+
+message ReadStoreAdmissionRequest {}
+// The RTDB builds that may write in the cell. Generation 0 names none and admits every build.
+message StoreAdmission {
+  string cell = 1;
+  uint64 generation = 2;
+  // Full lowercase commits in ascending order.
+  repeated string revisions = 3;
+  // The keepers accept no new append from a process that last observed a generation below this one.
+  uint64 floor = 4;
+}
+message SetStoreAdmissionRequest {
+  // The new generation is the next one. Repeating the edit moves the floor toward it.
+  uint64 expected_generation = 1;
+  repeated string revisions = 2;
+}
+message SetStoreAdmissionReply {
+  bool recorded = 1;
+  StoreAdmission admission = 2;
 }
 
 // The operator always forces the named actor's lineage.

@@ -853,6 +853,7 @@ An unsettled submission still requires resolution through the original receipt.
 `rtdb-adapter-api::requirement` owns the names a client puts in `x-rtdb-require`.
 `rtdb-adapter-server::data::service` judges them first on every Data RPC, and a pool relay forwards them unchanged, so the relaying node and the serving node both judge them.
 An `admission.served-revision` set is compared with the commit compiled into the process.
+The set is compatibility and never authority: which build may write is the cell's own record ([control-plane.md](control-plane.md#store-admission)), judged at the append.
 A process cannot change that commit, whereas a check made once per connection can be followed by a call to another process of the pool.
 Submit, Publish and PublishPages judge their requirements before reading the key's receipt.
 Their refusal is therefore `MAY_HAVE_APPLIED`: after a lost reply, a retry that reaches an unaccepted process says nothing about the first attempt.

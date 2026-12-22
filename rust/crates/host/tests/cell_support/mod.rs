@@ -686,6 +686,7 @@ impl Cell {
             attachments: Arc::new(server.node().clone()),
             addr,
             standing,
+            store_admitted: watch::channel(true).1,
             read_placement: None,
             views,
             options: AgentOptions {

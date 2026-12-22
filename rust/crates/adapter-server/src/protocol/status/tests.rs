@@ -19,7 +19,9 @@ fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
             .filter_map(|line| line.split_once('(').map(|(name, _)| name))
     }).collect();
     let classified: BTreeSet<_> = Verb::ALL.iter().map(|verb| verb.name()).collect();
-    let operator_owned = BTreeSet::from(["Admin", "Drain", "FinishBlock", "Move", "SetReservationLimits"]);
+    let operator_owned = BTreeSet::from([
+        "Admin", "Drain", "FinishBlock", "Move", "ReadStoreAdmission", "SetReservationLimits", "SetStoreAdmission",
+    ]);
     assert!(classified.is_disjoint(&operator_owned));
     let covered: BTreeSet<_> = classified.union(&operator_owned).copied().collect();
     assert_eq!(declared, covered);

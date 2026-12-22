@@ -7,4 +7,5 @@ pub mod claim;
 pub mod names;
 pub mod principal_revocation;
 pub mod rendezvous;
+pub mod revision;
 pub mod tenant;

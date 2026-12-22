@@ -104,7 +104,8 @@
 -- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
 -- and derivation-work capacity under BoundedResources.
--- Contains no Store-writer fence; RTDB's sole write fence is log.SingleWriterEpochAtOrderPoint.
+-- The sole fence between writers of one database is log.SingleWriterEpochAtOrderPoint.
+-- Whether the process may write at all is the cell's write fence (control-plane.allium StoreAdmission), judged at each send and before each acknowledgement.
 -- The single-log writer supplies its own reservation authority.
 -- A single-log cursor pin takes its cut and time from the local history and holds them through the ordered pin register.
 -- A recovery image export reads one database at a committed cut only from durable state: the newest root object at or below the cut, the catalog closure that root names, and the committed records above it read back from the keepers through its own reader seat.

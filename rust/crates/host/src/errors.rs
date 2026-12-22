@@ -43,6 +43,8 @@ pub(crate) const NOT_SERVING: Code = Code::new("rtdb.host/not-serving", Kind::Un
 /// The `Providers` variant does not match the `ProcessSpec`'s `Role`.
 pub const ROLE_MISMATCH: Code = Code::new("rtdb.host/role-mismatch", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const SERVER_TASK: Code = Code::new("rtdb.server/task", Kind::Fault(FaultKind::Internal));
+/// The cell's store admission lists other builds than this one.
+pub(crate) const STORE_NOT_ADMITTED: Code = Code::new("rtdb.host/store-not-admitted", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const TRACING_EXPORT: Code = Code::new("rtdb.tracing/export", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const TRACING_TASK: Code = Code::new("rtdb.tracing/task", Kind::Fault(FaultKind::Internal));
 pub(crate) const UNAVAILABLE: Code = Code::new("rtdb.tracing/unavailable", Kind::Unavailable(UnavailableKind::Unavailable));

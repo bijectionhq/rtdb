@@ -61,6 +61,8 @@ mod quarantine;
 mod restore;
 mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
+mod store_admission;
+pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
 pub use drop::{DropOrigin, DropRecord, MAX_DROP_CALLER_LABEL_BYTES};
 pub use fork::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
@@ -206,10 +208,12 @@ pub enum ControlFamily {
     /// A replacement Cell's claims for one declared regional loss import: the source database's import record and the
     /// replacement database's source mapping.
     RegionImport,
+    /// The RTDB builds that may write in one cell, by generation.
+    StoreAdmission,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 49] = [
+    pub const ALL: [Self; 50] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -259,6 +263,7 @@ impl ControlFamily {
         Self::FenceInstallation,
         Self::FenceRebuild,
         Self::RegionImport,
+        Self::StoreAdmission,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -345,6 +350,7 @@ impl ControlFamily {
             Self::ReservationLimits => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits", 2),
             Self::FenceRebuild => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
             Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 1),
+            Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
         }
     }
 

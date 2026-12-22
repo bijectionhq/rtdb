@@ -327,7 +327,8 @@ pub struct Agent {
     membership_client: rtdb_cell_membership::membership::MembershipClient,
     mover: Arc<Mover>,
     due_runner: Arc<DueRunner>,
-    /// Cancelled when the node must exit: drained, or certificate expired.
+    store_admitted: Receiver<bool>,
+    /// Cancelled when the node must exit: drained, excluded by the store admission, or certificate expired.
     exit: CancellationToken,
 }
 
@@ -343,6 +344,8 @@ pub struct AgentParts {
     pub attachments: Arc<dyn LocalAttachments>,
     pub addr: String,
     pub standing: Receiver<Standing>,
+    /// Whether the cell admits this node's build to write ([`crate::store_admission::StoreAdmission::admitted`]).
+    pub store_admitted: Receiver<bool>,
     pub options: AgentOptions,
     pub read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
     /// The node's one cut-view opener, shared with its retained-history reads.
@@ -353,7 +356,7 @@ impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
             network, job_client, monotonic, wall, identity, registers, logs, databases,
-            attachments, addr, standing, options, read_placement, views,
+            attachments, addr, standing, store_admitted, options, read_placement, views,
         } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
@@ -447,6 +450,7 @@ impl Agent {
             membership_client,
             mover,
             due_runner,
+            store_admitted,
             exit,
         });
         Ok(agent)
@@ -491,6 +495,7 @@ impl Agent {
             self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
+            mover::watch_store_admission(&self.mover, self.store_admitted.clone(), cancellation.clone()),
             Arc::clone(&self.due_runner).run(cancellation.clone()),
             self.run_idle_reclamation(cancellation.clone()),
             self.restore_collections(cancellation.clone()),

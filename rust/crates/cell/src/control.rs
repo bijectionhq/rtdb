@@ -9,6 +9,7 @@ pub(crate) mod administration;
 mod fence_recovery;
 mod partner_node;
 mod reclamation;
+mod store_admission;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;

@@ -3204,7 +3204,18 @@ entity ScopeDueAdvance {
 -- Only Control serves rtdb.operator.v1, on process.control.operator and separately from process.control.peer.
 -- A package belongs to exactly one plane.
 -- Tenant lifecycle under configured account or capability authority stays on the client plane, including installation creation and deletion.
--- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, fence recovery, forced swaps, region loss and recovery, retirement and reservation limits require operator authority.
+-- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, fence recovery, forced swaps, region loss and recovery, retirement, reservation limits and store admission require operator authority.
+-- StoreAdmission: Control alone records which RTDB commits may write in a cell, as a generation, a set of one to eight commits and a floor.
+-- An absent record is generation 0 and admits every build; a build that states no commit is in no set.
+-- An edit is the next generation by compare-and-set; repeating it answers its record, and an edit naming an older generation changes nothing.
+-- A rollback is a later generation that lists the earlier commit again.
+-- Every writing process compares its own compiled commit with the newest record it observed, before each keeper send, before each acknowledgement, and before a roll, a Hot seal or a live resumption; what a caller accepts takes no part.
+-- An observation orders a keeper round before its read of the record; an append made under it carries that round's lower bound plus one term as its keeper ceiling, and an observation that excludes the process gives none.
+-- A process that cannot renew its observation stops writing.
+-- The floor reaches a generation only on a keeper lower bound strictly above the upper bound of a round begun after that generation was recorded, plus one term, plus the keepers' largest lag.
+-- From then on no keeper accepts a new append made under an observation of an older generation, wherever its process paused.
+-- A batch some keeper accepted earlier can still be completed by the recovery of its segment, which only an admitted writer performs.
+-- An excluded process answers existing receipts, drains, and exits; an excluded build does not start.
 -- Move, Drain and FinishBlock require a live operator permit naming the target node and pool.
 -- Control resolves the current registration and verifies the peer before dispatch on the internal maintenance protocol.
 -- The receiving node accepts only a registered Control member of its cell.

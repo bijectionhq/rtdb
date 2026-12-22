@@ -1029,7 +1029,7 @@ Reservation limits use the dedicated database's immutable birth ceiling and an e
 - A node's only client entry is its client front; the engine binds no socket of its own, and tests reach the pgwire and gRPC servers through `serve_connection` over memory streams.
 - One process binds one peer listener; every mutual TLS protocol between cell processes is an ALPN on it, so no protocol has a dedicated port.
 - No gRPC package is served by more than one plane, so a package's full method set answers on its plane and no listener answers a partial subset with `UNIMPLEMENTED`.
-- Operator-only RPCs live in `rtdb.operator.v1`: the cell accounts, fence actor resolution and fence register rebuild, region loss and recovery reads, the forced `SwapFenceLineage`, grant-root administration, `RevokePrincipal`, `RetirePool`, `Move`, `Drain`, reservation limits and `finish-block`.
+- Operator-only RPCs live in `rtdb.operator.v1`: the cell accounts, fence actor resolution and fence register rebuild, region loss and recovery reads, the forced `SwapFenceLineage`, grant-root administration, `RevokePrincipal`, `RetirePool`, `Move`, `Drain`, reservation limits, store admission and `finish-block`.
 - Tenant lifecycle authorized by the tenant's own capability or configured account stays on the client plane: `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume`, `CreateInstallation` and `DeleteInstallation`.
 - Read-only access is authorization only: a principal whose grant or capability lacks write is refused writes with `rtdb.auth/read-only-grant` on every protocol, and no listener carries a read-only mode.
 - Metrics leave the process only through its push exporters; the probe plane serves no metrics and no action.
@@ -1185,6 +1185,40 @@ The birth provision supplies the initial values and permanent ceilings.
 An edit cannot turn shared ordering into dedicated ordering.
 Single-log serving nodes read the policy when admitting a new grant, so an open writer uses a new limit without reseating.
 Clearing the policy disables new grants and leaves already admitted leases and their charges in place until the turns end.
+
+## Store admission
+
+Control records which RTDB commits may write in the cell, in the cell-admin `store-admission` family (`StoreAdmissionRecord`).
+A cell without a record is at generation 0, which admits every build.
+`SetStoreAdmission` records exactly the next generation by compare-and-set, answers a repeat of the recorded edit with its record, and refuses an edit that names an older generation.
+A rollback is a later generation that lists the earlier commit again.
+A build that states no commit is never listed.
+This record is the only authority over which build writes: the `admission.served-revision` set of a Data call says what its caller can talk to and never reaches it.
+
+`rtdb_cell::store_admission::StoreAdmission` is every writing node's `CellWriteFence`, and holds the region-loss enrollment beside its own judgement where a cell has one.
+One loop observes the record once a second for all databases of the node, and one observation serves checks for at most 15 seconds.
+A seat consults the fence before each keeper send, before it releases the acknowledgement, and before a roll, a Hot seal or a live resumption.
+A call that was relayed, queued or admitted under an older generation therefore meets the current one at its append.
+An exclusion found before the send is definite, and one found after it withholds the acknowledgement, so the outcome is unknown under the same key.
+Reads and answers from an existing receipt append nothing and are not refused.
+An excluded node drains, hands its databases to admitted nodes, withdraws its member record and exits, and an excluded build does not start.
+A region loss fences the writer without that drain.
+
+An observation takes a keeper round first and reads the record second.
+Each append made under it carries the round's lower bound plus a 20 second term as its keeper ceiling, and a keeper refuses the append once its own clock is past that ceiling.
+A process that pauses after its last check can therefore not append later than the term.
+An observation that excludes the build gives no ceiling, whatever an earlier one allowed.
+
+`floor` is the generation below which no observation can still carry an append to a keeper.
+Control fixes the closing instant from a keeper round begun after the generation was recorded: its upper bound, the term, and the keepers' largest lag.
+It moves the floor to the generation once a later round's lower bound is strictly past that instant.
+Repeating `SetStoreAdmission` takes these steps, and a cell whose pools give no keeper time keeps its old floor.
+
+The floor bounds new appends of processes that have this fence.
+A build that predates it ignores the record.
+A batch that a keeper accepted before the floor can still be completed by a later recovery of its segment, which an admitted writer performs.
+Object uploads and deletions of background jobs, head parks and terminal seals, and a node's own served log are outside the append ceiling.
+While a node cannot read the record or reach keeper time for 15 seconds, it stops writing.
 
 ## Tenure fences
 

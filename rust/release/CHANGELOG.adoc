@@ -2,6 +2,20 @@
 
 == Unreleased
 
+=== Store admission
+
+`rtdb store-admission set --expected-generation N --revisions COMMIT[,COMMIT...]` names the RTDB builds that may write in a cell.
+Each edit is the next generation, and a rollback is a later generation that lists the earlier build again.
+A node whose build is not listed stops writing, hands its databases to admitted nodes and exits.
+Until the first edit every build may write.
+
+Repeat the same `set` until `floor` equals `generation`, about half a minute later.
+From then on the keepers refuse every new append a node began under an older generation, even if the node was paused.
+`rtdb store-admission show` prints the record.
+Replace every node with a build that advertises `admission.current-revision` first: an older build ignores the record.
+
+A node now needs the cell's registers and keeper time to keep writing, and stops 15 seconds after it loses either.
+
 === Served revision requirement
 
 A Data call can name the RTDB commits it accepts: `x-rtdb-require: admission.served-revision=<commit>|<commit>`.

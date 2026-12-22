@@ -433,6 +433,20 @@ pub(super) async fn watch_standing(mover: &Mover, cancellation: CancellationToke
     }
 }
 
+/// Drains the node once the cell no longer admits its build to write, so admitted nodes take its databases.
+pub(super) async fn watch_store_admission(
+    mover: &Mover, mut admitted: tokio::sync::watch::Receiver<bool>, cancellation: CancellationToken,
+) {
+    tokio::select! {
+        biased;
+        _ = cancellation.cancelled() => return,
+        _ = mover.exit.cancelled() => return,
+        excluded = admitted.wait_for(|admitted| !admitted) => if excluded.is_err() { return },
+    }
+    tracing::error!("The cell no longer admits this node's build; handing off every holding, then the node exits");
+    mover.drain().await;
+}
+
 #[cfg(test)]
 #[test]
 fn prioritizing_a_drain_page_advances_past_its_last_id() {

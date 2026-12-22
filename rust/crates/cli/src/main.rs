@@ -12,6 +12,7 @@ mod errors;
 mod arguments;
 mod provenance;
 mod grant_root;
+mod store_admission;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -79,6 +80,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         };
         let parsed = Arguments::parse(&format!("grant-root {action}"), &arguments[2..])?;
         return grant_root::grant_root(action, &parsed, &rtdb_effects::system::effects()).await;
+    }
+    if command == "store-admission" {
+        let Some(action) = arguments.get(1).filter(|action| store_admission::ACTIONS.contains(&action.as_str())) else {
+            return Err(usage(format!("store-admission takes one of {}", store_admission::ACTIONS.join(", "))));
+        };
+        let parsed = Arguments::parse(&format!("store-admission {action}"), &arguments[2..])?;
+        return store_admission::store_admission(action, &parsed, &rtdb_effects::system::effects()).await;
     }
     let arguments = Arguments::parse(&command, &arguments[1..])?;
     let effects = rtdb_effects::system::effects();

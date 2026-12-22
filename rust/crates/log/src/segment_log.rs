@@ -1353,7 +1353,8 @@ impl SegmentLog {
     /// Retains the caller's exact batch across retries. Only the Logkeeper port needs
     /// owned record descriptors, whose Bytes share the sealed payloads.
     pub async fn send_shared(&self, records: Arc<Vec<(Lsn, KeeperRecord)>>, kind: AppendKind) -> SegmentLogResult<Claim> {
-        self.send_shared_with_ceiling(records, kind, None).await
+        let ceiling = self.seated_on()?.log.bounded_append(None);
+        self.send_shared_with_ceiling(records, kind, ceiling).await
     }
 
     pub async fn send_shared_with_ceiling(

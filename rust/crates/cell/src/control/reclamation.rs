@@ -1030,6 +1030,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn repeating_a_store_admission_moves_its_floor_only_on_later_keeper_time() {
+        use rtdb_cell_records::records::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit};
+
+        let pool = Pool::new("live");
+        let harness = TestControlHarness::new(BTreeMap::new()).await;
+        let (plane, agent) = harness.start_control(std::slice::from_ref(&pool), ClockBounds::DEFAULT).await;
+        let builds = rtdb_domain::revision::RevisionSet::new(["b".repeat(40)]).unwrap();
+        let repeat = async || match plane.set_store_admission(0, builds.clone()).await.unwrap() {
+            StoreAdmissionEdit::Recorded(record) => record,
+            moved => panic!("the edit was not recorded: {moved:?}"),
+        };
+        let bounds = ValidatedClockBounds::DEFAULT;
+        let answer = |lo| PoolTimeSource::Fixed(ForkTimeWitness::from_validated(lo, lo + 10, bounds, bounds).unwrap());
+
+        // Without keeper time the edit stands and the floor does not.
+        let recorded = repeat().await;
+        assert_eq!((recorded.generation, recorded.floor, recorded.closes_after_micros), (1, 0, None));
+        harness.dispatcher.set_source(pool.clone(), answer(100));
+        let closes = repeat().await.closes_after_micros.unwrap();
+        assert!(closes > 110 + STORE_ADMISSION_TERM_MICROS);
+        assert_eq!(repeat().await.floor, 0);
+        harness.dispatcher.set_source(pool, answer(closes + 1));
+        assert_eq!(repeat().await.floor, 1);
+        assert_eq!(plane.store_admission().await.unwrap().unwrap().floor, 1);
+        agent.withdraw().await;
+    }
+
+    #[tokio::test]
     async fn withdrawn_leader_cannot_publish_either_clock() {
         let pool = Pool::new("gone");
         let harness = TestControlHarness::new(BTreeMap::new()).await;

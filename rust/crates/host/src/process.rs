@@ -390,6 +390,8 @@ struct NodeSettings {
     runtime: Installation,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     standing: watch::Receiver<Standing>,
+    /// Whether the cell admits this node's build to write.
+    store_admitted: watch::Receiver<bool>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
     /// tell the node's erasure observer, and wake parked descendants through the cell.
     configuration: NodeConfiguration,
@@ -687,9 +689,15 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     records.require_versioned_terminal_evidence(&cell).await?;
     records.require_versioned_terminal_receipts(&pool).await?;
     let runtime = database_runtime::install();
+    let enrollment = region_recovery.as_ref()
+        .map(|recovery| recovery.writer.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>);
+    let admission = Arc::new(rtdb_cell::store_admission::StoreAdmission::new(
+        registers.control_records(), cell.clone(), rtdb_adapter_server::verbs::capabilities().revision,
+        Arc::clone(effects.monotonic()), enrollment,
+    ));
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
         Arc::clone(&domain.storage.key_home), domain.storage.recovery_history.clone(),
-        region_recovery.as_ref().map(|recovery| recovery.writer.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
+        Some(admission.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
         runtime.frame_facts(), &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
@@ -700,6 +708,15 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     }
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool).await?;
+    let admission_time = rtdb_log::KeeperTime::new(&own_log.database(uuid::Uuid::nil()));
+    if let Err(error) = admission.observe(&admission_time).await {
+        tracing::warn!(code = %error.code.name, "The store admission could not be observed at startup; the node writes nothing until it is");
+    }
+    let store_admitted = admission.admitted();
+    // A stateless reader writes nothing, so its build needs no admission.
+    if !configuration.is_stateless_analytical_reader() && !*store_admitted.borrow() {
+        return Err(Anomaly::from_code(crate::errors::STORE_NOT_ADMITTED, "The cell does not admit this build to write"));
+    }
     let access = rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         cell,
@@ -712,7 +729,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -729,6 +746,8 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         started
     };
     let cancellation = driver.cancellation();
+    let admission_cancellation = cancellation.clone();
+    driver.spawn(async move { admission.run(admission_time, admission_cancellation).await; Ok(()) });
     let served = Arc::clone(&logs);
     let served_cancellation = cancellation.clone();
     driver.spawn(async move { served.run_served(served_cancellation).await; Ok(()) });
@@ -979,6 +998,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         identity: settings.identity.clone(), registers: settings.registers.clone(),
         logs: settings.logs, databases,
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
+        store_admitted: settings.store_admitted,
         options: agent_options,
         read_placement: Some(Arc::new(move || demand.placement(read_clock.now()))),
         views,

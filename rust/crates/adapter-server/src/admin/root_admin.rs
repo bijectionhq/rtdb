@@ -88,6 +88,18 @@ impl OperatorDialer {
         }).await.map_err(refusal)?;
         Ok(())
     }
+
+    pub async fn read_store_admission(&self, addr: &str) -> rtdb_value::error::Result<proto::StoreAdmission> {
+        self.client(addr).await?.read_store_admission(proto::ReadStoreAdmissionRequest {}).await
+            .map(Response::into_inner).map_err(refusal)
+    }
+
+    pub async fn set_store_admission(
+        &self, addr: &str, expected_generation: u64, revisions: Vec<String>,
+    ) -> rtdb_value::error::Result<proto::SetStoreAdmissionReply> {
+        self.client(addr).await?.set_store_admission(proto::SetStoreAdmissionRequest { expected_generation, revisions }).await
+            .map(Response::into_inner).map_err(refusal)
+    }
 }
 
 fn transport_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly {

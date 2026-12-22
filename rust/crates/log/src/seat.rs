@@ -2017,6 +2017,42 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_writer_that_pauses_after_its_check_is_refused_by_the_keepers() {
+            use crate::segment_log::{AppendFailure, Claim, SegmentLog, SegmentLogError};
+
+            /// Admits every check. Only its instant is left to stop a late send.
+            struct Until(AtomicI64);
+
+            impl crate::database_scope::CellWriteFence for Until {
+                fn check(&self, _: &logkeeper_contract::CellId) -> BoxFuture<'_, ReadResult<()>> {
+                    Box::pin(async { Ok(()) })
+                }
+
+                fn append_ceiling(&self) -> Option<i64> { Some(self.0.load(Ordering::SeqCst)) }
+            }
+
+            let (mut seat, clock) = fixture(0).await;
+            let at = seat.segment().genesis.base;
+            let late = 21;
+            clock.world.lock().unwrap().set_time(late);
+            let until = Arc::new(Until(AtomicI64::new(late - 1)));
+            let db = seat.log.db.db.0;
+            seat.log = seat.log.pool().with_cell_write_fence(until.clone()).database(uuid::Uuid::from_u128(db));
+            assert_eq!(seat.log.bounded_append(Some(late + 5)), Some(late - 1));
+            assert_eq!(seat.log.bounded_append(Some(late - 5)), Some(late - 5));
+            let log = SegmentLog::aligned(uuid::Uuid::from_u128(db), logkeeper_contract::Replication::Standard).seated(seat);
+            let records = Arc::new(vec![(at, record().pop().unwrap())]);
+
+            let Claim::Sent(refused) = log.send_shared(Arc::clone(&records), AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
+            assert_eq!(refused.await, Err(AppendFailure::Definite(SegmentLogError::WallAhead { wall_us: late })));
+            assert_eq!(log.head().await.unwrap(), Lsn(at.0 - 1));
+
+            until.0.store(late, Ordering::SeqCst);
+            let Claim::Sent(accepted) = log.send_shared(records, AppendKind::Submits).await.unwrap() else { panic!("released position") };
+            assert_eq!(accepted.await.unwrap().head, at);
+        }
+
+        #[tokio::test]
         async fn idle_caller_starts_one_round_on_first_poll() {
             let (seat, stamps) = fixture(0).await;
             stamps.release.add_permits(1);

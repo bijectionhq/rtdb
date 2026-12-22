@@ -607,9 +607,16 @@ pub trait SegmentKeyReconciliation: Send + Sync {
     }
 }
 
-/// A fresh check of the Cell generation the local writer was enrolled under.
+/// Whether the local process may still write in its cell.
 pub trait CellWriteFence: Send + Sync {
     fn check(&self, cell: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>>;
+
+    /// The keeper wall instant past which no keeper may accept an append this fence allowed, so that a process that
+    /// pauses after [`Self::check`] is refused. `None` when the fence bounds no append.
+    fn append_ceiling(&self) -> Option<i64> { None }
+
+    /// Whether the fence also holds the process to the cell's region-loss writer enrollment.
+    fn enrolls_cell(&self) -> bool { true }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -954,6 +961,12 @@ impl DatabaseLog {
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
     pub fn cell_write_fence(&self) -> Option<&Arc<dyn CellWriteFence>> { self.cell_write_fence.as_ref() }
+
+    /// `ceiling` tightened to the instant the cell's write fence allows an append until.
+    pub fn bounded_append(&self, ceiling: Option<i64>) -> Option<i64> {
+        let allowed = self.cell_write_fence.as_ref().and_then(|fence| fence.append_ceiling());
+        ceiling.into_iter().chain(allowed).min()
+    }
 
     pub async fn check_cell_writer(&self) -> ReadResult<()> {
         if let Some(fence) = &self.cell_write_fence {

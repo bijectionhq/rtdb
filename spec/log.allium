@@ -75,7 +75,7 @@
 -- Replay refuses a retired operation even when it appears in an authenticated Home frame.
 -- Log subsystem: RTDB's segment log over the LogContract premise.
 -- Owns segments, seals, head feed, declared loss (lost_end), restorable floor, terminal records,
--- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and authenticated aligned framing.
+-- the single RTDB segment fence between writers (SeatWriter over writer epoch and handoff), and authenticated aligned framing.
 -- A fresh read may share a round only if the round is sent after the read is invoked.
 -- A pending fresh round stays registered only while an awaiting read depends on it.
 -- Owned simulation tasks share the paused executor and its timeline. Dropping their owner requests cancellation.
@@ -584,7 +584,7 @@ entity SegmentLog {
     members_shared_with_data: Boolean
 
     invariant SingleWriterEpochAtOrderPoint {
-        -- RTDB's sole write fence: at most one writer epoch appends at any log order point.
+        -- RTDB's sole fence between writers of one database: at most one writer epoch appends at any log order point.
         -- Writer.Tenure.unique_append counts only positions at or above the local genesis base on one installed history.
         -- Writer.Tenure.succession closes the previous segment even when a self-seal preserves its epoch.
         -- A delayed vote can complete an earlier request through the sealed end (R87 SL′).

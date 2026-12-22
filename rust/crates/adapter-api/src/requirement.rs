@@ -1,30 +1,26 @@
 //! What a client requires of the process that answers its Data call, carried as names in request metadata.
 
-use std::{collections::BTreeSet, fmt};
+use std::fmt;
+
+use rtdb_domain::revision::RevisionSet;
 
 /// The metadata that lists the required names, separated by commas and possibly repeated.
 pub const REQUIRE_HEADER: &str = "x-rtdb-require";
 /// The feature a Store advertises when it judges [`ServedRevisions`] in the process that answers.
 pub const SERVED_REVISION_FEATURE: &str = "admission.served-revision";
-/// The most commits one requirement accepts, enough for an upgrade that overlaps a rollback.
-pub const MAX_SERVED_REVISIONS: usize = 8;
-
-const REVISION_DIGITS: usize = 40;
 
 /// The RTDB commits a client accepts, an unordered set: an upgrade lists both of its builds.
 ///
+/// It states what the client can talk to, never which build may write: the Cell's own admission record decides that.
 /// It travels as one name, `admission.served-revision=<commit>|<commit>`, so a Store that does not judge it refuses
 /// the whole name as an unknown feature.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ServedRevisions(BTreeSet<String>);
+pub struct ServedRevisions(RevisionSet);
 
 impl ServedRevisions {
-    /// `None` unless `revisions` holds one to [`MAX_SERVED_REVISIONS`] full lowercase commits.
+    /// `None` unless `revisions` form a [`RevisionSet`].
     pub fn new(revisions: impl IntoIterator<Item = String>) -> Option<Self> {
-        let revisions: BTreeSet<_> = revisions.into_iter().collect();
-        let full = |revision: &String| revision.len() == REVISION_DIGITS
-            && revision.bytes().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
-        ((1..=MAX_SERVED_REVISIONS).contains(&revisions.len()) && revisions.iter().all(full)).then_some(Self(revisions))
+        RevisionSet::new(revisions).map(Self)
     }
 
     /// Whether the commit compiled into a process is accepted. A build that states none is never accepted.
@@ -67,7 +63,7 @@ mod tests {
     use super::*;
 
     fn commit(digit: char) -> String {
-        String::from(digit).repeat(REVISION_DIGITS)
+        String::from(digit).repeat(40)
     }
 
     #[test]
@@ -92,14 +88,6 @@ mod tests {
         ] {
             assert_eq!(Requirement::parse(&format!("{SERVED_REVISION_FEATURE}={malformed}")), None, "{malformed:?}");
         }
-    }
-
-    #[test]
-    fn a_set_is_bounded_and_never_empty() {
-        let commits = |count: usize| (0..count).map(|index| format!("{index:040x}"));
-        assert!(ServedRevisions::new(commits(MAX_SERVED_REVISIONS)).is_some());
-        assert!(ServedRevisions::new(commits(MAX_SERVED_REVISIONS + 1)).is_none());
-        assert!(ServedRevisions::new(commits(0)).is_none());
     }
 
     #[test]

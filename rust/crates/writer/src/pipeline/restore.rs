@@ -1022,9 +1022,10 @@ impl Forks<'_> {
         // The append worker and fence both check the current head of the private restore.
         log.check_cell_writer().await.map_err(log_anomaly)?;
         let records = vec![frame];
-        let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, at, &records, None)
+        let ceiling = log.bounded_append(None);
+        let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, at, &records, ceiling)
             .ok_or_else(invalid_restore)?;
-        let pending = writer.send(at, records).map_err(write_anomaly)?;
+        let pending = writer.append_with_ceiling(at, records, ceiling).map_err(write_anomaly)?;
         let verified = pending.resolve_verified(&segment, &expected, log.verifier.as_ref()).await.map_err(|error| match error {
             logkeeper_contract::VerifiedAppendError::Write(error) => write_anomaly(error),
             logkeeper_contract::VerifiedAppendError::ExpectationMismatch

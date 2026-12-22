@@ -18,6 +18,8 @@ Usage: rtdb --build-info\n\
        rtdb grant-root register OPERATOR --control ADDR --version N --root ID --rule FILE --ceiling FILE\n\
        rtdb grant-root widen OPERATOR --control ADDR --version N --root ID --ceiling FILE\n\
        rtdb grant-root remove OPERATOR --control ADDR --version N --root ID\n\
+       rtdb store-admission show OPERATOR --control ADDR\n\
+       rtdb store-admission set OPERATOR --control ADDR --expected-generation N --revisions COMMIT[,COMMIT...]\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
@@ -56,6 +58,11 @@ next version (shown version + 1), and is refused if another edit landed first. R
 {\"kind\":\"single\",\"key\":K} or {\"kind\":\"threshold\",\"k\":k,\"keys\":[K...]}, and CEILING the JSON\n\
 {\"coverage\":C,\"rights\":[...]} bounding every chain the root signs; `widen` takes a strictly wider ceiling and\n\
 `remove` retires the root, so its chains stop admitting. OPERATOR requires a named operator certificate. --control addresses Control’s operator listener.\n\
+store-admission names the RTDB builds that may write in the cell, by the full commit each was built from. A cell that\n\
+has none recorded is at generation 0 and admits every build. `set` records generation N + 1; a rollback is a later\n\
+generation that lists the earlier build again. A node whose build is not listed stops writing, hands its databases\n\
+off and exits. Repeat the same `set` until `floor` reaches the generation: from then on the keepers refuse every new\n\
+append a node began under an older one, even a node that was paused. Every node must run a build that has this command.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
 bind-pool-domain creates the pool's permanent storage-domain binding from the deployment in FILE.\n\
@@ -88,6 +95,8 @@ impl Arguments {
             "grant-root register" => (&["control", "version", "root", "rule", "ceiling"], true),
             "grant-root widen" => (&["control", "version", "root", "ceiling"], true),
             "grant-root remove" => (&["control", "version", "root"], true),
+            "store-admission show" => (&["control"], true),
+            "store-admission set" => (&["control", "expected-generation", "revisions"], true),
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
             "bind-pool-domain" => (&["config", "pool"], false),
             "pool-domains" => (&["config", "pools"], false),

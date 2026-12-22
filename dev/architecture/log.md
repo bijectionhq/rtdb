@@ -467,7 +467,9 @@ The same probe separates a claim from its absence.
 This necessity result assumes every such candidate and interval is permitted.
 It places no lower bound on the number of bytes needed by a different encoding.
 
-RTDB's sole write fence is `SeatWriter` over pass C's per-database `WriterEpoch` and `handoff`: at most one writer epoch appends at any order point.
+RTDB's sole fence between writers of one database is `SeatWriter` over pass C's per-database `WriterEpoch` and `handoff`: at most one writer epoch appends at any order point.
+`CellWriteFence` judges the process instead: whether its build, and in a cell with regional recovery its enrollment, may still write in the cell.
+It can also bound an append in keeper time, and `DatabaseLog::bounded_append` tightens every append's ceiling to that instant, the private restore append included.
 The adapter admits the decoded database and optional predecessor for Handoff, then checks the returned cut and the authenticated predecessor's immediate successor.
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
 Logkeeper's `NotInScope` maps to the typed `rtdb/log-scope` permission denial, and the writer withdraws its seat when an append returns that refusal.

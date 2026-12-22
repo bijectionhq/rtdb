@@ -80,6 +80,7 @@ pub enum OperatorTarget {
     RetirePool { pool: String },
     Node { pool: String, node: String },
     ReservationLimits { database: [u8; 16] },
+    StoreAdmission,
     FounderTrust,
     Founder { founder: [u8; 16] },
     FenceLineage { actor: [u8; 32], lineage: String },
@@ -126,7 +127,7 @@ fn operator_grant(operation: &OperatorOperation) -> bool {
     match &operation.target {
         OperatorTarget::Accounts { .. } | OperatorTarget::Recovery { .. } | OperatorTarget::FenceActor
         | OperatorTarget::GrantRoots { .. } | OperatorTarget::Revocation { .. } | OperatorTarget::RetirePool { .. }
-        | OperatorTarget::Node { .. } | OperatorTarget::ReservationLimits { .. }
+        | OperatorTarget::Node { .. } | OperatorTarget::ReservationLimits { .. } | OperatorTarget::StoreAdmission
         | OperatorTarget::FounderTrust | OperatorTarget::Founder { .. } | OperatorTarget::FenceLineage { .. }
         | OperatorTarget::Create { .. } | OperatorTarget::Fork { .. } | OperatorTarget::Database { .. }
         | OperatorTarget::Quarantine { .. } | OperatorTarget::Move { .. } | OperatorTarget::Route { .. }

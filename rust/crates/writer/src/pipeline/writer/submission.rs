@@ -882,7 +882,7 @@ fn handle_append_failure<'a>(
         let wall_ahead = failures.iter().filter_map(|(_, failure)| match failure {
             AppendFailed::Definite {
                 error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch,
-            } if batch.witness_ceiling.is_some() => Some(*wall_us),
+            } if batch.member_ceiling.is_some() => Some(*wall_us),
             _ => None,
         }).max();
         if definite && (wall_ahead.is_some() || !*resent && !stage.is_stopped()) {
