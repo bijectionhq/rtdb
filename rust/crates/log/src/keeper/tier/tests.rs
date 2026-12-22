@@ -2167,6 +2167,62 @@ async fn a_lost_segment_does_not_write_off_the_older_ones_it_hides() {
     assert!(!silent.is_empty() && silent.iter().all(|member| kept.contains(member)));
 }
 
+/// A declared loss can give up the segment before the lost one only when no member of it answers and the operator named
+/// each of them. A member that still answers keeps the segment, whatever was named, and so does one that comes back later.
+#[tokio::test(start_paused = true)]
+async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_and_none_answers() {
+    use crate::{lost_end::{GivenUp, Survivor}, memory::KeeperMedia, unread::{NoneDestroyed, UndecidedOn}};
+    use logkeeper_contract::{Lsn, Record, RootBasis};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(74));
+    let mut head = log.create(Bytes::from_static(b"root")).await.unwrap();
+    for position in 1..=2 {
+        let Sealed::Hot { head: hot, writer } = log.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
+        writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
+        head = hot;
+    }
+    let hot = head.value.segment().unwrap().genesis;
+    let end = hot.replaced_end().unwrap();
+    let members = end.genesis().members.clone();
+    let named = Shredded(members.clone());
+
+    let Err(UndecidedOn::Members { silent, answering }) = log.account_replaced(&hot, Lsn(1), &named).await.unwrap() else {
+        panic!("every member answers")
+    };
+    assert_eq!((silent, answering), (vec![], members.clone()), "the statement is false for all of them");
+
+    for member in &members[..2] { keepers.stop(member.keeper); }
+    assert_eq!(log.account_replaced(&hot, Lsn(1), &named).await.unwrap(),
+        Err(UndecidedOn::Members { silent: vec![], answering: vec![members[2].clone()] }));
+
+    keepers.stop(members[2].keeper);
+    assert_eq!(log.account_replaced(&hot, Lsn(1), &Shredded(members[..2].to_vec())).await.unwrap(),
+        Err(UndecidedOn::Members { silent: vec![members[2].clone()], answering: vec![] }), "a silent member that nobody named");
+    assert_eq!(log.account_replaced(&hot, Lsn(1), &NoneDestroyed).await.unwrap(),
+        Err(UndecidedOn::Members { silent: members.clone(), answering: vec![] }), "silence alone proves nothing");
+
+    let given_up = log.account_replaced(&hot, Lsn(1), &named).await.unwrap().unwrap();
+    let survivor = Survivor::of(&RootBasis::Empty).unwrap();
+    assert!(given_up.accounts_for(&end, survivor));
+    let record = serde_json::to_value(&given_up).unwrap();
+    assert_eq!((record["from"].as_u64(), record["through"].as_u64()), (Some(1), Some(1)));
+    assert_eq!((record["silent"].as_array().unwrap().len(), record["absent"].as_array().unwrap().len()), (3, 0));
+    assert_eq!(serde_json::from_value::<GivenUp>(record.clone()).unwrap(), given_up);
+    let mut short = record;
+    short["silent"].as_array_mut().unwrap().pop();
+    assert!(!serde_json::from_value::<GivenUp>(short).unwrap().accounts_for(&end, survivor), "one member is missing");
+
+    keepers.start(members[1].keeper, KeeperMedia::Retained, logkeeper_contract::effects::Skew::NONE).unwrap();
+    assert_eq!(log.account_replaced(&hot, Lsn(1), &named).await.unwrap(),
+        Err(UndecidedOn::Members { silent: vec![], answering: vec![members[1].clone()] }), "a member that answers late still counts");
+}
+
 /// Registers whose writes of the armed key all fail before they land, as if the process ended there.
 #[derive(Default)]
 struct CutBeforeWrite {

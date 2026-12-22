@@ -347,6 +347,10 @@ A declared loss can wait for less than that, so a keeper that only restarts may 
 Wait longer than `hint_ttl_secs` plus a start before you name a silent keeper, and establish that its instance is terminated.
 Silence alone is never evidence: a keeper that cannot reach the registers bucket is silent and alive.
 
+The same holds for each keeper that you name in `replaced`, the members of the segment before the lost one.
+Look up each instance in the provider's own record (`aws ec2 describe-instances`), and name it only when that says `terminated` and its volumes are deleted.
+If a statement is false and the keeper stays silent, the acknowledged commits above the newest checkpoint are destroyed for good, although that keeper still held them.
+
 === Keeper metrics
 
 Keepers serve their metrics on `[::1]:9448` of their own host, and no security group admits that port.

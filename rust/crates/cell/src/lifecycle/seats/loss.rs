@@ -32,8 +32,9 @@ impl Seats {
         let current = self.admit_loss(db, version, successor, &order.evidence).await?;
         let name = db.to_string();
         rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
-        let (durable, given_up) = self.loss_durable(db, &current, &order.evidence).await?
+        let (durable, given_up) = self.loss_durable(db, &current).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
+        let gives_up = given_up.is_some();
         // The successor was born from its own read of the durable point. An End over another point would leave a
         // successor whose first seat always refuses, so nothing is declared.
         let born = self.observe(successor).await?.ok_or_else(no_head)?;
@@ -54,6 +55,15 @@ impl Seats {
             return Err(head_moved(db, "a declared loss needs the hot segment it gives up"));
         };
         let segment = rtdb_log::lost_end::LostSegment::of(genesis);
+        // The loss vacates this pool's route while the lost segment, and what the durable point does not cover, stay on
+        // this pool's keepers under live keys. The hold comes first, so the pool cannot retire in between. A refused
+        // loss leaves a hold that ends once the database has left or ended here.
+        self.records.hold_pool_segments(&self.pool, db).await?;
+        // A member can have come back since the birth, so all of them are asked again, right before the seal.
+        let given_up = match gives_up {
+            true => Some(self.give_up_replaced(db, &current, genesis, durable.through(), &order.evidence).await?),
+            false => None,
+        };
         let next = decide::lost(&order.evidence, Some(continued));
         let admitted = order.evidence.clone();
         let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
@@ -68,11 +78,8 @@ impl Seats {
             order,
             segment,
             survivor,
+            given_up: given_up.clone(),
         })?;
-        // The loss vacates this pool's route while the lost segment, and what the durable point does not cover, stay on
-        // this pool's keepers under live keys. The hold comes first, so the pool cannot retire in between. A refused
-        // loss leaves a hold that ends once the database has left or ended here.
-        self.records.hold_pool_segments(&self.pool, db).await?;
         let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope, None).await?;
         self.release(db).await;
         match sealed {
@@ -83,6 +90,10 @@ impl Seats {
                     &name, db, &head.value, genesis, current.head.version, &admitted,
                     self.log(db).verifier.as_ref(),
                 )?;
+                if let Some(given_up) = &given_up {
+                    tracing::warn!(target: "rtdb_multi::cell", %db, ?given_up,
+                        "A declared loss gave up acknowledged records of the segment before the lost one");
+                }
                 Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch })
             }
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
@@ -102,12 +113,13 @@ impl Seats {
     /// segment continues a parked root instead, the park and the wake both stopped before they registered it: the
     /// checkpoint the genesis names is the evidence that the head published it, and it is registered from that.
     ///
-    /// The sealed segment can be lost too. When its recovery fails and `evidence` names every one of its members as gone
-    /// ([`decide::LossEvidence::gives_up_replaced`]), the point stays below the frontier, and the answer holds the end that
-    /// the hot genesis records for that segment. The End is sealed there, without a root. The recovery runs first each
-    /// time, so a member that answers with the records keeps them, whatever the operator named.
+    /// The sealed segment can be lost too. When its keepers gave the recovery nothing, the point stays below the frontier,
+    /// and the answer holds the end that the hot genesis records for that segment. That proves no loss yet: the caller must
+    /// pass [`Self::give_up_replaced`] before it acts on it. The End is then sealed there, without a root. The recovery runs
+    /// first each time, so a member that answers with the records keeps them, whatever the operator named. Every other
+    /// failure of the recovery is the answer: nothing changed, and the operator repeats the call.
     async fn loss_durable(
-        &self, db: Db, observed: &HeadObservation, evidence: &decide::LossEvidence,
+        &self, db: Db, observed: &HeadObservation,
     ) -> Result<Option<(DurablePoint, Option<Checkpoint>)>> {
         let hot = match &observed.head.value {
             Head::Hot { genesis, .. } => Some(genesis),
@@ -119,10 +131,8 @@ impl Seats {
         {
             match &genesis.predecessor {
                 Predecessor::Segment { .. } => if let Err(error) = self.recover_boundary(db, observed).await {
-                    let given_up = evidence.gives_up_replaced(&genesis.predecessor).then(|| genesis.replaced_end()).flatten();
-                    let (Some(durable), Some(end)) = (point, given_up) else { return Err(error) };
-                    tracing::warn!(target: "rtdb_multi::cell", %db, surviving = durable.through().0, end = end.through.0, code = %error.code.name,
-                        "A declared loss gives up acknowledged records: every keeper of the segment before the lost one is named as gone");
+                    let (Some(durable), Some(end), true) = (point, genesis.replaced_end(), decide::keepers_gave_nothing(&error))
+                        else { return Err(error) };
                     return Ok(Some((durable, Some(end))));
                 },
                 Predecessor::Checkpoint(parked) => {
@@ -139,6 +149,37 @@ impl Seats {
             decide::loss_cover(&db.to_string(), db, durable, hot.map(|genesis| genesis.base))?;
         }
         Ok(point.map(|durable| (durable, None)))
+    }
+
+    /// Proves that nothing holds the records of the segment before the lost one above `surviving`, or refuses. The head, the
+    /// object store and the key home must answer first, so an outage of one of them never reads as a loss. The store must
+    /// hold no root at the segment's end, not even one that nobody published. Then every member is asked
+    /// ([`rtdb_log::DatabaseLog::account_replaced`]).
+    async fn give_up_replaced(
+        &self, db: Db, observed: &HeadObservation, hot: &logkeeper_contract::SegmentGenesis, surviving: Lsn, evidence: &decide::LossEvidence,
+    ) -> Result<rtdb_log::lost_end::GivenUp> {
+        if !evidence.names_members_of(&hot.predecessor) { return Err(decide::replaced_misnamed(db, &hot.predecessor)); }
+        let log = self.log(db);
+        let (Predecessor::Segment { header, .. }, Some(end)) = (&hot.predecessor, hot.replaced_end()) else {
+            return Err(head_moved(db, "only a segment that replaced another one can give that one up"));
+        };
+        let current = self.observe(db).await?.ok_or_else(no_head)?;
+        if current.head.version != observed.head.version {
+            return Err(head_moved(db, "the head moved while the loss was judged"));
+        }
+        if let rtdb_log::SegmentKeyState::Inaccessible(refusal) = log.segment_key_state(&header.db, header.id()).await {
+            return Err(log_error(refusal));
+        }
+        let buffers = self.databases.opener().buffers();
+        let stored = rtdb_fold_persisted::durable_roots::newest_replay_base(buffers.object_store().as_ref(), db.0, Some(end.through)).await?;
+        if stored.is_some_and(|image| image.through >= end.through) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::LOSS_BOUNDARY_PENDING, format!(
+                "{db}: the object store holds a root at {}, the end of the segment before the lost one, so its records are not lost. \
+                 Nothing was declared; retry", end.through.0,
+            )));
+        }
+        let from = surviving.0.checked_add(1).map(Lsn).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        log.account_replaced(hot, from, evidence).await?.map_err(|waits| decide::replaced_stands(db, &waits))
     }
 
     /// Writerless recovery (Logkeeper SPEC §4 WB1–WB4): derives and publishes `db`'s boundary checkpoint at the end of
@@ -204,8 +245,11 @@ impl Seats {
         if matches!(&observed.head.value, Head::End { .. }) {
             return Err(Anomaly::gone(format!("{lost} has ended")));
         }
-        let (durable, _) = self.loss_durable(lost, &observed, evidence).await?
+        let (durable, given_up) = self.loss_durable(lost, &observed).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
+        if let (Some(_), Head::Hot { genesis, .. }) = (&given_up, &observed.head.value) {
+            self.give_up_replaced(lost, &observed, genesis, durable.through(), evidence).await?;
+        }
         let lost_log = self.own.database(lost.0);
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;
         let (cold, basis) = match &durable {

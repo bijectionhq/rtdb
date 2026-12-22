@@ -270,6 +270,7 @@ impl LifecycleActs {
     ///
     /// Only a `Hot` head is ever lost, and a pending restore stands on a parked one, so a successor never starts from a
     /// restore: one that is still pending is ended before the loss is judged, or given up when its own segment is the lost one.
+    #[allow(clippy::too_many_arguments)]
     pub async fn declare_lost(
         &self,
         db: Db,
@@ -278,6 +279,7 @@ impl LifecycleActs {
         expected_version: u64,
         window: Duration,
         evidence: LossEvidence,
+        stated_by: String,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
@@ -314,7 +316,7 @@ impl LifecycleActs {
                     expected_version: version, end_position: lsn,
                     order: Box::new(LossOrder {
                         name: name.clone(), successor_name: successor_name.clone(), successor, window, custody_edep,
-                        evidence: evidence.clone(), born: born.clone(),
+                        evidence: evidence.clone(), stated_by, born: born.clone(),
                     }),
                 },
                 after,

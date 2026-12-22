@@ -171,6 +171,8 @@ pub(super) enum PreparedTerminal {
         segment: rtdb_log::lost_end::LostSegment,
         /// Where the successor was born to start. The End alone does not show it when it has no root.
         survivor: rtdb_log::lost_end::Survivor,
+        /// What is lost of the segment before the lost one, when it is given up as well.
+        given_up: Option<rtdb_log::lost_end::GivenUp>,
     },
 }
 
@@ -543,7 +545,7 @@ impl PoolHeads {
         let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
         let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
             .await.map_err(|_| terminal_unsettled())?;
-        let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, survivor: _ } =
+        let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, survivor: _, given_up: _ } =
             serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
         else {
             return Err(terminal_unsettled());
@@ -1882,7 +1884,7 @@ mod tests {
         let name = || rtdb_cell_records::name::DatabaseName::parse("orders").unwrap();
         let order = crate::lifecycle::acts::LossOrder {
             name: name(), successor_name: name(), successor: Db(uuid::Uuid::from_u128(2)),
-            window: std::time::Duration::from_secs(1), custody_edep: None, evidence: evidence(),
+            window: std::time::Duration::from_secs(1), custody_edep: None, evidence: evidence(), stated_by: "operator.c1.alice".into(),
             born: crate::lifecycle::acts::Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None },
         };
         let segment: rtdb_log::lost_end::LostSegment = serde_json::from_str("[1]").unwrap();
@@ -1890,7 +1892,7 @@ mod tests {
         let bytes = encode_terminal(&PreparedTerminal::Loss {
             predecessor: 4, database: Db(uuid::Uuid::from_u128(1)),
             cut: SuspensionCut { head_position: 3, head_version: 4, time_micros: None, frame_digest: None },
-            order: Box::new(order.clone()), segment, survivor,
+            order: Box::new(order.clone()), segment, survivor, given_up: None,
         }).unwrap();
         assert!(matches!(serde_json::from_slice(&bytes), Ok(PreparedTerminal::Loss { order: kept, .. }) if *kept == order));
     }

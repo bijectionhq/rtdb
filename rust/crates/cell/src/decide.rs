@@ -72,9 +72,10 @@ pub struct LossEvidence {
     /// bits while it chooses the variant.
     #[serde(with = "keeper_ids")]
     pub keepers: Vec<u128>,
-    /// Every member of the segment that the lost one replaced, when that segment is lost as well and no checkpoint
-    /// covers its end. Empty otherwise. Naming them gives up its records above the newest checkpoint, which were
-    /// acknowledged. All are named, since one that is left can still supply those records ([`Self::gives_up_replaced`]).
+    /// The members of the segment that the lost one replaced whose instances are terminated and whose stores are gone,
+    /// when that segment is lost as well and no checkpoint covers its end. Empty otherwise. Each is named by its own id.
+    /// The statement counts only for a named member that does not answer (premise X-4). With every member settled, the
+    /// records of the segment above the newest checkpoint are given up, although they were acknowledged.
     #[serde(with = "keeper_ids")]
     pub replaced: Vec<u128>,
     /// The terminated instances, as the cloud names them.
@@ -112,10 +113,10 @@ impl LossEvidence {
         Ok(Self { keepers: ids(keepers)?, replaced: ids(replaced)?, terminated, statement, confirmed })
     }
 
-    /// Whether the operator says that every member of the segment `predecessor` names is gone for good.
-    pub fn gives_up_replaced(&self, predecessor: &Predecessor) -> bool {
+    /// Whether every keeper that `replaced` names is a member of the segment `predecessor` names.
+    pub fn names_members_of(&self, predecessor: &Predecessor) -> bool {
         let Predecessor::Segment { members, .. } = predecessor else { return false };
-        self.replaced.len() == members.len() && members.iter().all(|member| self.replaced.contains(&member.keeper.0))
+        self.replaced.iter().all(|named| members.iter().any(|member| member.keeper.0 == *named))
     }
 
     /// Confirmed, naming distinct keepers and their terminated instances, with a statement. Whether the keepers are a
@@ -395,6 +396,14 @@ pub fn end(through: Lsn) -> Next {
     Next::End(Ending::Terminal { expected_end: through, memo: Bytes::new() })
 }
 
+/// The operator's statement about one silent member of the segment before the lost one.
+impl rtdb_log::unread::DestroyedStores for LossEvidence {
+    fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member) -> logkeeper_contract::BoxFuture<'a, Result<Option<String>>> {
+        let stated = self.confirmed && self.replaced.contains(&member.keeper.0);
+        Box::pin(std::future::ready(Ok(stated.then(|| self.statement.clone()))))
+    }
+}
+
 // -------------------------------------------------------------------------------------------------
 // Declared loss
 
@@ -550,6 +559,48 @@ pub fn loss_contradicted(name: &str, db: Db) -> Anomaly {
         "A keeper named as terminated still answers for {name} ({db}), so the loss evidence is wrong. Nothing was declared and \
          the name still binds the same database. Let it fail over, or terminate that keeper and declare the loss again",
     ))
+}
+
+/// Whether the recovery of the boundary failed because no keeper supplied the sealed segment. Only then can its members be
+/// asked whether it is lost. An error of the object store, a register, a key or a permission says nothing about them.
+pub fn keepers_gave_nothing(error: &Anomaly) -> bool {
+    [rtdb_log::errors::LOG_UNAVAILABLE, rtdb_writer::errors::GENESIS_MISSING].contains(&error.code)
+}
+
+/// `replaced` names a keeper outside the segment before the lost one.
+pub fn replaced_misnamed(db: Db, predecessor: &Predecessor) -> Anomaly {
+    let members: &[logkeeper_contract::Member] = match predecessor {
+        Predecessor::Segment { members, .. } => members,
+        _ => &[],
+    };
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+        "replaced names a keeper that is no member of the segment before the lost one of {db}. Its members are {}. Nothing was declared",
+        keepers(members),
+    ))
+}
+
+/// The segment before the lost one is not proven lost, so its acknowledged records are not given up.
+pub fn replaced_stands(db: Db, waits: &rtdb_log::unread::UndecidedOn) -> Anomaly {
+    use rtdb_log::unread::UndecidedOn;
+    match waits {
+        UndecidedOn::Members { answering, .. } if !answering.is_empty() => Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+            "Keeper {} answers for the segment before the lost one of {db} and may hold its records, so that segment is not lost, \
+             whatever the declaration says. Nothing was declared. Let the keeper finish its start and declare the loss again \
+             under a new retry key: the records are then recovered from it", keepers(answering),
+        )),
+        UndecidedOn::Members { silent, .. } => Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+            "Keeper {} of the segment before the lost one of {db} does not answer, and replaced does not name it. It may hold \
+             acknowledged records that no checkpoint covers. Nothing was declared. Bring it back, or name it in replaced under a \
+             new retry key once the provider's own record shows its instance terminated and its store deleted", keepers(silent),
+        )),
+        UndecidedOn::OtherPool { pool } => Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!(
+            "The segment before the lost one of {db} is on keepers of pool {pool}, which this node cannot ask. Nothing was declared",
+        )),
+    }
+}
+
+fn keepers(members: &[logkeeper_contract::Member]) -> String {
+    members.iter().map(|member| format!("{:032x}", member.keeper.0)).collect::<Vec<_>>().join(", ")
 }
 
 /// The declaration ended a pending restore whose own segment lost its keepers. The database under it was never lost.

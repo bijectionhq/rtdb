@@ -350,18 +350,26 @@ fn a_loss_end_carries_its_evidence_and_continuation() {
     let Next::End(Ending::Lost { successor: Some(_), .. }) = lost(&evidence(), Some(continued)) else { panic!("a continued loss") };
 }
 
-/// The segment before the lost one is given up only when the operator names all of its members, since any one of them can
-/// still supply its records. The End then stands at that segment's recorded end, above where the successor starts.
-#[test]
-fn a_loss_gives_up_the_replaced_segment_only_when_all_its_members_are_named() {
+/// The operator's statement speaks of single members of the segment before the lost one. When that segment is given up, the
+/// End stands at its recorded end, above where the successor starts.
+#[tokio::test]
+async fn a_statement_about_the_replaced_segment_counts_for_each_named_member_alone() {
+    use rtdb_log::unread::DestroyedStores as _;
+
     let Head::Hot { genesis, .. } = hot_after(&[1, 2, 3], &[4, 5, 6]) else { panic!("a hot head") };
     let naming = |replaced: &[u128]| LossEvidence { replaced: replaced.to_vec(), ..evidence() };
-    assert!(naming(&[3, 1, 2]).gives_up_replaced(&genesis.predecessor));
-    for named in [&[][..], &[1, 2], &[1, 2, 4], &[1, 2, 2]] {
-        assert!(!naming(named).gives_up_replaced(&genesis.predecessor), "{named:?}");
+    let Predecessor::Segment { members, .. } = &genesis.predecessor else { panic!("a replaced segment") };
+    for named in [&[][..], &[1, 2], &[3, 1, 2]] {
+        assert!(naming(named).names_members_of(&genesis.predecessor), "{named:?}");
+        for member in members {
+            assert_eq!(naming(named).statement(member).await.unwrap().is_some(), named.contains(&member.keeper.0), "{named:?}");
+        }
     }
+    let unconfirmed = LossEvidence { confirmed: false, ..naming(&[1, 2, 3]) };
+    assert_eq!(unconfirmed.statement(&members[0]).await.unwrap(), None);
+    assert!(!naming(&[1, 2, 4]).names_members_of(&genesis.predecessor), "4 is a member of the lost segment only");
+    assert!(!naming(&[1]).names_members_of(&Predecessor::Empty));
     assert!(!naming(&[1, 1]).is_complete());
-    assert!(!naming(&[]).gives_up_replaced(&Predecessor::Empty));
 
     let end = genesis.replaced_end().unwrap();
     assert_eq!((end.through, end.has_root()), (Lsn(10), false));
@@ -469,4 +477,44 @@ fn a_quiet_window_leaves_a_declared_loss_room_to_answer() {
     assert_eq!(QuietWindow::admit(Duration::from_millis(29_850)).unwrap_err().code, rtdb_cell_records::errors::QUIET_WINDOW);
     assert!(QuietWindow::admit(Duration::from_secs(60)).is_err(), "one wait would fit and two do not");
     assert!(QuietWindow::admit(Duration::from_millis(u64::MAX)).is_err());
+}
+
+/// Only an answer that says that the keepers supplied nothing lets the members be asked. Every other failure of the recovery
+/// is refused as it is, and the operator tries again.
+#[test]
+fn only_keepers_that_gave_nothing_let_the_replaced_segment_be_judged() {
+    let failed = |code| keepers_gave_nothing(&Anomaly::from_code(code, "the recovery failed"));
+    assert!(failed(rtdb_log::errors::LOG_UNAVAILABLE));
+    assert!(failed(rtdb_writer::errors::GENESIS_MISSING));
+    for code in [
+        rtdb_store::errors::OUTCOME_UNKNOWN, rtdb_log::errors::LOG_SCOPE, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE,
+        rtdb_log::errors::REFUSED_BUSY, rtdb_log::errors::HEAD_MOVED, rtdb_writer::errors::LOSS_BOUNDARY_PENDING,
+        rtdb_writer::errors::LOSS_BOUNDARY_AMBIGUOUS, rtdb_writer::errors::ROOT_OVERTAKEN,
+    ] {
+        assert!(!failed(code), "{}", code.name);
+    }
+    for refusal in [
+        Refusal::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "keys/a".into() }, Refusal::NotInScope, Refusal::KeyUnavailable,
+    ] {
+        assert!(!keepers_gave_nothing(&rtdb_log::log_error(refusal.clone())), "{refusal:?}");
+    }
+}
+
+#[test]
+fn a_replaced_segment_that_stands_names_the_keeper_that_keeps_it() {
+    use rtdb_log::unread::UndecidedOn;
+
+    let member = |keeper: u128| logkeeper_contract::Member {
+        keeper: KeeperId(keeper), zone: logkeeper_contract::Zone::new("z").unwrap(),
+        store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(keeper)),
+    };
+    let stands = |silent, answering| replaced_stands(db(1), &UndecidedOn::Members { silent, answering });
+    let says = |anomaly: &Anomaly, keeper: u128| anomaly.message.as_deref().is_some_and(|text| text.contains(&format!("{keeper:032x}")));
+
+    let refuted = stands(vec![member(0xa1)], vec![member(0xb2)]);
+    assert_eq!(refuted.code, rtdb_cell_records::errors::LOSS_REFUTED);
+    assert!(says(&refuted, 0xb2) && !says(&refuted, 0xa1), "the member that answered: {refuted:?}");
+    let unnamed = stands(vec![member(0xa1)], vec![]);
+    assert_eq!(unnamed.code, rtdb_cell_records::errors::LOSS_EVIDENCE);
+    assert!(says(&unnamed, 0xa1));
 }

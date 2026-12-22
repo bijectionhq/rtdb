@@ -1013,6 +1013,7 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
             successor: (name("journal"), Db(Uuid::from_u128(28))),
             expected_version: 4,
             window,
+            stated_by: "operator.c1.alice".into(),
             evidence: crate::decide::LossEvidence {
                 keepers: vec![1, 2],
                 replaced: Vec::new(),
@@ -1660,6 +1661,7 @@ async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the
             successor: (name("orders"), successor),
             expected_version: 4,
             window: Duration::from_secs(60),
+            stated_by: "operator.c1.alice".into(),
             evidence: crate::decide::LossEvidence {
                 keepers: vec![1, 2],
                 replaced: Vec::new(),
@@ -1696,6 +1698,7 @@ fn loss_of(lost: Db, successor: Db, statement: &str) -> LifecycleAct {
     LifecycleAct::DeclareLost {
         custody_edep: None, name: name("orders"), db: lost, successor: (name("orders"), successor), expected_version: 4,
         window: Duration::from_secs(60),
+        stated_by: "operator.c1.alice".into(),
         evidence: crate::decide::LossEvidence {
             keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-1".into(), "i-2".into()], statement: statement.into(), confirmed: true,
         },
@@ -1724,6 +1727,7 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
         let LifecycleAct::DeclareLost { evidence, window, .. } = loss_of(lost, successor, "terminated by the operator") else { unreachable!() };
         *trace.loss_evidence.lock() = Some(LossOrder {
             name: name("orders"), successor_name: name("orders"), successor, window, custody_edep: None, evidence,
+            stated_by: "operator.c1.alice".into(),
             born: Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None },
         });
 

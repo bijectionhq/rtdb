@@ -1,4 +1,4 @@
-use logkeeper_contract::{Digest32, DurablePoint, EMPTY_CHAIN, EndCause, Head, RootBasis, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, EndCause, Head, Lsn, Member, RootBasis, SegmentGenesis, SegmentRef};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -141,12 +141,73 @@ impl LostSegment {
     pub fn open(&self) -> Option<SegmentRef> { SegmentGenesis::decode(&self.0).map(SegmentRef::new) }
 }
 
+/// The segment before the lost one, when the loss gives it up as well: what is lost of it, and what each of its keepers
+/// did when it was asked just before the End. The End's control record holds it. Only
+/// [`crate::DatabaseLog::account_replaced`] makes one.
+///
+/// ```compile_fail
+/// let given_up = rtdb_log::lost_end::GivenUp {
+///     segment: String::new(), from: 1, through: 2, silent: vec![], absent: vec![],
+/// };
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GivenUp {
+    /// Ids are in hexadecimal, because this lies in an untagged record and serde buffers no 128-bit number.
+    segment: String,
+    /// The first and last position whose acknowledged records are gone.
+    from: u64,
+    through: u64,
+    /// Members that did not answer. Only the operator's statement says that their stores are gone.
+    silent: Vec<GoneStore>,
+    /// Members that signed that they store nothing of the segment.
+    absent: Vec<GoneStore>,
+}
+
+/// One keeper and the exact store that the segment's genesis named.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoneStore {
+    keeper: String,
+    store: String,
+}
+
+impl GoneStore {
+    fn of(member: &Member) -> Self {
+        Self { keeper: format!("{:032x}", member.keeper.0), store: format!("{:032x}", member.store.0) }
+    }
+}
+
+impl GivenUp {
+    /// `silent` are the members of the segment that ends at `end` which did not answer. Every other one signed its absence.
+    pub(crate) fn of(end: &Checkpoint, from: Lsn, silent: &[Member]) -> Self {
+        let header = end.genesis();
+        Self {
+            segment: format!("{:032x}", header.id().0),
+            from: from.0,
+            through: end.through.0,
+            silent: silent.iter().map(GoneStore::of).collect(),
+            absent: header.members.iter().filter(|member| !silent.contains(member)).map(GoneStore::of).collect(),
+        }
+    }
+
+    /// Whether this accounts for every member of the segment that ends at `end`, from the position after `survivor`.
+    pub(crate) fn accounts_for(&self, end: &Checkpoint, survivor: Survivor) -> bool {
+        let header = end.genesis();
+        self.segment == format!("{:032x}", header.id().0) && self.through == end.through.0
+            && survivor.position.checked_add(1) == Some(self.from)
+            && self.silent.len() + self.absent.len() == header.members.len()
+            && header.members.iter().map(GoneStore::of).all(|store| self.silent.contains(&store) || self.absent.contains(&store))
+    }
+}
+
 /// The selected predecessor and its genesis. The cell owns the remaining fields.
 #[derive(serde::Deserialize)]
 pub(crate) struct LossRecord {
     predecessor: u64,
     segment: LostSegment,
     survivor: Survivor,
+    given_up: Option<GivenUp>,
 }
 
 impl LossRecord {
@@ -168,7 +229,8 @@ impl LossRecord {
             || !durable.covers(segment.genesis.base)
             || self.survivor.position > end.0
             || matches!(durable, DurablePoint::Checkpoint(kept)
-                if !kept.has_root() && segment.genesis.replaced_end().as_ref() != Some(kept.as_ref()))
+                if !kept.has_root() && (segment.genesis.replaced_end().as_ref() != Some(kept.as_ref())
+                    || !self.given_up.as_ref().is_some_and(|given_up| given_up.accounts_for(kept, self.survivor))))
         {
             return Err(Refusal::InvalidBasis);
         }
@@ -236,15 +298,17 @@ mod tests {
             },
         };
         let survivor = Survivor::of(&RootBasis::Empty).unwrap();
-        let record = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis), survivor };
+        let record = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis), survivor, given_up: None };
         let open = |record: &LossRecord, version, basis: &RootBasis| {
             record.checked_segment(&genesis.db, HeadVersion(version), Lsn(0), basis, &verifier)
         };
         assert_eq!(open(&record, 5, &basis).unwrap().id, segment.id);
         assert!(matches!(open(&record, 6, &basis), Err(Refusal::InvalidBasis)));
         let other = crate::seal_pack::tests::test_genesis(&Signer::from_seed(&[2; 32]), Lsn(1));
-        let swapped = LossRecord { predecessor: 4, segment: LostSegment::of(&other), survivor };
-        let above = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis), survivor: Survivor { position: 1, ..survivor } };
+        let swapped = LossRecord { predecessor: 4, segment: LostSegment::of(&other), survivor, given_up: None };
+        let above = LossRecord {
+            predecessor: 4, segment: LostSegment::of(&genesis), survivor: Survivor { position: 1, ..survivor }, given_up: None,
+        };
         assert!(matches!(open(&above, 5, &basis), Err(Refusal::InvalidBasis)), "no successor starts above the End");
         assert!(matches!(open(&swapped, 5, &basis), Err(Refusal::InvalidBasis)));
         let RootBasis::Lost { certificate, .. } = &mut basis else { unreachable!() };

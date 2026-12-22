@@ -1,6 +1,6 @@
 //! What an ended log still answers for generations that no stored root or sealed pack certifies.
 
-use logkeeper_contract::{BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Member, Predecessor, Refusal, SegmentId, SegmentRef};
+use logkeeper_contract::{BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Member, Predecessor, Refusal, SegmentGenesis, SegmentId, SegmentRef};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
@@ -8,6 +8,7 @@ use crate::{
     database_scope::{SegmentKeepers, keeper_release::{Owing, header_issued_ms, predecessor_issued_by_ms}},
     log_error,
     ended::{EndKind, LogEnded},
+    lost_end::GivenUp,
 };
 
 /// The observation that proves a range can never be read again. A keeper or key home that does not answer proves nothing,
@@ -448,6 +449,31 @@ impl DatabaseLog {
             Answer::Undecided => self.stored_nowhere(&named, at.0, destroyed).await?,
         };
         Ok(Below::Lost(LostSegment { id: named.id, base: named.base, end: named.end, evidence }))
+    }
+
+    /// Whether the segment that `hot` replaced is stored nowhere any more, so that a declared loss of `hot` can give up its
+    /// records from `from` on. Every member is asked now. A signed absence settles a member. Silence settles one only
+    /// under the operator's statement `stated` about that member (premise X-4, the rule of the lost segment itself), and
+    /// every other answer outranks a statement. An outage of a register or a key proves nothing here, and none is read.
+    pub async fn account_replaced(
+        &self, hot: &SegmentGenesis, from: Lsn, stated: &dyn DestroyedStores,
+    ) -> Result<std::result::Result<GivenUp, UndecidedOn>> {
+        let (Predecessor::Segment { header, .. }, Some(end)) = (&hot.predecessor, hot.replaced_end()) else {
+            return Err(log_error(Refusal::InvalidBasis));
+        };
+        let named = Named {
+            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
+            base: header.base, end: end.through,
+        };
+        match self.stored_nowhere(&named, from.0, stated).await {
+            Ok(UnreadableEvidence::StoredNowhere { destroyed, .. }) => {
+                let silent: Vec<_> = destroyed.into_iter().map(|destroyed| destroyed.member).collect();
+                Ok(Ok(GivenUp::of(&end, from, &silent)))
+            }
+            Ok(UnreadableEvidence::KeyRetired { .. }) => Err(log_error(Refusal::InvalidBasis)),
+            Err(Stop::Undecided(undecided)) => Ok(Err(undecided.waits)),
+            Err(Stop::Failed(error)) => Err(error),
+        }
     }
 
     /// Every member answers for itself. A quorum is not enough, because one returning member can serve a sealed segment.

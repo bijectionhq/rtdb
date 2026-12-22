@@ -98,9 +98,14 @@ of the bucket or of a keeper's disk does not help, because it is encrypted and n
 look at the legal holds first. If one can cover the last commits, they must be saved as readable data before you declare the\n\
 loss. No RTDB command does that. If they are not saved, do not declare the loss before the owner of the holds has decided.\n\
 If the keepers of the segment before are lost for good as well, and no checkpoint covers its end, the call is refused. Then\n\
-name every member of that segment in replaced, a second list beside keepers, under a new key. The successor starts at the newest\n\
-checkpoint, so commits above it that callers saw as committed are lost too. Start a keeper that still has its disk first: one\n\
-member of that segment is enough to keep them. The outcome is final.\n\
+name each member of that segment that is gone in replaced, a second list beside keepers, under a new key. Name them one by\n\
+one, and only after the cloud provider's own record shows for each that its instance is terminated and its store deleted. That\n\
+it does not answer is no proof. The successor starts at the newest checkpoint, so commits above it that callers saw as\n\
+committed are lost too. RTDB asks every member again. One that answers refutes the statement, and a silent one that you did not\n\
+name refuses the call. If a statement is false and that keeper stays silent, those commits are destroyed for good although it\n\
+still had them. Start a keeper that still has its disk first: one member of that segment is enough to keep them. The End\n\
+records your principal and what was given up. The outcome is final. When the object store, a key or a permission fails, nothing\n\
+is declared: repair that and repeat the call with the same key.\n\
 When only a pending restore lost its keepers, name those keepers: the call gives that restore up, declares nothing and answers\n\
 rtdb.multi/loss-refuted. The database is as it was before the restore. Order a new restore under a new\n\
 key, with the last_commit that restore_points answers now. If the restore had stored its receipt before, it is decided and\n\

@@ -1529,6 +1529,7 @@ impl Node {
                 version,
                 rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
                 evidence,
+                "operator.e2e.alice".into(),
                 None,
             )
             .await

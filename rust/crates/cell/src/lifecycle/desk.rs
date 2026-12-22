@@ -663,7 +663,9 @@ pub enum LifecycleAct {
         name: DatabaseName, db: Db, successor: (DatabaseName, Db),
         /// The version of the lost head that the loss seal replaces.
         expected_version: u64,
-        window: Duration, evidence: LossEvidence },
+        window: Duration, evidence: LossEvidence,
+        /// The principal of the operator who made the statement. The End records it.
+        stated_by: String },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
     Extension { name: DatabaseName, db: Db, order: ExtensionPayload },
 }

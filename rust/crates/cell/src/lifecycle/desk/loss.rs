@@ -119,17 +119,17 @@ impl LifecycleDesk {
             Some(plan) => plan,
             None => {
                 let Some((pool, database)) = locate.await? else { return Ok(None) };
-                self.plan_loss(pool, database, budget).await?
+                self.plan_loss(caller, pool, database, budget).await?
             }
         };
         self.with_receipt(&scope, receipt, now_millis, fingerprint, ReceiptClaim::Loss(plan), move |_, _| async move {
             // Another call can have recorded its plan first. The recorded one is the only one that acts.
             let held = self.records.receipts().read(key).await?.map(|record| record.value);
-            let LossPlan { database, pool, successor, expected_version, window } =
+            let LossPlan { database, pool, successor, expected_version, window, stated_by } =
                 recorded_plan(held, fingerprint)?.ok_or_else(plan_unavailable)?;
             let LossDeclaration { name, evidence, custody_edep } = declaration;
             self.dispatch(&pool, LifecycleAct::DeclareLost {
-                custody_edep, successor: (name.clone(), successor), name, db: database, expected_version, window, evidence,
+                custody_edep, successor: (name.clone(), successor), name, db: database, expected_version, window, evidence, stated_by,
             }, budget).await
         }).await.map(Some)
     }
@@ -140,7 +140,7 @@ impl LifecycleDesk {
     /// A name that still leads to a database whose loss is sealed means that a call stopped between the seal and its
     /// records. This plan names the sealed successor and version, so the act finishes that loss. It answers it to a
     /// declaration with the same statement and refuses any other.
-    async fn plan_loss(&self, pool: Pool, database: Db, budget: &DispatchBudget) -> Result<LossPlan> {
+    async fn plan_loss(&self, caller: &CallerScope, pool: Pool, database: Db, budget: &DispatchBudget) -> Result<LossPlan> {
         // A ledger is never re-created from an earlier cut: refused before any record or act.
         self.records.refuse_ledger_rebuild(&self.cell, database).await?;
         let LifecycleReadAnswer::Head(head) = self.dispatcher.read(&pool, LifecycleRead::Basis { db: database }, budget).await? else {
@@ -156,6 +156,7 @@ impl LifecycleDesk {
             Some(HeadView { version, standing: Standing::Live { .. }, .. }) => (Db(crate::fresh_uuid(self.entropy())?), version),
             Some(HeadView { standing: Standing::Ended(_), .. }) | None => return Err(ended()),
         };
-        Ok(LossPlan { database, pool, successor, expected_version, window: self.policy.resolve(None)? })
+        let stated_by = caller.principal().to_owned();
+        Ok(LossPlan { database, pool, successor, expected_version, window: self.policy.resolve(None)?, stated_by })
     }
 }

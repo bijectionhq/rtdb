@@ -210,6 +210,8 @@ pub struct LossPlan {
     pub successor: Db,
     pub expected_version: u64,
     pub window: std::time::Duration,
+    /// The principal of the operator whose call recorded this plan.
+    pub stated_by: String,
 }
 
 /// One persisted idempotent lifecycle receipt (`ControlFamily::Receipt`).

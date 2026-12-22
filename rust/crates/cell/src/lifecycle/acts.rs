@@ -259,6 +259,8 @@ pub struct LossOrder {
     pub window: Duration,
     pub custody_edep: Option<u64>,
     pub evidence: LossEvidence,
+    /// The principal of the operator who made the statement in `evidence`.
+    pub stated_by: String,
     pub born: Born,
 }
 
