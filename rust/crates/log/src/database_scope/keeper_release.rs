@@ -1,19 +1,21 @@
 //! Asks the keepers of a segment's own pool to give up its bytes, once the segment's key is destroyed.
 //!
 //! The key goes first, in both regions, and that deletion may come from any pool of the domain. Only a node of the
-//! segment's pool then asks the keepers. Each keeper reads for itself that both copies of the key are retired before it
-//! drops a record, and only its own answer says that the bytes are gone. A successful `drop_segment` says nothing about
-//! them: from another pool it sends the keepers nothing.
+//! segment's pool then asks the keepers, and only through Logkeeper's one admitted hand, `Maintenance::release`
+//! (`law::release_admission`: the caller's own pool and a key retired in both buckets): RTDB sends no `Drop` or `Fence`
+//! of its own (Logkeeper CONTRACT 9.5, NO-OTHER-HAND). Each keeper reads for itself that both copies of the key are
+//! retired before it drops a record, and only its own signed answer says that the bytes are gone. A successful
+//! `drop_segment` says nothing about them: from another pool it sends the keepers nothing.
 
 use std::{future::Future, sync::Arc, time::Duration};
 
 use futures::future::{Either, join_all, select};
 use logkeeper::KeeperPort;
 use logkeeper_contract::{
-    D_SEG, DbRef, EndCause, Head, IdentityVerifier, MAX_WITNESS_STEP, Member, Predecessor, ReadResult, Refusal, RootBasis,
-    SegmentGenesis, SegmentHeader, SegmentId, SegmentRef, effects::Monotonic,
+    D_SEG, DbRef, EndCause, Head, IdentityVerifier, MAX_WITNESS_STEP, Member, Predecessor, ReadResult, Refusal, ReleaseAnswer,
+    RootBasis, SegmentGenesis, SegmentHeader, SegmentId, SegmentRef, SignedDrop, effects::Monotonic,
 };
-use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
+use logkeeper_proto::{SegReply, SegRequest};
 
 use super::{DatabaseLog, PoolLog, RegionalSegmentDrop};
 use crate::keeper::MAX_CALL_TIMEOUT;
@@ -21,7 +23,8 @@ use crate::keeper::MAX_CALL_TIMEOUT;
 /// How long one request to one keeper may take in a release pass.
 pub const RELEASE_CALL_TIMEOUT: Duration = MAX_CALL_TIMEOUT;
 
-/// Requests one member can be sent in one release pass, one after the other: the drop, a fence and the drop again.
+/// Requests one member can be sent in one release pass, one after the other: Logkeeper's release fences a member that
+/// has not seen the segment fenced, then drops it again.
 pub const RELEASE_CALLS_PER_MEMBER: u32 = 3;
 
 /// A segment and the keepers that its genesis chose, which is all that asking them to drop it takes. A checked successor
@@ -102,23 +105,6 @@ impl OwnKeepers {
         }
     }
 
-    /// Whether `member` stores nothing of the segment, after asking it to drop the segment. A member that has not seen the
-    /// segment fenced asks for the fence first.
-    async fn release(
-        &self, monotonic: &dyn Monotonic, verifier: &dyn IdentityVerifier, member: &Member, segment: SegmentId, issued_by_ms: u64,
-    ) -> bool {
-        let gave_up = |answer: Option<SegReply>| gave_up(answer.as_ref(), member, segment, issued_by_ms, verifier);
-        let dropped = self.call(monotonic, member, SegRequest::Drop { segment }).await;
-        if !matches!(dropped, Some(SegReply::Refused(SegRefusal::NotFenced))) {
-            return gave_up(dropped);
-        }
-        match self.call(monotonic, member, SegRequest::Fence { segment, holder: None }).await {
-            Some(SegReply::State(state)) if state.is_fenced() => {
-                gave_up(self.call(monotonic, member, SegRequest::Drop { segment }).await)
-            }
-            _ => false,
-        }
-    }
 }
 
 /// The one place that decides whether a member's answer to `Drop` says that it stores nothing of the segment: the signed
@@ -130,6 +116,12 @@ fn gave_up(
     answer: Option<&SegReply>, member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier,
 ) -> bool {
     matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier))
+}
+
+/// The same judgement over the signed drops that a `Maintenance::release` answered: a member is released only by a
+/// signed drop of its own store.
+fn released_by(dropped: &[SignedDrop], member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier) -> bool {
+    dropped.iter().any(|signed| signed.settles(member, segment, issued_by_ms, verifier))
 }
 
 /// Whether `answer` can come from the exact store of `member`. A signed answer names its store: one that replaced the
@@ -259,9 +251,11 @@ impl DatabaseLog {
         }
     }
 
-    /// Asks each member of `kept` in `owed` once to drop the segment, and answers those that store nothing of it. `erased`
-    /// shows that the segment's key is tombstoned in both regions, so nothing readable is lost. `NotInScope` when the
-    /// segment belongs to another pool, whose nodes ask instead.
+    /// Asks each member of `kept` in `owed` once, through Logkeeper's `Maintenance::release`, to drop the segment, and
+    /// answers those whose own store signed that it holds nothing of it. `erased` shows that the segment's key is
+    /// tombstoned in both regions, so nothing readable is lost. `NotInScope` when the segment belongs to another pool,
+    /// whose nodes ask instead. A release Logkeeper does not admit (its own read of the key is not yet retired in both
+    /// buckets) sent nothing and releases nobody.
     pub async fn release_members(
         &self, erased: &RegionalSegmentDrop, kept: &SegmentKeepers, owed: &[Member],
     ) -> ReadResult<Vec<MemberReleased>> {
@@ -270,20 +264,25 @@ impl DatabaseLog {
         {
             return Err(Refusal::InvalidBasis);
         }
-        let Some(keepers) = self.own_keepers.as_ref().filter(|_| self.owns_keepers_of(kept)) else {
+        if !self.owns_keepers_of(kept) {
             return Err(Refusal::NotInScope);
+        }
+        let dropped = match self.maintenance.release(&kept.db, kept.segment, owed).await? {
+            ReleaseAnswer::NotAdmitted => return Ok(Vec::new()),
+            ReleaseAnswer::Asked { dropped } => dropped,
         };
-        let (monotonic, verifier) = (self.monotonic.as_ref(), self.verifier.as_ref());
-        let answers = join_all(owed.iter().map(|member| async move {
-            keepers.release(monotonic, verifier, member, kept.segment, kept.issued_by_ms).await.then(|| MemberReleased { member: member.clone() })
-        })).await;
-        Ok(answers.into_iter().flatten().collect())
+        let verifier = self.verifier.as_ref();
+        Ok(owed.iter()
+            .filter(|member| released_by(&dropped, member, kept.segment, kept.issued_by_ms, verifier))
+            .map(|member| MemberReleased { member: member.clone() })
+            .collect())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::{ClockBounds, DropState, KeeperId, SignedDrop, StoreIncarnation, Zone};
+    use logkeeper_proto::SegRefusal;
 
     use super::*;
 

@@ -568,6 +568,12 @@ impl Maintenance for Hooked {
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint) -> BoxFuture<'a, WriteResult<()>> {
         Maintenance::drop_segment(&*self.inner, segment, coverage)
     }
+    fn release<'a>(
+        &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+        members: &'a [logkeeper_contract::Member],
+    ) -> BoxFuture<'a, ReadResult<logkeeper_contract::ReleaseAnswer>> {
+        Maintenance::release(&*self.inner, db, segment, members)
+    }
 }
 
 impl Clock for Hooked {

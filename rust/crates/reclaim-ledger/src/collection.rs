@@ -4340,6 +4340,10 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
             unimplemented!("clock-only witness test harness")
         }
+        fn release<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::ReleaseAnswer>> {
+            unimplemented!("clock-only witness test harness")
+        }
     }
 
     impl logkeeper_contract::SegmentKeys for AuthenticTestClock {

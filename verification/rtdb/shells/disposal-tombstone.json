@@ -152,7 +152,8 @@
         "rust/crates/log/src/database_scope/keeper_release.rs"
       ],
       "require": {
-        "only the signed answer of the store that the genesis named settles its member": "fn gave_up\\([\\s\\S]*?matches!\\(answer, Some\\(SegReply::Dropped\\(signed\\)\\) if signed\\.settles\\(member, segment, issued_by_ms, verifier\\)\\)[\\s\\S]*?let empty = gave_up\\(reply\\.as_ref\\(\\), member, segment, issued_by_ms, verifier\\);\\s*\\(!empty\\)\\.then\\(\\|\\| Owing \\{ member: member\\.clone\\(\\), answered: answered\\(reply\\.as_ref\\(\\), member\\) \\}\\)"
+        "only the signed answer of the store that the genesis named settles its member": "fn gave_up\\([\\s\\S]*?matches!\\(answer, Some\\(SegReply::Dropped\\(signed\\)\\) if signed\\.settles\\(member, segment, issued_by_ms, verifier\\)\\)[\\s\\S]*?let empty = gave_up\\(reply\\.as_ref\\(\\), member, segment, issued_by_ms, verifier\\);\\s*\\(!empty\\)\\.then\\(\\|\\| Owing \\{ member: member\\.clone\\(\\), answered: answered\\(reply\\.as_ref\\(\\), member\\) \\}\\)",
+        "a keeper is asked to drop only through Logkeeper's admitted release": "let dropped = match self\\.maintenance\\.release\\(&kept\\.db, kept\\.segment, owed\\)\\.await\\? \\{\\s*ReleaseAnswer::NotAdmitted => return Ok\\(Vec::new\\(\\)\\),\\s*ReleaseAnswer::Asked \\{ dropped \\} => dropped,\\s*\\};[\\s\\S]*?released_by\\(&dropped, member, kept\\.segment, kept\\.issued_by_ms, verifier\\)"
       }
     },
     {

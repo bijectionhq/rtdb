@@ -1712,6 +1712,12 @@ async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released
             }
             self.maintenance.drop_segment(segment, coverage)
         }
+        fn release<'a>(
+            &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+            members: &'a [logkeeper_contract::Member],
+        ) -> BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::ReleaseAnswer>> {
+            self.maintenance.release(db, segment, members)
+        }
     }
 
     let cell = Cell::with_limits(rtdb_catalog::Limits { unpublished_bytes: 256 << 10, l0_files_per_table: 64 });
@@ -1759,6 +1765,13 @@ impl logkeeper_contract::Maintenance for NeededDrop {
             self.release.notified().await;
             Err(WriteError::Definite(Refusal::Needed { through: coverage.checkpoint().through }))
         })
+    }
+
+    fn release<'a>(
+        &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+        members: &'a [logkeeper_contract::Member],
+    ) -> BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::ReleaseAnswer>> {
+        self.maintenance.release(db, segment, members)
     }
 }
 
