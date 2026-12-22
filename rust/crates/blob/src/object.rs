@@ -107,11 +107,13 @@ impl AbortOutcome {
 }
 
 mod gathering;
+mod walked;
 mod listing;
 mod reading;
 
 pub use listing::{ListContinuation, ListingCursors};
 pub use reading::{Dated, Gathering, Listing, Observed, ReadSince};
+pub use walked::Walked;
 
 impl ListContinuation {
     pub fn new(token: impl Into<String>) -> Self {

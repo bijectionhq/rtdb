@@ -31,11 +31,12 @@ use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::Successors;
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{Walked, key::ObjectKey};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
-use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
+use rtdb_unit_store::retirement::RetirementState;
 use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
 use uuid::Uuid;
@@ -365,79 +366,134 @@ pub(crate) async fn erase_scope(storage: &ErasureStorage, issuer: Uuid) -> Resul
 }
 
 /// Every object a successor of `file` keeps reachable, including successive replacements, as the key home's primary
-/// records them. An object this omits is one collection may delete.
+/// records them. An object that a whole walk omits is one collection may delete.
 pub(crate) async fn successor_objects(
-    store: &UnitStore, units: &UnitStore, file: &publication::File, historical: bool,
-) -> Result<Vec<ObjectKey>> {
+    store: &UnitStore, units: &UnitStore, file: &publication::File,
+) -> Result<Walked<Vec<ObjectKey>, Anomaly>> {
     let objects: Vec<ObjectKey> = [file.data.as_ref(), file.metadata.as_ref()].into_iter()
         .map(sealed_object).filter_map(Result::transpose).map(|object| object.map(|(key, _, _)| key)).collect::<Result<_>>()?;
     let count = objects.len();
-    let scope = if historical { SuccessorWalk::Historical } else { SuccessorWalk::Live };
-    Ok(follow_successors(store, units, objects, scope).await?.split_off(count))
+    Ok(follow_successors(store, units, objects, SuccessorWalk::Reach).await?.map(|mut walk| walk.objects.split_off(count)))
 }
 
-/// `keys` and every patch and replacement they lead to, as the key home's primary records them.
-pub(crate) async fn retirement_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
-    follow_successors(store, units, keys, SuccessorWalk::Disposal).await
+/// `keys` and every patch and replacement they lead to, as the key home's primary records them, for a settlement that
+/// ends once none of them is stored. `claims` are the uploads of the database that ends.
+pub(crate) async fn retirement_successors(
+    store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, claims: &Claims,
+) -> Result<Walked<Replaced, Anomaly>> {
+    follow_successors(store, units, keys, SuccessorWalk::Disposal(claims)).await
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SuccessorWalk { Live, Historical, Disposal }
+type Claims = BTreeMap<ObjectKey, Vec<Claim>>;
 
-impl SuccessorWalk {
-    fn permits_missing_header(self) -> bool {
-        matches!(self, Self::Historical | Self::Disposal)
+/// The objects one walk named.
+#[derive(Default)]
+pub(crate) struct Replaced {
+    /// The objects the walk began at, then what they lead to.
+    pub(crate) objects: Vec<ObjectKey>,
+    /// Each link: an object, then the patch or replacement that it names.
+    pub(crate) links: Vec<(ObjectKey, ObjectKey)>,
+    /// The objects that the walk could not look behind. A walk is gapped exactly when there is one.
+    pub(crate) unfollowed: Vec<ObjectKey>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum SuccessorWalk<'a> {
+    /// What keeps an object. Every object that is gone leaves a gap.
+    Reach,
+    /// What still has to go. An object that collection removed leaves none, because collection closes an original only
+    /// once no replacement of it waits.
+    Disposal(&'a Claims),
+}
+
+impl SuccessorWalk<'_> {
+    /// Whether nothing is owed behind `key`, which is gone. Only the permanent record of its removal says so, or the
+    /// claim of an upload that may never have arrived: no root named that object, so no erase replaced it.
+    async fn accounts_for(self, store: &UnitStore, key: &ObjectKey) -> Result<bool> {
+        let Self::Disposal(claims) = self else { return Ok(false) };
+        Ok(claims.contains_key(key) || removal_began(store, key).await?)
+    }
+
+    /// Whether nothing is owed behind `key`, whose bytes or key are gone. An upload claim says nothing here: the
+    /// keyring of another object names `key`, so it did arrive.
+    async fn removed(self, store: &UnitStore, key: &ObjectKey) -> Result<bool> {
+        Ok(matches!(self, Self::Disposal(_)) && removal_began(store, key).await?)
     }
 }
 
-#[test]
-fn live_reach_cannot_skip_a_missing_header_that_still_routes_to_a_replacement() {
-    assert!(!SuccessorWalk::Live.permits_missing_header());
-    assert!(SuccessorWalk::Disposal.permits_missing_header());
+/// Whether collection closed `key` for its removal. The answer never changes back.
+async fn removal_began(store: &UnitStore, key: &ObjectKey) -> Result<bool> {
+    Ok(matches!(store.retirement_state(key).await?, RetirementState::Owed | RetirementState::Settled))
 }
 
-/// Walks every link from `keys` as the key home's primary records it. What the walk omits is taken for unreachable, so
-/// no answer of the secondary enters it: an erase whose follow failed is in the primary alone, and the patch it names
-/// is live. While the primary is unreachable the walk refuses `rtdb.storage/key-home-busy` and its caller deletes
-/// nothing; the timer that fired the pass keeps it owed, backs off, escalates, and finishes it once the primary answers.
-async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, scope: SuccessorWalk) -> Result<Vec<ObjectKey>> {
-    let historical = scope == SuccessorWalk::Historical;
+/// Walks every link from `keys` as the key home's primary records it, and says whether it followed all of them. What a
+/// whole walk omits is taken for unreachable, so no answer of the secondary enters it: an erase whose follow failed is
+/// in the primary alone, and the patch it names is live. While the primary is unreachable the walk refuses
+/// `rtdb.storage/key-home-busy` and its caller deletes nothing; the timer that fired the pass keeps it owed, backs off,
+/// escalates, and finishes it once the primary answers.
+async fn follow_successors(
+    store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, scope: SuccessorWalk<'_>,
+) -> Result<Walked<Replaced, Anomaly>> {
     let mut seen: BTreeSet<ObjectKey> = keys.iter().cloned().collect();
     let mut all = keys.clone();
+    let (mut links, mut unfollowed) = (Vec::new(), Vec::new());
+    let mut gap: Option<Anomaly> = None;
     let mut pending = keys;
     while let Some(key) = pending.pop() {
         if !rtdb_unit_store::unit_name::is_unit(&key) { continue; }
         let header = match units.header_of(&key).await {
             Ok(header) => header,
-            Err(rtdb_blob::error::Error::MissingObject(_)) if scope.permits_missing_header() => continue,
+            Err(missing @ rtdb_blob::error::Error::MissingObject(_)) => {
+                if !scope.accounts_for(store, &key).await? {
+                    gap.get_or_insert(missing.into());
+                    unfollowed.push(key);
+                }
+                continue;
+            }
             Err(error) => return Err(error.into()),
         };
         let keyring = match units.keys().primary_keyring(&key, header.seal).await {
-            Err(rtdb_blob::error::Error::UnitKeyMissing { .. }) if historical => continue,
+            Err(missing @ rtdb_blob::error::Error::UnitKeyMissing { .. }) => {
+                if !scope.removed(store, &key).await? {
+                    gap.get_or_insert(missing.into());
+                    unfollowed.push(key);
+                }
+                continue;
+            }
             result => result?,
         };
         for (_, successor) in keyring.object_successors(header.page_count()) {
             let patch = ObjectKey::new(successor.patch.clone())?;
+            links.push((key.clone(), patch.clone()));
             if !seen.insert(patch.clone()) { continue; }
             all.push(patch.clone());
             match PatchKind::of(patch.as_str())? {
                 PatchKind::Pages => pending.push(patch),
                 PatchKind::Metadata => {
                     let replacement = match read_metadata_patch(store, &successor).await {
-                        // A birth snapshot can still route original objects through the edge after its old patches have retired.
-                        Err(error) if historical && (error.is(&rtdb_blob::error::MISSING_OBJECT.kind)
+                        // A birth can still route original objects through the edge after its old patches have retired.
+                        Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind)
                             || error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost))
-                            || error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing))) => continue,
+                            || error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing)) =>
+                        {
+                            if !scope.removed(store, &patch).await? {
+                                gap.get_or_insert(error);
+                                unfollowed.push(patch);
+                            }
+                            continue;
+                        }
                         result => result?,
                     };
                     for object in replacement.file.physical_keys() {
                         let object = object?;
+                        links.push((patch.clone(), object.clone()));
                         if seen.insert(object.clone()) {
                             all.push(object.clone());
                             pending.push(object);
                         }
                     }
                     for object in replacement.overlay_keys() {
+                        links.push((patch.clone(), object.clone()));
                         if seen.insert(object.clone()) {
                             all.push(object.clone());
                             pending.push(object.clone());
@@ -447,7 +503,7 @@ async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<Objec
             }
         }
     }
-    Ok(all)
+    Ok(Walked::new(Replaced { objects: all, links, unfollowed }, gap))
 }
 
 /// What an erase job did for one erase.

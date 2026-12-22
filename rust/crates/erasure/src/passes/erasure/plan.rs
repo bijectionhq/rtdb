@@ -594,8 +594,8 @@ impl<'a> ErasePlan<'a> {
                 }
                 if super::data_object(&file.descriptor, self.storage.incidents())?.is_none() { continue; }
                 let successors = super::successor_objects(
-                    self.storage.store().as_ref(), self.storage.units(), &file.descriptor, false,
-                ).await?;
+                    self.storage.store().as_ref(), self.storage.units(), &file.descriptor,
+                ).await?.whole()?;
                 if successors.iter().any(|object| super::condemned_by(object.as_str()) == Some((issuer, position))) {
                     return Ok(true);
                 }
@@ -643,7 +643,7 @@ impl<'a> ErasePlan<'a> {
         }
 
         if candidates.is_empty() { return Ok(candidates); }
-        let candidates_with_patches = super::follow_successors(store, self.storage.units(), candidates.into_iter().collect(), super::SuccessorWalk::Live).await?;
+        let candidates_with_patches = super::follow_successors(store, self.storage.units(), candidates.into_iter().collect(), super::SuccessorWalk::Reach).await?.whole()?.objects;
         let mut candidates: BTreeSet<_> = candidates_with_patches.into_iter().collect();
 
         let mut probes = collection::BranchProbes::new(self.storage);

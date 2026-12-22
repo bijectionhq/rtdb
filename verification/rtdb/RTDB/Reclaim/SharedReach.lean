@@ -14,7 +14,9 @@ which member of the sharing lineage still reads it.
 - `Birth` is one `BirthReference`, seen as the child's `incoming_birth` and as one entry of the parent's
   `outgoing_births` (`live_birth_catalogs_page` in the streaming walk).
 - `Visits` is the sharing component of `origin` for `key`: the walk crosses a birth in either direction only
-  when that birth catalog shares the key (`birth_shares`, `birth_shares_cached`).
+  when that birth catalog shares the key (`birth_may_share`, `birth_shares_cached`).
+  A birth outlives the originals it names, and only the keyring of an original names its replacement. Production
+  therefore crosses a birth whose walk met a gap as if it shared the key.
 - `Reached` is a `Some(reader)` answer: a visited member's counted root names the key, or, unless the readers are
   `Live`, a birth catalog adjacent to a visited member protects the key as an index page (`birth_protects_page`).
 
@@ -32,6 +34,8 @@ Laws.
 - `reached_component`: overlapping leaves decide on one closure.
 - `Reached.widen`, `Unreached.of_widen`: a truncated closure may keep but never licenses deletion;
   `Example.partial_closure_cannot_authorize_deletion` separates the two.
+- `Reached.past_gap`, `Unreached.of_gap`: crossing more births than share the key loses no reader, so a deletion
+  that the wider walk licenses is licensed on the exact sharing relation.
 - `Example.overlapping_leaves_collect_last`: the first disposed leaf keeps a shared object for its live sibling,
   and the last leaf collects it once every other member has released it.
 
@@ -258,6 +262,34 @@ theorem Reached.widen {small big : Lineage} {readers : Readers} {key : Key} {ori
 theorem Unreached.of_widen {small big : Lineage} {readers : Readers} {key : Key} {origin : Db}
     (cut : Truncates small big) (clear : Unreached big readers key origin) : Unreached small readers key origin :=
   fun reader reached => clear reader (Reached.widen cut reached)
+
+/-! ## Births that may share -/
+
+/-- `l`, walked with a relation that crosses every birth that shares the key, and possibly more. -/
+def Lineage.crossing (l : Lineage) (mayShare : Root → Key → Bool) : Lineage := { l with birthShares := mayShare }
+
+theorem Visits.past_gap {l : Lineage} {mayShare : Root → Key → Bool} {key : Key} {origin member : Db}
+    (shares : ∀ root, l.birthShares root key = true → mayShare root key = true)
+    (path : Visits l key origin member) : Visits (l.crossing mayShare) key origin member := by
+  induction path with
+  | here => exact .here
+  | up mem shared _ ih => exact .up (l := l.crossing mayShare) mem (shares _ shared) ih
+  | down mem shared _ ih => exact .down (l := l.crossing mayShare) mem (shares _ shared) ih
+
+theorem Reached.past_gap {l : Lineage} {mayShare : Root → Key → Bool} {readers : Readers} {key : Key}
+    {origin reader : Db} (shares : ∀ root, l.birthShares root key = true → mayShare root key = true)
+    (reached : Reached l readers key origin reader) : Reached (l.crossing mayShare) readers key origin reader := by
+  have same : counted (l.crossing mayShare) readers reader = counted l readers reader := by cases readers <;> rfl
+  unfold Reached at reached ⊢
+  rcases reached with ⟨path, root, held, hit⟩ | ⟨protects, b, mem, child, path, hit⟩
+  · exact Or.inl ⟨path.past_gap shares, root, by rw [same]; exact held, hit⟩
+  · exact Or.inr ⟨protects, b, mem, child,
+      path.elim (fun p => Or.inl (p.past_gap shares)) (fun p => Or.inr (p.past_gap shares)), hit⟩
+
+theorem Unreached.of_gap {l : Lineage} {mayShare : Root → Key → Bool} {readers : Readers} {key : Key} {origin : Db}
+    (shares : ∀ root, l.birthShares root key = true → mayShare root key = true)
+    (clear : Unreached (l.crossing mayShare) readers key origin) : Unreached l readers key origin :=
+  fun reader reached => clear reader (reached.past_gap shares)
 
 /-! ## Two leaves of one parent sharing one object -/
 

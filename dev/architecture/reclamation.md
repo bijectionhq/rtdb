@@ -404,6 +404,10 @@ A pending leaf retry keeps the original ordinary and final records while it sett
 The review intersects up to 8,192 requested keys with one birth index walk and sends the remainder through one historical walk, including erasure successors.
 Each hit moves a name out of the requested set, so early termination requires all requested names to have witnesses.
 A stream error aborts the review.
+A walk over successors is `Whole` or `Gapped` (`rtdb_blob::Walked`). It is gapped when an object is gone or cannot be opened, because only the keyring of an original names its replacement.
+What a gapped walk names counts as present, and what it does not name is unknown. A current root with a gap refuses. A birth with a gap may share every object, so the reach asks the neighbour, and it certifies no object as covered.
+A retirement record stays open over a gap. The pass closes neither the object that is gone nor an original that leads to it, unless the permanent record of its removal or the claim of an upload that never arrived accounts for it.
+A final retirement stores no seals. It deletes each replacement before its original and keeps the original while a replacement waits, so a crash between the two loses no name.
 The projected evidence is local to the batch and never enters a subsequent reach decision.
 For K kept names each stream starts at most ceil(K/8192) times, with logarithmic lookup in the batch.
 The inventory, expanded successors and both record observations still cost linear space in their sizes.

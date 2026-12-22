@@ -1,12 +1,68 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use rtdb_blob::key::ObjectKey;
 use rtdb_keys::names::UnitSeal;
 
-/// Visit sealed successors first so a retry can recover them from the original seals.
-pub(super) fn settlement_order(mut recorded: Vec<ObjectKey>, seals: &[(ObjectKey, UnitSeal)]) -> Vec<ObjectKey> {
+/// Visit sealed successors first so a retry can recover them from the original seals, and each replacement in `links`
+/// before the original that names it.
+pub(super) fn settlement_order(
+    mut recorded: Vec<ObjectKey>, seals: &[(ObjectKey, UnitSeal)], links: &[(ObjectKey, ObjectKey)],
+) -> Vec<ObjectKey> {
     let mut ordered: Vec<_> = seals.iter().map(|(key, _)| key)
         .filter(|key| !recorded.contains(key)).cloned().collect();
     ordered.append(&mut recorded);
-    ordered
+    let listed: BTreeSet<&ObjectKey> = ordered.iter().collect();
+    let mut replacements: BTreeMap<&ObjectKey, Vec<&ObjectKey>> = BTreeMap::new();
+    for (original, replacement) in links {
+        if listed.contains(replacement) { replacements.entry(original).or_default().push(replacement); }
+    }
+    let mut opened = BTreeSet::new();
+    let mut replacements_first = Vec::with_capacity(ordered.len());
+    for key in &ordered {
+        let mut stack = vec![(key, false)];
+        while let Some((key, followed)) = stack.pop() {
+            if followed {
+                replacements_first.push(key.clone());
+            } else if opened.insert(key) {
+                stack.push((key, true));
+                stack.extend(replacements.get(key).into_iter().flatten().map(|&replacement| (replacement, false)));
+            }
+        }
+    }
+    replacements_first
+}
+
+/// The originals that stay because a replacement they lead to has to wait, or because an object they lead to is gone and
+/// took the names behind it along.
+pub(super) struct Originals<'a> {
+    of: BTreeMap<&'a ObjectKey, Vec<&'a ObjectKey>>,
+    held: BTreeSet<&'a ObjectKey>,
+    unfollowed: BTreeSet<&'a ObjectKey>,
+}
+
+impl<'a> Originals<'a> {
+    pub(super) fn of(links: &'a [(ObjectKey, ObjectKey)], unfollowed: &'a [ObjectKey]) -> Self {
+        let mut of: BTreeMap<&ObjectKey, Vec<&ObjectKey>> = BTreeMap::new();
+        for (original, replacement) in links { of.entry(replacement).or_default().push(original); }
+        let mut originals = Self { of, held: BTreeSet::new(), unfollowed: BTreeSet::new() };
+        for object in unfollowed { originals.replacement_waits(object); }
+        originals.unfollowed = std::mem::take(&mut originals.held);
+        originals.unfollowed.extend(unfollowed);
+        originals
+    }
+
+    /// Holds every original that leads to `replacement`, over any number of links.
+    pub(super) fn replacement_waits(&mut self, replacement: &ObjectKey) {
+        let mut above: Vec<&'a ObjectKey> = self.of.get(replacement).cloned().unwrap_or_default();
+        while let Some(original) = above.pop() {
+            if self.held.insert(original) { above.extend(self.of.get(original).into_iter().flatten()); }
+        }
+    }
+
+    pub(super) fn holds(&self, original: &ObjectKey) -> bool { self.held.contains(original) }
+
+    /// Whether `object` is gone with the names behind it, or leads to such an object.
+    pub(super) fn leads_to_unfollowed(&self, object: &ObjectKey) -> bool { self.unfollowed.contains(object) }
 }
 
 #[cfg(test)]
@@ -21,7 +77,34 @@ mod tests {
         let successor = ObjectKey::new("successor").unwrap();
         let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
         let seals = [(second.clone(), seal), (successor.clone(), seal)];
-        let order = settlement_order(vec![first.clone(), second.clone()], &seals);
+        let order = settlement_order(vec![first.clone(), second.clone()], &seals, &[]);
         assert_eq!(order, vec![successor, first, second]);
+    }
+
+    #[test]
+    fn a_replacement_goes_before_its_original_and_holds_it_while_it_waits() {
+        let key = |name: &str| ObjectKey::new(name).unwrap();
+        let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
+        let links = [(key("original"), key("patch")), (key("patch"), key("replacement")), (key("replacement"), key("patch"))];
+        let seals = [(key("patch"), seal), (key("replacement"), seal)];
+        // The record itself can list a replacement after its original, and a loop of links ends.
+        let order = settlement_order(vec![key("original"), key("other")], &seals, &links[..2]);
+        assert_eq!(order, vec![key("replacement"), key("patch"), key("original"), key("other")]);
+        assert_eq!(settlement_order(vec![key("original"), key("replacement")], &seals[..1], &links[..2]),
+            vec![key("replacement"), key("patch"), key("original")]);
+        assert_eq!(settlement_order(vec![key("original")], &seals, &links).len(), 3);
+
+        let mut originals = Originals::of(&links, &[]);
+        assert!(!originals.holds(&key("original")));
+        originals.replacement_waits(&key("other"));
+        assert!(!originals.holds(&key("original")));
+        originals.replacement_waits(&key("replacement"));
+        assert!(originals.holds(&key("original")) && originals.holds(&key("patch")));
+        assert!(!originals.holds(&key("other")));
+
+        let gone = [key("replacement")];
+        let originals = Originals::of(&links[..2], &gone);
+        for held in ["original", "patch", "replacement"] { assert!(originals.leads_to_unfollowed(&key(held))); }
+        assert!(!originals.leads_to_unfollowed(&key("other")) && !originals.holds(&key("original")));
     }
 }

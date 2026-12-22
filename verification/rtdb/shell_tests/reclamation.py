@@ -234,8 +234,8 @@ class ReclamationShellTests(ShellCase):
             ("outside reach follows the same birth catalog tests for the original and its successors",
              "walk.follow(&mut probes, database, &candidates).await?;", ""),
             ("a sharing probe uses the birth catalog and historical erasure successors",
-             "self.catalog_matches(root, true, |object| wanted.contains(object)).await",
-             "self.catalog_matches(root, false, |object| wanted.contains(object)).await"),
+             "Ok(self.catalog_matches(root, true, |object| wanted.contains(object)).await?.may_hold())",
+             "Ok(*self.catalog_matches(root, true, |object| wanted.contains(object)).await?.seen())"),
             ("an unflushed loss keeps the selected projection when it changes the birth cause",
              "inherited.cut = inherited.loss_cut(lost);", "inherited.cut = fork.cut;"),
             ("an unflushed loss keeps the selected projection when it changes the birth cause",
@@ -338,7 +338,7 @@ class ReclamationShellTests(ShellCase):
             (law, "        probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());\n", ""),
             (law, "                    pending += 1;\n                    continue;\n", "                    pending += 1;\n"),
             (law, "if withdrawn.is_none() && !names_root {", "if false {"),
-            ("no file goes before the object of a released root", "RemovalDecision::Delete(_) if withdrawn.hold(&family.probes, &key).await => left = true,\n", ""),
+            ("no file goes before the object of a released root", "RemovalDecision::Delete(_) if withdrawn.hold(&family.probes, &key).await => {\n                        originals.replacement_waits(&key);\n                        left = true;\n                    }\n", ""),
             ("no file goes before the object of a released root",
              "                if withdrawn.hold(&family.probes, &key).await { continue; }\n", ""),
             ("no file goes before the object of a released root",
@@ -416,7 +416,7 @@ class ReclamationShellTests(ShellCase):
             (revision, "store.delete_tagged(&self.key, &self.tag).await?", "store.delete(&self.key).await?"),
             (revision, "merged.seals = self.seals.union(&other.seals).cloned().collect();", ""),
             ("retirement finishes only after settling the captured revision",
-             "if left || !settlement.finish().await? {", "if left {"),
+             "if left || !whole || !settlement.finish().await? {", "if left || !settlement.finish().await? {"),
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 
@@ -1071,13 +1071,16 @@ class ReclamationShellTests(ShellCase):
              "rtdb_reclaim::kept_covered_by_birth(&evidence, birth, batch)",
              "rtdb_reclaim::kept_covered_by_birth(&evidence, birth, &[])"),
             ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
-             ("RemovalDecision::Keep(_) => {\n"
+             ("RemovalDecision::Keep(KeepReason::LiveClaim) => {\n"
+              "                        originals.replacement_waits(&key);\n"),
+             "RemovalDecision::Keep(KeepReason::LiveClaim) => {\n"),
+            ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
+             ("                    if originals.holds(&key) {\n"
               "                        left = true;\n"
               "                        continue;\n"
-              "                    }"),
-             ("RemovalDecision::Keep(_) => {\n"
-              "                        left = true;\n"
-              "                    }")),
+              "                    }\n"), ""),
+            ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
+             "if originals.leads_to_unfollowed(&key) {", "if false {"),
             ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
              "RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {",
              "RemovalDecision::Keep(KeepReason::UnsettledRetirement) => {"),
@@ -1100,8 +1103,8 @@ class ReclamationShellTests(ShellCase):
              "self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });",
              "let _ = (owner, at, digest);"),
             ("birth sharing evidence reads the birth catalog with historical erasure successors",
-             ("let reached = self.probes.catalog_contains(root, true, key).await?;\n"
-              "                self.evidence.birth_historical_objects"), ("let reached = self.probes.catalog_contains(root, false, key).await?;\n"
+             ("let reached = self.probes.birth_names(root, key).await?;\n"
+              "                self.evidence.birth_historical_objects"), ("let reached = Walked::Whole(self.probes.catalog_contains(root, key).await?);\n"
                                                                              "                self.evidence.birth_historical_objects")),
             ("a swept database forgets its lineage and key series only over certified stored generations",
              "DisposalVerdict::Gone(condemned) => condemned,", "DisposalVerdict::Gone(_) => todo!(),"),
@@ -1591,8 +1594,8 @@ class ReclamationShellTests(ShellCase):
              "while let Some(id) = kernel_step::reach_step(&mut frontier, &mut visited, &successors) {",
              "while let Some(id) = frontier.pop() {"),
             ("reach walks its lineage only through kernel_step::reach_step",
-             "if !kernel_step::is_visited(&visited, parent) && evidence.birth_shares(incoming.root, key)? {",
-             "if evidence.birth_shares(incoming.root, key)? {"),
+             "if !kernel_step::is_visited(&visited, parent) && evidence.birth_may_share(incoming.root, key)? {",
+             "if !kernel_step::is_visited(&visited, parent) && evidence.birth_shares(incoming.root, key)? {"),
             ("reach walks its lineage only through kernel_step::reach_step",
              "            return Err(MissingEvidence::MemberRoots(start));\n", "            return Ok(None);\n"),
             ("a declared loss is certified only through its durable point, never past its volatile end",

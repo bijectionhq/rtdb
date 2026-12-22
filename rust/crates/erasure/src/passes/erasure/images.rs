@@ -363,7 +363,7 @@ impl Collector {
         if !unproven.is_empty() {
             let mut reach = BTreeSet::new();
             let roots: Vec<_> = roots.iter().map(|&(owner, at, digest)| db_root(owner, at, digest)).collect();
-            reach_catalogs_in(&self.storage, &roots, &mut reach, false).await?;
+            reach_catalogs_in(&self.storage, &roots, &mut reach).await?;
             for (key, held) in unproven {
                 // A claim outlives an upload that never arrived, and the upload can still arrive.
                 if !reach.contains(&key) {

@@ -1409,12 +1409,53 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
 
     let err = reclamation
         .settle_retired_objects(
-            &mut family, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &claims, &std::collections::BTreeSet::new(),
+            &mut family, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &crate::passes::erasure::Replaced::default(), &claims, &std::collections::BTreeSet::new(),
         )
         .await
         .unwrap_err();
     assert_eq!(err.code.name, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign database object must not be deleted");
+}
+
+/// A retired object that is gone answers for its replacements only where its removal is on record. Until then the record
+/// that names it stays, and what the pass can name still goes.
+#[tokio::test]
+async fn a_retired_object_lost_without_a_removal_keeps_its_record_open() {
+    use crate::passes::erasure::retirement_successors;
+    use rtdb_unit_store::publication::claims::{ClaimName, Claimant};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let collection = CollectionRecords::new(&store);
+    let object = |name: &str| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap();
+    let (lost, present) = (object("lost"), object("present"));
+    for key in [&lost, &present] { cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"bytes")).await; }
+    delete_missing_ok(&store, &lost).await.unwrap();
+
+    let none = std::collections::BTreeMap::new();
+    let walked = retirement_successors(&store, &store, vec![lost.clone(), present.clone()], &none).await.unwrap();
+    assert!(walked.is_gapped());
+    assert_eq!(walked.seen().objects, vec![lost.clone(), present.clone()]);
+    assert_eq!(walked.seen().unfollowed, vec![lost.clone()]);
+
+    let record = Retirement::from_keys(1, [0; 32], [lost.clone(), present.clone()], []).unwrap();
+    collection.write_retirement(CHILD, &record).await.unwrap();
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    for _ in 0..2 {
+        let collected = pass.collect_db(&cell.observer(CHILD)).await.unwrap();
+        assert_eq!(collected.pending, 1, "the record cannot say what the lost object led to");
+        assert!(!cell.raw.holds(&present).await);
+        assert_eq!(store.retirement_state(&lost).await.unwrap(), RetirementState::Open);
+        assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
+    }
+
+    // An upload that no root named has no replacement, so its claim answers for it.
+    let unsent = object("unsent");
+    ClaimName { database: CHILD, claimant: Claimant::LogTail { position: 1, projected: 0 }, ring: None, object: unsent.clone() }
+        .publish(&store).await.unwrap();
+    let claims = collection.claims(CHILD).await.unwrap();
+    assert!(!retirement_successors(&store, &store, vec![unsent.clone()], &claims).await.unwrap().is_gapped());
+    assert!(retirement_successors(&store, &store, vec![unsent], &none).await.unwrap().is_gapped());
 }
 
 #[tokio::test]

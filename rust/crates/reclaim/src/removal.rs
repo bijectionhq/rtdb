@@ -529,7 +529,7 @@ mod tests {
         member(&mut reach_evidence, child, BTreeSet::from([child_root]));
         reach_evidence.root_objects.insert(child_root, BTreeSet::from([shared_key.clone()]));
         reach_evidence.birth_index_pages.insert(birth_root, BTreeSet::new());
-        reach_evidence.birth_historical_objects.insert(birth_root, BTreeSet::from([shared_key.clone()]));
+        reach_evidence.birth_historical_objects.insert(birth_root, rtdb_blob::Walked::Whole(BTreeSet::from([shared_key.clone()])));
         reach_evidence.outgoing_births.insert(DB, listed(vec![BirthReference { database: child, root: birth_root }]));
         reach_evidence.incoming_birth.insert(child, BirthReference { database: DB, root: birth_root });
 

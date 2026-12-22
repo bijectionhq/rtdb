@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_blob::{Dated, Listing, ReadSince, key::ObjectKey};
+use rtdb_blob::{Dated, Listing, ReadSince, Walked, key::ObjectKey};
 use uuid::Uuid;
 
 use crate::{
@@ -42,7 +42,9 @@ pub struct ReachEvidence {
     pub fork_pins: BTreeMap<Uuid, BTreeSet<CatalogRoot>>,
     pub root_objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
     pub birth_index_pages: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
-    pub birth_historical_objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
+    /// What each birth catalog names, with the replacements that erases recorded for it. An original that was collected
+    /// leaves a gap, because only its keyring named its replacement.
+    pub birth_historical_objects: BTreeMap<CatalogRoot, Walked<BTreeSet<ObjectKey>>>,
     pub incoming_birth: BTreeMap<Uuid, BirthReference>,
     /// Each member's births. A member without a whole list is missing evidence, never one without children.
     pub outgoing_births: BTreeMap<Uuid, Listing<Vec<BirthReference>>>,
@@ -77,7 +79,7 @@ impl ReachEvidence {
         referenced_objects: impl IntoIterator<Item = ObjectKey>,
     ) {
         self.birth_index_pages.entry(birth).or_default().insert(manifest_key.clone());
-        let shared = self.birth_historical_objects.entry(birth).or_default();
+        let shared = self.birth_historical_objects.entry(birth).or_default().seen_mut();
         shared.insert(manifest_key);
         shared.extend(referenced_objects);
     }
@@ -97,9 +99,17 @@ impl ReachEvidence {
         Ok(pages.contains(key))
     }
 
+    /// Whether the birth catalog names `key`. A gap answers no, so nothing is certified as covered by it.
     fn birth_shares(&self, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
         let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;
-        Ok(objs.contains(key))
+        Ok(objs.seen().contains(key))
+    }
+
+    /// Whether the birth catalog names `key` or could name it. The walk asks one more member after a yes, and only a
+    /// root or a page of that member keeps the object, so a gap costs reads and never an answer.
+    fn birth_may_share(&self, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
+        let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;
+        Ok(objs.is_gapped() || objs.seen().contains(key))
     }
 }
 
@@ -149,7 +159,7 @@ pub fn reach(
                 return Ok(Some(member));
             }
             let parent = member_id(&mut members, &mut ids, incoming.database);
-            if !kernel_step::is_visited(&visited, parent) && evidence.birth_shares(incoming.root, key)? {
+            if !kernel_step::is_visited(&visited, parent) && evidence.birth_may_share(incoming.root, key)? {
                 successors.push(parent);
             }
         }
@@ -158,7 +168,7 @@ pub fn reach(
                 return Ok(Some(child.database));
             }
             let id = member_id(&mut members, &mut ids, child.database);
-            if !kernel_step::is_visited(&visited, id) && evidence.birth_shares(child.root, key)? {
+            if !kernel_step::is_visited(&visited, id) && evidence.birth_may_share(child.root, key)? {
                 successors.push(id);
             }
         }
@@ -239,7 +249,7 @@ mod tests {
         member(&mut evidence, CHILD, BTreeSet::new());
         evidence.root_objects.insert(PARENT_ROOT, BTreeSet::from([key("shared"), key("private")]));
         evidence.birth_index_pages.insert(BIRTH, BTreeSet::from([key("birth-page")]));
-        evidence.birth_historical_objects.insert(BIRTH, BTreeSet::from([key("shared")]));
+        evidence.birth_historical_objects.insert(BIRTH, Walked::Whole(BTreeSet::from([key("shared")])));
         evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
         evidence.outgoing_births.insert(PARENT, listed(vec![BirthReference { database: CHILD, root: BIRTH }]));
 
@@ -347,7 +357,7 @@ mod tests {
         evidence.root_objects.insert(SIBLING_ROOT, BTreeSet::from([key("shared")]));
         for birth in [BIRTH, SIBLING_BIRTH] {
             evidence.birth_index_pages.insert(birth, BTreeSet::new());
-            evidence.birth_historical_objects.insert(birth, BTreeSet::from([key("shared")]));
+            evidence.birth_historical_objects.insert(birth, Walked::Whole(BTreeSet::from([key("shared")])));
         }
         evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
         evidence.incoming_birth.insert(SIBLING, BirthReference { database: PARENT, root: SIBLING_BIRTH });
@@ -372,6 +382,28 @@ mod tests {
         assert_eq!(removal(&evidence, CHILD, ReachReaders::OtherThan(CHILD)),
             Ok(RemovalDecision::Keep(KeepReason::ReachableBy(SIBLING))));
         assert_eq!(reach(&evidence, CHILD, &key("shared"), ReachReaders::Live), Ok(Some(SIBLING)));
+    }
+
+    /// A parent's cold offload stored the descriptor that its erase had replaced, so its root names the replacement and
+    /// not the original. The original was collected, and with it the only link from the birth to the replacement.
+    #[test]
+    fn a_root_that_names_a_replacement_directly_keeps_it_after_its_original_went() {
+        let replacement = key("replacement");
+        let mut evidence = ReachEvidence::default();
+        member(&mut evidence, PARENT, BTreeSet::from([PARENT_ROOT]));
+        member(&mut evidence, CHILD, BTreeSet::new());
+        evidence.root_objects.insert(PARENT_ROOT, BTreeSet::from([replacement.clone()]));
+        evidence.birth_index_pages.insert(BIRTH, BTreeSet::new());
+        evidence.birth_historical_objects.insert(BIRTH, Walked::Gapped(BTreeSet::from([key("original")]), ()));
+        evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
+        evidence.outgoing_births.insert(PARENT, listed(vec![BirthReference { database: CHILD, root: BIRTH }]));
+        for readers in [ReachReaders::Any, ReachReaders::OtherThan(CHILD), ReachReaders::Live] {
+            assert_eq!(reach(&evidence, CHILD, &replacement, readers), Ok(Some(PARENT)));
+        }
+        // The gap makes the walk ask the parent. It keeps nothing that no root names.
+        assert_eq!(reach(&evidence, CHILD, &key("unnamed"), ReachReaders::Any), Ok(None));
+        // Nor does it certify that the birth covers what it could not list.
+        assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[replacement]), Ok(false));
     }
 
     #[test]

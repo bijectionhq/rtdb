@@ -392,14 +392,11 @@ impl DomainJobs {
     }
 
     /// The catalog `root` of `db_id` names, home's or the shard's own catalog it lies in ([`JobRoot::top_page`]), reading its files
-    /// through the successors `db_id` follows, as its writer's head does, or `None` once collection has removed it.
+    /// through the successors `db_id` follows, as its writer's head does, or `None` once collection has removed it. A root
+    /// that the register still names and whose object is missing is a fault: answering `None` would offer no work, and an
+    /// owed erase or rewrite would look finished.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
-        let records = CollectionRecords::new(self.store.as_ref());
-        if records.is_disposed(db_id).await? || !records.read_root_register(db_id).await?
-            .is_some_and(|cut| cut.root_published().any(|id| id == (root.through, root.digest)))
-        {
-            return Ok(None);
-        }
+        if !self.root_registered(db_id, root).await? { return Ok(None); }
         let name = root.top_page(db_id);
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, Arc::clone(&self.store), names, Arc::clone(&self.page_cache), self.head_codec).await {
@@ -411,9 +408,16 @@ impl DomainJobs {
                 };
                 Ok(Some(Arc::new(catalog.with_successors(successors))))
             }
-            Err(error) if error.category() == AnomalyCategory::NotFound => Ok(None),
+            // Collection withdraws a root from the register before it takes an object of the root.
+            Err(error) if error.category() == AnomalyCategory::NotFound && !self.root_registered(db_id, root).await? => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    async fn root_registered(&self, db_id: Uuid, root: JobRoot) -> Result<bool> {
+        let records = CollectionRecords::new(self.store.as_ref());
+        Ok(!records.is_disposed(db_id).await? && records.read_root_register(db_id).await?
+            .is_some_and(|cut| cut.root_published().any(|id| id == (root.through, root.digest))))
     }
 
     /// The compactions `root` of `db_id` offers, as requests a worker can build, each recording the erase ledgers of
@@ -1706,6 +1710,12 @@ mod tests {
         assert!(disabled.cold_tier_policy().is_none());
         assert!(disabled.compaction_requests(database, root1).await?.is_empty());
         assert!(disabled.cold_offload_requests(database, root2).await?.is_empty());
+
+        // A registered root whose object is missing is a fault, and never a root without work.
+        let damaged = Uuid::from_u128(0xda3a6ed);
+        records.write_root_register(damaged, 1, [(2, root_ref.digest)], []).await?;
+        let refused = jobs.root_catalog(damaged, root1).await.err().expect("the register still names the root");
+        assert_eq!(refused.category(), AnomalyCategory::NotFound);
         Ok(())
     }
 }
