@@ -123,6 +123,10 @@ impl ReplacementRoot for CountingRoot {
         Ok(Sha256::digest(replacement.as_bytes()).into())
     }
 
+    async fn inherit(&self, replacement: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
+        rtdb_lineage::lineage_secrets::inherit_birth(&self.units, replacement, founder, replaced).await
+    }
+
     async fn bear(&self, birth: &ReplacementBirth<'_>) -> Result<[u8; 32]> {
         assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&self.units, birth.replacement).await?, birth.binding.lineage);
         self.born.lock().insert(birth.replacement);

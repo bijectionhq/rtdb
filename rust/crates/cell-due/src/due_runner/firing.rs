@@ -282,6 +282,16 @@ impl DueRunner {
                 }
                 DuePurpose::ForkEdge { parent, attempt, at_micros: expires_at }
             }
+            DueKind::LateBirth => {
+                let payload = timers.marker_name(claimed).await?.ok_or_else(|| malformed("late birth"))?;
+                let (attempt, at_micros) = payload.split_once(':')
+                    .and_then(|(attempt, at)| Some((Uuid::try_parse(attempt).ok()?, at.parse::<i64>().ok()?)))
+                    .ok_or_else(|| malformed("late birth"))?;
+                if marker.id != format!("{}.{}", db()?, attempt.simple()) {
+                    return Err(malformed("late birth attempt"));
+                }
+                DuePurpose::LateBirth { attempt, at_micros }
+            }
             DueKind::ForkStaging => {
                 let attempt = timers.marker_name(claimed).await?.ok_or_else(|| malformed("staging attempt"))?;
                 let id = Uuid::try_parse(&attempt).map_err(|_| malformed("staging attempt"))?;

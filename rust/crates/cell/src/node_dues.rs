@@ -70,7 +70,8 @@ pub trait PoolDueWork: Send + Sync {
         &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::timestamp::Timestamp,
     ) -> Result<bool>;
     /// Removes what a birth attempt wrote for `db` after its disposal finished. Does nothing for any other database.
-    async fn withdraw_late_birth(&self, db: Db) -> Result<()>;
+    /// Answers false while the disposal is under way, which reads both records and then can no longer remove them.
+    async fn withdraw_late_birth(&self, db: Db) -> Result<bool>;
     /// Drains and settles an abandoned fork staging attempt (T9a). Returns [`FireOutcome::NotYet`]
     /// when logical closure completed while unfenced provider handles still retain durable physical
     /// reclamation obligations, or [`FireOutcome::Done`] once the attempt is physically settled.
@@ -627,9 +628,13 @@ impl PoolDueWork for NodePoolDueWork {
             .await
     }
 
-    async fn withdraw_late_birth(&self, db: Db) -> Result<()> {
+    async fn withdraw_late_birth(&self, db: Db) -> Result<bool> {
         let store = self.databases.opener().store();
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref()).withdraw_late_birth(db.0).await.map(drop)
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref());
+        // Read first: a disposal admitted after this sweeps the records itself, since the attempt writes no more.
+        if records.is_disposed(db.0).await? { return Ok(false); }
+        records.withdraw_late_birth(db.0).await?;
+        Ok(true)
     }
 
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome> {
@@ -1139,6 +1144,16 @@ impl DueExecutor for NodeDueExecutor {
                     Db(*parent), db, *attempt, rtdb_value::timestamp::Timestamp(lo),
                 ).await?;
                 Ok(if closed { FireOutcome::Done } else { FireOutcome::NotYet })
+            }
+            DuePurpose::LateBirth { at_micros, .. } => {
+                let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
+                if !rtdb_value::lapse::lapsed(
+                    rtdb_value::timestamp::Timestamp(*at_micros),
+                    Some(rtdb_value::timestamp::Timestamp(lo)),
+                ) {
+                    return Ok(FireOutcome::NotYet);
+                }
+                Ok(if self.work.withdraw_late_birth(db).await? { FireOutcome::Done } else { FireOutcome::NotYet })
             }
             DuePurpose::ForkStaging { attempt, .. } => {
                 let attempt_id = Uuid::parse_str(attempt).map_err(|_| staging_pending())?;

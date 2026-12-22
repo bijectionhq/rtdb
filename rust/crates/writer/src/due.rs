@@ -284,6 +284,9 @@ pub enum DuePurpose {
     Fork { at_micros: i64 },
     /// Pool-level lifecycle hygiene: close an abandoned fork edge attempt on `parent` once keeper time passes `at_micros`.
     ForkEdge { parent: Uuid, attempt: Uuid, at_micros: i64 },
+    /// Pool-level lifecycle hygiene: take back what a birth attempt wrote for a database that was disposed meanwhile, once
+    /// keeper time passes `at_micros` and the attempt can write no more.
+    LateBirth { attempt: Uuid, at_micros: i64 },
     /// Pool-level lifecycle hygiene: collect an abandoned fork staging attempt (T9a).
     ForkStaging { attempt: String, at_micros: i64 },
     /// Pool-level disposal of a dropped database.
@@ -309,6 +312,7 @@ impl DuePurpose {
                 | Self::Unbound { .. }
                 | Self::Fork { .. }
                 | Self::ForkEdge { .. }
+                | Self::LateBirth { .. }
                 | Self::ForkStaging { .. }
                 | Self::Dispose { .. }
                 | Self::Awake { .. }
@@ -333,6 +337,7 @@ impl DuePurpose {
             Self::Unbound { .. } => DueKey::Unbound,
             Self::Fork { .. } => DueKey::Fork,
             Self::ForkEdge { parent, attempt, .. } => DueKey::ForkEdge { parent: *parent, attempt: *attempt },
+            Self::LateBirth { attempt, .. } => DueKey::LateBirth { attempt: *attempt },
             Self::ForkStaging { attempt, .. } => DueKey::ForkStaging { attempt: attempt.clone() },
             Self::Dispose { .. } => DueKey::Dispose,
             Self::Awake { .. } => DueKey::Awake,
@@ -372,6 +377,9 @@ impl DuePurpose {
             (Self::ForkEdge { parent, attempt, at_micros: a }, Self::ForkEdge { at_micros: b, .. }) => {
                 Self::ForkEdge { parent, attempt, at_micros: a.min(b) }
             }
+            (Self::LateBirth { attempt, at_micros: a }, Self::LateBirth { at_micros: b, .. }) => {
+                Self::LateBirth { attempt, at_micros: a.min(b) }
+            }
             (Self::ForkStaging { attempt, at_micros: a }, Self::ForkStaging { at_micros: b, .. }) => {
                 Self::ForkStaging { attempt, at_micros: a.min(b) }
             }
@@ -409,6 +417,7 @@ pub enum DueKey {
     Unbound,
     Fork,
     ForkEdge { parent: Uuid, attempt: Uuid },
+    LateBirth { attempt: Uuid },
     ForkStaging { attempt: String },
     Dispose,
     Awake,

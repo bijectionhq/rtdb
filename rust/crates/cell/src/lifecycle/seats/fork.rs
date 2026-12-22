@@ -899,15 +899,22 @@ impl Seats {
     /// cluster consistency and the pool's clock bounds: fork expiry and cell-level idle
     /// reclamation rely on it without needing any held database.
     pub async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
-        let witnessed = rtdb_log::KeeperTime::new(&self.own.database(uuid::Uuid::nil()))
-            .witness_scope_for_policy(minimum.into_inner())
-            .await
-            .map_err(|error| {
-                Anomaly::from_code(
-                    rtdb_cell_records::errors::WITNESS_UNCHECKED,
-                    format!("The keepers' time witness for fork expiry does not check ({error}); retry"),
-                )
-            })?;
-        rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed)
+        fork_time(&self.own, minimum).await
     }
+}
+
+/// The time of `pool`'s keepers, which every pool-level timer of a birth is armed and fired by.
+pub async fn fork_time(
+    pool: &rtdb_log::PoolLog, minimum: rtdb_cell_records::timing::ValidatedClockBounds,
+) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    let witnessed = rtdb_log::KeeperTime::new(&pool.database(uuid::Uuid::nil()))
+        .witness_scope_for_policy(minimum.into_inner())
+        .await
+        .map_err(|error| {
+            Anomaly::from_code(
+                rtdb_cell_records::errors::WITNESS_UNCHECKED,
+                format!("The keepers' time witness for fork expiry does not check ({error}); retry"),
+            )
+        })?;
+    rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed)
 }

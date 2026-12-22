@@ -316,7 +316,7 @@ async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Poo
     registers.fired_dues().forget_database(pool, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
-        if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::ForkStaging) {
+        if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::LateBirth | DueKind::ForkStaging) {
             timers.clear_disposed(&marker).await?;
         }
     }
@@ -725,7 +725,7 @@ impl RegisterDisposer<'_> {
     async fn forget_disposed_timers(&self, pool: &Pool, db: Db) -> Result<()> {
         let timers = self.0.timers();
         for marker in timers.markers_of(pool, &db.to_string()).await? {
-            if marker.db() == Some(db) && !matches!(marker.kind, DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::ForkStaging) {
+            if marker.db() == Some(db) && !matches!(marker.kind, DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::LateBirth | DueKind::ForkStaging) {
                 timers.clear_disposed(&marker).await?;
             }
         }

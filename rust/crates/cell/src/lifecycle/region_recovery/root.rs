@@ -9,16 +9,18 @@
 //! `SucceedsLoss { lost: source, start: At(point) }` at position one, on the stream aligned at the certified cut.
 //! The committed birth digest is the digest of the birth root's bytes, which the head names.
 
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::{Refusal, RootBasis, WriteError};
 use rtdb_domain::names::CellName;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
-use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
+use rtdb_keys::family_head::recovery::{image::{CertifiedImage, ImageBinding}, replaced::ReplacedRegions};
+use rtdb_lineage::lineage_secrets::inherit_birth;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_store::register::{Cell, Db};
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
+use rtdb_cell_records::records::Pool;
 use rtdb_row_deadlines::InheritedDeadlines;
 use uuid::Uuid;
 use rtdb_log::{PoolLog, log_error, write_error};
@@ -26,13 +28,15 @@ use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
 use super::history::ReplacementRoot;
 use super::installer::ReplacementBirth;
-use crate::{databases::WriterDatabases, lifecycle::birth_deadlines};
+use crate::{databases::WriterDatabases, lifecycle::{birth_deadlines, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, fork_time}}};
 
 /// Passive Object over this Cell's writer storage domain and its pool's log.
 ///
 /// An import arms no birth timer. That timer ends a database that no name binds, and a lost source can be imported into
 /// one replacement only, so ending an unfinished one would lose the source for good. The import record in Control stays
 /// claimed until a retry of the same import installs it, however late.
+/// What an attempt writes for a replacement that another one bore, and that was disposed since, is taken back by a timer of
+/// its own ([`Self::recording`]).
 pub struct ImportedRoots {
     cell: Cell,
     databases: Arc<dyn WriterDatabases>,
@@ -51,6 +55,35 @@ impl ImportedRoots {
 
     fn realm(&self) -> Result<CellName> {
         CellName::try_from(self.cell.as_str().to_owned())
+    }
+
+    /// Runs `write`, which records `replacement` in its family or publishes its birth root. The attempt can crash after it,
+    /// or stall until the replacement is disposed, and nobody else would remove what it wrote. So a timer is armed first
+    /// ([`DueKind::LateBirth`]) that takes both records of a disposed database back. The write ends before the timer fires,
+    /// by more than a request it sent last can still take to land.
+    async fn recording<T>(&self, replacement: Uuid, write: impl Future<Output = Result<T>> + Send) -> Result<T> {
+        let opener = self.databases.opener();
+        let armed = async {
+            let now = fork_time(&self.log, rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+            let expires_at = now.hi_micros().saturating_add(i64::try_from(BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX));
+            let attempt = crate::fresh_uuid(opener.store().keys().entropy().as_ref())?;
+            let wall = opener.settings().wall.now().as_millis().max(0);
+            let mut marker = DueMarker::of_db(
+                Pool::new(self.log.database(replacement).db.pool.name.as_str()),
+                wall.saturating_add(rtdb_cell_records::timing::millis(BIRTH_BOUND)), DueKind::LateBirth, Db(replacement),
+            );
+            marker.id = format!("{}.{}", Db(replacement), attempt.simple());
+            self.registers.timers().arm_named(&marker, &self.node, Some(&format!("{attempt}:{expires_at}"))).await?;
+            write.await
+        };
+        // Polled first, so an attempt that slept past its bound issues no further write. The arm spends the same bound.
+        tokio::select! {
+            biased;
+            () = opener.settings().monotonic.sleep(BIRTH_BOUND.saturating_sub(BIRTH_IN_FLIGHT)) => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::ACT_OUTCOME, "The import attempt outlived its bound; retry",
+            )),
+            written = armed => written,
+        }
     }
 
     /// The replacement's published birth root, if any: the same import's on a retry, refused otherwise.
@@ -74,6 +107,14 @@ impl ReplacementRoot for ImportedRoots {
         Ok(logkeeper_contract::root_digest(&cold.root))
     }
 
+    async fn inherit(&self, replacement: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
+        let storage = self.databases.opener();
+        self.recording(replacement, async {
+            if storage.disposal_admitted(replacement).await? { return Err(disposed(replacement)); }
+            inherit_birth(storage.store().as_ref(), replacement, founder, replaced).await
+        }).await
+    }
+
     async fn bear(&self, birth: &ReplacementBirth<'_>) -> Result<[u8; 32]> {
         let ReplacementBirth { source, replacement, point, binding, image, .. } = birth;
         if image.database() != *source || *binding != image.binding(binding.certificate_digest)
@@ -88,13 +129,17 @@ impl ReplacementRoot for ImportedRoots {
             Some(published) => published,
             None => {
                 if storage.disposal_admitted(*replacement).await? {
-                    // This attempt outlived the replacement that another one bore, and has recorded its birth in the
-                    // family again. A record of a disposed database would hold every erase of the family open.
+                    // This attempt outlived the replacement that another one bore. Its timer takes the birth record back too.
                     CollectionRecords::new(storage.store().as_ref()).withdraw_late_birth(*replacement).await?;
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{replacement} is disposed")));
+                    return Err(disposed(*replacement));
                 }
                 let cold = storage.import_image(*replacement, image, binding, &self.realm()?).await?;
-                match put_birth_root(storage.store().as_ref(), *replacement, &cold, None).await {
+                // The import has no bound in time, so the root is published by an attempt of its own.
+                let published = self.recording(*replacement, async {
+                    if storage.disposal_admitted(*replacement).await? { return Err(disposed(*replacement)); }
+                    put_birth_root(storage.store().as_ref(), *replacement, &cold, None).await
+                }).await;
+                match published {
                     Ok(()) => cold,
                     // A concurrent attempt published first: its root is the birth.
                     Err(error) => self.published(*replacement, binding, image).await?.ok_or(error)?,
@@ -122,6 +167,10 @@ impl ReplacementRoot for ImportedRoots {
     }
 }
 
+fn disposed(replacement: Uuid) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{replacement} is disposed"))
+}
+
 fn another_birth() -> Anomaly {
     Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "The replacement database was born for another regional import")
 }
@@ -137,7 +186,7 @@ pub(in crate::lifecycle) mod tests {
         Bucket, Generation, Object, RecoveryImage, RecoveryImageBuilder, RegionalKey,
         image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
     };
-    use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
+    use rtdb_keys::family_head::recovery::replaced::ReplacedRegion;
     use rtdb_keys::keyrings::LineageKey;
     use rtdb_reclaim_ledger::collection::DisposalEnd;
     use rtdb_value::timestamp::Timestamp;
@@ -245,10 +294,15 @@ pub(in crate::lifecycle) mod tests {
         cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
         let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", image.cut().1.system_time).unwrap();
         let regions = ReplacedRegions::default().followed_by(lost.clone()).unwrap();
-        rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), REPLACEMENT, SOURCE, &regions).await.unwrap();
+        let registers = DueStore::in_memory();
         let roots = ImportedRoots::new(Cell::new("cell"), Arc::new(Databases {
             opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
-        }), cell.logs().observer_pool(), DueStore::in_memory(), "node-1".into());
+        }), cell.logs().observer_pool(), registers.clone(), "node-1".into());
+        roots.inherit(REPLACEMENT, SOURCE, &regions).await.unwrap();
+        let pool = Pool::new(cell.logs().observer(REPLACEMENT).db.pool.name.as_str());
+        let armed = async |database: Uuid| registers.timers().markers_of(&pool, &Db(database).to_string()).await.unwrap()
+            .into_iter().filter(|marker| marker.kind == DueKind::LateBirth).count();
+        assert_eq!(armed(REPLACEMENT).await, 1, "the birth record has an owner before it is written");
         let binding = image.binding([9; 32]);
         let birth = |replacement| ReplacementBirth {
             source: SOURCE, lost: &lost, replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,
@@ -278,6 +332,9 @@ pub(in crate::lifecycle) mod tests {
         let tombstones = records.tombstones(spent).await.unwrap();
         assert!(records.prepare_disposal_completion(&tombstones[0]).await.unwrap());
         records.forget_tombstones(tombstones).await.unwrap();
+        assert_eq!(roots.inherit(spent, SOURCE, &regions).await.unwrap_err().code, rtdb_cell_records::errors::PLANNED_ENDED);
+        assert!(!rtdb_lineage::lineage_secrets::has_birth(cell.store().as_ref(), spent).await.unwrap());
+        assert_eq!(armed(spent).await, 1, "the check and the write are two steps, so the timer stands beside a refusal too");
         rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), spent, SOURCE, &regions).await.unwrap();
         assert_eq!(roots.bear(&birth(spent)).await.unwrap_err().code, rtdb_cell_records::errors::PLANNED_ENDED);
         assert!(!rtdb_lineage::lineage_secrets::has_birth(cell.store().as_ref(), spent).await.unwrap());

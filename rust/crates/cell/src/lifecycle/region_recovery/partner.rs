@@ -28,7 +28,7 @@ use rtdb_keys::family_head::recovery::{
 use logkeeper_contract::OnlineBounds;
 use rtdb_log::database_scope::PoolLog;
 use rtdb_lineage::lineage_secrets::{
-    KeyHomeLineageSecrets, RegionDestruction, family_root, inherit_birth, lineage_of, record_region_destruction,
+    KeyHomeLineageSecrets, RegionDestruction, family_root, lineage_of, record_region_destruction,
 };
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
@@ -200,7 +200,7 @@ impl ReplacementPlane {
         let bound = binding.digest()?;
         let replaced = image.base().replaced.followed_by((*lost).clone())?;
         self.families.adopt(lineage).await?;
-        inherit_birth(&self.units, *replacement, lineage.founder(), &replaced).await?;
+        self.root.inherit(*replacement, lineage.founder(), &replaced).await?;
         let committed_birth_digest = self.root.bear(&birth).await?;
         self.require_inherited_lineage(*replacement, binding.lineage).await?;
         Ok(PartnerBirth {

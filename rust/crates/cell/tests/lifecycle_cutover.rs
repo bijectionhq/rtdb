@@ -1321,6 +1321,7 @@ struct RecordingPoolWork {
     staging_held: Mutex<bool>,
     /// Whether fork staging collection still owes unfenced physical obligations (`LogicallyClosed`).
     fork_staging_pending: Mutex<bool>,
+    disposal_under_way: Mutex<std::collections::BTreeSet<Db>>,
 }
 
 #[async_trait]
@@ -1371,9 +1372,9 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("close_fork_edge_attempt:{parent}->{child}:{attempt}"));
         Ok(true)
     }
-    async fn withdraw_late_birth(&self, db: Db) -> Result<()> {
+    async fn withdraw_late_birth(&self, db: Db) -> Result<bool> {
         self.ops.lock().push(format!("withdraw_late_birth:{db}"));
-        Ok(())
+        Ok(!self.disposal_under_way.lock().contains(&db))
     }
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
@@ -1807,4 +1808,17 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     );
     assert!(work.ops.lock().iter().any(|op| op == &format!("close_fork_edge_attempt:{parent}->{unborn}:{attempt}")));
     assert_eq!(withdrawn(unborn), 2, "a fork attempt's own timer takes back what it wrote last");
+
+    // The timer of an import attempt ends no database. It waits out the attempt, and then a disposal that is under way.
+    let imported = Db(Uuid::from_u128(806));
+    heads.insert_live(imported, 1, 5, 1);
+    let late = DuePurpose::LateBirth { attempt, at_micros: 7_000 };
+    assert_eq!(runner.fire_purpose(imported, &late).await.unwrap(), FireOutcome::NotYet);
+    assert_eq!(withdrawn(imported), 0);
+    *heads.fork_time_lo.lock() = 7_000;
+    work.disposal_under_way.lock().insert(imported);
+    assert_eq!(runner.fire_purpose(imported, &late).await.unwrap(), FireOutcome::NotYet);
+    work.disposal_under_way.lock().clear();
+    assert_eq!(runner.fire_purpose(imported, &late).await.unwrap(), FireOutcome::Done);
+    assert!(matches!(heads.heads.lock().get(&imported).unwrap().3, Standing::Live { .. }));
 }

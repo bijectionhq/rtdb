@@ -80,6 +80,9 @@ pub enum DueKind {
     /// `fork_edge/<C>`: armed before a fork opens its edge, naming the parent. Close the edge and release its hold:
     /// by then `C` never bound, ended, or bound and only the edge's own close failed.
     ForkEdge,
+    /// `late_birth/<db>`: armed before an attempt writes a birth record or birth root that no fork edge and no unbound
+    /// timer covers. Take both back if the database was disposed meanwhile. Unlike `Unbound` it ends no database.
+    LateBirth,
     /// `dispose/<db>`: armed before a drop; drives disposal by reachability.
     Dispose,
     /// An erasure's puncture deadline, `erase_by − L_key`. Armed before the erase is acknowledged.
@@ -120,8 +123,8 @@ const _: () = {
 };
 
 impl DueKind {
-    pub const ALL: [Self; 19] = [
-        Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Erasure,
+    pub const ALL: [Self; 20] = [
+        Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal,
         Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::AfterErase, Self::ScopeJob, Self::Restore,
     ];
@@ -133,6 +136,7 @@ impl DueKind {
             Self::Fork => "fork",
             Self::ForkStaging => "fork_staging",
             Self::ForkEdge => "fork_edge",
+            Self::LateBirth => "late_birth",
             Self::Dispose => "dispose",
             Self::Erasure => "erasure",
             Self::Collect => "collect",
@@ -159,7 +163,7 @@ impl DueKind {
             Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
-            | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
+            | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
         }
     }
 
@@ -176,7 +180,7 @@ impl DueKind {
             // The successor of a refused loss waits until the head of the lost database moves on. That can be lawful, has no
             // bound, and can need a person.
             Self::Unbound => Some(Told { after: DAY, every: Some(7 * DAY) }),
-            Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::Dispose | Self::Collect
+            Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
             | Self::Maintenance | Self::IndexExpiry | Self::Sweep | Self::PinExpiry | Self::RegisterDisposal
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
         }
@@ -184,7 +188,7 @@ impl DueKind {
 
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
-        matches!(self, Self::ForkStaging | Self::ForkEdge | Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
+        matches!(self, Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
             | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry)
     }
 }
@@ -671,7 +675,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     let untokened = marker.id == marker.subject();
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
-        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)
+        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }

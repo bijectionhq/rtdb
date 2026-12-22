@@ -21,7 +21,7 @@ use rtdb_cell_records::records::{ControlFamily, ControlRecords, NamedRecord, Poo
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
-use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}, replaced::{DestroyedRegion, SignedDestroyedRegion}};
+use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}, replaced::{DestroyedRegion, ReplacedRegions, SignedDestroyedRegion}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
 use rtdb_tx::founder_authority::StaleWorkBound;
 use rtdb_value::{
@@ -42,6 +42,11 @@ use super::{
 pub trait ReplacementRoot: Send + Sync {
     /// Reopen the immutable birth object without creating a head or repeating exposure.
     async fn reopen(&self, replacement: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> Result<[u8; 32]>;
+
+    /// Record the replacement in its source's fork family, with every region the family was taken from
+    /// ([`rtdb_lineage::lineage_secrets::inherit_birth`]). An attempt that crashes here, or stalls until the replacement is
+    /// disposed, leaves no record behind: the root owner arms what takes it back before it writes.
+    async fn inherit(&self, replacement: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()>;
 
     /// Seal the base closure, the committed suffix and the applied closure effects as a catalog owned by
     /// `birth.replacement` under the inherited source lineage, held under this Cell's key home, and write its parked

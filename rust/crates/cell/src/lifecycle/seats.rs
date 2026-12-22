@@ -590,6 +590,7 @@ pub(crate) async fn keep_parked_seal(registers: &DueStore, cell: &Cell, db: Db, 
 }
 
 mod fork;
+pub(super) use fork::fork_time;
 mod quarantine;
 mod terminal;
 

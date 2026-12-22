@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/partner.rs"
       ],
       "require": {
-        "an import records the regions its image carries and then the lost source": "let replaced = image\\.base\\(\\)\\.replaced\\.followed_by\\(\\(\\*lost\\)\\.clone\\(\\)\\)\\?;[\\s\\S]{0,200}?inherit_birth\\(&self\\.units, \\*replacement, lineage\\.founder\\(\\), &replaced\\)\\.await\\?;"
+        "an import records the regions its image carries and then the lost source": "let replaced = image\\.base\\(\\)\\.replaced\\.followed_by\\(\\(\\*lost\\)\\.clone\\(\\)\\)\\?;[\\s\\S]{0,200}?self\\.root\\.inherit\\(\\*replacement, lineage\\.founder\\(\\), &replaced\\)\\.await\\?;"
       }
     },
     {
@@ -86,6 +86,15 @@
       ],
       "require": {
         "the issuer's follow-up stays armed while a lost region is outstanding": "if member != issuer \\{ return Ok\\(Standing::Settled\\); \\}\\s*collector\\.review_lost_regions\\(issuer\\.0, position\\)\\.await[\\s\\S]*?match regions \\{ Standing::Settled => None, Standing::Owed \\{ review, late, \\.\\. \\} => Some\\(\\(review, late\\)\\) \\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/root.rs"
+      ],
+      "require": {
+        "a timer is armed before an import attempt writes, and the attempt ends before it fires": "self\\.registers\\.timers\\(\\)\\.arm_named\\(&marker, &self\\.node, [^;]*\\)\\.await\\?;\\s*write\\.await\\s*\\};[\\s\\S]*?biased;\\s*\\(\\) = opener\\.settings\\(\\)\\.monotonic\\.sleep\\(BIRTH_BOUND\\.saturating_sub\\(BIRTH_IN_FLIGHT\\)\\)",
+        "an import writes its birth record and its birth root under that timer alone": "self\\.recording\\(replacement, async \\{\\s*if storage\\.disposal_admitted\\(replacement\\)\\.await\\? \\{ return Err\\(disposed\\(replacement\\)\\); \\}\\s*inherit_birth\\([\\s\\S]*?self\\.recording\\(\\*replacement, async \\{\\s*if storage\\.disposal_admitted\\(\\*replacement\\)\\.await\\? \\{ return Err\\(disposed\\(\\*replacement\\)\\); \\}\\s*put_birth_root\\("
       }
     }
   ]
