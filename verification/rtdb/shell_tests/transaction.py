@@ -2869,13 +2869,10 @@ class TransactionShellTests(ShellCase):
         select = "a bounded add's headroom and refusal read the evolving state"
         record = "every selected bounded add records its result, including a zero delta, before its write"
         for law, original, replacement in (
-            ("the effective delta is saturatingDelta computed in 128 bits",
-             "requested.min((i128::from(max) - current).max(0))",
-             "requested.min(i128::from(max.wrapping_sub(current as i64)).max(0))"),
             (select, "let current = with_row_key(&add.place, &add.id, |key| overlay.row(&add.table, key))?;\n",
              "let current = with_row_key(&add.place, &add.id, |key| view.row(&add.table, key))?;\n"),
-            (select, "Overflow::Clamp => {\n                        let delta = effective_delta(before, add.delta, add.min, add.max);\n                        (before + delta,",
-             "Overflow::Clamp => {\n                        let delta = effective_delta(0, add.delta, add.min, add.max);\n                        (before + delta,"),
+            (select, "Overflow::Clamp => bounded_add::clamped(before, add.delta, add.min, add.max),",
+             "Overflow::Clamp => bounded_add::clamped(0, add.delta, add.min, add.max),"),
             (record, "                adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });",
              "                if delta != 0 { adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta }); }"),
             ("inverted bounds are refused",

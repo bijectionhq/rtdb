@@ -258,7 +258,7 @@ def saturatingDelta (current requested minimum maximum : Int) : Int :=
 /-- A signed 64-bit value. -/
 def fitsInt64 (x : Int) : Prop := -9223372036854775808 ≤ x ∧ x < 9223372036854775808
 
-/-- `effective_delta` widens to `i128`, so its delta and the counter it produces fit signed 64 bits for every
+/-- `bounded_add::clamped` widens to `i128`, so its delta and the counter it produces fit signed 64 bits for every
 signed 64-bit input: a positive request moves toward `maximum` and never past it or past the request, and a
 nonpositive one moves toward `minimum` likewise. -/
 theorem saturating_delta_fits_int64 {current requested minimum maximum : Int}
@@ -741,7 +741,7 @@ abbrev addFits (add : CounterAdd) (before : Int) : Prop :=
   add.minimum.toInt ≤ before + add.requested.toInt ∧ before + add.requested.toInt ≤ add.maximum.toInt
 
 /-- The delta a selected add applies from the evolving value `before`: a refusing add applies its whole request
-when the sum fits and refuses otherwise (`none`); a clamping add applies `saturatingDelta` (`effective_delta`). -/
+when the sum fits and refuses otherwise (`none`); a clamping add applies `saturatingDelta` (`bounded_add::clamped`). -/
 def addDelta (add : CounterAdd) (before : Int) : Option Int :=
   match add.overflow with
   | .refuse => if addFits add before then some add.requested.toInt else none
@@ -972,7 +972,7 @@ theorem a_bounded_add_judges_only_the_evolving_counter (port : ProgramPort S V) 
       | some _ => rfl
 
 /-- The applied delta follows the overflow rule on the evolving value: a refusing add that fits applies its whole
-request, and a clamping add applies `saturatingDelta` (`effective_delta`). -/
+request, and a clamping add applies `saturatingDelta` (`bounded_add::clamped`). -/
 theorem the_applied_delta_follows_the_overflow_rule (add : CounterAdd) (before : Int) :
     (add.overflow = .refuse → addFits add before → addDelta add before = some add.requested.toInt) ∧
       (add.overflow = .clamp →

@@ -1,5 +1,5 @@
 {
-  "summary": "The typed counter admits exactly the sums within its inclusive bounds.",
+  "summary": "The typed counter admits exactly the sums within its inclusive bounds, and a clamping add applies all of a request that fits and otherwise exactly what reaches the bound it moves toward.",
   "flags": [
     "--edition=2024",
     "--no-external-by-default"
@@ -8,7 +8,12 @@
     "proof::bounded_add::checked": "rust/crates/typed/src/judge/bounded_add.rs",
     "proof::bounded_add::counter_put": "rust/crates/typed/src/judge/bounded_add.rs",
     "proof::selected_puts": "verification/verus/sql_resolution_candidate/proof.rs",
-    "proof::bounded_add_projects": "verification/verus/sql_resolution_candidate/proof.rs"
+    "proof::bounded_add_projects": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::bounded_add::clamped": "rust/crates/typed/src/judge/bounded_add.rs",
+    "proof::a_clamped_add_moves_toward_the_request": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::a_clamped_add_never_leaves_its_bounds": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::a_clamped_add_stops_only_at_a_bound": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::a_fitting_add_is_not_clamped": "verification/verus/sql_resolution_candidate/proof.rs"
   },
   "controls": {
     "zero_delta_drops_a_bound_carrier": {
@@ -42,6 +47,55 @@
           "file": "rust/crates/typed/src/judge/bounded_add.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clamp_drops_an_overshooting_request": {
+      "defect": "A clamping add whose request passes the upper bound applies nothing instead of reaching the bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "find": "if room <= 0 { 0 } else if (requested as i128) <= room { requested } else { room as i64 }",
+          "replace": "if room <= 0 { 0 } else if (requested as i128) <= room { requested } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "function": "clamped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clamp_contract_dropped": {
+      "defect": "The clamping add promises nothing about its delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "find": "    out.1 as int == clamped_delta(current, requested, minimum, maximum),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "a_clamped_add_moves_toward_the_request",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "a_clamped_add_never_leaves_its_bounds",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "a_clamped_add_stops_only_at_a_bound",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "a_fitting_add_is_not_clamped",
+          "category": "assertion failed"
         }
       ]
     }

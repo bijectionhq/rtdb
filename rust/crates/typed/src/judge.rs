@@ -424,17 +424,6 @@ fn required_sum(before: i64, delta: i64, min: i64, max: i64, mutation: usize) ->
     bounded_add::checked(before, delta, min, max).ok_or(Refusal::CounterBound { mutation })
 }
 
-fn effective_delta(current: i64, requested: i64, min: i64, max: i64) -> i64 {
-    let current = i128::from(current);
-    let requested = i128::from(requested);
-    let delta = if requested > 0 {
-        requested.min((i128::from(max) - current).max(0))
-    } else {
-        requested.max((i128::from(min) - current).min(0))
-    };
-    delta as i64
-}
-
 /// An add's checks against its table: an `Int64` column, ordered bounds, and an expiry only in a table with a lifetime.
 fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), Refusal> {
     if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
@@ -1629,10 +1618,7 @@ fn materialize<'v, V: Predecessor>(
                 let before = counter_value(current.as_ref(), &add.column, mutation)?;
                 let (next, delta) = match add.overflow {
                     Overflow::Refuse => (required_sum(before, add.delta, add.min, add.max, mutation)?, add.delta),
-                    Overflow::Clamp => {
-                        let delta = effective_delta(before, add.delta, add.min, add.max);
-                        (before + delta, delta)
-                    }
+                    Overflow::Clamp => bounded_add::clamped(before, add.delta, add.min, add.max),
                 };
                 adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });
                 let carrier_changed = current.as_ref().is_none_or(|row| row.expires != expires);
