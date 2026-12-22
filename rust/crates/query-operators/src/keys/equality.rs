@@ -1,6 +1,6 @@
 use rtdb_value::{error::{Anomaly, Result}, float_bits, order::OrderKey, uri::UriParts, value::Value, zone::ZoneId};
 
-use crate::{ScalarKey, keys::NullEquality};
+use crate::{ScalarKey, keys::{NullEquality, member_hash::{add_member, fold_member}}};
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -34,8 +34,6 @@ pub(super) fn group_hash(values: &[Value], timezone: &str) -> u32 {
 
 const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
 
-pub(super) fn fold_member(hash: u32, member: u32) -> u32 { hash.wrapping_mul(31).wrapping_add(member) }
-
 /// The hash a table of keys is built by, with the equality it follows.
 ///
 /// A row outside the probe's bucket is skipped without being compared, so any two values that equality puts together in
@@ -44,7 +42,9 @@ pub(super) fn fold_member(hash: u32, member: u32) -> u32 { hash.wrapping_mul(31)
 /// Contract, for every two values and at every depth (Lean `RTDB.Query.KeyHash.hash_of_together`):
 /// `same_group(a, b)` implies `group.value(a) == group.value(b)`, and `sql_eq(a, b) == Some(true)` implies the same of
 /// `join`. A leaf hashes only what its equality reads: a number its value rounded to binary64, with one zero and one NaN
-/// (Verus `float_bits::numeric_classes`), and a text, keyword, binary or UUID its bytes alone, whatever its type.
+/// (Verus `float_bits::numeric_classes`), and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
+/// a time hashes the instant it is placed at (`Time.hash_of_same`). The members of a set, a map or a struct are summed,
+/// because equality sorts them first (`unordered_of_tied`, Verus `member_hash`).
 #[derive(Clone, Copy)]
 pub struct KeyHash { zone: Option<ZoneId>, grouped: bool }
 
@@ -124,7 +124,7 @@ impl KeyHash {
     }
 
     fn unordered(self, mut members: impl Iterator<Item = Result<u32>>) -> Result<u32> {
-        members.try_fold(0u32, |sum, member| Ok(sum.wrapping_add(combine_equality_hash(0, member?))))
+        members.try_fold(0u32, |sum, member| Ok(add_member(sum, combine_equality_hash(0, member?))))
     }
 }
 

@@ -6,6 +6,7 @@ use rtdb_columnar::BatchWork;
 
 mod batch;
 mod equality;
+mod member_hash;
 mod selection;
 
 pub(crate) use batch::partition_hashes;

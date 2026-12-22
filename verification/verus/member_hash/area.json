@@ -1,0 +1,53 @@
+{
+  "summary": "How a key hash takes in its members: a list folds them in order, and a set, a map or a struct adds them, so its hash is their total modulo 2^32 whatever order they are stored in (Lean RTDB.Query.KeyHash.hashAll and total).",
+  "caller_sources": [
+    "rust/crates/query-operators/src/keys/equality.rs",
+    "rust/crates/query-operators/src/keys/batch.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::fold_member": "rust/crates/query-operators/src/keys/member_hash.rs",
+    "proof::production::add_member": "rust/crates/query-operators/src/keys/member_hash.rs",
+    "proof::production::sum_is_total": "rust/crates/query-operators/src/keys/member_hash.rs"
+  },
+  "controls": {
+    "the_fold_forgets_the_order": {
+      "defect": "A list hashes to the sum of its members, so a step no longer follows the fold that the model states.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "find": "((hash as u64 * 31 + member as u64) % 4_294_967_296)",
+          "replace": "((hash as u64 + member as u64) % 4_294_967_296)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "function": "fold_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_sum_keeps_the_order": {
+      "defect": "A set folds its members in stored order, so one set stored twice becomes two groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "find": "((sum as u64 + member as u64) % 4_294_967_296)",
+          "replace": "((sum as u64 * 31 + member as u64) % 4_294_967_296)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "function": "add_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

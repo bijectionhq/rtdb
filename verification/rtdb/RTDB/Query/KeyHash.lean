@@ -11,13 +11,17 @@ together must share a hash, or one group becomes two and a join loses a pair.
 
 `Scalar.hash_of_same` is the leaf: a number hashes its value and a byte string its bytes, whatever its type, and that is
 all their equality reads. `hash_of_together` carries it through lists and structs at any depth, under either null rule.
-`total_perm` is the case of sets, maps and struct fields, whose members hash to a sum.
+`total_perm` is the case of sets, maps and struct fields, whose members hash to a sum. Equality sorts both sides and then
+ties them pair by pair, while the hash adds the members in stored order: `unordered_of_tied` says that this is enough.
+`Time.hash_of_same` is the leaf of dates and times, which are compared as readings or by the instant a zone gives them.
+Verus `member_hash` states the two steps of production, `fold_member` and `add_member`. A sum of members is `total` of
+their hashes modulo 2^32 (`sum_is_total`), which `summed_of_tied` consumes.
 `raw_bits_separate_one_number` and `types_separate_one_group` are the hashes that fail.
 
 Premises, by reading: the conversion of an integer or decimal to binary64 depends on its value alone, and
 `rtdb_columnar::xxhash32` is a function of its bytes.
 
-Rust refinement: `rtdb_query_operators::keys::equality::KeyHash::{scalar, value}` and `fold_member`, beside
+Rust refinement: `rtdb_query_operators::keys::equality::KeyHash::{scalar, value}` and `keys::member_hash`, beside
 `OrderKey::{equality, same_group}`. The numeric form of a float is Verus `float_bits::numeric_classes`.
 -/
 
@@ -126,7 +130,79 @@ theorem total_perm {xs ys : List Nat} (p : List.Perm xs ys) : total xs = total y
   | swap a b hs => simp only [total]; omega
   | trans _ _ first second => exact first.trans second
 
+/-- What equality does with two sets after it sorted them: it ties their members pair by pair. -/
+def tied (same : α → α → Bool) : List α → List α → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => same x y && tied same xs ys
+  | [], _ :: _ => false
+  | _ :: _, [] => false
+
+theorem total_of_tied {same : α → α → Bool} {member : α → Nat}
+    (coherent : ∀ a b, same a b = true → member a = member b) :
+    ∀ xs ys : List α, tied same xs ys = true → total (xs.map member) = total (ys.map member)
+  | [], [], _ => rfl
+  | x :: xs, y :: ys, p => by
+    simp only [tied, Bool.and_eq_true] at p
+    simp only [List.map_cons, total]
+    rw [coherent x y p.1, total_of_tied coherent xs ys p.2]
+  | [], _ :: _, p => by simp [tied] at p
+  | _ :: _, [], p => by simp [tied] at p
+
+/-- Two sets that equality puts together share a hash, whatever order each stores its members in. `sx` and `sy` are the
+sorted members that `OrderKey::from_value` compares, and `xs` and `ys` the stored ones that `KeyHash::value` adds. -/
+theorem unordered_of_tied {same : α → α → Bool} {member : α → Nat}
+    (coherent : ∀ a b, same a b = true → member a = member b) {xs ys sx sy : List α}
+    (left : List.Perm xs sx) (right : List.Perm ys sy) (together : tied same sx sy = true) :
+    total (xs.map member) = total (ys.map member) :=
+  (total_perm (left.map member)).trans
+    ((total_of_tied coherent sx sy together).trans (total_perm (right.map member)).symm)
+
+/-- The same of the word that production keeps (`KeyHash::value`, Verus `sum_is_total`). -/
+theorem summed_of_tied {same : α → α → Bool} {member : α → Nat} (word : Nat)
+    (coherent : ∀ a b, same a b = true → member a = member b) {xs ys sx sy : List α}
+    (left : List.Perm xs sx) (right : List.Perm ys sy) (together : tied same sx sy = true) :
+    total (xs.map member) % word = total (ys.map member) % word := by
+  rw [unordered_of_tied coherent left right together]
+
+/-! ## Dates and times -/
+
+/-- A date or a local time as it was written, or an instant. A date is the reading of its midnight. -/
+inductive Time where
+  | reading (at_ : Int)
+  | instant (at_ : Int)
+
+/-- Two readings are equal as written. A reading equals the instant that the session zone gives it, and a reading that
+the zone skipped equals no instant (`LocalTime::cmp_instant`). -/
+def Time.same (resolve : Int → Int) (skipped : Int → Bool) : Time → Time → Bool
+  | .reading a, .reading b => decide (a = b)
+  | .instant a, .instant b => decide (a = b)
+  | .reading a, .instant i => !skipped a && decide (resolve a = i)
+  | .instant i, .reading a => !skipped a && decide (resolve a = i)
+
+/-- The hash of the instant, through `representative`, which may only make it coarser (`ZoneId::gap_representative`). -/
+def Time.hash (resolve representative : Int → Int) (word : Int → W) : Time → W
+  | .reading a => word (representative (resolve a))
+  | .instant i => word (representative i)
+
+theorem Time.hash_of_same (resolve representative : Int → Int) (skipped : Int → Bool) (word : Int → W) (a b : Time)
+    (h : Time.same resolve skipped a b = true) :
+    a.hash resolve representative word = b.hash resolve representative word := by
+  cases a <;> cases b <;> simp_all [Time.same, Time.hash]
+
 /-! ## Hashes that fail -/
+
+/-- A hash of the reading separates a local time from the instant that it equals. -/
+theorem readings_separate_one_time :
+    Time.same (fun a => a - 3600) (fun _ => false) (.reading 3600) (.instant 0) = true ∧
+      Time.hash id id id (.reading 3600) ≠ Time.hash id id id (.instant 0) := by
+  constructor
+  · simp [Time.same]
+  · simp [Time.hash]
+
+/-- A hash that folds the members of a set in stored order separates one set from itself. -/
+theorem a_fold_separates_one_set :
+    [1, 2].foldl (fun hash member => hash * 31 + member) 0 ≠
+      [2, 1].foldl (fun hash member => hash * 31 + member) 0 := by decide
 
 /-- A hash of the raw bits separates the two zeros, which are one number. -/
 theorem raw_bits_separate_one_number :

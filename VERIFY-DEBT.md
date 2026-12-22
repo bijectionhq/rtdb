@@ -3465,3 +3465,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Open: no test births a successor through `Seats::birth` over a lost log and fires its deadline. An append reserved at or below the loss cut is still read from the lost segment, and a successor waits where that read fails.
 - verify(system): `RTDB.System.KeptImage` derives `StandingImage.Presents.runs` from what each deletion carries. Lean was not run on it.
   Owes the Lean build of `RTDB.System` and the inventory and census checks. The match to the code is by reading.
+- verify(query): the two steps by which a key hash takes in its members are `keys::member_hash`, and `RTDB.Query.KeyHash` covers sets, maps, dates and times.
+  Owes the build and tests of `rtdb-query-operators`, Verus `member_hash` with its two controls, and Lean `RTDB.Query.KeyHash`. Nothing was run.

@@ -15,7 +15,7 @@ use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
-use super::equality::{KeyHash, fold_member, has_uri};
+use super::{equality::{KeyHash, has_uri}, member_hash::fold_member};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {
