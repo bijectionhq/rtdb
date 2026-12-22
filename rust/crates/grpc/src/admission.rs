@@ -23,7 +23,7 @@ use tower::{Layer, Service, util::BoxCloneSyncService};
 use rtdb_auth::chain::ChainAdmission;
 
 use super::{
-    login::{self, Credentials},
+    login::{self, Credentials, LoginPlaces},
     origin::{GATEWAY_RELAY_WITNESS_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
     request_body::RequestMemory,
 };
@@ -172,6 +172,8 @@ struct Inner {
     permits: Arc<Semaphore>,
     /// The places of calls that need no credential: a quarter of all of them.
     nameless: Arc<Semaphore>,
+    /// Where a caller waits while it is not known. It takes one of `permits` only once it is.
+    logins: LoginPlaces,
     shares: Arc<ActorShares>,
     /// Where the messages of public calls and family exchanges are charged while they arrive.
     unadmitted: RequestMemory,
@@ -207,6 +209,7 @@ impl AdmissionLayer {
             watch_memory: memory.scope_with_limit(WATCH_MEMORY_BYTES),
             permits: Arc::new(Semaphore::new(maximum_concurrent_calls)),
             nameless: Arc::new(Semaphore::new(maximum_concurrent_calls.div_ceil(4))),
+            logins: LoginPlaces::new(maximum_concurrent_calls),
             shares,
             unadmitted: RequestMemory::unadmitted(memory, UNADMITTED_MESSAGE_BYTES),
             wall,
@@ -250,6 +253,11 @@ impl AdmissionLayer {
             return Err(Status::permission_denied("The peer relay serves only data reads and writer calls"));
         }
         let delivery_route = headers.get(GATEWAY_RELAY_WITNESS_HEADER);
+        let public = route == Route::Public || route == Route::FamilyRelayCapabilities
+            || (route == Route::FamilyMember && origin.relayed
+                && !headers.contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER));
+        let full = || anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached"));
+        let place = || Arc::clone(&inner.permits).try_acquire_owned().map_err(|_| full());
         let (memory, permit) = match route {
             Route::Watch => {
                 if !origin.proof.is_keyed() || origin.relayed || delivery_route.is_some() {
@@ -257,10 +265,11 @@ impl AdmissionLayer {
                 }
                 (&inner.watch_memory, None)
             }
+            _ if public => (&inner.memory, Some(place()?)),
             Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::FamilyMember | Route::FamilyRelayCapabilities => {
-                let permit = Arc::clone(&inner.permits).try_acquire_owned()
-                    .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached")))?;
-                (&inner.memory, Some(permit))
+                // Nobody is logged in for a call that could not run.
+                if inner.permits.available_permits() == 0 { return Err(full()); }
+                (&inner.memory, None)
             }
         };
         let header_bytes = headers.iter().fold(4096usize, |bytes, (key, value)| {
@@ -270,22 +279,19 @@ impl AdmissionLayer {
             Route::Watch => Anomaly::overloaded(Overload::WatchSessionBytes, "The watch-session memory limit is reached"),
             Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::FamilyMember | Route::FamilyRelayCapabilities => error,
         }))?;
-        let public = route == Route::Public || route == Route::FamilyRelayCapabilities
-            || (route == Route::FamilyMember && origin.relayed
-                && !headers.contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER));
         // Nobody can be held to a share of what a stranger may call, so all of it together leaves places to the
         // callers who log in and to the pool members.
         let stranger = matches!(route, Route::Public | Route::FamilyRelayCapabilities);
         let nameless = stranger.then(|| Arc::clone(&inner.nameless).try_acquire_owned()).transpose()
             .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent calls without a caller are in use")))?;
-        let scope = Arc::new(CallScope {
+        let scope = |permit| Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
             _reservation: reservation,
             _permit: permit,
             _nameless: nameless,
         });
         if public {
-            return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), scope }));
+            return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), scope: scope(permit) }));
         }
         let credentials = Credentials::parse(headers)?;
         let chain = login::capability_chain(headers)?;
@@ -304,14 +310,18 @@ impl AdmissionLayer {
                 None => login::configured(&inner.authenticator, origin.listener, &credentials, peer.as_deref(), "gRPC").await,
             }
         };
-        let principal = inner.cancellation.run_until_cancelled(logging_in).await
+        let principal = inner.cancellation.run_until_cancelled(inner.logins.run(origin.remote, logging_in)).await
             .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
-        let share = match route {
-            Route::Watch => None,
-            _ => Some(Arc::new(inner.shares.take(principal.receipt_namespace().into_bytes()).ok_or_else(|| {
-                anomaly(Anomaly::overloaded(Overload::Connections, "The caller's share of the concurrent calls is in use"))
-            })?)),
+        let (share, permit) = match route {
+            Route::Watch => (None, None),
+            _ => {
+                let share = inner.shares.take(principal.receipt_namespace().into_bytes()).ok_or_else(|| {
+                    anomaly(Anomaly::overloaded(Overload::Connections, "The caller's share of the concurrent calls is in use"))
+                })?;
+                (Some(Arc::new(share)), Some(place()?))
+            }
         };
+        let scope = scope(permit);
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
         Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, _share: share }))
     }
@@ -643,6 +653,25 @@ mod tests {
         assert!(layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.is_ok());
         drop(held);
         assert!(layer.admission(&http::HeaderMap::new(), Some(&origin), Route::Public).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn callers_that_nobody_knows_yet_take_no_place_from_calls() {
+        use futures::FutureExt;
+
+        let layer = layer().await;
+        let call = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        let origin = call.extensions().get::<RequestOrigin>().cloned().unwrap();
+        let elsewhere = Some(SocketAddr::from(([192, 0, 2, 1], 9)));
+        let _waiting: Vec<_> = [origin.remote, origin.remote, origin.remote, elsewhere].map(|remote| {
+            let mut login = Box::pin(layer.0.logins.run(remote, std::future::pending::<Result<(), Status>>()));
+            assert!(login.as_mut().now_or_never().is_none());
+            login
+        }).into_iter().collect();
+        assert_eq!(layer.0.permits.available_permits(), 4);
+        let admitted = layer.admission(call.headers(), Some(&origin), Route::Ordinary).await;
+        assert!(admitted.is_ok(), "a caller that waits for nothing is admitted beside them");
+        assert_eq!(layer.0.permits.available_permits(), 3);
     }
 
     #[tokio::test]

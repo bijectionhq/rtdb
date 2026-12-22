@@ -315,6 +315,7 @@ async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token(
             (200, json!({"access_token":"access-1", "refresh_token":"refresh-1", "expires_in":1})),
             (200, json!({"sub":"subject", "aud":"rtdb"})),
             (400, json!({"error":"temporarily_unavailable"})),
+            (503, json!({"error":"overloaded"})),
             (200, json!({"access_token":"access-2", "expires_in":1})),
             (200, json!({"sub":"subject", "aud":"rtdb"})),
             (200, json!({"access_token":"access-3", "expires_in":100})),
@@ -328,6 +329,8 @@ async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token(
     principal.revalidate(Timestamp(1_000_000)).await.unwrap();
     clock.set(2_000_000);
     assert_eq!(principal.revalidate(Timestamp(2_000_000)).await.unwrap_err().code.name, "rtdb.auth/refresh-failed");
+    let unanswered = principal.revalidate(Timestamp(2_000_000)).await.unwrap_err();
+    assert_eq!(unanswered.code, errors::HTTP, "an issuer that is down ends no login");
     principal.revalidate(Timestamp(2_000_000)).await.unwrap();
     clock.set(3_000_000);
     principal.revalidate(Timestamp(3_000_000)).await.unwrap();
@@ -338,7 +341,7 @@ async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token(
         .iter()
         .filter_map(|fields| fields.iter().find(|(key, _)| key == "refresh_token").map(|(_, value)| value.clone()))
         .collect::<Vec<_>>();
-    assert_eq!(sent, ["refresh-0", "refresh-1", "refresh-1", "refresh-1"]);
+    assert_eq!(sent, ["refresh-0", "refresh-1", "refresh-1", "refresh-1", "refresh-1"]);
 }
 
 #[tokio::test]
@@ -356,7 +359,7 @@ async fn client_credentials_refresh_requires_expiry_and_uses_its_own_client() {
     .await;
     let principal = auth.verify_client_credentials("service", "service-secret").await.unwrap();
     clock.set(1_000_000);
-    assert_eq!(principal.revalidate(Timestamp(1_000_000)).await.unwrap_err().code, errors::REFRESH_FAILED);
+    assert_eq!(principal.revalidate(Timestamp(1_000_000)).await.unwrap_err().code, errors::INVALID_RESPONSE);
     principal.revalidate(Timestamp(1_000_000)).await.unwrap();
     for fields in script.forms.lock().await.iter() {
         assert!(fields.contains(&("client_id".into(), "service".into())));

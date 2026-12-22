@@ -52,6 +52,8 @@ pub(crate) struct Inner {
     pub prepared: Registry<Bytes, Prepared>,
     pub(crate) auth: Authentication,
     permits: Arc<Semaphore>,
+    /// Where a caller that opens a session waits while it is not known, apart from `permits`.
+    logins: login::LoginPlaces,
     shares: Arc<ActorShares>,
     leases: Arc<Semaphore>,
     lease_shares: Arc<ActorShares>,
@@ -184,7 +186,7 @@ impl Service {
         let call_shares = actor_shares(transport.maximum_concurrent_calls, &auth, chains.is_some());
         let lease_shares = actor_shares(transport.maximum_leases, &auth, chains.is_some());
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), logins: login::LoginPlaces::new(transport.maximum_concurrent_calls), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -280,15 +282,25 @@ impl Service {
             return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));
         }
         let sessions = &self.0.sessions;
-        let permit = Some(Arc::clone(&self.0.permits).try_acquire_owned()
-            .map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))?);
-        let admission = Arc::new(Admission::new(self.clone(), permit));
+        let full = || Status::resource_exhausted("Flight concurrent-call limit reached");
+        // Nobody is logged in for a call that could not run.
+        if self.0.permits.available_permits() == 0 { return Err(full()); }
         let memory = self.memory();
         let header_bytes = request.metadata().iter().try_fold(4096usize, |bytes, entry| {
             let size = match entry { tonic::metadata::KeyAndValueRef::Ascii(key, value) => wire::add(key.as_str().len(), value.as_encoded_bytes().len())?, tonic::metadata::KeyAndValueRef::Binary(key, value) => wire::add(key.as_str().len(), value.as_encoded_bytes().len())? };
             wire::add(bytes, wire::mul(size, 16)?)
         })?;
-        let reservation = memory.reserve(wire::add(header_bytes, wire::mul(body_bytes, 32)?)?).map_err(status)?;
+        let unknown = memory.reserve(header_bytes).map_err(status)?;
+        // A known caller's place, its share of the places and the memory of its call. A caller that nobody knows yet
+        // has none of them.
+        let call_bytes = wire::add(header_bytes, wire::mul(body_bytes, 32)?)?;
+        let place = |principal: &rtdb_auth::Principal| {
+            let share = self.0.shares.take(principal.receipt_namespace().into_bytes())
+                .ok_or_else(|| Status::resource_exhausted("The caller's share of the concurrent Flight calls is in use"))?;
+            let permit = Arc::clone(&self.0.permits).try_acquire_owned().map_err(|_| full())?;
+            let admission = Arc::new(Admission::new(self.clone(), Some(permit)));
+            Ok::<_, Status>((share, admission, memory.reserve(call_bytes).map_err(status)?))
+        };
         let requested_database = request.metadata().get("x-rtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let credentials = login::Credentials::parse(request.metadata().as_ref())?;
@@ -300,7 +312,7 @@ impl Service {
             return Err(login::unauthenticated("A capability chain opens its own Flight SQL session"));
         }
         if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
-        let (session, minted, lease) = if let Some(id) = bearer.or(cookie) {
+        let (session, minted, lease, place) = if let Some(id) = bearer.or(cookie) {
             if forwarded_peer.is_some() {
                 return Err(login::unauthenticated("Forwarded peer proof is for a new session"));
             }
@@ -330,12 +342,13 @@ impl Service {
             if let Some(raw) = credentials.raw() {
                 if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
             }
+            let place = place(&session.caller.principal)?;
             let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;
             if let Err(error) = verified {
-                self.retire_session(&session);
+                if !error.category().leaves_unjudged() { self.retire_session(&session); }
                 return Err(login::auth_error(error));
             }
-            (session, false, Some(lease))
+            (session, false, Some(lease), place)
         } else {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
@@ -351,12 +364,16 @@ impl Service {
             } else {
                 (transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None)
             };
-            let caller = match chain {
-                Some(raw) => self.0.cancellation.run_until_cancelled(self.admit_chain(raw, &credentials, transport, peer.as_deref()))
-                    .await.ok_or_else(cancelled)??,
-                None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(transport.map(|origin| origin.listener).unwrap_or_default(), &credentials, peer.as_deref()))
-                    .await.ok_or_else(cancelled)??,
+            let logging_in = async {
+                match chain {
+                    Some(raw) => self.admit_chain(raw, &credentials, transport, peer.as_deref()).await,
+                    None => self.0.auth.authenticate(transport.map(|origin| origin.listener).unwrap_or_default(), &credentials, peer.as_deref()).await,
+                }
             };
+            let remote = transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr());
+            let caller = self.0.cancellation.run_until_cancelled(self.0.logins.run(remote, logging_in))
+                .await.ok_or_else(cancelled)??;
+            let place = place(&caller.principal)?;
             let stateless_placement = if self.is_stateless_analytical()
                 && verified_attachment.is_none()
                 && self.0.node.catalog().database(placed_name()?).is_err()
@@ -394,10 +411,10 @@ impl Service {
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
                 self.0.transport.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
-            (session, true, Some(lease))
+            (session, true, Some(lease), place)
         };
-        let share = self.0.shares.take(session.caller.principal.receipt_namespace().into_bytes())
-            .ok_or_else(|| Status::resource_exhausted("The caller's share of the concurrent Flight calls is in use"))?;
+        let (share, admission, reservation) = place;
+        drop(unknown);
         let (database, attachment) = if route.session_close {
             session.resolve_close_route(requested_database, &self.0.node)?
         } else {

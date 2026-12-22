@@ -88,6 +88,17 @@ pub enum AnomalyCategory {
     Fault,
 }
 
+impl AnomalyCategory {
+    /// Whether a check that ended this way was not made, so it says nothing about what it was asked to check. A caller
+    /// that is told its credential is bad throws a good one away.
+    pub fn leaves_unjudged(self) -> bool {
+        match self {
+            Self::Busy | Self::Unavailable | Self::Interrupted | Self::Fault => true,
+            Self::Incorrect | Self::Unsupported | Self::NotFound | Self::Forbidden | Self::Conflict => false,
+        }
+    }
+}
+
 /// Closed, payload-free action an automatic, key-agnostic retrier takes from `Kind` alone.
 /// Never transmitted on a wire; clients compute it from the typed `Kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

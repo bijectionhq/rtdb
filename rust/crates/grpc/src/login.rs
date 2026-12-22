@@ -4,11 +4,15 @@
 //! same rule's method; this module is that one owner. A capability chain is authority, not a credential: it is admitted
 //! by [`rtdb_auth::chain::ChainAdmission`], and the credentials beside it only decide its bearer.
 
-use std::sync::Arc;
+use std::{future::Future, net::{IpAddr, Ipv6Addr, SocketAddr}, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
 use rtdb_auth::{Authenticator, CAPABILITY_CHAIN_HEADER, ListenerAuth, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal};
-use rtdb_value::error::{Anomaly, AnomalyCategory};
+use futures::FutureExt;
+use rtdb_budget::shares::Shares;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Overload};
+use rtdb_wire::grpc::anomaly;
+use tokio::sync::Semaphore;
 use tonic::Status;
 use zeroize::Zeroizing;
 
@@ -87,6 +91,41 @@ impl<'a> Credentials<'a> {
 
 }
 
+/// The places of callers that nobody knows yet, apart from the places of calls. A login waits for a password hash or an
+/// issuer, and one that will fail waits as long as any other, so it takes no place from a call whose caller is known.
+pub struct LoginPlaces {
+    places: Semaphore,
+    sources: Arc<Shares<Option<IpAddr>>>,
+}
+
+impl LoginPlaces {
+    /// `total` logins at once, of which one source has at most three quarters.
+    pub fn new(total: usize) -> Self {
+        Self { places: Semaphore::new(total), sources: Shares::of(total) }
+    }
+
+    /// Runs `login` for a connection from `remote` in one of the places. Without a free place, only a login that has
+    /// nothing to wait for, such as one whose password was proved before, is answered.
+    pub async fn run<T>(&self, remote: Option<SocketAddr>, login: impl Future<Output = Result<T, Status>>) -> Result<T, Status> {
+        let place = self.sources.take(remote.map(|remote| source(remote.ip())))
+            .and_then(|share| Some((share, self.places.try_acquire().ok()?)));
+        match place {
+            Some(_place) => login.await,
+            None => login.now_or_never().unwrap_or_else(|| {
+                Err(anomaly(Anomaly::overloaded(Overload::Connections, "The logins that can wait at once are in use")))
+            }),
+        }
+    }
+}
+
+/// Whose share a login from `address` counts in: an IPv6 network of 64 bits is one source, since one host has all of it.
+fn source(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V4(address) => address.into(),
+        IpAddr::V6(address) => Ipv6Addr::from_bits(address.to_bits() & (u128::MAX << 64)).into(),
+    }
+}
+
 async fn outcome(
     authenticator: &Authenticator, listener: ListenerAuth, credentials: &Credentials<'_>,
     peer: Option<&str>, protocol: &str, with_chain: bool,
@@ -133,13 +172,14 @@ pub async fn admit_chain(
     chains.admit_login(raw, proof, outcome, now).await.map_err(auth_error)
 }
 
-/// The status an authentication anomaly answers with: a fault discloses nothing, and every other refusal is
-/// `UNAUTHENTICATED` with its message.
+/// The status an authentication anomaly answers with: a fault discloses nothing, a login that could not be judged keeps
+/// its own status, and every other refusal is `UNAUTHENTICATED` with its message.
 pub fn auth_error(error: Anomaly) -> Status {
     match error.category() {
         AnomalyCategory::Fault => Status::internal("authentication failed"),
         AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()),
-        _ => {
+        AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted => anomaly(error),
+        AnomalyCategory::Incorrect | AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict => {
             let detail = error.rejected_grant_root().map(|_| rtdb_wire::error_codec::encode_error_bytes(&error));
             let mut status = unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into()));
             if let Some(detail) = detail {
@@ -176,6 +216,34 @@ mod tests {
         headers.remove(CAPABILITY_CHAIN_HEADER);
         headers.insert(CAPABILITY_CHAIN_HEADER, "a".repeat(MAX_CAPABILITY_CHAIN_HEADER_BYTES + 1).parse().unwrap());
         assert!(capability_chain(&headers).is_err());
+    }
+
+    #[tokio::test]
+    async fn logins_that_wait_leave_places_for_other_sources_and_for_those_already_proved() {
+        let places = LoginPlaces::new(4);
+        let from = |address: &str| Some(SocketAddr::new(address.parse().unwrap(), 9));
+        let mut waiting: Vec<_> = (0..3).map(|last| {
+            let address = from(&format!("2001:db8::{last}"));
+            Box::pin(places.run(address, std::future::pending::<Result<(), Status>>()))
+        }).collect();
+        for login in &mut waiting { assert!(login.as_mut().now_or_never().is_none()); }
+
+        let wait = || async { tokio::task::yield_now().await; Ok::<_, Status>(()) };
+        let refused = places.run(from("2001:db8::9"), wait()).await.unwrap_err();
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&refused).unwrap().overload(), Some(Overload::Connections));
+        assert!(places.run(from("2001:db8::9"), async { Ok::<_, Status>(()) }).await.is_ok(), "nothing to wait for");
+        assert!(places.run(from("192.0.2.1"), wait()).await.is_ok(), "another source has the last place");
+        waiting.pop();
+        assert!(places.run(from("2001:db8::9"), wait()).await.is_ok());
+    }
+
+    #[test]
+    fn a_login_that_was_not_judged_does_not_read_as_a_bad_credential() {
+        use rtdb_value::error::{BusyKind, Kind, UnavailableKind};
+        for kind in [Kind::Unavailable(UnavailableKind::Unavailable), Kind::Busy(BusyKind::MemoryBudgetExceeded)] {
+            let status = auth_error(Anomaly::from_code(kind.code(), "not judged"));
+            assert!(matches!(status.code(), tonic::Code::Unavailable | tonic::Code::ResourceExhausted));
+        }
     }
 
     #[tokio::test]

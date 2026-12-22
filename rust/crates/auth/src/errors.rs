@@ -44,7 +44,7 @@ pub const INVALID_REMOTE_ADDRESS: Code = Code::new(
 );
 pub const INVALID_RESPONSE: Code = Code::new(
     "rtdb.auth/invalid-response",
-    Kind::Incorrect(IncorrectKind::Invalid),
+    Kind::Unavailable(UnavailableKind::Unavailable),
 );
 pub const NO_MATCHING_RULE: Code = Code::new(
     "rtdb.auth/no-matching-rule",

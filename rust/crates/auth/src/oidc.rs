@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, NonZeroTimeout, TransportSecurity, TrustAnchors};
+use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, HttpResponse, NonZeroTimeout, TransportSecurity, TrustAnchors};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_contract::effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_effects::HeldSince;
@@ -67,8 +67,7 @@ struct JsonResponse {
 }
 
 impl JsonResponse {
-    async fn exchange(http: &dyn HttpExchange, memory: &Arc<MemoryBudget>, request: HttpRequest) -> Result<Self> {
-        let response = http.execute(request).await?;
+    fn read(response: HttpResponse, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if response.body.len() > MAXIMUM_RESPONSE_BYTES.get() { return Err(body_limit()); }
         let body = serde_json::from_slice(&response.body)
             .map_err(|_| Anomaly::from_code(crate::errors::INVALID_RESPONSE, "OIDC endpoint returned invalid JSON"))?;
@@ -118,7 +117,13 @@ impl IssuerExchange {
     }
 
     async fn exchange(&self, request: HttpRequest) -> Result<JsonResponse> {
-        JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
+        let response = self.http.execute(request).await?;
+        // An issuer that is down or overloaded has judged no credential.
+        if response.status == 429 || response.status >= 500 {
+            return Err(Anomaly::from_code(crate::errors::HTTP, "The OIDC issuer did not answer")
+                .with_context("status", response.status.into()));
+        }
+        JsonResponse::read(response, &self.memory)
     }
 }
 
@@ -206,7 +211,7 @@ impl Credentials {
                 ("client_secret", secret.expose()),
             ]),
         };
-        let (started_at, response) = self.provider.token(fields).await.map_err(|_| refresh_failed(None))?;
+        let (started_at, response) = self.provider.token(fields).await.map_err(|error| unrefreshed(error, None))?;
         if response.status != 200 {
             return Err(refresh_failed(Some(response.status)));
         }
@@ -215,12 +220,12 @@ impl Credentials {
             RefreshGrant::ClientCredentials { .. } => None,
         };
         let mut next = Token::parse(&response.body, started_at, old_refresh, &self.provider.memory)
-            .map_err(|_| refresh_failed(Some(response.status)))?;
+            .map_err(|error| unrefreshed(error, Some(response.status)))?;
         if next.access.expose() == token.access.expose() {
             return Err(refresh_failed(None));
         }
         let verified = self.provider.prove(&mut next, self.provider.client_for(&self.grant))
-            .await.map_err(|_| refresh_failed(None))?;
+            .await.map_err(|error| unrefreshed(error, None))?;
         if verified.as_str() != subject {
             return Err(refresh_failed(None));
         }
@@ -658,6 +663,12 @@ fn discovery_failed(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::OIDC_DISCOVERY, message)
 }
 
+/// A refresh that ended with `error`: only an answer of the issuer ends the login. One it did not give keeps it, and the
+/// call asks again.
+fn unrefreshed(error: Anomaly, status: Option<u16>) -> Anomaly {
+    if error.category().leaves_unjudged() { error } else { refresh_failed(status) }
+}
+
 fn refresh_failed(status: Option<u16>) -> Anomaly {
     let error = Anomaly::from_code(crate::errors::REFRESH_FAILED, "Failed to refresh OIDC session");
     match status {
@@ -696,7 +707,6 @@ fn json_bytes(value: &Value) -> Result<usize> {
 mod issuer_exchange_tests {
     use std::sync::Mutex;
 
-    use rtdb_outbound::HttpResponse;
     use serde_json::json;
 
     use super::*;

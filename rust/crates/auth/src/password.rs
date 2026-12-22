@@ -168,7 +168,7 @@ impl VerifiedCache {
 pub(crate) struct PasswordAdmission {
     #[cfg(test)]
     pub(super) kdf_calls: std::sync::atomic::AtomicUsize,
-    turns: Semaphore,
+    turns: Arc<Semaphore>,
     memory: Arc<MemoryBudget>,
     cache_key: Zeroizing<[u8; 32]>,
     cache: Mutex<VerifiedCache>,
@@ -197,7 +197,7 @@ impl PasswordAdmission {
         Ok(Self {
             #[cfg(test)]
             kdf_calls: Default::default(),
-            turns: Semaphore::new(turns),
+            turns: Arc::new(Semaphore::new(turns)),
             memory: MemoryBudget::new(limit),
             cache_key,
             cache: Mutex::new(VerifiedCache::new(capacity, ttl)),
@@ -230,7 +230,7 @@ impl PasswordAdmission {
         if self.cache_hit(&digest) {
             return Ok(true);
         }
-        let _turn = self.turns.acquire().await.map_err(admission_error)?;
+        let turn = Arc::clone(&self.turns).acquire_owned().await.map_err(admission_error)?;
         if self.cache_hit(&digest) {
             return Ok(true);
         }
@@ -240,7 +240,11 @@ impl PasswordAdmission {
         let verified = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
             hash.verify(&password, &memory)?
         } else {
-            tokio::task::spawn_blocking(move || hash.verify(&password, &memory)).await.map_err(admission_error)??
+            // The hash runs to its end though its caller leaves, and keeps its turn and its room until then.
+            tokio::task::spawn_blocking(move || {
+                let _turn = turn;
+                hash.verify(&password, &memory)
+            }).await.map_err(admission_error)??
         };
         if verified {
             self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(digest, Instant::now());

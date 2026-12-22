@@ -599,6 +599,8 @@ rule LeafLivesAtMostFiveMinutes {
 -- pgwire terminates no TLS itself: it declines an SSLRequest, and a client reaches it over TLS only through a front that terminated it.
 -- A pgwire session gives its client a random secret, and only a CancelRequest that states that secret cancels its query.
 -- A pgwire connection takes a session only after it authenticates, and must send each startup message within a bounded time.
+-- A gRPC or Flight SQL call takes its place, its share and its memory only once its caller is known. A login that has to wait does so in places of its own, of which one source address (one IPv6 network of 64 bits) has at most three quarters, so callers with wrong credentials take no place from calls.
+-- A login or a renewal that ended without a judgment (the issuer is down or overloaded, or gives an unreadable answer) answers as unavailable or busy and never as a bad credential, and it ends no session.
 -- Connections still starting up and CancelRequests have places of their own, so neither a silent peer nor a full server stops a cancel.
 -- A panic in one pgwire connection ends that connection and no other.
 -- A log line of a crate that reads rows tells a refusal by its code and a stopped task by its kind, never by the text of either, which can quote a row, a key or a statement.
