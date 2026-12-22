@@ -108,6 +108,15 @@
     },
     {
       "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "a node replays its served log and settles its claims only after it entered its pool": "driver\\.spawn\\(async move \\{\\s*(?://[^\\n]*\\n\\s*)*if let Err\\(error\\) = served\\.recover_served\\(\\)\\.await \\{",
+        "a node retires keys only after it entered its pool": "driver\\.spawn\\(async move \\{ retiring\\.start_retirements\\(\\) \\}\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/host/src/driver.rs"
       ],
       "require": {

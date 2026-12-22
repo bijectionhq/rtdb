@@ -727,10 +727,6 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     if let Some(readers) = &readers {
         // The reader writes nothing: it does not start until a node of its pool can keep what it serves.
         readers.open().await?;
-    } else if let Err(error) = logs.recover_served().await {
-        // Restart: what this node served before it died is in its served log; the claims still open are settled now.
-        // Nothing is served from an unended tail until the log is replayed, so a failure here only delays the first read.
-        tracing::warn!(code = %error.code.name, "The served log could not be replayed at startup; the first serve opens it");
     }
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool).await?;
@@ -781,7 +777,15 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     }
     if !stateless_analytical {
         let (served, cancellation) = (Arc::clone(&logs), cancellation.clone());
-        driver.spawn(async move { served.run_served(cancellation).await });
+        driver.spawn(async move {
+            // Restart: what this node served before it died is in its served log; the claims still open are settled now.
+            // The log's end is in the pool's storage domain, so this waits for the entry like every other write.
+            // Nothing is served from an unended tail until the log is replayed, so a failure here only delays the first read.
+            if let Err(error) = served.recover_served().await {
+                tracing::warn!(code = %error.code.name, "The served log could not be replayed at startup; the first serve opens it");
+            }
+            served.run_served(cancellation).await
+        });
     }
     driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
     driver.hold(certification);
