@@ -17,9 +17,16 @@ set_option autoImplicit false
   decision is `RankCutoff.rowBefore`, which Rust `bound_cutoff::precedes` computes (Verus area and link area
   `bound_cutoff`).
 
-The range premise is discharged by Verus area `ordered_selection`: `a_comparison_reads_the_rows_that_answer_it` proves
-that the key range of a comparison holds exactly the rows whose leading value answers it, and no absent value.
-That contract is a Verus theorem and is assumed here as a premise, not linked.
+* `rangeHolds` is the contract of a comparison's key range. For a present bound of the column's family the range answers
+  the comparison exactly (`range_exact`), with the bound written first too (`range_exact_mirrored`), and ranges on
+  several columns answer the conjunction (`Exact.both`). Such a scan needs no recheck (`exact_scan`, `range_page`).
+  A bound of another family loses rows and a NULL bound returns rows that SQL equality rejects
+  (`another_family_loses_a_row`, `a_null_bound_is_not_equality`), so neither may narrow a scan. Rust `ordered.rs`
+  `narrowed` reads the whole index for both.
+
+`rangeHolds` restates the Verus spec `index_key::comparison::admits`. Verus area `ordered_selection` proves in
+`a_comparison_reads_the_rows_that_answer_it` that the byte range of a comparison holds exactly the rows `admits` does.
+The two statements are not linked: that they agree is read from the source, and only `mirror_of` has a link theorem.
 -/
 
 namespace RTDB.Query.IndexBounds
@@ -174,6 +181,76 @@ theorem skipped_pages (p : Row → Truth) (eligible : List Row → Bool) :
 
 end Access
 
+/-! ## The contract of a comparison's key range -/
+
+section Ranges
+
+/-- Over these rows the scan keeps exactly those the predicate admits. -/
+def Exact {Row : Type} (rows : List Row) (keep : Row → Bool) (p : Row → Truth) : Prop :=
+  ∀ r ∈ rows, keep r = admits (p r)
+
+theorem exact_scan {Row : Type} {rows : List Row} {keep : Row → Bool} {p : Row → Truth} (exact : Exact rows keep p) :
+    rows.filter keep = select p rows := by
+  unfold select
+  exact List.filter_congr exact
+
+/-- Exact ranges on two columns, or two bounds on one, answer the conjunction exactly. -/
+theorem Exact.both {Row : Type} {rows : List Row} {keep keep' : Row → Bool} {p q : Row → Truth}
+    (first : Exact rows keep p) (second : Exact rows keep' q) :
+    Exact rows (fun r => keep r && keep' r) fun r => conj (p r) (q r) := by
+  intro r hr
+  show (keep r && keep' r) = admits (conj (p r) (q r))
+  rw [admits_conj, first r hr, second r hr]
+
+variable {κ φ : Type} [DecidableEq φ] (cmp : κ → κ → Ordering) (family : κ → φ)
+
+/-- Whether the key range of `held op bound` holds a stored value. Keys of different families never meet, and an absent
+value is a family of its own with one key. -/
+def rangeHolds (op : RangeComparison) : Option κ → Option κ → Bool
+  | some bound, some held => decide (family held = family bound) && op.toComparison.holds (cmp held bound)
+  | none, none => op.toComparison.holds .eq
+  | _, _ => false
+
+/-- A present bound of the column's family: the range answers the comparison, and holds no absent value. -/
+theorem range_exact {Row : Type} (op : RangeComparison) (bound : κ) (value : Row → Option κ) (rows : List Row)
+    (typed : ∀ r ∈ rows, ∀ held, value r = some held → family held = family bound) :
+    Exact rows (fun r => rangeHolds cmp family op (some bound) (value r))
+      fun r => compared cmp op.toComparison (value r) (some bound) := by
+  intro r hr
+  show rangeHolds cmp family op (some bound) (value r) = admits (compared cmp op.toComparison (value r) (some bound))
+  cases held : value r with
+  | none => rfl
+  | some k =>
+    show (decide (family k = family bound) && op.toComparison.holds (cmp k bound)) = op.toComparison.holds (cmp k bound)
+    rw [decide_eq_true (typed r hr k held), Bool.true_and]
+
+/-- `bound op column` is answered by the range of the mirrored comparison. -/
+theorem range_exact_mirrored {Row : Type} (antisymm : ∀ a b, cmp b a = (cmp a b).swap) (op : RangeComparison)
+    (bound : κ) (value : Row → Option κ) (rows : List Row)
+    (typed : ∀ r ∈ rows, ∀ held, value r = some held → family held = family bound) :
+    Exact rows (fun r => rangeHolds cmp family op.mirror (some bound) (value r))
+      fun r => compared cmp op.toComparison (some bound) (value r) := by
+  intro r hr
+  have direct : rangeHolds cmp family op.mirror (some bound) (value r) =
+      admits (compared cmp op.mirror.toComparison (value r) (some bound)) :=
+    range_exact cmp family op.mirror bound value rows typed r hr
+  rw [RangeComparison.mirror_toComparison, compared_mirror cmp antisymm] at direct
+  exact direct
+
+/-- A bound of another family lies elsewhere in key order, where the rows SQL calls equal are not. -/
+theorem another_family_loses_a_row :
+    rangeHolds (fun a b : Bool × Nat => compare a.2 b.2) Prod.fst .eq (some (true, 1)) (some (false, 1)) = false ∧
+      admits (compared (fun a b : Bool × Nat => compare a.2 b.2) .eq (some (false, 1)) (some (true, 1))) = true := by
+  decide
+
+/-- The key range of a NULL bound holds the absent values, and `= NULL` admits none. -/
+theorem a_null_bound_is_not_equality :
+    rangeHolds (fun a b : Nat => compare a b) (fun _ => ()) .eq none none = true ∧
+      admits (compared (fun a b : Nat => compare a b) .eq none none) = false := by
+  decide
+
+end Ranges
+
 /-! ## Sorting and ordered scans
 
 `Order` is total and antisymmetric: a sort key alone need not be, and the row identity or input position that ends it
@@ -215,6 +292,14 @@ theorem ordered_index_page {keep : Row → Bool} {p : Row → Truth} (covers : C
   have whole : select p scan = (select p rows).mergeSort order.le :=
     sorted_is_sort order (List.Pairwise.filter _ arranged) (nominated covers rows scan complete)
   rw [whole]
+
+/-- An exact range read in the sort's order is cut without a recheck. -/
+theorem range_page {keep : Row → Bool} {p : Row → Truth} (rows scan : List Row) (exact : Exact rows keep p)
+    (complete : scan.Perm (rows.filter keep)) (arranged : scan.Pairwise fun a b => order.le a b = true)
+    (offset : Nat) (fetch : Option Nat) :
+    slice offset fetch scan = slice offset fetch ((select p rows).mergeSort order.le) := by
+  rw [exact_scan exact] at complete
+  rw [sorted_is_sort order arranged complete]
 
 /-- Cutting before the recheck loses rows. -/
 theorem cut_before_recheck_loses_a_row :
@@ -326,6 +411,10 @@ end Sorting
 #print axioms recheck
 #print axioms nominated
 #print axioms skipped_pages
+#print axioms Exact.both
+#print axioms range_exact
+#print axioms range_exact_mirrored
+#print axioms range_page
 #print axioms sort_same
 #print axioms sort_where
 #print axioms ordered_index_page
