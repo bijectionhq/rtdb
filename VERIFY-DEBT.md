@@ -1389,3 +1389,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Native regressions in `model/granted.rs`, the affected decision and sync fixtures and
   the funded-clock-range, timed-global, adapter-judge-step, adapter-window, shard-expiry
   and authz-firing-gate shell mutations were not run during the kernel proof work.
+- refactor(writer): carry each sealed write, stored charge and identity together.
+  Run the native acknowledgment, stage, deadline, burst, busy retry and multi-frame
+  publication regressions when authorized. The group-commit, append-witness,
+  hold-lease-unknown-tail, native-decisions and multi-replay shell checks and
+  mutations remain unexecuted. Verus covers the ordered frame vector given the
+  position and epoch projection. The async callers are outside the harness.

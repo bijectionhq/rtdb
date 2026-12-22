@@ -1,6 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
+use crate::acknowledged::Frame;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
 
@@ -37,6 +38,8 @@ pub(in crate::pipeline) struct Append {
 }
 
 impl Append {
+    fn stamp(&self) -> (u64, u64) { (self.at.0, self.entry.epoch.0) }
+
     /// Compare the canonical ordered request, including both arms, operation order
     /// and client admission commitment. A scoped retry key alone can collide.
     pub(super) fn matches_request(&self, database: [u8; 16], request: &GuardedWrite, namespace: Option<[u8; 32]>) -> bool {
@@ -95,26 +98,25 @@ pub(in crate::pipeline) struct Authority {
 /// An epoch alone cannot identify the capability that received the answer.
 pub(in crate::pipeline) struct Accepted {
     batch: Acknowledged<Append>,
-    // Only the sealing order identifies each interior digest. The tail authenticates the last record.
-    frame_digests: Vec<[u8; 32]>,
     writer: Arc<rtdb_log::seat::Seat>,
     packets: Vec<rtdb_log::segment_log::PacketSettlement>,
 }
 
 impl Accepted {
+    pub(super) fn confirms(&self, writer: AppendAuthority, through: Lsn, count: usize) -> bool {
+        self.batch.confirms(writer.epoch.0, through.0, count)
+    }
+
     #[cfg(test)]
     pub(super) fn for_stage(seat: &rtdb_log::segment_log::SeatedLog, writes: Vec<Append>, epoch: u64, through: u64) -> Self {
-        let charges = vec![64; writes.len()];
+        let frames = writes.into_iter().map(|write| Frame::new(write, &[0; 64], [1; 32])).collect();
         let cut = acknowledged::Cut { log_number: 1, epoch, through };
         Self {
-            frame_digests: vec![[1u8; 32]; writes.len()],
-            batch: acknowledged::bind(cut, through, writes, charges, [7u8; 32]).expect("valid acknowledged cut"),
+            batch: acknowledged::bind(cut, through, frames, [7; 32], Append::stamp).expect("valid acknowledged cut"),
             writer: Arc::clone(&seat.writer),
             packets: Vec::new(),
         }
     }
-
-    pub(super) fn writes(&self) -> &[Append] { self.batch.writes() }
 }
 
 pub(in crate::pipeline) struct Appended {
@@ -139,7 +141,7 @@ impl Sealed {
     }
 }
 
-/// Validate against the input span before projecting the sealed frames into parallel vectors.
+/// Validate the input span before separating keeper records from their local frames.
 fn sealed_tail(first: Lsn, count: usize, sealed: &[Sealed]) -> Result<[u8; 32]> {
     if sealed.len() != count || sealed.iter().enumerate().any(|(offset, frame)| {
         first.0.checked_add(offset as u64) != Some(frame.write.at.0)
@@ -418,32 +420,31 @@ impl Authority {
         ).await;
         let sealed = sealed.map_err(AttemptError::Local)?;
         let tail = sealed_tail(self.next, group_size, &sealed).map_err(AttemptError::Local)?;
-        let mut writes = Vec::with_capacity(group_size);
+        let mut frames = Vec::with_capacity(group_size);
         let mut records = Vec::with_capacity(group_size);
-        let mut frame_digests = Vec::with_capacity(group_size);
         let mut restore_opening = None;
         for frame in sealed {
             if let Some(opening) = frame.restore_opening {
                 restore_opening = Some(opening);
             }
-            frame_digests.push(frame.digest);
-            records.push((frame.write.at, frame.record));
-            writes.push(frame.write);
+            let at = frame.write.at;
+            frames.push(Frame::new(frame.write, &frame.record.bytes, frame.digest));
+            records.push((at, frame.record));
         }
         let lower = self.witnessed_lower();
-        let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
+        let cutoff = frames.iter().filter_map(|frame| frame.write.admit_before).min();
         if cutoff.is_some_and(|cutoff| lower >= cutoff) {
-            if writes.iter().any(|write| matches!(write.entry.record, Record::Reservation(ReservationRecord {
+            if frames.iter().any(|frame| matches!(frame.write.entry.record, Record::Reservation(ReservationRecord {
                 event: ReservationEvent::Ended, ..
             }))) {
                 return Err(AttemptError::BeforeAppend(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired)));
             }
             return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
-        let append = if application_batch || writes.iter().any(Append::records_client_command) {
+        let append = if application_batch || frames.iter().any(|frame| frame.write.records_client_command()) {
             LogAppend::Client
         } else {
-            let sections = &writes[0].entry.sections;
+            let sections = &frames[0].write.entry.sections;
             if sections.section(<rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME).is_some()
                 || sections.section(<rtdb_fold_persisted::sections::RootCovered as rtdb_value::schema::Schema>::NAME).is_some()
                 || sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME).is_some()
@@ -463,10 +464,10 @@ impl Authority {
         };
         // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
         // reset locally instead of re-fencing.
-        let budget = self.budget.admit(record_charges(&records), append).map_err(AttemptError::BeforeAppend)?;
+        let budget = self.budget.admit(frames.iter().map(|frame| frame.charge), append).map_err(AttemptError::BeforeAppend)?;
         if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
             let fence = Timestamp(fence);
-            for write in &writes {
+            for Frame { write, .. } in &frames {
                 let earliest = if let Some(tx) = write.staged_tx.as_deref()
                     && matches!(write.entry.record, Record::Beacon)
                 {
@@ -482,7 +483,7 @@ impl Authority {
         }
         reactions.map_err(AttemptError::BeforeAppend)?;
         let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
-            &mut writes, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(), self.db_log.record_facts(),
+            &mut frames, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(), self.db_log.record_facts(),
         ).map_err(AttemptError::BeforeAppend)?;
         if has_reaction_edits {
             self.owner_reactions = None;
@@ -491,9 +492,9 @@ impl Authority {
         // Commit the provisional charge with the cursor, after the last fallible preparation.
         self.next = next(expected).map_err(AttemptError::Local)?;
         self.budget = budget;
-        let witness_ceiling = writes.iter().filter_map(|write| write.witness_ceiling).min();
-        let decided_wall_us = writes.iter().filter_map(|write| write.decided_wall_us).min();
-        Ok(Prepared { witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, writes, tail, frame_digests, restore_opening })
+        let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
+        let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
+        Ok(Prepared { witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })
     }
 
     #[cold]
@@ -532,13 +533,13 @@ impl Authority {
     /// A due renewal first drains any sends whose acknowledgements this task is holding.
     pub(in crate::pipeline) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
         let ticket = if let Some(gate) = &self.hold_gate {
-            let gated = match HoldGate::classify(batch.writes.iter().map(|write| {
+            let gated = match HoldGate::classify(batch.frames.iter().map(|Frame { write, .. }| {
                 rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
             })) {
                 Ok(gated) => gated,
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
             };
-            match gate.check(&gated, |index, ancestor| batch.writes[index].family_mask_read.newest(ancestor.into_bytes()), Lsn(batch.cut.through)).await {
+            match gate.check(&gated, |index, ancestor| batch.frames[index].write.family_mask_read.newest(ancestor.into_bytes()), Lsn(batch.cut.through)).await {
                 Ok(GateCheck::Exempt) => None,
                 Ok(GateCheck::Admitted(ticket)) => Some(ticket),
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
@@ -671,31 +672,25 @@ pub(in crate::pipeline) struct Prepared {
     pub(super) records: Arc<Vec<(Lsn, logkeeper_contract::Record)>>,
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
     pub(super) cut: acknowledged::Cut,
-    writes: Vec<Append>,
+    frames: Vec<Frame<Append>>,
     tail: [u8; 32],
-    frame_digests: Vec<[u8; 32]>,
     pub(super) restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
 }
 
-fn record_charges(records: &[(Lsn, logkeeper_contract::Record)]) -> impl Iterator<Item = u64> + '_ {
-    records.iter().map(|(_, record)| retained_charge(record.bytes.len()))
-}
-
 impl Prepared {
-    pub(super) fn first_version(&self) -> Version { self.writes[0].version }
+    pub(super) fn first_version(&self) -> Version { self.frames[0].write.version }
 
     #[cfg(test)]
-    pub(super) fn frame_digest(&self, index: usize) -> [u8; 32] { self.frame_digests[index] }
+    pub(super) fn frame_digest(&self, index: usize) -> [u8; 32] { self.frames[index].digest }
 
     fn acknowledge(self, packets: Vec<rtdb_log::segment_log::PacketSettlement>, seat: &rtdb_log::segment_log::SeatedLog) -> std::result::Result<Appended, AppendFailed> {
         let head = seat.settle_prepared(&packets, &self.records, self.witness_ceiling)
             .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
-        let charges = record_charges(&self.records).collect();
-        let Self { cut, writes, tail, frame_digests, restore_opening, .. } = self;
-        let accepted = acknowledged::bind(cut, head.0, writes, charges, tail).ok_or_else(|| {
-            AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledged a different group head")))
+        let Self { cut, frames, tail, restore_opening, .. } = self;
+        let batch = acknowledged::bind(cut, head.0, frames, tail, Append::stamp).ok_or_else(|| {
+            AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledgment does not match the prepared writer interval")))
         })?;
-        let accepted = Accepted { batch: accepted, frame_digests, writer: Arc::clone(&seat.writer), packets };
+        let accepted = Accepted { batch, writer: Arc::clone(&seat.writer), packets };
         Ok(Appended { accepted, restore_opening })
     }
 }
@@ -772,17 +767,17 @@ impl Writes<'_> {
         &mut self,
         logged: LoggedGroup,
     ) -> std::result::Result<(Vec<Work>, AppliedGroup), (Vec<Work>, Anomaly)> {
-        let (writer_epoch, accepted, waiters, through, _) = logged.into_parts();
+        let (writer_epoch, accepted, waiters) = logged.into_parts();
         // LoggedGroup proves cardinality and contiguity. Only the transaction still
         // has the receipt namespace, so bind it before Apply consumes the writes.
-        if accepted.writes().iter().zip(&waiters).any(|(write, waiter)| {
+        if accepted.batch.frames().iter().zip(&waiters).any(|(Frame { write, .. }, waiter)| {
             !write.matches_request(self.database.database_id(), &waiter.request, waiter.key().namespace)
         }) {
             return Err((waiters, missing_receipt()));
         }
-        let positions = accepted.writes()[0].at.0..=through.0;
+        let (first, end) = accepted.batch.interval();
         match self.publish_staged_with_evidence(writer_epoch, accepted, true).await {
-            Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, positions, full_evidence))),
+            Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, first..=end, full_evidence))),
             Err(error) => Err((waiters, error)),
         }
     }
@@ -799,8 +794,9 @@ impl Writes<'_> {
         let started = now();
         self.database.require_quarantine_clear().await?;
         self.database.require_live_append(writer_epoch)?;
-        let Accepted { batch, frame_digests, writer: sending, packets } = accepted;
-        let (cut, mut writes, charges, tail) = batch.into_parts();
+        let Accepted { batch, writer: sending, packets } = accepted;
+        let before = batch.before();
+        let (cut, mut frames, tail) = batch.into_parts();
         let still_owned = |database: &WriterCore| -> Result<()> {
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
             if !Arc::ptr_eq(&sending, &seat.writer) || seat.require_settlement(&packets).is_err() {
@@ -812,28 +808,24 @@ impl Writes<'_> {
         // The served identity of this group is the segment and end its own send and poll verified.
         let observed = self.database.db_log.seat().ok_or_else(no_writer)?.acknowledged(&packets)
             .map_err(rtdb_log::segment_log::segment_log_error)?;
-        if frame_digests.len() != writes.len() {
-            return Err(order_error("The acknowledged group does not index every frame"));
-        }
         if !acknowledged::belongs_to(&cut, self.database.db_log.number(), writer_epoch.epoch.0) {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
-        if writes.iter().any(|write| write.witness_ceiling.is_some()) {
+        if frames.iter().any(|frame| frame.write.witness_ceiling.is_some()) {
             let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-            let decided_wall_us = writes.iter().filter_map(|write| write.decided_wall_us).min()
+            let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min()
                 .unwrap_or_else(|| self.database.options.wall.now().as_micros());
             writer.keeper_time.observe_append(decided_wall_us);
-            tracing::debug!(target: "rtdb::writer::burst", one_rtt_groups = 1u64, one_rtt_writes = writes.len() as u64);
+            tracing::debug!(target: "rtdb::writer::burst", one_rtt_groups = 1u64, one_rtt_writes = frames.len() as u64);
         }
         let through = Lsn(cut.through);
-        let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
-        let armed_expiry = writes.iter().filter_map(|write| write.armed_expiry_micros).min();
+        let armed_expiry = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min();
         if self.database.seat.phase.prefix().is_none() {
             Box::pin(self.database.catch_up(through)).await?;
         }
         let stream = self.database.state().stream;
         let mut anchors = Vec::new();
-        for write in &writes {
+        for Frame { write, .. } in &frames {
             anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.safe_lower().as_micros()))));
             let version = stream.version(write.at)?.0;
             anchors.extend(control_anchors(&write.entry.record, &write.entry.sections, version));
@@ -842,7 +834,7 @@ impl Writes<'_> {
         // both, since a partly applied entry leaves no prefix of the log.
         let (state, occupant) = self.database.seat.phase.take_prefix();
         let mut state = state.ok_or_else(no_writer)?;
-        let group_size = writes.len();
+        let group_size = frames.len();
         let applying = now();
         let witnessed_only = anchors.iter().all(|anchor| matches!(anchor, Anchor::Witnessed(_)));
         #[cfg(test)]
@@ -853,12 +845,14 @@ impl Writes<'_> {
             && let Some(live) = &occupant
             && live.mode == crate::pipeline::seat::WriterMode::Serving
             && live.writer.writer_epoch.epoch == writer_epoch.epoch && live.writer.acknowledged == state.head
-            && let Some(last) = writes.last().filter(|write| write.at == through)
-            && writes.iter().all(|write| write.entry.epoch == writer_epoch.epoch)
+            && let Some(last) = frames.last()
         {
             live.writer.pipeline.apply_staged_group(
-                &mut state, &self.database.db_log, last.version,
-                writes.iter_mut().zip(&charges).map(|(write, &charge)| (write.at, write.version, &mut write.entry, charge)),
+                &mut state, &self.database.db_log, last.write.version,
+                frames.iter_mut().map(|frame| {
+                    let write = &mut frame.write;
+                    (write.at, write.version, &mut write.entry, frame.charge)
+                }),
             )
         } else {
             Ok(None)
@@ -873,10 +867,10 @@ impl Writes<'_> {
         let fast = promoted.is_some();
         // The exact staged application excludes every reload carrier, including trust-only batches.
         // Classifying trust on the fallback path opens the batch.
-        let reload = !fast && writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
+        let reload = !fast && frames.iter().any(|frame| reload_writer_fold(&frame.write.entry.sections));
         let mut receipts = promoted.unwrap_or_default();
         // Each admission drops here, once its batch is in the live index.
-        for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
+        for Frame { write: Append { at, entry, .. }, charge, digest: exact } in frames {
             if !fast && at <= state.head { continue; }
             if !fast {
                 let applied = Box::pin(state.apply_log(&self.database.db_log, at, entry, charge)).await;
@@ -1202,9 +1196,8 @@ mod tests {
         let writes = (0..8).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
         let Ok(batch) = authority.prepare(writes).await else { panic!("prepare group") };
         assert_eq!(batch.records.len(), 8);
-        assert_eq!(batch.frame_digests.len(), 8);
-        assert_eq!(batch.writes.len(), 8);
-        for (index, write) in batch.writes.iter().enumerate() {
+        assert_eq!(batch.frames.len(), 8);
+        for (index, Frame { write, .. }) in batch.frames.iter().enumerate() {
             let mut entry = Entry {
                 epoch: epoch.epoch, record: Record::Beacon, fork: None, sections: Default::default(),
                 witnessed: Vec::new(), coordinates: FrameCoordinates::aligned(17),
@@ -1213,7 +1206,7 @@ mod tests {
             let frame = authority.db_log.encode(at, authority.stream, &mut entry).await.unwrap();
             assert_eq!(write.at, at);
             assert_eq!(batch.records[index], (at, frame.record));
-            assert_eq!(batch.frame_digests[index], frame.digest);
+            assert_eq!(batch.frames[index].digest, frame.digest);
             assert_eq!(entry.witnessed.last().unwrap().through, through);
             assert_eq!(write.entry.witnessed, entry.witnessed);
             assert_eq!(write.entry.coordinates, entry.coordinates);
@@ -1349,12 +1342,12 @@ mod tests {
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         authority.budget.retained_bytes = 0;
         let Ok(first) = authority.prepare(vec![first]).await else { panic!("prepare first") };
-        let prior = record_charges(&first.records).sum::<u64>();
+        let prior = first.frames.iter().map(|frame| frame.charge).sum::<u64>();
         let Sending::Sent(pending) = authority.send(first, AppendKind::Other).await else { panic!("claim first") };
         let writes = (0..4).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
         let Ok(batch) = authority.prepare(writes).await else { panic!("prepare next") };
         let records = Arc::clone(&batch.records);
-        let digests = batch.frame_digests.clone();
+        let digests: Vec<_> = batch.frames.iter().map(|frame| frame.digest).collect();
         let batch = {
             let seat = &authority.db_log.seat().unwrap().writer;
             let mut withdrawal = std::pin::pin!(seat.withdraw());
@@ -1370,13 +1363,13 @@ mod tests {
         assert!(Arc::ptr_eq(&records, &batch.records));
         let Sending::Sent(retry) = authority.send(*batch, AppendKind::Other).await else { panic!("claim retry") };
         let Ok(appended) = retry.await else { panic!("settle retry") };
-        assert_eq!(appended.accepted.frame_digests, digests);
-        let (_, writes, charges, _) = appended.accepted.batch.into_parts();
-        assert_eq!(authority.budget.retained_bytes, prior + charges.iter().sum::<u64>());
-        assert_eq!(charges.len(), records.len());
+        let (_, frames, _) = appended.accepted.batch.into_parts();
+        assert_eq!(authority.budget.retained_bytes, prior + frames.iter().map(|frame| frame.charge).sum::<u64>());
+        assert_eq!(frames.len(), records.len());
         for (i, (at, record)) in records.iter().enumerate() {
-            assert_eq!(writes[i].at, *at);
-            assert_eq!(charges[i], retained_charge(record.bytes.len()));
+            assert_eq!(frames[i].write.at, *at);
+            assert_eq!(frames[i].charge, rtdb_log::segment_log::retained_charge(record.bytes.len()));
+            assert_eq!(frames[i].digest, digests[i]);
         }
         assert_eq!(cell.committed(DATABASE).await, records.last().unwrap().0);
         for (at, record) in records.iter() {
@@ -1435,9 +1428,8 @@ mod tests {
             let writes = (0..group_size).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
             let Ok(batch) = authority.prepare(writes).await else { panic!("prepare group of {group_size}") };
             assert_eq!(batch.records.len(), group_size);
-            assert_eq!(batch.frame_digests.len(), group_size);
-            assert_eq!(batch.writes.len(), group_size);
-            for (index, write) in batch.writes.iter().enumerate() {
+            assert_eq!(batch.frames.len(), group_size);
+            for (index, Frame { write, .. }) in batch.frames.iter().enumerate() {
                 let at = Lsn(through.0 + 1 + index as u64);
                 assert_eq!(write.at, at);
                 assert_eq!(batch.records[index].0, at);
@@ -1718,7 +1710,7 @@ mod tests {
             panic!("append carrier");
         };
         assert_eq!(
-            accepted.writes()[0].entry.witnessed.last().map(|folded| folded.safe_lower().as_micros()),
+            accepted.batch.frames()[0].write.entry.witnessed.last().map(|folded| folded.safe_lower().as_micros()),
             Some(8_800_000),
         );
         writer.writes().publish_staged(epoch, accepted).await.unwrap();

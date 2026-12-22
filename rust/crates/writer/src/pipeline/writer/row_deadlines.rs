@@ -25,6 +25,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, K
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority, WriterCore};
+use crate::acknowledged::Frame;
 use super::super::AppendAuthority;
 use reactions::{KeyedObservations, ReactionInterests};
 
@@ -372,10 +373,10 @@ impl DeadlineBatch {
     }
 
     pub(super) fn from_writes(
-        writes: &mut [Append], objects: Option<&RegisterStore>, restore: u64, reactions: Option<&OwnerReactions>,
+        frames: &mut [Frame<Append>], objects: Option<&RegisterStore>, restore: u64, reactions: Option<&OwnerReactions>,
         facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<Self>> {
-        let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore, reactions, objects.is_some(), facts)).collect::<Result<Vec<_>>>()?;
+        let edits = frames.iter().map(|frame| DeadlineEdits::from_append(&frame.write, restore, reactions, objects.is_some(), facts)).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
             if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty()
                 || edits.reactions.is_some() || edits.keyed.is_some() || !edits.lanes.is_empty())
@@ -384,7 +385,7 @@ impl DeadlineBatch {
             }
             return Ok(None);
         }
-        for (write, edits) in writes.iter_mut().zip(&edits) {
+        for (Frame { write, .. }, edits) in frames.iter_mut().zip(&edits) {
             write.armed_expiry_micros = edits.iter().flat_map(|edits| &edits.automatic.entries)
                 .filter_map(|(deadline, armed)| armed.then_some(deadline.at_micros)).min();
         }

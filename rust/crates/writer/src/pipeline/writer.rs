@@ -62,7 +62,7 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
-use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
+use rtdb_log::segment_log::{AppendFailure, Claim};
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind};

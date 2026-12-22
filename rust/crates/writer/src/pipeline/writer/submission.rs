@@ -744,9 +744,9 @@ async fn drive(
                 return;
             }
         };
-        let publication = match LoggedGroup::confirm(writer_epoch, accepted, waiters, through, claimed) {
+        let publication = match LoggedGroup::confirm(writer_epoch, accepted, waiters, through) {
             Ok(logged) => {
-                FrontierEvent::QuorumConfirmed(logged.writer_epoch().epoch, logged.through()).report(database, logged.claimed());
+                FrontierEvent::QuorumConfirmed(writer_epoch.epoch, through).report(database, claimed);
                 let publishing = clock.now();
                 publish_staged_burst_boxed(database, logged).await.map(|(waiters, applied)| (waiters, applied, publishing))
             }

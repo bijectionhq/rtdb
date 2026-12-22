@@ -1,65 +1,215 @@
 {
-  "summary": "The staged append acknowledgement owns the exact batch and retained charges at its database log, writer epoch and acknowledged position.",
+  "summary": "The staged acknowledgment interval binds every ordered write, stored length charge and frame identity to an observed log cut. The final accepted-byte hash is retained separately.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/append.rs",
+    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
+    "rust/crates/writer/src/pipeline/writer/stages.rs",
+    "rust/crates/writer/src/pipeline/writer/submission.rs"
+  ],
   "flags": [
     "--no-external-by-default",
-    "--triggers-mode", "silent",
-    "--crate-type=lib",
-    "--verify-module", "acknowledged",
-    "--verify-root"
+    "--triggers-mode",
+    "silent",
+    "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::acknowledged::Frame::new": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::Acknowledged::frames": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::Acknowledged::before": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::Acknowledged::confirms": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::Acknowledged::into_parts": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::admits_entry": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::bind": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
-    "proof::an_acknowledged_group_preserves_the_original_batch_only": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::publication": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::positioned": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::acknowledged::Acknowledged::interval": "rust/crates/writer/src/acknowledged.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "    if observed != cut.through || writes.is_empty() || writes.len() != charges.len() {",
-        "replace": "    if writes.is_empty() || writes.len() != charges.len() {"
+        "find": "observed != cut.through || frames.is_empty()",
+        "replace": "frames.is_empty()"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "bind",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "allow_unpaired_charges": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "    if observed != cut.through || writes.is_empty() || writes.len() != charges.len() {",
-        "replace": "    if observed != cut.through || writes.is_empty() {"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/acknowledged.rs",
-        "function": "bind",
-        "category": "postcondition not satisfied"
+        "category": "invariant not satisfied before loop"
       }]
     },
     "accept_an_empty_ack": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "    if observed != cut.through || writes.is_empty() || writes.len() != charges.len() {",
-        "replace": "    if observed != cut.through || writes.len() != charges.len() {"
+        "find": " || frames.is_empty() ||",
+        "replace": " ||"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "bind",
+        "category": "invariant not satisfied before loop"
+      }, {
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "bind",
+        "category": "possible arithmetic underflow/overflow"
+      }]
+    },
+    "admit_zero_origin": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "next > 0 && next.checked_add",
+        "replace": "next.checked_add"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "admits_entry",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "reuse_the_first_append_position": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "next.checked_add(offset as u64)",
+        "replace": "next.checked_add(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "admits_entry",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "admit_a_mixed_epoch_group": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "Some(at) && writer_epoch == entry_epoch",
+        "replace": "Some(at)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "admits_entry",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_the_middle_epoch": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "admits_entry(first, i, at, cut.epoch, epoch)",
+        "replace": "admits_entry(first, i, at, cut.epoch, cut.epoch)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "bind",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "omit_group_width": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "self.cut.through - self.frames.len() as u64",
+        "replace": "self.cut.through"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "before",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "forget_first_position": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "self.cut.through - self.frames.len() as u64",
+        "replace": "self.cut.through - self.frames.len() as u64 + 1"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "before",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "confirm_wrong_end": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "self.cut.epoch == epoch && self.cut.through == through && self.frames.len() == count",
+        "replace": "self.cut.epoch == epoch && self.frames.len() == count"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "confirms",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "confirm_wrong_count": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": " && self.frames.len() == count",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "confirms",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "confirm_wrong_epoch": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "self.cut.epoch == epoch && self.cut.through == through",
+        "replace": "self.cut.through == through"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "confirms",
         "category": "postcondition not satisfied"
       }]
     },
     "substitute_tail_digest": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "    Some(Acknowledged { cut, writes, charges, tail })",
-        "replace": "    Some(Acknowledged { cut, writes, charges, tail: [0; 32] })"
+        "find": "Some(Acknowledged { cut, frames, tail })",
+        "replace": "Some(Acknowledged { cut, frames, tail: [0; 32] })"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "bind",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "swap_frame_identity": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "charge: retained_charge(bytes.len()), digest }",
+        "replace": "charge: retained_charge(bytes.len()), digest: [0; 32] }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "new",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "drop_stored_length": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "charge: retained_charge(bytes.len())",
+        "replace": "charge: retained_charge(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "new",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "waive_empty_payload": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "charge: retained_charge(bytes.len())",
+        "replace": "charge: bytes.len() as u64"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "new",
         "category": "postcondition not satisfied"
       }]
     },
@@ -87,27 +237,63 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "reuse_the_first_append_position": {
+    "drop_identity_guarantee": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "next.checked_add(offset as u64)",
-        "replace": "next.checked_add(0)"
+        "find": "out.write == write, out.digest == digest, out.charge > 0",
+        "replace": "out.write == write, out.charge > 0"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "one_record",
+        "category": "assertion failed"
+      }]
+    },
+    "drop_tail_guarantee": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "&& accepted.frame_values() == frames@ && accepted.tail_bytes() == tail@",
+        "replace": "&& accepted.frame_values() == frames@"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "publication",
+        "category": "assertion failed"
+      }]
+    },
+    "drop_frame_guarantee": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "out.1@ == self.frame_values(), out.2@ == self.tail_bytes()",
+        "replace": "out.1@.len() == self.frame_values().len(), out.2@ == self.tail_bytes()"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "publication",
+        "category": "assertion failed"
+      }]
+    },
+    "start_at_predecessor": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "(self.before() + 1, self.cut.through)",
+        "replace": "(self.before(), self.cut.through)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "function": "admits_entry",
+        "function": "interval",
         "category": "postcondition not satisfied"
       }]
     },
-    "admit_a_mixed_epoch_group": {
+    "truncate_interval": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "    next.checked_add(offset as u64) == Some(at) && writer_epoch == entry_epoch",
-        "replace": "    next.checked_add(offset as u64) == Some(at)"
+        "find": "(self.before() + 1, self.cut.through)",
+        "replace": "(self.before() + 1, self.before() + 1)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "function": "admits_entry",
+        "function": "interval",
         "category": "postcondition not satisfied"
       }]
     }

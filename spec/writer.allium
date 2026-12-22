@@ -1505,7 +1505,12 @@ entity CensusFencedAppend {
 -- It stages the matching fired entries in one fired-tree update, with both roots settled by the same head publication.
 -- A pending row deadline keeps its stable identity while an adopted head waits for its published route.
 -- A burst may prepare the next contiguous append group concurrently while earlier batches are in flight, keeping waiters on the ordering owner so cancellation settles them in submission order.
--- Each burst hands off between Resolve, Log, and Apply through checked stage values: Resolve emits a non-empty contiguous single-epoch group paired 1-to-1 with its waiters, Log confirms the landed batch against its writer epoch, frame digests, and confirmed tail LSN before Apply, and Apply returns receipts, log positions, and any deferred full-pack evidence while keeping rolled-segment and fork-birth archiving synchronous.
+-- Resolve emits a nonempty contiguous single-epoch group paired one-to-one with its waiters.
+-- Each sealed write carries its own frame identity and the charge for its stored bytes from admission through Apply.
+-- A keeper reply ending at h confirms n writes only if h is the prepared end, 0 < n <= h, and their positions are
+-- h - n + 1 through h in the prepared writer epoch. The last accepted record supplies the distinct read-back hash.
+-- Apply uses this same interval to return receipts, log positions and deferred full-pack evidence.
+-- Rolled-segment and fork-birth archiving remain synchronous.
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
 -- Recovery withdraws before catch-up if the fresh head falls below either the acknowledged head or the installed recovered end.
