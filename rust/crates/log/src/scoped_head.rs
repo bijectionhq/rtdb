@@ -1805,10 +1805,11 @@ impl ScopedHeadRegisters {
                 let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;
                 return self.commit_head(Replaced::unsealed(object), annex, &on_record).await.map(HeadObject::into_tag);
             }
-            let roll_epoch = match (roll, before.as_ref(), &next.head) {
+            // A roll names the segment that it replaces. It is one only over that writer's own Hot head.
+            let rolls = roll.map(|segment| matches!(
+                (before.as_ref(), &next.head),
                 (
-                    Some(segment),
-                    Some((before, epoch, _, _)),
+                    Some((before, ..)),
                     Head::Hot { writer, genesis: next_genesis, .. },
                 ) if before.db == next.db
                     && matches!(
@@ -1821,9 +1822,12 @@ impl ScopedHeadRegisters {
                     && matches!(
                         &next_genesis.predecessor,
                         Predecessor::Segment { id, .. } if *id == segment
-                    ) => Some(*epoch),
-                (Some(_), _, _) => return Err(RegisterError::Lost),
-                (None, _, _) => None,
+                    )
+            ));
+            let held_epoch = before.as_ref().map_or(0, |(_, epoch, ..)| *epoch);
+            let opened = private.as_ref().map_or(next.version.0, |(.., restore_epoch)| *restore_epoch);
+            let Some(epoch) = ownership::sealed_epoch(rolls, held_epoch, opened) else {
+                return Err(RegisterError::Lost);
             };
             if matches!(&next.head, Head::End { .. }) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
@@ -1951,20 +1955,13 @@ impl ScopedHeadRegisters {
                 (None, None) => Replaced::nothing(key),
                 _ => return Err(malformed()),
             };
-            if let Some((pending, _, restore_epoch)) = private {
+            let birth = if rolls.is_some() { birth } else { birth.after_seal(&next.head, epoch) };
+            if let Some((pending, ..)) = private {
                 if resumed { return Err(malformed()); }
-                let (epoch, birth) = match roll_epoch {
-                    Some(epoch) => (epoch, birth),
-                    None => (restore_epoch, birth.after_seal(&next.head, restore_epoch)),
-                };
                 let working = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
                 let staged = PendingRestore { working: &working, ..pending }.encode()?;
                 return self.commit_head(replaced, staged, &on_record).await.map(HeadObject::into_tag);
             }
-            let (epoch, birth) = match roll_epoch {
-                Some(epoch) => (epoch, birth),
-                None => (next.version.0, birth.after_seal(&next.head, next.version.0)),
-            };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
             let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();
             if let Some((predecessor, ..)) = before {

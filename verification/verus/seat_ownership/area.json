@@ -1,5 +1,5 @@
 {
-  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, and an applied adoption is never answered as lost; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks.",
+  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, and an applied adoption is never answered as lost; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -66,6 +66,8 @@
     "proof::laws::an_applied_adoption_is_never_answered_as_lost": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::held_back": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::unsealed": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::sealed_epoch": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::laws::a_seal_keeps_the_epoch_only_for_a_roll_of_the_serving_writer": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_tenure_changes_only_by_a_judged_seal_or_a_restores_end": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::same_key": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::binds": "rust/crates/log/src/scoped_head/ownership.rs",
@@ -493,6 +495,23 @@
         {
           "file": "rust/crates/log/src/scoped_head/ownership.rs",
           "function": "held_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_roll_opens_a_tenure": {
+      "defect": "A roll over another writer's head records a new tenure without a permit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    match rolls {\n        None => Some(opened),\n        Some(own) => if own { Some(held) } else { None },\n    }\n}",
+          "replace": "    match rolls {\n        None => Some(opened),\n        Some(own) => if own { Some(held) } else { Some(opened) },\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "sealed_epoch",
           "category": "postcondition not satisfied"
         }
       ]

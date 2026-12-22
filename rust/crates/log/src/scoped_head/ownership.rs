@@ -1,4 +1,4 @@
-//! Which seal the register admits over a quarantined head, and which seat a `Hot` head names.
+//! Which seal the register admits over a quarantined head, which epoch a seal records, and which seat a `Hot` head names.
 //!
 //! `put_head` seals only with a `Replaced`, which `release` forms from the object the write names after it asked
 //! [`held_back`] over that head, so no caller of the register can seal past it. A seat learns that a head names it only as a
@@ -18,6 +18,23 @@ use vstd::prelude::*;
 ))]
 pub(super) fn held_back(marked: bool, ending: bool, recovers: bool) -> bool {
     marked && !ending && !recovers
+}
+
+/// The writer epoch that a seal records, or no epoch where the register refuses it. `rolls` is `None` for a seal that opens
+/// a tenure, and otherwise says whether the head it replaces is the Hot head of the same writer on the segment that the roll
+/// names. A roll keeps the epoch `held` by that head. Any other seal records `opened`: the version that it writes, or the
+/// epoch of the private restore that it continues.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match rolls {
+        None => Some(opened),
+        Some(own) => if own { Some(held) } else { None },
+    },
+))]
+pub(super) fn sealed_epoch(rolls: Option<bool>, held: u64, opened: u64) -> Option<u64> {
+    match rolls {
+        None => Some(opened),
+        Some(own) => if own { Some(held) } else { None },
+    }
 }
 
 /// Whether a write that asked nothing about a mark may replace a head. It keeps the tenure that the public head records,
@@ -192,6 +209,12 @@ mod tests {
     fn a_marked_head_passes_only_its_resolution() {
         assert!(held_back(true, false, false));
         assert!(!held_back(true, true, false) && !held_back(true, false, true) && !held_back(false, false, false));
+    }
+
+    #[test]
+    fn a_roll_keeps_its_epoch_and_every_other_seal_opens_one() {
+        assert_eq!((sealed_epoch(Some(true), 3, 8), sealed_epoch(None, 3, 8)), (Some(3), Some(8)));
+        assert_eq!(sealed_epoch(Some(false), 3, 8), None, "a roll over another head is no new tenure");
     }
 
     #[test]

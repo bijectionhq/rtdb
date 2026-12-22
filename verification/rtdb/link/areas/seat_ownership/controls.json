@@ -98,6 +98,20 @@
     "theorem": "link_held_back"
   },
   {
+    "name": "foreign_roll_recorded",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "        None => Some(opened),\n        Some(own) => if own { Some(held) } else { None },\n    },\n))]",
+    "replace": "        None => Some(opened),\n        Some(own) => if own { Some(held) } else { Some(opened) },\n    },\n))]",
+    "theorem": "link_sealed_epoch"
+  },
+  {
+    "name": "unjudged_tenure_passes",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "    ensures out == ((before == next && same_head) || (was_private && !private)),",
+    "replace": "    ensures out == (same_head || (was_private && !private)),",
+    "theorem": "link_unsealed"
+  },
+  {
     "name": "unopened_segment_bound",
     "file": "rust/crates/log/src/scoped_head/ownership.rs",
     "find": "hot.opened_node == node && database && opened,\n",

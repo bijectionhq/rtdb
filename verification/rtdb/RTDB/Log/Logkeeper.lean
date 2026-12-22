@@ -93,7 +93,7 @@ theorem Numbered.next (inj : ChainInjective H) {a b : Sys Nat W R X} (reach : Re
   have above : ∀ T t, a.installed T = some t → x.tenure.epochOf T < a.now :=
     fun T t h => Nat.lt_of_le_of_lt (x.numbered T t h) ((reachable_inv inj reach).inst_time T t h)
   cases step with
-  | sealTo a S F E nx destination hh hcert hrep hnext hkey =>
+  | sealTo S F E nx destination hh hcert hrep hnext hkey =>
     cases nx with
     | hot S' =>
       obtain ⟨g', hg', -, hfresh, -⟩ := id hnext
@@ -112,7 +112,7 @@ theorem Numbered.next (inj : ChainInjective H) {a b : Sys Nat W R X} (reach : Re
         rw [upd_of_ne _ _ hT]
         exact x.numbered T t h
     | _ => exact (same rfl).elim
-  | wake a S' th root g' hh hg hb hi hc hkey =>
+  | wake S' th root g' hh hg hb hi hc hkey =>
     refine ⟨⟨x.tenure.extendNewEpoch inj reach hg hi above rfl rfl, x.sync, ?_⟩,
       .tail (.refl _ _) (.newEpochWake inj reach S' th _ root g' hh hg hb hi hc hkey above)⟩
     intro T t h

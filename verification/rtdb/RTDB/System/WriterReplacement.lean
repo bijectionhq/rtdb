@@ -1,4 +1,5 @@
 import Logkeeper.ReplacedWriterNative
+import RTDB.Log.RecordedEpochs
 import RTDB.System.Compose.ReplacedWriter
 import RTDB.System.Multi.SeatOwnership
 import RTDB.System.SuccessorCut
@@ -31,7 +32,8 @@ seat commits nothing past its fixed end, gathers no fresh quorum and never insta
 | `DeploymentOwes` | Deployment | A linearizable head register and key home, and disks that keep what they synced. |
 | `RtdbOwes.images` | RTDB, `PresentedImage` | The image of each checkpoint that RTDB presents folds to the digest it carries. `PresentedImage.owes_of_folds` derives this from what the fold compared (`ImageChain.Consumed`). |
 | `Available` | Operator | A quorum of the old segment's members never lost its store. |
-| `SeatOwnership.Reads`, twice | Ownership | Each confirming observation is an authentic read of the register, and its recorded epoch is the one of the `Timeline`. The second half is open, see below. The comparison itself is no premise: `replaced_writer_is_refused` takes the verdict of `Named::read` (link area `seat_ownership`), whose expected epoch comes only from a `HeldTenure`. |
+| `Shown`, twice | Store | Each confirming observation returned an object that the register held, and the object decodes to what the swap wrote. The comparison itself is no premise: `replaced_writer_is_refused_by_records` takes the verdict of `Named::read` (link area `seat_ownership`), whose expected epoch comes only from a `HeldTenure`. |
+| `Recorded` | RTDB, `put_head` | The epoch of each head is the choice of `sealed_epoch` for the seal that installed it (link area `seat_ownership`). |
 | `ends` of `contract_of_run` | Logkeeper | A seal with a held batch ends exactly at that batch. `LogCalls.contract_of_calls` takes it from `Chosen.ends_held`. |
 
 `Places` constrains nobody. It says where the round, the CAS and the reader stand in the execution.
@@ -43,9 +45,11 @@ route won the CAS. That rule decides which route may win
 `LogCalls` states that RTDB's calls are the events of the execution, and derives `Looks` from it. `CallReceipts`
 derives `Places` from the answer of one `HeadActs::replace`: its receipt names the event `e`.
 
-**The epoch map is open** (owner: ownership). `Timeline.ofRun` numbers an installation by the time of the model, and
-gives a roll a new epoch. Production records the version of the head, and a roll keeps its epoch. So `Reads` is not
-only a premise about the store: it also takes for granted that the two numberings agree.
+**The epochs are the recorded ones.** `Timeline.ofRun` numbers an installation by the time of the model, and gives a roll
+a new epoch. Production records the version of the head, and a roll keeps its epoch. `recorded_timeline` is the history
+with the epochs that the heads record (`Log.RecordedEpochs`), and `Shown.reads` gives `SeatOwnership.Reads` over it. So
+nothing about the numbering is left in the premise about the store. `replaced_writer_is_refused` holds for any
+`Timeline` and still takes `Reads` as given.
 
 Lean was not run on this file.
 -/
@@ -223,6 +227,72 @@ theorem replaced_writer_is_refused {K : Type} [DecidableEq K] (hash : ChainInjec
   rw [here] at bounded silent
   exact ⟨bounded, silent, never⟩
 
+/-! ## The seats, from the epochs that the heads record -/
+
+/-- What the store returned at `s`: an object that the register held, decoded to what its swap wrote. `epoch S` is the
+epoch recorded by the head that installed `S`, `key` names the writers of the model and `owner` the public keys. -/
+structure Shown {K : Type} (s : Sys Nat W R X) (key : W → Nat) (owner : K → Nat) (epoch : Nat → Nat) (pool : Nat)
+    (inPool : Bool) (recorded : Nat) (hot : Option (Multi.SeatOwnership.HotHead K)) : Prop where
+  pool : inPool = true → s.pool = pool
+  head : ∀ h, hot = some h → s.head = .hot h.segment ∧ recorded = epoch h.segment ∧
+    ∃ g, s.gen h.segment = some g ∧ owner h.writer = key g.writer
+
+/-- An authentic read speaks of the history whose epochs are the recorded ones. -/
+theorem Shown.reads {K : Type} (hash : ChainInjective H) {key : W → Nat} {s : Sys Nat W R X}
+    (reach : Reachable H d0 s) (x : RTDB.Log.Logkeeper.Prefix H d0 key s) {owner : K → Nat} {epoch : Nat → Nat}
+    (epochs : ∀ S i, s.installed S = some i → x.tenure.epochOf S = epoch S) {pool recorded : Nat} {inPool : Bool}
+    {hot : Option (Multi.SeatOwnership.HotHead K)} (shown : Shown s key owner epoch pool inPool recorded hot) :
+    Multi.SeatOwnership.Reads x.tenure owner pool inPool recorded hot := by
+  refine ⟨shown.pool, fun h found => ?_⟩
+  obtain ⟨head, epochIs, g, gen, writer⟩ := shown.head h found
+  have ok := (reachable_inv hash reach).head_ok
+  unfold HeadOk at ok
+  rw [head] at ok
+  obtain ⟨i, installed⟩ := ok.1
+  exact ⟨head, (RTDB.Log.RecordedEpochs.owner_of_genesis x installed gen).trans writer.symm,
+    (epochs h.segment i installed).trans epochIs.symm⟩
+
+/-- The run of a native execution whose heads follow the rule of `sealed_epoch` is one installed history with the
+recorded epochs. -/
+theorem recorded_timeline (hash : ChainInjective H) {key : W → Nat} (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2)
+    {number epoch : Nat → Nat} (rise : ∀ v w, v < w → number v < number w) {t : Execution W R X}
+    {G : Nat → Ledger Nat R X} {n : Nat} (b : Built H d0 t n G)
+    (records : RTDB.Log.RecordedEpochs.Recorded number epoch (inRun t G n)) :
+    ∃ line : Timeline H d0 key (fun i => inRun t G (min i n)),
+      ∀ i S k, (inRun t G (min i n)).installed S = some k → (line.prefixAt i).tenure.epochOf S = epoch S :=
+  RTDB.Log.RecordedEpochs.timeline_of_records (states := fun i => inRun t G (min i n)) hash keyInj rise
+    (b.reachable (Nat.min_le_right 0 n))
+    (fun i => b.between (by omega : min i n ≤ min (i + 1) n) (Nat.min_le_right (i + 1) n))
+    (fun i => records.backs hash (b.reachable (Nat.min_le_right i n))
+      (b.between (Nat.min_le_right i n) (Nat.le_refl n)))
+
+/-- **A replaced writer is refused, from what the register recorded.** `replaced_writer_is_refused` with the history
+built from the records, so each observation needs only what the store promises (`Shown`). -/
+theorem replaced_writer_is_refused_by_records {K : Type} [DecidableEq K] (hash : ChainInjective H) {key : W → Nat}
+    (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2) {number epoch : Nat → Nat}
+    (rise : ∀ v w, v < w → number v < number w) {t : Execution W R X} {G : Nat → Ledger Nat R X} {n : Nat}
+    (b : Built H d0 t n G) (records : RTDB.Log.RecordedEpochs.Recorded number epoch (inRun t G n)) {i j : Nat}
+    (order : i ≤ j) {owner : K → Nat} {first second : Multi.SeatOwnership.HotHead K}
+    {poolA poolB recordedA recordedB epochA epochB : Nat} {inA inB scopedA scopedB : Bool}
+    {seatA seatB : Multi.SeatOwnership.SeatName K} {occupiedA occupiedB : Option Nat}
+    (shownA : Shown (inRun t G (min i n)) key owner epoch poolA inA recordedA (some first))
+    (namedA : Multi.SeatOwnership.names inA scopedA recordedA epochA (some first) seatA = true)
+    (servesA : Multi.SeatOwnership.serves occupiedA (some epochA) = true)
+    (shownB : Shown (inRun t G (min j n)) key owner epoch poolB inB recordedB (some second))
+    (namedB : Multi.SeatOwnership.names inB scopedB recordedB epochB (some second) seatB = true)
+    (servesB : Multi.SeatOwnership.serves occupiedB (some epochB) = true)
+    (changed : first.segment ≠ second.segment) :
+    ∃ (old : Writer.Tenure.Grant) (sr : SealRec Nat), old.segment = first.segment ∧ old.pool = poolA ∧
+      (scopedA = true → occupiedA = some old.epoch) ∧
+      (inRun t G (min j n)).sealed first.segment = some sr ∧
+      ∀ {v : Sys Nat W R X}, Steps H d0 (inRun t G (min j n)) v →
+        (∀ q, Committed v first.segment q → q ≤ sr.E) ∧ ¬ Writer.Tenure.FreshQuorum v first.segment ∧
+        ∀ wv : Export.WriterFaithfulTenure v, Multi.SeatOwnership.Installed wv old → False := by
+  obtain ⟨line, epochs⟩ := recorded_timeline hash keyInj rise b records
+  exact replaced_writer_is_refused hash b line order
+    (shownA.reads hash (b.reachable (Nat.min_le_right i n)) (line.prefixAt i) (epochs i)) namedA servesA
+    (shownB.reads hash (b.reachable (Nat.min_le_right j n)) (line.prefixAt j) (epochs j)) namedB servesB changed
+
 /-! ## The successor-cut contract -/
 
 /-- **RTDB's contract on every route, from the run.** A won seal ends at or after every position that a quorum had
@@ -241,6 +311,9 @@ theorem contract_of_run {t : Execution W R X} (native : Native H d0 t) (hash : C
 #print axioms writer_replacement
 #print axioms replaced_seat_is_refused
 #print axioms replaced_writer_is_refused
+#print axioms Shown.reads
+#print axioms recorded_timeline
+#print axioms replaced_writer_is_refused_by_records
 #print axioms contract_of_run
 
 end RTDB.System.WriterReplacement

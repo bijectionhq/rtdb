@@ -615,7 +615,9 @@
     "rust/crates/log/src/scoped_head/ownership.rs": {
       "held_back": "RTDB.System.Multi.Succession.refusedByQuarantine",
       "binds_spec": "RTDB.System.Multi.SeatOwnership.binds",
-      "names_spec": "RTDB.System.Multi.SeatOwnership.names"
+      "names_spec": "RTDB.System.Multi.SeatOwnership.names",
+      "sealed_epoch": "RTDB.Log.RecordedEpochs.sealedEpoch",
+      "unsealed": "RTDB.Log.RecordedEpochs.unsealed"
     },
     "rust/crates/cell/src/lifecycle/succession.rs": {
       "stand": "RTDB.System.Multi.Succession.stand",

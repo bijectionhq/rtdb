@@ -4,7 +4,7 @@
 // which seat a head names (`rust/crates/log/src/scoped_head/ownership.rs`). `RTDB.System.Multi.SeatOwnership` composes the same
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
-use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, unsealed};
+use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
 use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_can_land, loss_route, loss_waits_fit, move_step, stand};
 use vstd::prelude::*;
@@ -122,6 +122,16 @@ pub(crate) fn a_tenure_changes_only_by_a_judged_seal_or_a_restores_end(before: (
 {
     let allowed = unsealed(before, next, same_head, false, private);
     assert(!allowed);
+}
+
+// The version that a seal writes is above every epoch recorded before it. So a seal that is no roll of the serving writer
+// ends that writer's tenure, and a roll over another head records nothing.
+pub(crate) fn a_seal_keeps_the_epoch_only_for_a_roll_of_the_serving_writer(rolls: Option<bool>, held: u64, written: u64)
+    requires held < written,
+{
+    let recorded = sealed_epoch(rolls, held, written);
+    assert(recorded == Some(held) <==> rolls == Some(true));
+    assert(recorded is Some ==> recorded->Some_0 == held || recorded == Some(written));
 }
 
 // A register that records epochs names a seat only at the epoch the seat holds, so a writer that comes back to its node

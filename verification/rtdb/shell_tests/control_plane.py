@@ -876,8 +876,8 @@ class ControlPlaneShellTests(ShellCase):
         shell = "founder-authority"
         for law, original, mutants in (
             ("the head binds its logical predecessor from its keeper seal and retains it across physical rolls",
-             "Some(epoch) => (epoch, birth),\n                None => (next.version.0, birth.after_seal(&next.head, next.version.0)),",
-             ("Some(epoch) => (epoch, birth.after_seal(&next.head, epoch)),\n                None => (next.version.0, birth.after_seal(&next.head, next.version.0)),",)),
+             "let birth = if rolls.is_some() { birth } else { birth.after_seal(&next.head, epoch) };",
+             ("let birth = birth.after_seal(&next.head, epoch);",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

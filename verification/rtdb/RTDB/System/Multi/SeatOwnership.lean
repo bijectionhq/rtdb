@@ -13,7 +13,8 @@ new, is never named again and never confirms again.
 and the epoch that the register held at one instant. The code gives it by type: `HeadObservation::recorded_tenure` decodes
 all four from the one stored object of the read, never from the fields a caller can edit, and only a `RecordedTenure`
 reaches `Named::read` and `Named::learn`. What stays a premise is that the store returned an object it held during the read,
-and that the object decodes to the head and epoch the register's swap wrote. -/
+and that the object decodes to the head and epoch the register's swap wrote (`WriterReplacement.Shown`). `Shown.reads` gives
+`Reads` from that over the history whose epochs are the recorded ones (`Log.RecordedEpochs`). -/
 
 set_option autoImplicit false
 

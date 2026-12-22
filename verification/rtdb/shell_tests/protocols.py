@@ -689,8 +689,10 @@ class ProtocolsShellTests(ShellCase):
             ("the register CAS checks the Restore input and the roll source independently",
              "Predecessor::Segment { id, .. } if *id == segment", "Predecessor::Segment { .. }"),
             ("the register CAS checks the Restore input and the roll source independently",
-             "Some(epoch) => (epoch, birth),\n                    None => (restore_epoch",
-             "Some(epoch) => (epoch, birth.after_seal(&next.head, epoch)),\n                    None => (restore_epoch"),
+             "let birth = if rolls.is_some() { birth } else { birth.after_seal(&next.head, epoch) };",
+             "let birth = birth.after_seal(&next.head, epoch);"),
+            ("the register CAS checks the Restore input and the roll source independently",
+             "ownership::sealed_epoch(rolls, held_epoch, opened)", "ownership::sealed_epoch(None, held_epoch, opened)"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
 
