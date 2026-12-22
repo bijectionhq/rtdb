@@ -87,11 +87,9 @@ message HoldDecision {
   // placed after the record cover the branch. A Drop of a branch that carries `none_stands` instead says nothing about
   // holds placed after it, so the branch waits until its whole history is certified.
   message BranchRetired {
-    // The parent, which records the holds and the end of the branch.
+    // The parent, which records the holds and the end of the branch. The branch is `dropped_database_id`.
     bytes database_id = 1;
-    // The branch. It must be the database that the order drops.
-    bytes branch_id = 2;
-    uint64 position = 3;
+    uint64 position = 2;
   }
   oneof decision {
     NoneStands none_stands = 1;

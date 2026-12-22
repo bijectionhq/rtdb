@@ -255,7 +255,7 @@
         "rust/crates/cell/src/disposal.rs"
       ],
       "require": {
-        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Unbound => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) if statement\\.dropped != dropped \\|\\| statement\\.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) => match serde_json::to_string\\(statement\\) \\{\\s*Ok\\(decision\\) => OrderedHolds::Clear \\{ decision, ended: ended_branch\\(&statement\\.decision\\) \\},[\\s\\S]*?HoldDecision::BranchRetired \\{ database, branch, \\.\\. \\} =>\\s*Some\\(EndedBranch \\{ branch: branch\\.0\\.as_u128\\(\\), original: database\\.0\\.as_u128\\(\\) \\}\\),"
+        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Unbound => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) if statement\\.dropped != dropped \\|\\| statement\\.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) => match serde_json::to_string\\(statement\\) \\{\\s*Ok\\(decision\\) => OrderedHolds::Clear \\{ decision, ended: ended_branch\\(statement\\) \\},[\\s\\S]*?HoldDecision::BranchRetired \\{ database, \\.\\. \\} =>\\s*Some\\(EndedBranch \\{ branch: statement\\.dropped\\.0\\.as_u128\\(\\), original: database\\.0\\.as_u128\\(\\) \\}\\),"
       }
     },
     {

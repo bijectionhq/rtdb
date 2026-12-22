@@ -865,8 +865,7 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
         },
         Some(Decision::NoInstallation(_)) => HoldDecision::NoInstallation,
         Some(Decision::BranchRetired(retired)) => HoldDecision::BranchRetired {
-            database: Db(uuid::Uuid::from_bytes(decode_database_id(&retired.database_id)?.0)),
-            branch: Db(uuid::Uuid::from_bytes(decode_database_id(&retired.branch_id)?.0)), position: retired.position,
+            database: Db(uuid::Uuid::from_bytes(decode_database_id(&retired.database_id)?.0)), position: retired.position,
         },
         None => return Err(missing()),
     };
@@ -1327,14 +1326,14 @@ mod tests {
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
         assert_eq!(decoded.retry_key, request.retry_key);
         assert_eq!(decoded.caller_label, label);
-        let retired = |branch_id| Decision::BranchRetired(BranchRetired { database_id: vec![4; 16], branch_id, position: 11 });
-        request.holds = decision(vec![3; 16], retired(vec![3; 16]));
+        let retired = |database_id| Decision::BranchRetired(BranchRetired { database_id, position: 11 });
+        request.holds = decision(vec![3; 16], retired(vec![4; 16]));
         let id = |byte| Db(uuid::Uuid::from_bytes([byte; 16]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().holds,
-            HoldStatement { dropped: id(3), decision: HoldDecision::BranchRetired { database: id(4), branch: id(3), position: 11 } });
+            HoldStatement { dropped: id(3), decision: HoldDecision::BranchRetired { database: id(4), position: 11 } });
         request.holds = decision(vec![3; 16], retired(vec![]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument);
-        request.holds = decision(vec![3; 16], retired(vec![3; 16]));
+        request.holds = decision(vec![3; 16], retired(vec![4; 16]));
         request.scope.as_mut().unwrap().writer_epoch = 0;
         assert_eq!(DecodedDrop::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
     }

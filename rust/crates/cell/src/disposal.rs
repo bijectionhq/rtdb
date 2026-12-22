@@ -76,17 +76,17 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
         DropHolds::Unbound => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) if statement.dropped != dropped || statement.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
-            Ok(decision) => OrderedHolds::Clear { decision, ended: ended_branch(&statement.decision) },
+            Ok(decision) => OrderedHolds::Clear { decision, ended: ended_branch(statement) },
             Err(_) => OrderedHolds::Unknown,
         },
     }
 }
 
 /// The branch whose recorded end the decision names. No other decision rules out a hold placed later.
-fn ended_branch(decision: &HoldDecision) -> Option<EndedBranch> {
-    match decision {
-        HoldDecision::BranchRetired { database, branch, .. } =>
-            Some(EndedBranch { branch: branch.0.as_u128(), original: database.0.as_u128() }),
+fn ended_branch(statement: &HoldStatement) -> Option<EndedBranch> {
+    match statement.decision {
+        HoldDecision::BranchRetired { database, .. } =>
+            Some(EndedBranch { branch: statement.dropped.0.as_u128(), original: database.0.as_u128() }),
         HoldDecision::NoneStands { .. } | HoldDecision::Released { .. } | HoldDecision::NoInstallation => None,
     }
 }
@@ -354,10 +354,9 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a decision about another database");
     assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another decision than the End selected");
     assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, .. }), "it names no ended branch");
-    let id = |id| Db(uuid::Uuid::from_u128(id));
-    let retired = drop(said(HoldDecision::BranchRetired { database: id(4), branch: id(5), position: 9 }));
+    let retired = drop(said(HoldDecision::BranchRetired { database: ledger, position: 9 }));
     assert!(matches!(ordered_holds(Some(&retired), &named(&retired)),
-        OrderedHolds::Clear { ended: Some(EndedBranch { branch: 5, original: 4 }), .. }));
+        OrderedHolds::Clear { ended: Some(EndedBranch { branch: 1, original: 4 }), .. }));
 }
 
 #[cfg(test)]

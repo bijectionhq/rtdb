@@ -255,7 +255,7 @@ async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
         ..NamedRecord::new("branch", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let order = |database, named, retry: u8| Request::Drop(DecodedDrop {
-        holds: HoldStatement { dropped: branch, decision: HoldDecision::BranchRetired { database, branch: named, position: 40 } },
+        holds: HoldStatement { dropped: named, decision: HoldDecision::BranchRetired { database, position: 40 } },
         ..DecodedDrop::try_from(proto::DropRequest {
             scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(branch.0.as_bytes()), writer_epoch: 2 }),
             retry_key: Bytes::from(vec![retry; 16]),

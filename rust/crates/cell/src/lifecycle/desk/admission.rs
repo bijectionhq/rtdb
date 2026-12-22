@@ -72,19 +72,19 @@ impl LifecycleDesk {
         }, budget).await
     }
 
-    /// Refuses a drop whose hold decision names the end of another branch, or an end that another database than the parent
-    /// recorded. A retry can come after the birth record was forgotten. Then only the branch is compared, and nothing is at
-    /// risk: the disposal compares both ids itself before it uses the decision (`rtdb_reclaim::later_holds_step`).
+    /// Refuses a drop whose hold decision names the end of a branch that another database than its parent recorded. A retry
+    /// can come after the birth record was forgotten. Then nothing is compared here and nothing is at risk: the disposal
+    /// compares both ids itself before it uses the decision (`rtdb_reclaim::later_holds_step`).
     async fn refuse_foreign_branch_end(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
         use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
 
-        let DropHolds::Ordered(HoldStatement { decision: HoldDecision::BranchRetired { database, branch, .. }, .. }) = holds else {
+        let DropHolds::Ordered(HoldStatement { decision: HoldDecision::BranchRetired { database, .. }, .. }) = holds else {
             return Ok(());
         };
         let born = self.records.named(&self.cell, db).await?.map(|named| named.value);
-        if *branch != db || born.is_some_and(|born| born.fork_source.is_none_or(|source| source.parent != *database)) {
+        if born.is_some_and(|born| born.fork_source.is_none_or(|source| source.parent != *database)) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK,
-                "The hold decision must name the dropped branch and the database it was forked from"));
+                "The hold decision must name the database that the dropped branch was forked from"));
         }
         Ok(())
     }

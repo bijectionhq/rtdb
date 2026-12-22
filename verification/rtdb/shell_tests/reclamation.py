@@ -1379,7 +1379,7 @@ class ReclamationShellTests(ShellCase):
             ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
              "parent: manifest.parent().map(|parent| parent.as_u128()),", "parent: ended.map(|ended| ended.original),"),
             ("only a stored order that decided over a list of holds clears an unread range",
-             "original: database.0.as_u128() }),", "original: branch.0.as_u128() }),"),
+             "original: database.0.as_u128() }),", "original: statement.dropped.0.as_u128() }),"),
             ("an unread range is clear of holds only over a closed masking mark", "no_hold: self.mark_closed && matches!", "no_hold: matches!"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
