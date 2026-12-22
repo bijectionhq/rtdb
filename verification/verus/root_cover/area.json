@@ -64,6 +64,7 @@
     "proof::laws::window": "verification/verus/root_cover/laws.rs",
     "proof::laws::inventory_whole": "verification/verus/root_cover/laws.rs",
     "proof::laws::every_written_key_is_stored": "verification/verus/root_cover/laws.rs",
+    "proof::coverage::Leaving::database": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Leaving::through": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Leaving::timed": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Leaving::stays": "rust/crates/fold-persisted/src/live/coverage.rs",

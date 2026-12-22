@@ -281,7 +281,7 @@ impl Forks<'_> {
                 Some(floor) => meta.witnessed(floor),
                 None => meta,
             };
-            let (root, _) = rebuilt.write(self.database.catalogs(), &meta, rtdb_value::coord::Lsn(fork.at)).await?;
+            let (root, _) = rebuilt.write(self.database.catalogs(), &meta, rtdb_value::coord::Lsn(fork.at), child).await?;
             // An overtaken attempt leaves birth claims for collection even after staging closes.
             if self.database.erasure_work().masking_current(&masked_under).await? { break root; }
         };

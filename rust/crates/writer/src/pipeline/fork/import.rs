@@ -153,7 +153,7 @@ impl WriterCore {
         };
         let rebuilt = projection.rebuild(&head, Selection::Whole, version, cut_in_replacement).await?;
         let frontier = rebuilt.frontier();
-        let (root, written) = rebuilt.write(self.catalogs(), &meta, RootLsn(0)).await?;
+        let (root, written) = rebuilt.write(self.catalogs(), &meta, RootLsn(0), replacement).await?;
         let source_publish = &opened_publish(&state)?;
         let root_publish = rtdb_catalog::publish::RootPublish {
             frontier,

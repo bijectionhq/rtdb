@@ -329,6 +329,12 @@ fn live_index_structural_sharing_preserves_batches_times_and_absorb_boundaries()
     assert_eq!(frozen.batches().keys().copied().min(), Some(1));
     assert_eq!(frozen.batches().keys().copied().max(), Some(60));
 
+    use crate::live::coverage::{Extent, decide};
+    let [own, other_database] = [1, 2].map(|id| rtdb_value::coord::DatabaseId([id; 16]));
+    let leaving = || decide(own, Extent { oldest: None, flushed: Some(60) }, &[], 60).leaving.unwrap();
+    assert!(live.leave(other_database, leaving()).is_err(), "the cut is one of another database's line");
+    assert_eq!(live.leave(own, leaving()).unwrap().unwrap().batches().len(), 60);
+
     let absorbed = live.absorb(tx(60)).unwrap();
     assert_eq!(absorbed.flushed(), Some(tx(60)));
     assert_eq!(absorbed.batches().len(), 60);

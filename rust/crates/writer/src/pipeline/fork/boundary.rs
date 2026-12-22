@@ -232,7 +232,7 @@ impl WriterCore {
         // The sealed erase was finished before this root was derived.
         let told = self.erasure().told_through(version).await?;
         crate::pipeline::flush::require_told_root(told, rtdb_value::coord::DatabaseId::from_uuid(self.options.database), frontier.0)?;
-        let (root, written) = rebuilt.write(self.catalogs(), &meta, through).await?;
+        let (root, written) = rebuilt.write(self.catalogs(), &meta, through, self.options.database).await?;
 
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root_publish.reader_lease_floor);
         let reader_lease_floor = previous.into_iter().fold(applied.catalog().fold().read_floor(), Timestamp::min);

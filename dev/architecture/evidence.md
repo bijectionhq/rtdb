@@ -116,8 +116,8 @@ The caller still says which head that is.
 
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
-| `coverage::Leaving` | `coverage::decide`, on the catalog after a file record | permanent, consumed at once, on the writer and on every replaying node | `LiveIndex::leave`, the one exit of a live row |
-| `coverage::Covered` | `coverage::decide`, `coverage::rebuilt` | permanent | `RootImage::publish`, which compares its database with that of the fold metadata |
+| `coverage::Leaving` | `coverage::decide`, on the catalog after a file record | permanent, consumed at once, on the writer and on every replaying node | `LiveIndex::leave`, the one exit of a live row, which compares its database with that of the head |
+| `coverage::Covered` | `coverage::decide`, `coverage::rebuilt` | permanent | `RootImage::publish`, which compares its database with that of the fold metadata, and `Rebuilt::write`, which compares both with the database that the root is for |
 | `masking_mark::decision::ToldThrough` | `decision::told_through`, on a fresh read of the masking mark for the newest erase that the state folded | permanent: the mark only rises, and later erases lie above the position | `RootImage::publish` and `boundary_root`, which compare its database and position with those of the root |
 | `masking_mark::decision::ProvedMark` | `decision::proved_mark`, on the listed ledger of a lost mark, the erases that the head names and what `told_before` shows | permanent: each erase through it was told, and the mark only rises | `MaskingMarkRegisters::restore`, which compares its database and refuses it while it owes an erase |
 | `publication::Stored` | `put_root_leased`, `FileRecords::claimed` | permanent: the put was confirmed under this claim | `Stored::outlasting` |
@@ -167,7 +167,6 @@ These parts are premises that the contracts do not check:
 - `lineage::refuse_birth` takes a database for an unborn attempt when its register records no birth and no root object of it is stored. A fork that lost its register and every root object is not told apart from one. A reference that is kept because a register was lost stays until the register is repaired: no pass finds the birth again.
 - An upload claim ends in one of three places. `CollectionRecords::commit_log_tail` writes the claim that takes over before it removes the old one. The erase swap deletes an object before it releases the claim, or releases the objects of a swap that landed. Collection releases what a current root holds. That a swap landed, and that a root holds the object, is read by the caller and named by no type.
 - `rtdb_reclaim::decide_retired_erase` rests on the stored retirement record of an erase alone. That the object is a unit of that erase follows from its name, which `rtdb_erase_ledger::retirement::remove` derives from the erase's position.
-- `Projection::rebuild` decides `Covered` on the head it copies, and the birth's root does not compare the two databases.
 
 ## The rows of a rewrite and of a flush
 

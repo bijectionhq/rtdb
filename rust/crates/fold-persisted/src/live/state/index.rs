@@ -523,8 +523,10 @@ impl LiveIndex {
     }
 
     /// This index without the rows and batch times that `leaving` lets go, `None` where it holds none of them. A row
-    /// leaves a live index here and nowhere else (FL-1, FL-2). Rows above the cut stay.
-    pub(crate) fn leave(&self, leaving: Leaving) -> Result<Option<LiveIndex>> {
+    /// leaves a live index here and nowhere else (FL-1, FL-2). Rows above the cut stay. `database` is that of the head
+    /// that holds this index: the cut of another one's catalog orders nothing here.
+    pub(crate) fn leave(&self, database: DatabaseId, leaving: Leaving) -> Result<Option<LiveIndex>> {
+        if leaving.database() != database { return Err(invalid("A leaving cut belongs to another database")); }
         let through = leaving.through();
         let tx_id = i64::try_from(through).map(TxId).map_err(|_| invalid("A leaving cut exceeds the transaction id range"))?;
         if self.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id) {

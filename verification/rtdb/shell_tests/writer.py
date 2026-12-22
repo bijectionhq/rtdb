@@ -2547,6 +2547,10 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "inherited-restore", "a rebuilt root names no archived run", "&meta.rebuilt()", ("meta",))
+        self.check_rejected_replacements(
+            "inherited-restore", "a rebuilt root is written only for the database whose rows its coverage counts",
+            "self.covered.database() != owner || meta.head().basis.database != owner",
+            ("meta.head().basis.database != owner", "self.covered.database() != owner", "false"))
         for law, original, mutants in (
             ('a rebuild counts every file that the catalog and the archive list, and the live index',
              'for run in reader.resolve_cold_files(table, None).await? { sources.add(&run)?; }',

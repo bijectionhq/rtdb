@@ -1002,7 +1002,7 @@ fn coverage(database: DatabaseId, live: &LiveIndex, catalog: &BoundedCatalog, cu
 /// no file, the head is still a lawful one to open, and `checkpoint` refuses a root over them until a cut writes them.
 fn absorbed(database: DatabaseId, live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
     match coverage(database, live, catalog, hi)?.leaving {
-        Some(leaving) => live.leave(leaving),
+        Some(leaving) => live.leave(database, leaving),
         None => Ok(None),
     }
 }

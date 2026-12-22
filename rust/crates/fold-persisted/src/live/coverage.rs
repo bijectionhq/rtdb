@@ -73,9 +73,11 @@ pub struct Coverage {
 
 /// Evidence that the rows through its cut may leave the live index: every table that has one there has it in a file, and
 /// files hold the batch times through `timed`. Only [`decide`] forms one. The step that drops the rows takes it, and it
-/// has no copy, because a later record can add a row that no file holds.
+/// has no copy, because a later record can add a row that no file holds. It names the database of the head it was decided
+/// on, because the cut is a version of that database's line.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Leaving {
+    database: DatabaseId,
     through: u64,
     timed: u64,
 }
@@ -138,6 +140,8 @@ impl Covered {
 }
 
 impl Leaving {
+    pub closed spec fn owner(self) -> DatabaseId { self.database }
+
     pub closed spec fn cut(self) -> u64 { self.through }
 
     pub closed spec fn times(self) -> u64 { self.timed }
@@ -186,15 +190,18 @@ impl Covered {
 }
 
 impl Leaving {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub fn database(&self) -> DatabaseId { self.database }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
     pub fn through(&self) -> u64 { self.through }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.times()))]
     pub fn timed(&self) -> u64 { self.timed }
 
-    /// A cut that no catalog was asked about, for a test that publishes no file.
+    /// A cut that no catalog of any database was asked about, for a test that publishes no file.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn unpublished(through: u64) -> Self { Self { through, timed: through } }
+    pub(crate) fn unpublished(through: u64) -> Self { Self { database: DatabaseId([0; 16]), through, timed: through } }
 
     /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since its rows
     /// leave together.
@@ -268,7 +275,7 @@ impl Extent {
         Cover::RowsLive => !clear(tables@, tables@.len() as int, cut),
     },
     (out.leaving is Some) == (out.group.tables@.len() == 0),
-    out.leaving matches Some(leaving) ==> leaving.cut() == cut
+    out.leaving matches Some(leaving) ==> leaving.owner() == database && leaving.cut() == cut
         && leaving.times() as nat == timed(natural(times.flushed), cut as nat),
 ))]
 pub fn decide(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64) -> Coverage {
@@ -299,7 +306,7 @@ pub fn decide(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64) 
     let live = times.has_row(cut);
     let leaving = if owed.is_empty() {
         let timed = match times.flushed { Some(at) => if at < cut { at } else { cut }, None => 0 };
-        Some(Leaving { through: cut, timed })
+        Some(Leaving { database, through: cut, timed })
     } else {
         None
     };
@@ -404,9 +411,9 @@ mod tests {
     fn a_cut_with_no_row_still_owes_the_batch_times_an_earlier_group_left() {
         let owed = decide(OWN, at(Some(4), Some(3)), &[at(None, Some(5))], 5);
         assert_eq!(owed.group, Group { times: true, tables: Vec::new() });
-        assert_eq!((owed.root, owed.leaving), (Cover::TimesLive, Some(Leaving { through: 5, timed: 3 })));
+        assert_eq!((owed.root, owed.leaving), (Cover::TimesLive, Some(Leaving { database: OWN, through: 5, timed: 3 })));
         let written = decide(OWN, at(Some(4), Some(5)), &[at(None, Some(5))], 5);
-        assert_eq!((written.group.times, written.leaving), (false, Some(Leaving { through: 5, timed: 5 })));
+        assert_eq!((written.group.times, written.leaving), (false, Some(Leaving { database: OWN, through: 5, timed: 5 })));
         assert_eq!(written.root, Cover::TimesLive, "a time still live is not yet absorbed");
     }
 
@@ -416,8 +423,8 @@ mod tests {
         for tables in [[held, open], [open, held]] {
             assert_eq!(decide(OWN, held, &tables, 5).leaving, None);
         }
-        assert_eq!(decide(OWN, held, &[held, held], 5).leaving, Some(Leaving { through: 5, timed: 5 }));
-        assert_eq!(decide(OWN, at(Some(4), None), &[held, held], 5).leaving, Some(Leaving { through: 5, timed: 0 }));
+        assert_eq!(decide(OWN, held, &[held, held], 5).leaving, Some(Leaving { database: OWN, through: 5, timed: 5 }));
+        assert_eq!(decide(OWN, at(Some(4), None), &[held, held], 5).leaving, Some(Leaving { database: OWN, through: 5, timed: 0 }));
     }
 
     #[test]

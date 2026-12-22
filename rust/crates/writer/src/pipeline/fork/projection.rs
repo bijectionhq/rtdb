@@ -17,7 +17,8 @@ use rtdb_fold_persisted::{
 };
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
-use rtdb_value::{coord::{Lsn, TimedCut as Cut, Version}, error::{Anomaly, Result}, object::ObjectRef};
+use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut as Cut, Version}, error::{Anomaly, Result}, object::ObjectRef};
+use uuid::Uuid;
 
 use super::census;
 
@@ -57,7 +58,15 @@ impl Rebuilt<'_> {
     pub(super) fn frontier(&self) -> Version { Version(self.covered.through()) }
 
     /// Writes the catalog pages under `meta`, less the archive the files were rebuilt from, and returns the root they name.
-    pub(super) async fn write(self, catalogs: &Catalogs, meta: &DbHead, through: Lsn) -> Result<(ObjectRef, BoundedCatalog)> {
+    /// The root is one of `owner`, so the coverage and `meta` have to be of that database: a root of another one's
+    /// coverage would claim versions that its own files do not hold.
+    pub(super) async fn write(
+        self, catalogs: &Catalogs, meta: &DbHead, through: Lsn, owner: Uuid,
+    ) -> Result<(ObjectRef, BoundedCatalog)> {
+        let owner = DatabaseId::from_uuid(owner);
+        if self.covered.database() != owner || meta.head().basis.database != owner {
+            return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "The coverage of a rebuilt root belongs to another database"));
+        }
         let catalog = catalogs.checkpoint(&self.catalog, &meta.rebuilt())?;
         let (keys, output) = self.units.publication(self.tag.clone());
         let written = write_root(&catalog, &self.empty, through, &output).await?;
