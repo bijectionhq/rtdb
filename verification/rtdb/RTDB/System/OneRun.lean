@@ -14,7 +14,8 @@ set_option autoImplicit false
 * an acknowledged record stands at its position, and its slot is decided there alone (`Holds.committed`,
   `Holds.once`);
 * after any crash the recovered state is the fold of that history, and it holds each record that was
-  acknowledged before (`Holds.recovered`, `Holds.survives`).
+  acknowledged before (`Holds.recovered`, `Holds.survives`);
+* a retry key whose bound was reached stays refused after each later recovery (`Holds.lapsed`).
 
 ## The images are derived, by induction over the run
 
@@ -49,13 +50,12 @@ nothing.
 | `Shown` of `Holds.refused` | Store | A read of the register returns an object that it held. |
 | `judges` | RTDB, transactions | Each decision was staged right after a lookup that found nothing. Verus `decided_once` for the lookup. The source rule `decision-lookup` binds that staging follows it. That the lookup's answer is the one the model names is read from the code. Inherited records are the parent's. |
 | `Acknowledged` | Logkeeper | `CallReceipts.commit_of_call` takes it from one `VerifiedAppend`. |
+| `rises` of `Holds.lapsed` | RTDB, transactions | No record lowers the bound of a head: `HeadWitness::witness` keeps the larger one. `OneDecision.take_rises` has it for the head of `OpenedHead`. |
 | The premises of `Holds.recovered` | RTDB, recovery | As `RecoveredState` says of `Stored`, `Base`, `FromLog`, `hot`, `unused` and `ends`. Its `Rooted` is derived here: a root is a checkpoint that a fold of this run made, and `image.state` is what its files decode to. |
 
-`OneDecision.lapsed_stays_refused` applies to what `Holds.recovered` gives. It is not a field here, because it has one
-more premise: the root's own retry floor is right (owner: recovery). Replay checks the floor of each merge record that
-it reads. The root also keeps the highest floor that its merges reclaimed under, and no root opens whose head records a
-lower one (`fold-persisted/src/catalog/pages/root.rs`, `head_image_with`). So a floor that is too low is found after the
-merge record was trimmed as well.
+`Holds.lapsed` has no premise about the retry floor of a root. The state that `Holds.recovered` gives is the exact fold,
+and the bound is a part of it. A root that keeps a lower floor than its merges reclaimed under opens nowhere, and
+`OneDecision.checked_root_remembers` says what that check gives without the exact fold: no reclaimed key looks absent.
 
 ## What this does not cover
 
@@ -82,7 +82,8 @@ open Compose.CrashRecovery (Image Disk Base)
 open Compose.ImageChain (Consumed)
 open CommitStep (Judges Answered Acknowledged durable_in_run commit_step)
 open LogCalls (Performed Operation Counted opens)
-open OneDecision (DecidedAt one_decision_in_run)
+open OneDecision (DecidedAt one_decision_in_run lapsed_in_run)
+open RTDB.Core.DecidedOnce (Reached Covers)
 open RecoveredState (Named Made Certified Stored FromLog Recovered span recovered_state)
 open WriterReplacement (Execution Replaced)
 
@@ -458,6 +459,19 @@ structure Holds {A Y : Type} (policy : _root_.Logkeeper.QuorumMeet.Policy) (H : 
       Recovered (inRun t G m) origin image step init d r later →
       (span (history (inRun t G m)) origin ((inRun t G m).frontier - origin))[p - origin - 1]? =
         some ((t.state n).log S p)
+  /-- A key whose bound was reached stays refused. A state on `n` settled records at `earlier` had a bound that reached
+  the horizon of `k`. A recovery at `later` leaves a state that refuses `k`, and so does each state that folds more
+  records after it. -/
+  lapsed : ∀ {K : Type} {earlier later n T : Nat}, earlier ≤ later → later ≤ t.length →
+    ∀ {image : Image St K} {d : Disk R K} {r : K} {rest more : List R},
+      Recovered (inRun t G later) origin image step init d r rest → (t.state later).head = .hot T →
+      (∀ g, (t.state later).gen T = some g → (t.state later).wlen T + 1 = g.base) →
+      RTDB.Log.Logkeeper.journalCovered (inRun t G earlier) (origin + n) →
+      ∀ {bound : St → Option Int}, (∀ s x, Covers (bound (step s x)) (bound s)) → ∀ {k : Y},
+        Reached (horizon k) (bound ((span (history (inRun t G earlier)) origin n).foldl step init)) →
+        ∀ {f : Nat → R} {size : Nat} {present : Nat → Prop} {answer : CommitStep.Answer},
+          CommitStep.Looked decides asked horizon f size k present
+            (bound (more.foldl step (rest.foldl step (image.state r)))) answer → answer = .expired
 
 section
 variable {A Y : Type} {policy : _root_.Logkeeper.QuorumMeet.Policy} {t : Execution W R X}
@@ -512,7 +526,11 @@ theorem one_run (o : InOrder policy H d0 t c Produces step origin init shown) {k
       have ground := back.grounds native upto inside
       obtain ⟨admitted, _, installed⟩ := ack.committed back ground later low
       exact done.durable p _ above (durable_in_run back.hash upto later installed (by omega) admitted
-        fun L lost => (open_is_unlost back.hash upto (Nat.le_refl m) hot S L lost).elim) }
+        fun L lost => (open_is_unlost back.hash upto (Nat.le_refl m) hot S L lost).elim)
+    lapsed := by
+      intro K earlier later n T order inside image d r rest more done hot unused settled bound rises k reached f size
+        present answer looked
+      exact lapsed_in_run back.hash b order inside done hot unused settled rises reached looked }
 
 end
 

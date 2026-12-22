@@ -881,16 +881,22 @@ theorem recorded (b : Built H 0 run run.length G) :
 
 end
 
-/-- Each record decides the slot of its own value, and no key expires. -/
+/-- The key 7 expires once the bound is 1. The other keys never do. -/
+def horizon (slot : Nat) : Option Int := if slot = 7 then some 1 else none
+
+/-- The bound of a state is the number of its records, so each record raises it. -/
+def bound (held : List Nat) : Option Int := some held.length
+
+/-- Each record decides the slot of its own value. -/
 theorem judged : ∀ m, m ≤ run.length →
-    Judges (R := Nat) (A := Nat) (Y := Nat) some id (fun _ => none) (run.state m) := by
+    Judges (R := Nat) (A := Nat) (Y := Nat) some id horizon (run.state m) := by
   intro m _ S g _ p a _ _ decides
   have value : a = records p := by
     have here : some ((state m).log S p) = some a := decides
     rw [(calm m).log S] at here
     exact (Option.some.inj here).symm
   refine ⟨fun _ => True, none, fun _ _ _ _ _ => .inl trivial, .fresh ?_ ?_⟩
-  · rintro ⟨_, _, never, _⟩
+  · rintro ⟨_, _, _, never, _⟩
     exact nomatch (show (none : Option Int) = some _ from never)
   · intro i b positive low there _ same
     have other : b = records i := by
@@ -904,7 +910,7 @@ theorem judged : ∀ m, m ≤ run.length →
 
 /-- **The premises of `one_run` hold together.** -/
 theorem one_run_holds : ∃ G, Built H 0 run run.length G ∧
-    Holds .standard H 0 run calls id epoch (A := Nat) (Y := Nat) some id (fun _ => none) step 0 [] G :=
+    Holds .standard H 0 run calls id epoch (A := Nat) (Y := Nat) some id horizon step 0 [] G :=
   one_run in_order (key := id) (fun _ _ same => same) counted (fun _ b => recorded b) judged
 
 /-! ## The premises of its fields
@@ -1225,6 +1231,26 @@ theorem from_log (b : Built H 0 run run.length G) : ∀ i x, ([8, 9] : List Nat)
     exact .page 37 (by decide) page 1 (fun _ p => records p) (page_real 1) rfl rfl (unlost b _ 2)
   | i + 2, there => exact absurd there (by simp)
 
+/-- One record is settled when the reclaim of segment 1 starts, and it is the 7. -/
+theorem settled_one : journalCovered (inRun run G 24) (0 + 1) :=
+  .inl (show 1 ≤ (state 24).frontier from Nat.le_refl 1)
+
+theorem first_is : history (inRun run G 24) 1 = 7 := congrFun ((calm 24).log 2) 1
+
+/-- Its state has the bound 1, so key 7 is over. -/
+theorem seven_lapsed : RTDB.Core.DecidedOnce.Reached (horizon 7)
+    (bound ((RecoveredState.span (history (inRun run G 24)) 0 1).foldl step [])) := by
+  show RTDB.Core.DecidedOnce.Reached (horizon 7) (bound (step [] (history (inRun run G 24) 1)))
+  rw [first_is]
+  exact ⟨1, 1, rfl, rfl, by decide⟩
+
+theorem bound_rises (held : List Nat) (r : Nat) : RTDB.Core.DecidedOnce.Covers (bound (step held r)) (bound held) := by
+  rintro h was
+  obtain rfl : (held.length : Int) = h := Option.some.inj was
+  refine ⟨((step held r).length : Int), rfl, ?_⟩
+  have longer : (step held r).length = held.length + 1 := by simp [step]
+  omega
+
 /-- Slot 8 is decided at position 2 when the reclaim of segment 1 starts. -/
 theorem decided_two (b : Built H 0 run run.length G) :
     DecidedAt (R := Nat) (A := Nat) (Y := Nat) some id (inRun run G 24) 8 2 := by
@@ -1248,8 +1274,8 @@ def secondHead : Multi.SeatOwnership.HotHead Nat := ⟨3, 1, 3, 1, 6⟩
 /-- **Each promise of `one_run` applies to the execution.** No field of `Holds` is empty here. -/
 theorem every_promise_applies : ∃ G, Built H 0 run run.length G ∧
     -- the records acknowledged before the roll and before the replacement
-    Answered (A := Nat) (Y := Nat) some id (fun _ => none) (run.state run.length) 1 7 ∧
-    Answered (A := Nat) (Y := Nat) some id (fun _ => none) (run.state run.length) 2 8 ∧
+    Answered (A := Nat) (Y := Nat) some id horizon (run.state run.length) 1 7 ∧
+    Answered (A := Nat) (Y := Nat) some id horizon (run.state run.length) 2 8 ∧
     -- the replacement keeps the acknowledged 8 and the 9 whose reply was lost
     Replaced H 0 (setting G) 2 3 ∧
     decision claim (setting G).recorded (setting G).own = .admitted ∧
@@ -1259,7 +1285,11 @@ theorem every_promise_applies : ∃ G, Built H 0 run run.length G ∧
     (∀ last, DecidedAt (R := Nat) (A := Nat) (Y := Nat) some id (inRun run G run.length) 8 last ↔ 2 = last) ∧
     -- the recovery opens the root at 1 and replays 8 and 9
     Recovered (inRun run G run.length) 0 image step [] disk true [8, 9] ∧
-    ([8, 9] : List Nat).foldl step (image.state true) = [7, 8, 9] := by
+    ([8, 9] : List Nat).foldl step (image.state true) = [7, 8, 9] ∧
+    -- key 7, which was over at instant 24, is refused by the recovered state
+    (∀ (present : Nat → Prop) (answer : CommitStep.Answer),
+      CommitStep.Looked (A := Nat) (Y := Nat) some id horizon records 3 7 present (bound [7, 8, 9]) answer →
+      answer = .expired) := by
   obtain ⟨G, b, promises⟩ := one_run_holds
   have full : run.length ≤ run.length := Nat.le_refl _
   have unlost_native : ∀ (S p : Nat) L, (run.state run.length).lost S = some L → p ≤ L.through := by
@@ -1267,7 +1297,12 @@ theorem every_promise_applies : ∃ G, Built H 0 run run.length G ∧
     have none_ : (run.state run.length).lost S = none := (calm 41).lost S
     rw [none_] at lost
     cases lost
-  refine ⟨G, b, ?_, ?_, ?_, rfl, ?_, ?_, ?_, rfl⟩
+  have recovered : Recovered (inRun run G run.length) 0 image step [] disk true [8, 9] :=
+    (promises.recovered Nat Bool full (birthRoot := false) (root := root) (T := 3) rfl rfl roots stored rfl
+      (fun g gen => by
+        obtain rfl : g3 = g := Option.some.inj gen
+        rfl)).2 true [8, 9] base (from_log b) rfl
+  refine ⟨G, b, ?_, ?_, ?_, rfl, ?_, ?_, recovered, rfl, ?_⟩
   · have answered := promises.committed (n := 8) (by decide) full ack_one (by decide : 0 < 1) (Nat.le_refl 1)
       (unlost_native 1 1)
     have record : (run.state 8).log 1 1 = 7 := congrFun ((calm 8).log 1) 1
@@ -1300,16 +1335,17 @@ theorem every_promise_applies : ∃ G, Built H 0 run run.length G ∧
     exact (never later).2.1
   · intro last
     exact promises.once (earlier := 24) (by decide) full (decided_two b) (unlost b 2)
-  · exact (promises.recovered Nat Bool full (birthRoot := false) (root := root) (T := 3) rfl rfl roots stored rfl
+  · intro present answer looked
+    exact promises.lapsed (earlier := 24) (n := 1) (T := 3) (more := []) (by decide) full recovered rfl
       (fun g gen => by
         obtain rfl : g3 = g := Option.some.inj gen
-        rfl)).2 true [8, 9] base (from_log b) rfl
+        rfl) settled_one bound_rises seven_lapsed looked
 
 /-- The two retries of the append whose reply was lost, over the same execution. The first settles it from the
 keepers, and the end that the replacement recorded agrees. -/
 theorem lost_reply_settles :
     _root_.Logkeeper.Settlement.Append.settle (.live .own) = .admitted ∧
-      Answered (A := Nat) (Y := Nat) some id (fun _ => none) (run.state run.length) 3 9 := by
+      Answered (A := Nat) (Y := Nat) some id horizon (run.state run.length) 3 9 := by
   have settled := LostReply.lost_reply performed in_order.backed (by decide) (Nat.le_refl run.length)
     (judged run.length (Nat.le_refl _)) settled_live fun L lost => by
       have none_ : (run.state run.length).lost 2 = none := (calm 41).lost 2
