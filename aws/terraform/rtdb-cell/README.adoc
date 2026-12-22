@@ -223,6 +223,8 @@ The fleet places one group per regional Availability Zone ID of `keepers.subnet_
 Those IDs are the deployment's `keepers.zones` and select the hint prefixes the nodes read under `hint/<cell>/`.
 Each zone's keepers provision its hint trie root before their first round, so every zone in `keepers.zones` must run keepers.
 A node refresh fails, and keeps its last placement, while any configured zone's root is missing or still in the retired v1 hint format; each keeper rewrites a v1 root as v2 on its first round.
+A node also reads `hint/<cell>/_admission`, the keeper builds the cell admits, for every segment it places, and places none while that read fails.
+The node role's read grant on `hint/<cell>/*` covers it; only the keepers' role and an operator write it.
 Each keeper asks the RTDB issuer to certify its local key on first boot and at renewal, using its IMDSv2 credentials and AZ ID.
 An external `identity` provider must implement the same keeper issuance contract.
 The fleet grants access to owner-feed directories under `dir/<cell>/<storage.domain>/`.

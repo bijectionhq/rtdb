@@ -114,6 +114,14 @@ Keepers provision that record at their first start, and placement by hints fails
 The directory walks each configured zone's `logkeeper/hint-bucket/v2` trie only through children a parent names, and caches those splits in a `TrieCache`.
 A missing, denied or undecodable named bucket fails the whole refresh; the node keeps the placement it last read.
 Member lookup reads only the walk to the keeper's leaf, never its presence object.
+The directory also holds the cell's one `AdmissionReader` over `hint/<cell>/_admission`, the record of the keeper builds that may commit.
+Each seal that installs a segment reads that record again.
+A failed read places nothing: the node uses neither generation 0 nor an earlier reading.
+A keeper that read only an earlier generation refuses the genesis `AdmissionMoved`, and Logkeeper retries it with a new reading.
+After a keeper build is removed, an informed keeper refuses further appends on a segment named before the removal.
+When every member refused it for that reason, the append ends as definite `Expired`, and the seat rolls or the writer recovers at the same position.
+When a member may hold the batch, the outcome is unknown and is settled like any lost acknowledgement.
+This record says which keepers commit; which RTDB builds write is Control's separate [store admission](control-plane.md#store-admission).
 The Logkeeper transport dials IPv6 and matches the keeper's certificate to the ID and zone in calls addressed to genesis members.
 The keeper derives its placement, hint zone and genesis admission from the same certificate.
 The disk and SimDisk in-process ports use the same immutable `KeeperPublicKeys::routes` lookup.

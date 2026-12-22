@@ -1886,3 +1886,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   `an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and_its_writer_replaced` and
   `an_exact_retry_and_tx_status_disclose_the_admission_committed_at_the_receipts_position`, and any frozen bytes that hold a `RootPublish` codec or a receipt row.
   Open: an Exact retry whose cut an explicit floor raise passed has no archived seal once its segment goes (`cut_evidence.rs` `below_archive_floor`), so it answers `SealUnavailable` with prior use unknown.
+
+- test(log): cover a keeper build removal and an unread admission through the keeper directory.
+  Owes `cargo test --locked -p rtdb-log --lib keeper::tier`: two new cases, and the wake cost, which now counts the seal's one admission read.
+  Their calls and expected refusals were read against Logkeeper 52c2eeee; nothing was compiled or run.

@@ -252,6 +252,10 @@
 -- Every configured zone has keepers, which provision its root leaf create-only before their first walk.
 -- A node's keeper refresh fails when any configured zone's named bucket is missing, denied or undecodable, and keeps the last placement it read.
 -- No hint read is ever an empty zone.
+-- Every genesis placed from hints names the generation of the cell's keeper build admission, read from hint/<cell>/_admission for that seal.
+-- A failed admission read places no segment, and an earlier reading never stands in for it.
+-- A keeper that read only an earlier generation creates no segment that names a later one.
+-- An append that every member refuses because its segment names an admission from before a build removal is definite Expired and leaves no record on the old segment.
 -- A member lookup reads only the walk to the keeper's leaf and never a keeper presence object.
 -- Discovery preserves every live IPv6 endpoint for the keeper, and the Logkeeper transport dials those endpoints.
 -- The peer certificate must name the requested keeper.

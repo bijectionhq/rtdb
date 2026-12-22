@@ -12,8 +12,9 @@ use logkeeper_contract::{
     CellId, Clock, DbId, DbRef, FetchedRoot, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal,
     RootFetch, Scope, Sealed, WriteError,
 };
+use logkeeper_keeper::BuildStanding;
 use logkeeper_net::Discovery;
-use logkeeper_proto::{Admission, HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, index_hint, provision_zone};
+use logkeeper_proto::{Admission, BuildId, HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, index_hint, provision_zone};
 use logkeeper_testkit::{
     CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys, TestIdentities,
 };
@@ -1260,6 +1261,81 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
     });
 }
 
+fn build(digit: char) -> BuildId {
+    BuildId::parse(&digit.to_string().repeat(40)).unwrap()
+}
+
+/// Generation 2 removes a build, so the segment named at 1 takes no more appends. The refused batch is on no keeper,
+/// and the node goes on at the same position in a segment that names 2, without another refresh.
+#[test]
+fn a_removed_keeper_build_ends_the_segment_and_its_successor_names_the_new_admission() {
+    deterministic(async {
+    use logkeeper_contract::{Birth, Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let store = Arc::new(MemoryRegisters::new());
+    for member in keepers.members() {
+        advertise(store.as_ref(), "cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000)).await;
+    }
+    let admit = |generation, builds: Vec<BuildId>| {
+        let (store, keepers) = (Arc::clone(&store), &keepers);
+        async move {
+            Admission::new(generation, builds).unwrap().install(store.as_ref(), "cell").await.unwrap();
+            for member in keepers.members() {
+                keepers.admit(member.keeper, BuildStanding {
+                    generation, compatible_from: generation, eligible: true, until: None,
+                });
+            }
+        }
+    };
+    admit(1, vec![build('a'), build('b')]).await;
+    let hints = Arc::clone(&store) as Arc<dyn Objects>;
+    let tier = tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory(hints, &fixture_zones(&keepers))));
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 3);
+    let log = tier.log().unwrap();
+    let db = DbRef { cell, pool, db: DbId(61) };
+    let cold = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
+    let hot = |version| logkeeper_contract::SealEnvelope::new(&db, version, Next::Hot { checkpoint: None, last_allowed: None });
+    let Sealed::Hot { head, writer } = log.seal(hot(cold.version)).await.unwrap() else { panic!("a wake returns the writer") };
+    assert_eq!(head.value.segment().unwrap().genesis.admission, 1);
+    let record = || vec![Record::plain(Bytes::from_static(b"record"), [3; 32])];
+    writer.send(Lsn(1), record()).unwrap().await.unwrap();
+
+    admit(2, vec![build('b')]).await;
+    assert!(matches!(writer.send(Lsn(2), record()).unwrap().await, Err(WriteError::Definite(Refusal::Expired))));
+    let Sealed::Hot { head, writer } = log.seal(hot(head.version)).await.unwrap() else { panic!("a roll returns the writer") };
+    let genesis = head.value.segment().unwrap().genesis.clone();
+    assert_eq!((genesis.admission, genesis.base), (2, Lsn(2)));
+    writer.send(Lsn(2), record()).unwrap().await.unwrap();
+    });
+}
+
+/// Without a readable admission a node places nothing: it names neither generation 0 nor one it read before.
+#[test]
+fn an_unread_keeper_admission_places_no_segment() {
+    deterministic(async {
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let store = Arc::new(MemoryRegisters::new());
+    for member in keepers.members() {
+        provision_zone(store.as_ref(), "cell", &member.zone).await.unwrap();
+        let hint = hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000);
+        index_hint(store.as_ref(), "cell", &hint, now_ms(), &mut NamedBuckets::default()).await.unwrap();
+    }
+    let tier = tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory(store, &fixture_zones(&keepers))));
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 3, "placement itself needs no admission");
+    let log = tier.log().unwrap();
+    let db = DbRef { cell, pool, db: DbId(62) };
+    let cold = log.birth(&db, logkeeper_contract::Birth::empty(db.db, Bytes::new())).await.unwrap();
+    let next = Next::Hot { checkpoint: None, last_allowed: None };
+    assert!(log.seal(logkeeper_contract::SealEnvelope::new(&db, cold.version, next)).await.is_err());
+    assert_eq!(log.head(&db).await.unwrap().unwrap().version, cold.version, "the head did not move");
+    });
+}
+
 /// The keeper, register, key-home and hint operations of one refresh and one wake of a cold database, on a cell that
 /// already holds `others` awake databases.
 async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
@@ -1319,8 +1395,8 @@ fn waking_a_cold_database_costs_the_same_operations_however_many_databases_the_c
     let alone = wake_cost(1).await;
     assert!(alone.iter().all(|counts| !counts.is_empty()), "the wake reads hints and writes a head, a key and a segment: {alone:?}");
     assert_eq!(
-        alone[3], BTreeMap::from([("get", NODE_BUCKETS * 3)]),
-        "a refresh from the cached named splits is one GET per hash point and zone, and lists nothing",
+        alone[3], BTreeMap::from([("get", NODE_BUCKETS * 3 + 1)]),
+        "a refresh from the cached named splits is one GET per hash point and zone, the seal reads the build admission once, and neither lists",
     );
     assert_eq!(wake_cost(64).await, alone, "keeper, register, key-home and hint operations, in that order");
     });
