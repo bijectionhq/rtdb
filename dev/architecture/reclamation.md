@@ -424,6 +424,17 @@ Overflow keeps the previous pair intact.
 The [joint proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) computes this proposed edit with independent journal and head observations.
 Publication still depends on the comparison against the observed head.
 
+The [delivery proof](../../verification/rtdb/dependencies/segment_collection/deliveries.rs) follows one register from creation.
+It orders writes by their effect, even when the caller was canceled, crashed or lost the reply.
+A duplicate can name any earlier read.
+Every successful comparison advances the version by one, so equality of versions recovers the complete earlier state.
+Every nonzero collected position then has two distinct successful comparisons.
+The first installed that claim with its exact deadline.
+The second read a state after that installation, reached the position again and used a lower bound at least the deadline.
+The same second comparison may arm the next claim.
+This argument assumes that other head changes preserve the collection fields and never lower the floor.
+Authentic clock and journal inputs, complete enumeration and the provider comparison remain separate obligations.
+
 A loss release records final retirement before collection can proceed.
 The first release requires the named successor's registered root, checked ending or admitted disposal.
 While that successor remains linked, retirement takes the lost database's roots without installing its tombstone.

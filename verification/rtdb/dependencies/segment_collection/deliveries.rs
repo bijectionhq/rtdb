@@ -1,0 +1,453 @@
+//! One database's head, observed at the conditional-write boundary.
+//! Slots record effects. A committed send remains here if its caller
+//! timed out, was cancelled, lost its reply or crashed before observing it.
+
+use super::*;
+
+verus! {
+
+/// Exact result of witnessed_receipt, including section readback.
+pub(super) open spec fn proposed(
+    entries: Seq<(u128, Row<WitnessedDeadline>)>, journal_lower: Timestamp,
+    floor: u64, before: u64, held: Pending, required: u64, archive_bound: u64,
+    lower: Timestamp, upper: Timestamp, length: (u64, u32), rate: u32,
+) -> Decision {
+    let past = |d: WitnessedDeadline| d.instant().0 <= journal_lower.0;
+    if before < required && admissible_cut(entries, |id: u128| id, past, archive_bound) {
+        release::step(floor, before, held, required, Denial::InvalidBasis,
+            |d: WitnessedDeadline| d.instant().0 <= lower.0, arm_at(upper, length, rate))
+    } else {
+        (Ok(false), before, held)
+    }
+}
+
+/// Result of annex_delivery for a correctly projected direct write
+/// to the same database, pool, feed and open head.
+pub(super) open spec fn matches_source(
+    shape: head::HeadShape, current: (u64, u128), source: (u64, u128),
+) -> bool {
+    !(shape is End) && current.0 == source.0 && current.1 == source.1
+}
+
+struct Register {
+    version: u64,
+    nonce: u128,
+    shape: head::HeadShape,
+    floor: u64,
+    collected: u64,
+    held: Pending,
+}
+
+struct Pass {
+    observed: int,
+    entries: Seq<(u128, Row<WitnessedDeadline>)>,
+    journal_lower: Timestamp,
+    required: u64,
+    archive_bound: u64,
+    lower: Timestamp,
+    upper: Timestamp,
+    length: (u64, u32),
+    rate: u32,
+}
+
+enum Delivery {
+    /// No effect, including a rejected tag, cancellation before
+    /// delivery, or an unfinished reboot.
+    Idle,
+    /// Other head transitions, including a replacement writer, are
+    /// projected here only when they preserve the collection section.
+    Carry { floor: u64, shape: head::HeadShape, nonce: u128 },
+    /// Compare the proposal prepared from the indicated prior read.
+    /// The same request can appear any number of times.
+    Collect(Pass),
+}
+
+type Run = Seq<Delivery>;
+
+spec fn clean(p: Pass) -> bool {
+    admissible_cut(p.entries, |id: u128| id,
+        |d: WitnessedDeadline| d.instant().0 <= p.journal_lower.0, p.archive_bound)
+}
+
+spec fn proposal(snapshot: Register, p: Pass) -> Decision {
+    proposed(p.entries, p.journal_lower, snapshot.floor, snapshot.collected, snapshot.held,
+        p.required, p.archive_bound, p.lower, p.upper, p.length, p.rate)
+}
+
+spec fn register(run: Run, n: int) -> Register
+    recommends 0 <= n <= run.len(),
+    decreases n,
+{
+    if n <= 0 {
+        Register { version: 1, nonce: 0, shape: head::HeadShape::Cold { through: 0 },
+            floor: 0, collected: 0, held: None }
+    } else {
+        let cur = register(run, n - 1);
+        let successor = (cur.version + 1) as u64;
+        if cur.shape is End || cur.version == u64::MAX {
+            cur
+        } else {
+            match run[n - 1] {
+                Delivery::Carry { floor, shape, nonce } if floor >= cur.floor =>
+                    Register { version: successor, floor, shape, nonce, ..cur },
+                Delivery::Collect(p) if 0 <= p.observed < n => {
+                    let source = register(run, p.observed);
+                    let edit = proposal(source, p);
+                    if matches_source(cur.shape, (cur.version, cur.nonce), (source.version, source.nonce))
+                        && edit.0 == Ok(true) {
+                        Register { version: successor, collected: edit.1, held: edit.2, ..cur }
+                    } else { cur }
+                },
+                _ => cur,
+            }
+        }
+    }
+}
+
+spec fn changed(run: Run, i: int) -> bool {
+    register(run, i) != register(run, i + 1)
+}
+
+proof fn one_version(run: Run, i: int)
+    requires 0 <= i < run.len(),
+    ensures
+        register(run, i).floor <= register(run, i + 1).floor,
+        changed(run, i) ==> register(run, i + 1).version == register(run, i).version + 1,
+        changed(run, i) ==> !(register(run, i).shape is End),
+{
+}
+
+/// Equal versions in a single register recover the same collection
+/// section, even across arbitrary interrupted and duplicated sends.
+proof fn same_version(run: Run, earlier: int, later: int)
+    requires 0 <= earlier <= later <= run.len(),
+    ensures
+        register(run, earlier).version <= register(run, later).version,
+        register(run, earlier).version == register(run, later).version ==>
+            register(run, earlier) == register(run, later),
+    decreases later - earlier,
+{
+    if earlier < later {
+        same_version(run, earlier, later - 1);
+        one_version(run, later - 1);
+    }
+}
+
+/// The receiver compares versions, never the projected collection
+/// fields. The complete issuing state is recovered as a consequence.
+proof fn accepted_source(run: Run, i: int, p: Pass)
+    requires 0 <= i < run.len(), run[i] == Delivery::Collect(p), changed(run, i),
+    ensures
+        0 <= p.observed <= i,
+        register(run, p.observed) == register(run, i),
+        proposal(register(run, i), p).0 == Ok(true),
+        register(run, i + 1).collected == proposal(register(run, i), p).1,
+        register(run, i + 1).held == proposal(register(run, i), p).2,
+        clean(p),
+{
+    assert(0 <= p.observed <= i);
+    same_version(run, p.observed, i);
+}
+
+/// Once one send won, even an independently prepared different pass
+/// from the same observation cannot land at a later slot.
+proof fn delayed_delivery(run: Run, i: int, j: int, p: Pass)
+    requires 0 <= i < j < run.len(), changed(run, i), run[j] == Delivery::Collect(p), p.observed <= i,
+    ensures !changed(run, j),
+{
+    if changed(run, j) {
+        accepted_source(run, j, p);
+        same_version(run, p.observed, i);
+        same_version(run, i + 1, j);
+        one_version(run, i);
+    }
+}
+
+/// Interpret the signed instant stored in a successful rearm. The
+/// rounded duration and the slow-clock margin are Logkeeper's.
+proof fn wait_preserved(p: Pass, d: WitnessedDeadline)
+    requires arm_at(p.upper, p.length, p.rate) == Ok(d),
+    ensures
+        armable(p.upper, p.length, p.rate),
+        d.instant().0 == p.upper.0 as int + lapse_deadline::covering_wait(p.length, p.rate),
+        d.instant().0 >= lapse_deadline::fence(p.upper, p.length) + 1_000,
+{
+    let t = (lapse_deadline::nanoseconds(p.length) + 999) / 1_000;
+    let rate = p.rate as int;
+    let delay = lapse_deadline::covering_wait(p.length, p.rate);
+    let at = p.upper.0 as int + delay;
+    assert(0 <= t && 0 <= rate < 1_000_000);
+    assert(t * (1_000_000 - rate) <= t * 1_000_000) by (nonlinear_arith)
+        requires 0 <= t, 0 <= rate;
+    let denom = 1_000_000 - rate;
+    vstd::arithmetic::div_mod::lemma_div_by_multiple(t, denom);
+    vstd::arithmetic::div_mod::lemma_div_is_ordered(t * denom, t * 1_000_000 + denom - 1, denom);
+    assert(delay >= t + 1_000);
+    WitnessedDeadline::exact_instant(Timestamp(at as i64));
+}
+
+spec fn valid(r: Register) -> bool {
+    bounded(r.floor, r.collected, r.held)
+}
+
+/// A successful collection pass can install only its own claim and
+/// release only its predecessor. Neither conclusion is a run premise.
+proof fn committed(run: Run, i: int, p: Pass)
+    requires
+        0 <= i < run.len(), run[i] == Delivery::Collect(p), changed(run, i),
+        valid(register(run, i)),
+    ensures ({
+        let old = register(run, i);
+        let new = register(run, i + 1);
+        &&& valid(new)
+        &&& clean(p)
+        &&& old.collected < p.required <= old.floor
+        &&& old.collected <= new.collected <= p.required
+        &&& (new.collected > old.collected) == (old.held is Some)
+        &&& old.held matches Some((at, d)) ==> at == new.collected && d.instant().0 <= p.lower.0
+        &&& (new.held is Some) == (new.collected < p.required)
+        &&& new.held matches Some((at, d)) ==> {
+            &&& at == p.required
+            &&& arm_at(p.upper, p.length, p.rate) == Ok(d)
+        }
+    }),
+{
+    accepted_source(run, i, p);
+}
+
+proof fn invariant(run: Run, n: int)
+    requires 0 <= n <= run.len(),
+    ensures
+        valid(register(run, n)),
+        n > 0 ==> register(run, n - 1).collected <= register(run, n).collected,
+    decreases n,
+{
+    if n > 0 {
+        invariant(run, n - 1);
+        if let Delivery::Collect(p) = run[n - 1] {
+            if changed(run, n - 1) {
+                committed(run, n - 1, p);
+            }
+        }
+        one_version(run, n - 1);
+    }
+}
+
+spec fn held_from(run: Run, n: int, slot: int, p: Pass, at: u64, d: WitnessedDeadline) -> bool {
+    &&& 0 <= slot < n
+    &&& run[slot] == Delivery::Collect(p)
+    &&& 0 <= p.observed <= slot
+    &&& register(run, p.observed) == register(run, slot)
+    &&& changed(run, slot)
+    &&& clean(p)
+    &&& p.required == at
+    &&& register(run, slot + 1).held == Some((at, d))
+    &&& arm_at(p.upper, p.length, p.rate) == Ok(d)
+    &&& d.instant().0 == p.upper.0 as int + lapse_deadline::covering_wait(p.length, p.rate)
+    &&& d.instant().0 >= lapse_deadline::fence(p.upper, p.length) + 1_000
+}
+
+/// Recover the actual installation of the persisted claim across
+/// any number of writer changes, failed comparisons and lost replies.
+proof fn claim_origin(run: Run, n: int, at: u64, d: WitnessedDeadline) -> (source: (int, Pass))
+    requires 0 <= n <= run.len(), register(run, n).held == Some((at, d)),
+    ensures held_from(run, n, source.0, source.1, at, d),
+    decreases n,
+{
+    assert(n > 0);
+    let i = n - 1;
+    if let Delivery::Collect(p) = run[i] {
+        if changed(run, i) {
+            invariant(run, i);
+            committed(run, i, p);
+            accepted_source(run, i, p);
+            wait_preserved(p, d);
+            return (i, p);
+        }
+    }
+    assert(register(run, i).held == Some((at, d)));
+    claim_origin(run, i, at, d)
+}
+
+struct Evidence {
+    armed: int,
+    released: int,
+    first: Pass,
+    second: Pass,
+    deadline: WitnessedDeadline,
+}
+
+/// The second pass saw a state *after* the arm committed. Merely
+/// delivering two successful comparisons from the same observation
+/// could not supply this evidence.
+spec fn supports(run: Run, n: int, at: u64, e: Evidence) -> bool {
+    let i = e.armed;
+    let j = e.released;
+    let p = e.second;
+    &&& 0 <= i < j < n
+    &&& held_from(run, j, i, e.first, at, e.deadline)
+    &&& i < p.observed <= j
+    &&& run[j] == Delivery::Collect(p)
+    &&& changed(run, j)
+    &&& clean(p)
+    &&& at <= p.required <= register(run, j).floor
+    &&& e.deadline.instant().0 <= p.lower.0
+    &&& register(run, p.observed) == register(run, j)
+    &&& register(run, p.observed).held == Some((at, e.deadline))
+    &&& register(run, j).collected < at
+    &&& register(run, j + 1).collected == at
+}
+
+/// Each advancement, and every later read of its nonzero value, has
+/// two actual comparison slots and two clean journal decisions. The
+/// receipt preserves exactly the first claim across writer replacement.
+proof fn receipt_origin(run: Run, n: int) -> (e: Evidence)
+    requires 0 <= n <= run.len(), register(run, n).collected > 0,
+    ensures supports(run, n, register(run, n).collected, e),
+    decreases n,
+{
+    assert(n > 0);
+    let j = n - 1;
+    let before = register(run, j);
+    let after = register(run, n);
+    invariant(run, n);
+    if before.collected == after.collected {
+        return receipt_origin(run, j);
+    }
+    assert(run[j] is Collect);
+    let p = run[j]->Collect_0;
+    invariant(run, j);
+    committed(run, j, p);
+    accepted_source(run, j, p);
+    assert(before.held is Some);
+    let d = (before.held->0).1;
+    let (i, first) = claim_origin(run, j, after.collected, d);
+    if p.observed <= i {
+        delayed_delivery(run, i, j, p);
+    }
+    Evidence { armed: i, released: j, first, second: p, deadline: d }
+}
+
+/// A later physical head cannot revoke an already read collection
+/// answer, whether or not its caller received the original reply.
+proof fn retained(run: Run, i: int, j: int)
+    requires 0 <= i <= j <= run.len(),
+    ensures register(run, i).collected <= register(run, j).collected,
+    decreases j - i,
+{
+    if i < j {
+        retained(run, i, j - 1);
+        invariant(run, j);
+    }
+}
+
+/// A real settled journal entry covers every requested position in
+/// this example, so the two-pass rule is exercised beyond the origin.
+spec fn rows() -> Seq<(u128, Row<WitnessedDeadline>)> {
+    seq![(1u128, Row {
+        format: retirement::SEGMENT_RETIREMENT_FORMAT,
+        extent: retirement::SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None },
+        state: Settled(WitnessedDeadline::exact(Timestamp(20))),
+    })]
+}
+
+#[verifier::spinoff_prover]
+proof fn ten_frames()
+    ensures admissible_cut(rows(), |id: u128| id,
+        |d: WitnessedDeadline| d.instant().0 <= 20, 11),
+{
+    WitnessedDeadline::exact_instant(Timestamp(20));
+    let id = |id: u128| id;
+    let past = |d: WitnessedDeadline| d.instant().0 <= 20;
+    let links = row_links(rows(), id);
+    let order = seq![0usize];
+    assert(links[0].begins_log && links[0].base == 1);
+    assert(first_in(links, 1, Some(1)));
+    assert(follows(links, Some(1), order));
+    assert(frontier::walked(links, 1, order));
+    assert(frontier::last_end(links, order) == Some(10));
+    assert(laws::released(rows()[0].1, past));
+    assert forall|i: u64| 1 <= i < 11 implies #[trigger] laws::released_position(rows(), past, i) by {
+        assert(rows()[0].1.extent.base <= i <= rows()[0].1.extent.end);
+    }
+    assert(released_range(rows(), past, 1, 11));
+}
+
+/// A lost reply, replacement writer, delayed comparison, early pass,
+/// successful stronger pass, second loss and a retry at exact expiry.
+#[verifier::spinoff_prover]
+proof fn after_replacement() -> (history: Run)
+    ensures
+        history.len() == 10,
+        register(history, 7).collected == 7,
+        register(history, 10).collected == 11,
+        changed(history, 1), changed(history, 3), changed(history, 6), changed(history, 9),
+        !changed(history, 2), !changed(history, 4), !changed(history, 5),
+        !changed(history, 7), !changed(history, 8),
+        !(history[0] is Collect), !(history[3] is Collect),
+{
+
+    ten_frames();
+    let first = Pass { observed: 1, entries: rows(), journal_lower: Timestamp(20),
+        required: 7, archive_bound: 11, lower: Timestamp(20), upper: Timestamp(20),
+        length: (600, 0), rate: 500 };
+    let end = Timestamp(600_301_171);
+    let early = Pass { observed: 4, required: 11, lower: Timestamp(600_301_170), upper: end, ..first };
+    let stronger = Pass { lower: end, ..early };
+    let stale = Pass { observed: 2, ..stronger };
+    let next_end = Timestamp(1_200_602_322);
+    let last = Pass { observed: 8, lower: next_end, upper: next_end, ..stronger };
+    let run = seq![
+        Delivery::Carry { floor: 11, nonce: 3, shape: head::HeadShape::Hot },
+        Delivery::Collect(first),
+        Delivery::Idle,
+        Delivery::Carry { floor: 11, nonce: 4, shape: head::HeadShape::Hot },
+        Delivery::Collect(stale),
+        Delivery::Collect(early),
+        Delivery::Collect(stronger),
+        Delivery::Idle,
+        Delivery::Collect(stronger),
+        Delivery::Collect(last),
+    ];
+    assert(clean(first) && clean(stronger));
+    assert(lapse_deadline::covering_wait(first.length, first.rate) == 600_301_151);
+    WitnessedDeadline::exact_instant(end);
+    WitnessedDeadline::exact_instant(next_end);
+    assert(register(run, 0).version == 1);
+    assert(register(run, 1).floor == 11);
+    assert(register(run, 2).held == Some((7u64, WitnessedDeadline::exact(end))));
+    assert(register(run, 2).collected == 0);
+    assert(register(run, 3) == register(run, 2));
+    assert(register(run, 4).nonce == 4 && register(run, 4).version == 4);
+    delayed_delivery(run, 3, 4, stale);
+    assert(register(run, 6) == register(run, 4));
+    assert(register(run, 7).collected == 7);
+    assert(register(run, 7).held == Some((11u64, WitnessedDeadline::exact(next_end))));
+    delayed_delivery(run, 6, 8, stronger);
+    assert(register(run, 8) == register(run, 7));
+    assert(register(run, 10).collected == 11 && register(run, 10).held == None);
+    assert(register(run, 9) == register(run, 8));
+    assert(register(run, 10).version == 6);
+    assert(changed(run, 1) && changed(run, 6) && changed(run, 9));
+    run
+}
+
+/// The same stronger comparison certifies seven and arms eleven.
+/// No other pair of slots could explain either answer.
+proof fn exact_slots() {
+    hide(register);
+    hide(clean);
+    hide(arm_at);
+    let run = after_replacement();
+    let a = receipt_origin(run, 7);
+    let b = receipt_origin(run, 10);
+    assert(changed(run, a.armed) && changed(run, a.released));
+    assert(run[a.armed] is Collect && run[a.released] is Collect);
+    assert(a.armed == 1 && a.released == 6);
+    assert(changed(run, b.armed) && changed(run, b.released));
+    assert(run[b.armed] is Collect && run[b.released] is Collect);
+    assert(b.armed != a.armed);
+    assert(b.armed == 6 && b.released == 9);
+}
+
+}

@@ -22,6 +22,9 @@ impl WitnessedDeadline {
     pub proof fn from_instant(self)
         ensures Self::exact(self.instant()) == self,
     {}
+    pub proof fn exact_instant(t: Timestamp)
+        ensures Self::exact(t).instant() == t,
+    {}
 }
 }
 

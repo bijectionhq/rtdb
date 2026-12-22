@@ -49,6 +49,7 @@ mod retirement;
 
 #[path = "../../../../verification/verus/reclaim_kernel/laws.rs"]
 mod laws;
+mod deliveries;
 
 use deadline::WitnessedDeadline;
 use frontier::{ends_at, first_in, follows, projects, row_deadlines, row_links, terminal};
@@ -70,7 +71,7 @@ fn annex_delivery(
 ) -> (accepted: bool)
     requires offered.0 == source.0 + 1, offered.1 == source.1,
     ensures accepted == (
-        !(shape is End) && current == source && same_owner && same_feed && same_head
+        deliveries::matches_source(shape, current, source) && same_owner && same_feed && same_head
     ),
 {
     let keep = head::transition(shape, head::NextShape::SetAnnex, head::Recovered::NotRun);
@@ -342,15 +343,11 @@ fn witnessed_receipt(
 ) -> (edit: Decision)
     requires bounded(floor, before, held), other_flags & 0x60u16 == 0,
     ensures
+        edit == deliveries::proposed(entries@, journal_lower, floor, before, held, required,
+            archive_bound, head_lower, head_upper, length, rate),
         ({
             let past = |d: WitnessedDeadline| d.instant().0 <= journal_lower.0;
             let clean = admissible_cut(entries@, |id: u128| id, past, archive_bound);
-            &&& edit == (if before < required && clean {
-                release::step(floor, before, held, required, Denial::InvalidBasis,
-                    |d: WitnessedDeadline| d.instant().0 <= head_lower.0, arm_at(head_upper, length, rate))
-            } else {
-                (Ok(false), before, held)
-            })
             &&& bounded(floor, edit.1, edit.2) && before <= edit.1
             &&& (edit.1 > before) == (clean && (held matches Some((at, until))
                 && at <= required <= floor && until.instant().0 <= head_lower.0
@@ -373,6 +370,9 @@ fn witnessed_receipt(
             }
         }),
 {
+    hide(admissible_cut);
+    hide(released_range);
+    hide(release::step);
     let Some(candidate) = witnessed_candidate(
         entries, journal_lower, journal_upper, required, before, archive_bound, Ghost(scan),
     ) else {

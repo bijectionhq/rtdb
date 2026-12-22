@@ -840,6 +840,9 @@ rule CollectBelowARaisedFloor {
     -- Only that previous position may be collected, even for a stronger pass.
     -- An exact match clears the claim. A stronger pass arms a replacement in the same annex comparison.
     -- An unrepresentable replacement deadline leaves both prior fields untouched.
+    -- Every nonzero collected position traces to two successful comparisons on one register.
+    -- The second read follows the first installation even across reply loss, retries and writer changes.
+    -- Unrelated head changes preserve the pair and cannot lower the floor.
     when: CollectionPassRan(state, candidates)
     requires: for obj in candidates: not state.reachable_objects.contains(obj)
 
