@@ -1197,7 +1197,7 @@ async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(
     let (owned, register) = owned_roots(store, db).await?;
     for OwnedRoot { through, digest, .. } in owned.into_iter().rev() {
         let catalog = RootNamed::Catalog(digest);
-        let selector = register.as_ref().and_then(|r| r.sealed_object((through, digest)))
+        let selector = register.as_ref().and_then(|r| r.publication((through, digest))).and_then(|entry| entry.object())
             .map_or(catalog, RootNamed::Object);
         let keys = object_keys_at(store, db, Lsn(through)).await?;
         let Some(image) = select_image(store, db, keys, Some(selector)).await? else {

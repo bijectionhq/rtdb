@@ -12,7 +12,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, RootRegister};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot, RootRegister};
 use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, root_object, select_image};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -33,7 +33,7 @@ impl PublishedCheckpoint {
     pub async fn of(store: &UnitStore, db: Uuid, publish: &RootPublish) -> Result<Option<Self>> {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
         let root = (publish.through.0, publish.root);
-        let Some(entry) = register.published_objects().find(|(held, _)| **held == root) else { return Ok(None) };
+        let Some(entry) = register.publication(root) else { return Ok(None) };
         Self::carried(store, db, entry, RootNamed::Publication(publish)).await
     }
 
@@ -41,9 +41,9 @@ impl PublishedCheckpoint {
     pub async fn newest_in(store: &UnitStore, db: Uuid, segment: SegmentId) -> Result<Option<Self>> {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
         let mut roots: Vec<_> = register.published_objects().collect();
-        roots.sort_unstable_by(|a, b| b.0.cmp(a.0));
-        for (root, sealed) in roots {
-            let published = Self::carried(store, db, (root, sealed), RootNamed::Catalog(root.1)).await?;
+        roots.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.root().0));
+        for entry in roots {
+            let published = Self::carried(store, db, entry, RootNamed::Catalog(entry.root().1)).await?;
             if let Some(published) = published.filter(|published| published.checkpoint.genesis().id() == segment) {
                 return Ok(Some(published));
             }
@@ -53,14 +53,15 @@ impl PublishedCheckpoint {
 
     /// Resolve the applied publication or an entry enumerated from this register.
     async fn carried(
-        store: &UnitStore, db: Uuid, (root, sealed): (&RegisteredRoot, Option<&[u8; 32]>), named: RootNamed<'_>,
+        store: &UnitStore, db: Uuid, entry: PublishedRoot<'_>, named: RootNamed<'_>,
     ) -> Result<Option<Self>> {
+        let root = entry.root();
         let through = Lsn(root.0);
         let keys = object_keys_at(store, db, through).await?;
-        let selector = sealed.copied().map_or(named, RootNamed::Object);
+        let selector = entry.object().map_or(named, RootNamed::Object);
         let Some(image) = select_image(store, db, keys, Some(selector)).await? else { return Ok(None) };
         // Only a seal displaced the publication predicate during selection.
-        if sealed.is_some() && !named.names(&image)? { return Ok(None); }
+        if entry.object().is_some() && !named.names(&image)? { return Ok(None); }
         let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };
         if checkpoint.db.db.0 != db.as_u128() {
             return Err(malformed("a published root's checkpoint names another database"));
@@ -78,9 +79,8 @@ impl PublishedCheckpoint {
     /// entire encoded root containing it. Both came from the selected object.
     pub fn published_reference(&self, register: &RootRegister) -> Option<logkeeper_contract::RootReference> {
         let root = (self.checkpoint.through.0, self.catalog);
-        (register.root_published().any(|entry| entry == root)
-            && register.sealed_object(root).is_none_or(|object| object == self.checkpoint.root))
-            .then(|| self.checkpoint.reference())
+        register.published_image(root, &self.checkpoint.root)?;
+        Some(self.checkpoint.reference())
     }
 }
 

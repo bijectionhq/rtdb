@@ -66,6 +66,9 @@ mod production;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/frontier.rs"]
 mod frontier;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/register.rs"]
+mod register;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
 mod retirement;
 

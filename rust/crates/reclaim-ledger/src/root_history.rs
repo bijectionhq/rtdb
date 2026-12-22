@@ -3,24 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::collection::RegisteredRoot;
+use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum Coverage {
-    ImportedBirth,
-    Log { publication: u64, covered: u64 },
-    /// A sealed predecessor or parked head, bound to the digest of its complete root object.
-    Seal { object: [u8; 32] },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CoveredRoot {
-    pub root: RegisteredRoot,
-    pub evidence: Coverage,
-}
 
 impl CoveredRoot {
     // A replay image can precede both controls that make it usable.

@@ -1445,3 +1445,15 @@ Written, not run (no cargo, no terraform under the owner rule):
   receipt-extension shell controls are unexecuted. Projection from the native
   evidence enum and derivation of the public replay flag from lookup remain
   outside the checked answer codec and request-only predicate.
+- `fix(writer): verify the carried packet when a checkpoint covers the predecessor` and `fix(writer): bind replay images to the segment whose rows they replace`.
+  Pending native runs are `cargo test --locked -p rtdb-writer a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer_of_the_hot_segment`,
+  `cargo test --locked -p rtdb-writer a_writer_appends_nothing_until_the_head_names_its_segment` and
+  `cargo test --locked -p rtdb-writer fold_recovery_refuses_a_continuation_without_a_quorum_fence`.
+  The unexecuted caller checks are `python3.14 -B verification/rtdb/shell_gate.py seal-evidence` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  The checked placement and boundary decisions assume authenticated header extraction and still need the asynchronous walk and installation proofs.
+- `refactor(reclaim): resolve publications and their seals in one verified scan`.
+  Pending native and caller checks are `cargo test --locked -p rtdb-reclaim-ledger published_objects_keep_seals_with_their_catalog_and_exclude_pending_twins`,
+  `cargo test --locked -p rtdb-fold-persisted a_drop_rests_on_the_published_root_not_a_newer_unpublished_one`,
+  `cargo test --locked -p rtdb-erasure a_listed_root_the_register_does_not_publish_discharges_no_log_tail`,
+  `python3.14 -B verification/rtdb/shell_gate.py retained-trust-predecessor` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Register persistence, enumeration, object digest provenance and the drop path remain outside the checked register observation.

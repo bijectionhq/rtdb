@@ -40,13 +40,31 @@
     {
       "paths": ["rust/crates/fold-persisted/src/durable_roots/publication.rs"],
       "require": {
-        "publication pairs the catalog registration with the reference from the same image": "(?s)let root = \\(publish\\.through\\.0, publish\\.root\\);\\s+if !register\\.root_published\\(\\)\\.any\\(\\|published\\| published == root\\).*?\\(root, RootNamed::Publication\\(publish\\)\\).*?PublishedName::Registered\\(root\\) => \\(root, RootNamed::Catalog\\(root\\.1\\)\\).*?let through = Lsn\\(root\\.0\\);\\s+let sealed = register\\.sealed_object\\(root\\);.*?let selector = sealed\\.map_or\\(named, RootNamed::Object\\);\\s+let Some\\(image\\) = select_image\\(store, db, keys, Some\\(selector\\)\\)\\.await\\?.*?if sealed\\.is_some\\(\\) && !named\\.names\\(&image\\)\\? \\{ return Ok\\(None\\); \\}\\s+let Some\\(checkpoint\\) = carried_checkpoint\\(image, through\\)\\?.*?Ok\\(Some\\(Self \\{ checkpoint, catalog: root\\.1 \\}\\)\\).*?let root = \\(self\\.checkpoint\\.through\\.0, self\\.catalog\\);\\s+\\(register\\.root_published\\(\\)\\.any\\(\\|entry\\| entry == root\\)\\s+&& register\\.sealed_object\\(root\\)\\.is_none_or\\(\\|object\\| object == self\\.checkpoint\\.root\\)\\)\\s+\\.then\\(\\|\\| self\\.checkpoint\\.reference\\(\\)\\)"
+        "publication pairs the catalog registration with the reference from the same image": "(?s)let root = \\(publish\\.through\\.0, publish\\.root\\);\\s+let Some\\(entry\\) = register\\.publication\\(root\\) else \\{ return Ok\\(None\\) \\};\\s+Self::carried\\(store, db, entry, RootNamed::Publication\\(publish\\)\\)\\.await.*?let mut roots: Vec<_> = register\\.published_objects\\(\\)\\.collect\\(\\);\\s+roots\\.sort_unstable_by_key\\(\\|entry\\| std::cmp::Reverse\\(entry\\.root\\(\\)\\.0\\)\\);\\s+for entry in roots \\{\\s+let published = Self::carried\\(store, db, entry, RootNamed::Catalog\\(entry\\.root\\(\\)\\.1\\)\\)\\.await\\?;\\s+if let Some\\(published\\) = published\\.filter\\(\\|published\\| published\\.checkpoint\\.genesis\\(\\)\\.id\\(\\) == segment\\).*?let root = entry\\.root\\(\\);\\s+let through = Lsn\\(root\\.0\\);\\s+let keys = object_keys_at\\(store, db, through\\)\\.await\\?;\\s+let selector = entry\\.object\\(\\)\\.map_or\\(named, RootNamed::Object\\);\\s+let Some\\(image\\) = select_image\\(store, db, keys, Some\\(selector\\)\\)\\.await\\?.*?if entry\\.object\\(\\)\\.is_some\\(\\) && !named\\.names\\(&image\\)\\? \\{ return Ok\\(None\\); \\}\\s+let Some\\(checkpoint\\) = carried_checkpoint\\(image, through\\)\\?.*?if checkpoint\\.db\\.db\\.0 != db\\.as_u128\\(\\) \\{\\s+return Err\\(.*?Ok\\(Some\\(Self \\{ checkpoint, catalog: root\\.1 \\}\\)\\).*?let root = \\(self\\.checkpoint\\.through\\.0, self\\.catalog\\);\\s+register\\.published_image\\(root, &self\\.checkpoint\\.root\\)\\?;\\s+Some\\(self\\.checkpoint\\.reference\\(\\)\\)"
       }
     },
     {
       "paths": ["rust/crates/log/src/database_scope.rs"],
       "require": {
         "retirement checks exact publication or a parked predecessor before fetching": "let root_published = match published_reference \\{\\s+Some\\(reference\\) => reference == &checkpoint\\.reference\\(\\),\\s+None => checkpoint_in_chain,\\s+\\};\\s+if !root_published \\|\\| checkpoint\\.verify\\(self\\.verifier\\.as_ref\\(\\), roots\\)\\.await\\.is_err\\(\\) \\{\\s+return Ok\\(None\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/reclaim-ledger/src/collection/register.rs"],
+      "require": {
+        "enumerating publications attaches each covered entry to its own seal": "(?s)pub struct PublishedRoot<'a>\\(&'a CoveredRoot\\);.*?pub fn published_objects\\(&self\\) -> impl Iterator<Item = PublishedRoot<'_>> \\{\\s+self\\.covered\\.iter\\(\\)\\.map\\(PublishedRoot\\)\\s+\\}\\s+pub fn root_published\\(&self\\) -> impl Iterator<Item = RegisteredRoot> \\+ '_ \\{\\s+self\\.published_objects\\(\\)\\.map\\(PublishedRoot::root\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/collection.rs"],
+      "require": {
+        "erasure requires a covered image at the physical catalog position": "(?s)let image = durable_roots::RootObject::stored\\(member, &key, &bytes\\)\\?;\\s+let decoded = image\\.decode\\(\\)\\?;.*?&& registered_image\\(register, root, &image\\)\\.is_some\\(\\).*?fn registered_image<'a>\\(.*?let identity = history_floor::root_identity\\(root\\);.*?let entry = register\\.published_image\\(identity, &image\\.basis\\.checkpoint\\(\\)\\?\\.root\\)\\?;\\s+if entry\\.object\\(\\)\\.is_some\\(\\) && root\\.through\\.0 != identity\\.0 \\{ return None; \\}\\s+Some\\(entry\\).*?let image = durable_roots::RootObject::stored\\(db, key, &bytes\\)\\?;.*?if register\\.epoch != family\\.root_set\\.registered_epoch \\{ return Ok\\(RootCustody::Held\\); \\}\\s+let Some\\(entry\\) = registered_image\\(&register, &root, &image\\) else \\{ return Ok\\(RootCustody::Held\\); \\};\\s+if entry\\.object\\(\\)\\.is_none\\(\\) \\{\\s+let inventory = RootInventory::at\\(store, db, &register, Some\\(identity\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/durable_roots.rs"],
+      "require": {
+        "loss selection uses the installed object's catalog even after the publication lookup": "(?s)let catalog = RootNamed::Catalog\\(digest\\);\\s+let selector = register\\.as_ref\\(\\)\\.and_then\\(\\|r\\| r\\.publication\\(\\(through, digest\\)\\)\\)\\.and_then\\(\\|entry\\| entry\\.object\\(\\)\\)\\s+\\.map_or\\(catalog, RootNamed::Object\\);.*?let Some\\(image\\) = select_image\\(store, db, keys, Some\\(selector\\)\\)\\.await\\?.*?if matches!\\(selector, RootNamed::Object\\(_\\)\\) && !catalog\\.names\\(&image\\)\\? \\{\\s+return Err\\(malformed\\(\"the selected seal names another catalog\"\\)\\);"
       }
     }
   ]

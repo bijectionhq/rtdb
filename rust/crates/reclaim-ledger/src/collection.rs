@@ -50,8 +50,9 @@ pub const RETIRED_PREFIX: &str = "collection/retired";
 pub const COLLECTION_FORMAT: u8 = 1;
 
 
-/// A registered root: the position it covers and its top digest.
-pub type RegisteredRoot = (u64, [u8; 32]);
+mod register;
+pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
+pub(crate) use register::{Coverage, CoveredRoot};
 
 /// Lowercase hex encoding helper used for fixed-width storage key segments.
 pub fn hex(bytes: &[u8]) -> String {
@@ -319,23 +320,12 @@ impl RetiredObject {
     }
 }
 
-use crate::root_history::{Coverage, CoveredRoot, RootHistory};
+use crate::root_history::RootHistory;
 
 const ROOT_FORMAT: u8 = 3;
 
 /// The root register is replaced under its observed tag and deleted after a terminal decision.
 const ROOT_DISCIPLINE: WriteDiscipline = WriteDiscipline::CasThenDelete;
-
-/// A compact projection of the retained history. Staging and first-split leases
-/// protect bytes but cannot supply a publication to a reader.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RootRegister {
-    pub epoch: u64,
-    covered: Vec<CoveredRoot>,
-    pending: Vec<RegisteredRoot>,
-    first_split_scan: Option<RegisteredRoot>,
-}
 
 /// The stored bytes of one root-register write. `write` is drawn fresh for every logical edit, so the bytes of two
 /// distinct edits never coincide even when their registers do (`A -> B -> A`), and a content-derived provider tag
@@ -420,23 +410,6 @@ impl RootRegister {
                 history.resume_seal(record.root, object);
             }
         }
-    }
-
-    pub fn root_published(&self) -> impl Iterator<Item = RegisteredRoot> + '_ {
-        self.covered.iter().map(|record| record.root)
-    }
-
-    /// Keep a sealed winner's whole-image digest attached during recovery selection.
-    pub fn published_objects(&self) -> impl Iterator<Item = (&RegisteredRoot, Option<&[u8; 32]>)> + '_ {
-        self.covered.iter().map(|record| (&record.root, match &record.evidence {
-            Coverage::Seal { object } => Some(object),
-            Coverage::ImportedBirth | Coverage::Log { .. } => None,
-        }))
-    }
-
-    /// A sealed observation binds the whole image in addition to its catalog.
-    pub fn sealed_object(&self, root: RegisteredRoot) -> Option<[u8; 32]> {
-        self.published_objects().find_map(|(held, object)| if *held == root { object.copied() } else { None })
     }
 
     pub fn protected(&self) -> impl Iterator<Item = &RegisteredRoot> {
@@ -2785,9 +2758,13 @@ mod tests {
         let write = WriteId::fresh();
         let (read, stored) = RootRegister::decode(&register.encode(write).unwrap()).unwrap();
         assert_eq!(stored, write);
-        assert_eq!(read.published_objects().collect::<Vec<_>>(), vec![(&log, None), (&sealed, Some(&[3; 32]))]);
-        assert_eq!(read.sealed_object(sealed), Some([3; 32]));
-        assert_eq!(read.sealed_object(log), None);
+        let entries = read.published_objects().map(|entry| (entry.root(), entry.object())).collect::<Vec<_>>();
+        assert_eq!(entries, vec![(log, None), (sealed, Some([3; 32]))]);
+        assert!(read.publication((6, [4; 32])).is_none());
+        assert!(read.publication((11, [2; 32])).is_none());
+        assert!(read.published_image(sealed, &[3; 32]).is_some());
+        assert!(read.published_image(sealed, &[2; 32]).is_none());
+        assert!(read.published_image(log, &[3; 32]).is_some());
     }
 
     fn retired_object(name: &str) -> RetiredObject {

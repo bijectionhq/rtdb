@@ -331,6 +331,9 @@ entity SegmentRetirement {
     -- An installed seal selects the encoded root first and still requires the requested publication on that same image.
     -- Without a seal the publication selects the image directly.
     -- Neither a listing nor a pending registration supplies the carried checkpoint.
+    -- One register observation carries a covered catalog and its optional whole-image seal together.
+    -- The exact catalog at its physical position must still be covered on recheck. An installed seal additionally requires its complete image digest.
+    -- Count the scanned entries through the first exact catalog match or all covered entries on a miss. An image mismatch after a match does not require another scan.
     -- The checkpoint a writer hands over when it rolls or reseals is held to the same rule (PublishedCheckpoint::newest_in): a writer with no published root in its segment hands over none.
     -- The hot writer protects the pending catalog before putting the certified root object.
     -- The order is root object, RootPublish, erase coverage, RootCovered and projection.

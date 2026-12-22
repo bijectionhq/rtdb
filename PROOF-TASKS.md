@@ -3156,22 +3156,37 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P5-06-published-evidence Only a root the register records as published covers a drop or is handed over
 
 - status: todo
-- note: Phase 5 lane 06 (certified publication), 13 C06-1 to C06-4. Source only; nothing was proved, run or checked. It strengthens `P4-10-drop-rests-on-a-published-root` (1) and adds the handover.
+- Phase 5 lane 06 covers certified publication and handover and strengthens `P4-10-drop-rests-on-a-published-root` (1).
+- [Register observation](rust/crates/reclaim-ledger/src/collection/register.rs) is checked in `segment_collection`.
+  The production lookup scans only covered entries and stops at the first exact position and catalog, even on a seal mismatch.
+  For any register, some digest is admissible for an identity exactly when that identity occurs in coverage.
+  Under all image queries the distinguishable answers are absence, unrestricted publication and each particular sealed digest.
+  Native object selection, I/O, publication ordering and retirement calls still require refinement.
 - files: `rust/crates/fold-persisted/src/durable_roots/publication.rs` (`PublishedCheckpoint::{of, newest_in, carried}`, `put_root`), `rust/crates/fold-persisted/src/durable_roots.rs` (`RootNamed::Publication`, `select_image`, `carried_checkpoint`), `rust/crates/writer/src/pipeline/flush.rs` (`SegmentScan::prepare`, `drop_prepared_segments`, `complete_cut`, `publish_catalog`), `rust/crates/writer/src/pipeline/fork.rs` (`local_retained_root_covering`), `rust/crates/writer/src/pipeline/seat.rs` (`SeatLifecycle::roll`), `rust/crates/writer/src/pipeline/writer/recovery.rs` (`RollSegment`), `rust/crates/writer/src/recovery.rs` (`Withdrawn::reseal`), `rust/crates/reclaim-ledger/src/collection.rs` (`RootRegister::root_published`, `root_register_at`).
-- model: a root is `(db, through, chain, publication, rootBytes)`. `Written r`, `Certified r` and `Published db r` are separate predicates. `register db = (epoch, live, pending)`, and `Published db r := (r.through, r.publication.root) ∈ live \ pending`.
+- A root is `(db, through, chain, publication, rootBytes)`.
+  `Written r`, `Certified r` and `Published db r` are separate predicates.
+  `Published db r` requires `(r.through, r.publication.root)` in the register's covered entries.
+  A seal additionally requires `digest r.rootBytes` to equal the retained object digest.
+  Pending and first-split holds supply no authorization.
 - obligation:
   1. **Soundness.** `of db p = some c → Published db r ∧ Written r ∧ r.publication = p ∧ c.root = digest r.rootBytes ∧ c.through = p.through ∧ c.db.db = db`, at the register read, for the `r` whose object was selected. `Certified r` is not a conclusion: it follows from the producer (`put_root` accepts only the writer's own checkpoint) or from `Checkpoint::verify`, which Logkeeper runs on every use.
-  2. **Handover.** `newest_in db s = some c → Published db r ∧ c.root = digest r.rootBytes ∧ c.genesis.id = s`, where `r` is identified by position and catalog digest only. Two objects that agree on both are interchangeable here, because the register cannot tell them apart.
+  2. **Handover.** `newest_in db s = some c → Published db r ∧ c.root = digest r.rootBytes ∧ c.genesis.id = s`.
+     A sealed registration additionally binds the whole image.
+     In its absence the register distinguishes only the position and catalog digest.
   3. **Use.** Every checkpoint passed to `Writer::reseal` by `SeatLifecycle::roll`, `RollSegment` and `Withdrawn::reseal`, and every coverage passed to `drop_covered` by `drop_prepared_segments`, is the image of a `PublishedCheckpoint`.
-  4. **Order.** On every path that publishes and then drops, the steps are root object, `RootPublish` append, register promotion, drop. A crash after any prefix yields `none` or evidence for an earlier published root.
+  4. **Order.** On every path that publishes and then drops, the ordinary log path needs the root object, `RootPublish` append, erase coverage, `RootCovered`, register promotion and drop in order. A crash after any prefix yields `none` or evidence for an earlier published root.
   5. **Replay.** A register write at epoch `e` refuses when the register holds an epoch above `e`, so a late writer cannot promote a root its successor superseded.
 - non-implications to keep as separating histories: `Written ∧ Certified ∧ ¬Published` (an erase overtakes the root at 7; the published root is at 4); `Published r ∧ ¬Published r'` with `r.through = r'.through` (an overtaken twin under another publication).
 - premises: `StoredObject.ImmutablePublication`; the register is fenced by writer epoch; a registered root's object is never collected (`rank_root_objects`, `protected_roots`).
-- open, not discharged here (06 F06-1, native 01 and 02): `Won::failover` opens the newest listed root object and `start_writer` then registers it. Registration at failover is therefore a publication with no `RootPublish`, and (1) inherits it. Prove that step separately against the erase ledgers.
+- `Won::failover` may open the newest listed object.
+  The register update through `RootRegister::for_writer` protects a staged image separately from the replayed winners.
+  Prove promotion from the recovered log or installed seal against the erase ledgers.
 - mutation-controls (to register, not run): return `some` for a pending root in `of` (fails `a_drop_rests_on_the_published_root_not_a_newer_unpublished_one`); match by catalog digest instead of the publication in `of` (an overtaken twin answers, same test); hand over `newest_checkpoint` in `roll` (fails `a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment`); drop before the register promotes the root (coverage is `none` and the segment stays, `an_idle_self_roll_publishes_its_empty_boundary_root_and_retires_the_old_segment_at_once`).
 - maps-to: `spec/reclamation.allium` `SegmentRetirement.DropRestsOnAPublishedRoot`; Logkeeper CONTRACT §4 "Certified is not published".
-- shell re-pointing (proof owner; the source no longer matches): `verification/rtdb/shells/seat-roll.json`, "database roll passes the current segment and its checkpoint to the seat": replace `newest_checkpoint_in\\(` with `PublishedCheckpoint::newest_in\\(` and `roll\\(segment\\.id,\\s+checkpoint\\)` with `roll\\(segment\\.id,\\s+published\\.map\\(\\|published\\|\\s+published\\.into_checkpoint\\(\\)\\)\\)`.
-- Verify: none yet (Lean home `RTDB.Reclaim`, beside `P4-10-drop-rests-on-a-published-root`).
+- [Seat roll](verification/rtdb/shells/seat-roll.json) guards the `PublishedCheckpoint::newest_in` call.
+  [Retained trust](verification/rtdb/shells/retained-trust-predecessor.json) guards loading and rechecking the same observed publication.
+  Neither shell was executed for this change.
+- The remaining mathematical obligations belong in `RTDB.Reclaim` beside `P4-10-drop-rests-on-a-published-root`.
 
 ## P5-03-tenure-binding A held seat answers only for its own tenure, and a self-seal reopens inside it
 

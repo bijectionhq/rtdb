@@ -48,7 +48,7 @@ use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use rtdb_reclaim_ledger::collection::{
-    Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LostLog, RegisteredRoot,
+    Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LostLog, PublishedRoot, RegisteredRoot,
     Retirement, RetirementSettlement, RootRegister, Tombstone,
 };
 use rtdb_unit_store::publication::claims::Claimant;
@@ -1098,7 +1098,7 @@ impl RootInventory {
             let decoded = image.decode()?;
             if let durable_roots::ColdRoot::Root(root) = &decoded
                 && Some(history_floor::root_identity(root)) == target
-                && registered_image(register, root, &image)
+                && registered_image(register, root, &image).is_some()
             {
                 if inventory.selected().is_some_and(|(_, held)| held != root) {
                     return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
@@ -1112,12 +1112,15 @@ impl RootInventory {
     }
 }
 
-fn registered_image(register: &RootRegister, root: &durable_roots::RootRef, image: &durable_roots::ColdImage) -> bool {
+fn registered_image<'a>(
+    register: &'a RootRegister, root: &durable_roots::RootRef, image: &durable_roots::ColdImage,
+) -> Option<PublishedRoot<'a>> {
     let identity = history_floor::root_identity(root);
-    register.root_published().any(|published| published == identity)
-        && register.sealed_object(identity).is_none_or(|digest| {
-            root.through.0 == identity.0 && logkeeper_contract::root_digest(&image.root) == digest
-        })
+    // Both callers opened this exact root through RootObject::stored,
+    // which checked its bytes against the carried checkpoint's digest.
+    let entry = register.published_image(identity, &image.basis.checkpoint()?.root)?;
+    if entry.object().is_some() && root.through.0 != identity.0 { return None; }
+    Some(entry)
 }
 
 pub(super) async fn covered_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Option<durable_roots::ColdRoot>> {
@@ -2253,10 +2256,9 @@ impl Reclamation<'_> {
                     let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else {
                         return Ok(RootCustody::Held);
                     };
-                    if register.epoch != family.root_set.registered_epoch || !registered_image(&register, &root, &image) {
-                        return Ok(RootCustody::Held);
-                    }
-                    if register.sealed_object(identity).is_none() {
+                    if register.epoch != family.root_set.registered_epoch { return Ok(RootCustody::Held); }
+                    let Some(entry) = registered_image(&register, &root, &image) else { return Ok(RootCustody::Held); };
+                    if entry.object().is_none() {
                         let inventory = RootInventory::at(store, db, &register, Some(identity)).await?;
                         if inventory.selected().map(|(_, held)| held) != Some(&root) { return Ok(RootCustody::Held); }
                     }
