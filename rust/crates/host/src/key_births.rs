@@ -47,7 +47,7 @@ impl ControlKeyBirths {
         let namespace = principal.receipt_namespace();
         let (position, place) = if let Some(anchor) = anchor {
             let directory = self.directory(database).await?;
-            (directory.position(), directory.anchor(Some(anchor)))
+            (directory.position(), directory.anchor(Some(anchor))?)
         } else {
             let probe = rtdb_log::FreshProbe::new(self.log.database(database.0));
             (probe.cut().await?.position().0, rtdb_value::id::Place::Home)

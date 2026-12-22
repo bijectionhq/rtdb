@@ -2696,3 +2696,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `change_images`, `change_reach`, `change_posting`, `ordered_selection` and `adapter_submit_judge` with their controls, the generated census, and the `adapter-judge-step` shell gate with its mutants.
   Owes `cargo test --locked -p rtdb-index moves`, `-p rtdb-typed seek`, `-p rtdb-typed judge` and `-p rtdb-tx adapter_resolve`.
   Watch for a valid guard now refused as unavailable evidence: a named row whose events show no change was passed over before.
+
+- fix(writer): a database without a recovered prefix refuses its head (`WriterCore::applied_head`), and reads no erase ledger without the ancestors the prefix names.
+  Owes `cargo test --locked -p rtdb-writer a_database_without_a_recovered_prefix`, the writer, cell and host suites, and the shell gate with its mutants for `database-runtime`, `view-cache`, `page-successors`, `change-feed`, `predicate-erasure`, `reservation-order`, `erasure-removal`, `owned-mask` and `version-time`.
+  Nothing was compiled or run. The other callers of `WriterCore::state` still panic without a prefix.

@@ -271,14 +271,14 @@ impl Authority {
         let writer = view.database.seat.phase.writer().ok_or_else(no_writer)?;
         self.writer_epoch = writer_epoch;
         self.hold_gate = writer.hold_gate.clone();
-        self.restore = view.database.head().meta.restores().last().map_or(0, |mark| mark.at);
+        self.restore = view.database.applied_head()?.meta.restores().last().map_or(0, |mark| mark.at);
         self.next = next(writer.acknowledged)?;
         self.stream = view.database.state().stream;
         self.budget = view.log_budget();
         self.wal_schemas = Arc::clone(view.database.state().wal_schemas());
         self.wal_emitted = Arc::clone(view.database.state().wal_emitted());
         if self.owner_reactions.is_none() {
-            self.reaction_head = Some(view.database.head());
+            self.reaction_head = Some(view.database.applied_head()?);
         }
         Ok(())
     }

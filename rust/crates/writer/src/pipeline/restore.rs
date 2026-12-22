@@ -829,7 +829,7 @@ impl Forks<'_> {
                 let mut stored_census = None;
                 if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
                     let mut sections = entry.sections.sections().to_vec();
-                    if let Some(admission) = self.database.head().meta.inherited_birth_admission()? {
+                    if let Some(admission) = self.database.applied_head()?.meta.inherited_birth_admission()? {
                         sections.push(rtdb_value::schema::Framed::encode(&admission)?);
                     }
                     let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;

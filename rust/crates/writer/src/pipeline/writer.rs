@@ -2895,7 +2895,7 @@ impl Writes<'_> {
         let authority = self.database.settled_prefix()?.authority;
         self.database.flush_writer().log_punctures(authority).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let head = self.database.head();
+        let head = self.database.applied_head()?;
         let model_table = router_models_table();
         let table = router_generations_table();
         let mut admission = self.database.write_view().reserve_unpublished([&table].into_iter(), 0, Throttle::Never)?;
@@ -2921,7 +2921,7 @@ impl Writes<'_> {
                 }
                 _ => {
                     let request = RouterCommit {
-                        basis: self.database.head().cut().basis,
+                        basis: self.database.applied_head()?.cut().basis,
                         change: RouterChange::Retire { id: generation.id().clone(), erased_at },
                     };
                     let mark = self.database.erasure_reader.mark();
@@ -2942,7 +2942,7 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         if let Request::Router(RouterCommit { change: RouterChange::Retire { id, erased_at }, .. }) = &request {
             let table = router_models_table();
-            let model = self.database.head().snapshot().iids(&table).of(&router_row_id(id)?);
+            let model = self.database.applied_head()?.snapshot().iids(&table).of(&router_row_id(id)?);
             self.require_router_purge(*erased_at, model).await?;
         }
         let read = self.database.missed_prefix();
@@ -3073,9 +3073,9 @@ impl WriteView<'_> {
             db_log: self.database.db_log.clone(),
             hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
-            reaction_head: true.then(|| self.database.head()),
+            reaction_head: Some(self.database.applied_head()?),
             owner_reactions: None,
-            restore: self.database.head().meta.restores().last().map_or(0, |mark| mark.at),
+            restore: self.database.applied_head()?.meta.restores().last().map_or(0, |mark| mark.at),
             census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
@@ -3352,7 +3352,7 @@ impl Writes<'_> {
     pub(super) async fn order_cursor_pin(
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
-        let mut meta = self.database.head().meta.as_ref().clone();
+        let mut meta = self.database.applied_head()?.meta.as_ref().clone();
         // Both `meta.witnessed_lo()` and `pending_lower_under()` are already widened once, so this
         // prediction matches the deterministic fold in `tx/src/replay.rs` identically (F15-P8-3)
         // and reflects any stricter clock policy floor installed before sealing.
@@ -3587,7 +3587,7 @@ impl WriteView<'_> {
         let unplaced = |detail| Anomaly::from_code(
             rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(), detail,
         );
-        let head = self.database.head();
+        let head = self.database.applied_head()?;
         if head.cut().basis.database_id() != chain.successor().into_bytes()
             || head.meta.succeeds_loss() != Some(chain.last_lost().into_bytes())
         {

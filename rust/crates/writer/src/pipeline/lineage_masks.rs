@@ -75,7 +75,7 @@ impl WriterCore {
 
             let writer_epoch = self.authority()?;
             let census_moment = self.census_moment().await?;
-            let head = self.head();
+            let head = self.applied_head()?;
             let masks = head.open_lineage_masks(&self.erasure_reader, self.options.erase_ledger_bytes, &erases).await?;
             let removals = self.masked_deadline_rows(&masks).await?;
             let fold = head.census_for_lineage_masks(census_moment, &masks)?;
@@ -129,7 +129,7 @@ impl WriterCore {
     async fn masked_deadline_rows(&self, masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<RowRemovals> {
         let mut removals = RowRemovals::default();
         let Some(objects) = &self.options.row_deadline_store else { return Ok(removals); };
-        let head = self.head();
+        let head = self.applied_head()?;
         let masks = head.meta.source_erasures(masks);
         let tables: Vec<_> = head.snapshot().table_catalog().entries().map(|entry| &entry.table)
             .filter(|table| masks.inherits_erase_of(table)).collect();

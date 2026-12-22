@@ -641,15 +641,16 @@ pub struct ReceiptDirectory {
 impl ReceiptDirectory {
     pub fn position(&self) -> u64 { self.position }
 
-    pub fn anchor(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> rtdb_value::id::Place {
-        anchor.map_or(rtdb_value::id::Place::Home, |anchor| anchor.place(self.reader.head().snapshot().lineage_keys()))
+    pub fn anchor(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_value::id::Place> {
+        let Some(anchor) = anchor else { return Ok(rtdb_value::id::Place::Home) };
+        Ok(anchor.place(self.reader.applied_head()?.snapshot().lineage_keys()))
     }
 
     pub async fn lookup(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
         labels: Option<&rtdb_value::labels::LabelScope>,
     ) -> Result<Option<rtdb_tx::transact::Receipt>> {
-        if self.reader.head().meta.placed() {
+        if self.reader.applied_head()?.meta.placed() {
             return Err(rtdb_log::no_writer());
         }
         self.reader.write_view().original_receipt(&self.current, key, namespace, anchor, labels).await
@@ -661,7 +662,7 @@ impl ReceiptDirectory {
         &self, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32],
         anchor: rtdb_value::id::Place, labels: Option<&rtdb_value::labels::LabelScope>,
     ) -> Result<Option<rtdb_tx::transact::Receipt>> {
-        if self.reader.head().meta.placed() {
+        if self.reader.applied_head()?.meta.placed() {
             return Err(rtdb_log::no_writer());
         }
         self.reader.write_view().inherited_receipt(&self.current, chain, key, namespace, anchor, labels).await

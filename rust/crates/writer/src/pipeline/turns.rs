@@ -160,7 +160,7 @@ impl super::WriterCore {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.require_dedicated_turn()?;
         let deciding = conflict.deciding().ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket))?;
-        let head = self.head();
+        let head = self.applied_head()?;
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
         if conflict.database() != basis.database_id()
@@ -237,7 +237,7 @@ impl super::WriterCore {
             self.require_current_turn(turn)?;
             return Ok(None);
         }
-        let head = self.head();
+        let head = self.applied_head()?;
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
         let mut book = head.meta.reservation_register().reopen_local_book(now, incarnation)?;
@@ -267,7 +267,7 @@ impl super::WriterCore {
         if matches!(self.options.reservation_policy, crate::ReservationPolicy::Fixed(None)) {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled));
         }
-        let head = self.head();
+        let head = self.applied_head()?;
         let basis = head.cut().basis;
         if ticket.database() != basis.database_id() {
             return match self.turns.succession() {
@@ -295,8 +295,8 @@ impl super::WriterCore {
     }
 
     /// The writer's book judges on its wall clock after applying the latest witnessed keeper lower bound.
-    pub fn local_turns(&self) -> Arc<dyn TurnAuthority> {
-        let head = self.head();
+    pub fn local_turns(&self) -> Result<Arc<dyn TurnAuthority>> {
+        let head = self.applied_head()?;
         let cut = head.cut();
         let incarnation = head.incarnation();
         let wall = Arc::clone(&self.options.wall);
@@ -307,7 +307,7 @@ impl super::WriterCore {
                 .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()));
             Timestamp(wall.now().as_micros()).max(lower)
         });
-        self.turns.authority(cut.basis.database_id(), incarnation, clock)
+        Ok(self.turns.authority(cut.basis.database_id(), incarnation, clock))
     }
 }
 

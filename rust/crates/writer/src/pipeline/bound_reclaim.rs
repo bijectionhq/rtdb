@@ -98,7 +98,7 @@ impl WriterCore {
         let complete = walk.table == ledgers.len();
         if complete { rows.push(LedgerRow { table: bound::bound_ends_table().table, key: walk.end.clone() }); }
         let appended = if rows.is_empty() { false } else {
-            let basis = self.head().cut().basis.position();
+            let basis = self.applied_head()?.cut().basis.position();
             match self.order_bound_reclaim(basis, rows).await?.adapter {
                 Some(Evidence::Applied { .. }) => true,
                 Some(Evidence::Validated { .. }) => false,
@@ -129,7 +129,7 @@ impl WriterCore {
     }
 
     pub(super) async fn ledger_keys(&self, table: &TableName, from: &[u8], to: &[u8], wanted: usize) -> Result<Vec<(Vec<u8>, bool)>> {
-        let (head, table) = (self.head(), table.table_ref());
+        let (head, table) = (self.applied_head()?, table.table_ref());
         // A flushed table may lie only in the catalog. A seed that read it as empty would leave its rows uncounted.
         if !head.snapshot().contains_table(&table) && head.catalog().flushed(&table).is_none() { return Ok(Vec::new()); }
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;

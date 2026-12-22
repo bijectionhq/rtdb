@@ -1412,6 +1412,24 @@ async fn a_regressed_seat_keeps_its_prefix_but_refuses_refresh_and_append_author
 
 #[cfg(test)]
 #[tokio::test]
+async fn a_database_without_a_recovered_prefix_answers_no_head_instead_of_an_empty_one() {
+    use super::test_support::{Cell, DATABASE};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut database = cell.reader(DATABASE).await;
+    assert!(database.applied_head().is_ok());
+    database.seat.phase.fail(|_| Health::Unloaded);
+
+    let refused = |error: Option<Anomaly>| assert_eq!(error.expect("a refusal").code.name, "rtdb/no-writer");
+    refused(database.applied_head().err());
+    refused(database.pin_read(rtdb_value::coord::Version(0)).err());
+    refused(database.local_turns().err());
+    refused(database.erasure_work().refresh_ledgers().await.err());
+}
+
+#[cfg(test)]
+#[tokio::test]
 async fn a_recovering_writer_occupies_its_seat_and_every_withdrawal_vacates_it() {
     use super::test_support::{Cell, DATABASE};
 

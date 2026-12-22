@@ -269,7 +269,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the base binding supplies the writer's own reservation book (SHARD-v2 R40 and \u00a79)": "Self::BaseTurns\\(reply\\)\\s+=>\\s+finish\\(db,\\s+status,\\s+reply,\\s+Ok\\(db\\.local_turns\\(\\)\\)\\),"
+        "the base binding supplies the writer's own reservation book (SHARD-v2 R40 and \u00a79)": "Self::BaseTurns\\(reply\\)\\s+=>\\s+finish\\(db,\\s+status,\\s+reply,\\s+db\\.local_turns\\(\\)\\),"
       }
     },
     {

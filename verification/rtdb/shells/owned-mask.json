@@ -53,7 +53,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)": "if\\s+let\\s+Some\\(owned\\)\\s*=\\s*&input\\.owned\\s*\\{\\s*events\\.retain\\(\\|event\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(event\\.header\\(\\)\\.iid\\.cell\\(\\)\\)\\)\\);\\s*\\}"
+        "a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)": "if\\s+let\\s+Some\\(owned\\)\\s*=\\s*&input\\.owned\\s*\\{\\s*let\\s+met\\s*=\\s*events\\.len\\(\\);\\s*events\\.retain\\(\\|event\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(event\\.header\\(\\)\\.iid\\.cell\\(\\)\\)\\)\\);\\s*tally\\.unowned\\s*\\+=\\s*\\(met - events\\.len\\(\\)\\) as u64;\\s*\\}"
       }
     },
     {

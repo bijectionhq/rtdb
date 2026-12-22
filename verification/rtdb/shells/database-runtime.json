@@ -18,7 +18,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedHeadMeta\\(reply\\) => \\{\\s*let meta = Arc::clone\\(&db\\.head\\(\\)\\.meta\\);\\s*finish\\(db, status, reply, Ok\\(meta\\)\\);"
+        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedHeadMeta\\(reply\\) => \\{\\s*let result = db\\.applied_head\\(\\)\\.map\\(\\|head\\| Arc::clone\\(&head\\.meta\\)\\);\\s*finish\\(db, status, reply, result\\);"
       }
     },
     {
@@ -137,6 +137,14 @@
       ],
       "require": {
         "The shared pool follower checks its runtime before returning the registry handle": "pub async fn reader\\(&self, db_id: DatabaseId, _read: &ReplicaRead\\) -> Result<Arc<DatabaseHandle>> \\{\\s*self\\.follow\\(db_id\\)\\.await\\.map\\(\\|pair\\| pair\\.0\\)\\s*\\}\\s*async fn follow\\(&self, db_id: DatabaseId\\) -> Result<\\(Arc<DatabaseHandle>, logkeeper_contract::HeadVersion\\)> \\{\\s*let \\(handle, version\\) = self\\.followers\\.follow_with\\(db_id, \\|\\| \\{\\s*open_pool_follower\\(&self\\.pool, &self\\.log, &self\\.opener, db_id\\)\\s*\\}\\)\\.await\\?;\\s*if let Err\\(error\\) = handle\\.ensure_follower_runtime\\(\\) \\{\\s*self\\.followers\\.discard\\(db_id, &handle\\);\\s*return Err\\(error\\);\\s*\\}\\s*Ok\\(\\(handle, version\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
+      "require": {
+        "a database without a recovered prefix refuses its head and is never answered as an empty one": "pub fn applied_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.require_prefix\\(\\)\\?;\\s*Ok\\(self\\.erasure\\(\\)\\.masked\\(self\\.durable_transactions\\(\\)\\.head\\(\\)\\)\\)\\s*\\}"
       }
     }
   ]

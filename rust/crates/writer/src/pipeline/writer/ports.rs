@@ -226,7 +226,7 @@ impl LeasedRead {
             Self::PlannedHead(reply) => {
                 let result = async {
                     if db.seat_lifecycle().confirm_leased().await?.is_none() { return Ok(None) }
-                    let head = db.require_prefix()?.capture_basis(db.head())?;
+                    let head = db.require_prefix()?.capture_basis(db.applied_head()?)?;
                     Ok(Some((head, db.erasure_reader.mark())))
                 }
                 .await;
@@ -255,7 +255,7 @@ impl WriterControl {
                 let result = Ok(db.flush_read().retirement_owners_leased().await);
                 finish(db, status, reply, result);
             }
-            Self::BaseTurns(reply) => finish(db, status, reply, Ok(db.local_turns())),
+            Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),
             Self::ConfirmRead { cut, reply } => {
                 let result = db.seat_lifecycle().confirm_cut(cut).await;
                 finish(db, status, reply, result);
@@ -272,7 +272,7 @@ impl WriterControl {
                         return Err(no_writer());
                     }
                     database.seat_lifecycle().confirm_cut(cut).await?;
-                    let head = database.require_prefix()?.capture_basis(database.head())?;
+                    let head = database.require_prefix()?.capture_basis(database.applied_head()?)?;
                     Ok((head, database.erasure_reader.mark()))
                 }
                 .await;
@@ -307,19 +307,19 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::AppliedHead(reply) => {
-                let result = db.require_prefix().and_then(|state| state.capture_basis(db.head()));
+                let result = db.require_prefix().and_then(|state| state.capture_basis(db.applied_head()?));
                 finish(db, status, reply, result);
             }
             Self::AuthenticatedHeadMeta(reply) => {
-                let meta = Arc::clone(&db.head().meta);
-                finish(db, status, reply, Ok(meta));
+                let result = db.applied_head().map(|head| Arc::clone(&head.meta));
+                finish(db, status, reply, result);
             }
             Self::ReplayedHead(reply) => {
                 let result = async {
                     db.refresh().await?;
                     let state = db.require_prefix()?;
                     let version = state.stream.version(state.head)?;
-                    Ok((version, state.capture_basis(db.head())?))
+                    Ok((version, state.capture_basis(db.applied_head()?)?))
                 }
                 .await;
                 finish(db, status, reply, result);
@@ -331,7 +331,7 @@ impl WriterControl {
             Self::EraseInflight { held, restore, reply } => {
                 let result = async {
                     db.refresh_current().await?;
-                    let head = db.head();
+                    let head = db.applied_head()?;
                     let own = head.erases_since(held, restore)?;
                     let erasure = db.erasure();
                     let mut earliest: Option<Timestamp> = None;

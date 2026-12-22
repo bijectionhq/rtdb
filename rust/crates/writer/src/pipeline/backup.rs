@@ -29,10 +29,10 @@ impl Forks<'_> {
         let witnessed = self.database.keeper_time().await?;
         let (after, original_at, existing, account) = match command {
             CursorPinCommand::Enroll { after, account } => {
-                if self.database.head().meta.pin_closed(&name, Some(witnessed.lower())) {
+                if self.database.applied_head()?.meta.pin_closed(&name, Some(witnessed.lower())) {
                     return Err(rtdb_history::history_pin::closed_refusal(&name));
                 }
-                let live = self.database.head().meta.pin(&name).filter(|pin| pin.holds(Some(witnessed.lower())));
+                let live = self.database.applied_head()?.meta.pin(&name).filter(|pin| pin.holds(Some(witnessed.lower())));
                 if let Some(pin) = live {
                     rtdb_history::history_pin::require_same_account(&name, pin, account)?;
                     if let Some(grant) = CursorPinGrant::replay(&pin, after, witnessed.upper()) {
@@ -42,7 +42,7 @@ impl Forks<'_> {
                 (after, None, None, live.map_or(account, |pin| pin.account))
             }
             CursorPinCommand::Acknowledge { enrollment, after } => {
-                let head = self.database.head();
+                let head = self.database.applied_head()?;
                 let pin = head.meta.pin(&name)
                     .filter(|pin| pin.at == Some(enrollment.0) && pin.cursor_started.is_some()
                         && pin.holds(Some(witnessed.lower())))
@@ -50,7 +50,7 @@ impl Forks<'_> {
                 (after, Some(enrollment), Some(pin), pin.account)
             }
         };
-        let head = self.database.state().capture_basis(self.database.head())?;
+        let head = self.database.state().capture_basis(self.database.applied_head()?)?;
         let newest = head.ordering_position().max(head.cut().basis.position());
         if original_at.is_some() && after.0 > newest {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -180,7 +180,7 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            if !self.database.head().meta.pin_closed(name, None) {
+            if !self.database.applied_head()?.meta.pin_closed(name, None) {
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased {
                     name: name.to_owned(),
                 })?;
@@ -226,17 +226,17 @@ impl Forks<'_> {
     ) -> Result<rtdb_value::coord::TimedCut> {
         self.database.refresh().await?;
         // An arming whose fence the folded witnessed lower bound has reached would arm nothing (`PinFenceSettlement`).
-        rtdb_history::history_pin::check_arm(terms.settling, self.database.head().meta.index().witnessed_lo())?;
-        if self.database.head().meta.pin_closed(name, None) {
+        rtdb_history::history_pin::check_arm(terms.settling, self.database.applied_head()?.meta.index().witnessed_lo())?;
+        if self.database.applied_head()?.meta.pin_closed(name, None) {
             return Err(rtdb_history::history_pin::closed_refusal(name));
         }
         if let Some(settling) = terms.settling
             && settling.on == rtdb_history::history_pin::SettlesOn::Refusal
-            && self.database.head().meta.request_refused(&settling.request, None)
+            && self.database.applied_head()?.meta.request_refused(&settling.request, None)
         {
             return Err(rtdb_history::history_pin::refused_request_refusal(name));
         }
-        let existing = self.database.head().meta.pin(name);
+        let existing = self.database.applied_head()?.meta.pin(name);
         rtdb_history::history_pin::require_feed_owner(name, existing, terms)?;
         let held = match existing {
             Some(held) => {
@@ -248,11 +248,11 @@ impl Forks<'_> {
             None => {
                 let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
                 self.pin_from(name, time, until, Some(after), class, terms).await?;
-                self.database.head().meta.pin(name).ok_or_else(pin_unknown)?
+                self.database.applied_head()?.meta.pin(name).ok_or_else(pin_unknown)?
             }
         };
         let at = held.at.ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
-        let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.head(), &self.database.buffers, rtdb_value::coord::Version(at)).await?;
+        let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.applied_head()?, &self.database.buffers, rtdb_value::coord::Version(at)).await?;
         Ok(rtdb_value::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }

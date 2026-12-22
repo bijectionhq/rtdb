@@ -233,7 +233,7 @@ impl WriterCore {
         } else {
             part
         };
-        let head = self.head();
+        let head = self.applied_head()?;
         let snapshot = head.snapshot();
         let staged_units = part.validate_stage(snapshot, key.cell).map_err(|error| {
             use rtdb_tx::publication::PartError;
@@ -507,7 +507,7 @@ impl WriterCore {
         if !(16..=64).contains(&id.key.as_bytes().len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
-        if id.database != admission.writer.db_log || id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
+        if id.database != admission.writer.db_log || id.database != rtdb_value::coord::LogId::of(self.applied_head()?.cut().basis.database) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PublicationWrongDatabase).code(),
                 "The publication belongs to another database"));
         }

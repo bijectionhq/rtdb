@@ -216,7 +216,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "a fork rewrite clips file assertions using the inherited cap": "if let Some\\(cap\\) = input\\.cap \\{\\s*events = events\\.into_iter\\(\\)\\.filter_map\\(\\|event\\| cap\\.clip_page_event\\(event\\)\\)\\.collect\\(\\);"
+        "a fork rewrite clips file assertions using the inherited cap": "if let Some\\(cap\\) = input\\.cap \\{\\s*let\\s+met\\s*=\\s*events\\.len\\(\\);\\s*events = events\\.into_iter\\(\\)\\.filter_map\\(\\|event\\| cap\\.clip_page_event\\(event\\)\\)\\.collect\\(\\);"
       }
     },
     {

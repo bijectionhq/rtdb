@@ -480,7 +480,7 @@ impl WriterCore {
         let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
         let layout = index.reaction_layout(roots, id, principal).await?;
         if layout.generation > at { return Err(invalid_frame()); }
-        let head = self.head();
+        let head = self.applied_head()?;
         let cut = head.cut();
         let incarnation = head.meta.incarnation_at(at.0);
         let issuer = rtdb_unit_store::crypt::tokens::issuer(log.database(), Arc::clone(&self.tokens)).await?;
@@ -506,7 +506,7 @@ impl WriterCore {
     pub(super) async fn keyed_read_head(&self) -> Result<(&DatabaseLog, RowDeadlineRoots, Version)> {
         self.require_reaction_index()?;
         let authority = self.authority()?;
-        let head = self.head();
+        let head = self.applied_head()?;
         if head.meta.placed() {
             return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
         }
@@ -532,7 +532,7 @@ impl WriterCore {
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()); };
-        Ok((log, roots, self.head().cut().basis.version()))
+        Ok((log, roots, self.applied_head()?.cut().basis.version()))
     }
 }
 

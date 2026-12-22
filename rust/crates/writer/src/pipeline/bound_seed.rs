@@ -61,7 +61,7 @@ impl WriterCore {
         if !self.bound_seed.armed { return Ok(false); }
         self.bound_seed.retry_at = None;
         let Some((key, seed)) = self.next_seed().await? else { return Ok(false) };
-        let basis = { let head = self.head(); head.cut().frontier(head.applied_version()).0 };
+        let basis = { let head = self.applied_head()?; head.cut().frontier(head.applied_version()).0 };
         let from = seed.reached.as_deref().map_or_else(Vec::new, after);
         let found = self.ledger_keys(&seed.table, &from, &[], SEED_PAGE_SIZE).await?;
         // The page reaches past retired keys too, so tombstones cannot hold the walk.
@@ -111,7 +111,7 @@ impl WriterCore {
     async fn seed_rows(&self, from: &[u8]) -> Result<Vec<(Vec<u8>, Option<SeedRow>)>> {
         let invalid = || Anomaly::from_code(crate::errors::BOUND_SEED, "A bound's seed row is not one");
         let defined = Defined::fresh(bound::bound_seeds_table());
-        let (head, table) = (self.head(), defined.def.table.table_ref());
+        let (head, table) = (self.applied_head()?, defined.def.table.table_ref());
         if !head.snapshot().contains_table(&table) && head.catalog().flushed(&table).is_none() { return Ok(Vec::new()); }
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;
         let range = TypedRange::between(&EntityId::Binary(from.to_vec()), None)?;

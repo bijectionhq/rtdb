@@ -631,7 +631,7 @@ impl WriterCore {
     ) -> Result<Option<(rtdb_history::Section, StoredCensus)>> {
         if self.state().transactions.head().meta.census_fold().deferred_boundary().is_none() { return Ok(None); }
         self.erasure_work().refresh_ledgers_now().await?;
-        let Some(census) = self.head().birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
+        let Some(census) = self.applied_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
         let stored = self.persist_census_snapshot(epoch, at, &census).await?;
         let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored.digest))?;
         Ok(Some((section, stored)))
@@ -650,7 +650,7 @@ impl WriterCore {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.refresh().await?;
         let epoch = self.authority()?;
-        let head = self.head();
+        let head = self.applied_head()?;
         if head.meta.census_register() == &declaration { return Ok(()); }
         let previous = head.meta.census_register().version();
         let time = self.census_moment().await?;
@@ -701,13 +701,17 @@ impl WriterCore {
 
     /// The applied head: the live index over the current catalog, and the fold metadata.
     /// A cheap clone, read without refreshing; call `head_at` or `watch_applied` for freshness.
-    pub fn head(&self) -> HeadState {
-        let head = match self.seat.phase.prefix() {
-            Some(_) => self.durable_transactions().head().clone(),
-            None => rtdb_fold_persisted::catalog::roots::empty(self.options.database, &self.catalogs),
-        };
-        self.erasure().masked(&head)
+    /// Refuses as [`Self::require_prefix`] does while no prefix is recovered: such a database may hold rows, pins and a
+    /// placed family, so it is never answered as an empty one.
+    pub fn applied_head(&self) -> Result<HeadState> {
+        self.require_prefix()?;
+        Ok(self.erasure().masked(self.durable_transactions().head()))
     }
+
+    /// The applied head of a database the test has opened.
+    #[cfg(test)]
+    #[track_caller]
+    pub(crate) fn head(&self) -> HeadState { self.applied_head().expect("the test opened this database") }
 
     /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
     pub async fn head_at(&mut self, at: Cut) -> Result<HeadState> {
@@ -915,7 +919,7 @@ impl WriterCore {
     /// [`ShardReads::pin_cut`] (SHARD-v2 ix-interface 2). Refused Busy `rtdb.shard/incomplete` while the writer has not
     /// applied `at`. The pin holds the system time of the head when it is the head `at` names, and every time otherwise.
     pub fn pin_read(&self, at: Version) -> Result<(read_pins::ReadPin, HeadState)> {
-        let head = self.head();
+        let head = self.applied_head()?;
         let cut = head.meta.head();
         if cut.basis.position() < at.0 {
             return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "The writer has not applied the version a pin names")

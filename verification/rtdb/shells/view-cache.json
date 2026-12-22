@@ -228,8 +228,8 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "planned head control confirms the same settled writer head it returns": "database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*let head = database\\.require_prefix\\(\\)\\?\\.capture_basis\\(database\\.head\\(\\)\\)\\?;\\s*Ok\\(\\(head, database\\.erasure_reader\\.mark\\(\\)\\)\\)",
-        "a leased planned head control confirms the same settled writer head it returns": "if db\\.seat_lifecycle\\(\\)\\.confirm_leased\\(\\)\\.await\\?\\.is_none\\(\\) \\{ return Ok\\(None\\) \\}\\s*let head = db\\.require_prefix\\(\\)\\?\\.capture_basis\\(db\\.head\\(\\)\\)\\?;\\s*Ok\\(Some\\(\\(head, db\\.erasure_reader\\.mark\\(\\)\\)\\)\\)"
+        "planned head control confirms the same settled writer head it returns": "database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*let head = database\\.require_prefix\\(\\)\\?\\.capture_basis\\(database\\.applied_head\\(\\)\\?\\)\\?;\\s*Ok\\(\\(head, database\\.erasure_reader\\.mark\\(\\)\\)\\)",
+        "a leased planned head control confirms the same settled writer head it returns": "if db\\.seat_lifecycle\\(\\)\\.confirm_leased\\(\\)\\.await\\?\\.is_none\\(\\) \\{ return Ok\\(None\\) \\}\\s*let head = db\\.require_prefix\\(\\)\\?\\.capture_basis\\(db\\.applied_head\\(\\)\\?\\)\\?;\\s*Ok\\(Some\\(\\(head, db\\.erasure_reader\\.mark\\(\\)\\)\\)\\)"
       }
     },
     {

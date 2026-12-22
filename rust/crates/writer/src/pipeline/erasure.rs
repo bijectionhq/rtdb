@@ -196,8 +196,9 @@ impl ErasureWork<'_> {
     pub(super) async fn refresh_stream_masks(
         &mut self, ancestor_marks: rtdb_erase_ledger::erase_ledger::AncestorMarks,
     ) -> Result<()> {
-        let ancestors = self.database.seat.phase.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
+        // Only a recovered prefix names the ancestors. A chain without them would read their masks as absent.
+        let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.database.chain_of(ancestors).await?;
         let erasures = self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes, ancestor_marks,

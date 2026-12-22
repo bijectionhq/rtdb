@@ -102,7 +102,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*if !rtdb_fold_persisted::erasure::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
+        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*if !rtdb_fold_persisted::erasure::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*tally\\.masked \\+= \\(events\\.len\\(\\) - retained\\) as u64;\\s*events\\.truncate\\(retained\\);"
       }
     },
     {
@@ -378,7 +378,7 @@
       "require": {
         "mixed compaction selects a mixed position layout when input layouts differ": "let positions = \\{\\s*let mut layouts = inputs\\.iter\\(\\)\\.map\\(InputSegment::position_layout\\);\\s*match layouts\\.next\\(\\) \\{\\s*Some\\(first\\) if layouts\\.all\\(\\|layout\\| layout == first\\) => first,\\s*Some\\(_\\) => EventPositionLayout::Mixed,",
         "compaction opens sealed inputs or authenticated page views as recorded by the catalog": "let \\(data_object, metadata_object\\) = \\(input\\.trie\\(\\)\\.data_object\\(\\), input\\.metadata_object\\(\\)\\);[\\s\\S]*?PrimaryData::cached\\(&self\\.store, &data_key, data_object\\.as_ref\\(\\), spill,",
-        "a redaction origin uses the authenticated input digest and the original page": "data_digest: input\\.data_digest\\(\\)[\\s\\S]*?let batch = read_event_page\\(&mut input\\.data\\.reader, page, &self\\.memory\\)\\?;[\\s\\S]*?mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\|[\\s\\S]*?let positions = outputs\\[0\\]\\.schema\\.positions;[\\s\\S]*?run_offloaded\\(self\\.monotonic\\.as_ref\\(\\), move \\|\\|[\\s\\S]*?executor\\.masked_page\\(&read_job, input, page\\.page, &path, positions, &mut charges\\)\\?;",
+        "a redaction origin uses the authenticated input digest and the original page": "data_digest: input\\.data_digest\\(\\)[\\s\\S]*?let batch = read_event_page\\(&mut input\\.data\\.reader, page, &self\\.memory\\)\\?;[\\s\\S]*?mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\|[\\s\\S]*?let positions = outputs\\[0\\]\\.schema\\.positions;[\\s\\S]*?run_offloaded\\(self\\.monotonic\\.as_ref\\(\\), move \\|\\|[\\s\\S]*?executor\\.masked_page\\(&read_job, input, page\\.page, &path, positions, &mut charges, &mut tallies\\[page\\.segment\\]\\)\\?;",
         "mixed compaction derives an origin for each retained identity-less event": "events\\.truncate\\(retained\\);\\s*\\}\\s*if positions == EventPositionLayout::Mixed \\{\\s*for event in &mut events \\{\\s*event\\.identify_legacy\\(input\\.data_digest, page\\);"
       },
       "forbid": {

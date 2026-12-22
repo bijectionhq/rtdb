@@ -60,7 +60,7 @@ impl WriterCore {
         if self.options.row_deadline_store.is_none() {
             return Ok(());
         }
-        let head = self.head();
+        let head = self.applied_head()?;
         let restore = head.meta.restores().last().map_or(0, |mark| mark.at);
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let index = self.automatic_expiry_index(seat)?;
@@ -135,7 +135,7 @@ impl WriterCore {
         let wrote = if deadlines.is_empty() {
             false
         } else {
-            let basis = self.head().cut().basis.position();
+            let basis = self.applied_head()?.cut().basis.position();
             let entries = deadlines.iter().map(|deadline| {
                 let table = TableName::new(&deadline.row.table.schema, &deadline.row.table.table)
                     .ok_or_else(|| sweep_error("Invalid automatic expiry table"))?;

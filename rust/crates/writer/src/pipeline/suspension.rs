@@ -139,7 +139,7 @@ impl WriteView<'_> {
                 let position = error.context.get("position").and_then(|at| at.as_u64()).unwrap_or(end);
                 SegmentReading::NonErase { from, end, position }
             }
-            Ok(_) | Err(_) => SegmentReading::Unread { from, end, erase_by: self.database.head().meta.earliest_erase_by(u64::MAX) },
+            Ok(_) | Err(_) => SegmentReading::Unread { from, end, erase_by: self.database.applied_head()?.meta.earliest_erase_by(u64::MAX) },
         }))
     }
 }

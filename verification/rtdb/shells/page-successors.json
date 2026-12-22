@@ -154,7 +154,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "one confirmed head supplies the builder view and its planned ledger mark": "database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*let head = database\\.require_prefix\\(\\)\\?\\.capture_basis\\(database\\.head\\(\\)\\)\\?;\\s*Ok\\(\\(head, database\\.erasure_reader\\.mark\\(\\)\\)\\)"
+        "one confirmed head supplies the builder view and its planned ledger mark": "database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*let head = database\\.require_prefix\\(\\)\\?\\.capture_basis\\(database\\.applied_head\\(\\)\\?\\)\\?;\\s*Ok\\(\\(head, database\\.erasure_reader\\.mark\\(\\)\\)\\)"
       }
     },
     {

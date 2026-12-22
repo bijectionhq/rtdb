@@ -79,7 +79,7 @@ impl SeatLifecycle<'_> {
         seat.stand().mark_fenced();
         fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
             seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-        let cut = self.database.head().cut();
+        let cut = self.database.applied_head()?.cut();
         let version = super::seat::seat_version(&seat).await?.0;
         let last_writer = seat.segment().genesis.writer;
         self.database.writes().withdraw_writer();
