@@ -1,7 +1,5 @@
 //! Signed section derivation and ordered projection keys.
 
-use std::collections::BTreeMap;
-
 use rtdb_value::{error::Result, id::TableRef, index_key::KeyRange};
 
 use crate::{
@@ -9,6 +7,12 @@ use crate::{
     router::CommittedRouter,
     section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice},
 };
+
+mod coverage;
+mod timeline;
+
+pub use coverage::ValidCoverage;
+pub use timeline::{Edit, Timeline};
 
 /// Adapts a stored row version for the shared valid-time index derivation.
 pub trait ProjectableImage {
@@ -216,61 +220,6 @@ pub fn derive_event<I: ProjectableImage>(
 fn contains_instant(slices: &[(i64, i64)], at: i64) -> bool {
     let next = slices.partition_point(|&(from, _)| from <= at);
     next != 0 && at < slices[next - 1].1
-}
-
-/// Maximal disjoint half-open runs defined by newer versions of one row.
-/// Adjacent runs coalesce, including runs contributed by invisible edits.
-#[derive(Clone, Debug, Default)]
-pub struct ValidCoverage {
-    runs: BTreeMap<i64, i64>,
-}
-
-impl ValidCoverage {
-    pub fn covers(&self, lo: i64, hi: i64) -> bool {
-        lo >= hi || self.runs.range(..=lo).next_back().is_some_and(|(_, &end)| hi <= end)
-    }
-
-    pub fn uncovered(&self, lo: i64, hi: i64) -> Vec<(i64, i64)> {
-        let mut parts = Vec::new();
-        if lo >= hi { return parts; }
-        let mut from = self.runs.range(..=lo).next_back().map_or(lo, |(_, &end)| lo.max(end));
-        if from >= hi { return parts; }
-        for (&start, &end) in self.runs.range(lo..hi) {
-            if from < start { parts.push((from, start)); }
-            from = end;
-        }
-        if from < hi { parts.push((from, hi)); }
-        parts
-    }
-
-    pub fn cover(&mut self, mut lo: i64, mut hi: i64) {
-        if lo >= hi { return; }
-        if let Some((&start, &end)) = self.runs.range(..=lo).next_back()
-            && end >= lo
-        {
-            if end >= hi { return; }
-            lo = start;
-        }
-        while let Some((&start, &end)) = self.runs.range(lo..=hi).next() {
-            self.runs.remove(&start);
-            hi = hi.max(end);
-        }
-        self.runs.insert(lo, hi);
-    }
-}
-
-#[test]
-fn valid_coverage_keeps_gaps_until_the_bridging_edit() {
-    let mut coverage = ValidCoverage::default();
-    for i in (0..1024).rev() { coverage.cover(2 * i, 2 * i + 1); }
-    assert_eq!(coverage.uncovered(2042, 2048), [(2043, 2044), (2045, 2046), (2047, 2048)]);
-    coverage.cover(1, 2046);
-    assert_eq!(coverage.runs.len(), 1);
-    assert!(!coverage.covers(0, 2048));
-    coverage.cover(2047, i64::MAX);
-    coverage.cover(i64::MIN, 0);
-    assert!(coverage.covers(i64::MIN, i64::MAX));
-    assert!(coverage.uncovered(-1, 1).is_empty());
 }
 
 #[test]

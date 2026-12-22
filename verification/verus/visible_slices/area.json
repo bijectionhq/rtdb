@@ -1,0 +1,125 @@
+{
+  "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::coverage::ValidCoverage::covers": "rust/crates/index/src/derive/coverage.rs",
+    "proof::coverage::ValidCoverage::uncovered": "rust/crates/index/src/derive/coverage.rs",
+    "proof::coverage::ValidCoverage::cover": "rust/crates/index/src/derive/coverage.rs",
+    "proof::timeline::Timeline::take": "rust/crates/index/src/derive/timeline.rs",
+    "proof::timeline::Timeline::settled": "rust/crates/index/src/derive/timeline.rs",
+    "proof::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+    "proof::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
+    "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs"
+  },
+  "controls": {
+    "a_delete_covers_nothing": {
+      "defect": "A version that shows nothing leaves its instants to an older version, so a deleted row returns.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "find": "        self.covered.cover(edit.lo, edit.hi);\n",
+          "replace": "        if edit.shows { self.covered.cover(edit.lo, edit.hi); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_is_skipped": {
+      "defect": "An erase of the row does not end its history.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "find": "            self.erased = true;\n",
+          "replace": "            self.erased = false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_gap_is_lost": {
+      "defect": "The part after the last newer version is not shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "find": "        if from < hi { parts.push((from, hi)); }\n",
+          "replace": "        if from < lo { parts.push((from, hi)); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "function": "uncovered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_settles_early": {
+      "defect": "A window settles once its first instant is defined.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "find": "        hi <= end\n",
+          "replace": "        lo < end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_start_is_final": {
+      "defect": "A start once moved is never looked at again, so an archived version that ends later is missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+          "find": "    if start < window { Some(start) } else { None }\n",
+          "replace": "    if start < window && ended.is_none() { Some(start) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+          "function": "undecided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cap_is_ignored": {
+      "defect": "A run a fork's cap makes current again stays closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "find": "        Some(cap) => if cap < from { cap } else { from },\n",
+          "replace": "        Some(_) => from,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "function": "may_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

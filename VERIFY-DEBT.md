@@ -2502,4 +2502,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-reclaim-ledger -p rtdb-cell -p rtdb-host -p rtdb-adapter-server`, `lake build RTDB`, and `python3 tools/crate-graph/persisted.py` against the new snapshot.
   Segment wire 0xD0 and keeper store version 19 open no earlier media, so every keeper needs empty media and pools and keepers must run this revision together.
   Logkeeper's plaintext tree laws now assume injectivity only over the inputs a run hashed. The RTDB archive and position proofs were ported by reading: `lake build RTDB.System.Multi.RetirementA RTDB.System.Multi.RewriteArchive RTDB.System.Multi.Logkeeper` is the first check to run.
+- fix(read): a row starts where an archived newer version ended, and every reader folds a row's versions through one verified timeline.
+  Before, a read of a past-bounded window left closed an archived run whose version bounds a shown row's start, so the row was reported from too early an instant, and an index page could drop or repeat it.
+  Owes Verus `visible_slices` (new area, 6 controls; risks: `join` and the `uncovered` loop invariant in `coverage.rs`), and the unit tests of `rtdb-index`, `rtdb-typed`, `rtdb-tx`, `rtdb-catalog`, `rtdb-fold-persisted` (new: `a_row_starts_where_an_archived_newer_version_ended`) and `rtdb-database`.
   Nothing was compiled, proved or run.

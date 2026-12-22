@@ -15,7 +15,7 @@ use rtdb_typed::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::occupancy;
-use rtdb_index::derive::{Asserted, IndexTarget, carries_valid_slices, signed};
+use rtdb_index::derive::{Asserted, Edit, IndexTarget, Timeline, carries_valid_slices, signed};
 use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, router_target, section_keys};
 use rtdb_text_epochs::{epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
@@ -104,26 +104,24 @@ fn columnar_image(defined: &Defined, event: &EventRef<'_>) -> Result<Image> {
 fn asserted(
     defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent], erasures: &LineageErasures,
 ) -> Result<Vec<Asserted<Image>>> {
-    let mut covered = rtdb_index::derive::ValidCoverage::default();
+    let mut timeline = Timeline::new();
     let mut asserted = Vec::new();
     for event in history {
+        let erases = matches!(event.operation, StoredOperation::Erase);
         let slot = erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal());
-        if !matches!(event.operation, StoredOperation::Erase) && slot == Some(Slot::Erased) { continue; }
+        if !erases && slot == Some(Slot::Erased) { continue; }
         let stored = match &event.operation {
             StoredOperation::Put(stored) if generation > 0 && cells::written_position(stored).is_none_or(|at| at < generation) => continue,
             StoredOperation::Put(stored) if slot.is_none() => Some(stored),
-            StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted => None,
-            StoredOperation::Erase => break,
+            StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
         };
-        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-        if let Some(stored) = stored {
-            let remaining = covered.uncovered(lo, hi);
-            if !remaining.is_empty() {
-                asserted.push(Asserted { image: image(defined, event, stored)?, remaining });
-            }
+        let remaining = timeline.take(Edit {
+            lo: event.valid_time.lower().0, hi: event.valid_time.upper().0, shows: stored.is_some(), erases,
+        });
+        if let Some(stored) = stored && !remaining.is_empty() {
+            asserted.push(Asserted { image: image(defined, event, stored)?, remaining });
         }
-        covered.cover(lo, hi);
-        if covered.covers(i64::MIN, i64::MAX) { break; }
+        if timeline.settled(i64::MIN, i64::MAX) { break; }
     }
     Ok(asserted)
 }

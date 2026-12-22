@@ -2214,6 +2214,23 @@ Three facts about the page inventory remain premises: `fold` visits every presen
 The other premises are listed under [answer completeness](../../dev/architecture/read.md#answer-completeness).
 The harness and its controls have not been executed.
 
+## Visible slices of one row
+
+The `visible_slices` harness mounts `rtdb-index`'s [coverage](../../rust/crates/index/src/derive/coverage.rs) and [timeline](../../rust/crates/index/src/derive/timeline.rs), the reader's [start decision](../../rust/crates/fold-persisted/src/persisted/visible/start.rs) and the archive's [run test](../../rust/crates/catalog/src/cold_manifest/standing.rs).
+It is the per-key half of a point read and a row page.
+
+| Law | Statement | Production |
+| --- | --- | --- |
+| `a_row_shows_its_timeline` | Each instant shows the newest version that defines it, and no other. | `visit_row_versions`, `visit_columnar_versions`, `visible_versions`, `asserted`, `prior_images` |
+| `a_settled_window_needs_no_older_version` | Once the versions taken define the window, no older one shows any of it. | `HistoryWindow::take`, `VisibleHistory::settle` |
+| `one_version_shows_an_instant` | No instant has two rows. | `Timeline::take` |
+| `a_closed_run_moves_no_start` | An archived run the reader leaves closed holds no standing version that could move a shown row's start. | `Reader::read_starts`, `matches_time_range_with_cap` |
+
+`RTDB.Read.VisibleWindow` states the same fold (`show_`), stop rule (`stop_sound`) and closure (`closure_sound`) in Lean. No mechanized link connects them.
+The caller must offer the versions newest first, and the choice of versions in `window_closure` is matched to `closure_sound` by reading.
+The recorded recency of a run must bound that of each of its versions (`temporal`, `recency_step`).
+The harness and its controls have not been executed.
+
 ## Ordered page selection
 
 The `ordered_selection` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs) and `rtdb-typed`'s [selection step](../../rust/crates/typed/src/ordered_merge/selection.rs).

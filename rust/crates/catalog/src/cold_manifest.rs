@@ -44,6 +44,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{Admission, CatalogTrie, ForkCap, TrieCatalog};
 
+mod standing;
+
 /// Maximum number of [`ColdRunEntry`] records stored in one immutable [`ColdManifest`].
 pub const MAX_COLD_MANIFEST_RUNS: usize = 256;
 
@@ -182,11 +184,7 @@ impl ColdRunEntry {
     /// A fork cap may hide a parent write that superseded a row after `cap.system_time`, so
     /// recency pruning lowers its floor to `from.min(cap.system_time)` whenever a cap applies.
     pub fn matches_time_range_with_cap(&self, from: Timestamp, to: Timestamp, cap: Option<ForkCap>) -> bool {
-        if from > to {
-            return false;
-        }
-        let recency_floor = cap.map_or(from, |cap| from.min(cap.system_time));
-        self.min_system_from <= to && self.max_recency >= recency_floor
+        standing::may_stand(self.min_system_from.0, self.max_recency.0, from.0, to.0, cap.map(|cap| cap.system_time.0))
     }
 
     /// Whether this run's partition and recorded IID prefix bounds can hold `iid`.
@@ -542,11 +540,7 @@ impl ColdManifestSummary {
 
     /// Whether this manifest overlaps the inclusive system-time window `[from, to]`.
     pub fn matches_time_range(&self, from: Timestamp, to: Timestamp, fork_cap: Option<ForkCap>) -> bool {
-        if from > to {
-            return false;
-        }
-        let recency_floor = fork_cap.map_or(from, |cap| from.min(cap.system_time));
-        self.min_system_from <= to && self.max_recency >= recency_floor
+        standing::may_stand(self.min_system_from.0, self.max_recency.0, from.0, to.0, fork_cap.map(|cap| cap.system_time.0))
     }
 
     /// Whether this manifest's erase settlement lags `last_erase`, its table's latest erase: until a successor settles

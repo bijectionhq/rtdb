@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{SystemColumn, event::{EventRef, StoredEvent, StoredOperation}};
-use rtdb_index::derive::ValidCoverage;
+use rtdb_index::derive::{Edit, Timeline};
 use rtdb_value::{
     coord::Cut as Basis,
     decimal_text::DecimalValue,
@@ -263,22 +263,23 @@ pub(crate) fn visible_versions<'e>(
     defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>,
     admits: impl Fn(&StructFields<Stored>) -> bool,
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
-    let mut covered = ValidCoverage::default();
+    let mut timeline = Timeline::new();
     let mut rows = Vec::new();
     for event in events {
         let stored = match &event.operation {
-            StoredOperation::Put(stored) => Some(stored),
-            StoredOperation::Delete(_) | StoredOperation::Redacted => None,
-            StoredOperation::Erase => break,
+            StoredOperation::Put(stored) => Some(stored).filter(|stored| admits(stored)),
+            StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
         };
-        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-        if let Some(stored) = stored.filter(|stored| admits(stored)) {
-            for (from, to) in covered.uncovered(lo, hi) {
+        let shown = timeline.take(Edit {
+            lo: event.valid_time.lower().0, hi: event.valid_time.upper().0,
+            shows: stored.is_some(), erases: matches!(event.operation, StoredOperation::Erase),
+        });
+        if let Some(stored) = stored {
+            for (from, to) in shown {
                 rows.push((event, row(defined, id, Interval::from_micros(from, to)?, stored)?));
             }
         }
-        covered.cover(lo, hi);
-        if covered.covers(i64::MIN, i64::MAX) { break; }
+        if timeline.settled(i64::MIN, i64::MAX) { break; }
     }
     Ok(rows)
 }

@@ -20,7 +20,7 @@ use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
 use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_read_owner, section_coverage};
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
-use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey}};
+use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
@@ -1604,61 +1604,34 @@ async fn visit_row_versions(
     events: Vec<ProjectedEvent<TypedPut>>, budget: &mut ReadBudget, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
 ) -> Result<()> {
     let own = cut.basis.database_id();
-    if events.len() == 1 {
-        let ProjectedEvent { header, put } = events.into_iter().next().expect("single event");
-        if header.op == EventOp::Erase {
-            return Ok(());
-        }
-        if let Some((mut row, written)) = put
-            && live_at.is_none_or(|at| row.live_at(at.0))
-        {
-            let lo = header.valid_time.lower().0;
-            let hi = header.valid_time.upper().0;
-            if lo < hi {
-                let origin = match recorded_origin(own, written, header) {
-                    Some(origin) => origin,
-                    None => AdapterOrigin::Committed { database: None, position: captured.written_at(header.system_from).await? },
-                };
-                if valid_time {
-                    row.valid = ValidTime { from: lo, to: (hi < i64::MAX).then_some(hi) };
-                }
-                visit(header.version().into(), (row, origin))?;
-            }
-        }
-        return Ok(());
-    }
-    let erase = events.iter().filter(|event| event.header.op == EventOp::Erase)
-        .map(|event| event.header.precedence()).max();
-    let mut covered = rtdb_index::derive::ValidCoverage::default();
+    let mut timeline = Timeline::new();
     for ProjectedEvent { header, put } in events {
-        if erase.is_some_and(|erase| header.precedence() <= erase) { continue; }
-        let lo = header.valid_time.lower().0;
-        let hi = header.valid_time.upper().0;
-        if let Some((mut row, written)) = put
-            && live_at.is_none_or(|at| row.live_at(at.0))
-        {
-            let mut shown = covered.uncovered(lo, hi).into_iter().peekable();
-            if shown.peek().is_some() {
-                let origin = match recorded_origin(own, written, header) {
-                    Some(origin) => origin,
-                    None => AdapterOrigin::Committed { database: None, position: captured.written_at(header.system_from).await? },
-                };
-                while let Some((from, to)) = shown.next() {
-                    if valid_time {
-                        row.valid = ValidTime { from, to: (to < i64::MAX).then_some(to) };
-                    }
-                    if shown.peek().is_none() {
-                        visit(header.version().into(), (row, origin))?;
-                        break;
-                    }
-                    budget.charge(row.held_bytes() as u64)?;
-                    visit(header.version().into(), (row.clone(), origin))?;
-                }
+        let put = put.filter(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)));
+        let mut shown = timeline.take(timeline_edit(header, put.is_some())).into_iter().peekable();
+        let Some((mut row, written)) = put else { continue; };
+        if shown.peek().is_none() { continue; }
+        let origin = match recorded_origin(own, written, header) {
+            Some(origin) => origin,
+            None => AdapterOrigin::Committed { database: None, position: captured.written_at(header.system_from).await? },
+        };
+        while let Some((from, to)) = shown.next() {
+            if valid_time {
+                row.valid = ValidTime { from, to: (to < i64::MAX).then_some(to) };
             }
+            if shown.peek().is_none() {
+                visit(header.version().into(), (row, origin))?;
+                break;
+            }
+            budget.charge(row.held_bytes() as u64)?;
+            visit(header.version().into(), (row.clone(), origin))?;
         }
-        covered.cover(lo, hi);
     }
     Ok(())
+}
+
+/// A version as the row's timeline reads it, given whether the read may show its row.
+fn timeline_edit(header: EventHeader, shows: bool) -> Edit {
+    Edit { lo: header.valid_time.lower().0, hi: header.valid_time.upper().0, shows, erases: header.op == EventOp::Erase }
 }
 
 /// The typed tables defined at the captured cut, with the built-in `sys.held`.
@@ -2943,42 +2916,28 @@ async fn visit_columnar_versions(
     mut visit: impl FnMut(VersionId, Arc<ColumnarPut>, ValidTime, AdapterOrigin) -> Result<()>,
 ) -> Result<()> {
     let own = cut.basis.database_id();
-    let erase = events
-        .iter()
-        .filter(|event| event.header.op == EventOp::Erase)
-        .map(|event| event.header.precedence())
-        .max();
-    let mut covered = rtdb_index::derive::ValidCoverage::default();
+    let mut timeline = Timeline::new();
     for ProjectedEvent { header, put } in events {
-        if erase.is_some_and(|erase| header.precedence() <= erase) {
-            continue;
+        let put = put.filter(|put| put.live_at(live_at.0));
+        let shown = timeline.take(timeline_edit(header, put.is_some()));
+        let Some(put) = put else { continue; };
+        if shown.is_empty() { continue; }
+        let origin = match recorded_origin(own, put.written, header) {
+            Some(origin) => origin,
+            None => AdapterOrigin::Committed {
+                database: None,
+                position: captured.written_at(header.system_from).await?,
+            },
+        };
+        let put = Arc::new(put);
+        for (from, to) in shown {
+            let valid = if valid_time {
+                ValidTime { from, to: (to < i64::MAX).then_some(to) }
+            } else {
+                ValidTime::ALWAYS
+            };
+            visit(header.version().into(), Arc::clone(&put), valid, origin)?;
         }
-        let lo = header.valid_time.lower().0;
-        let hi = header.valid_time.upper().0;
-        if let Some(put) = put
-            && put.live_at(live_at.0)
-        {
-            let shown = covered.uncovered(lo, hi);
-            if !shown.is_empty() {
-                let origin = match recorded_origin(own, put.written, header) {
-                    Some(origin) => origin,
-                    None => AdapterOrigin::Committed {
-                        database: None,
-                        position: captured.written_at(header.system_from).await?,
-                    },
-                };
-                let put = Arc::new(put);
-                for (from, to) in shown {
-                    let valid = if valid_time {
-                        ValidTime { from, to: (to < i64::MAX).then_some(to) }
-                    } else {
-                        ValidTime::ALWAYS
-                    };
-                    visit(header.version().into(), Arc::clone(&put), valid, origin)?;
-                }
-            }
-        }
-        covered.cover(lo, hi);
     }
     Ok(())
 }
@@ -4213,6 +4172,7 @@ async fn eval_late_materialize_exists(
             source.storage.engine_files(),
             &table,
             source.cut,
+            query.predicate.valid,
             shown_from(defined, query.predicate.valid, source.cut),
             &batch_iids,
             put_columns.as_deref(),
@@ -4385,6 +4345,7 @@ async fn eval_late_materialize_count(
                 source.storage.engine_files(),
                 &table,
                 source.cut,
+                query.predicate.valid,
                 shown_from(defined, query.predicate.valid, source.cut),
                 chunk,
                 put_columns.as_deref(),
@@ -5125,6 +5086,7 @@ async fn eval_late_materialize_rows(
             source.storage.engine_files(),
             &table,
             source.cut,
+            query.predicate.valid,
             shown_from(defined, query.predicate.valid, source.cut),
             &batch_iids,
             put_columns.as_deref(),

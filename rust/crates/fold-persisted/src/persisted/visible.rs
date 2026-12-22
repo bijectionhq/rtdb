@@ -14,6 +14,7 @@ use rtdb_value::timestamp::Timestamp;
 
 mod receipt;
 mod selection;
+mod start;
 
 pub use receipt::ReceiptVersion;
 pub(super) use receipt::selected_receipt;
@@ -162,6 +163,20 @@ fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
         }
     }
     *covered = merged;
+}
+
+/// The row version a read over the window `[from, to)` shows at `from` and whose start `headers` (newest first) leaves
+/// undecided, with the least instant it may still start at. A newer version that no longer stands in the window can be
+/// the one the row starts after, so the versions read for the window alone do not decide the start. `None` when no such
+/// version is left to look for.
+pub(super) fn open_start(headers: &[EventHeader], from: i64, to: i64) -> Option<(i64, EventHeader)> {
+    let index = HeadersByValid(headers);
+    let (_, edges) = rtdb_typed::changes::window_edges(&index, from, to);
+    let edge = edges.iter().find(|edge| edge.side == rtdb_typed::changes::EdgeSide::Before)?;
+    let shown = headers[edge.position];
+    if shown.op != EventOp::Put { return None; }
+    let ended = edge.bound(&index).map(|position| edge.reach(HeadersByValid::valid_of(&headers[position])));
+    start::undecided(edge.from, edge.to, ended).map(|start| (start, shown))
 }
 
 /// Headers newest first as a [`rtdb_typed::changes::ValidTimeIndex`]; an erase defines every instant.

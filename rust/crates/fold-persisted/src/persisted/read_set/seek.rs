@@ -226,6 +226,7 @@ pub async fn seek_iids_projected_with_zone_map<T: Send + Clone>(
     storage: &Arc<BufferPool>,
     table: &TableRef,
     at: Cut,
+    valid: rtdb_typed::filter::ValidSelect,
     valid_from: Timestamp,
     iids: &[Iid],
     put_columns: Option<&[String]>,
@@ -240,6 +241,7 @@ pub async fn seek_iids_projected_with_zone_map<T: Send + Clone>(
         storage,
         table,
         at,
+        valid,
         valid_from,
         iids,
         put_columns,
@@ -260,6 +262,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     storage: &Arc<BufferPool>,
     table: &TableRef,
     at: Cut,
+    valid: rtdb_typed::filter::ValidSelect,
     valid_from: Timestamp,
     iids: &[Iid],
     put_columns: Option<&[String]>,
@@ -300,7 +303,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     };
     let size = |event: &ProjectedEvent<T>| EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes));
     let (histories, work) = reader.seek_iids_projecting_with_zone_map(
-        table, probes, put_columns, SeekVersions::Visible, &open, zone_map, stats,
+        table, probes, put_columns, SeekVersions::VisibleWithin(valid), &open, zone_map, stats,
         &mut |event| charge.hold(size(event)),
     ).await?;
     let Some(order) = order else { return Ok((histories, work)) };

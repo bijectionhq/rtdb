@@ -319,7 +319,7 @@ impl<'a> Reader<'a> {
             tries
         } else {
             loaded = crate::persisted::cold_manifests::matching_cold_tries(
-                &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(),
+                &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(), Version(0),
                 |entry| Ok(selected.small_points().is_none_or(|iids| iids.iter().any(|&iid| entry.matches_iid(iid)))),
                 None,
             ).await?;
@@ -1491,7 +1491,85 @@ impl<'a> Reader<'a> {
             }
             history.finish_closure(events);
         }
-        Ok(histories.into_iter().map(SoughtHistory::into_events).collect())
+        let mut histories: Vec<Vec<E>> = histories.into_iter().map(SoughtHistory::into_events).collect();
+        self.read_starts(table, iids, &mut histories, versions, decoded, allowance, open, charge).await?;
+        Ok(histories)
+    }
+
+    /// Reads the archived runs that decide where the rows of a window start.
+    ///
+    /// The window's floor leaves a run closed once none of its versions stands in the window. One of them may still be
+    /// newer than a version the window shows and cover it up to some instant before the window, and the row then starts
+    /// there. Only the rows whose start is undecided open such a run, only as far back as their start may lie, and only a
+    /// run that reaches the version shown: one that ends before it holds no newer version.
+    #[allow(clippy::too_many_arguments)]
+    async fn read_starts<E: HistoryEvent + Send>(
+        &self, table: &TableRef, iids: &[Iid], histories: &mut [Vec<E>], versions: SeekVersions,
+        decoded: &mut BTreeMap<(usize, usize), u64>, mut allowance: Option<&mut RowWindowAllowance>,
+        open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
+    ) -> Result<()> {
+        use crate::persisted::{ColdReadWindow, cold_manifests};
+        let SeekVersions::VisibleWithin(valid) = versions else { return Ok(()); };
+        if self.snapshot.cold_archive(table).is_none_or(|archive| archive.is_empty()) { return Ok(()); }
+        let (from, to) = rtdb_typed::changes::HistoryWindow::of(valid).bounds();
+        let undecided: Vec<(usize, i64, EventHeader)> = histories.iter().enumerate().filter_map(|(index, events)| {
+            let headers: Vec<EventHeader> = events.iter().map(HistoryEvent::header).collect();
+            visible::open_start(&headers, from, to).map(|(start, shown)| (index, start, shown))
+        }).collect();
+        let Some(least) = undecided.iter().map(|(_, start, _)| Timestamp(*start)).min() else { return Ok(()); };
+        let Some(written) = undecided.iter().map(|(_, _, shown)| shown.version().transaction_version()).min() else { return Ok(()); };
+        let opened = self.effective_cold_window();
+        let earlier = ColdReadWindow::Range { from: least.min(self.cut.system_time), to: self.cut.system_time };
+        let cold = cold_manifests::matching_cold_tries(
+            &self.snapshot, self.storage, &self.memory, table, earlier, written,
+            |entry| {
+                let cap = self.snapshot.inherited_cold_cap(table, entry.trie_key.through());
+                Ok(!cold_manifests::entry_matches_window(entry, opened, cap)
+                    && undecided.iter().any(|(index, _, shown)| {
+                        shown.version().transaction_version() <= entry.trie_key.through() && entry.matches_iid(iids[*index])
+                    }))
+            },
+            None,
+        ).await?;
+        if cold.is_empty() { return Ok(()); }
+        let tries: Vec<&CatalogTrie> = cold.iter().collect();
+        let mut keyed = self.open_history_files(table, &tries).await?;
+        let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
+            && header.position.is_none_or(|position| position.transaction.0 <= self.position);
+        // Pages of these runs count beside those of the runs the caller numbered.
+        let numbered = decoded.last_key_value().map_or(0, |((trie, _), _)| trie + 1);
+        let mut read = BTreeMap::new();
+        for (index, start, shown) in undecided {
+            let iid = iids[index];
+            let mut found = Vec::new();
+            for trie in 0..tries.len() {
+                let pages: Vec<usize> = keyed[trie].pages.iter()
+                    .filter(|page| page.may_meet(start, from) && page.max_system_from.is_none_or(|newest| newest >= shown.system_from))
+                    .filter(|page| page.iids.is_none_or(|(first, last)| first <= iid && iid <= last))
+                    .map(|page| page.page)
+                    .collect();
+                for page in pages {
+                    self.read_iid_page(table, &tries, &mut keyed, trie, page, iid, &mut read, allowance.as_deref_mut(), open, &admitted, &mut found).await?;
+                }
+            }
+            if found.is_empty() { continue; }
+            let mut merged: Vec<(E, bool)> = std::mem::take(&mut histories[index]).into_iter().map(|event| (event, true))
+                .chain(found.into_iter().map(|event| (event, false)))
+                .collect();
+            merged.sort_by_key(|(event, _)| std::cmp::Reverse(event.header().precedence()));
+            let headers: Vec<EventHeader> = merged.iter().map(|(event, _)| event.header()).collect();
+            let kept = rtdb_typed::changes::window_closure(&visible::HeadersByValid(&headers), from, to);
+            for (position, (event, held)) in merged.into_iter().enumerate() {
+                if !held {
+                    if !kept.contains(&position) { continue; }
+                    if let Some(allowance) = allowance.as_deref_mut() { allowance.retain()?; }
+                    charge(&event)?;
+                }
+                histories[index].push(event);
+            }
+        }
+        decoded.extend(read.into_iter().map(|((trie, page), rows)| ((numbered + trie, page), rows)));
+        Ok(())
     }
 
     /// Decodes one persisted page and adds the versions of `iid` admitted at the cut to `collected`, once per page.
@@ -1645,7 +1723,9 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        Ok((histories.into_iter().map(SoughtHistory::into_events).collect(), live_versions))
+        let mut histories: Vec<Vec<E>> = histories.into_iter().map(SoughtHistory::into_events).collect();
+        self.read_starts(table, iids, &mut histories, versions, decoded, None, open, charge).await?;
+        Ok((histories, live_versions))
     }
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
@@ -2320,7 +2400,7 @@ mod batch_tests {
                         continue;
                     }
                     // The slices a read answers: what no newer version covers, with its whole extent.
-                    let mut covered = rtdb_index::derive::ValidCoverage::default();
+                    let mut covered = rtdb_index::derive::ValidCoverage::new();
                     let mut matching = Vec::<(i64, i64, EventOp)>::new();
                     for ev in events {
                         let (lo, hi) = (ev.valid_time.lower().0, ev.valid_time.upper().0);

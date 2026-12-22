@@ -1144,6 +1144,12 @@ An exact point read gives the same report by another route: it derives the row's
 Production calls both.
 The laws are listed under [primary page completeness](../../verification/rtdb/TRACE.md#primary-page-completeness).
 
+[`Timeline`](../../rust/crates/index/src/derive/timeline.rs) turns the resolved versions of a key into its rows: each valid instant shows the newest version that defines it, and a delete, a redaction or an expired row defines its instants and shows nothing.
+Row pages, both row-image and columnar, index derivation, change images and the stop rule of a history all fold through it.
+A version that no longer stands in the read's window can still be where a shown row starts.
+When that version may sit in an archived run below the read's floor, the reader opens the run, so archiving never moves a row's start.
+These laws are listed under [visible slices](../../verification/rtdb/TRACE.md#visible-slices-of-one-row).
+
 What the claim still takes on trust:
 
 - a merge keeps every version it does not elide, and a dated file is skipped only when it holds no version current at the floor;
@@ -1153,7 +1159,7 @@ What the claim still takes on trust:
 - a membership block names every IID on its page, and a page that a zone map skips holds nothing the query admits;
 - the library orders byte slices as the verified order does ([`lex_native`](../../rust/crates/value/src/lex_native.rs));
 - the planner reads each conjunct on an id as the comparison it states;
-- resolving a key gives its visible slices at the cut;
+- resolving a key hands the timeline every version its shown slices depend on, newest first, and each version's header says what the version stored;
 - a page decodes to what was written, and the residual predicate means what Lean says it means.
 
 A full second pass over the keys remains possible as a sampled audit.

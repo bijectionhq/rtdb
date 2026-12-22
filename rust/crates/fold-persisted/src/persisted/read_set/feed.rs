@@ -87,7 +87,7 @@ impl<'a> FeedReader<'a> {
             .saturating_add(manifests.saturating_mul(256));
         let mut scratch = self.reader.memory.reserve(bytes)?;
         let cold = crate::persisted::cold_manifests::matching_cold_tries(
-            snapshot, self.reader.storage, &self.reader.memory, self.table, self.reader.effective_cold_window(),
+            snapshot, self.reader.storage, &self.reader.memory, self.table, self.reader.effective_cold_window(), rtdb_value::coord::Version(0),
             |entry| {
                 let (lo, hi) = rtdb_format::metadata::iid_path::path_range(entry.trie_key.part())?;
                 if !selected.meets(lo, hi) || entry.iids.is_some_and(|range| {
@@ -390,6 +390,7 @@ impl FeedRanges {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::persisted::seek_iids_projected_with_zone_map;
     use crate::{HeadState, catalog::PageCache, history::DbHead, live::TransactionBuffer};
     use rtdb_blob::key::ObjectKey;
     use rtdb_catalog::{ColdArchiveRoot, ColdManifest, ColdRunEntry, TrieCatalog, put_cold_manifest};
@@ -620,5 +621,88 @@ mod tests {
         let reader = FeedReader::open(&broken, &storage, &table, &mut admission, None).await.unwrap();
         assert!(reader.ranges(&[(Vec::new(), None)], None).await.is_err());
         assert_eq!(admission.charged(), 0);
+    }
+
+    /// A closed version outside the read's window can still be where a shown row starts. Archiving it must not move that
+    /// start.
+    #[tokio::test]
+    async fn a_row_starts_where_an_archived_newer_version_ended() {
+        let table = TableRef::new("app", "products");
+        let store = rtdb_unit_store::memory::writer();
+        let pool = BufferPool::new(store.clone(), 16 << 20, rtdb_effects::system::monotonic());
+        let memory = MemoryBudget::new(32 << 20);
+        let cut = Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(300) };
+        let base = HeadState::empty(
+            SpaceId([1; 32]), DbHead::genesis([1; 16]).advance(cut).unwrap(),
+            &store, PageCache::new(memory.clone()), Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let cells = |id: u8| StructFields::from([("_id".into(), Value::Binary(vec![id])), ("score".into(), Value::I64(1))]);
+        let mut batch = TransactionBuffer::new(base.snapshot().clone(),
+            TransactionKey { tx_id: TxId(3), system_time: cut.system_time }, memory.clone()).unwrap();
+        batch.put_byte_key(table.clone(), cells(b'z'), Interval::ALL).unwrap();
+        let live = base.snapshot().with_applied(&batch.stage().unwrap()).unwrap();
+        let iid = live.iids(&table).of(&EntityId::Binary(vec![b'a']));
+        // Transaction 1 writes the row from 50 on. Transaction 2 then writes it over [0, 100).
+        let version = |transaction: i64, valid: Interval, recency: Timestamp| StoredEvent {
+            admission: None, position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }),
+            origin: None, commit_position: 0, entity_key: None, iid,
+            system_from: Timestamp(100 * transaction), valid_time: valid, recency: Some(recency),
+            operation: StoredOperation::Put(cells(b'a')),
+        };
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000029/00".parse().unwrap();
+        let mut runs = Vec::new();
+        for (at, day, event) in [
+            (1, None, version(1, Interval::from_micros(50, i64::MAX).unwrap(), Timestamp::MAX)),
+            (2, Some(CivilDate::from_epoch_day(10).unwrap()), version(2, Interval::from_micros(0, 100).unwrap(), Timestamp(100))),
+        ] {
+            let fields = StructFields::from([
+                ("_id".into(), Value::Binary(Vec::new()).logical_type()), ("score".into(), Value::I64(0).logical_type()),
+            ]);
+            let page = build_event_batch(std::slice::from_ref(&event), Some(fields), None).unwrap();
+            let data = write_file(&page.schema(), std::slice::from_ref(&page)).unwrap();
+            let mut builder = MetadataBuilder::new(true, false, StatsSeed::from_subkey(&[1; 32]));
+            builder.write_leaf(&page).unwrap();
+            let (metadata, _) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+            let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+            let meta = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+            let object = |sequence| ObjectKey::new(PhysicalObjectName { sequence, ..producer }.to_string()).unwrap();
+            let (data_key, meta_key) = (object(2 * at), object(2 * at + 1));
+            let data = store.put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
+            let meta = store.put_unit(&UnitName::new(meta_key.clone()).unwrap(), &ARROW_FILE, meta.into()).await.unwrap();
+            let recency = event.recency.unwrap();
+            runs.push(ColdRunEntry {
+                source: None, data_key, meta_key,
+                trie_key: TrieKey::new(2, day, vec![], Version(at)).unwrap(),
+                min_system_from: event.system_from, max_system_from: event.system_from,
+                min_recency: recency, max_recency: recency,
+                byte_len: data.length, meta_byte_len: Some(meta.length),
+                data_sha256: Some(data.sha256), meta_sha256: Some(meta.sha256), first: Some(Version(at)),
+                compartment_unit: None, erase_settled_through: Version(0), iids: None,
+            });
+        }
+        let (newer, older) = (runs.pop().unwrap(), runs.pop().unwrap());
+        let hot = |runs: &[&ColdRunEntry]| {
+            let tries = TrieCatalog::default()
+                .with_live_tries(table.clone(), runs.iter().map(|run| run.to_catalog_trie(None).unwrap())).unwrap();
+            base.clone().with_snapshot(live.clone().with_trie_catalog(Arc::new(tries)))
+        };
+        let manifest = ColdManifest::new(vec![newer.clone()]).unwrap();
+        let mut archive = ColdArchiveRoot::default();
+        archive.push_summary(
+            put_cold_manifest(&store, ObjectKey::new("~objects/cold/starts.rcm").unwrap(), &manifest).await.unwrap(),
+        ).unwrap();
+        let archived = hot(&[&older]).with_cold_archive(table.clone(), archive).unwrap();
+        for head in [hot(&[&older, &newer]), archived] {
+            let mut admission = Admission::typed_read(&memory).unwrap();
+            let (histories, _) = seek_iids_projected_with_zone_map(
+                &head, &pool, &table, cut, rtdb_typed::filter::ValidSelect::At(200), Timestamp(200), &[iid], None,
+                &mut admission, None, None, |_| Ok(Some(())), |_| 0,
+            ).await.unwrap();
+            let mut timeline = rtdb_index::derive::Timeline::new();
+            let shown: Vec<_> = histories[0].iter().flat_map(|event| timeline.take(rtdb_index::derive::Edit {
+                lo: event.header.valid_time.lower().0, hi: event.header.valid_time.upper().0, shows: event.put.is_some(), erases: false,
+            })).filter(|&(from, to)| from <= 200 && 200 < to).collect();
+            assert_eq!(shown, [(100, i64::MAX)]);
+        }
     }
 }

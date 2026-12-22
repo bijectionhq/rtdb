@@ -1,0 +1,17 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/index/src/derive/coverage.rs"]
+pub mod coverage;
+
+#[path = "../../../rust/crates/index/src/derive/timeline.rs"]
+pub mod timeline;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/visible/start.rs"]
+pub mod start;
+
+#[path = "../../../rust/crates/catalog/src/cold_manifest/standing.rs"]
+pub mod standing;
+
+mod laws;
+
+fn main() {}

@@ -16,6 +16,7 @@ use rtdb_catalog::{
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
+    coord::Version,
     error::Result,
     id::{Iid, TableRef},
     timestamp::Timestamp,
@@ -71,7 +72,7 @@ pub fn select_cold_manifests<'a>(
     selected
 }
 
-fn entry_matches_window(entry: &ColdRunEntry, window: ColdReadWindow, cap: Option<ForkCap>) -> bool {
+pub(super) fn entry_matches_window(entry: &ColdRunEntry, window: ColdReadWindow, cap: Option<ForkCap>) -> bool {
     match window {
         ColdReadWindow::Head { warm_floor } => {
             let effective_floor = cap.map_or(warm_floor, |cap| warm_floor.min(cap.system_time));
@@ -93,13 +94,15 @@ pub async fn load_cold_tries(
     iid: Option<Iid>,
     stats: Option<&mut ColdReadStats>,
 ) -> Result<Vec<CatalogTrie>> {
-    matching_cold_tries(snapshot, storage, memory, table, window,
+    matching_cold_tries(snapshot, storage, memory, table, window, Version(0),
         |entry| Ok(iid.is_none_or(|iid| entry.matches_iid(iid))), stats).await
 }
 
+/// The cold runs of `window` that `matches` admits and that reach the version `written`: a run ending before it holds
+/// nothing as new, and a manifest of such runs is not loaded.
 pub(super) async fn matching_cold_tries(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &TableRef, window: ColdReadWindow, mut matches: impl FnMut(&ColdRunEntry) -> Result<bool>,
+    table: &TableRef, window: ColdReadWindow, written: Version, mut matches: impl FnMut(&ColdRunEntry) -> Result<bool>,
     mut stats: Option<&mut ColdReadStats>,
 ) -> Result<Vec<CatalogTrie>> {
     let Some(archive) = snapshot.cold_archive(table) else {
@@ -119,6 +122,7 @@ pub(super) async fn matching_cold_tries(
     }
     let mut tries = Vec::new();
     for (summary, _) in selected {
+        if summary.max_through < written { continue; }
         let manifest = load_cold_manifest(storage, &summary.manifest_key, memory).await?;
         if manifest.summary(summary.manifest_key.clone())? != *summary {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
@@ -132,7 +136,7 @@ pub(super) async fn matching_cold_tries(
             if !entry_matches_window(entry, window, entry_cap) {
                 continue;
             }
-            if !matches(entry)? {
+            if entry.trie_key.through() < written || !matches(entry)? {
                 continue;
             }
             tries.push(cold_run_trie(snapshot, table, entry).await?);
