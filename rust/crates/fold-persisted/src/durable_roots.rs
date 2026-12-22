@@ -24,7 +24,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
 pub mod publication;
 pub mod retained;
-pub use fetch::{ParentLogs, ParentRoots};
+pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
 use rtdb_store::ObjectRead;
 use std::collections::BTreeSet;

@@ -311,7 +311,8 @@
 -- Pre-barrier live key retirement requires a sealed `PreBarrierAuthorization` minted by `authorize_pre_barrier_retirement`, verifying a `Hot` non-loss head, a published verified covering checkpoint, `drop_limit`, a positively tombstoned and keeper-purged barrier, Logkeeper's `admit_covered_keys` through `drop_limit`, automatic birth/restore/checkpoint/held protections, and a fresh head ownership re-check after discovery and before any delete.
 -- Only Logkeeper admits a key for destruction: `admit_covered_keys` gives the keys older than every segment a Hot head needs above the released cut, and `admit_ended_keys` gives every key of a log whose head is a final End. RTDB adds its own holds and computes no key age.
 -- A chain that rests on a checkpoint above `drop_limit`, as after a park, authorizes no pre-barrier deletion until the cut passes that checkpoint.
--- A sealed read rests on a `NamedCheckpoint`: an end that an installed head of the database names, never a fence certificate alone.
+-- A trim, a covered drop, a covered key deletion and a sealed read rest on a `NamedCheckpoint`: its evidence verifies, its root is stored, and the public head of the database names its cut. A fence certificate alone never suffices.
+-- A restore's private view names no checkpoint and destroys no key, since its turn can be cancelled back to the head it hides.
 -- A native pool handle offers the addressed database to keeper retirement scheduling on collection and ordinary maintenance.
 -- A local wake acknowledges no segment poll, delete or settlement.
 -- Independently assembled log roles provide no native worker.

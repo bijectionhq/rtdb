@@ -760,19 +760,19 @@ async fn a_committed_parked_checkpoint_reads_only_under_its_exact_quorum_fence()
     let sealed = parked_with_two_rows(&cell, &handle, cold).await;
     let checkpoint = sealed.value.checkpoint().unwrap();
     let Some(SegmentRetirementProbe::Undropped { segment, key: SegmentKeyState::Live }) =
-        handle.probe_parked_retirement(checkpoint).await.unwrap()
+        handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await.unwrap()
     else {
         panic!("parked segment with live key must report Undropped {{ key: Live }}");
     };
     let seal = handle.segments.plain_batch(&segment, checkpoint.through).await.unwrap().seal();
     let committed = Checkpoint::committed(&segment, checkpoint.through, checkpoint.chain, checkpoint.root, checkpoint.last_masking, seal);
     assert_eq!(
-        handle.probe_parked_retirement(&committed).await.unwrap(),
+        handle.probe_parked_retirement(&committed, cell.storage.parent_roots().as_ref()).await.unwrap(),
         Some(SegmentRetirementProbe::Undropped { segment: segment.clone(), key: SegmentKeyState::Live }),
     );
     let mut invalid = committed;
     invalid.chain[0] ^= 1;
-    assert_eq!(handle.probe_parked_retirement(&invalid).await.unwrap_err(), Refusal::InvalidBasis);
+    assert_eq!(handle.probe_parked_retirement(&invalid, cell.storage.parent_roots().as_ref()).await.unwrap_err(), Refusal::InvalidBasis);
 }
 
 /// Delay delivery of the actual Live observation until the primary, or
@@ -861,7 +861,7 @@ async fn sealed_read_racing_a_parked_delete_needs_the_secondary() {
         let probe = rtdb_log::PoolLog::over(
             rtdb_effects::system::monotonic(), reads.clone(), raced, verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope(),
         ).database(DATABASE);
-        let result = probe.probe_parked_retirement(cp).await;
+        let result = probe.probe_parked_retirement(cp, cell.storage.parent_roots().as_ref()).await;
         assert_eq!(reads.pending(LogCall::Read), 0);
         if follow {
             assert!(matches!(result, Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(s) })) if s.id == id));
@@ -870,8 +870,8 @@ async fn sealed_read_racing_a_parked_delete_needs_the_secondary() {
             assert_eq!(handle.segment_key_state(&cp.db, id).await, SegmentKeyState::Unsettled);
             assert!(handle.confirm_tombstoned_segment_drop(id).await.unwrap().is_none());
             assert!(MemoryKeyTombstones(keys.clone()).unretired(cp.db.db).await.unwrap().contains(&id));
-            logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &cp.db, id).await.unwrap();
-            assert!(matches!(probe.probe_parked_retirement(cp).await,
+            logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &logkeeper_testkit::dead_key(&cp.db, id)).await.unwrap();
+            assert!(matches!(probe.probe_parked_retirement(cp, cell.storage.parent_roots().as_ref()).await,
                 Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(s) })) if s.id == id));
         }
     }
@@ -890,26 +890,26 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     handle.segments = faults.clone();
     for refusal in [Refusal::Fenced, Refusal::Unreachable] {
         faults.inject(LogCall::Read, WriteError::Definite(refusal.clone()));
-        assert_eq!(handle.probe_parked_retirement(checkpoint).await.unwrap_err(), refusal);
+        assert_eq!(handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await.unwrap_err(), refusal);
     }
     for refusal in [Refusal::Punctured, Refusal::NotFound] {
         faults.inject(LogCall::Read, WriteError::Definite(refusal));
-        assert_eq!(handle.probe_parked_retirement(checkpoint).await, Err(Refusal::Unreachable));
+        assert_eq!(handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await, Err(Refusal::Unreachable));
         assert_eq!(faults.pending(LogCall::Read), 0);
     }
     faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
-    assert_eq!(handle.probe_parked_retirement(checkpoint).await, Err(Refusal::Busy));
+    assert_eq!(handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await, Err(Refusal::Busy));
     faults.inject(LogCall::Read, WriteError::Definite(Refusal::Trimmed { base: checkpoint.genesis().base }));
-    assert_eq!(handle.probe_parked_retirement(checkpoint).await, Err(Refusal::Corrupted));
+    assert_eq!(handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await, Err(Refusal::Corrupted));
     for refusal in [Refusal::Lapsed, Refusal::Trimmed { base: Lsn(checkpoint.genesis().base.0 + 1) }] {
         faults.inject(LogCall::Read, WriteError::Definite(refusal));
-        assert!(matches!(handle.probe_parked_retirement(checkpoint).await,
+        assert!(matches!(handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await,
             Ok(Some(SegmentRetirementProbe::Undropped { key: SegmentKeyState::Live, .. }))));
     }
     // Missing genesis while K_S is still live must NOT report Tombstoned; it stays Unresolved with Live key.
     faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
     assert_eq!(
-        handle.probe_parked_retirement(checkpoint).await.unwrap(),
+        handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await.unwrap(),
         Some(SegmentRetirementProbe::Unresolved {
             key: SegmentKeyState::Live,
             keeper: Some(Refusal::NotFound),
@@ -917,14 +917,16 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     );
     // Once K_S is positively tombstoned, the probe reports Tombstoned (with best-effort opened
     // genesis when keepers still hold it, and opened: None when keepers purged or lost genesis).
-    logkeeper_contract::SegmentKeys::delete(log.roles().0.as_ref(), &checkpoint.genesis().db, checkpoint.genesis().id()).await.unwrap();
+    logkeeper_contract::SegmentKeys::delete(
+        log.roles().0.as_ref(), &logkeeper_testkit::dead_key(&checkpoint.genesis().db, checkpoint.genesis().id()),
+    ).await.unwrap();
     assert!(matches!(
-        handle.probe_parked_retirement(checkpoint).await.unwrap(),
+        handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await.unwrap(),
         Some(SegmentRetirementProbe::Tombstoned { opened: Some(_) }),
     ));
     faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
     assert_eq!(
-        handle.probe_parked_retirement(checkpoint).await.unwrap(),
+        handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await.unwrap(),
         Some(SegmentRetirementProbe::Tombstoned { opened: None }),
     );
 }
@@ -1569,15 +1571,15 @@ impl logkeeper_contract::Maintenance for NeededDrop {
         self.maintenance.fence(segment)
     }
 
-    fn trim<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+    fn trim<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
         self.maintenance.trim(segment, coverage)
     }
 
-    fn drop_segment<'a>(&'a self, _: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+    fn drop_segment<'a>(&'a self, _: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
         Box::pin(async move {
             self.entered.notify_one();
             self.release.notified().await;
-            Err(WriteError::Definite(Refusal::Needed { through: coverage.through }))
+            Err(WriteError::Definite(Refusal::Needed { through: coverage.checkpoint().through }))
         })
     }
 }
@@ -1609,7 +1611,8 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     assert!(world.holds_key(segment.id));
 
     let reopened = world.log(&cell, KEY, DATABASE);
-    reopened.maintenance.drop_segment(&segment, coverage).await.unwrap();
+    let named = reopened.name_checkpoint(coverage, cell.storage.parent_roots().as_ref()).await.unwrap();
+    reopened.maintenance.drop_segment(&segment, &named).await.unwrap();
     assert!(!world.holds_key(segment.id));
     assert!(matches!(reopened.segments.genesis(segment.db(), segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&reopened).await.unwrap();
@@ -1787,7 +1790,8 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
     let hidden = SegmentId(77);
     let (keys, verifier) = world.roles();
     keys.plant(&reading.db, hidden, HeadVersion(1), &Key32::new([7; 32])).unwrap();
-    reading.maintenance.drop_segment(&last, cold.value.checkpoint().unwrap()).await.unwrap();
+    let named = reading.name_checkpoint(cold.value.checkpoint().unwrap(), cell.storage.parent_roots().as_ref()).await.unwrap();
+    reading.maintenance.drop_segment(&last, &named).await.unwrap();
     assert!(matches!(reading.segments.genesis(last.db(), last.id, &last.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     reading.heads.seal(SealEnvelope::new(&reading.db, cold.version, rtdb_log::terminal::drop_seal(end))).await.unwrap();
 
@@ -6090,7 +6094,8 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     assert!(log.holds_key(s1.id) && log.holds_key(s2.id), "RTDB refuses out-of-order S2 drop while S1 is untiled");
 
     // Simulate external/out-of-order Logkeeper drop of S2 while S1 was never journalled.
-    handle.maintenance.drop_segment(&s2, published_cp.checkpoint()).await.unwrap();
+    let named = handle.name_checkpoint(published_cp.checkpoint(), cell.storage.parent_roots().as_ref()).await.unwrap();
+    handle.maintenance.drop_segment(&s2, &named).await.unwrap();
     assert!(log.holds_key(s1.id), "S1 remains live behind purged S2");
     assert!(!log.holds_key(s2.id), "S2 is regionally tombstoned and purged on keepers");
     assert!(log.holds_key(s3.id), "S3 remains live and readable");
@@ -6285,7 +6290,8 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     // External out-of-order purge of S2 while K_{S1} is still live.
     let publish = w3.state().newest_root().unwrap().root_publish.clone();
     let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
-    handle.maintenance.drop_segment(&s2, published_cp.checkpoint()).await.unwrap();
+    let named = handle.name_checkpoint(published_cp.checkpoint(), cell.storage.parent_roots().as_ref()).await.unwrap();
+    handle.maintenance.drop_segment(&s2, &named).await.unwrap();
     assert!(log.holds_key(s1.id) && !log.holds_key(s2.id) && log.holds_key(s3.id));
 
     w3.options.due_reporter = Some(Arc::new(super::DueItems::default()));

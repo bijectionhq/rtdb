@@ -1035,8 +1035,17 @@ impl DatabaseLog {
         self.recovery.as_ref()
     }
 
+    /// The permission to reclaim below `checkpoint`: its evidence verifies, its root is stored, and the public head of its
+    /// database names its cut. A restore's private view names nothing, since its turn can be cancelled.
+    pub async fn name_checkpoint(&self, checkpoint: &Checkpoint, roots: &dyn RootFetch) -> ReadResult<NamedCheckpoint> {
+        self.require_public_head()?;
+        NamedCheckpoint::confirm(
+            checkpoint.clone(), self.head_reads.as_ref(), self.segments.as_ref(), self.verifier.as_ref(), roots,
+        ).await
+    }
+
     /// Sends the full Logkeeper operation, which admits the drop before sending the key delete.
-    pub async fn drop_covered_segment(&self, segment: &SegmentRef, coverage: &Checkpoint) -> WriteResult<RegionalSegmentDrop> {
+    pub async fn drop_covered_segment(&self, segment: &SegmentRef, coverage: &NamedCheckpoint) -> WriteResult<RegionalSegmentDrop> {
         if !segment.consistent() || !segment.db().same_database(&self.db) {
             return Err(Refusal::InvalidBasis.into());
         }
@@ -1206,14 +1215,14 @@ impl DatabaseLog {
     /// [`PreBarrierAuthorization`] token ONLY after verifying every required safety precondition:
     /// 1. `observed` is a freshly observed `Head::Hot` for `self.db` (not `Cold`, `End`, or `LostEnd`), read from the
     ///    public register and not through a restore's private view,
-    /// 2. `checkpoint` is for `self.db`, verifies under `roots`, and matches the publication selected by the writer
+    /// 2. `checkpoint` is for `self.db`, is named by the public head with its root read from `roots`, and matches the publication selected by the writer
     ///    (or equals a verified same-database parked predecessor checkpoint in the walked chain),
     /// 3. The installed head reaches `barrier_parent` consuming exactly the supplied walk.
     ///    Its predecessor has a positive regional tombstone and keepers answer punctured or absent,
     /// 4. `barrier.end <= drop_limit <= checkpoint.through`, and
     /// 5. `birth`, `last_restore`, checkpoint segments, every walked live and tombstoned segment,
     ///    the barrier segment, and all `held_segments` are inserted into `protected`, and
-    /// 6. Logkeeper's `admit_covered_keys` reads the public head itself, verifies `checkpoint` with its root and finds
+    /// 6. Logkeeper's `admit_covered_keys` reads the public head itself, takes the named checkpoint and finds
     ///    the live key of every segment the head needs above `drop_limit`. It alone decides which keys are older.
     pub async fn authorize_pre_barrier_retirement(
         &self,
@@ -1296,10 +1305,14 @@ impl DatabaseLog {
         else {
             return Ok(None);
         };
-        let covered = match logkeeper_contract::admit_covered_keys(
-            self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, checkpoint,
-            self.verifier.as_ref(), roots,
-        ).await {
+        let admitted = async {
+            let coverage = self.name_checkpoint(checkpoint, roots).await?;
+            logkeeper_contract::admit_covered_keys(
+                self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, &coverage,
+                self.verifier.as_ref(),
+            ).await
+        };
+        let covered = match admitted.await {
             Ok(covered) => covered,
             Err(Refusal::Corrupted) => return Err(crate::log_error(Refusal::Corrupted)),
             // A moved head, a needed segment or an unread root authorizes nothing in this pass.
@@ -2114,11 +2127,13 @@ impl DatabaseLog {
         }
     }
 
-    /// The seal of `segment` that `checkpoint` proves, once an installed head of the database names that end. A fence
+    /// The seal of `segment` that `checkpoint` proves, once the public head of the database names that end. A fence
     /// certificate alone proves an end some quorum reached, and only the installed chain says which end the segment has.
-    pub async fn named_read_basis(&self, segment: &SegmentRef, checkpoint: &Checkpoint) -> ReadResult<NamedCheckpoint> {
-        let sealed = self.sealed_read_basis(segment, checkpoint).await?.into_owned();
-        NamedCheckpoint::confirm(sealed, self.head_reads.as_ref(), self.segments.as_ref(), self.verifier.as_ref()).await
+    pub async fn named_read_basis(
+        &self, segment: &SegmentRef, checkpoint: &Checkpoint, roots: &dyn RootFetch,
+    ) -> ReadResult<NamedCheckpoint> {
+        let sealed = self.sealed_read_basis(segment, checkpoint).await?;
+        self.name_checkpoint(&sealed, roots).await
     }
 
     /// Observes `segment`'s wrapping key `K_S` retirement state in the key home inside `db`'s
@@ -2172,7 +2187,7 @@ impl DatabaseLog {
     /// A sealed read can race a delete after the first Live observation.
     /// A read refusal alone never settles a regional disposal obligation.
     pub async fn probe_parked_retirement(
-        &self, checkpoint: &Checkpoint,
+        &self, checkpoint: &Checkpoint, roots: &dyn RootFetch,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let genesis = checkpoint.genesis();
         if !genesis.db.same_database(&self.db) {
@@ -2185,7 +2200,7 @@ impl DatabaseLog {
         let SegmentRetirementProbe::Undropped { segment, key } = probe else {
             return Ok(Some(probe));
         };
-        let sealed = self.named_read_basis(&segment, checkpoint).await?;
+        let sealed = self.named_read_basis(&segment, checkpoint, roots).await?;
         if key != SegmentKeyState::Live {
             return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
         }
@@ -2869,12 +2884,13 @@ mod history_holding_tests {
             bytes: root, db: coverage.db.clone(), through: coverage.through, chain: coverage.chain,
             basis: RootBasis::Checkpoint(Box::new(coverage.clone())),
         });
+        let named = bounded_log.name_checkpoint(&coverage, &roots).await.unwrap();
         let admit = |through: Lsn, keys: Arc<dyn SegmentKeys>| {
-            let (log, coverage, roots) = (bounded_log.clone(), coverage.clone(), &roots);
+            let (log, named) = (bounded_log.clone(), named.clone());
             async move {
                 logkeeper_contract::admit_covered_keys(
-                    log.head_reads.as_ref(), log.segments.as_ref(), keys.as_ref(), &log.db, through, &coverage,
-                    log.verifier.as_ref(), roots,
+                    log.head_reads.as_ref(), log.segments.as_ref(), keys.as_ref(), &log.db, through, &named,
+                    log.verifier.as_ref(),
                 ).await
             }
         };

@@ -2026,7 +2026,7 @@ impl FlushWriter<'_> {
                         Predecessor::Checkpoint(cp) if cp.db.same_database(&log.db) => {
                             let header = cp.genesis();
                             let (parked_id, parked_base, parked_end) = (header.id(), header.base, cp.through);
-                            match log.probe_parked_retirement(cp).await.map_err(rtdb_log::log_error)? {
+                            match log.probe_parked_retirement(cp, roots).await.map_err(rtdb_log::log_error)? {
                                 Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
                                     let extent = SegmentExtent::fenced(&older.genesis, parked_end);
                                     records.record_outstanding_segment_drop(

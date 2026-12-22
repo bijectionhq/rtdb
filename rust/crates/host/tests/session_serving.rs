@@ -3561,7 +3561,8 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let segment = log.head().await.unwrap().value.segment().unwrap();
     let cold = seat.maintenance().park_cold().await.unwrap();
     assert!(log.segments.read(&segment, segment.genesis.base, 1).await.is_ok());
-    log.maintenance.drop_segment(&segment, cold.value.checkpoint().unwrap()).await.unwrap();
+    let named = log.name_checkpoint(cold.value.checkpoint().unwrap(), cell.storage().parent_roots().as_ref()).await.unwrap();
+    log.maintenance.drop_segment(&segment, &named).await.unwrap();
     assert!(log.segments.read(&segment, segment.genesis.base, 1).await.is_err());
 
     let mut writer = cell.writer(id, 2).await;

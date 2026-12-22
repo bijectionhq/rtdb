@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "keeper/src/core/trim.rs"
+        "keeper/src/core/release.rs"
       ],
       "require": {
         "a drop is decided only on a fenced slot whose records a checkpoint covers": "if\\s+!live\\.fenced\\(\\)\\s+\\{\\s+return\\s+refused\\(SegRefusal::NotFenced\\);\\s+\\}\\s+if\\s+!droppable\\(live,\\s+coverage,\\s+dropped,\\s+self\\.identity\\.verifier\\(\\)\\)\\s+\\{\\s+return\\s+refused\\(SegRefusal::Forged\\);\\s+\\}\\s+let\\s+state\\s+=\\s+live\\.state\\(\\);\\s+let\\s+mut\\s+events\\s+=\\s+Vec::new\\(\\);\\s+if\\s+let\\s+Err\\(refusal\\)\\s+=\\s+self\\.record_drop\\(id,\\s+&mut\\s+events\\)\\s+\\{\\s+return\\s+refused\\(refusal\\);\\s+\\}\\s+\\(SegReply::State\\(state\\),\\s+events\\)"

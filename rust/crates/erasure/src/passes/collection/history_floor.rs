@@ -1,5 +1,5 @@
 use logkeeper_contract::{Head, Versioned};
-use rtdb_fold_persisted::durable_roots::{ColdRoot, RootRef};
+use rtdb_fold_persisted::durable_roots::{ColdRoot, ParentRoots, RootRef};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_reclaim_ledger::collection::segment_collection_frontier;
 use rtdb_value::coord::Version;
@@ -32,7 +32,11 @@ impl ByReachability {
             return Ok(true);
         }
         let barrier = if let Some(checkpoint) = head.value.checkpoint() {
-            match log.probe_parked_retirement(checkpoint).await.map_err(rtdb_log::log_error)? {
+            // A park can stop before its root object is stored, and then only the head holds the root.
+            let roots = ParentRoots::cached();
+            roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());
+            roots.read_objects(Arc::clone(storage.store()))?;
+            match log.probe_parked_retirement(checkpoint, &roots).await.map_err(rtdb_log::log_error)? {
                 None => None,
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => Some(checkpoint),
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(true),

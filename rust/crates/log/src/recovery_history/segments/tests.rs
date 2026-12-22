@@ -196,7 +196,7 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     assert!(log.reconcile_segment_drop(segment).await.is_none());
     home.mark_unsettled_retirement(&log.db, segment);
     assert!(log.reconcile_segment_drop(segment).await.is_none());
-    logkeeper_contract::SegmentKeys::delete(home.as_ref(), &log.db, segment).await.unwrap();
+    logkeeper_contract::SegmentKeys::delete(home.as_ref(), &logkeeper_testkit::dead_key(&log.db, segment)).await.unwrap();
     let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap();
     let refusal = other.retire_segment_recovery(acknowledgement, base, end).await.unwrap_err();
     assert_eq!(refusal.code, crate::log_error(Refusal::InvalidBasis).code);

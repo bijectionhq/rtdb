@@ -150,6 +150,21 @@ impl RootFetch for ParentRoots {
     }
 }
 
+/// The roots a domain's store holds, for a caller that needs neither a cache nor a head read.
+pub struct StoredRoots<'a>(pub &'a UnitStore);
+
+impl RootFetch for StoredRoots<'_> {
+    fn fetch_root<'a>(&'a self, key: &'a RootReference) -> logkeeper_contract::BoxFuture<'a, RootLookup> {
+        Box::pin(async move {
+            match timeout(READ_BOUND, stored(self.0, key)).await {
+                Ok(Ok(Some(root))) => RootLookup::Found(root),
+                Ok(Ok(None)) => RootLookup::Absent,
+                Ok(Err(_)) | Err(_) => RootLookup::Unavailable,
+            }
+        })
+    }
+}
+
 async fn stored(store: &UnitStore, key: &RootReference) -> Result<Option<FetchedRoot>> {
     let id = Uuid::from_u128(key.db.db.0);
     let keys = object_keys_at(store, id, key.through).await?;

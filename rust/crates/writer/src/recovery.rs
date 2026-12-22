@@ -14,7 +14,7 @@ use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, newest_object_through, object_at, publication::PublishedCheckpoint};
+use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_object_through, object_at, publication::PublishedCheckpoint};
 
 /// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
 /// writer that appends to it.
@@ -338,7 +338,7 @@ pub(crate) async fn walk_covered_predecessors(
                 let parked_base = header.base;
                 let parked_end = checkpoint.through;
                 tail_stopped = true;
-                let Some(probe) = log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly)? else {
+                let Some(probe) = log.probe_parked_retirement(checkpoint, &StoredRoots(store)).await.map_err(log_anomaly)? else {
                     break;
                 };
                 match probe {
@@ -613,7 +613,7 @@ mod tests {
         // and K_{S1} is still Live -> walks past S2, keeps tail empty/contiguous, records S1 Pending.
         let store_ooo = rtdb_unit_store::memory::writer();
         rtdb_fold_persisted::durable_roots::put_birth_root(store_ooo.as_ref(), db, &birth, None).await.unwrap();
-        logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &log.db, s2.id).await.unwrap();
+        logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &logkeeper_testkit::dead_key(&log.db, s2.id)).await.unwrap();
         let (root, tail) = walk(&log, store_ooo.as_ref(), &s3).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());

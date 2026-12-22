@@ -2082,3 +2082,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(tx): count the bytes the writer's own segment holds. Unbuilt and unproved.
   Owes `cargo test --locked -p rtdb-log -p rtdb-tx -p rtdb-fold-persisted -p rtdb-writer` and the Verus area that mounts
   `tx/src/replay/charges.rs`, for the new `Charges::leading` and its lemma `leading_fits`.
+- fix(log): pin Logkeeper 79d8aa4c962a82acd15d195edaa001caef9f0e45 and reclaim only under a checkpoint the public head names.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-fold-persisted -p rtdb-reclaim-ledger -p rtdb-writer -p rtdb-erasure -p rtdb-cell -p rtdb-adapter-server -p rtdb-host`,
+  the `restorable-floor`, `shard-disposal`, `frame-commitment`, `seal-evidence`, `retained-trust-predecessor` and `suspension` shell gates with their mutants,
+  and the `logkeeper-frame-commitment` and `logkeeper-seat-roll` dependency gates with their mutants.
+  Nothing was compiled or run. Rule texts were matched against both sources by a script only.
+  A restore now drops its parked segment before it claims its private view. No test yet stops a restore between that drop and the claim.

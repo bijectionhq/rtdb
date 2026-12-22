@@ -1397,11 +1397,24 @@ impl<'a> CollectionRecords<'a> {
                 Ok(DropDisposition::StillNeeded)
             };
         }
+        // The register selects the checkpoint. Only the public head says that its cut lies on the database's chain.
+        let coverage = match log.name_checkpoint(basis.checkpoint(), roots).await {
+            Ok(coverage) => coverage,
+            Err(refusal) => {
+                // An earlier send may still have reached the key homes.
+                if prepared && self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence)?
+                    == DropDisposition::Dropped
+                {
+                    return Ok(DropDisposition::Dropped);
+                }
+                return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(refusal)));
+            }
+        };
         if prepared {
-            return self.send_segment_drop(log, segment, extent, basis, LiveDrop::Retry).await;
+            return self.send_segment_drop(log, segment, extent, &coverage, LiveDrop::Retry).await;
         }
         let admission = logkeeper_contract::admit_drop(
-            log.head_reads.as_ref(), log.segments.as_ref(), segment, basis.checkpoint(), log.verifier.as_ref(), roots,
+            log.head_reads.as_ref(), log.segments.as_ref(), segment, &coverage, log.verifier.as_ref(), roots,
         ).await;
         match admission {
             Ok(()) => {}
@@ -1409,7 +1422,7 @@ impl<'a> CollectionRecords<'a> {
             Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
         }
         prepare().await.map_err(DropCoveredError::Evidence)?;
-        self.send_segment_drop(log, segment, extent, basis, LiveDrop::Prepared).await
+        self.send_segment_drop(log, segment, extent, &coverage, LiveDrop::Prepared).await
     }
 
     /// The permanent lease seal precedes reclamation of the segment
@@ -1428,7 +1441,8 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn send_segment_drop(
-        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis, request: LiveDrop,
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent,
+        coverage: &logkeeper_contract::NamedCheckpoint, request: LiveDrop,
     ) -> std::result::Result<DropDisposition, DropCoveredError> {
         let id = Uuid::from_u128(segment.id.0);
         let Some(row) = self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))
@@ -1444,7 +1458,7 @@ impl<'a> CollectionRecords<'a> {
             return Ok(DropDisposition::StillNeeded);
         }
 
-        let refusal = match log.drop_covered_segment(segment, basis.checkpoint()).await {
+        let refusal = match log.drop_covered_segment(segment, coverage).await {
             Ok(acknowledgement) => {
                 self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
                 return Ok(DropDisposition::Dropped);
@@ -4199,11 +4213,11 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::FenceCertificate>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn trim<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint)
+        fn trim<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::NamedCheckpoint)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn drop_segment<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint)
+        fn drop_segment<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::NamedCheckpoint)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
             unimplemented!("clock-only witness test harness")
         }

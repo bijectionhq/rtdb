@@ -2451,7 +2451,7 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
     let end = g2.predecessor_end();
     assert!(short.through < end, "S1 was written past the short checkpoint");
     // Logkeeper verifies the checkpoint, fetching its root, before it weighs its coverage.
-    let refused = node.drop_segment(&segment, &short).await;
+    let refused = node.drop_segment(&cell, &segment, &short).await;
     assert!(matches!(refused, Err(WriteError::Definite(Refusal::Needed { .. } | Refusal::RootAbsent))),
         "no checkpoint covers E(S1), and the refusal is definite: {refused:?}");
 
@@ -2459,7 +2459,7 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
     let covering = newest_checkpoint_from(&cell, db, end).await;
     let unrooted = logkeeper_contract::Checkpoint { root: [7; 32], ..covering };
     assert!(unrooted.through >= end);
-    assert_eq!(node.drop_segment(&segment, &unrooted).await, Err(WriteError::Definite(Refusal::RootAbsent)));
+    assert_eq!(node.drop_segment(&cell, &segment, &unrooted).await, Err(WriteError::Definite(Refusal::RootAbsent)));
 
     // The roll's own flush covers E(S1) and drops it: the refusals above stand whether or not it already has.
     assert!(retired(&cell, db, s1).await, "the writer drops S1 under its own covering checkpoint");

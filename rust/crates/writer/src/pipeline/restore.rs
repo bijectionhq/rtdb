@@ -381,13 +381,17 @@ impl Forks<'_> {
             let (base, working, claim) = match pending {
                 Some(heads) => heads,
                 None if saved.is_some() || saved_head.is_some() => return Ok((log.head().await.map_err(log_anomaly)?, saved)),
-                None => registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?,
+                None => {
+                    self.settle_restore_base(log, &log.head().await.map_err(log_anomaly)?).await?;
+                    registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?
+                }
             };
             (base, working, Some(claim))
         } else {
             let head = log.head().await.map_err(log_anomaly)?;
             if saved.is_some() || saved_head.is_some() { return Ok((head, saved)); }
             if head.version != expected { return Err(head_moved()); }
+            self.settle_restore_base(log, &head).await?;
             (head.clone(), head, None)
         };
         let ordinary_log = log;
@@ -546,7 +550,6 @@ impl Forks<'_> {
                     epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections, coordinates: Default::default(),
                     record: Record::Beacon,
                 };
-                self.drop_parked_restore_segment(log, &base).await?;
                 let seat = Self::reserve_restore_segment(log, working.version, at).await?;
                 let frame_log = self.restore_frame_log(log, seat.1.segment(), entry.epoch);
                 let frame = self.seal_restore_entry(&frame_log, at, &mut entry).await?;
@@ -578,10 +581,7 @@ impl Forks<'_> {
         state.read_back(stored, digest)?;
 
         let (hot, segment, keeper_chain) = match recovered {
-            Some((segment, chain, _)) => {
-                self.drop_parked_restore_segment(log, &base).await?;
-                (working, segment, chain)
-            }
+            Some((segment, chain, _)) => (working, segment, chain),
             None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, hold_gate.as_deref()).await?,
         };
         let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
@@ -661,10 +661,18 @@ impl Forks<'_> {
         Ok((sealed, Some(recorded)))
     }
 
+    /// Drops the parked segment through the public head, before a claim gives the restore its private view. A claim can be
+    /// cancelled back to this head, so nothing named through its view may destroy a key. Every claim follows this step.
+    async fn settle_restore_base(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
+        if !matches!(base.value, Head::Cold(..)) || base.value.checkpoint().is_none() { return Ok(()); }
+        self.open_restore_base(log, base).await?;
+        self.drop_parked_restore_segment(log, base).await
+    }
+
     async fn drop_parked_restore_segment(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
         if let Some(checkpoint) = base.value.checkpoint() {
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-            match log.probe_parked_retirement(checkpoint).await.map_err(log_anomaly)? {
+            match log.probe_parked_retirement(checkpoint, self.database.options.parent_roots.as_ref()).await.map_err(log_anomaly)? {
                 None => {}
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {
                     let header = checkpoint.genesis();

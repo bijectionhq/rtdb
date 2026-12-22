@@ -347,7 +347,8 @@ class LogkeeperShellTests(ShellCase):
         move_certificate = "fence: r.certificate,\n                    checkpoint: None,"
         for law, original, changed in (
             ("each attempt derives the recovered end from its own fenced quorum", end, "other.check_recovery(segment, verifier)?"),
-            ("each attempt derives the recovered end from its own fenced quorum", "let quorum = self.reader.quorum();", "let quorum = 1;"),
+            ("each attempt derives the recovered end from its own fenced quorum", "let quorum = self.reader.quorum();\n        let members = &segment.genesis.members;\n        // A segment",
+             "let quorum = 1;\n        let members = &segment.genesis.members;\n        // A segment"),
             ("a recovered tip is the signed seal at exactly the certified end and chain", verifies, ""),
             ("recovery verifies its certificate against the chosen segment chain and end", "end, &chain, verifies)", "end, &chain, |_| true)"),
             ("the hot successor carries this attempt's certificate for its predecessor", certificate, certificate.replace("r.certificate", "other_certificate")),
