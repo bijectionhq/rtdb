@@ -102,8 +102,12 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         });
     }
     pub fn close(&self) {
-        let entries = std::mem::take(&mut *self.entries.lock().expect("lease lock"));
-        self.live.store(0, std::sync::atomic::Ordering::Release);
+        let entries = {
+            let mut entries = self.entries.lock().expect("lease lock");
+            // Under the lock: an entry inserted after it is emptied keeps its count.
+            self.live.store(0, std::sync::atomic::Ordering::Release);
+            std::mem::take(&mut *entries)
+        };
         for entry in entries.into_values() { if let Entry::Live(live) = entry { live.value.close(); } }
     }
     pub fn close_where(&self, predicate: impl Fn(&V) -> bool) {
@@ -271,6 +275,22 @@ mod tests {
         let Lookup::Found(claimed) = registry.take(&1) else { panic!("live resource"); };
         assert_eq!(resource.0.load(Ordering::Relaxed), 0); assert_eq!(memory.used_bytes(), 0); claimed.close(); assert!(matches!(registry.take(&1), Lookup::Unknown));
         assert_eq!(resource.0.load(Ordering::Relaxed), 1);
+    }
+    /// `close` once emptied the entries and set the count to zero in two steps, and lost the count of an entry that was
+    /// inserted between them.
+    #[test]
+    fn a_handle_inserted_while_the_registry_closes_keeps_its_count() {
+        let clock = Arc::new(TestClock(AtomicI64::new(0)));
+        for _ in 0..200 {
+            let registry = Registry::new(clock.source(), MemoryBudget::new(4096), Arc::new(NoHardDeadlineClock));
+            let start = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                scope.spawn(|| { start.wait(); registry.close(); });
+                start.wait();
+                registry.insert(1, Arc::new(Resource(AtomicUsize::new(0))), Duration::from_secs(1), Duration::from_secs(1), false, 8).unwrap();
+            });
+            assert_eq!(registry.len(), registry.live().len());
+        }
     }
     #[test]
     fn idle_duration_uses_java_iso_format() {
