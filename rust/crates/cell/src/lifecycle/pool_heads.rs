@@ -1987,7 +1987,7 @@ mod tests {
             }
             if case == Case::KeyDestroyed {
                 let key = rtdb_blob::key::ObjectKey::new(format!("{}/restores/{}",
-                    rtdb_reclaim_ledger::receipt_seals::prefix("test", db.0), rtdb_reclaim_ledger::collection::hex(&RETRY))).unwrap();
+                    rtdb_reclaim_ledger::receipt_seals::prefix("test", db.0).unwrap(), rtdb_reclaim_ledger::collection::hex(&RETRY))).unwrap();
                 units.puncture_object(&key, units.seal_of(&key).await.unwrap()).await.unwrap();
             }
             if case == Case::AbsentAfterPark {

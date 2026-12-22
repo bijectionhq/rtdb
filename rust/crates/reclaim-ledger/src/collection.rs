@@ -42,7 +42,7 @@ use uuid::Uuid;
 
 use rtdb_lineage::{lineage, lineage_secrets};
 use rtdb_unit_store::publication::claims::{ClaimName, Claimant, Claimed};
-use rtdb_unit_store::{passthrough::{Passthrough, delete_missing_ok}, unit_name::KeyFamily};
+use rtdb_unit_store::{passthrough::{Passthrough, delete_missing_ok}, scoped_path::ScopedObjectPath, unit_name::KeyFamily};
 
 pub const COLLECTION_PREFIX: &str = "collection";
 pub const RETIRED_PREFIX: &str = "collection/retired";
@@ -1060,15 +1060,16 @@ impl<'a> CollectionRecords<'a> {
     /// Per-database records that the object sweep can retire before settling the terminal log.
     /// Staged payload custody needs key puncture before removal.
     /// Segment journals are kept until the prepared completion receipt supplies their final extent and deadline.
-    pub fn sweep_prefixes(database: Uuid) -> [String; 4] {
+    pub fn sweep_prefixes(database: Uuid) -> Result<[ScopedObjectPath; 4]> {
         let id = database.simple();
-        [
-            format!("collection/roots/{id}"),
-            Self::retired_prefix(database),
-            format!("collection/final-retirement/{id}"),
+        let directory = |path: String| ScopedObjectPath::directory(database, path);
+        Ok([
+            directory(format!("collection/roots/{id}"))?,
+            directory(Self::retired_prefix(database))?,
+            directory(format!("collection/final-retirement/{id}"))?,
             // The terminal fence survives disposal. Absence would reopen generation zero.
-            Self::claims_prefix(database),
-        ]
+            directory(Self::claims_prefix(database))?,
+        ])
     }
 
     pub fn retired_prefix(database: Uuid) -> String {
@@ -2541,7 +2542,7 @@ impl<'a> CollectionRecords<'a> {
             || self.has_final_retirement(database).await?
             || self.read_root_register(database).await?.is_some()
             || !self.withdraw_late_birth(database).await?
-            || !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()
+            || !self.store.list(Some(&Passthrough::roots(database)?)).await?.is_empty()
         {
             return Ok(None);
         }

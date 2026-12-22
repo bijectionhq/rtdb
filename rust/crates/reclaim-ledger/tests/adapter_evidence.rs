@@ -18,7 +18,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     let (store, _) = UnitStore::open_provider(opened, keys.clone(), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let database = Uuid::from_u128(1);
     let retry = [7; 32];
-    let key = ObjectKey::new(format!("{}/restores/{}", receipt_seals::prefix("d", database), "07".repeat(32))).unwrap();
+    let key = ObjectKey::new(format!("{}/restores/{}", receipt_seals::prefix("d", database).unwrap(), "07".repeat(32))).unwrap();
     let evidence = Bytes::from_static(b"committed-frame-evidence");
     let at_rest = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
     let ctx = ReadContext::foreground();

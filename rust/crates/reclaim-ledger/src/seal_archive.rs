@@ -149,7 +149,7 @@ impl<'a> Archive<'a> {
     }
 
     fn prefix(&self) -> String {
-        format!("{}/packs/", receipt_seals::prefix(self.domain, self.database))
+        format!("{}/packs/", receipt_seals::directory(self.domain, self.database))
     }
 
     fn key(&self, range: SegmentRange) -> Result<ObjectKey> {
@@ -157,7 +157,7 @@ impl<'a> Archive<'a> {
     }
 
     fn manifest_key(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{}/manifest", receipt_seals::prefix(self.domain, self.database)))?)
+        Ok(ObjectKey::new(format!("{}/manifest", receipt_seals::directory(self.domain, self.database)))?)
     }
 
     /// The manifest's retired physical prefix and each published pack's inclusive LSN range above it.

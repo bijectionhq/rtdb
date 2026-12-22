@@ -1361,6 +1361,8 @@ rust/crates/erasure/src/passes/collection.rs	page_reach	verus	keep	r-w3-reclaim	
 rust/crates/blob/src/key.rs	page_reach	verus	keep	r-w3-reclaim	Physical family storage keys, buffer supply and ordering for candidate subtraction	design	active
 rust/crates/blob/src/key/space.rs	page_reach	verus	keep	r-w3-reclaim	Disjoint physical space coordinates, exact mount comparison, capacity and retirement key construction	design	active
 rust/crates/blob/src/spaces.rs	page_reach	verus	keep	r-w3-reclaim	Select the family mount shared by opening, listing and retirement	design	active
+verification/verus/page_reach/owned.rs	-	verus	keep	r-w3-reclaim	Directories of two databases in one family	design	active
+verification/verus/page_reach/owned.rs	page_reach	verus	keep	r-w3-reclaim	No object lies under two different directories of equal length, so the disposal of one database is handed no object of another	design	active
 verification/verus/page_reach/pagination.rs	-	verus	keep	r-w3-reclaim	Accepted pages, row charges and first refusal	design	active
 verification/verus/page_reach/pagination.rs	page_reach	verus	keep	r-w3-reclaim	Prove exhaustion, first bad register, exact projection work, capped charges and qualified child separation over arbitrary pages	design	active
 verification/verus/page_reach/gathering.rs	-	verus	keep	r-w3-reclaim	Whole listings over any answers and the place of a decision over any readings	design	active

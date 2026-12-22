@@ -419,7 +419,7 @@ impl Collector {
         if cut.published.is_empty() && retained.birth.is_none() && ended.is_none() && !disposed {
             return Ok(Err(ImagesHeld::Unpublished));
         }
-        if disposed && !store.list(Some(&ObjectKey::new(format!("db/{member}/roots"))?)).await?.is_empty() {
+        if disposed && !store.list(Some(&rtdb_unit_store::passthrough::Passthrough::roots(member)?)).await?.is_empty() {
             return Ok(Err(ImagesHeld::Root));
         }
         // A root born owing family erases hides their units and records no resolution, so its version proves none of them.

@@ -1943,6 +1943,7 @@ The production [permanent directories](../../rust/crates/unit-store/src/retireme
 Both are durable collection registers inside the raw mutation guard.
 `permanent::mutation` returns the exact family for ordinary names, distinguishes unknown names and refuses the two protected subtrees.
 `register::entry` invokes that decision on every constructed admission and held-answer register.
+[Directory ownership](../verus/page_reach/owned.rs) proves over the production `ObjectKey::is_under` that no key lies under two different directories of equal length, which the directories of two databases in one family are.
 `register::catalog` shows that arbitrary catalog pages remain eligible for the unit path and require closure.
 The same strict path predicate checks the guard, listing scope and prefix removal.
 `permanent::gated` selects physical units and unsealed root descriptors from the same classifier during admission and rediscovery.

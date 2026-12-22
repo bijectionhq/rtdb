@@ -20,7 +20,7 @@ use rtdb_value::{error::Result, lapse::{Lease, Verdict, WitnessedTime}};
 use uuid::Uuid;
 
 use crate::collection::CollectionRecords;
-use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement};
+use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement, scoped_path::ScopedObjectPath};
 
 const MAX_HELD_ANSWER_BYTES: usize = 256 * 1024 * 1024;
 
@@ -59,12 +59,12 @@ impl HeldAnswers {
         Self { custody, home: AnswerHome::new(database, names) }
     }
 
-    pub fn prefix(database: Uuid) -> String {
-        format!("held-answers/{}", database.simple())
+    pub fn prefix(database: Uuid) -> Result<ScopedObjectPath> {
+        Ok(ScopedObjectPath::directory(database, format!("held-answers/{}", database.simple()))?)
     }
 
     fn directory(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(Self::prefix(self.home.database()))?)
+        Ok(Self::prefix(self.home.database())?.into_key())
     }
 
     fn key(&self, handle: AnswerHandle) -> Result<ObjectKey> {

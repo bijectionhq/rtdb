@@ -746,6 +746,10 @@ The driver checks all admissions for agreement before projecting the ending, the
 A failed inventory read aborts the decision.
 The observer needs no tombstone key or list of names, but `sweep_disposed` rereads the names and keeps progress while a patch still has a reader.
 The driver still enumerates unsettled admissions even when a primary prefix is empty.
+The sweep lists only `ScopedObjectPath` directories, whose last component names the disposed database, and refuses a listed key that lies outside its directory.
+A bare string or key does not compile there, so no edit can hand the sweep the directory of a whole family.
+Two databases differ only in the value that such a directory carries, so the constructor compares it with the database, and the compiler does not.
+The [one-owner law](../../verification/verus/page_reach/owned.rs) proves that no key lies under two different directories of equal length.
 The projection saves retained decision state, with no bound on listing time or retries.
 Once no retained object or lineage reference needs the database, the terminal segment and its discoverable fenced predecessors enter the durable segment retirement catalog.
 Even without an answer from a predecessor, its checked successor identifies both ends of the predecessor’s range.

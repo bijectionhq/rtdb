@@ -2747,7 +2747,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     assert_eq!(floor.position, newest.through.0);
     assert_eq!(proof, Some(rtdb_history::lineage::restore::RestoreCutProof::DeclaredLoss));
 
-    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", successor))).unwrap();
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", successor).unwrap())).unwrap();
     cell.lose(&manifest).await;
     assert!(archive.birth().await.unwrap().is_none());
     let refused = second.fork_history().restore_floor(&successor_log, &observed).await.unwrap_err();
@@ -2786,7 +2786,7 @@ async fn a_parked_segment_stays_while_the_archive_lacks_its_records() {
     let coverage = cold.value.checkpoint().unwrap();
     assert!(archived(&cell, &log, &segment, coverage.through).await.is_ok());
 
-    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", DATABASE))).unwrap();
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", DATABASE).unwrap())).unwrap();
     cell.lose(&manifest).await;
     let refused = writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
@@ -2814,7 +2814,7 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
-    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD))).unwrap();
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD).unwrap())).unwrap();
     cell.lose(&manifest).await;
     let coverage = cold.value.checkpoint().unwrap();
     let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();

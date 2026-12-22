@@ -3671,7 +3671,6 @@ mod tests {
             pin::Pin,
             task::{Context, Poll},
         };
-        use rtdb_blob::key::ObjectKey;
         use rtdb_reclaim_ledger::held_answers::HeldAnswers;
         use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
         use rtdb_cell::seat::Seat;
@@ -3858,7 +3857,7 @@ mod tests {
             section_after: None,
         };
         let wire_query = rtdb_adapter_api::typed::query_to_wire(&point_query, None).unwrap();
-        let held_prefix = ObjectKey::new(HeldAnswers::prefix(db_uuid)).unwrap();
+        let held_prefix = HeldAnswers::prefix(db_uuid).unwrap().into_key();
 
         // 1. A non-transactional read (the default) returns exact rows with empty recorded_answer/answer_recipe and holds no witness.
         let omitted_reply = client.read(Request::new(proto::ReadRequest {

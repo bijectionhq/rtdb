@@ -208,7 +208,8 @@
     "proof::pages::ReadSince::follows": "rust/crates/blob/src/object/gathering.rs",
     "proof::gathering::gathered": "verification/verus/page_reach/gathering.rs",
     "proof::gathering::partial_is_refused": "verification/verus/page_reach/gathering.rs",
-    "proof::gathering::follows": "verification/verus/page_reach/gathering.rs"
+    "proof::gathering::follows": "verification/verus/page_reach/gathering.rs",
+    "proof::owned::one_owner": "verification/verus/page_reach/owned.rs"
   },
   "controls": {
     "a_place_is_the_other_reading": {
@@ -2114,6 +2115,23 @@
         {
           "file": "rust/crates/blob/src/object/gathering.rs",
           "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_directory": {
+      "defect": "Take an object of another directory of the same length for one of this directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": " && starts(raw, base)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "below",
           "category": "postcondition not satisfied"
         }
       ]

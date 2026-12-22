@@ -2641,8 +2641,8 @@ async fn a_patch_that_a_fork_beside_a_loss_takes_up_after_the_first_walk_stays()
         let stored = patches(&cell, CHILD).await;
         assert!(stored > 0, "the successor's erase patched the fork's file, and no other file holds the row");
         // What an archived and retired erase leaves. Its patches stay, and the ledger holds the disposal no more.
-        let [entries, ..] = rtdb_erase_ledger::erase_ledger::prefixes(cell.storage.domain_name(), CHILD);
-        for entry in cell.store.list(Some(&rtdb_blob::key::ObjectKey::new(entries).unwrap())).await.unwrap() {
+        let [entries, ..] = rtdb_erase_ledger::erase_ledger::prefixes(cell.storage.domain_name(), CHILD).unwrap();
+        for entry in cell.store.list(Some(entries.key())).await.unwrap() {
             cell.lose(&entry.key).await;
         }
 
@@ -3962,7 +3962,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
         if matches!(root, Ok(ColdRoot::Root(root)) if root.through.0 == end) { cell.lose(&key).await; }
     }
     let manifest = rtdb_blob::key::ObjectKey::new(format!(
-        "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
+        "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE).unwrap(),
     )).unwrap();
     let mut empty = b"RTDB-SEAL-INDEX\x02".to_vec();
     empty.extend_from_slice(&0_u64.to_be_bytes());
@@ -4047,7 +4047,7 @@ async fn a_disposal_over_damaged_root_objects_waits_for_certification_and_then_r
         };
         assert!(rooted < end);
         let manifest = rtdb_blob::key::ObjectKey::new(format!(
-            "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
+            "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE).unwrap(),
         )).unwrap();
         cell.plant(&manifest, sealing(&[])).await;
 
@@ -4358,7 +4358,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     };
     assert!(rooted < end, "the newest root left folds generations only through {rooted}, short of the end {end}");
     let manifest = rtdb_blob::key::ObjectKey::new(format!(
-        "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
+        "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE).unwrap(),
     )).unwrap();
     cell.plant(&manifest, sealing(&[])).await;
     async fn stored(store: &UnitStore) -> BTreeSet<rtdb_blob::key::ObjectKey> {

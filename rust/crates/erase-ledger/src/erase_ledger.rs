@@ -14,7 +14,7 @@
 
 use rtdb_typed::held_losses::HeldLosses;
 use rtdb_value::coord::HOME_OWNER;
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -275,9 +275,10 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`: its entries, their pages, and its puncture records.
-pub fn prefixes(domain: &str, issuer: Uuid) -> [String; 3] {
-    [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
-        punctured_prefix(domain, issuer)]
+pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 3]> {
+    let directory = |path: String| ScopedObjectPath::directory(issuer, path);
+    Ok([directory(entries(domain, issuer))?, directory(format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()))?,
+        directory(punctured_prefix(domain, issuer))?])
 }
 
 /// How a refresh reads an ancestor's masking mark.

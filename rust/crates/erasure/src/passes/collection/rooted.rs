@@ -60,7 +60,7 @@ impl Reclamation<'_> {
 
     /// Keep the tag on a provisional object so fencing its writer leaves an orphan candidate.
     pub(super) async fn root_custody(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<RootCustody> {
-        if !key.as_str().starts_with(&format!("db/{db}/roots/")) {
+        if !key.is_under(&durable_roots::roots_prefix_key(db)?) {
             return Ok(RootCustody::Unheld);
         }
         // The name says which root this is. An object of a root that nothing holds goes even when it cannot be read.

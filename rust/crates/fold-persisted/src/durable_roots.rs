@@ -1234,13 +1234,9 @@ impl RootRef {
     }
 }
 
-fn roots_prefix(db: Uuid) -> String {
-    format!("db/{db}/roots")
-}
-
 /// The prefix every root object of `db` is named under.
 pub fn roots_prefix_key(db: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(roots_prefix(db))?)
+    Ok(rtdb_unit_store::passthrough::Passthrough::roots(db)?)
 }
 
 /// Birth is a single assignment before any writer exists, including for retries of a database creation.
@@ -1265,7 +1261,7 @@ fn publication_name(catalog: [u8; 32], bytes: &[u8]) -> String {
 
 /// The prefix every root object of `db` at `through` is named under, whichever writer published it.
 fn position_prefix(db: Uuid, through: Lsn) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
+    Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix_key(db)?, through.0))?)
 }
 
 /// The position a root object's name records, `None` for a key that names no root object of `db`.
@@ -1309,7 +1305,7 @@ fn names_birth(db: Uuid, key: &ObjectKey) -> bool {
 }
 
 fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
-    let rest = key.as_str().strip_prefix(&roots_prefix(db))?.strip_prefix('/')?;
+    let rest = key.as_str().strip_prefix(roots_prefix_key(db).ok()?.as_str())?.strip_prefix('/')?;
     if rest == rtdb_unit_store::passthrough::BIRTH_ROOT_NAME {
         return Some((Lsn(0), None));
     }

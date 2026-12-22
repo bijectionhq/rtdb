@@ -1,6 +1,6 @@
 //! The kept evidence for adapter cuts and restore retries under one disposal prefix.
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use logkeeper_contract::Replication;
@@ -11,17 +11,21 @@ use rtdb_value::{coord::Version, error::Result};
 use uuid::Uuid;
 
 /// Everything `database` keeps here, which its disposal sweeps.
-pub fn prefix(domain: &str, database: Uuid) -> String {
+pub fn prefix(domain: &str, database: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::directory(database, directory(domain, database))?)
+}
+
+pub(crate) fn directory(domain: &str, database: Uuid) -> String {
     format!("data/{domain}/adapter-seals/{}", database.simple())
 }
 
 /// Whether the database keeps this object's evidence independently of its current root.
 pub fn owns(domain: &str, database: Uuid, key: &ObjectKey) -> bool {
-    key.as_str().strip_prefix(&prefix(domain, database)).is_some_and(|tail| tail.starts_with('/'))
+    key.as_str().strip_prefix(&directory(domain, database)).is_some_and(|tail| tail.starts_with('/'))
 }
 
 fn restore_key(domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restores/{}", prefix(domain, database), crate::collection::hex(retry)))?)
+    Ok(ObjectKey::new(format!("{}/restores/{}", directory(domain, database), crate::collection::hex(retry)))?)
 }
 
 pub async fn restore(store: &UnitStore, domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<Option<Bytes>> {
@@ -33,11 +37,11 @@ pub async fn record_restore(store: &UnitStore, domain: &str, database: Uuid, ret
 }
 
 fn restore_opening_key(domain: &str, database: Uuid, at: Lsn) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restore-openings/{:020}", prefix(domain, database), at.0))?)
+    Ok(ObjectKey::new(format!("{}/restore-openings/{:020}", directory(domain, database), at.0))?)
 }
 
 fn restore_version_key(domain: &str, database: Uuid, version: Version) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restore-versions/{:020}", prefix(domain, database), version.0))?)
+    Ok(ObjectKey::new(format!("{}/restore-versions/{:020}", directory(domain, database), version.0))?)
 }
 
 /// Resolves a version through the retained restore index and checks the signed opening at the resulting LSN.

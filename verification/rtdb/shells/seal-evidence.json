@@ -325,7 +325,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "disposal sweeps the database kept seal prefix": "let\\s*mut\\s*objects\\s*=\\s*vec!\\[[\\s\\S]*?rtdb_reclaim_ledger::receipt_seals::prefix\\(domain,\\s*database\\),[\\s\\S]*?objects_and_claims:\\s*list\\(store,\\s*objects\\)\\.await\\?,"
+        "disposal sweeps the database kept seal prefix": "let\\s*mut\\s*objects\\s*=\\s*vec!\\[[\\s\\S]*?rtdb_reclaim_ledger::receipt_seals::prefix\\(domain,\\s*database\\)\\?,[\\s\\S]*?objects_and_claims:\\s*list\\(store,\\s*objects\\)\\.await\\?,"
       }
     },
     {

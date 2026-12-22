@@ -9052,7 +9052,7 @@ mod covering_scan_tests {
         // Verify `record_answers = false` performs zero HeldAnswers PUTs, while `record_answers = true`
         // produces the exact same columnar batch and seals/persists its HeldAnswers custody record.
         let db_uuid = uuid::Uuid::from_bytes(db_id);
-        let held_prefix = ObjectKey::new(rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(db_uuid)).unwrap();
+        let held_prefix = rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(db_uuid).unwrap().into_key();
         let kms: Arc<dyn rtdb_keys::KeyService> = Arc::new(
             rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("read-tokens-test").unwrap(), &rtdb_effects::system::effects())
                 .await

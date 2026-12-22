@@ -13,7 +13,7 @@ use rtdb_reclaim::{
 };
 use std::{collections::BTreeSet, sync::Mutex};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -506,18 +506,19 @@ impl DisposalInventory {
     }
 }
 
-/// Exactly the owned prefixes the disposal sweep is responsible for.
+/// Exactly the owned prefixes the disposal sweep is responsible for. Each is a directory of `database` alone, so the sweep is
+/// handed no other database's object.
 pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -> Result<DisposalInventory> {
     let mut objects = vec![
-        page_directory(database_id(database))?.to_string(),
-        format!("~rtdb-v1/{}", database.simple()),
-        format!("db/{database}"),
-        rtdb_reclaim_ledger::receipt_seals::prefix(domain, database),
-        rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database),
+        ScopedObjectPath::directory(database, page_directory(database_id(database))?.as_str())?,
+        ScopedObjectPath::directory(database, format!("~rtdb-v1/{}", database.simple()))?,
+        ScopedObjectPath::directory(database, format!("db/{database}"))?,
+        rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?,
+        rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?,
     ];
-    objects.extend(CollectionRecords::sweep_prefixes(database));
-    let progress = crate::progress::EraseProgressRecords::disposal_prefixes(domain, database);
-    let ledger = [crate::passes::erasure::patch_prefix(domain, database)];
+    objects.extend(CollectionRecords::sweep_prefixes(database)?);
+    let progress = crate::progress::EraseProgressRecords::disposal_prefixes(domain, database)?;
+    let ledger = [ScopedObjectPath::directory(database, crate::passes::erasure::patch_prefix(domain, database))?];
     Ok(DisposalInventory {
         objects_and_claims: list(store, objects).await?,
         progress: list(store, progress).await?,
@@ -525,12 +526,12 @@ pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -
     })
 }
 
-async fn list(store: &UnitStore, prefixes: impl IntoIterator<Item = String>) -> Result<Vec<ObjectKey>> {
+async fn list(store: &UnitStore, directories: impl IntoIterator<Item = ScopedObjectPath>) -> Result<Vec<ObjectKey>> {
     let mut keys = std::collections::BTreeSet::new();
-    for prefix in prefixes {
-        let directory = ObjectKey::new(prefix)?;
-        keys.extend(store.unsettled_admissions(&directory).await?);
-        keys.extend(store.list(Some(&directory)).await?.into_iter().map(|object| object.key));
+    for directory in directories {
+        let admitted = store.unsettled_admissions(directory.key()).await?;
+        let stored = store.list(Some(directory.key())).await?.into_iter().map(|object| object.key);
+        for key in admitted.into_iter().chain(stored) { keys.insert(directory.admit(key)?); }
     }
     Ok(keys.into_iter().collect())
 }
@@ -564,10 +565,10 @@ mod tests {
         store.admit_object(&root).await.unwrap();
         store.admit_object(&sibling).await.unwrap();
         assert!(!inventory(&store, "domain", db).await.unwrap().is_empty());
-        let prefix = format!("db/{db}");
-        assert!(store.list(Some(&ObjectKey::new(&prefix).unwrap())).await.unwrap().is_empty());
-        assert_eq!(list(&store, [prefix]).await.unwrap(), [root, sibling]);
-        assert!(list(&store, [format!("db/{}", Uuid::nil())]).await.unwrap().is_empty());
+        let [own, other] = [db, Uuid::nil()].map(|db| ScopedObjectPath::directory(db, format!("db/{db}")).unwrap());
+        assert!(store.list(Some(own.key())).await.unwrap().is_empty());
+        assert_eq!(list(&store, [own]).await.unwrap(), [root, sibling]);
+        assert!(list(&store, [other]).await.unwrap().is_empty());
     }
 
     /// Unrun. The three orders in which a disposal once found nobody while a fork was about to read.

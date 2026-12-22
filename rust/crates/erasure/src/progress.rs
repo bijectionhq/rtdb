@@ -6,7 +6,7 @@
 //! key name, and decodes the canonical CBOR body. Any malformed key, opening error, digest mismatch,
 //! or decode failure aborts the pass.
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
@@ -535,10 +535,10 @@ impl<'a> EraseProgressRecords<'a> {
 
     /// Every prefix `issuer`'s erase ledger and erase progress live under in `domain`, swept by disposal once no
     /// descendant reads it.
-    pub(crate) fn disposal_prefixes(domain: &str, issuer: Uuid) -> Vec<String> {
-        let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer));
-        prefixes.push(Self::issuer_prefix(domain, issuer));
-        prefixes
+    pub(crate) fn disposal_prefixes(domain: &str, issuer: Uuid) -> Result<Vec<ScopedObjectPath>> {
+        let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer)?);
+        prefixes.push(ScopedObjectPath::directory(issuer, Self::issuer_prefix(domain, issuer))?);
+        Ok(prefixes)
     }
 
     fn position_prefix(&self, issuer: Uuid, position: u64) -> String {
@@ -876,9 +876,10 @@ mod tests {
     #[test]
     fn disposal_sweeps_the_erase_ledger_and_erase_progress_prefixes_only() {
         let issuer = Uuid::from_u128(1);
-        let mut expected = Vec::from(erase_ledger::prefixes("test", issuer));
+        let mut expected = Vec::from(erase_ledger::prefixes("test", issuer).unwrap().map(|prefix| prefix.to_string()));
         expected.push(EraseProgressRecords::issuer_prefix("test", issuer));
-        assert_eq!(EraseProgressRecords::disposal_prefixes("test", issuer), expected);
+        let swept: Vec<_> = EraseProgressRecords::disposal_prefixes("test", issuer).unwrap().iter().map(ToString::to_string).collect();
+        assert_eq!(swept, expected);
     }
 
     #[tokio::test]

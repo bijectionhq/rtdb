@@ -3922,7 +3922,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
              "|| self.has_final_retirement(database).await?", ""),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
-             '|| !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()', ""),
+             '|| !self.store.list(Some(&Passthrough::roots(database)?)).await?.is_empty()', ""),
             ("terminal disposal and declared loss check the exact last identity",
              "ended_log_deadline(end, lost, &retirements, None)",
              "ended_log_deadline(end, retirements[0].0, &retirements, None)"),

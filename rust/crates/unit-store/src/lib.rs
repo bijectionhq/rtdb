@@ -16,6 +16,7 @@ pub mod memory;
 pub mod object_store;
 pub mod page_view;
 pub mod passthrough;
+pub mod scoped_path;
 pub mod publication;
 pub mod errors;
 pub mod ephemeral;
