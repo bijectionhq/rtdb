@@ -292,6 +292,8 @@ pub enum ConflictKind {
     ForkAttachSelected,
     /// The fork's disposition already discarded it.
     ForkDiscardSelected,
+    /// The child id of a fork is spent: no fork exists under it and none ever will. The caller plans another id.
+    ForkIdSpent,
     /// The census read fence advanced past a batch's commit time: the writer resolves the batch again.
     ReadFenceAdvanced,
     /// A derived publication was planned before an entry an erase ledger of its lineage chain now holds: it is planned
@@ -570,6 +572,7 @@ impl Kind {
                 | ConflictKind::ForkNeverAdmitted
                 | ConflictKind::ForkAttachSelected
                 | ConflictKind::ForkDiscardSelected
+                | ConflictKind::ForkIdSpent
                 | ConflictKind::ReadFenceAdvanced
                 | ConflictKind::LedgerOvertaken
                 | ConflictKind::ClockRefused
@@ -778,6 +781,7 @@ impl Kind {
             Self::Conflict(ConflictKind::ForkNeverAdmitted) => "rtdb.error/conflict-fork-never-admitted",
             Self::Conflict(ConflictKind::ForkAttachSelected) => "rtdb.error/conflict-fork-attach-selected",
             Self::Conflict(ConflictKind::ForkDiscardSelected) => "rtdb.error/conflict-fork-discard-selected",
+            Self::Conflict(ConflictKind::ForkIdSpent) => "rtdb.error/conflict-fork-id-spent",
             Self::Conflict(ConflictKind::ReadFenceAdvanced) => "rtdb.error/conflict-read-fence-advanced",
             Self::Conflict(ConflictKind::LedgerOvertaken) => "rtdb.error/conflict-ledger-overtaken",
             Self::Conflict(ConflictKind::ClockRefused) => "rtdb.error/conflict-clock-refused",
@@ -1413,6 +1417,7 @@ mod tests {
             Kind::Conflict(ConflictKind::ForkNeverAdmitted),
             Kind::Conflict(ConflictKind::ForkAttachSelected),
             Kind::Conflict(ConflictKind::ForkDiscardSelected),
+            Kind::Conflict(ConflictKind::ForkIdSpent),
             Kind::Unsupported(UnsupportedKind::BehindSchema),
         ];
         for leaf in leaves {

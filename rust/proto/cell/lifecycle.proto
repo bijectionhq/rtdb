@@ -244,6 +244,10 @@ enum LifecycleMode {
 // Replay requires the original request, including feed_key, and can recover a receipt from an already sealed birth.
 // An admitted request still awaiting a birth seal returns Unavailable on replay. Replay never orders or wakes the child.
 // An expired key always returns ForkNeverAdmitted, including in ORDER mode.
+// ForkIdSpent is final for the child id itself: the child was fenced before birth or ended, so no fork exists under
+// ForkReply.database_id and none ever will. A new retry key does not help. Choose another child id.
+// A fork gets it when the parent takes no more forks, and a replay gets it once an ordered attempt settled it.
+// Until RTDB can prove it, the reply is the refusal of that one attempt, and the same request may still succeed.
 
 message ForkRequest {
   reserved 1, 3, 4, 9, 10, 12;

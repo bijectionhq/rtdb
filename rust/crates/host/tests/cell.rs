@@ -3070,6 +3070,76 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
     }
 }
 
+// A fork whose parent was dropped, retried under one child id until the parent's disposal closes it, and after.
+// Setup: one cell, one parked parent, dropped, with an exact cut to fork. Another attempt under the same child id opened its
+//    edge before the disposal and stalled.
+// Actions and assertions:
+// 1. While the parent still opens edges, the refusal is that of one attempt and the child's head slot stays free.
+// 2. Once it opens none, the answer is that the id is spent, and the head slot holds an unborn fence.
+// 3. A retry, a replay and a new node after a crash say the same.
+// 4. The stalled attempt links and still gets no head. The disposals of both databases finish and spend the id.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so() {
+    use rtdb_cell::lifecycle::desk::LifecycleRead;
+    use rtdb_cell_records::errors::FORK_ID_SPENT;
+    use rtdb_lineage::lineage;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
+    node.park(parent).await.unwrap();
+    let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
+    let fork = PreparedFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
+        parent,
+        cut: rtdb_value::coord::TerminalCut { position, time_micros: Some(time) },
+        evidence,
+        filter: None,
+        feed_key: b"range-child".to_vec(),
+        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        expires_at: now_micros().div_euclid(1_000) + 60_000,
+        custody_edep: None,
+    };
+    let child = Db(uuid::Uuid::new_v4());
+    let objects = cell.objects();
+    let stalled = uuid::Uuid::new_v4();
+    lineage::open_birth_edge(&objects, parent.0, child.0, now_micros(), stalled, i64::MAX, None).await.unwrap();
+    assert!(matches!(node.drop_db(parent, "parent").await.unwrap(), LifecycleOutcome::Dropped { .. }));
+
+    let slot = |node: &Node| node.log().database(child.0);
+    let mut answered = None;
+    for _ in 0..20 {
+        let closed = lineage::lineage(&objects, parent.0).await.unwrap().opens_no_edge();
+        let refused = node.acts().prepare_fork(child, fork.clone()).await.unwrap_err();
+        if refused.code == FORK_ID_SPENT { answered = Some(refused); break; }
+        assert!(!closed, "a closed parent makes the refusal final: {refused:?}");
+        assert!(matches!(slot(&node).head().await, Err(logkeeper_contract::Refusal::NotFound)), "an open refusal fences nothing");
+        node.dispose_due().await.unwrap();
+    }
+    assert!(answered.expect("the disposal closes the parent").message.unwrap().contains(&child.to_string()));
+    assert!(matches!(slot(&node).head().await, Err(logkeeper_contract::Refusal::RetiredUnborn { .. })));
+    assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap_err().code, FORK_ID_SPENT);
+    assert_eq!(node.acts().read(LifecycleRead::ForkBirth { child, log_cut: None }).await.unwrap_err().code, FORK_ID_SPENT);
+
+    node.kill().await;
+    let node = cell.start_node().await.unwrap();
+    // The stalled attempt still owns its edge, so it can link. Its child has no head slot to be born in.
+    let linked = lineage::record_child(&objects, parent.0, child.0, lineage::Birth::fork(position, None, None), None).await;
+    assert!(linked.is_ok() || linked.unwrap_err().code == rtdb_lineage::errors::LINEAGE_UNLINKED);
+    assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap_err().code, FORK_ID_SPENT);
+    lineage::close_birth_edge(&objects, parent.0, child.0, stalled).await.unwrap();
+    wait_for_storage_disposal(&cell, &node, &[parent]).await;
+    for _ in 0..20 {
+        if lineage::lineage(&objects, child.0).await.unwrap().is_spent() { break; }
+        node.dispose_due().await.unwrap();
+    }
+    assert!(lineage::lineage(&objects, child.0).await.unwrap().is_spent());
+    assert_eq!(node.acts().prepare_fork(child, fork).await.unwrap_err().code, FORK_ID_SPENT, "and after both are gone");
+    node.kill().await;
+}
+
 async fn wait_for_storage_disposal(cell: &Cell, node: &Node, databases: &[Db]) {
     let objects = cell.objects();
     let disposal = CollectionRecords::new(&objects);

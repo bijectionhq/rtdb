@@ -246,6 +246,14 @@ impl HeadAuthority for NodeHeads {
         self.within_birth_attempt(self.seats.prepare_fork(child, &fork)).await
     }
 
+    async fn fork_id_spent(&self, child: Db) -> Result<bool> {
+        Ok(self.seats.lineage_spent(child).await? || self.heads.birth_slot(child).await?.is_over())
+    }
+
+    async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool> {
+        self.seats.forks_no_more(parent, child).await
+    }
+
     async fn require_unused_media(&self, db: Db) -> Result<()> {
         self.seats.require_unused_media(db).await
     }

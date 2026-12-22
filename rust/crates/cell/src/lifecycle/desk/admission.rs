@@ -249,14 +249,6 @@ impl LifecycleDesk {
             let window = self.policy.resolve(*history_window)?;
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
                 |_, _, _| async move {
-                    if self.records.fork_disposition(pool_ref, *child).await?.is_some_and(|state| {
-                        matches!(state.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
-                    }) {
-                        return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
-                    }
-                    let terms = self.records.birth_terms(&self.cell, *parent_db).await?.fork(*statement, *audience)
-                        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_STATEMENT,
-                            "A fork for its source's audience keeps its birth statement, and one for another audience sends its own"))?;
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
                         custody_edep: *custody_edep,
@@ -268,7 +260,8 @@ impl LifecycleDesk {
                         feed_key: feed_key.clone(),
                         window,
                         expires_at,
-                        terms,
+                        statement: *statement,
+                        audience: *audience,
                         purpose: *purpose,
                     }, budget).await
                 },

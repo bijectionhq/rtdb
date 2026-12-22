@@ -3299,6 +3299,28 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, (replacement,))
 
+    def test_a_fork_refusal_is_final_only_over_a_spent_id(self):
+        for law, original, mutant in (
+            ("a refused fork is final only after its id is spent or its head slot is fenced",
+             "if !self.heads.forks_no_more(parent, child).await? { return Ok(false); }", ""),
+            ("a fork never fences an id that another birth planned",
+             "named.value.fork_source.as_ref().is_none_or(|source| source.parent != parent)", "false"),
+            ("an occupied head slot leaves the refusal of the attempt",
+             "AbandonedUnborn::Occupied => Ok(false),", "AbandonedUnborn::Occupied => Ok(true),"),
+            ("every refused preparation asks whether its id is spent",
+             "Err(refused) => Err(self.refused_fork(child, parent, refused).await),\n            prepared => prepared,",
+             "prepared => prepared,"),
+            ("a parent forks no more only when it is closed and no image can be adopted",
+             "\n            && rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await?.is_none())", ")"),
+            ("only an unborn fence or a drop ends a head slot for every fork",
+             "_ => BirthSlot::Held,", "_ => BirthSlot::Dropped,"),
+            ("a free or held head slot leaves an id unspent",
+             "Self::Fenced | Self::Dropped)", "Self::Free | Self::Fenced | Self::Dropped)"),
+            ("a replay of a spent id says so and writes nothing",
+             "&& self.heads.fork_id_spent(child).await? {", "&& false {"),
+        ):
+            self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
+
     def test_expiry_keeps_recorded_outcomes_and_marks_unresolved_prior_use(self):
         move_law = "a Move returns its recorded outcome after publication and source cleanup across expiry"
         for shell, law, original, replacement in (

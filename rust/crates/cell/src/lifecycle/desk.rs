@@ -610,7 +610,10 @@ pub enum LifecycleAct {
         feed_key: Vec<u8>,
         window: Duration,
         expires_at: Millis,
-        terms: rtdb_history::lineage::BirthTerms,
+        /// As the request sent them. The act reads the parent's, so that a parent whose birth record is gone is refused
+        /// where the refusal can be made final.
+        statement: Option<rtdb_history::lineage::BirthStatement>,
+        audience: Option<rtdb_history::lineage::AudienceDigest>,
         purpose: rtdb_history::lineage::ForkPurpose,
     },
     Attach { name: Option<DatabaseName>, db: Db },

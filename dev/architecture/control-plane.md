@@ -94,6 +94,10 @@ A fork for its parent's audience is born with its parent's statement, and one fo
 Attach refuses `rtdb.multi/fork-audience` when the audience and ceilings it would bind have another digest.
 A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's statement, and the certified image carries it beside the birth access.
 No operation changes the audience or the statement of an existing database, and a destroyed database's id is never born again (`RTDB.Cell.FixedAudience`).
+A refused fork answers `rtdb.multi/fork-id-spent` (`ForkIdSpent`) once no fork can exist under its child id any more, and every retry and replay answers the same.
+It is judged after any refusal, from the child's lineage register and its create-only head slot, never from the attempt.
+When the parent opens no fork edge any more and no birth image of the child stands, the act fences that slot first, as the reservation timer does.
+Any other refusal says nothing about the id. After `ForkIdSpent` the caller forks under another id and has nothing to discard.
 RTDB does not check the statement against the audience: databases with different audiences may carry the same one.
 `ServingScope` answers the recorded class and that signed birth, and refuses when the birth's class, statement or audience digest differs from the record.
 No reply lists a database's members.

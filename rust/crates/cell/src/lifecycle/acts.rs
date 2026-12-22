@@ -370,6 +370,12 @@ pub trait HeadAuthority: Send + Sync {
     /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
     /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name.
     async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born>;
+    /// Whether no fork exists under `child` and none ever will: its lineage register spent the id, or its create-only head
+    /// slot holds an unborn fence or a drop. Each of them lasts. It writes nothing.
+    async fn fork_id_spent(&self, _child: Db) -> Result<bool> { Ok(false) }
+    /// Whether no later attempt can fork `parent` as `child`: the parent opens no fork edge any more, and no birth image of
+    /// `child` stands that a retry could still adopt. An attempt whose edge is open can still finish.
+    async fn forks_no_more(&self, _parent: Db, _child: Db) -> Result<bool> { Ok(false) }
     /// Refuses an id with a disposal tombstone or pre-existing birth media before recording a genesis claim.
     async fn require_unused_media(&self, db: Db) -> Result<()>;
     /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.

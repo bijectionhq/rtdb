@@ -178,6 +178,22 @@ impl Seats {
         self.born(child, adopted).await
     }
 
+    /// Whether `db`'s lineage register spent its id.
+    pub async fn lineage_spent(&self, db: Db) -> Result<bool> {
+        let buffers = self.databases.opener().buffers();
+        let store = buffers.object_store();
+        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?.is_spent())
+    }
+
+    /// Whether `parent` opens no fork edge any more and `child` has no birth image. A child with one is linked, and a
+    /// retry adopts it whatever became of the parent ([`Self::prepared_fork_image`]).
+    pub async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool> {
+        let buffers = self.databases.opener().buffers();
+        let store = buffers.object_store();
+        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), parent.0).await?.opens_no_edge()
+            && rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await?.is_none())
+    }
+
     /// Arms the attempt-scoped due item that closes `child`'s edge on `parent` once keeper time passes its deadline,
     /// and immediately opens the [`EdgeOwner::BirthAttempt`] edge on `parent`'s lineage manifest.
     /// No crash or stall past the bound can leave an unowned edge: the due item never deletes itself before keeper time

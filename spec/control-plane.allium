@@ -2028,6 +2028,11 @@ rule AttachPublishesAReservedFork {
     -- The slots and child origin precede the single reaction checkpoint in the Cold birth.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.
+    -- ForkIdSpent says that no fork exists under the child id of the reply and that none ever will. It is final: every retry, under any key that has not expired, and every replay gets it again (RTDB.Erase.ForkRefusal.a_final_refusal_lasts).
+    -- It is read from what lasts: the child's lineage register spent the id, or its create-only head slot holds an unborn fence or a drop. So a crash or a lost reply does not change it.
+    -- A fork whose parent opens no fork edge any more fences the child's head slot before it answers so, unless the child's birth image stands, which a retry adopts, or the id is planned for another birth.
+    -- An attempt that still runs competes for the same slot. If it won, the child is born and the reply is the refusal of the one attempt.
+    -- Until then the reply says only what refused that attempt, and the same request may still succeed. A dropped parent opens edges until its disposal closes it.
     -- Fork disposition format 6 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
     -- Expired bars publication while the expiry owner retires an unborn slot or drops an installed head.
     -- Discarding and Discarded retain the exact order and target, including the filter and birth feed key.

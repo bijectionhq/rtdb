@@ -162,6 +162,9 @@ impl Lineage {
     /// Whether the id has ended or is about to: nothing is linked to it and nothing will be.
     pub fn is_spent(&self) -> bool { self.unlinked }
 
+    /// Whether no fork edge opens on the database any more, which lasts: its id is spent or [`close_to_readers`] closed it.
+    pub fn opens_no_edge(&self) -> bool { !self.membership().opens() }
+
     /// Whether the database is closed to readers and none is linked to it, which lasts ([`close_to_children`]).
     pub fn is_closed_and_free(&self) -> bool {
         let found = self.membership();

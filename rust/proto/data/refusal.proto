@@ -746,6 +746,10 @@ message Refusal {
     // MAY_HAVE_APPLIED: the request names another receipt anchor than the key's. Nothing was looked up or decided at the
     // anchor it names.
     Empty retry_another_place = 163;
+    // NOT_APPLIED: no fork exists under the child id that the reply names in database_id, and none ever will, under this
+    // or any other retry key. Answered only once that is final, and every retry gets it again. Fork under another child id.
+    // There is nothing to discard. It differs from fork_never_admitted, which says nothing about the id.
+    Empty fork_id_spent = 164;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

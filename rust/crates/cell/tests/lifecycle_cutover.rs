@@ -70,6 +70,8 @@ struct FakeHeads {
     loss_statuses: Mutex<BTreeMap<(Db, Db), LossSuccessorStatus>>,
     fork_time_lo: Mutex<i64>,
     wakes: Mutex<Vec<Db>>,
+    /// Databases that open no fork edge any more.
+    closed_parents: Mutex<BTreeSet<Db>>,
 }
 
 impl FakeHeads {
@@ -231,11 +233,24 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn prepare_fork(&self, child: Db, _: rtdb_cell_records::records::Rebuildable, fork: PreparedFork) -> Result<Born> {
+        if self.retired_unborn.lock().contains(&child) { return Err(Anomaly::gone("fenced")); }
+        if self.closed_parents.lock().contains(&fork.parent) && !self.births.lock().contains_key(&child) {
+            return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_UNLINKED, "closed"));
+        }
         self.events.lock().push(format!("prepare:{child}:pos={}:exp={}", fork.cut.position, fork.expires_at));
         self.heads.lock().entry(child).or_insert((1, fork.cut.position, 2, Standing::default()));
         let bytes = format!("fork-birth:{child}").into_bytes();
         self.births.lock().insert(child, bytes.clone());
         Ok(Born { version: 1, lsn: fork.cut.position, writer_epoch: 2, birth_bytes: bytes, loss_cut: None })
+    }
+
+    async fn fork_id_spent(&self, child: Db) -> Result<bool> {
+        Ok(self.retired_unborn.lock().contains(&child)
+            || matches!(self.heads.lock().get(&child), Some((_, _, _, Standing::Ended(TerminalDecision::Dropped { .. })))))
+    }
+
+    async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool> {
+        Ok(self.closed_parents.lock().contains(&parent) && !self.births.lock().contains_key(&child))
     }
 
     async fn require_unused_media(&self, db: Db) -> Result<()> {
@@ -712,6 +727,117 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
             }
         }
     }
+}
+
+/// A refused fork says that its child id is spent once no attempt can bear it, and says it again to every retry: under the
+/// same key after a lost reply, under a new key, and to a replay. Until then it says what refused the one attempt, and
+/// fences nothing.
+#[tokio::test]
+async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more() {
+    use rtdb_cell_records::errors::{CLASS_UNRECORDED, FORK_ID_SPENT};
+    use rtdb_cell_records::records::ForkSource;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Case { Open, Closed, ClosedWithoutRecord, OtherBirth, OtherFork, ImageStands, HeadStands, ChildDropped }
+    let stated = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+    let cell = Cell::new("c1");
+    let pool = Pool::new("p1");
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    for case in [Case::Open, Case::Closed, Case::ClosedWithoutRecord, Case::OtherBirth, Case::OtherFork, Case::ImageStands,
+        Case::HeadStands, Case::ChildDropped]
+    {
+        let (records, heads, acts, _, desk) = harness();
+        let (parent, child) = (Db(Uuid::from_u128(210)), Db(Uuid::from_u128(211)));
+        // An absent record is no proof by itself that the parent is gone.
+        if !matches!(case, Case::Open | Case::ClosedWithoutRecord) {
+            records.create_named(&cell, parent, &NamedRecord::new("orders", stated())).await.unwrap();
+        }
+        if !matches!(case, Case::Open) { heads.closed_parents.lock().insert(parent); }
+        match case {
+            Case::OtherBirth => { records.create_named(&cell, child, &NamedRecord::new("other", stated())).await.unwrap(); }
+            Case::OtherFork => {
+                records.create_named(&cell, child, &NamedRecord {
+                    fork_source: Some(ForkSource { parent: Db(Uuid::from_u128(212)), cut: TerminalCut { position: 1, time_micros: None } }),
+                    ..NamedRecord::at_birth(None, Some(stated()))
+                }).await.unwrap();
+            }
+            Case::ImageStands => { heads.births.lock().insert(child, b"image".to_vec()); }
+            Case::HeadStands => { heads.occupied_children.lock().insert(child); }
+            Case::ChildDropped => {
+                heads.heads.lock().insert(child, (4, 9, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 9 })));
+            }
+            Case::Open | Case::Closed | Case::ClosedWithoutRecord => {}
+        }
+        let request = LifecycleRequest::PrepareFork {
+            purpose: rtdb_history::lineage::ForkPurpose::Branch,
+            statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+            cut: TerminalCut { position: 9, time_micros: None }, evidence: b"seal".to_vec(),
+            filter: None, feed_key: b"feed".to_vec(), history_window: None,
+        };
+        let key = |name: &str| ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: name.into() };
+        // The reply to the first attempt is lost. The retry must learn the same from what lasts.
+        let lost = desk.admit(&caller, &key("range"), 1_000, request.clone()).await;
+        let retried = desk.admit(&caller, &key("range"), 1_010, request.clone()).await;
+        let renewed = desk.admit(&caller, &key("renewed"), 1_020, request.clone()).await;
+        let replayed = acts.read(LifecycleRead::ForkBirth { child, log_cut: None }).await;
+        match case {
+            Case::Closed | Case::ClosedWithoutRecord | Case::ChildDropped => {
+                for refused in [lost, retried, renewed] {
+                    let refused = refused.unwrap_err();
+                    assert_eq!(refused.code, FORK_ID_SPENT, "{case:?}");
+                    assert!(refused.message.as_deref().is_some_and(|text| text.contains(&child.to_string())), "{case:?}: it names the child");
+                }
+                assert_eq!(replayed.unwrap_err().code, FORK_ID_SPENT, "{case:?}");
+                let fenced = !matches!(case, Case::ChildDropped);
+                assert_eq!(heads.retired_unborn.lock().contains(&child), fenced, "{case:?}");
+                assert_eq!(*heads.unborn_disposals.lock(), if fenced { vec![child] } else { Vec::new() }, "{case:?}: one disposal");
+            }
+            Case::ImageStands => {
+                assert!(matches!(lost, Ok(LifecycleOutcome::Forked { child: born, .. }) if born == child), "a born child is adopted");
+                assert_eq!(retried.unwrap(), renewed.unwrap());
+                assert!(heads.retired_unborn.lock().is_empty());
+            }
+            Case::Open | Case::OtherBirth | Case::OtherFork | Case::HeadStands => {
+                let expected = if matches!(case, Case::Open) { CLASS_UNRECORDED } else { rtdb_lineage::errors::LINEAGE_UNLINKED };
+                for refused in [lost, retried, renewed] { assert_eq!(refused.unwrap_err().code, expected, "{case:?}"); }
+                assert_eq!(replayed.unwrap(), LifecycleReadAnswer::ForkBirth(None), "{case:?}");
+                assert!(heads.retired_unborn.lock().is_empty(), "{case:?}: an id that can still be born is not fenced");
+            }
+        }
+        if matches!(case, Case::Open) {
+            // The parent was only slow to appear. The same request forks it.
+            records.create_named(&cell, parent, &NamedRecord::new("orders", stated())).await.unwrap();
+            let forked = desk.admit(&caller, &key("range"), 1_030, request).await.unwrap();
+            assert!(forked.admits_fork(child));
+        }
+    }
+}
+
+/// The timer of an attempt that stopped ends the reservation. The move that asked for it then learns to take another id.
+#[tokio::test]
+async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spent() {
+    use rtdb_cell_records::errors::{FORK_DISCARD_SELECTED, FORK_ID_SPENT};
+
+    let (records, heads, acts, _, desk) = harness();
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let (parent, child) = (Db(Uuid::from_u128(220)), Db(Uuid::from_u128(221)));
+    records.create_named(&cell, parent, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "range".into() };
+    let request = LifecycleRequest::PrepareFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        cut: TerminalCut { position: 9, time_micros: None }, evidence: b"seal".to_vec(),
+        filter: None, feed_key: b"feed".to_vec(), history_window: None,
+    };
+    // The expiry won the reservation and stopped before it fenced the head slot: nothing is final but the reservation.
+    records.put_fork_disposition(&pool, child, None, &ForkDisposition::Expired).await.unwrap();
+    assert_eq!(desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err().code, FORK_DISCARD_SELECTED);
+    assert!(heads.retired_unborn.lock().is_empty());
+
+    assert!(acts.expire_fork(child).await.unwrap());
+    for _ in 0..2 { assert_eq!(desk.admit(&caller, &key, 1_010, request.clone()).await.unwrap_err().code, FORK_ID_SPENT); }
+    assert!(records.named(&cell, child).await.unwrap().is_none());
 }
 
 #[tokio::test]

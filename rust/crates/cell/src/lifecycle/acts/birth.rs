@@ -27,6 +27,11 @@ pub(super) fn birth_conflict(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
 
+pub(super) fn fork_id_spent(child: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT,
+        format!("{child} is spent: no fork exists under this id and none ever will; fork under another id"))
+}
+
 /// What a create births: its history window, class and census register.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Created {
@@ -184,7 +189,10 @@ impl LifecycleActs {
         window: Duration,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
-        self.fork_kept_by(parent, child, name, cut_position, filter, window, custody_edep, None).await
+        match self.fork_kept_by(parent, child, name, cut_position, filter, window, custody_edep, None).await {
+            Err(refused) => Err(self.refused_fork(child, parent, refused).await),
+            forked => forked,
+        }
     }
 
     /// [`Self::fork`], or with `kept_by` the fork that keeps the head this restore undoes.
@@ -263,14 +271,62 @@ impl LifecycleActs {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
             }
         }
-        let source = self.records.require_rebuildable(&self.cell, fork.parent).await?;
-        let prepared = {
+        let parent = fork.parent;
+        let prepared = async {
+            let source = self.records.require_rebuildable(&self.cell, parent).await?;
             let tenancy = self.residency.tenancy(child);
             let _turn = tenancy.lock_turn().await;
             self.prepare_fork_under_turn(child, &tenancy, source, fork).await
-        };
+        }.await;
+        match prepared {
+            Err(refused) => Err(self.refused_fork(child, parent, refused).await),
+            prepared => prepared,
+        }
+    }
 
-        prepared
+    /// What the birth of a fork of `parent` signs.
+    pub(super) async fn fork_terms(
+        &self, parent: Db, statement: Option<BirthStatement>, audience: Option<rtdb_history::lineage::AudienceDigest>,
+    ) -> Result<rtdb_history::lineage::BirthTerms> {
+        self.records.birth_terms(&self.cell, parent).await?.fork(statement, audience)
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_STATEMENT,
+                "A fork for its source's audience keeps its birth statement, and one for another audience sends its own"))
+    }
+
+    /// The answer to a fork of `parent` as `child` that `refused` ended. It is
+    /// [`FORK_ID_SPENT`](rtdb_cell_records::errors::FORK_ID_SPENT) once no fork can exist under `child`, and `refused`
+    /// otherwise, also when that could not be settled. The answer is read from what lasts and never from this attempt, so
+    /// a retry after a crash or a lost reply gets the same one.
+    pub(super) async fn refused_fork(&self, child: Db, parent: Db, refused: Anomaly) -> Anomaly {
+        match self.spend_refused_fork(child, parent).await {
+            Ok(true) => fork_id_spent(child),
+            Ok(false) | Err(_) => refused,
+        }
+    }
+
+    /// Whether `child` is spent, after fencing it when its parent forks no more. An attempt that still runs under `child`
+    /// and this one compete for the create-only head slot: either it has its head and `child` is not spent, or no
+    /// attempt gets one any more.
+    async fn spend_refused_fork(&self, child: Db, parent: Db) -> Result<bool> {
+        let tenancy = self.residency.tenancy(child);
+        let _turn = tenancy.lock_turn().await;
+        if self.heads.fork_id_spent(child).await? { return Ok(true); }
+        if !self.heads.forks_no_more(parent, child).await? { return Ok(false); }
+        // The id may be planned for another birth, whose head slot this is.
+        if let Some(named) = self.records.named(&self.cell, child).await?
+            && (named.value.fork_source.as_ref().is_none_or(|source| source.parent != parent)
+                || named.value.fork_reservation_pool.as_ref().is_some_and(|pool| pool != &self.pool))
+        {
+            return Ok(false);
+        }
+        match self.heads.retire_abandoned_unborn(child).await? {
+            AbandonedUnborn::Occupied => Ok(false),
+            // The timer of an attempt that wrote anything arms the same disposal when this one does not.
+            AbandonedUnborn::Retired => {
+                self.heads.arm_unborn_disposal(child).await?;
+                Ok(true)
+            }
+        }
     }
 
     async fn prepare_fork_under_turn(
@@ -279,7 +335,7 @@ impl LifecycleActs {
         if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|state| {
             matches!(state.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
         }) {
-            return Err(Anomaly::gone("Discard owns the reserved fork"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
         }
         let parent = fork.parent;
         let cut = fork.cut;

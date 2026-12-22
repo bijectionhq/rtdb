@@ -400,6 +400,24 @@ pub(in crate::lifecycle) fn seal_unsettled(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, format!("{db}: the log could not settle a seal's outcome; retry"))
 }
 
+/// What a database's create-only head slot says about a birth under its id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BirthSlot {
+    /// Nothing was born, and an attempt can still be.
+    Free,
+    /// A head stands. A sealed, split or lost database names a successor, and one that moved lives in its new pool.
+    Held,
+    /// Fenced before birth, for good.
+    Fenced,
+    /// Born and dropped, for good.
+    Dropped,
+}
+
+impl BirthSlot {
+    /// Whether no database lives under the id and none ever will.
+    pub fn is_over(self) -> bool { matches!(self, Self::Fenced | Self::Dropped) }
+}
+
 /// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
 /// or a head already exists for it (so its discard verifies the birth and ends it by drop).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -941,6 +959,19 @@ impl PoolHeads {
                 }
                 Ok(RetireOutcome::Occupied)
             }
+        }
+    }
+
+    /// What `db`'s create-only head slot holds.
+    pub async fn birth_slot(&self, db: Db) -> Result<BirthSlot> {
+        match self.log(db).head().await {
+            Ok(head) => Ok(match &head.value {
+                Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty() => BirthSlot::Dropped,
+                _ => BirthSlot::Held,
+            }),
+            Err(Refusal::RetiredUnborn { .. }) => Ok(BirthSlot::Fenced),
+            Err(Refusal::NotFound) => Ok(BirthSlot::Free),
+            Err(error) => Err(log_error(error)),
         }
     }
 

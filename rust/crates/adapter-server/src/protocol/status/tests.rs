@@ -197,6 +197,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::AppendEnvelopeExceeded(Empty {}),
         Reason::ForkAttachSelected(Empty {}),
         Reason::ForkDiscardSelected(Empty {}),
+        Reason::ForkIdSpent(Empty {}),
         Reason::PoolHeadReplayHistoryLoss(refusal::PoolHeadReplayHistoryLoss {
             interval: None,
         }),
