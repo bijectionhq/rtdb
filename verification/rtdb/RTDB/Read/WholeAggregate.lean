@@ -15,7 +15,8 @@ cursor at one cut, merged in page order, they are those of the whole answer.
   of a cursor (`WholeAnswer.Reads`).
 * `each_group_exactly_once`: the groups are the keys of the rows, each once.
 * An index prefix that stands for several rows is folded with their count: `total_repeated`, `repeated`.
-* `an_ordered_walk_finds_the_minimum`: the first present value of an ordered range is its minimum.
+* `an_ordered_walk_finds_the_minimum`: the first present value of an ordered range is its minimum. `a_live_minimum`
+  takes the least over the ranges of a read, and `a_greater_value_changes_nothing` lets a walk stop early.
 * `a_null_sum_beside_an_extremum_overflowed`: a native sum is null both without an input and past its range. A minimum
   over the same column tells the two apart.
 
@@ -332,6 +333,38 @@ theorem an_ordered_walk_finds_the_minimum {xs : List (Option α)} {v : α} {rest
   unfold extremum
   rw [walked, List.foldl_cons, step_none]
   exact the_first_stays order v rest later
+
+/-- A live minimum over several ranges: the first present value of each, joined in turn, is the minimum of them all. An
+entry whose rows are all dead or hidden is absent here (Rust `ordered_minimum` counts its live rows). -/
+theorem a_live_minimum (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans : ∀ a b c, order a b ≠ .gt → order b c ≠ .gt → order a c ≠ .gt) :
+    ∀ (ranges : List (List (Option α))) (before : List (Option α)),
+      (∀ range, range ∈ ranges → (present range).Pairwise fun a b => order b a ≠ .lt) →
+      ranges.foldl (fun held range => keep order true held (present range).head?) (extremum order true before) =
+        extremum order true (before ++ ranges.flatten)
+  | [], before, _ => by simp
+  | range :: rest, before, sorted => by
+    have first : (present range).head? = extremum order true range := by
+      cases walked : present range with
+      | nil =>
+        unfold extremum
+        rw [walked]
+        rfl
+      | cons v later =>
+        have ordered := sorted range List.mem_cons_self
+        rw [walked] at ordered
+        exact (an_ordered_walk_finds_the_minimum order walked (List.pairwise_cons.mp ordered).1).symm
+    rw [List.foldl_cons, first, ← extremum_append order antisymm trans,
+      a_live_minimum antisymm trans rest (before ++ range) (fun r member => sorted r (List.mem_cons_of_mem _ member)),
+      List.append_assoc, List.flatten_cons]
+
+/-- A walk stops at a value above the least one held: neither it nor a later value of its range changes the minimum. -/
+theorem a_greater_value_changes_nothing (c v : α) (above : order v c = .gt) :
+    keep order true (some c) (some v) = some c := by
+  show step order true (some c) v = some c
+  rw [step_least]
+  unfold least
+  rw [if_neg (by rw [above]; decide)]
 
 /-! ## Repeated inputs -/
 

@@ -553,6 +553,14 @@
       "require": {
         "The writer binds the same custody used to return followed answers": "pub\\(crate\\) fn with_writer\\(self, writer: &Arc<rtdb_writer::WriterHandle>\\) -> Self \\{\\s*writer\\.bind_answer_holds\\(Arc::new\\(self\\.answers\\.clone\\(\\)\\)\\);\\s*self\\s*\\}[\\s\\S]*?pub async fn open_held_answer_witness\\([\\s\\S]*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "a nearest join passes on a right list only when it is whole": "async fn nearest_answer<(?:(?!\\n\\}\\n)[\\s\\S])*?Some\\(Answer::Ranked\\(page\\)\\) => \\{(?:\\s*//[^\\n]*)*\\s*if !crate::request_limit::is_whole_list\\(page\\.rows\\.len\\(\\), page\\.resume\\.is_some\\(\\), \\*per as usize\\) \\{\\s*return Err\\("
+      }
     }
   ]
 }

@@ -184,6 +184,8 @@
 -- Unknown is local to passive scoring and is refused on the wire.
 -- Data capability typed.vector-closed-distance compares cosine distances numerically against the inclusive ceiling for vector reads and fused components.
 -- Either signed zero ceiling includes a zero-distance hit, including through a relay.
+-- A nearest join lists for each left row its nearest right rows, up to its count or all within the radius. Rows at one distance are ordered by the rest of their position, so ties at the count are decided the same way on every read.
+-- A byte ceiling that would cut such a list short refuses the page, because no page reads the rest of it.
 -- Before requesting evidence, the validated dependency and barrier graph, disclosure, policy, valid time and staging determine any static order and its exact receipt without probing statistics or sending materialized counts.
 -- A structural decision carries no read authority or cut.
 -- Competing orders require source admission even for materialized inputs whose counts depend on reader scope.

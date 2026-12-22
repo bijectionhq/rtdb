@@ -1,5 +1,5 @@
 {
-  "summary": "Every typed page (answer rows, ranked hits, change groups and change bytes) is sized by one rule: a zero request asks for the page bound, any other request is cut to it, so a page never exceeds its bound or a nonzero request and is never empty under a positive bound (RTDB Read.Changes requestLimit, limitedPage_progress); a protocol page request is admitted by the refusing form: zero takes the page default, past the bound is refused, otherwise exact (admittedLimit). A maintained ranked leg keeps limit + lookahead hits and reads one past them, refused when the read leaves usize (rankedKept, rankedRead_tells_more).",
+  "summary": "Every typed page (answer rows, ranked hits, change groups and change bytes) is sized by one rule: a zero request asks for the page bound, any other request is cut to it, so a page never exceeds its bound or a nonzero request and is never empty under a positive bound (RTDB Read.Changes requestLimit, limitedPage_progress); a protocol page request is admitted by the refusing form: zero takes the page default, past the bound is refused, otherwise exact (admittedLimit). A maintained ranked leg keeps limit + lookahead hits and reads one past them, refused when the read leaves usize (rankedKept, rankedRead_tells_more). A nearest join admits a list of right rows only when it is full or names nothing after it.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -24,7 +24,9 @@
     "proof::request_limit::ranked_window": "rust/crates/typed/src/request_limit.rs",
     "proof::laws::a_window_reads_one_past_what_it_keeps": "verification/verus/request_limit/laws.rs",
     "proof::laws::a_bounded_window_is_never_refused": "verification/verus/request_limit/laws.rs",
-    "proof::laws::an_overflowing_window_is_refused": "verification/verus/request_limit/laws.rs"
+    "proof::laws::an_overflowing_window_is_refused": "verification/verus/request_limit/laws.rs",
+    "proof::request_limit::is_whole_list": "rust/crates/typed/src/request_limit.rs",
+    "proof::laws::an_admitted_list_leaves_out_nothing_it_had_room_for": "verification/verus/request_limit/laws.rs"
   },
   "controls": {
     "zero_reads_as_an_empty_page": {
@@ -222,6 +224,23 @@
           "file": "verification/verus/request_limit/laws.rs",
           "function": "an_overflowing_window_is_refused",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_short_list_is_admitted": {
+      "defect": "A list that names more hits is admitted although it is not full.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "-> bool { !more || rows >= limit }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "function": "is_whole_list",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -3,7 +3,7 @@
 // and its refusing form `admitted_limit` (Lean `admittedLimit`) that adapter-server's page decoders rely on; the
 // ranked window `ranked_window` (Lean `rankedKept`, `rankedRead`) that the maintained ranked legs, their seed pages and
 // `top_k` rely on.
-use crate::request_limit::{admitted_limit, ranked_window, request_limit};
+use crate::request_limit::{admitted_limit, is_whole_list, ranked_window, request_limit};
 use vstd::prelude::*;
 
 verus! {
@@ -99,6 +99,15 @@ pub fn an_overflowing_window_is_refused(limit: usize, lookahead: usize)
 {
     let window = ranked_window(limit, lookahead);
     assert(window matches None);
+}
+
+/// A list that stopped short of its limit with hits still to come is never admitted. `hits` counts the whole ranking, the
+/// list is its first `rows` hits, and the read sees one hit past them (`ranked_window`).
+pub fn an_admitted_list_leaves_out_nothing_it_had_room_for(rows: usize, more: bool, limit: usize, hits: Ghost<nat>)
+    requires rows <= hits@, more == (rows < hits@),
+{
+    let admitted = is_whole_list(rows, more, limit);
+    assert(admitted ==> rows == hits@ || rows >= limit);
 }
 
 }

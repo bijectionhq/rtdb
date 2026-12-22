@@ -1211,8 +1211,9 @@ async fn join_answer<S: SectionSource>(
 
 /// One correlated nearest page: its left ranked page, then for each left fact, in rank order, the distance read of
 /// the right facts nearest its origin, at one cut. Every read is ordinary, with its own labels, staged overlay,
-/// footprint and work bound. Each right read is complete, so the page resumes its left ranking alone; a right
-/// page's cursor only says that more facts lie within the radius.
+/// footprint and work bound. Each right read lists its `per` nearest facts or all within the radius, so the page
+/// resumes its left ranking alone; a right page's cursor only says that more facts lie within the radius. A list that the
+/// byte ceiling would cut short refuses the page (Lean `RTDB.Read.JoinPages`).
 #[allow(clippy::too_many_arguments)]
 async fn nearest_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
@@ -1289,7 +1290,13 @@ async fn nearest_answer<S: SectionSource>(
                 };
                 parts.extend(read.work);
                 match read.answers.into_iter().next().map(|answer| answer.answer) {
-                    Some(Answer::Ranked(page)) => page,
+                    Some(Answer::Ranked(page)) => {
+                        // The byte ceiling can end a list before `per` facts, and no page reads the rest of it.
+                        if !crate::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), *per as usize) {
+                            return Err(crate::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)));
+                        }
+                        page
+                    }
                     _ => return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page")),
                 }
             }

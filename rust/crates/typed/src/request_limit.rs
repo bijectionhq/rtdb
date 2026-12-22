@@ -13,6 +13,9 @@
 //! `rankedRead`): it keeps `limit + lookahead` hits and reads one hit past them. That hit names the unseen cutoff, and
 //! its presence alone tells whether more hits remain (`rankedRead_tells_more`); a read of only the kept hits cannot
 //! tell (`keptRead_cannot_tell`). The sum is taken once, checked, and a window whose read leaves `usize` is refused.
+//!
+//! A nearest join lists the nearest facts of each left row and never reads the rest of a list later, so it admits a list
+//! only by `is_whole_list` (Lean `RTDB.Read.JoinPages.a_whole_list_or_a_full_one`).
 
 #![allow(unexpected_cfgs)]
 
@@ -84,6 +87,16 @@ pub fn ranked_window(limit: usize, lookahead: usize) -> Option<(usize, usize)> {
     } else {
         None
     }
+}
+
+/// Whether a list of `rows` hits is the first `limit` hits of its ranking: it is full, or it says that no hit follows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (more ==> rows >= limit)))]
+pub fn is_whole_list(rows: usize, more: bool, limit: usize) -> bool { !more || rows >= limit }
+
+#[test]
+fn a_list_that_names_more_must_be_full() {
+    assert!(is_whole_list(2, true, 2) && is_whole_list(1, false, 2) && is_whole_list(0, false, 2));
+    assert!(!is_whole_list(1, true, 2) && !is_whole_list(0, true, 1));
 }
 
 #[test]

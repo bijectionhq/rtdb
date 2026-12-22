@@ -265,6 +265,13 @@ class ReadShellTests(ShellCase):
             gate, (gate.replace("(head,", "(other_head,"), ""),
         )
 
+    def test_a_nearest_join_refuses_a_list_that_was_cut_short(self):
+        self.check_rejected_replacements(
+            "answer-guard", "a nearest join passes on a right list only when it is whole",
+            "if !crate::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), *per as usize) {",
+            ("if page.rows.is_empty() {",),
+        )
+
     def test_a_claim_about_the_present_needs_a_confirmed_head(self):
         for law, original, mutant in (
             ("only the writer's confirmation makes a confirmed head",

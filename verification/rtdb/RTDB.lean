@@ -108,6 +108,7 @@ import RTDB.Read.PageLaws
 import RTDB.Read.WholeAggregate
 import RTDB.Read.FeedPage
 import RTDB.Read.WholeAnswer
+import RTDB.Read.JoinPages
 import RTDB.Read.Removal
 import RTDB.Read.KeyLog
 import RTDB.Read.VersionLog

@@ -2537,9 +2537,11 @@ The fold and the merger share one equality of keys, `tuple_expr::GroupKey`, and 
 |---|---|---|
 | Count | The count of a range is that of its live entries: Verus `section_blocks`, `ended_slices`. | The ranges of one read do not overlap. |
 | Groups | The laws above, Verus and link areas `extremum` and `sum_total`. | Each index prefix is folded once with its count, and the fold refuses unless those counts add up to the section's (`remaining`). A page stops before a prefix, and the next one starts there. |
-| `LiveMin` | `an_ordered_walk_finds_the_minimum` for one range and `extremum_append` for several. | The bytes of the index order one column's values as `compare_values` does. |
+| `LiveMin` | `a_live_minimum` over the ranges of a read, and `a_greater_value_changes_nothing` where a walk stops early. | An entry counts only with a live row. The bytes of the index order one column's values as `compare_values` does. |
 | `Total` | Verus `section_blocks`. | The entries of a total are the rows it sums. |
-| Spatial and nearest join | Nothing. | See below. |
+| `InstantSeries` | `a_finished_series`: each sample once, by series and then by time. `RTDB.Read.SeriesInstant` for what one instant holds. | `select` walks the series in key order, and each series in time order. A cursor that names no visible sample is refused. |
+| Spatial join | `a_finished_join`, `each_pair_exactly_once`. | See below. |
+| Nearest join | `nearest_pages_are_whole`, `the_first_are_the_nearest`, `a_tie_has_one_answer`, `a_whole_list_or_a_full_one` (Verus `request_limit::is_whole_list`). | See below. |
 
 Equality of group keys is one relation, for the replies and for SQL: `same_group`.
 Null groups with null, integers and decimals are compared exactly at any scale, the two zeros are one group, and so is every NaN.
@@ -2561,7 +2563,16 @@ Read off the code: a page that stops inside a left row's matches resumes in them
 A nearest join never stops inside a left row.
 Its right pages hold at most `per` rows and say when there are more.
 A cursor is bound to the cut, the request and the reader, and at a position inside a left page to that left row.
-That each pair appears exactly once rests on these readings and on the order of the spatial index pages, which has no law here.
+`RTDB.Read.JoinPages` states the pages on these readings: joined, they are the pairs of the whole join, each once.
+
+Two hits at one distance are ordered by their id, their place, their version and their valid start (`RankOrder::compare_position`).
+A cursor names that whole position, so a page can end between them (`a_position_divides`), and a cursor by distance alone would lose one (`a_distance_alone_loses_a_tie`).
+At the limit of a nearest list the same order decides, so every read lists the same facts, and no fact left out is nearer.
+A page refuses two hits with one position, which keeps the order strict.
+
+A byte ceiling could end a nearest list before `per` facts, and no page reads the rest of it.
+Such a list is refused with `READ_PAGE_BYTES` (`is_whole_list`). Before, the page passed it on, and it looked like a full list with more behind it.
+Read off the code: the walk of a distance read offers every fact within the radius to its window, or stops when the rings it has not read are further than the window's last hit (`widen`, `settle`).
 
 ## What a head may claim
 

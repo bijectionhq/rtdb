@@ -1,0 +1,239 @@
+import RTDB.Read.WholeAnswer
+
+set_option autoImplicit false
+
+/-!
+# RTDB.Read.JoinPages
+
+The pages of a spatial join, of a nearest join and of a list of instant series.
+
+* A position in a strict order divides an answer (`a_position_divides`), also between two hits at one distance. So a
+  cursor that names the whole position gives each hit once (`WholeAnswer.each_row_exactly_once`). One that names the
+  distance alone does not (`a_distance_alone_loses_a_tie`).
+* `the_first_are_the_nearest`: no hit that a nearest join leaves out is nearer than one it lists. Hits tied at the limit
+  are told apart by the rest of the position, so every read lists the same ones (`a_tie_has_one_answer`).
+* `a_whole_list_or_a_full_one`: a list that says that more hits follow must be full. Otherwise it is short of some of
+  the nearest, and nothing reads the rest (`a_short_list_hides_a_neighbour`).
+* `a_finished_join`: the pages of a spatial join, joined, are the pairs of the whole join, wherever each page stops:
+  after a left row or inside its matches. `each_pair_exactly_once` says that none occurs twice.
+* `nearest_pages_are_whole`: a nearest join stops only after a left row, so its pages are those of its left ranking.
+* `a_finished_series`: the samples of every selected series come once, in the order of the series and then of time.
+
+Rust refinement: `rtdb_typed::read::{join_answer, nearest_answer}`, `query::ranked::RankedPosition` and
+`RankOrder::compare_position`, `read::series::select`. Premises, by reading: the order of positions is strict, since a
+page refuses two hits with one position; each right read is the ranked read of its left row at the cut of the join; and
+a cursor resumes the same left row (its digest is checked).
+-/
+
+namespace RTDB.Read.JoinPages
+
+open RTDB.Read.WholeAnswer
+
+/-! ## Positions and ties -/
+
+section Positions
+
+variable {H : Type} {before : H → H → Prop}
+
+/-- The hits up to one position come first, whatever their distance. -/
+theorem a_position_divides [DecidableEq H] [DecidableRel before]
+    (transitive : ∀ a b c, before a b → before b c → before a c) (p : H) {whole : List H}
+    (ordered : whole.Pairwise before) : Divides whole (fun h => decide (h = p ∨ before h p)) := by
+  unfold Divides
+  refine List.Pairwise.imp ?_ ordered
+  intro a b earlier held
+  have reached : b = p ∨ before b p := of_decide_eq_true held
+  show decide (a = p ∨ before a p) = true
+  apply decide_eq_true
+  rcases reached with same | sooner
+  · exact Or.inr (by rw [← same]; exact earlier)
+  · exact Or.inr (transitive a b p earlier sooner)
+
+/-- A nearest list of `per` hits holds the nearest ones: each comes before each hit left out, and is no further. -/
+theorem the_first_are_the_nearest (distance : H → Nat) (ranks : ∀ a b, before a b → distance a ≤ distance b)
+    (per : Nat) {hits : List H} (ordered : hits.Pairwise before) :
+    ∀ kept, kept ∈ hits.take per → ∀ other, other ∈ hits.drop per →
+      before kept other ∧ distance kept ≤ distance other := by
+  intro kept inside other outside
+  have split : (hits.take per ++ hits.drop per).Pairwise before := by
+    rw [List.take_append_drop]
+    exact ordered
+  have earlier := (List.pairwise_append.mp split).2.2 kept inside other outside
+  exact ⟨earlier, ranks kept other earlier⟩
+
+/-- Two reads that rank the same hits list the same ones, ties at the limit included. -/
+theorem a_tie_has_one_answer (asymmetric : ∀ a b, before a b → ¬ before b a) (per : Nat) {left right : List H}
+    (first : left.Pairwise before) (second : right.Pairwise before) (same : ∀ h, h ∈ left ↔ h ∈ right) :
+    left.take per = right.take per := by
+  rw [one_order asymmetric left right first second same]
+
+/-- A list that names what follows only when it is full is the first `per` hits. Rust `request_limit::is_whole_list`. -/
+theorem a_whole_list_or_a_full_one {rows rest : List H} {per : Nat} (within : rows.length ≤ per)
+    (full : rest ≠ [] → per ≤ rows.length) : rows = (rows ++ rest).take per := by
+  cases rest with
+  | nil => rw [List.append_nil, List.take_of_length_le within]
+  | cons h t => rw [List.take_append_of_le_length (full (List.cons_ne_nil h t)), List.take_of_length_le within]
+
+end Positions
+
+/-! ## Pairs -/
+
+section Pairs
+
+variable {L M : Type}
+
+/-- The pairs of left rows with the matches each still owes, in the order of the join. -/
+def pairs (owed : List (L × List M)) : List (L × M) := owed.flatMap fun row => row.2.map fun m => (row.1, m)
+
+/-- One page: what was owed, the pairs it gives and what is owed after it. It completes left rows, also ones without a
+match, and stops after one of them or inside the matches of the next. -/
+inductive JoinPage : List (L × List M) → List (L × M) → List (L × List M) → Prop
+  | stop (owed : List (L × List M)) : JoinPage owed [] owed
+  | inside (l : L) (shown rest : List M) (owed : List (L × List M)) :
+      JoinPage ((l, shown ++ rest) :: owed) (shown.map fun m => (l, m)) ((l, rest) :: owed)
+  | complete (l : L) (found : List M) {owed next : List (L × List M)} {shown : List (L × M)}
+      (later : JoinPage owed shown next) :
+      JoinPage ((l, found) :: owed) ((found.map fun m => (l, m)) ++ shown) next
+
+/-- A page gives the first pairs owed and leaves the rest. -/
+theorem a_page_owes_the_rest {owed next : List (L × List M)} {shown : List (L × M)}
+    (page : JoinPage owed shown next) : shown ++ pairs next = pairs owed := by
+  induction page with
+  | stop => rfl
+  | inside l shown rest owed => simp [pairs, List.append_assoc]
+  | complete l found later joined =>
+    rw [List.append_assoc, joined]
+    simp [pairs]
+
+/-- The pages of one cursor. Each starts at what the one before it left. -/
+inductive JoinPages : List (L × List M) → List (List (L × M)) → List (L × List M) → Prop
+  | none (owed : List (L × List M)) : JoinPages owed [] owed
+  | page {owed middle next : List (L × List M)} {shown : List (L × M)} {rest : List (List (L × M))}
+      (first : JoinPage owed shown middle) (later : JoinPages middle rest next) : JoinPages owed (shown :: rest) next
+
+theorem pages_owe_the_rest {owed next : List (L × List M)} {pages : List (List (L × M))}
+    (reads : JoinPages owed pages next) : pages.flatten ++ pairs next = pairs owed := by
+  induction reads with
+  | none => rfl
+  | page first later joined =>
+    rw [List.flatten_cons, List.append_assoc, joined, a_page_owes_the_rest first]
+
+/-- A cursor that owes nothing more has given the whole join. -/
+theorem a_finished_join {owed next : List (L × List M)} {pages : List (List (L × M))}
+    (reads : JoinPages owed pages next) (finished : pairs next = []) : pages.flatten = pairs owed := by
+  have all := pages_owe_the_rest reads
+  rw [finished, List.append_nil] at all
+  exact all
+
+/-- With each left row once and each of its matches once, each pair occurs once. -/
+theorem each_pair_exactly_once : ∀ {owed : List (L × List M)}, (owed.map Prod.fst).Nodup →
+    (∀ row, row ∈ owed → row.2.Nodup) → (pairs owed).Nodup
+  | [], _, _ => List.nodup_nil
+  | (l, found) :: rest, lefts, rights => by
+    have parts : l ∉ rest.map Prod.fst ∧ (rest.map Prod.fst).Nodup := List.nodup_cons.mp lefts
+    have once : found.Pairwise (· ≠ ·) := rights (l, found) List.mem_cons_self
+    have later : (pairs rest).Pairwise (· ≠ ·) :=
+      each_pair_exactly_once parts.2 fun row member => rights row (List.mem_cons_of_mem _ member)
+    show ((found.map fun m => (l, m)) ++ pairs rest).Pairwise (· ≠ ·)
+    refine List.pairwise_append.mpr ⟨?_, later, ?_⟩
+    · refine List.pairwise_map.mpr (List.Pairwise.imp ?_ once)
+      intro a b apart same
+      exact apart (congrArg Prod.snd same)
+    · intro x here y there same
+      obtain ⟨m, _, made⟩ := List.mem_map.mp here
+      have listed : y ∈ rest.flatMap (fun row => row.2.map fun m => (row.1, m)) := there
+      obtain ⟨row, member, inside⟩ := List.mem_flatMap.mp listed
+      obtain ⟨n, _, other⟩ := List.mem_map.mp inside
+      have key : row.1 = l := by
+        have right : row.1 = y.1 := congrArg Prod.fst other
+        have left : l = x.1 := congrArg Prod.fst made
+        rw [right, ← same, ← left]
+      exact parts.1 (List.mem_map.mpr ⟨row, member, key⟩)
+
+/-! ## A nearest join -/
+
+/-- Each left row with the first `per` hits of its own ranking. -/
+def listed (near : L → List M) (per : Nat) (lefts : List L) : List (L × List M) :=
+  lefts.map fun l => (l, (near l).take per)
+
+/-- The pages of the left ranking, each with its lists, are the whole nearest join. -/
+theorem nearest_pages_are_whole (near : L → List M) (per : Nat) : ∀ pages : List (List L),
+    (pages.map (listed near per)).flatten = listed near per pages.flatten
+  | [] => rfl
+  | page :: rest => by
+    show listed near per page ++ (rest.map (listed near per)).flatten = listed near per (page ++ rest.flatten)
+    rw [nearest_pages_are_whole near per rest]
+    simp [listed]
+
+/-! ## Instant series -/
+
+/-- The order of a list of series: by series, and in one series by time. -/
+def inOrder (lower : L → L → Prop) (earlier : M → M → Prop) (x y : L × M) : Prop :=
+  lower x.1 y.1 ∨ (x.1 = y.1 ∧ earlier x.2 y.2)
+
+theorem in_order_transitive {lower : L → L → Prop} {earlier : M → M → Prop}
+    (series : ∀ a b c, lower a b → lower b c → lower a c) (time : ∀ a b c, earlier a b → earlier b c → earlier a c) :
+    ∀ x y z, inOrder lower earlier x y → inOrder lower earlier y z → inOrder lower earlier x z := by
+  intro x y z first second
+  rcases first with below | ⟨same, sooner⟩
+  · rcases second with next | ⟨equal, _⟩
+    · exact Or.inl (series _ _ _ below next)
+    · exact Or.inl (by rw [← equal]; exact below)
+  · rcases second with next | ⟨equal, later⟩
+    · exact Or.inl (by rw [same]; exact next)
+    · exact Or.inr ⟨same.trans equal, time _ _ _ sooner later⟩
+
+/-- The samples of ascending series, each series ascending in time, are in one strict order. -/
+theorem a_listing_is_in_order {lower : L → L → Prop} {earlier : M → M → Prop} :
+    ∀ {series : List (L × List M)}, (series.map Prod.fst).Pairwise lower →
+      (∀ row, row ∈ series → row.2.Pairwise earlier) → (pairs series).Pairwise (inOrder lower earlier)
+  | [], _, _ => List.Pairwise.nil
+  | (l, found) :: rest, ascending, times => by
+    have parts : (∀ key, key ∈ rest.map Prod.fst → lower l key) ∧ (rest.map Prod.fst).Pairwise lower :=
+      List.pairwise_cons.mp ascending
+    have mine : found.Pairwise earlier := times (l, found) List.mem_cons_self
+    have later : (pairs rest).Pairwise (inOrder lower earlier) :=
+      a_listing_is_in_order parts.2 fun row member => times row (List.mem_cons_of_mem _ member)
+    show ((found.map fun m => (l, m)) ++ pairs rest).Pairwise (inOrder lower earlier)
+    refine List.pairwise_append.mpr ⟨?_, later, ?_⟩
+    · refine List.pairwise_map.mpr (List.Pairwise.imp ?_ mine)
+      intro a b sooner
+      exact Or.inr ⟨rfl, sooner⟩
+    · intro x here y there
+      obtain ⟨m, _, made⟩ := List.mem_map.mp here
+      have inside : y ∈ rest.flatMap (fun row => row.2.map fun m => (row.1, m)) := there
+      obtain ⟨row, member, held⟩ := List.mem_flatMap.mp inside
+      obtain ⟨n, _, other⟩ := List.mem_map.mp held
+      rw [← made, ← other]
+      exact Or.inl (parts.1 row.1 (List.mem_map.mpr ⟨row, member, rfl⟩))
+
+/-- Over the pages of a finished cursor, each sample of each series comes once and in order, but for what an erase
+removed. The stop of a page is the position of its last sample (`a_position_divides`, `in_order_transitive`). -/
+theorem a_finished_series {lower : L → L → Prop} {earlier : M → M → Prop} (apart : ∀ l, ¬ lower l l)
+    (strict : ∀ m, ¬ earlier m m) {series : List (L × List M)} (ascending : (series.map Prod.fst).Pairwise lower)
+    (times : ∀ row, row ∈ series → row.2.Pairwise earlier) {pages : List (Page (L × M))}
+    (reads : Reads (pairs series) (fun _ => false) pages (fun _ => true)) :
+    (given pages).Pairwise (inOrder lower earlier) ∧ (given pages).Nodup ∧
+      (∀ sample, sample ∈ given pages → sample ∈ pairs series) ∧
+      ∀ sample, sample ∈ pairs series → (∀ p, p ∈ pages → p.gone sample = false) → sample ∈ given pages :=
+  each_row_exactly_once reads (a_listing_is_in_order ascending times) fun sample held => by
+    rcases held with below | ⟨_, sooner⟩
+    · exact apart _ below
+    · exact strict _ sooner
+
+end Pairs
+
+namespace Controls
+
+/-- Two hits at distance 5, and a page that ends after the first. A cursor that names only the distance goes on past 5
+and loses the second. -/
+theorem a_distance_alone_loses_a_tie :
+    let whole : List (Nat × Nat) := [(5, 1), (5, 2)]
+    whole.take 1 ++ whole.filter (fun h => decide (5 < h.1)) ≠ whole := by decide
+
+/-- A list of two that shows one hit and says that more follow is not the two nearest. -/
+theorem a_short_list_hides_a_neighbour : ([1] : List Nat) ≠ ([1] ++ [2]).take 2 := by decide
+
+end Controls
+
+end RTDB.Read.JoinPages

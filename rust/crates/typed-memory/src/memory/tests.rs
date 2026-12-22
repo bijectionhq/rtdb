@@ -4317,6 +4317,20 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
     let (paged, count) = pages(&db, &unrestricted, at, nearest(5_000.0, 2, 1)).unwrap();
     assert_eq!((paged, count), (whole.clone(), 3));
 
+    // A byte ceiling never shortens one fact's list: the page lists its nearest facts whole, or it is refused.
+    let (mut listed, mut refused) = (0, 0);
+    for ceiling in (256..32_768).step_by(256) {
+        match complete(db.read_bounded(&[nearest(5_000.0, 2, 8)], Some(at), &unrestricted, 1 << 20, Some(ceiling), Timestamp(9), None)) {
+            Ok(read) => {
+                let Answer::Joined { right, .. } = &read.result.answers[0].answer else { panic!("a nearest page") };
+                assert!(right.iter().all(|page| page.resume.is_none() || page.rows.len() == 2));
+                listed += 1;
+            }
+            Err(_) => refused += 1,
+        }
+    }
+    assert!(listed > 0 && refused > 0);
+
     // The cursor binds the radius, per, both projections, both overlays and the cut.
     let first = complete(db.read(&[nearest(5_000.0, 2, 1)], Some(at), &unrestricted, 1 << 20, Timestamp(9), None)).unwrap();
     let Answer::Joined { resume: Some(cursor), .. } = &first.result.answers[0].answer else { panic!("more ranked facts") };
