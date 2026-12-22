@@ -27,6 +27,24 @@ def place (s : State backend) (next : Ledger) : State backend :=
         · rw [update_elsewhere _ same] at found
           exact s.store.ledgerKeys db ledger found } }
 
+/-- A successful ledger transition supplies its own database key. The
+canonical placed state is the state reached by the deployment step. -/
+theorem placed {s : State backend} {db : DatabaseId} {node : NodeId} {boot : Nat}
+    {replicas : DatabaseId → Database.Replica} {action : Ledger.Action} {out : Ledger}
+    (running : s.nodes node = .running boot replicas)
+    (allowed : Database.ledgerAllows (replicas db).writer action)
+    (applied : Ledger.Next (s.store.ledgers db) action (some out))
+    (ready : s.store.SettlementReady db action (some out)) :
+    Compose.Next s (.ledger db node action) (place s out) ∧
+    (place s out).store.ledgers db = some out := by
+  let stored := s.store.updateLedger db applied
+  have found : stored.ledgers db = some out := update_at s.store.ledgers db (some out)
+  have key := stored.ledgerKeys db out found
+  have same : place s out = { s with store := stored } := by
+    simp only [place, stored, Store.updateLedger, key]
+  rw [same]
+  exact ⟨Compose.Next.ledger running allowed applied ready, found⟩
+
 /-- A successful native turn between ordinary Compose steps.
 The native input is a snapshot for this database, not a reconstruction of
 sessions from a head. The graph must still pass both reclamation guards. -/
