@@ -2876,3 +2876,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   d0ea210ccb also carries the label cover of a batch (`ended_labels`, field 16 of the outcome record, a stored format change), which its message does not name.
 - verify(read): `RTDB.Read.Answer` composes FileReach and Relational into the read verb's answer (Owed, owed_is_select, point/scan/index_answers, range_admits) for Bijection's spine S.storage. Nothing was elaborated or run.
   Owes `lake build RTDB.Read.Answer` (and `RTDB`).
+- verify(compose): production's root upload is the deployment `.object` step `Reading.putRoot`; `State.root_put`, `State.root_put_reads_back`, `Run.root_put_read` (every later state of a run reads the uploaded root until its placement is touched), `Next.objects_other`, control `State.root_deleted`. Nothing was elaborated.
+  Owes `lake build RTDB.System.Compose.RecoveryStore` (risks: `cases step` on the `.object` index through `putRoot`, the `replica` case of `objects_other` through `applyCommand`'s pair match, `Compose.Run` vs the opened `RecoveredImage.Run`).
