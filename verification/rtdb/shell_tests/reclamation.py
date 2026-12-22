@@ -1472,6 +1472,12 @@ class ReclamationShellTests(ShellCase):
             "Ok(condemned) => return DisposalVerdict::Gone(condemned),",
             ("Ok(_) => return DisposalVerdict::Sweep,",),
         )
+        self.check_rejected_replacements(
+            "reclaim-kernel-step",
+            "disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
+            "Ok(admission) => return DisposalVerdict::RecordUnread(admission),",
+            ("Ok(_) => return DisposalVerdict::Sweep,",),
+        )
 
     def test_pass_d_reclaim_kernel_laws_five_through_eight(self):
         # Law (5): only Known-unreachable is reclaimed; uncertified ranges project to Unknown and Unknown is Keep.
