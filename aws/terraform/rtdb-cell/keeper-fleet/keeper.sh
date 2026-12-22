@@ -2,7 +2,8 @@
 # The host launcher mounts the instance store, mints or
 # loads the keeper's identity, writes the keeper config
 # and runs the keeper container. `logkeeper-keeper renew` is the host's
-# certificate renewer (SPEC §7.3), run by logkeeper-renew.service.
+# certificate renewer (SPEC §7.3), run by logkeeper-renew.service, and
+# `logkeeper-keeper metrics` its metrics agent, run by logkeeper-metrics.service.
 set -euo pipefail
 shopt -s inherit_errexit
 umask 077
@@ -291,6 +292,47 @@ keeper_metrics() {
     curl --disable -gfsS --noproxy '*' --max-time 3 "http://$endpoint/metrics"
 }
 
+# The metrics agent's configuration (Prometheus reads JSON as YAML): the
+# keeper's loopback endpoint as job `logkeeper`. Every host has the same
+# target, so `instance` is the keeper's UUID, and `zone` its AZ ID.
+render_metrics_config() {
+    local deployment=$1 id=$2 zone=$3
+    jq -e --arg id "$id" --arg zone "$zone" '{
+        global: {scrape_interval: "15s"},
+        scrape_configs: [{
+            job_name: "logkeeper",
+            static_configs: [{targets: [.metrics_listen], labels: {cell, zone: $zone, instance: $id}}]
+        }],
+        remote_write: [{url: .metrics.remote_write_url, sigv4: {region: .metrics.region}}]
+    }' "$deployment"
+}
+
+# The host's metrics agent (logkeeper-metrics.service). It listens on
+# loopback only and shares nothing with the keeper but the host's network,
+# so neither its failure nor its receiver's touches the keeper.
+run_metrics_agent() {
+    local state=/mnt/logkeeper/keeper runtime=/run/logkeeper-metrics deployment=/etc/logkeeper/deployment.json
+    local region image id zone
+    region=$(jq -er '.region' "$deployment")
+    export AWS_REGION="$region" AWS_DEFAULT_REGION="$region" AWS_PAGER=""
+    # The keeper's first start mints its identity.
+    while [[ ! -f $state/id ]]; do sleep 10; done
+    read -r id < "$state/id"
+    # shellcheck source=issuer.sh
+    source /usr/local/lib/logkeeper/issuer.sh
+    zone=$(availability_zone_id)
+    image=$(jq -er '.metrics.image' "$deployment")
+    pull_image "$deployment" "$image" "$runtime"
+    render_metrics_config "$deployment" "$id" "$zone" > "$runtime/prometheus.json"
+    chmod 0444 "$runtime/prometheus.json"
+    exec docker run --rm --name logkeeper-metrics --pull never --read-only --cap-drop ALL --memory 512m \
+        --log-driver none --security-opt no-new-privileges --network host \
+        --tmpfs /agent:rw,noexec,nosuid,nodev,size=256m,mode=1777 \
+        --mount "type=bind,source=$runtime/prometheus.json,target=/etc/prometheus/prometheus.json,readonly" \
+        "$image" --agent --config.file=/etc/prometheus/prometheus.json --storage.agent.path=/agent \
+        --web.listen-address='[::1]:9090'
+}
+
 container_running() {
     [[ $(docker inspect --format '{{.State.Running}}' logkeeper 2>/dev/null) == true ]]
 }
@@ -393,6 +435,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
         stop) stop_keeper /etc/logkeeper/deployment.json ;;
         renew) renew_loop ;;
         renew-once) renew_once ;;
-        *) fail "Usage: $0 [stop | renew | renew-once]" ;;
+        metrics) run_metrics_agent ;;
+        *) fail "Usage: $0 [stop | renew | renew-once | metrics]" ;;
     esac
 fi

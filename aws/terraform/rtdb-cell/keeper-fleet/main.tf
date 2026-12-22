@@ -49,6 +49,13 @@ locals {
   # a certificate a keeper's (IDEAL L7). Keepers serve every database pool of
   # their cell; no database lives in `keepers`.
   keeper_pool = "keepers"
+  # The input of keeper.sh's `render_metrics_config`.
+  metrics = var.metrics == null ? null : {
+    image  = "${local.registry}/${var.metrics.image_repository_name}@${var.metrics.image_digest}"
+    region = split(":", var.metrics.workspace_arn)[3]
+    remote_write_url = format("https://aps-workspaces.%s.%s/workspaces/%s/api/v1/remote_write",
+      split(":", var.metrics.workspace_arn)[3], data.aws_partition.current.dns_suffix, split("/", var.metrics.workspace_arn)[1])
+  }
 }
 
 resource "aws_security_group" "keeper" {
@@ -178,6 +185,7 @@ locals {
       secondary        = "s3://${var.key_buckets.secondary}"
       secondary_region = var.key_buckets.secondary_region
     }
+    metrics = local.metrics
   }
 }
 
@@ -224,7 +232,7 @@ resource "aws_launch_template" "keeper" {
   # Cloud-init files contain deployment data and public trust material.
   user_data = base64gzip("#cloud-config\n${yamlencode({
     packages = local.keeper_packages
-    write_files = [
+    write_files = concat([
       { path = "/etc/logkeeper/ca.pem", permissions = "0644", content = var.issuer.cell_ca_pem },
       { path = "/etc/logkeeper/issuer-https-ca.pem", permissions = "0644", content = var.issuer.https_ca_pem },
       { path = "/etc/logkeeper/deployment.json", permissions = "0600", content = jsonencode(local.keeper_deployment) },
@@ -233,10 +241,14 @@ resource "aws_launch_template" "keeper" {
       { path = "/etc/systemd/system/logkeeper.service", permissions = "0644", content = file("${path.module}/logkeeper.service") },
       # Renews the keeper's certificate while it runs (SPEC §7.3).
       { path = "/etc/systemd/system/logkeeper-renew.service", permissions = "0644", content = file("${path.module}/logkeeper-renew.service") },
-    ]
+      ], local.metrics == null ? [] : [
+      # Scrapes the keeper on loopback and sends to the metrics workspace.
+      { path = "/etc/systemd/system/logkeeper-metrics.service", permissions = "0644", content = file("${path.module}/logkeeper-metrics.service") },
+    ])
     runcmd = [
       ["systemctl", "daemon-reload"],
-      ["systemctl", "enable", "--now", "logkeeper.service", "logkeeper-renew.service"],
+      concat(["systemctl", "enable", "--now", "logkeeper.service", "logkeeper-renew.service"],
+      local.metrics == null ? [] : ["logkeeper-metrics.service"]),
     ]
   })}")
 
@@ -275,7 +287,7 @@ resource "aws_launch_template" "keeper" {
 # new keeper; every keeper is protected from scale-in, so a smaller size
 # terminates nothing until an operator chooses which keeper goes.
 resource "aws_autoscaling_group" "keeper" {
-  depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers, aws_iam_role_policy.keeper_keys]
+  depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers, aws_iam_role_policy.keeper_keys, aws_iam_role_policy.keeper_metrics]
   for_each                         = local.zones
   name                             = "${var.name}-keepers-${each.key}"
   vpc_zone_identifier              = [each.value]

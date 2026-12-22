@@ -156,6 +156,8 @@ variable "keepers" {
     - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README).
     - `image_repository_name`, `image_digest`: the account's private ECR repository holding the Logkeeper keeper image
       and that image's digest, which must be the one the release manifest names.
+    - `metrics`: the Prometheus workspace that receives the keepers' metrics, and the agent image that sends them
+      (README, "Keeper metrics"). Null, the default, sends none, and then no keeper alert can fire.
     - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs` and every keeper's `quiet_ms`.
     - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · q.
   EOT
@@ -169,6 +171,11 @@ variable "keepers" {
     image_digest          = string
     q_ms                  = optional(number, 10000)
     segment_expiry_secs   = optional(number, 21600)
+    metrics = optional(object({
+      workspace_arn         = string
+      image_repository_name = string
+      image_digest          = string
+    }))
   })
   validation {
     condition     = length(distinct(var.keepers.subnet_ids)) == length(var.keepers.subnet_ids) && length(var.keepers.subnet_ids) >= 3

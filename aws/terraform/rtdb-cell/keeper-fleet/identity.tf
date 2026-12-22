@@ -162,3 +162,28 @@ resource "aws_iam_role_policy" "keeper_keys" {
     }]
   })
 }
+
+# The host's metrics agent writes samples to the one configured workspace and pulls its own image.
+resource "aws_iam_role_policy" "keeper_metrics" {
+  count = var.metrics == null ? 0 : 1
+  name  = "logkeeper-metrics"
+  role  = aws_iam_role.keeper.name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "SendKeeperMetrics"
+        Effect    = "Allow"
+        Action    = "aps:RemoteWrite"
+        Resource  = var.metrics.workspace_arn
+        Condition = local.source_instance
+      },
+      {
+        Sid      = "PullMetricsAgent"
+        Effect   = "Allow"
+        Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Resource = "arn:${local.partition}:ecr:${local.region}:${local.account}:repository/${var.metrics.image_repository_name}"
+      },
+    ]
+  })
+}

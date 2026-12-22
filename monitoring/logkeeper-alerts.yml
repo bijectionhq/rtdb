@@ -1,0 +1,239 @@
+# Logkeeper keeper alerts use metrics exported at `metrics_listen`
+# (`/metrics`, port 9448 in the Terraform module).
+# Gauges:
+#   logkeeper_up             1 while the keeper answers
+#   logkeeper_segments_live  live segments the keeper holds
+#   logkeeper_space_left_bytes, logkeeper_space_step_bytes  disk and memory left once
+#                            everything admitted is written, and the unit of its limits
+#   logkeeper_space_level    3 all, 2 no new segment, 1 no append, 0 no repair
+#   logkeeper_pools_short_of_space, logkeeper_pools_without_appends  data pools at these limits
+#   logkeeper_volume_free_bytes, logkeeper_volume_reserve_held  each volume by `volume`
+#   logkeeper_start_time_seconds  when the process started
+#   logkeeper_connections_active  active TCP connections held by the keeper
+#   logkeeper_owner_pending_handoffs  owner handoffs awaiting acknowledgement
+#   logkeeper_witness_ahead_seconds  how far its last signed witness time is
+#                            ahead of its wall clock
+#   logkeeper_witness_stuck  1 while that is more than MAX_WITNESS_STEP (10 min)
+#   logkeeper_certificate_remaining_seconds, logkeeper_certificate_lifetime_seconds
+#                            the certificate's remaining and whole lifetime
+#   logkeeper_certificate_expiring  1 past 5/6 of it without a renewal
+#   logkeeper_certificate_invalid   1 outside its validity window
+# Counters:
+#   logkeeper_connections_accepted_total       connections accepted by the keeper
+#   logkeeper_connections_refused_total        connections refused by reason
+#   logkeeper_key_reads_total                  answers of the key buckets before a drop, by bucket and result
+#   logkeeper_forwarding_failures_total        unsuccessful forwarding work by lane
+#   logkeeper_keeper_directory_failures_total  failed directory refreshes and proposals by reason
+# Scrape keepers as job="logkeeper" with a `zone` label (README: Monitor).
+#
+# Unit tests: promtool test rules deploy/prometheus/logkeeper-alerts.test.yml
+
+groups:
+  - name: logkeeper-keepers
+    rules:
+      - alert: LogkeeperKeeperDown
+        expr: up{job="logkeeper"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} does not answer scrapes"
+          description: "Prometheus cannot scrape {{ $labels.instance }}. Writers on its segments keep writing on the other two members and self-seal onto fresh members; new segments skip it once its hint expires. Check the instance and logkeeper.service."
+
+      - alert: LogkeeperKeepersDownInSeveralZones
+        expr: count(count by (zone) (up{job="logkeeper"} == 0)) >= 2
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keepers are down in {{ $value }} zones"
+          description: "A segment has one member in each of three zones. With keepers down in two zones, segments with members on both have lost their majority: their writers cannot commit until a keeper returns. Restore the keepers before anything else."
+
+      - alert: LogkeeperNearCapacity
+        # 0.9 × the module's `timings.capacity` (default 1048576). Past it a
+        # keeper refuses new segments (`Full`).
+        expr: logkeeper_segments_live{job="logkeeper"} > 0.9 * 1048576
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} holds {{ $value }} live segments"
+          description: "The keeper is near its capacity and will refuse new segments with Full. Add keepers to its zone (keepers_per_zone) or raise timings.capacity."
+
+      - alert: LogkeeperSegmentKeysUnread
+        # A drop is asked for only after both copies of the key are retired.
+        expr: increase(logkeeper_key_reads_total{job="logkeeper", result!="retired"}[15m]) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} cannot drop retired segments"
+          description: "Bucket {{ $labels.bucket }} keeps answering {{ $labels.result }} for the keys of segments to drop. They keep their records, so its disks fill. denied: grant the keeper role s3:GetObject on keys/<domain>/db/*/seg/*, or find why the object is absent. not_retired: a caller asked before the key was retired in both buckets, or the marker has no label."
+
+      - alert: LogkeeperWitnessStuckAhead
+        # The keeper signed a witness time far in the future (its clock was
+        # ahead at a restart) and, monotone, keeps signing it until its clock
+        # catches up. Witnesses drop its answers while it is a minority; a
+        # second stuck keeper in another zone makes the median stuck.
+        expr: logkeeper_witness_stuck{job="logkeeper"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} signs witness times far ahead of its clock"
+          description: "The keeper's last signed witness time is more than 10 minutes ahead of its wall clock (logkeeper_witness_ahead_seconds), so it keeps signing that future time. Witnesses drop its answers while it is a minority of its cell; if keepers in two zones are stuck, before-T witness claims refuse until their clocks catch up. Fix the host clock (NTP). The keeper recovers by itself once its clock passes the stuck time."
+
+      - alert: LogkeeperOwnerHandoffsStuck
+        expr: logkeeper_owner_pending_handoffs{job="logkeeper"} > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} has pending owner handoffs"
+          description: "Owner handoffs have been pending for at least 15 minutes. The predecessor view is retained while handoffs await acknowledgement."
+
+      - alert: LogkeeperForwardingFailures
+        expr: increase(logkeeper_forwarding_failures_total{job="logkeeper"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} reports forwarding failures in lane {{ $labels.lane }}"
+          description: "Forwarding work in this lane failed during the last 10 minutes."
+
+      - alert: LogkeeperDirectoryFailures
+        expr: increase(logkeeper_keeper_directory_failures_total{job="logkeeper"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} reports directory failures with reason {{ $labels.reason }}"
+          description: "A directory refresh or proposal failed with this reason during the last 10 minutes."
+
+      - alert: LogkeeperConnectionsRefused
+        expr: increase(logkeeper_connections_refused_total{job="logkeeper"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} refused connections with reason {{ $labels.reason }}"
+          description: "The keeper refused one or more incoming connections during the last 10 minutes. Check max_connections, peer addressing (IPv6 only), and TLS acceptor health."
+
+  - name: logkeeper-space
+    rules:
+      - alert: LogkeeperSpaceLow
+        expr: (logkeeper_space_left_bytes{job="logkeeper", resource="disk"} / on (instance, zone, resource) logkeeper_space_step_bytes{job="logkeeper"} < 8) or (logkeeper_space_left_bytes{job="logkeeper", resource="memory"} / on (instance, zone, resource) logkeeper_space_step_bytes{job="logkeeper"} < 6)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} is running out of {{ $labels.resource }}"
+          description: "It has {{ $value }} steps left. It refuses new segments below 5 and appends below 3. The keepers of a cell fill at about the same rate, so check the others and add keepers or disk now."
+
+      - alert: LogkeeperSpaceRunningOut
+        expr: predict_linear(logkeeper_space_left_bytes{job="logkeeper"}[1h], 4 * 3600) < on (instance, zone, resource) 5 * logkeeper_space_step_bytes{job="logkeeper"}
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} refuses new segments within four hours at its present rate"
+          description: "Its {{ $labels.resource }} falls below 5 steps within four hours. Add keepers or disk, or find the databases that publish no flush."
+
+      - alert: LogkeeperSpaceShort
+        expr: logkeeper_space_level{job="logkeeper"} < 3
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keeper {{ $labels.instance }} takes no new segments for want of space"
+          description: "Its databases are asked to publish a flush and drop what it covers. If the level does not return to 3, add keepers or disk before it falls to 1, where appends stop."
+
+      - alert: LogkeeperZonesShortOfSpace
+        expr: count(count by (zone) (logkeeper_space_level{job="logkeeper"} < 3)) >= 2
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keepers are short of space in {{ $value }} zones"
+          description: "With members short in two zones, a segment has no quorum with space, and its database takes only the writes that release log. Add keepers or disk in these zones."
+
+      - alert: LogkeeperAppendsStopped
+        expr: logkeeper_space_level{job="logkeeper"} < 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keeper {{ $labels.instance }} refuses appends for want of space"
+          description: "It still serves reads, fences and drops. Segments that a published flush covers can still be dropped. A database whose quorum is refused can publish no flush, so nothing else is released without more keepers or disk."
+
+      - alert: LogkeeperPoolOutOfSpace
+        expr: logkeeper_pools_without_appends{job="logkeeper"} > 0 and on (instance, zone) logkeeper_space_level{job="logkeeper"} >= 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keeper {{ $labels.instance }} refuses the appends of {{ $value }} data pools"
+          description: "Each holds its whole share of the keeper, three quarters of its disk or memory. Other pools are not affected. Release log of the pool or add keepers."
+
+      - alert: LogkeeperReserveMissing
+        expr: logkeeper_volume_reserve_held{job="logkeeper"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} has no reserve on volume {{ $labels.volume }}"
+          description: "If the volume is full at the next start, the keeper does not start. Do not restart it before space is free. It allocates the reserve again by itself, on a source volume when it next opens a log there."
+
+      - alert: LogkeeperSourceVolumeLow
+        expr: logkeeper_volume_free_bytes{job="logkeeper", volume!="data"} < 1073741824
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Source volume {{ $labels.volume }} of keeper {{ $labels.instance }} has less than 1 GiB free"
+          description: "No admission limit covers this volume. Once it is full, forwarding from the streams on it fails. Free or add space."
+
+      - alert: LogkeeperRestarting
+        expr: changes(logkeeper_start_time_seconds{job="logkeeper"}[15m]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keeper {{ $labels.instance }} keeps restarting"
+          description: "It started {{ $value }} more times in 15 minutes. A keeper whose disk is full fails at each checkpoint and restarts. Read the reason in its log."
+
+      - alert: LogkeeperSpaceUnreported
+        expr: up{job="logkeeper"} == 1 unless on (instance) logkeeper_space_level{job="logkeeper"}
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} does not report its space"
+          description: "The scrape answers without logkeeper_space_level, so no space alert can fire for this keeper."
+
+  - name: logkeeper-certificates
+    rules:
+      - alert: LogkeeperCertificateRenewalOverdue
+        # The host renews between 2/3 and 3/4 of the lifetime (SPEC §7.3):
+        # past 3/4, every scheduled attempt has failed so far.
+        expr: logkeeper_certificate_remaining_seconds{job="logkeeper"} < logkeeper_certificate_lifetime_seconds{job="logkeeper"} / 4
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }}'s certificate is past three quarters of its lifetime"
+          description: "logkeeper-renew on the keeper's host has not renewed it. Check `journalctl -u logkeeper-renew` and the cell CA. The keeper keeps serving meanwhile; do not restart it (README: Renew a certificate)."
+
+      - alert: LogkeeperCertificateExpiring
+        expr: logkeeper_certificate_expiring{job="logkeeper"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keeper {{ $labels.instance }}'s certificate is past five sixths of its lifetime without a renewal"
+          description: "Renewal keeps failing (`journalctl -u logkeeper-renew`). Once the certificate expires the keeper refuses every handshake and signs no fence reply until a renewal is installed. Fix the cell CA or the keeper role's acm-pca permissions, then `systemctl restart logkeeper-renew`."
+
+      - alert: LogkeeperCertificateInvalid
+        expr: logkeeper_certificate_invalid{job="logkeeper"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keeper {{ $labels.instance }}'s certificate is outside its validity window"
+          description: "The keeper refuses every handshake and signs nothing: writers self-seal away from it. It keeps running and recovers by itself once logkeeper-renew installs a renewal (`journalctl -u logkeeper-renew`); check the host clock too."

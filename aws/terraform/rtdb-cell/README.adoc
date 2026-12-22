@@ -33,7 +33,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
 | `aws_https_ca_pem` | The pinned HTTPS trust anchors for S3, KMS, CloudWatch and the issuance function's ACM PCA connection.
-| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs`.
+| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs` and the optional `metrics` (<<_keeper_metrics>>).
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
 | `genesis_pools` | Initial data pool name by pool class for classes named by `genesis_databases`. Use those same names when applying the independent pool roots.
 | `configured_access` | The cell's one access policy: optional YAML text in the exact shape of the node engine `authn` section.
@@ -252,6 +252,17 @@ Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
 Logkeeper authenticates the connecting pool certificate.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
+
+=== Keeper metrics
+
+Keepers serve their metrics on `[::1]:9448` of their own host, and no security group admits that port.
+A receiver must be configured, or nobody learns that a keeper runs out of space.
+Set `keepers.metrics` to the `workspace_arn` of an Amazon Managed Service for Prometheus workspace, and to the `image_repository_name` and `image_digest` of a Prometheus v3 image in the account's private ECR registry.
+Each keeper host then runs that image as an agent under `logkeeper-metrics.service`.
+The agent scrapes the keeper on loopback and sends the samples over HTTPS with the keeper role, which may write to that workspace and read nothing in it.
+Changing `keepers.metrics` changes the launch template, so refresh the keepers one zone at a time, as for any launch-template change.
+This module creates no workspace, loads no rule and configures no alert destination.
+Load the rules of link:../../../monitoring/README.adoc#_keeper_metrics[the monitoring guide] in the workspace and give its alert manager a destination.
 
 == Registers
 

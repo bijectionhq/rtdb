@@ -6,6 +6,7 @@ services:
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
       - ./rtdb-alerts.yml:/etc/prometheus/rtdb-alerts.yml:ro
+      - ./logkeeper-alerts.yml:/etc/prometheus/logkeeper-alerts.yml:ro
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--web.enable-otlp-receiver'

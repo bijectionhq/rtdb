@@ -8,3 +8,4 @@ otlp:
 
 rule_files:
   - rtdb-alerts.yml
+  - logkeeper-alerts.yml

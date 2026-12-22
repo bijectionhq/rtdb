@@ -25,6 +25,22 @@ The link:rtdb-alerts.yml[alert rules] cover a missing feed, memory pressure, lat
 Inspect them at http://127.0.0.1:9090/alerts[Prometheus alerts].
 Run `docker compose down` to stop the stack.
 
+== Keeper metrics
+
+A receiver must be configured for each cell, or nobody sees a keeper alert.
+Keepers serve their metrics on the loopback interface of their own host only, and nothing outside the host can scrape them.
+Set `keepers.metrics` of the link:../aws/terraform/rtdb-cell/README.adoc#_keeper_metrics[cell module] to an Amazon Managed Service for Prometheus workspace.
+Each keeper host then runs a Prometheus agent that scrapes its keeper as `job="logkeeper"`, with the labels `cell`, `zone` (the Availability Zone ID) and `instance` (the keeper's UUID), and sends the samples there over HTTPS.
+With `keepers.metrics` unset, which is the default, no keeper metric leaves its host.
+
+Load both link:rtdb-alerts.yml[the RTDB rules] and link:logkeeper-alerts.yml[the keeper rules] in that workspace, and configure its alert manager with a destination that a person reads.
+Terraform does neither.
+Use one workspace per cell, because the keeper rules count zones without regard to the cell.
+The group `logkeeper-space` warns before a keeper refuses segments and then appends for want of disk or memory.
+`LogkeeperSpaceUnreported` means that the keeper's build does not export its space, so none of the other space alerts can fire for it.
+`RtdbKeeperSilent` covers a lost host, whose `up` series ends instead of reading 0.
+The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at d1f0d4a8. Change them there and copy them again.
+
 == Process probes
 
 Set the optional `probe` field under the process role, for example `probe: '[::1]:8081'` under `process.node`.

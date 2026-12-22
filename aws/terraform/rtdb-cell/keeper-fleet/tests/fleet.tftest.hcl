@@ -167,3 +167,41 @@ run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
     error_message = "Keeper containers ship logs to the fleet's log group and baked AMIs can boot without package installs."
   }
 }
+
+run "no_metrics_leave_a_keeper_without_a_workspace" {
+  command = apply
+
+  assert {
+    condition     = length(aws_iam_role_policy.keeper_metrics) == 0 && local.keeper_deployment.metrics == null
+    error_message = "Without a workspace the keeper role writes no metrics and the host runs no agent."
+  }
+}
+
+run "metrics_go_to_the_configured_workspace_and_open_no_port" {
+  command = apply
+
+  variables {
+    metrics = {
+      workspace_arn         = "arn:aws:aps:eu-west-1:123456789012:workspace/ws-0a1b2c3d"
+      image_repository_name = "prometheus"
+      image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  }
+
+  assert {
+    condition = (
+      local.keeper_deployment.metrics.remote_write_url == "https://aps-workspaces.eu-west-1.amazonaws.com/workspaces/ws-0a1b2c3d/api/v1/remote_write" &&
+      one([for grant in jsondecode(aws_iam_role_policy.keeper_metrics[0].policy).Statement :
+      grant.Resource if grant.Action == "aps:RemoteWrite"]) == var.metrics.workspace_arn
+    )
+    error_message = "The agent writes to the configured workspace, and the role may write to no other."
+  }
+
+  assert {
+    condition = (
+      local.keeper_deployment.metrics_listen == "[::1]:9448" &&
+      alltrue([for rule in aws_vpc_security_group_ingress_rule.client : rule.from_port == 5448 && rule.to_port == 5448])
+    )
+    error_message = "The metrics endpoint stays on loopback and the keepers admit only the segment wire."
+  }
+}

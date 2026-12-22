@@ -29,6 +29,7 @@ module "keepers" {
   registers_bucket_name   = aws_s3_bucket.registers.bucket
   storage_domain          = local.domain
   packages_prebaked       = var.keepers.packages_prebaked
+  metrics                 = var.keepers.metrics
   key_buckets = {
     primary          = aws_s3_bucket.primary_keys.bucket
     secondary        = aws_s3_bucket.replica_keys.bucket

@@ -94,3 +94,15 @@ pools=$(discover_pools "$scratch/registry.json" "$scratch/runtime")
 jq -e '. == [{domain: "main", name: "app"}]' <<< "$pools" >/dev/null
 render_config "$scratch/deployment.json" "$node" "$pools" '[fd00::1]:5448' |
     jq -e --argjson pools "$pools" '.advance_directory.pools == $pools and .key_buckets.secondary == "s3://keys-replica"' >/dev/null
+
+printf '%s\n' '{
+  "cell": "cell-a",
+  "metrics_listen": "[::1]:9448",
+  "metrics": {"region": "eu-west-1", "remote_write_url": "https://metrics.test/api/v1/remote_write"}
+}' > "$scratch/metrics.json"
+render_metrics_config "$scratch/metrics.json" "$node" "$fixture_zone" |
+    jq -e --arg id "$node" --arg zone "$fixture_zone" '
+        .scrape_configs == [{
+            job_name: "logkeeper",
+            static_configs: [{targets: ["[::1]:9448"], labels: {cell: "cell-a", zone: $zone, instance: $id}}]
+        }] and .remote_write == [{url: "https://metrics.test/api/v1/remote_write", sigv4: {region: "eu-west-1"}}]' >/dev/null

@@ -49,3 +49,11 @@ groups:
         expr: increase(rtdb_job_unusable_reply_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A maintenance job got no usable reply from any worker, is asked again only once an hour, and an erasure can wait for it
+  - name: rtdb-keepers
+    rules:
+      - alert: RtdbKeeperSilent
+        # Each keeper is scraped on its own host, so a lost host ends its series and `up` never reads 0.
+        expr: last_over_time(up{job="logkeeper"}[1h]) unless on (cell, zone, instance) up{job="logkeeper"}
+        for: 5m
+        annotations:
+          summary: A keeper that sent metrics in the last hour sends none now, so its host, its scraper or its path to the receiver is lost

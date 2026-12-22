@@ -1,0 +1,18 @@
+[Unit]
+Description=Prometheus agent that sends this keeper's loopback metrics to the cell's workspace
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+RuntimeDirectory=logkeeper-metrics
+RuntimeDirectoryMode=0700
+ExecStartPre=-/usr/bin/docker rm -f logkeeper-metrics
+ExecStart=/usr/local/sbin/logkeeper-keeper metrics
+ExecStop=-/usr/bin/docker stop --time 10 logkeeper-metrics
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

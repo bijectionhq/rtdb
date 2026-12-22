@@ -114,6 +114,29 @@ variable "image_digest" {
   }
 }
 
+variable "metrics" {
+  description = <<-EOT
+    Where the keepers' metrics go: an Amazon Managed Service for Prometheus workspace, and the Prometheus v3 image, in
+    the account's private ECR registry, that each host runs as an agent. The agent scrapes the keeper on loopback and
+    sends over HTTPS, so no port opens. Null sends nothing, and then no keeper alert can fire.
+  EOT
+  type = object({
+    workspace_arn         = string
+    image_repository_name = string
+    image_digest          = string
+  })
+  default = null
+
+  validation {
+    condition     = var.metrics == null || can(regex("^arn:[a-z0-9-]+:aps:[a-z0-9-]+:[0-9]{12}:workspace/ws-[a-z0-9-]+$", var.metrics.workspace_arn))
+    error_message = "Give metrics.workspace_arn as the ARN of an Amazon Managed Service for Prometheus workspace."
+  }
+  validation {
+    condition     = var.metrics == null || can(regex("^sha256:[0-9a-f]{64}$", var.metrics.image_digest))
+    error_message = "Supply an immutable SHA-256 digest for metrics.image_digest."
+  }
+}
+
 variable "issuer" {
   description = "The RTDB issuer function URL and ARN, its HTTPS trust anchors, and the cell's certificate trust anchors."
   type = object({
