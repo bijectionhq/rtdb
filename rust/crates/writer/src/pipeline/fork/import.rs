@@ -100,11 +100,12 @@ impl WriterCore {
         let mut reached = (base.cut.basis.version(), base.cut.system_time);
         for record in image.suffix() {
             let at = Lsn(record.position);
-            let DecodedEntry { entry, charge, .. } = source_log.decode_charged(at, &record.batch)?;
+            let DecodedEntry { entry, charge, digest, .. } = source_log.decode_charged(at, &record.batch)?;
             if entry.fork.is_some() {
                 return Err(mismatch("An image suffix carries a genesis"));
             }
             state.apply_log(&source_log, at, entry, charge).await?;
+            state.index_frame(at, digest)?;
             if state.version_at(at)? != Version(record.version) || record.system_time < reached.1 {
                 return Err(mismatch("An image suffix record disagrees with the version or time it was exported at"));
             }

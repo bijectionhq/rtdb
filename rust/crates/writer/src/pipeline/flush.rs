@@ -3,10 +3,6 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
-mod resident;
-
-pub(super) type FrameChain = resident::FrameChain<Digest>;
-
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -18,7 +14,7 @@ use super::fork::RetentionSnapshot;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;
-use {rtdb_value::hash::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
+use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
@@ -43,7 +39,7 @@ use {
 
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
-use rtdb_tx::replay::{BoundaryError, Committed, CutTip, PendingCut, SegmentOpening, SegmentStart};
+use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, SegmentOpening, SegmentStart};
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::{FileRecords, InStore, Publishable, PublishedCheckpoint, Stored, claim_outlasts}};
 use rtdb_log::segment_log::next;
 
@@ -2777,14 +2773,14 @@ impl FlushRead<'_> {
         }
         let chain = match state.root_publishes.as_ref() {
             Some((_, newest)) if newest.root_publish.frontier <= through => {
-                FrameChain::anchored(newest.root_publish.chain, newest.root_publish.through.0)
+                rtdb_tx::replay::published_chain(&newest.root_publish)
             }
             Some(_) => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
                 let base = state.log_floor.0.checked_sub(1)
                     .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log has no first position"))?;
-                FrameChain::anchored(chain_seed(rtdb_fold_persisted::catalog::database_id(self.database.options.database)), base)
+                rtdb_tx::replay::seeded_chain(self.database.options.database, Lsn(base))
             }
             None => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log was trimmed with no published root")),
         };

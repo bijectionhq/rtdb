@@ -23,7 +23,7 @@ Laws:
 - a failed chain read appends no `RootPublish`, and its version leaves the outstanding set unappended: a hole.
 
 Production correspondence (`shells/root-chain.json`): `rust/crates/writer/src/pipeline/flush.rs` implements `FlushRead::{chain_scan, chain_at}`
-with `flush/resident.rs` `FrameChain`, whose Verus laws in area `fold` are `chainThrough` and `chains_compose` over the production type.
+with `replay/chain.rs` `FrameChain`, whose Verus laws in area `fold` are `chainThrough` and `chains_compose` over the production type.
 -/
 
 namespace RTDB.Multi.RootChain

@@ -182,6 +182,24 @@ async fn a_sealed_replacement_reads_equal_the_image_at_the_cut() {
     }
 }
 
+/// The replacement's first root covers frames of a log that still starts at its birth. The next opening checks that root
+/// against the image the birth names, whose admitted schemas no frame of this log repeats.
+#[tokio::test]
+async fn a_replacement_reopens_from_its_first_root_over_its_whole_log() {
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut replacement = cell.writer(REPLACEMENT, 1).await;
+    assert!(!replacement.head().meta.admitted_schemas().is_empty());
+    replacement.apply_transaction(&put(4, 4, "own")).await.unwrap();
+    replacement.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let served = rows_at(&replacement, docs(), replacement.head().cut()).await;
+    drop(replacement);
+    let reopened = cell.writer(REPLACEMENT, 1).await;
+    assert_eq!(rows_at(&reopened, docs(), reopened.head().cut()).await, served);
+}
+
 /// The source flushed one table and only wrote the other. The replacement holds the row, the receipt and the batch time
 /// of the one no flush ever wrote.
 #[tokio::test]

@@ -47,6 +47,7 @@ use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_r
 mod anchor;
 mod batch;
 mod birth;
+pub mod chain;
 mod checkpoint;
 mod charges;
 mod cut;
@@ -62,6 +63,23 @@ pub(crate) use staged::BoundRows;
 pub use visit::Replayed;
 pub use cut::{BoundaryError, OwnTip, SegmentOpening, SegmentStart};
 use cut::{CutReplay, FrameSegment, Misplaced, OwnError};
+
+/// The chain of a database log's frame digests.
+pub type FrameChain = chain::FrameChain<rtdb_value::hash::Digest>;
+
+/// The chain a published root stands on: both halves of the pair come from its own record.
+pub fn published_chain(publish: &RootPublish) -> FrameChain {
+    FrameChain::anchored(publish.chain, publish.through.0)
+}
+
+/// The chain of `database`'s log at its birth, before its first frame.
+pub fn seeded_chain(database: Uuid, birth: Lsn) -> FrameChain {
+    FrameChain::anchored(chain_seed(database), birth.0)
+}
+
+fn chain_seed(database: Uuid) -> rtdb_value::hash::Digest {
+    rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(database))
+}
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
@@ -186,6 +204,10 @@ pub struct Committed {
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
     resident_frames: frame_index::Index,
+    /// The chain of the frames read so far, from the opened root's own chain or the seed at the birth.
+    /// A publication is applied only if it names this chain at its cut. `None` once a frame was applied and not read
+    /// back, or for a state that opened from no root and not at a birth.
+    pub chain: Option<FrameChain>,
 }
 
 /// The digest of the exact sections a decision emitted, set once they are encoded. `None` binds it to no entry.
@@ -443,13 +465,32 @@ fn no_retained_admission_basis() -> Anomaly {
     invalid("Retained trust replay requires the authenticated admission basis at its predecessor")
 }
 
+/// What the frames an opened root covers are checked from: the admissions and the frame chain at their predecessor.
+/// `map` is `None` over a fork child's birth, whose inherited admissions no record of its own log names.
 struct RetainedAdmissions {
-    map: AdmittedSchemas,
+    map: Option<AdmittedSchemas>,
     chain: [u8; 32],
 }
 
 impl RetainedAdmissions {
-    fn new(map: AdmittedSchemas, chain: [u8; 32]) -> Self { Self { map, chain } }
+    fn new(map: AdmittedSchemas, chain: [u8; 32]) -> Self { Self { map: Some(map), chain } }
+
+    fn forked(database: Uuid) -> Self { Self { map: None, chain: chain_seed(database) } }
+
+    /// The basis of a log whose first retained frame is its database's first record. An imported birth starts from the
+    /// admissions and the chain of its image, which that record binds; any other birth starts from none and the seed.
+    async fn born(
+        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, first: Option<&Retained<DecodedEntry>>,
+    ) -> Result<Self> {
+        let Some(first) = first.filter(|first| first.entry.imported.is_some()) else {
+            return Ok(Self::new(AdmittedSchemas::default(), chain_seed(database)));
+        };
+        let born = birth_root(database, catalogs).await?;
+        let birth = Committed::from_cold(database, catalogs, receipt_retention, born.root()).await?;
+        first.entry.check_import(first.at, &birth)?;
+        let root = birth.newest_root().ok_or_else(no_retained_admission_basis)?;
+        Ok(Self::new(birth.transactions.head().meta.admitted_schemas().clone(), root.root_publish.chain))
+    }
 
     // A publication beyond the requested end is represented at its covered cut.
     // That position can also be the real publication position of the floor basis.
@@ -469,13 +510,13 @@ impl RetainedAdmissions {
     fn advance(
         &mut self, checked: &CheckedEntry, sections: &rtdb_history::Entry, inventory: &SchemaInventory, digest: [u8; 32],
     ) -> Result<()> {
-        self.map = checked.next_admissions(sections, &self.map, inventory)?;
+        if let Some(map) = &mut self.map { *map = checked.next_admissions(sections, map, inventory)?; }
         self.chain = rtdb_fold_core::digest::chain_link(self.chain, digest);
         Ok(())
     }
 
     fn confirm(&self, map: &AdmittedSchemas, chain: &[u8; 32]) -> Result<()> {
-        if &self.map == map && &self.chain == chain { return Ok(()); }
+        if self.map.as_ref().is_none_or(|replayed| replayed == map) && &self.chain == chain { return Ok(()); }
         Err(invalid("The retained admission history disagrees with its catalog checkpoint"))
     }
 }
@@ -558,6 +599,8 @@ pub struct PendingCut {
     pub hi: Option<TransactionKey>,
     pub meta: Arc<DbHead>,
     pub tip: CutTip,
+    /// The frame chain at [`Self::through`], which the cut's root must name.
+    chain: Option<FrameChain>,
 }
 
 /// What a pending cut's root covers.
@@ -749,6 +792,9 @@ impl Committed {
         if self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(&publish)) {
             return Err(invalid("The re-published root is not the applied catalog"));
         }
+        if !cut.map_or(self.chain, |cut| cut.chain).is_some_and(|chain| chain.names(through.0, &publish.chain)) {
+            return Err(invalid("The publication names another frame chain than the one replayed through its cut"));
+        }
         let mismatch = || invalid("The publication names a catalog root other than the applied one");
         if publish.t_through != meta.head().system_time {
             return Err(mismatch());
@@ -868,6 +914,12 @@ impl Committed {
         } else {
             None
         };
+        let chain = match &root {
+            Some(root) => Some(published_chain(&root.root_publish)),
+            None if predecessor == Lsn(0) || head.meta.birth_root_lsn() == Some(rtdb_value::coord::Lsn(predecessor.0)) =>
+                Some(seeded_chain(Uuid::from_bytes(head.meta.head().basis.database_id()), predecessor)),
+            None => None,
+        };
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
@@ -908,6 +960,7 @@ impl Committed {
             witnessed: None,
             tail: None,
             resident_frames: frame_index::empty(),
+            chain,
         })
     }
 
@@ -1224,10 +1277,11 @@ impl Committed {
                 RetainedAdmissions::open(db_log.database, basis, &root.root_publish, &head, catalogs).await
                     .map_err(|error| ReplayError::failed(error, None))?,
             ),
-            (Some(_), None) if predecessor == Lsn(0) && forked.is_none() => Some(RetainedAdmissions::new(
-                AdmittedSchemas::default(),
-                rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(db_log.database)),
-            )),
+            (Some(_), None) if forked.is_some() => Some(RetainedAdmissions::forked(db_log.database)),
+            (Some(_), None) if predecessor == Lsn(0) => Some(
+                RetainedAdmissions::born(db_log.database, catalogs, receipt_retention, decoded.first()).await
+                    .map_err(|error| ReplayError::failed(error, None))?,
+            ),
             _ => None,
         };
         let checkpoint = root.as_ref().map(|root| (
@@ -1269,7 +1323,7 @@ impl Committed {
             }
             let exact = opening.digest;
             let previous = if is_covered {
-                covered.as_ref().map(|admitted| &admitted.map)
+                covered.as_ref().and_then(|admitted| admitted.map.as_ref())
             } else {
                 Some(state.transactions.head().meta.admitted_schemas())
             };
@@ -1383,6 +1437,7 @@ impl Committed {
     pub fn index_frame(&mut self, at: Lsn, digest: [u8; 32]) -> Result<()> {
         if at.0 == 0 { return Err(segment_log_error(SegmentLogError::Corrupted)); }
         if !self.resident_frames.bind(at.0, &digest) { return Err(log_record_regressed(at)); }
+        self.chain = self.chain.and_then(|chain| chain.read(at.0, digest, rtdb_fold_core::digest::chain_link));
         Ok(())
     }
 
@@ -2029,7 +2084,7 @@ impl Committed {
                                 (head, CutTip::Boundary { end: Lsn(end.0) }, unflushed)
                             }
                         };
-                        self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), tip });
+                        self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), tip, chain: self.chain });
                         self.transactions.rebase(head)?;
                     }
                 }
@@ -2499,6 +2554,9 @@ mod schema_admission_tests {
         }) };
         let window = meta.readable_window();
         let mut state = Committed::over(empty.with_meta(Arc::new(meta)), &catalogs, window, Lsn(2), None).await?;
+        assert!(state.chain.is_none());
+        assert_eq!(state.apply(Lsn(2), beacon(publish.clone())?, 17).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        state.chain = Some(published_chain(&publish));
         let before = Arc::clone(state.transactions.head().catalog());
         let mut other = publish.clone();
         other.fold[0] ^= 1;
@@ -2543,6 +2601,7 @@ mod schema_admission_tests {
         let window = meta.readable_window();
         let head = HeadState::from_parts(empty.catalog().as_ref().clone(), Arc::new(meta), live, catalogs.lineage_keys.clone())?;
         let mut state = Committed::over(head, &catalogs, window, Lsn(2), None).await?;
+        state.chain = Some(published_chain(&publish));
         let entry = Entry {
             record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
             sections: rtdb_history::Entry::single(&Publication(publish))?, fork: None, witnessed: Vec::new(),
@@ -2696,12 +2755,12 @@ mod schema_admission_tests {
         assert_eq!(state.head, Lsn(8));
 
         let mut history = RetainedAdmissions::new(enrolled.clone(), [4; 32]);
-        let checked = state.check_entry(Lsn(9), &covered, Some(&history.map), Some("cell"))?;
+        let checked = state.check_entry(Lsn(9), &covered, history.map.as_ref(), Some("cell"))?;
         history.advance(&checked, &covered.sections, &inventory, [5; 32])?;
         assert!(state.apply_checked(Lsn(9), covered, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await?.is_none());
         assert!(state.transactions.head().meta.principal_revocations().is_empty());
         let exact_repeat = beacon(rtdb_history::Entry::single(&enrollment)?);
-        let checked = state.check_entry(Lsn(10), &exact_repeat, Some(&history.map), Some("cell"))?;
+        let checked = state.check_entry(Lsn(10), &exact_repeat, history.map.as_ref(), Some("cell"))?;
         history.advance(&checked, &exact_repeat.sections, &inventory, [6; 32])?;
         let chain = rtdb_fold_core::digest::chain_link(rtdb_fold_core::digest::chain_link([4; 32], [5; 32]), [6; 32]);
         history.confirm(&enrolled, &chain)?;

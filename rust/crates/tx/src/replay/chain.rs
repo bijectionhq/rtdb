@@ -37,7 +37,7 @@ pub open spec fn frames(bytes: Seq<u8>, count: nat) -> Seq<Seq<u8>> {
             Some(frames(bytes@, bytes@.len() / 32).fold_left(seed, step))
         } else { None },
 ))]
-pub(super) fn fold<C: Copy, F: Fn(C, [u8; 32]) -> C>(seed: C, bytes: &[u8], link: F) -> Option<C> {
+pub(crate) fn fold<C: Copy, F: Fn(C, [u8; 32]) -> C>(seed: C, bytes: &[u8], link: F) -> Option<C> {
     if bytes.len() % 32 != 0 { return None; }
     let mut at = 0;
     let mut chain = seed;
@@ -74,6 +74,7 @@ pub(super) fn fold<C: Copy, F: Fn(C, [u8; 32]) -> C>(seed: C, bytes: &[u8], link
 
 /// The log's frame chain at one position: its digest links every frame through `through`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy)]
 pub struct FrameChain<C> {
     digest: C,
     through: u64,
@@ -98,7 +99,7 @@ impl<C> FrameChain<C> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<C: Copy> FrameChain<C> {
     /// The chain a published root names at its cut, or the seed at the position before the log's first frame.
-    /// The caller vouches that the pair belongs together.
+    /// The pair comes from one record: [`super::published_chain`] or [`super::seeded_chain`].
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.at() == digest, out.position() == through))]
     pub fn anchored(digest: C, through: u64) -> Self { Self { digest, through } }
 
@@ -143,6 +144,27 @@ impl<C: Copy> FrameChain<C> {
         }
     }
 
+    /// The chain once the frame at `at` was read. A frame at or below this position is already in the chain, and a
+    /// frame past the next one leaves a gap, after which no position is known.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(step): Ghost<Step<C>>
+        requires
+            forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
+            forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
+                ==> next == step(c, d@),
+        ensures
+            out.is_some() == (at <= self.position() + 1),
+            at <= self.position() ==> out == Some(self),
+            out matches Some(next) ==> at == self.position() + 1 ==>
+                next.position() == at && next.at() == step(self.at(), frame@),
+    ))]
+    pub(crate) fn read<F: Fn(C, [u8; 32]) -> C>(self, at: u64, frame: [u8; 32], link: F) -> Option<Self> {
+        if at <= self.through { return Some(self); }
+        #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(step)))]
+        let next = self.link(at, frame, link);
+        next
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.position()))]
     pub fn through(&self) -> u64 { self.through }
 
@@ -152,5 +174,22 @@ impl<C: Copy> FrameChain<C> {
     ))]
     pub fn covering(&self, through: u64) -> Option<C> {
         if through == self.through { Some(self.digest) } else { None }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl FrameChain<[u8; 32]> {
+    /// Whether a root that covers `through` and names `digest` was published over exactly these frames.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (through == self.position() && digest@ == self.at()@),
+    ))]
+    pub(crate) fn names(&self, through: u64, digest: &[u8; 32]) -> bool {
+        if through != self.through { return false; }
+        let equal = self.digest == *digest;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if equal { assert(digest@ =~= self.at()@); }
+        }
+        equal
     }
 }

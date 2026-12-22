@@ -2535,6 +2535,20 @@ class WriterShellTests(ShellCase):
              "chain.extended(target.0, &frames, chain_link)", "chain.extended(from.0, &frames, chain_link)"),
             ("a missing digest window reads the entire range from the log",
              "chain.extended(target.0, &frames, chain_link)", "chain.extended(target.0, &[], chain_link)"),
+            ("a published chain takes its digest and its position from one record",
+             "FrameChain::anchored(publish.chain, publish.through.0)", "FrameChain::anchored(publish.chain, publish.frontier.0)"),
+            ("a state starts from its opened root's chain or from the seed at its birth",
+             "Some(root) => Some(published_chain(&root.root_publish)),", "Some(_) => None,"),
+            ("a publication is applied only over the chain it names at its cut",
+             ".is_some_and(|chain| chain.names(through.0, &publish.chain))", ".is_none_or(|chain| chain.names(through.0, &publish.chain))"),
+            ("a publication is applied only over the chain it names at its cut",
+             "tip, chain: self.chain }", "tip, chain: None }"),
+            ("an imported birth supplies its image's admissions and chain to the frames its first root covers",
+             "first.entry.check_import(first.at, &birth)?;", ""),
+            ("a restore from a cold head links its frame to the chain of the root or image it parked at",
+             "(None, Some(imported)) => rtdb_tx::replay::published_chain(&imported.root_publish),", ""),
+            ("an image suffix extends the chain its publications are checked against",
+             "state.index_frame(at, digest)?;", ""),
         ):
             self.check_rejected_replacements("root-chain", law, original, (mutant,))
 

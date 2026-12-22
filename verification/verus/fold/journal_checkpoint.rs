@@ -2,7 +2,7 @@ use crate::checkpoint::{Announcement, Extent, Image, Opened, Projection, Refused
 use crate::frame_index::{Admission, Backfill, Index, admit, empty, retain, window};
 use crate::packet;
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
-use crate::resident::{FrameChain, Step, frames, linked};
+use crate::chain::{FrameChain, Step, frames, linked};
 use crate::replay_order::{admits_entry, following};
 use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
@@ -290,7 +290,7 @@ fn link_resident_suffix<C: Copy, F: Fn(C, [u8; 32]) -> C>(
             && forall |p: u64| through < p <= target ==> #[trigger] index.get(p).is_some()));
         if let Some(bytes) = resident {
             let chain = #[verus_spec(with Ghost(step))]
-                crate::resident::fold(seed, bytes.as_slice(), link);
+                crate::chain::fold(seed, bytes.as_slice(), link);
             let ghost n = (target - through) as nat;
             let ghost expected = Seq::new(n, |i: int| index.get((through + i + 1) as u64).unwrap());
             assert forall |i: int| 0 <= i < n implies
@@ -374,6 +374,59 @@ fn scanned_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
 {
     let next = #[verus_spec(with Ghost(step))] before.link(at, frame, link);
     next
+}
+
+/// `Committed::index_frame`: whatever order frames are read in, the chain a state holds is the log's own. It advances on
+/// the next frame, stands still on an older one, and is lost at a gap.
+fn replayed_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
+    held: Option<FrameChain<C>>, at: u64, frame: [u8; 32], link: F,
+    Ghost(seed): Ghost<C>, Ghost(step): Ghost<Step<C>>, Ghost(log): Ghost<spec_fn(int) -> Seq<u8>>, Ghost(base): Ghost<int>,
+) -> (out: Option<FrameChain<C>>)
+    requires
+        held matches Some(before) ==> before.of(seed, step, log, base),
+        forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
+        forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next) ==> next == step(c, d@),
+        frame@ == log(at as int),
+    ensures
+        out matches Some(next) ==> next.of(seed, step, log, base),
+        out.is_some() == (held is Some && at <= held->Some_0.position() + 1),
+{
+    match held {
+        Some(before) => {
+            let next = #[verus_spec(with Ghost(step))] before.read(at, frame, link);
+            next
+        }
+        None => None,
+    }
+}
+
+/// `Committed::apply_publication`: a root that replay installs carries the digest of exactly the frames below its cut, so
+/// the anchor the next root and the next opening start from (`published_chain`) is the log's own chain again.
+fn applied_root_chain(
+    held: Option<FrameChain<[u8; 32]>>, through: u64, named: [u8; 32],
+    Ghost(seed): Ghost<[u8; 32]>, Ghost(step): Ghost<Step<[u8; 32]>>, Ghost(log): Ghost<spec_fn(int) -> Seq<u8>>,
+    Ghost(base): Ghost<int>,
+) -> (out: Option<FrameChain<[u8; 32]>>)
+    requires
+        held matches Some(chain) ==> chain.of(seed, step, log, base),
+    ensures
+        out matches Some(next) ==> next.position() == through && next.of(seed, step, log, base),
+        out.is_some() == (held is Some && held->Some_0.position() == through && held->Some_0.at()@ == named@),
+{
+    match held {
+        Some(chain) => if chain.names(through, &named) {
+            proof {
+                assert forall |i: int| 0 <= i < 32 implies named[i] == chain.at()[i] by {
+                    assert(named@[i] == chain.at()@[i]);
+                }
+                assert(named =~= chain.at());
+            }
+            Some(FrameChain::anchored(named, through))
+        } else {
+            None
+        },
+        None => None,
+    }
 }
 
 /// The first root's anchor: the seed stands before the log's first frame.

@@ -130,7 +130,7 @@
     "proof::replay_order::retained_next": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::retained_retry": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::retained_span": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::resident::fold": "rust/crates/writer/src/pipeline/flush/resident.rs",
+    "proof::chain::fold": "rust/crates/tx/src/replay/chain.rs",
     "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
@@ -207,11 +207,13 @@
     "proof::root_rotation::trim_forgets_only_older_roots_below_the_floor": "verification/verus/fold/root_rotation.rs",
     "proof::root_rotation::the_opening_publication_is_not_journalled": "verification/verus/fold/root_rotation.rs",
     "proof::root_rotation::a_journalled_publication_lies_inside_the_prefix": "verification/verus/fold/root_rotation.rs",
-    "proof::resident::FrameChain::anchored": "rust/crates/writer/src/pipeline/flush/resident.rs",
-    "proof::resident::FrameChain::link": "rust/crates/writer/src/pipeline/flush/resident.rs",
-    "proof::resident::FrameChain::extended": "rust/crates/writer/src/pipeline/flush/resident.rs",
-    "proof::resident::FrameChain::through": "rust/crates/writer/src/pipeline/flush/resident.rs",
-    "proof::resident::FrameChain::covering": "rust/crates/writer/src/pipeline/flush/resident.rs",
+    "proof::chain::FrameChain::anchored": "rust/crates/tx/src/replay/chain.rs",
+    "proof::chain::FrameChain::link": "rust/crates/tx/src/replay/chain.rs",
+    "proof::chain::FrameChain::extended": "rust/crates/tx/src/replay/chain.rs",
+    "proof::chain::FrameChain::through": "rust/crates/tx/src/replay/chain.rs",
+    "proof::chain::FrameChain::covering": "rust/crates/tx/src/replay/chain.rs",
+    "proof::chain::FrameChain::read": "rust/crates/tx/src/replay/chain.rs",
+    "proof::chain::FrameChain::names": "rust/crates/tx/src/replay/chain.rs",
     "proof::journal_checkpoint::linked_frames": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_root_chain": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::scanned_root_chain": "verification/verus/fold/journal_checkpoint.rs",
@@ -1296,14 +1298,14 @@
       "defect": "Return a result for a truncated frame digest.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "find": "if bytes.len() % 32 != 0 { return None; }",
           "replace": "if bytes.len() % 32 != 0 { return Some(seed); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "function": "fold",
           "category": "postcondition not satisfied"
         }
@@ -1313,14 +1315,14 @@
       "defect": "Read the first frame again instead of advancing.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "find": "digest.copy_from_slice(&bytes[at..at + 32]);",
           "replace": "digest.copy_from_slice(&bytes[..32]);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "function": "fold",
           "category": "assertion failed"
         }
@@ -1330,14 +1332,14 @@
       "defect": "Restart the chain from the seed at each frame.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "find": "let next = link(chain, digest);",
           "replace": "let next = link(seed, digest);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "function": "fold",
           "category": "assertion failed"
         }
@@ -1347,12 +1349,12 @@
       "defect": "Admit any chain value for aligned input and drop the final link of a singleton. Composition must require the exact result.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "find": "if bytes.len() % 32 != 0 { return None; }",
           "replace": "if bytes.len() % 32 != 0 { return None; }\n    if bytes.len() == 32 { return Some(seed); }"
         },
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "find": "out == if bytes@.len() % 32 == 0 {\n            Some(frames(bytes@, bytes@.len() / 32).fold_left(seed, step))\n        } else { None },",
           "replace": "out.is_some() == (bytes@.len() % 32 == 0),"
         }
@@ -3130,14 +3132,14 @@
       "defect": "Hand a root the chain of whatever position it stands at.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "find": "if through == self.through { Some(self.digest) } else { None }",
           "replace": "Some(self.digest)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "function": "covering",
           "category": "postcondition not satisfied"
         }
@@ -3147,14 +3149,14 @@
       "defect": "Link a frame above the chain's next position.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "find": "if at == 0 || at - 1 != self.through { return None; }",
           "replace": "if at == 0 || at - 1 < self.through { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "function": "link",
           "category": "postcondition not satisfied"
         }
@@ -3164,15 +3166,66 @@
       "defect": "Accept any whole number of digests for the target.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "find": "|| (bytes.len() / 32) as u64 != target - self.through {",
           "replace": "{"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "file": "rust/crates/tx/src/replay/chain.rs",
           "function": "extended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_adopts_a_chain_over_a_gap": {
+      "defect": "Keep the chain when a frame past the next one is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "let next = self.link(at, frame, link);\n        next",
+          "replace": "let _ = self.link(at, frame, link);\n        Some(self)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_names_another_chain": {
+      "defect": "Accept a root at the right cut whatever chain it names.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "let equal = self.digest == *digest;",
+          "replace": "let equal = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "function": "names",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "publication_names_a_chain_of_another_cut": {
+      "defect": "Compare the digest and forget the position it stands at.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "if through != self.through { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "function": "names",
           "category": "postcondition not satisfied"
         }
       ]

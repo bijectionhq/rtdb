@@ -642,7 +642,7 @@ impl Forks<'_> {
             None => (recorded, sealed_restore),
         };
 
-        let chain = crate::pipeline::flush::FrameChain::anchored(parked.root_publish.chain, parked.root_publish.through.0)
+        let chain = rtdb_tx::replay::published_chain(&parked.root_publish)
             .link(at.0, digest, rtdb_fold_core::digest::chain_link).ok_or_else(invalid_restore)?;
         // The restored root answers for the history the head it replaces held: the floor in force before the restore.
         let history_floor = RestorableFloor::from_head(&base).map_err(log_anomaly)?.position;
@@ -802,10 +802,11 @@ impl Forks<'_> {
         let through = cold_head.cut.through;
         let at = next(through)?;
         let cold = ColdImage::of_cold_head(&base.value).ok_or_else(invalid_restore)?.decode()?;
-        let seed = parked.map_or_else(
-            || rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(log.database())),
-            |root| root.root_publish.chain,
-        );
+        let basis = match (parked, cold.imported()) {
+            (Some(root), _) => rtdb_tx::replay::published_chain(&root.root_publish),
+            (None, Some(imported)) => rtdb_tx::replay::published_chain(&imported.root_publish),
+            (None, None) => rtdb_tx::replay::seeded_chain(log.database(), through),
+        };
         let marker = EdepHeadRestore { cut, retry_digest: scope.retry_digest };
         let sections = marker.entry(cover.clone())?;
         let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through);
@@ -873,7 +874,7 @@ impl Forks<'_> {
         }
 
         let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
-        let chain = crate::pipeline::flush::FrameChain::anchored(seed, through.0)
+        let chain = basis
             .link(at.0, digest, rtdb_fold_core::digest::chain_link).ok_or_else(invalid_restore)?;
         let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
         let lane = self.require_restorable_lane_history(log, base, cut, floor).await?;

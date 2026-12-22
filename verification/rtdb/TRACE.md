@@ -1959,11 +1959,14 @@ When two distinct candidates are available, `decisions_iff` needs only the Boole
 The lower bound concerns arbitrary candidate sequences in this local interface. It makes no claim that every possible assignment is the output of the authenticated storage provider.
 The native read contract covers nonempty inclusive intervals that fit one native byte vector.
 It relies on Verus's standard vector and slice specifications and successful allocation.
-The [resident chain fold](../../rust/crates/writer/src/pipeline/flush/resident.rs) rejects a partial digest before consuming any frame.
+The [resident chain fold](../../rust/crates/tx/src/replay/chain.rs) rejects a partial digest before consuming any frame.
 `link_resident_suffix` composes the checked successor, index read and ordered fold through the target for any total link operation matching its projection.
 `FrameChain` keeps that chain with the position it stands at, and every `RootPublish` the writer, a park, a restore or a writerless boundary cuts takes its `chain` from `FrameChain::covering` at the root's own `through`.
 `seeded_root_chain`, `resident_root_chain` and `scanned_root_chain` prove by induction over the roots that this digest is the seed linked over every frame of the log from its base through the cut.
-They assume that a root opened from the cold head or from replay carries the digest it was published with, which its certificate and `RetainedAdmissions::confirm` bind, and that the resident index and the scan supply the log's own frame digests.
+They assume that the resident index and the scan supply the log's own frame digests.
+A state keeps the chain of the frames it read: it starts from the opened root's own record or from the seed at the birth (`published_chain`, `seeded_chain`), and `FrameChain::read` advances it only on the next frame.
+`Committed::apply_publication` refuses a root that names another chain at its cut, so by `replayed_root_chain` and `applied_root_chain` every root replay installs carries the log's own chain.
+An opened root's record is the one its log frame or its digest-bound object holds. Where the log retains the frames below its cut, `RetainedAdmissions::confirm` also checks the root's chain against them, for a fork child and an imported birth too.
 An import publishes the seed itself at position 0.
 The bit-level hash function, the correspondence between the mathematical option map and the Verus byte projection, the log's batch authentication, the caller's header projection and propagation through the asynchronous writer remain separate obligations.
 The caller bindings live in `root-chain` and `multi-replay`.

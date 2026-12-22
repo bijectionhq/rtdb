@@ -74,6 +74,7 @@ async fn fresh_boundary_validates_the_frozen_time_and_keeps_later_metadata() {
         writer_history_floor: 0,
     };
     let mut state = Committed::over(head, &catalogs, window, Lsn(8), None).await.unwrap();
+    state.chain = Some(rtdb_tx::replay::published_chain(&publish));
     let beacon = |sections| Entry {
         epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates: FrameCoordinates::default(),
         record: Record::Beacon, sections,
@@ -86,6 +87,7 @@ async fn fresh_boundary_validates_the_frozen_time_and_keeps_later_metadata() {
     let frame = |publish| beacon(rtdb_history::Entry::single(&RootPublishSection(publish)).unwrap());
     for wrong in [
         RootPublish { t_through: later, ..publish.clone() },
+        RootPublish { chain: [2; 32], ..publish.clone() },
         RootPublish { through: RootLsn(9), frontier: Version(9), ..publish.clone() },
     ] {
         assert_eq!(state.apply(Lsn(10), frame(wrong), 0).await.unwrap_err().code, rtdb_tx::errors::MULTI_REPLAY);

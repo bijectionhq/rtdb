@@ -1360,6 +1360,7 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     assert!(restored.publication_at(Lsn(1)).is_none());
 
     let mut staged = Committed::over(empty.with_meta(Arc::new(meta)), &catalogs, window, Lsn(2), None).await?;
+    staged.chain = Some(crate::replay::published_chain(&publish));
     assert!(staged.publication_at(Lsn(1)).is_none());
     let publication = || rtdb_history::Entry::single(&Publication(publish.clone()));
     staged.apply(Lsn(2), beacon(publication()?), 0).await?;

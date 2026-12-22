@@ -42,8 +42,8 @@ pub mod replay {
     pub use crate::visit::Replayed;
 }
 
-#[path = "../../../rust/crates/writer/src/pipeline/flush/resident.rs"]
-mod resident;
+#[path = "../../../rust/crates/tx/src/replay/chain.rs"]
+mod chain;
 
 #[path = "../../../rust/crates/log/src/ends.rs"]
 pub mod ends;
