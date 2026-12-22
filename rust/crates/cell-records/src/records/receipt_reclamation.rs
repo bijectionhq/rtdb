@@ -573,7 +573,7 @@ impl ControlRecords {
     /// Executes one bounded, cursor-paginated, tenure-fenced `ControlFamily::Receipt` sweep page under `lease`.
     ///
     /// Preserves every unexpired (`issued_at_millis > watermark`), unfinished (`outcome.is_none()`),
-    /// active-fork (`fork_expires_at > watermark` or `ForkDisposition::{Attaching, Discarding}`), and
+    /// active-fork (`fork_expires_at > watermark` or `ForkDisposition::{Claimed, Attaching, Discarding}`), and
     /// active-move (`RouteState::Moving`) receipt. Before every delete, re-verifies BOTH the active
     /// authority + durable `ControlFamily::ReceiptSweep` lease `(tag, write_id, tenure)` AND the pool's
     /// durable `ControlFamily::ReceiptWatermark`, then settles via `prepare_delete`/`send_delete`/`settle_delete`.
@@ -744,7 +744,7 @@ impl ControlRecords {
                 && self.fork_disposition(&lease.pool, *child).await?.is_some_and(|disp| {
                     matches!(
                         disp.value,
-                        ForkDisposition::Attaching { .. } | ForkDisposition::Discarding { .. }
+                        ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Discarding { .. }
                     )
                 })
             {

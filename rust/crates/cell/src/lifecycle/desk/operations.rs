@@ -270,7 +270,7 @@ impl LifecycleDesk {
         self.records.release_route_move(&self.cell, pool, db, relocation).await
     }
 
-    /// Claims `ForkDisposition::Attaching { binding }` for `child` after verifying that the
+    /// Claims `ForkDisposition::Claimed { binding }` for `child` after verifying that the
     /// `reservation_receipt` belongs to `caller`, has not expired, and admits attaching `child`. A child that this
     /// reservation did not fork is refused as one that never was, whatever became of it. The claim records `placement`
     /// before the attach changes anything. A retry that names another one follows the recorded one.
@@ -359,7 +359,7 @@ impl LifecycleDesk {
                     birth_bytes,
                     export,
                 };
-                let claim = ForkDisposition::Attaching { binding: binding.clone() };
+                let claim = ForkDisposition::Claimed { binding: binding.clone() };
                 match self.records.put_fork_disposition(pool, child, None, &claim).await? {
                     CasOutcome::Applied(_) => claim,
                     CasOutcome::Conflict => self
@@ -375,14 +375,14 @@ impl LifecycleDesk {
         };
         match state {
             ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
-            ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
+            ForkDisposition::Claimed { binding: prior } | ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
                 if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience
                     && prior.export.as_ref().map(|record| (record.source, &record.birth_key))
                        == copy_identity.as_ref().map(|(source, key)| (*source, key)) =>
             {
                 Ok(())
             }
-            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork reservation is already attached under another binding")),
+            ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork reservation is already attached under another binding")),
         }
     }
 
@@ -400,26 +400,30 @@ impl LifecycleDesk {
         Ok(())
     }
 
-    /// Takes the claimed attach of `child` to its end: the move to its placement, the publication, the mark at the source and
+    /// Takes the claimed attach of `child` to its end: the name, the move to its placement, the publication, the mark at the source and
     /// `ForkDisposition::Attached`. The claim alone says what to do, so a client's retry and the recovery of an attach that no
     /// client came back for take the same steps. Each of them repeats without effect or is decided by one compare-and-set, so
     /// both may run at the same time.
     pub(crate) async fn complete_attach(&self, pool: &Pool, child: Db, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
-        let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
-            Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
-        })?;
-        let binding = match prior.value {
-            ForkDisposition::Attached { binding, pool, writer_epoch } => {
-                return Ok(LifecycleOutcome::Created {
-                    database: child,
-                    writer_epoch,
-                    pool,
-                    birth_bytes: binding.birth_bytes,
-                });
-            }
-            ForkDisposition::Attaching { binding } => binding,
-            ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+        let binding = loop {
+            let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
+                Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
+            })?;
+            match prior.value {
+                // Whatever the register says after this decides: the name was taken for this attach, or another step came first.
+                ForkDisposition::Claimed { .. } => { self.records.name_attach(&self.cell, pool, child, &prior).await?; }
+                ForkDisposition::Attached { binding, pool, writer_epoch } => {
+                    return Ok(LifecycleOutcome::Created {
+                        database: child,
+                        writer_epoch,
+                        pool,
+                        birth_bytes: binding.birth_bytes,
+                    });
+                }
+                ForkDisposition::Attaching { binding } => break binding,
+                ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+                }
             }
         };
         let name = binding.name.as_deref().map(DatabaseName::parse).transpose()?;
@@ -430,6 +434,11 @@ impl LifecycleDesk {
             }
             reserved => reserved?,
         };
+        // The fork's disposal gives up its placement and forgets the claim, so what was reserved after it is given up here.
+        if self.records.fork_disposition(pool, child).await?.is_none() {
+            self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "The fork ended before its attach"));
+        }
         if let Some(name) = name.as_ref() {
             self.records.reserve_create_name(&self.cell, &destination, name.as_str(), child).await?;
         }

@@ -220,6 +220,20 @@ impl ControlRecords {
                     if *chosen == database && chosen_pool == pool => return Ok(()),
                 Some(RouteNameBinding::Replacing { successor, pool: chosen_pool, .. })
                     if *successor == database && chosen_pool == pool => return Ok(()),
+                // The pool that this birth named first closed before it was reserved, and the route holds another one now.
+                Some(RouteNameBinding::Claiming { database: chosen, generation, .. })
+                    if *chosen == database && self.birth_pool(cell, database).await?.as_ref() == Some(pool) =>
+                {
+                    RouteNameBinding::Claiming { database, pool: pool.clone(), generation: *generation }
+                }
+                Some(RouteNameBinding::Replacing { previous, successor, predecessor, previous_generation, generation, .. })
+                    if *successor == database && self.birth_pool(cell, database).await?.as_ref() == Some(pool) =>
+                {
+                    RouteNameBinding::Replacing {
+                        previous: *previous, successor: database, pool: pool.clone(), predecessor: *predecessor,
+                        previous_generation: *previous_generation, generation: *generation,
+                    }
+                }
                 Some(RouteNameBinding::Bound { database: chosen, .. }) if *chosen == database => return Ok(()),
                 Some(RouteNameBinding::Bound { database: previous, generation }) => {
                     if let Some(route) = self.read_route(cell, *previous).await?

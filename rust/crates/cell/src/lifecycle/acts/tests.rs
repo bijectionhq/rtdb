@@ -1746,13 +1746,15 @@ async fn a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry
     let (raised, _watch) = crate::lifecycle::incident::raised::Raised::watch();
     for expired in [false, true] {
         let (trace, acts, records, _) = harness((4, 10, quarantined.clone()));
-        let claim = ForkDisposition::Attaching { binding: ForkPublication {
+        let claim = ForkDisposition::Claimed { binding: ForkPublication {
             name: Some("fork".into()), owner: owner.clone(), placement: to.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
             audience: rtdb_domain::tenant::TenantSelectors::for_local(
                 "c1".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
             ).unwrap(),
         } };
         records.put_fork_disposition(&from, child, None, &claim).await.unwrap();
+        let claimed = records.fork_disposition(&from, child).await.unwrap().unwrap();
+        records.name_attach(&cell, &from, child, &claimed).await.unwrap().applied().unwrap();
         let moved = LifecycleAct::MovePool { db: child, to_pool: to.clone(), authority: MoveAuthority::PreparedFork(owner.clone()) };
         if expired {
             // Before the attach reserved a pool, it may still publish the fork where it is, as it publishes a marked one there.

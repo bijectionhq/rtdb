@@ -10,9 +10,27 @@
   ],
   "required_functions": {
     "proof::production::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::a_binding_is_written_once": "rust/crates/cell-records/src/records/fork_step.rs"
+    "proof::production::a_binding_is_written_once": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::an_attach_that_goes_on_only_ends_attached": "rust/crates/cell-records/src/records/fork_step.rs"
   },
   "controls": {
+    "an_attach_goes_on_with_another_binding": {
+      "defect": "An attach goes on under a binding other than the one it claimed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(Some(Phase::Claimed), Phase::Attaching) => keeps,",
+          "replace": "(Some(Phase::Claimed), Phase::Attaching) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_attach_publishes_another_binding": {
       "defect": "An attach publishes an audience other than the one it claimed.",
       "mutate": [
@@ -47,13 +65,13 @@
         }
       ]
     },
-    "a_claimed_attach_is_discarded": {
-      "defect": "A fork whose attach chose its audience is discarded.",
+    "an_attach_that_goes_on_expires": {
+      "defect": "A fork whose attach goes on expires.",
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/fork_step.rs",
-          "find": "(None, Phase::Attaching | Phase::Expired | Phase::Discarding) => true,",
-          "replace": "(None | Some(Phase::Attaching), Phase::Attaching | Phase::Expired | Phase::Discarding) => true,"
+          "find": "(Some(Phase::Claimed), Phase::Expired) => true,",
+          "replace": "(Some(Phase::Claimed | Phase::Attaching), Phase::Expired) => true,"
         }
       ],
       "expect": [

@@ -59,6 +59,7 @@ impl ControlRecords {
                     if placed.route.generation.next() == placed.route.generation {
                         return Err(unavailable("Route generations exhausted"));
                     }
+                    self.require_no_open_attach(cell, database).await?;
                     if let Some(name) = name {
                         if self.name_birth_generation(cell, &name, database).await?.is_none()
                             || self.name(&placed.route.pool, &name).await?.and_then(|bound| bound.value.serving()) != Some(database)

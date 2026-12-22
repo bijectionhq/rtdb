@@ -504,7 +504,7 @@ impl LifecycleActs {
 
         let observed = self.records.fork_disposition(&self.pool, child).await?;
         let prior = match observed.as_ref().map(|tagged| &tagged.value) {
-            Some(ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
+            Some(ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
             }
             Some(ForkDisposition::Discarded { order: recorded, target: original, fence })

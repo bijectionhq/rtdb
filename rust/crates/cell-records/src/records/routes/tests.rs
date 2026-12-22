@@ -251,7 +251,7 @@ async fn a_reserved_birth_is_hidden_and_can_publish_once_after_drain_starts() {
 #[tokio::test]
 async fn a_fork_binding_is_written_once() {
     use crate::records::{ForkDisposition, ForkPublication};
-    let (records, _) = records();
+    let (records, cell) = records();
     let (pool, child, other) = (Pool::new("reservation"), db(1), db(2));
     let binding = |subject: &str| ForkPublication {
         name: None, placement: Pool::new("destination"), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
@@ -264,8 +264,13 @@ async fn a_fork_binding_is_written_once() {
     let refused = |outcome: Result<rtdb_store::register::CasOutcome>| assert_eq!(outcome.unwrap_err().code, crate::errors::STANDING_STEP);
 
     refused(records.put_fork_disposition(&pool, child, None, &attached("owner")).await);
-    records.put_fork_disposition(&pool, child, None, &ForkDisposition::Attaching { binding: binding("owner") }).await.unwrap()
+    refused(records.put_fork_disposition(&pool, child, None, &ForkDisposition::Attaching { binding: binding("owner") }).await);
+    records.put_fork_disposition(&pool, child, None, &ForkDisposition::Claimed { binding: binding("owner") }).await.unwrap()
         .applied().unwrap();
+    let first = records.fork_disposition(&pool, child).await.unwrap().unwrap();
+    refused(records.put_fork_disposition(&pool, child, Some(&first), &attached("owner")).await);
+    refused(records.put_fork_disposition(&pool, child, Some(&first), &ForkDisposition::Attaching { binding: binding("stranger") }).await);
+    records.name_attach(&cell, &pool, child, &first).await.unwrap().applied().unwrap();
     let claimed = records.fork_disposition(&pool, child).await.unwrap().unwrap();
     let open = records.open_attaches_page(&pool, None).await.unwrap();
     assert_eq!((open.next, open.attaching), (None, vec![(child, binding("owner"))]));
@@ -282,22 +287,88 @@ async fn a_fork_binding_is_written_once() {
     assert!(records.open_attaches_page(&pool, None).await.unwrap().attaching.is_empty(), "a published or expired fork has no open attach");
 }
 
+/// Another database holds the name. The claim ends before anything was reserved, and the fork's expiry finds it as it was
+/// prepared.
+#[tokio::test]
+async fn an_attach_whose_name_is_taken_gives_its_claim_up_and_holds_no_pool() {
+    use crate::records::{ForkDisposition, ForkPublication};
+    let (records, cell) = records();
+    let (reservation, pool, child) = (Pool::new("reservation"), Pool::new("destination"), db(1));
+    records.reserve_create_name(&cell, &pool, "taken", db(2)).await.unwrap();
+    let claim = |name: &str| ForkDisposition::Claimed { binding: ForkPublication {
+        name: Some(name.into()), placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(
+            "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
+        ).unwrap(),
+    } };
+    records.put_fork_disposition(&reservation, child, None, &claim("taken")).await.unwrap().applied().unwrap();
+    let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
+    assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap_err().code, crate::errors::NAME_TAKEN);
+    assert!(records.fork_disposition(&reservation, child).await.unwrap().is_none());
+    assert!(records.birth_pool(&cell, child).await.unwrap().is_none());
+
+    // The expiry came first, so a call that still holds the claim cannot go on.
+    records.put_fork_disposition(&reservation, child, None, &claim("free")).await.unwrap().applied().unwrap();
+    let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
+    records.put_fork_disposition(&reservation, child, Some(&claimed), &ForkDisposition::Expired).await.unwrap().applied().unwrap();
+    assert_eq!(records.name_attach(&cell, &reservation, child, &claimed).await.unwrap(), CasOutcome::Conflict);
+}
+
+/// The attach published the route, and the source is not marked yet, so the head still selects the attach's own move.
+#[tokio::test]
+async fn a_fork_does_not_move_before_its_attach_has_ended() {
+    use crate::records::{ForkDisposition, ForkPublication};
+    let (records, cell) = records();
+    let (reservation, pool, child) = (Pool::new("reservation"), Pool::new("destination"), db(1));
+    let binding = ForkPublication {
+        name: None, placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(
+            "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
+        ).unwrap(),
+    };
+    records.create_named(&cell, child, &crate::records::NamedRecord {
+        fork_reservation_pool: Some(reservation.clone()),
+        ..crate::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    }).await.unwrap();
+    records.put_fork_disposition(&reservation, child, None, &ForkDisposition::Claimed { binding: binding.clone() }).await.unwrap();
+    let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
+    records.name_attach(&cell, &reservation, child, &claimed).await.unwrap().applied().unwrap();
+    records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
+    records.publish_unnamed_route(&cell, &pool, child).await.unwrap();
+    let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
+    let relocation = Relocation::Balance(Uuid::from_u128(7));
+    let elsewhere = Pool::new("elsewhere");
+    let order = || records.reserve_route_move(
+        &cell, &pool, &elsewhere, child, route.generation, &relocation, MoveAdmission::Order { name: None },
+    );
+    assert_eq!(order().await.unwrap_err().code, crate::errors::LIFECYCLE_CONFLICT);
+    let attaching = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
+    records.put_fork_disposition(&reservation, child, Some(&attaching), &ForkDisposition::Attached {
+        binding, pool: pool.clone(), writer_epoch: 1,
+    }).await.unwrap().applied().unwrap();
+    order().await.unwrap();
+}
+
 /// The attach chose a pool and a name, the fork ended by its expiry, and nobody asks for the attach again.
 #[tokio::test]
 async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
     use crate::records::{ForkDisposition, ForkPublication};
     let (records, cell) = records();
     let (reservation, pool, child) = (Pool::new("reservation"), Pool::new("destination"), db(1));
-    let attaching = ForkDisposition::Attaching { binding: ForkPublication {
+    let claim = ForkDisposition::Claimed { binding: ForkPublication {
         name: Some("fork".into()), placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
         ).unwrap(),
     } };
-    records.put_fork_disposition(&reservation, child, None, &attaching).await.unwrap().applied().unwrap();
+    records.put_fork_disposition(&reservation, child, None, &claim).await.unwrap().applied().unwrap();
+    let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
+    records.name_attach(&cell, &reservation, child, &claimed).await.unwrap().applied().unwrap();
     records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
-    records.reserve_create_name(&cell, &pool, "fork", child).await.unwrap();
+    assert_eq!(records.retire_route_pool(&cell, &reservation).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
 
     for _ in 0..2 {
         records.forget_attached_fork(&cell, &reservation, child).await.unwrap();

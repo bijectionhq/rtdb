@@ -687,7 +687,8 @@ impl ControlRecords {
 
     /// A pool closes only once no route names it. An admitted move names its destination until the route releases it, and that
     /// needs the publication or the source's own refusal, which no adopted head can give. So no pool closes over a head that a
-    /// move brought there and that its route does not follow.
+    /// move brought there and that its route does not follow. Nor does it close while the attach of a fork that was
+    /// prepared here is open: the head can still be here, and only a node of this pool lets go of it.
     async fn retire_route_pool_at(
         &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
     ) -> Result<Option<RoutePosition>> {
@@ -697,6 +698,10 @@ impl ControlRecords {
         }
         if self.route_pool_has_entries(cell, pool).await? {
             return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("A route still names pool {pool}")));
+        }
+        if self.pool_has_open_attach(pool).await? {
+            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY,
+                format!("Pool {pool} still has to finish the attach of a fork that was prepared in it")));
         }
         // A moving database's hold was written while its route still named the pool, so this read, which follows the
         // empty route index, sees it.
@@ -800,8 +805,24 @@ impl ControlRecords {
         Ok(AttachRecoveryPage { next, attaching })
     }
 
+    async fn pool_has_open_attach(&self, pool: &Pool) -> Result<bool> {
+        let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
+        let mut after = None;
+        loop {
+            let keys = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
+            let full = keys.len() == SCAN_PAGE;
+            after = keys.last().cloned();
+            let mut open = stream::iter(keys).map(|key| async move { self.open_attach(pool, &key).await }).buffered(ROUTE_READS);
+            while let Some(open) = open.try_next().await? {
+                if open.is_some() { return Ok(true); }
+            }
+            if !full { return Ok(false); }
+        }
+    }
+
     async fn open_attach(&self, pool: &Pool, key: &str) -> Result<Option<(Db, ForkPublication)>> {
-        let Some(ForkDisposition::Attaching { binding }) = self.listed::<ForkDisposition>(ControlFamily::ForkDisposition, key).await?
+        let Some(ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding }) =
+            self.listed::<ForkDisposition>(ControlFamily::ForkDisposition, key).await?
             else { return Ok(None) };
         let child = key.rsplit('/').next().and_then(|name| Uuid::parse_str(name).ok()).map(Db)
             .ok_or_else(|| unavailable("Fork disposition key names no database"))?;

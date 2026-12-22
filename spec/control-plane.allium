@@ -2062,7 +2062,7 @@ rule AttachPublishesAReservedFork {
     -- A fork whose parent opens no fork edge any more fences the child's head slot before it answers so, unless the child's birth image stands, which a retry adopts, or the id is planned for another birth.
     -- An attempt that still runs competes for the same slot. If it won, the child is born and the reply is the refusal of the one attempt.
     -- Until then the reply says only what refused that attempt, and the same request may still succeed. A dropped parent opens edges until its disposal closes it.
-    -- Fork disposition format 7 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
+    -- Fork disposition format 8 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
     -- Expired bars publication while the expiry owner retires an unborn slot or drops an installed head.
     -- Discarding and Discarded retain the exact order and target, including the filter and birth feed key.
     -- A staging or expiry due observing Discarding resumes the same discard under the child turn.
@@ -2071,7 +2071,13 @@ rule AttachPublishesAReservedFork {
     -- Attach claims the fork's original principal and retry key against discard.
     -- The claim records the publication pool before the attach changes anything, and only a pool that is open and shares the preparation pool's class and storage domain is recorded. A retry that names another pool follows the recorded one.
     -- If that pool closes before the attach reserved it, the fork is published in its preparation pool.
-    -- A claimed attach neither expires nor is discarded. Every control process lists the claims of each pool with a live member and finishes an attach that two scans in a row find, from the claim alone, so no selected move of a prepared fork waits for its client (RTDB.System.Multi.ForkPlacement).
+    -- An attach is Claimed until it holds its name, and then Attaching. Nothing of the fork moves and no pool is reserved for it before that.
+    -- A name that another database holds ends the claim. The caller gets rtdb/name-taken, and the fork is prepared as before and expires.
+    -- A Claimed attach is not discarded, and the fork's expiry ends it. An Attaching one neither expires nor is discarded.
+    -- Every control process lists the open attaches of each pool and finishes one that two scans in a row find, from the claim alone, so no selected move of a prepared fork waits for its client (RTDB.System.Multi.ForkPlacement).
+    -- No move is reserved for a fork while its attach is open. The route is published before the head lets go of the attach's own move, so a second move would never be admitted by the head.
+    -- A pool does not retire while an attach of a fork that was prepared in it is open. A fork that is prepared and has no attach does not hold its pool.
+    -- An attach that fails for an hour raises an incident with the code of the last error, and one each hour after it. That is the end for a preparation pool without a live node: its node lets go of the head and takes the mark, and no other pool's node may write its registers.
     -- A named fork records the effective tenant access of its parent as its birth access.
     -- Preparation commits the child's signed Forked record under its reserved immutable feed key before answering.
     -- The prepared child stays hidden until Attach publishes its route.

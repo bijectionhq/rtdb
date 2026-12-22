@@ -481,16 +481,21 @@ impl LifecycleActs {
 
     /// The fork timer is armed before Named exists. Serialize expiry with Attach and
     /// Discard in the reservation pool even if preparation stopped before writing Named.
-    /// A claimed attach no longer expires. Every control process finishes one that its client left, from what the claim
-    /// records (`ControlPlane::recover_attaches`), so this timer has nothing more to wait for.
+    /// An attach that holds its name no longer expires. Every control process finishes one that its client left, from what
+    /// the claim records (`ControlPlane::recover_attaches`), so this timer has nothing more to wait for.
     pub async fn expire_fork(&self, db: Db) -> Result<bool> {
         match self.records.put_fork_disposition(&self.pool, db, None, &ForkDisposition::Expired).await? {
             CasOutcome::Applied(_) => {}
             CasOutcome::Conflict => {
                 let prior = self.records.fork_disposition(&self.pool, db).await?
                     .ok_or_else(|| terminal_unsettled(db))?;
-                match prior.value {
+                match prior.value.clone() {
                     ForkDisposition::Attached { .. } | ForkDisposition::Discarded { .. } => return Ok(false),
+                    // An attach that does not hold its name yet has moved nothing.
+                    ForkDisposition::Claimed { .. } => {
+                        let ended = self.records.put_fork_disposition(&self.pool, db, Some(&prior), &ForkDisposition::Expired).await?;
+                        if ended == CasOutcome::Conflict { return Err(terminal_unsettled(db)); }
+                    }
                     ForkDisposition::Attaching { .. } => {
                         let tenancy = self.residency.tenancy(db);
                         let _turn = tenancy.lock_turn().await;
@@ -551,7 +556,7 @@ impl LifecycleActs {
                     if reservation != &self.pool { return Ok(false); }
                     if let Some(state) = self.records.fork_disposition(reservation, db).await? {
                         match state.value {
-                            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(false),
+                            ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(false),
                             ForkDisposition::Discarded { fence, .. } => {
                                 if matches!(fence, rtdb_cell_records::records::ForkDiscardFence::Unborn(_)) {
                                     self.heads.arm_unborn_disposal(db).await?;

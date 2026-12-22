@@ -582,8 +582,11 @@ It then retires the source copies, marks the source name moved, and releases the
 After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or source cleanup.
 No database waits for that retry: every control process scans the routes, and finishes a lifecycle move that two scans in a row find.
 It acts under the order, principal and request that the receipt records, through the steps of the client's own retry.
-The attach of a prepared fork has no route to be found by before it is published, so the same process lists the fork dispositions of each pool with a live member.
+The attach of a prepared fork has no route to be found by before it is published, so the same process lists the fork dispositions of each pool, and no pool waits for another's.
 The claim `ForkPublication` names the placement, and `complete_attach` finishes the attach from the claim alone (`RTDB.System.Multi.ForkPlacement`).
+It takes the name first (`name_attach`): until then the attach is only `Claimed`, the fork's expiry ends it, and a name of another database withdraws it.
+No move is reserved for a fork whose attach is open (`require_no_open_attach`), because its head selects the attach's own move until the source is marked.
+An attach that fails for an hour is an incident in the control process's log, and an operator has to bring a node to a preparation pool that has none.
 A failed move releases its admission only after the source refuses it.
 An ended source refuses at once.
 A quarantined source first writes the move's keeper id into its standing (`retired_move`), because an operator can clear the quarantine and another desk may still carry the move.

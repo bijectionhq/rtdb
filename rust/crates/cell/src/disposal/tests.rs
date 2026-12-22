@@ -176,7 +176,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             export: None,
         };
         let records = registers.control_records();
-        records.put_fork_disposition(location, db, None, &ForkDisposition::Attaching { binding: binding.clone() }).await.unwrap();
+        records.put_fork_disposition(location, db, None, &ForkDisposition::Claimed { binding: binding.clone() }).await.unwrap();
+        let claimed = records.fork_disposition(location, db).await.unwrap().unwrap();
+        records.put_fork_disposition(location, db, Some(&claimed), &ForkDisposition::Attaching { binding: binding.clone() }).await.unwrap();
         let claimed = records.fork_disposition(location, db).await.unwrap().unwrap();
         records.put_fork_disposition(location, db, Some(&claimed), &ForkDisposition::Attached {
             binding, pool: (*location).clone(), writer_epoch: 1,

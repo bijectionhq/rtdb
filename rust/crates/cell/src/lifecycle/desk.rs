@@ -191,7 +191,7 @@ pub enum LifecycleRequest {
         purpose: rtdb_history::lineage::ForkPurpose,
     },
     /// Second phase of a two-phase fork: binds `name` to a prepared `child` once its `reservation_receipt`
-    /// admits attaching it, claiming `ForkDisposition::Attaching -> Attached`.
+    /// admits attaching it, claiming `ForkDisposition::Claimed -> Attaching -> Attached`.
     Attach {
         child: Db,
         name: Option<DatabaseName>,

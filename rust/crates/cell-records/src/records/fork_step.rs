@@ -11,6 +11,8 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 pub enum Phase {
+    /// An attach chose its binding and does not hold its name yet. Nothing of the fork has moved.
+    Claimed,
     Attaching,
     Attached,
     Expired,
@@ -28,7 +30,8 @@ pub open spec fn bound(phase: Phase) -> bool { phase is Attaching || phase is At
 /// discard.
 pub open spec fn step(prior: Option<Phase>, next: Phase, keeps: bool) -> bool {
     match prior {
-        None => next is Attaching || next is Expired || next is Discarding,
+        None => next is Claimed || next is Expired || next is Discarding,
+        Some(Phase::Claimed) => next is Expired || (next is Attaching && keeps),
         Some(Phase::Attaching) => next is Attached && keeps,
         Some(Phase::Discarding) => next is Discarded && keeps,
         Some(_) => false,
@@ -39,8 +42,15 @@ pub open spec fn step(prior: Option<Phase>, next: Phase, keeps: bool) -> bool {
 pub proof fn a_binding_is_written_once(prior: Phase, next: Phase, keeps: bool)
     requires step(Some(prior), next, keeps),
     ensures
-        keeps,
-        bound(prior) <==> bound(next),
+        keeps || (prior is Claimed && next is Expired),
+        bound(prior) ==> bound(next),
+        bound(next) ==> bound(prior) || prior is Claimed,
+{}
+
+/// Once an attach goes on, no expiry and no discard takes the fork from it. Before that its expiry still can.
+pub proof fn an_attach_that_goes_on_only_ends_attached(next: Phase, keeps: bool)
+    requires step(Some(Phase::Attaching), next, keeps),
+    ensures next is Attached,
 {}
 
 }
@@ -48,7 +58,9 @@ pub proof fn a_binding_is_written_once(prior: Phase, next: Phase, keeps: bool)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == step(prior, next, keeps)))]
 pub const fn may_follow(prior: Option<Phase>, next: Phase, keeps: bool) -> bool {
     match (prior, next) {
-        (None, Phase::Attaching | Phase::Expired | Phase::Discarding) => true,
+        (None, Phase::Claimed | Phase::Expired | Phase::Discarding) => true,
+        (Some(Phase::Claimed), Phase::Expired) => true,
+        (Some(Phase::Claimed), Phase::Attaching) => keeps,
         (Some(Phase::Attaching), Phase::Attached) => keeps,
         (Some(Phase::Discarding), Phase::Discarded) => keeps,
         _ => false,

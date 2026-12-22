@@ -5,6 +5,7 @@ mod pressure;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use futures::stream::FuturesUnordered;
 use rtdb_store::register::{Register, Tagged};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -15,7 +16,9 @@ use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, 
 use pressure::{JournalWindow, PoolPressure};
 
 const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
-/// The lifecycle Moves that one control process finishes at a time, and the pools whose attaches it reads at a time.
+/// How long a stopped attach may fail before an operator hears of it, and again after each such time.
+const ATTACH_UNFINISHED_AFTER_MILLIS: i64 = 60 * 60 * 1000;
+/// The lifecycle Moves that one control process finishes at a time, and the attaches of one pool.
 const RECOVERED_MOVES: usize = 8;
 
 /// The unfinished work of the scan before this one and of this one so far, by database. What two scans in a row find is taken
@@ -49,6 +52,8 @@ impl<T: Clone + PartialEq> Waiting<T> {
 struct AttachScan {
     after: Option<String>,
     waiting: Waiting<ForkPublication>,
+    /// When each stopped attach first failed, or was last reported to an operator.
+    failing: BTreeMap<Db, i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,21 +139,35 @@ impl ControlPlane {
     /// Finishes the fork attaches whose control process or client stopped. A claimed attach can neither expire nor be discarded,
     /// and a head that it moved takes no End until the source is marked, so without this one stopped client would keep the
     /// fork's rows and every erase that reaches them. Every control process does this, and the steps are safe side by side.
-    /// A pool with no live member is read again once it has one, because its node has to take the mark.
+    /// A pool with no live member can finish none, because its node has to let go of the head and take the mark, and such an
+    /// attach reaches an operator. Each pool is scanned at its own pace, so none waits for the attaches of another.
     async fn recover_attaches(&self) {
         let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
         recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut scans = BTreeMap::<Pool, AttachScan>::new();
+        let mut idle = BTreeMap::<Pool, AttachScan>::new();
+        let mut busy = BTreeSet::<Pool>::new();
+        let mut scans = FuturesUnordered::new();
         loop {
-            recovery.tick().await;
-            let pools: BTreeSet<Pool> = self.membership().pool_views().into_iter().map(|(pool, _)| pool).collect();
-            scans.retain(|pool, _| pools.contains(pool));
-            for pool in pools { scans.entry(pool).or_default(); }
-            stream::iter(&mut scans).for_each_concurrent(RECOVERED_MOVES, |(pool, scan)| async move {
-                if let Err(error) = self.recover_pool_attaches(pool, scan).await {
-                    tracing::warn!(pool = pool.as_str(), code = %error.code, "Could not scan for stopped fork attaches");
+            tokio::select! {
+                _ = recovery.tick() => {
+                    let pools: BTreeSet<Pool> = self.membership().pool_views().into_iter().map(|(pool, _)| pool).collect();
+                    idle.retain(|pool, _| pools.contains(pool));
+                    for pool in pools {
+                        if !busy.insert(pool.clone()) { continue; }
+                        let mut scan = idle.remove(&pool).unwrap_or_default();
+                        scans.push(async move {
+                            if let Err(error) = self.recover_pool_attaches(&pool, &mut scan).await {
+                                tracing::warn!(pool = pool.as_str(), code = %error.code, "Could not scan for stopped fork attaches");
+                            }
+                            (pool, scan)
+                        });
+                    }
                 }
-            }).await;
+                Some((pool, scan)) = scans.next(), if !scans.is_empty() => {
+                    busy.remove(&pool);
+                    idle.insert(pool, scan);
+                }
+            }
         }
     }
 
@@ -156,14 +175,33 @@ impl ControlPlane {
         let page = self.desk.records().open_attaches_page(pool, scan.after.as_deref()).await?;
         let stopped = scan.waiting.observe(page.attaching, page.next.is_none());
         scan.after = page.next;
-        for (child, _) in stopped {
+        let mut finished = stream::iter(stopped).map(|(child, _)| async move {
             let budget = &DispatchBudget::standard(self.dialer.monotonic());
-            match self.desk.complete_attach(pool, child, budget).await {
-                Ok(LifecycleOutcome::Created { .. }) => tracing::info!(database = %child, "Finished a fork attach that its client left"),
-                Ok(_) => tracing::warn!(database = %child, "A stopped fork attach was not published"),
-                Err(error) => tracing::warn!(database = %child, code = %error.code, "Could not finish a stopped fork attach yet"),
+            (child, self.desk.complete_attach(pool, child, budget).await)
+        }).buffer_unordered(RECOVERED_MOVES);
+        while let Some((child, attach)) = finished.next().await {
+            let code = match attach {
+                Ok(LifecycleOutcome::Created { .. }) => {
+                    tracing::info!(database = %child, "Finished a fork attach that its client left");
+                    scan.failing.remove(&child);
+                    continue;
+                }
+                Ok(_) => None,
+                Err(error) => Some(error.code),
+            };
+            let code = code.as_ref().map_or("not-published", |code| code.name);
+            tracing::warn!(database = %child, code, "Could not finish a stopped fork attach yet");
+            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            let since = scan.failing.entry(child).or_insert(now);
+            if now.saturating_sub(*since) >= ATTACH_UNFINISHED_AFTER_MILLIS {
+                *since = now;
+                tracing::error!(target: "rtdb::incident", database = %child, pool = pool.as_str(), code,
+                    "A fork attach is unfinished for an hour more. The fork is not published, and every erase that reaches it waits. \
+                     A pool without a live node needs one, or its forks stay");
             }
         }
+        let open = &scan.waiting;
+        scan.failing.retain(|child, _| open.before.contains_key(child) || open.now.contains_key(child));
         Ok(())
     }
 
