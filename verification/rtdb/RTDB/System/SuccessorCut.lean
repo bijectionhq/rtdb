@@ -75,15 +75,13 @@ def reportsHeld (acknowledged : Option Nat) (sentPrevious : Nat) : Bool :=
   | none => false
 
 /-- The writer's acknowledgements end with its withdrawal: every end `acked` it acknowledged is at
-most the end `acknowledged` it held when it withdrew. Proved in Verus (area `retained_watch_ack`,
-`final_acknowledgement`): `append.rs` `acknowledge_publication` moves the end only through
-`stages/publish_order.rs` `Confirmed::acknowledge`, which advances it, never backwards, and only on
-the writer the seat serves under the confirmed group's own epoch (`acknowledge_step`); the end only
-advances along a run (`acked_monotone`) and stays put while the seat serves under no epoch of the
-withdrawn writer (`acked_frozen`). The seat never serves the withdrawn epoch again: a writer starts
-only through `seat/occupancy.rs` `SeatEpochs::occupy`, which admits an epoch only above every epoch
-the seat served (`spent_stays`). The remaining premise is ownership: the withdrawal consumes the
-withdrawn writer, so every writer served afterwards started by a later admitted attempt. -/
+most the end `acknowledged` it held when it withdrew. `append.rs` `acknowledge_publication` moves the
+end only through `stages/publish_order.rs` `Confirmed::acknowledge` (`ackMove`), on the writer the seat
+serves. `final_acknowledgement` below (and Verus `final_acknowledgement`, area `retained_watch_ack`)
+proves it from the seat's own run: a writer starts only through `seat/occupancy.rs`
+`SeatEpochs::occupy`, which admits an epoch only above every epoch the seat served, and a taken
+occupant is a linear token that only `reoccupy` puts back, so after the withdrawal nothing serves the
+withdrawn epoch again. -/
 def Final (acked : Nat) (acknowledged : Option Nat) : Prop :=
   match acknowledged with
   | some held => acked ≤ held
@@ -103,6 +101,345 @@ theorem writerBound {acked sentPrevious : Nat} {acknowledged : Option Nat}
 /-- The writer's report is not vacuous: past the sent predecessor end, or with no acknowledged end,
 it reports no held seal. -/
 theorem reportsHeld_refuses : reportsHeld (some 4) 3 = false ∧ reportsHeld none 3 = false := by
+  decide
+
+/-! ## The seat's writers
+
+`final_acknowledgement` derives `Final` from the seat's own run, with no ownership premise. The model
+mirrors `writer/src/pipeline/seat/occupancy.rs` `SeatEpochs` and the Verus seat machine of area
+`retained_watch_ack` (`seat_step`, `seat_owned`, `seat_gone`). -/
+
+/-- `seat/occupancy.rs` `SeatEpochs`: the highest writer epoch the seat started serving. -/
+structure SeatEpochs where
+  served : Option Nat
+
+namespace SeatEpochs
+
+/-- `SeatEpochs::admits`: a writer may start only above every epoch the seat served. -/
+def admits (s : SeatEpochs) (epoch : Nat) : Bool :=
+  match s.served with
+  | some high => decide (high < epoch)
+  | none => true
+
+/-- `SeatEpochs::spent`: a writer at `epoch` served here, or never may. -/
+def spent (s : SeatEpochs) (epoch : Nat) : Prop :=
+  match s.served with
+  | some high => epoch ≤ high
+  | none => False
+
+/-- `SeatEpochs::occupied`: the mark after `SeatEpochs::occupy` at `epoch`. -/
+def occupied (s : SeatEpochs) (epoch : Nat) : SeatEpochs :=
+  if s.admits epoch then ⟨some epoch⟩ else s
+
+theorem spent_not_admits {s : SeatEpochs} {epoch : Nat} (h : s.spent epoch) : s.admits epoch = false := by
+  rcases s with ⟨_ | high⟩
+  · simp [spent] at h
+  · simp only [spent] at h
+    simp [admits]
+    omega
+
+theorem spent_occupied {s : SeatEpochs} {epoch other : Nat} (h : s.spent epoch) :
+    (s.occupied other).spent epoch := by
+  rcases s with ⟨_ | high⟩
+  · simp [spent] at h
+  · simp only [spent] at h
+    by_cases lt : high < other
+    · simp [occupied, admits, spent, lt] <;> omega
+    · simp [occupied, admits, spent, lt, h]
+
+end SeatEpochs
+
+/-- What the seat does with its writers (`seat.rs` `SeatPhase`): `occupy` starts a writer through
+`SeatEpochs::occupy`; `withdraw` is `SeatPhase::withdraw` and every path through it; `take` is
+`SeatPhase::take_prefix`, which moves the occupant out; `reoccupy epoch fits` is `SeatPhase::reoccupy`
+of the occupant taken at `epoch`, which puts it back when the seat is vacant over a ready prefix of the
+same opened seat (`fits`) and withdraws it otherwise; `ack through epoch` is `append.rs`
+`acknowledge_publication` of a confirmed group ending at `through` under `epoch`. -/
+inductive SeatEvent where
+  | occupy (epoch : Nat)
+  | withdraw
+  | take
+  | reoccupy (epoch : Nat) (fits : Bool)
+  | ack (through epoch : Nat)
+
+/-- The seat as the events see it: the epoch mark, the serving writer's epoch, and the epochs of the
+occupants taken out of it. A taken `Occupant` is a moved Rust value that `reoccupy` or
+`Occupant::withdraw` consumes: a linear token. -/
+structure Seat where
+  marks : SeatEpochs
+  serving : Option Nat
+  held : Nat → Bool
+
+/-- A database's seat before its first writer. -/
+def Seat.fresh : Seat := ⟨⟨none⟩, none, fun _ => false⟩
+
+/-- The seat after one event. -/
+def Seat.step (s : Seat) : SeatEvent → Seat
+  | .occupy e =>
+    if s.serving.isNone && s.marks.admits e then { s with marks := s.marks.occupied e, serving := some e }
+    else s
+  | .withdraw => { s with serving := none }
+  | .take =>
+    match s.serving with
+    | some e => { s with serving := none, held := fun x => x == e || s.held x }
+    | none => s
+  | .reoccupy e fits =>
+    if s.held e then
+      { s with held := fun x => x != e && s.held x,
+               serving := if fits && s.serving.isNone then some e else s.serving }
+    else s
+  | .ack _ _ => s
+
+/-- The seat after a run of events. -/
+def Seat.run (s : Seat) (evs : List SeatEvent) : Seat := evs.foldl Seat.step s
+
+/-- Verus `AckStep`: the seat serving under `serving` acknowledges a group ending at `through` under
+`epoch`. -/
+structure AckStep where
+  serving : Option Nat
+  through : Nat
+  epoch : Nat
+
+/-- The acknowledgement step an event takes on the seat it meets. -/
+def SeatEvent.ackStep (s : Seat) : SeatEvent → AckStep
+  | .ack through epoch => ⟨s.serving, through, epoch⟩
+  | _ => ⟨none, 0, 0⟩
+
+/-- The acknowledgement steps of a run, one per event. -/
+def Seat.trace : Seat → List SeatEvent → List AckStep
+  | _, [] => []
+  | s, ev :: evs => ev.ackStep s :: (s.step ev).trace evs
+
+/-- `stages/publish_order.rs` `Confirmed::acknowledge` on the writer of `epoch`: only a step the seat
+serves under that epoch, for a group of that epoch, at or past the end, moves it. -/
+def ackMove (epoch prior : Nat) (step : AckStep) : Nat :=
+  if step.serving = some epoch ∧ step.epoch = epoch ∧ prior ≤ step.through then step.through else prior
+
+/-- Verus `acked_end`: the writer of `epoch`'s acknowledged end after a run of steps. -/
+def ackedEnd (start epoch : Nat) (run : List AckStep) : Nat := run.foldl (ackMove epoch) start
+
+theorem ackMove_le (epoch prior : Nat) (step : AckStep) : prior ≤ ackMove epoch prior step := by
+  unfold ackMove
+  split
+  · next h => exact h.2.2
+  · exact Nat.le_refl _
+
+theorem foldl_ackMove_le (epoch : Nat) :
+    ∀ (run : List AckStep) (prior : Nat), prior ≤ run.foldl (ackMove epoch) prior
+  | [], _ => Nat.le_refl _
+  | step :: run, prior =>
+    Nat.le_trans (ackMove_le epoch prior step) (foldl_ackMove_le epoch run (ackMove epoch prior step))
+
+/-- Verus `acked_monotone`: the end only advances along a run. -/
+theorem ackedEnd_take (start epoch : Nat) (run : List AckStep) (k : Nat) :
+    ackedEnd start epoch (run.take k) ≤ ackedEnd start epoch run := by
+  have split := List.take_append_drop k run
+  calc ackedEnd start epoch (run.take k)
+      ≤ (run.drop k).foldl (ackMove epoch) (ackedEnd start epoch (run.take k)) :=
+        foldl_ackMove_le epoch _ _
+    _ = ackedEnd start epoch run := by
+        simp only [ackedEnd]
+        rw [← List.foldl_append, split]
+
+/-- Verus `acked_frozen`: steps under no epoch of the writer leave its end in place. -/
+theorem ackedEnd_frozen (epoch : Nat) :
+    ∀ (run : List AckStep) (prior : Nat),
+      (∀ step ∈ run, step.serving ≠ some epoch) → run.foldl (ackMove epoch) prior = prior
+  | [], _, _ => rfl
+  | step :: run, prior, off => by
+    have stay : ackMove epoch prior step = prior := by
+      unfold ackMove
+      rw [if_neg]
+      intro h
+      exact off step (by simp) h.1
+    show run.foldl (ackMove epoch) (ackMove epoch prior step) = prior
+    rw [stay]
+    exact ackedEnd_frozen epoch run prior (fun s m => off s (by simp [m]))
+
+theorem Seat.trace_append :
+    ∀ (s : Seat) (a b : List SeatEvent), s.trace (a ++ b) = s.trace a ++ (s.run a).trace b
+  | _, [], _ => rfl
+  | s, ev :: a, b => by
+    show ev.ackStep s :: (s.step ev).trace (a ++ b)
+      = ev.ackStep s :: ((s.step ev).trace a ++ ((s.step ev).run a).trace b)
+    rw [Seat.trace_append (s.step ev) a b]
+
+/-- Verus `seat_owned`: the serving writer's epoch is spent and held by no token, and every token's
+epoch is spent. -/
+structure Seat.Owned (s : Seat) : Prop where
+  serving : ∀ e, s.serving = some e → s.marks.spent e ∧ s.held e = false
+  held : ∀ e, s.held e = true → s.marks.spent e
+
+theorem Seat.Owned.fresh : Seat.fresh.Owned :=
+  ⟨fun _ h => by simp [Seat.fresh] at h, fun _ h => by simp [Seat.fresh] at h⟩
+
+/-- Verus `seat_owned_step`. -/
+theorem Seat.Owned.step {s : Seat} (inv : s.Owned) : ∀ ev, (s.step ev).Owned
+  | .occupy e => by
+    simp only [Seat.step]
+    split
+    · next c =>
+      simp only [Bool.and_eq_true] at c
+      have ad := c.2
+      have occ : (s.marks.occupied e).spent e := by simp [SeatEpochs.occupied, ad, SeatEpochs.spent]
+      have free : s.held e = false := by
+        cases h : s.held e with
+        | false => rfl
+        | true =>
+          rw [SeatEpochs.spent_not_admits (inv.held e h)] at ad
+          cases ad
+      refine ⟨fun x hx => ?_, fun x hx => SeatEpochs.spent_occupied (inv.held x hx)⟩
+      obtain rfl : e = x := Option.some.inj hx
+      exact ⟨occ, free⟩
+    · exact inv
+  | .withdraw => ⟨fun _ hx => by simp [Seat.step] at hx, fun x hx => inv.held x hx⟩
+  | .take => by
+    simp only [Seat.step]
+    cases hs : s.serving with
+    | none => exact inv
+    | some e =>
+      show Seat.Owned { s with serving := none, held := fun x => x == e || s.held x }
+      have se := (inv.serving e hs).1
+      refine ⟨fun _ hx => by simp at hx, fun x hx => ?_⟩
+      simp only [Bool.or_eq_true, beq_iff_eq] at hx
+      rcases hx with rfl | hx
+      · exact se
+      · exact inv.held x hx
+  | .reoccupy e fits => by
+    simp only [Seat.step]
+    split
+    · next h =>
+      have se := inv.held e h
+      show Seat.Owned { s with held := fun x => x != e && s.held x,
+        serving := if fits && s.serving.isNone then some e else s.serving }
+      refine ⟨fun x hx => ?_, fun x hx => ?_⟩
+      · dsimp only at hx
+        split at hx
+        · obtain rfl : e = x := Option.some.inj hx
+          exact ⟨se, by simp⟩
+        · obtain ⟨sp, fr⟩ := inv.serving x hx
+          exact ⟨sp, by simp [fr]⟩
+      · dsimp only at hx
+        simp only [Bool.and_eq_true] at hx
+        exact inv.held x hx.2
+    · exact inv
+  | .ack _ _ => inv
+
+theorem Seat.Owned.run : ∀ {s : Seat} (_ : s.Owned) (evs : List SeatEvent), (s.run evs).Owned
+  | _, inv, [] => inv
+  | _, inv, ev :: evs => Seat.Owned.run (Seat.Owned.step inv ev) evs
+
+/-- Verus `seat_gone`: the writer of `epoch` is gone: its epoch is spent, no writer serves under it,
+and no token holds it. -/
+structure Seat.Gone (epoch : Nat) (s : Seat) : Prop where
+  spent : s.marks.spent epoch
+  off : s.serving ≠ some epoch
+  untaken : s.held epoch = false
+
+/-- Verus `seat_gone_step`: the mark admits no start at a spent epoch, a take moves only the serving
+writer, and a reoccupy puts back only a token the seat holds. -/
+theorem Seat.Gone.step {epoch : Nat} {s : Seat} (gone : s.Gone epoch) : ∀ ev, (s.step ev).Gone epoch
+  | .occupy e => by
+    simp only [Seat.step]
+    split
+    · next c =>
+      simp only [Bool.and_eq_true] at c
+      have ne : e ≠ epoch := by
+        rintro rfl
+        rw [SeatEpochs.spent_not_admits gone.spent] at c
+        simp at c
+      exact ⟨SeatEpochs.spent_occupied gone.spent, by simp [ne], gone.untaken⟩
+    · exact gone
+  | .withdraw => ⟨gone.spent, by simp [Seat.step], gone.untaken⟩
+  | .take => by
+    simp only [Seat.step]
+    cases hs : s.serving with
+    | none => exact gone
+    | some e =>
+      show Seat.Gone epoch { s with serving := none, held := fun x => x == e || s.held x }
+      have ne : e ≠ epoch := fun h => gone.off (h ▸ hs)
+      refine ⟨gone.spent, by simp, ?_⟩
+      show (epoch == e || s.held epoch) = false
+      simp [gone.untaken, Ne.symm ne]
+  | .reoccupy e fits => by
+    simp only [Seat.step]
+    split
+    · next h =>
+      have ne : e ≠ epoch := by
+        rintro rfl
+        rw [gone.untaken] at h
+        cases h
+      show Seat.Gone epoch { s with held := fun x => x != e && s.held x,
+        serving := if fits && s.serving.isNone then some e else s.serving }
+      refine ⟨gone.spent, ?_, ?_⟩
+      · show (if fits && s.serving.isNone then some e else s.serving) ≠ some epoch
+        split
+        · simp [ne]
+        · exact gone.off
+      · show (epoch != e && s.held epoch) = false
+        simp [gone.untaken]
+    · exact gone
+  | .ack _ _ => gone
+
+/-- Verus `seat_gone_after`: after the writer of `epoch` is gone, no later step is taken under its
+epoch. -/
+theorem Seat.Gone.trace (epoch : Nat) :
+    ∀ {s : Seat} (_ : s.Gone epoch) (evs : List SeatEvent),
+      ∀ step ∈ s.trace evs, step.serving ≠ some epoch
+  | _, _, [] => fun _ m => by simp [Seat.trace] at m
+  | s, gone, ev :: evs => by
+    intro step m
+    simp only [Seat.trace, List.mem_cons] at m
+    rcases m with rfl | m
+    · cases ev <;> simp [SeatEvent.ackStep, gone.off]
+    · exact Seat.Gone.trace epoch (Seat.Gone.step gone ev) evs step m
+
+/-- `Final` from the seat's own run (Verus `final_acknowledgement`): `before` is the seat's run from
+its first open up to the withdrawal, with the writer of `epoch` serving. Every end that writer
+acknowledged, over the whole history, is at most the end it held when it withdrew. No ownership
+premise: the run shows the withdrawn epoch is spent and held by no token (`Seat.Owned`), so nothing
+serves it again (`Seat.Gone`). -/
+theorem final_acknowledgement (start epoch : Nat) (before after : List SeatEvent) (k : Nat)
+    (serving : (Seat.fresh.run before).serving = some epoch) :
+    ackedEnd start epoch ((Seat.fresh.trace (before ++ .withdraw :: after)).take k)
+      ≤ ackedEnd start epoch (Seat.fresh.trace before) := by
+  have inv := Seat.Owned.run Seat.Owned.fresh before
+  obtain ⟨spent, untaken⟩ := inv.serving epoch serving
+  have gone : ((Seat.fresh.run before).step .withdraw).Gone epoch :=
+    ⟨spent, by simp [Seat.step], untaken⟩
+  have off : ∀ step ∈ (Seat.fresh.run before).trace (.withdraw :: after),
+      step.serving ≠ some epoch := by
+    intro step m
+    simp only [Seat.trace, List.mem_cons] at m
+    rcases m with rfl | m
+    · simp [SeatEvent.ackStep]
+    · exact Seat.Gone.trace epoch gone after step m
+  calc ackedEnd start epoch ((Seat.fresh.trace (before ++ .withdraw :: after)).take k)
+      ≤ ackedEnd start epoch (Seat.fresh.trace (before ++ .withdraw :: after)) :=
+        ackedEnd_take _ _ _ _
+    _ = ackedEnd start epoch (Seat.fresh.trace before) := by
+      rw [Seat.trace_append]
+      simp only [ackedEnd, List.foldl_append]
+      exact ackedEnd_frozen epoch _ _ off
+
+/-- `Final` holds of every end the withdrawn writer acknowledged. -/
+theorem Final.ofSeat (start epoch : Nat) (before after : List SeatEvent) (k : Nat)
+    (serving : (Seat.fresh.run before).serving = some epoch) :
+    Final (ackedEnd start epoch ((Seat.fresh.trace (before ++ .withdraw :: after)).take k))
+      (some (ackedEnd start epoch (Seat.fresh.trace before))) :=
+  final_acknowledgement start epoch before after k serving
+
+/-- The mark refuses the withdrawn writer's epoch and admits a later one: not vacuous. -/
+theorem seat_refuses_withdrawn :
+    (Seat.fresh.run [.occupy 3, .withdraw, .occupy 3]).serving = none ∧
+      (Seat.fresh.run [.occupy 3, .withdraw, .occupy 4]).serving = some 4 := by
+  decide
+
+/-- Without the withdrawal the bound fails: a writer still serving acknowledges past the end it
+held. -/
+theorem final_needs_withdrawal :
+    ackedEnd 0 3 (Seat.fresh.trace [.occupy 3, .ack 5 3]) = 5 ∧
+      ackedEnd 0 3 (Seat.fresh.trace [.occupy 3]) = 0 := by
   decide
 
 /-- What a route established before it reached the seal: on the quarantine path, the reported

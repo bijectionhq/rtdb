@@ -66,7 +66,12 @@
     "proof::acked_monotone": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acked_frozen": "verification/verus/retained_watch_ack/proof.rs",
     "proof::final_acknowledgement": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::spent_stays": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::seat_owned_step": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::seat_owned_after": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::seat_gone_step": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::seat_trace_len": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::seat_gone_after": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::seat_split": "verification/verus/retained_watch_ack/proof.rs",
     "proof::occupancy::SeatEpochs::fresh": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatEpochs::occupy": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
@@ -3791,18 +3796,19 @@
       ]
     },
     "final_without_withdrawal": {
+      "defect": "Bound the acknowledgements of a writer that was never withdrawn.",
       "mutate": [
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "        0 <= k <= before.len() + after.len(),\n        seat.spent(epoch),\n",
-          "replace": "        0 <= k <= before.len() + after.len(),\n"
+          "find": "acked_end(start, epoch, seat_trace(seat_fresh(), before.push(SeatEvent::Withdraw) + after).take(k))",
+          "replace": "acked_end(start, epoch, seat_trace(seat_fresh(), before + after).take(k))"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "final_acknowledgement",
-          "category": "precondition not satisfied"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -3840,7 +3846,68 @@
         },
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
-          "function": "spent_stays",
+          "function": "seat_owned_step",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_gone_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_token_forged": {
+      "defect": "Put a writer back on the seat without the token its take moved out.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "        SeatEvent::Reoccupy(e, fits) => if held.contains(e) {",
+          "replace": "        SeatEvent::Reoccupy(e, fits) => if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_owned_step",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_gone_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_token_reused": {
+      "defect": "Reoccupying keeps the token, so the writer could be put back twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "(marks, if fits && serving is None { Some(e) } else { serving }, held.remove(e))",
+          "replace": "(marks, if fits && serving is None { Some(e) } else { serving }, held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_owned_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_take_untracked": {
+      "defect": "A take leaves the writer serving while its token is out.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "            Some(e) => (marks, None, held.insert(e)),",
+          "replace": "            Some(e) => (marks, Some(e), held.insert(e)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_owned_step",
           "category": "postcondition not satisfied"
         }
       ]

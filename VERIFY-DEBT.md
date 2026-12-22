@@ -2150,3 +2150,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(evidence): type a decision as committed only under a signed commit that reaches it.
   Owes `cargo test --locked -p rtdb-history -p rtdb-log -p rtdb-adapter-api -p rtdb-writer -p rtdb-adapter-server` and the `seal-evidence` shell gate. Nothing was compiled or run.
   No test yet reads a frame back through `WriteView::commit_shown` from keepers, a sealed predecessor or the archive.
+- verify(writer): final_acknowledgement takes no ownership premise; the seat machine (occupy, withdraw, take/reoccupy token, ack) proves it in Verus and Lean SuccessorCut.
+  Owes Verus `retained_watch_ack` (baseline + final_without_withdrawal, seat_epochs_contract_reoccupy, seat_token_forged, seat_token_reused, seat_take_untracked) and Lean `RTDB.System.SuccessorCut`.

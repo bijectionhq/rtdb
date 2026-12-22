@@ -913,55 +913,260 @@ proof fn acked_frozen(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<A
     }
 }
 
-/// The seat's epoch mark after a run of attempts to start writers, each through `SeatEpochs::occupy`.
-pub open spec fn seat_run(seat: occupancy::SeatEpochs, attempts: Seq<u64>) -> occupancy::SeatEpochs
-    decreases attempts.len(),
+/// What the writer seat does with its writers, as `seat.rs` `SeatPhase` does it. `Occupy` is `SeatPhase::occupy` (a vacant
+/// seat starts a writer through `SeatEpochs::occupy`); `Withdraw` is `SeatPhase::withdraw` and every path through it
+/// (`fail`, `leave_seat`, `withdraw_writer`); `Take` is `SeatPhase::take_prefix`, which moves the occupant out of the seat;
+/// `Reoccupy(epoch, fits)` is `SeatPhase::reoccupy` of the occupant taken at `epoch`, which puts it back when the seat is
+/// vacant over a ready prefix of the same opened seat (`fits`) and withdraws it otherwise; `Ack(group)` is
+/// `append.rs` `acknowledge_publication` on the writer the seat serves.
+pub enum SeatEvent {
+    Occupy(u64),
+    Withdraw,
+    Take,
+    Reoccupy(u64, bool),
+    Ack((u64, u64)),
+}
+
+/// The seat as the events see it: the epoch mark, the epoch of the writer serving on it, and the epochs of the occupants
+/// taken out of it. A taken `Occupant` is a moved Rust value: `reoccupy` and `Occupant::withdraw` consume it, so each is
+/// a linear token that puts its writer back at most once.
+pub type SeatModel = (occupancy::SeatEpochs, Option<u64>, Set<u64>);
+
+/// A database's seat before its first writer.
+pub open spec fn seat_fresh() -> SeatModel {
+    (occupancy::SeatEpochs { served: None }, None, Set::empty())
+}
+
+/// The seat after one event.
+pub open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
+    let (marks, serving, held) = s;
+    match ev {
+        SeatEvent::Occupy(e) => if serving is None && marks.admits(e) { (marks.occupied(e), Some(e), held) } else { s },
+        SeatEvent::Withdraw => (marks, None, held),
+        SeatEvent::Take => match serving {
+            Some(e) => (marks, None, held.insert(e)),
+            None => s,
+        },
+        SeatEvent::Reoccupy(e, fits) => if held.contains(e) {
+            (marks, if fits && serving is None { Some(e) } else { serving }, held.remove(e))
+        } else {
+            s
+        },
+        SeatEvent::Ack(_) => s,
+    }
+}
+
+/// The seat after a run of events.
+pub open spec fn seat_after(s: SeatModel, evs: Seq<SeatEvent>) -> SeatModel
+    decreases evs.len(),
 {
-    if attempts.len() == 0 {
-        seat
+    if evs.len() == 0 { s } else { seat_step(seat_after(s, evs.drop_last()), evs.last()) }
+}
+
+/// The acknowledgement step an event takes on the seat it meets: an `Ack` under the serving writer's epoch, anything else
+/// a step under no epoch.
+pub open spec fn ack_step(s: SeatModel, ev: SeatEvent) -> AckStep {
+    match ev {
+        SeatEvent::Ack(group) => (s.1, group),
+        _ => (None, (0, 0)),
+    }
+}
+
+/// The acknowledgement steps of a run of events, one per event.
+pub open spec fn seat_trace(s: SeatModel, evs: Seq<SeatEvent>) -> Seq<AckStep>
+    decreases evs.len(),
+{
+    if evs.len() == 0 {
+        Seq::empty()
     } else {
-        seat_run(seat, attempts.drop_last()).occupied(attempts.last())
+        seat_trace(s, evs.drop_last()).push(ack_step(seat_after(s, evs.drop_last()), evs.last()))
     }
 }
 
-/// An epoch at or below the mark stays there through every later attempt, so it is never admitted again.
-proof fn spent_stays(seat: occupancy::SeatEpochs, attempts: Seq<u64>, epoch: u64)
-    requires seat.spent(epoch),
-    ensures seat_run(seat, attempts).spent(epoch), !seat_run(seat, attempts).admits(epoch),
-    decreases attempts.len(),
+/// Every live writer is unique and spent: the serving writer's epoch lies at or below the mark and no taken token holds
+/// it, and every taken token's epoch lies at or below the mark.
+pub open spec fn seat_owned(s: SeatModel) -> bool {
+    &&& match s.1 { Some(e) => s.0.spent(e) && !s.2.contains(e), None => true }
+    &&& forall|e: u64| #[trigger] s.2.contains(e) ==> s.0.spent(e)
+}
+
+/// The writer of `epoch` is gone: its epoch is spent, no writer serves under it and no token holds it.
+pub open spec fn seat_gone(s: SeatModel, epoch: u64) -> bool {
+    s.0.spent(epoch) && s.1 != Some(epoch) && !s.2.contains(epoch)
+}
+
+proof fn seat_owned_step(s: SeatModel, ev: SeatEvent)
+    requires seat_owned(s),
+    ensures seat_owned(seat_step(s, ev)),
 {
-    if attempts.len() > 0 {
-        spent_stays(seat, attempts.drop_last(), epoch);
+    let (marks, serving, held) = s;
+    match ev {
+        SeatEvent::Occupy(e) => {
+            if serving is None && marks.admits(e) {
+                let next = seat_step(s, ev);
+                assert(next.0.spent(e));
+                if held.contains(e) { assert(marks.spent(e)); }
+                assert forall|x: u64| #[trigger] next.2.contains(x) implies next.0.spent(x) by {
+                    assert(marks.spent(x));
+                }
+            }
+        }
+        SeatEvent::Withdraw => {}
+        SeatEvent::Take => {
+            if let Some(e) = serving {
+                let next = seat_step(s, ev);
+                assert forall|x: u64| #[trigger] next.2.contains(x) implies next.0.spent(x) by {
+                    if x != e { assert(held.contains(x)); }
+                }
+            }
+        }
+        SeatEvent::Reoccupy(e, fits) => {
+            if held.contains(e) {
+                let next = seat_step(s, ev);
+                assert(marks.spent(e));
+                assert(!next.2.contains(e));
+                if let Some(x) = next.1 {
+                    if x != e { assert(serving == Some(x)); assert(!held.contains(x)); }
+                }
+                assert forall|x: u64| #[trigger] next.2.contains(x) implies next.0.spent(x) by {
+                    assert(held.contains(x));
+                }
+            }
+        }
+        SeatEvent::Ack(_) => {}
     }
 }
 
-/// `RTDB.System.SuccessorCut.Final`: every end the writer of epoch `epoch` acknowledged, before or after its withdrawal,
-/// is at most the end it held when it withdrew. `before` is the run up to the withdrawal (`quarantine_writer` reads the end
-/// there, before `withdraw_writer`). At the withdrawal the seat's epoch mark `seat` has reached `epoch` (the writer
-/// started through `SeatEpochs::occupy`). The withdrawal consumes that writer, so every writer the seat serves in `after`
-/// started by a later admitted attempt in `attempts`. The mark admits no such attempt at `epoch` (`spent_stays`), so in
-/// `after` the seat never serves that epoch.
-proof fn final_acknowledgement(
-    start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<AckStep>, k: int,
-    seat: occupancy::SeatEpochs, attempts: Seq<u64>,
-)
-    requires
-        0 <= k <= before.len() + after.len(),
-        seat.spent(epoch),
-        forall|i: int| 0 <= i < after.len() && (#[trigger] after[i]).0 is Some ==> exists|j: int|
-            0 <= j < attempts.len() && attempts[j] == after[i].0->0
-                && #[trigger] seat_run(seat, attempts.take(j)).admits(attempts[j]),
-    ensures acked_end(start, epoch, (before + after).take(k)) <= acked_end(start, epoch, before),
+proof fn seat_owned_after(s: SeatModel, evs: Seq<SeatEvent>)
+    requires seat_owned(s),
+    ensures seat_owned(seat_after(s, evs)),
+    decreases evs.len(),
 {
-    assert forall|i: int| 0 <= i < after.len() implies (#[trigger] after[i]).0 != Some(epoch) by {
-        if after[i].0 == Some(epoch) {
-            let j = choose|j: int| 0 <= j < attempts.len() && attempts[j] == after[i].0->0
-                && #[trigger] seat_run(seat, attempts.take(j)).admits(attempts[j]);
-            spent_stays(seat, attempts.take(j), epoch);
+    if evs.len() > 0 {
+        seat_owned_after(s, evs.drop_last());
+        seat_owned_step(seat_after(s, evs.drop_last()), evs.last());
+    }
+}
+
+/// A gone writer stays gone: the mark admits no start at its spent epoch, a take moves only the serving writer, which is
+/// not it, and a reoccupy puts back only a token the seat holds, which is not its.
+proof fn seat_gone_step(s: SeatModel, ev: SeatEvent, epoch: u64)
+    requires seat_gone(s, epoch),
+    ensures seat_gone(seat_step(s, ev), epoch),
+{
+    let (marks, serving, held) = s;
+    match ev {
+        SeatEvent::Occupy(e) => {
+            if serving is None && marks.admits(e) {
+                assert(e != epoch);
+                assert(seat_step(s, ev).0.spent(epoch));
+            }
+        }
+        SeatEvent::Withdraw => {}
+        SeatEvent::Take => {
+            if let Some(e) = serving {
+                assert(e != epoch);
+                assert(!held.insert(e).contains(epoch));
+            }
+        }
+        SeatEvent::Reoccupy(e, fits) => {
+            if held.contains(e) {
+                assert(e != epoch);
+                assert(!held.remove(e).contains(epoch));
+            }
+        }
+        SeatEvent::Ack(_) => {}
+    }
+}
+
+proof fn seat_trace_len(s: SeatModel, evs: Seq<SeatEvent>)
+    ensures seat_trace(s, evs).len() == evs.len(),
+    decreases evs.len(),
+{
+    if evs.len() > 0 {
+        seat_trace_len(s, evs.drop_last());
+    }
+}
+
+/// After the writer of `epoch` is gone, no step of any later run is taken under its epoch.
+proof fn seat_gone_after(s: SeatModel, evs: Seq<SeatEvent>, epoch: u64)
+    requires seat_gone(s, epoch),
+    ensures
+        seat_gone(seat_after(s, evs), epoch),
+        forall|i: int| 0 <= i < evs.len() ==> (#[trigger] seat_trace(s, evs)[i]).0 != Some(epoch),
+    decreases evs.len(),
+{
+    if evs.len() > 0 {
+        let prior = evs.drop_last();
+        seat_gone_after(s, prior, epoch);
+        seat_gone_step(seat_after(s, prior), evs.last(), epoch);
+        seat_trace_len(s, prior);
+        assert forall|i: int| 0 <= i < evs.len() implies (#[trigger] seat_trace(s, evs)[i]).0 != Some(epoch) by {
+            if i < prior.len() {
+                assert(seat_trace(s, evs)[i] == seat_trace(s, prior)[i]);
+            } else {
+                assert(seat_trace(s, evs)[i] == ack_step(seat_after(s, prior), evs.last()));
+            }
         }
     }
-    acked_monotone(start, epoch, before + after, k);
-    acked_frozen(start, epoch, before, after);
+}
+
+/// A run splits at any point: the seat after `a + b` is the seat after `b` from the seat after `a`, and so are the steps.
+proof fn seat_split(s: SeatModel, a: Seq<SeatEvent>, b: Seq<SeatEvent>)
+    ensures
+        seat_after(s, a + b) == seat_after(seat_after(s, a), b),
+        seat_trace(s, a + b) == seat_trace(s, a) + seat_trace(seat_after(s, a), b),
+    decreases b.len(),
+{
+    if b.len() == 0 {
+        assert(a + b =~= a);
+        assert(seat_trace(s, a) + seat_trace(seat_after(s, a), b) =~= seat_trace(s, a));
+    } else {
+        seat_split(s, a, b.drop_last());
+        assert((a + b).drop_last() =~= a + b.drop_last());
+        assert((a + b).last() == b.last());
+        assert(seat_trace(s, a + b) =~= seat_trace(s, a) + seat_trace(seat_after(s, a), b));
+    }
+}
+
+/// `RTDB.System.SuccessorCut.final_acknowledgement`: every end the writer of epoch `epoch` acknowledged, before or after
+/// its withdrawal, is at most the end it held when it withdrew. `before` is the seat's run from its first open up to the
+/// withdrawal (`quarantine_writer` reads the end there, before `withdraw_writer`), with the writer of `epoch` serving.
+/// Ownership is no premise: the seat's run itself shows that the withdrawn writer's epoch is spent and held by no token
+/// (`seat_owned`), so after the withdrawal no event serves it again (`seat_gone_after`).
+proof fn final_acknowledgement(start: u64, epoch: u64, before: Seq<SeatEvent>, after: Seq<SeatEvent>, k: int)
+    requires
+        0 <= k <= before.len() + 1 + after.len(),
+        seat_after(seat_fresh(), before).1 == Some(epoch),
+    ensures
+        acked_end(start, epoch, seat_trace(seat_fresh(), before.push(SeatEvent::Withdraw) + after).take(k))
+            <= acked_end(start, epoch, seat_trace(seat_fresh(), before)),
+{
+    let fresh = seat_fresh();
+    assert(seat_owned(fresh));
+    seat_owned_after(fresh, before);
+    let at = seat_after(fresh, before);
+    let whole = before.push(SeatEvent::Withdraw);
+    assert(whole.drop_last() =~= before);
+    assert(whole.last() == SeatEvent::Withdraw);
+    let gone = seat_step(at, SeatEvent::Withdraw);
+    assert(seat_after(fresh, whole) == gone);
+    assert(seat_gone(gone, epoch));
+    seat_gone_after(gone, after, epoch);
+    seat_trace_len(gone, after);
+    seat_trace_len(fresh, before);
+    seat_split(fresh, whole, after);
+    let head = seat_trace(fresh, before);
+    let tail = seq![(None::<u64>, (0u64, 0u64))] + seat_trace(gone, after);
+    assert(seat_trace(fresh, whole) == head.push((None::<u64>, (0u64, 0u64))));
+    assert(seat_trace(fresh, whole + after) =~= head + tail);
+    assert forall|i: int| 0 <= i < tail.len() implies (#[trigger] tail[i]).0 != Some(epoch) by {
+        if i > 0 {
+            assert(tail[i] == seat_trace(gone, after)[i - 1]);
+        }
+    }
+    acked_monotone(start, epoch, head + tail, k);
+    acked_frozen(start, epoch, head, tail);
 }
 
 /// A residency releases its seat exactly when no writer at its epoch holds it and no adapter handoff left it
