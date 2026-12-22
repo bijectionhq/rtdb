@@ -9,7 +9,7 @@ use crate::production::{
     agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
-use vstd::{prelude::*, std_specs::cmp::PartialEqSpec, pervasive::obeys_clone_eq};
+use vstd::{prelude::*, std_specs::cmp::PartialEqSpec};
 
 verus! {
 
@@ -90,20 +90,14 @@ pub fn projection_inputs(
 // request positions influence the denial receipt.
 pub fn fit_replay<T: PartialEq + Clone, U>(groups: &[T], failed: &[(usize, U)])
     requires
-        T::obeys_eq_spec(), obeys_clone_eq::<T>(),
-        forall|q: int| 0 <= q < groups.len() ==> #[trigger] groups@[q].eq_spec(&groups@[q]),
+        T::obeys_eq_spec(), crate::fit::obeys_clone_comparison::<T>(),
 {
     let projected = crate::fit::project(groups, failed);
     if let Some(selected) = projected {
         proof {
-            let at = choose|at: Seq<int>| #[trigger] crate::fit::positions(groups@, selected@, at)
+            let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(groups@, selected@, at)
                 && forall|q: int| 0 <= q < groups.len() ==>
                     #[trigger] crate::fit::failed_at(failed@, failed@.len() as int, q) == at.contains(q);
-            assert forall|j: int| 0 <= j < at.len() implies 0 <= #[trigger] at[j] < groups.len()
-                && groups@[at[j]].eq_spec(&selected@[j]) by {
-                assert(groups@[at[j]].eq_spec(&groups@[at[j]]));
-            }
-            assert(crate::fit::occurrences(groups@, selected@, at));
             assert(crate::fit::admitted(groups@, selected@));
         }
         let accepted = crate::fit::admits_denials(groups, &selected);

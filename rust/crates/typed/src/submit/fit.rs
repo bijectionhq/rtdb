@@ -2,21 +2,18 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, std_specs::cmp::PartialEqSpec, pervasive::{cloned, obeys_clone_eq}};
+use vstd::{prelude::*, std_specs::cmp::PartialEqSpec, pervasive::cloned};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn positions<T>(items: Seq<T>, selected: Seq<T>, at: Seq<int>) -> bool {
-        &&& at.len() == selected.len()
-        &&& forall|j: int| 0 <= j < at.len() ==> 0 <= #[trigger] at[j] < items.len()
-            && selected[j] == items[at[j]]
-        &&& forall|j: int, k: int| 0 <= j < k < at.len() ==> #[trigger] at[j] < #[trigger] at[k]
+    pub open spec fn obeys_clone_comparison<T: Clone + PartialEq>() -> bool {
+        forall|a: T, b: T| #[trigger] cloned(a, b) ==> a.eq_spec(&b)
     }
 
-    pub(crate) open spec fn exact<T>(items: Seq<T>, failed: Seq<bool>, selected: Seq<T>) -> bool {
+    pub(crate) open spec fn exact<T: PartialEq>(items: Seq<T>, failed: Seq<bool>, selected: Seq<T>) -> bool {
         &&& failed.len() == items.len()
         &&& selected.len() > 0
-        &&& exists|at: Seq<int>| #[trigger] positions(items, selected, at)
+        &&& exists|at: Seq<int>| #[trigger] occurrences(items, selected, at)
             && forall|i: int| 0 <= i < items.len() ==> #[trigger] failed[i] == at.contains(i)
     }
 
@@ -69,12 +66,12 @@ pub(crate) fn mask<U>(count: usize, failed: &[(usize, U)]) -> Option<Vec<bool>> 
 
 /// A false arm needs at least one denial, with exactly one verdict per requested group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires obeys_clone_eq::<T>(),
+    requires obeys_clone_comparison::<T>(),
     ensures
         out.is_some() == (items@.len() == failed@.len() && failed@.contains(true)),
         out matches Some(selected) ==> exact(items@, failed@, selected@),
 ))]
-pub(crate) fn denials<T: Clone>(items: &[T], failed: &[bool]) -> Option<Vec<T>> {
+pub(crate) fn denials<T: Clone + PartialEq>(items: &[T], failed: &[bool]) -> Option<Vec<T>> {
     if failed.len() != items.len() { return None; }
     let mut selected = Vec::new();
     #[cfg(verus_keep_ghost)]
@@ -82,8 +79,8 @@ pub(crate) fn denials<T: Clone>(items: &[T], failed: &[bool]) -> Option<Vec<T>> 
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            obeys_clone_eq::<T>(), failed.len() == items.len(), i <= items.len(),
-            positions(items@.take(i as int), selected@, at),
+            obeys_clone_comparison::<T>(), failed.len() == items.len(), i <= items.len(),
+            occurrences(items@.take(i as int), selected@, at),
             forall|q: int| 0 <= q < i ==> #[trigger] failed@[q] == at.contains(q),
         decreases items.len() - i,
     ))]
@@ -96,6 +93,7 @@ pub(crate) fn denials<T: Clone>(items: &[T], failed: &[bool]) -> Option<Vec<T>> 
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(cloned(*item, value));
+                assert(item.eq_spec(&value));
                 at = at.push(i as int);
             }
             selected.push(value);
@@ -135,9 +133,9 @@ pub(crate) fn denials<T: Clone>(items: &[T], failed: &[bool]) -> Option<Vec<T>> 
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn projects<T, U>(items: Seq<T>, failed: Seq<(usize, U)>, selected: Seq<T>) -> bool {
+    pub(crate) open spec fn projects<T: PartialEq, U>(items: Seq<T>, failed: Seq<(usize, U)>, selected: Seq<T>) -> bool {
         &&& selected.len() > 0
-        &&& exists|at: Seq<int>| #[trigger] positions(items, selected, at)
+        &&& exists|at: Seq<int>| #[trigger] occurrences(items, selected, at)
             && forall|q: int| 0 <= q < items.len() ==>
                 #[trigger] failed_at(failed, failed.len() as int, q) == at.contains(q)
     }
@@ -145,18 +143,18 @@ verus! {
 
 /// A receipt names precisely the requested positions with a failed crossing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires obeys_clone_eq::<T>(),
+    requires obeys_clone_comparison::<T>(),
     ensures
         out.is_some() == (failed@.len() > 0 &&
             forall|j: int| 0 <= j < failed@.len() ==> (#[trigger] failed@[j]).0 < items@.len()),
         out matches Some(selected) ==> projects(items@, failed@, selected@),
 ))]
-pub(crate) fn project<T: Clone, U>(items: &[T], failed: &[(usize, U)]) -> Option<Vec<T>> {
+pub(crate) fn project<T: Clone + PartialEq, U>(items: &[T], failed: &[(usize, U)]) -> Option<Vec<T>> {
     let mask = mask(items.len(), failed)?;
     let selected = denials(items, &mask)?;
     #[cfg(verus_keep_ghost)]
     proof! {
-        let at = choose|at: Seq<int>| #[trigger] positions(items@, selected@, at)
+        let at = choose|at: Seq<int>| #[trigger] occurrences(items@, selected@, at)
             && forall|q: int| 0 <= q < items@.len() ==> #[trigger] mask@[q] == at.contains(q);
         assert forall|q: int| 0 <= q < items@.len() implies
             #[trigger] failed_at(failed@, failed@.len() as int, q) == at.contains(q) by {
