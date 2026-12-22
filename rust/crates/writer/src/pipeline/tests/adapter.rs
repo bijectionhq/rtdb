@@ -3344,6 +3344,41 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     assert!(raced.basis.position() >= created.basis.position(), "the refusal is judged at or after the put it saw");
 }
 
+/// `n` bytes that do not compress, different for each `seed`.
+fn noise(seed: u64, n: usize) -> Vec<u8> {
+    use sha2::{Digest as _, Sha256};
+    (0u64..).flat_map(|block| <[u8; 32]>::from(Sha256::digest([seed.to_be_bytes(), block.to_be_bytes()].concat()))).take(n).collect()
+}
+
+#[tokio::test]
+async fn a_submit_whose_record_no_append_carries_is_refused_alone_and_its_neighbours_commit() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let before = writer.head().cut().basis.position();
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"first", b"row")]);
+    let large = submission(&cell, &writer, 2, vec![], (0..3u8).map(|i| put_value(&[i], &noise(i.into(), 1 << 20))).collect());
+    let last = submission(&cell, &writer, 3, vec![], vec![put_value(b"last", b"row")]);
+    // The stored size decides alone: as many bytes that compress are admitted.
+    let packed = submission(&cell, &writer, 4, vec![], (0..3u8).map(|i| put_value(&[i], &vec![i; 1 << 20])).collect());
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let (first, first_reply) = queued_submit(epoch, first);
+    let (large, large_reply) = queued_submit(epoch, large);
+    let (last, last_reply) = queued_submit(epoch, last);
+    let (packed, packed_reply) = queued_submit(epoch, packed);
+    pipeline.enqueue_pinned_writes([first, large, last, packed]);
+
+    let first = first_reply.await.unwrap().unwrap().0;
+    let refused = large_reply.await.unwrap().unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE);
+    assert_eq!(refused.effect(), OutcomeEffect::NotApplied, "nothing of it was sent, and its key was not found");
+    let last = last_reply.await.unwrap().unwrap().0;
+    let packed = packed_reply.await.unwrap().unwrap().0;
+    assert_eq!([first.basis.position(), last.basis.position(), packed.basis.position()], [before + 1, before + 2, before + 3],
+        "the refused submit took no position, and nothing was decided again");
+}
+
 #[tokio::test]
 async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk() {
     use rtdb_typed::{bound, model::{IndexDef, IndexKind, TotalBound}};
@@ -6253,6 +6288,33 @@ fn hold_unit_erase() -> adapter::Mutation {
         permit: [1; 32],
         hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
     })
+}
+
+#[tokio::test]
+async fn a_held_erase_whose_copies_no_append_carries_is_refused_and_leaves_every_row() {
+    const ROWS: u8 = 9;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    for i in 0..ROWS {
+        let put = submission(&cell, &writer, i + 1, vec![], vec![put_unit(&[i], &noise(i.into(), 1 << 19), UNIT)]);
+        assert!(matches!(submit(&mut writer, epoch, put).await.adapter, Some(Evidence::Applied { .. })));
+    }
+    let head = writer.head().cut();
+    let segment = writer.db_log.seat().unwrap().segment().id;
+    let erase = submission(&cell, &writer, 20, vec![], vec![hold_unit_erase()]);
+    for _ in 0..2 {
+        let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), DecisionVisibility::unrestricted()).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE);
+        assert_eq!(refused.effect(), OutcomeEffect::NotApplied);
+    }
+    assert_eq!(writer.head().cut(), head, "neither a copy nor the erase was recorded");
+    assert_eq!(stored_rows(&writer).await.len(), usize::from(ROWS));
+    assert!(!writer.seat.phase.recovering() && writer.seat.phase.serving().is_some());
+    assert_eq!(writer.db_log.seat().unwrap().segment().id, segment, "the refusal costs the writer no roll");
+
+    let put = submission(&cell, &writer, 21, vec![], vec![put_unit(b"after", b"row", UNIT)]);
+    assert!(matches!(submit(&mut writer, epoch, put).await.adapter, Some(Evidence::Applied { .. })), "the unit stays open");
 }
 
 /// §2.10-H.19 G7 (unrun): a standing hold instance gates a descendant's write of a held unit, and a birth during its

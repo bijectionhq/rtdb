@@ -122,6 +122,9 @@ pub enum LimitKind {
     BatchSize,
     KeySize,
     RowCount,
+    /// The log record of the decision is larger than one append of the log carries. The request can be within its own
+    /// envelope: a record also holds what the decision derived, such as the copies of an erase under a hold.
+    RecordSize,
     /// A row carries more row deadlines than its head holds.
     RowDeadlines,
     PinRead,
@@ -703,6 +706,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)) => "rtdb.error/incorrect-limit-exceeded-batch-size",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::KeySize)) => "rtdb.error/incorrect-limit-exceeded-key-size",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)) => "rtdb.error/incorrect-limit-exceeded-row-count",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)) => "rtdb.error/incorrect-limit-exceeded-record-size",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)) => "rtdb.error/incorrect-limit-exceeded-row-deadlines",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinRead)) => "rtdb.error/incorrect-limit-exceeded-pin-read",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinDurable)) => "rtdb.error/incorrect-limit-exceeded-pin-durable",
@@ -1539,7 +1543,7 @@ mod tests {
         ];
         for limit in [LimitKind::MemoryBudget, LimitKind::Configuration, LimitKind::Program, LimitKind::MessageSize,
             LimitKind::RequestSize, LimitKind::QuerySpill, LimitKind::BatchSize, LimitKind::KeySize, LimitKind::RowCount,
-            LimitKind::RowDeadlines, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
+            LimitKind::RecordSize, LimitKind::RowDeadlines, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
             kinds.push(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)));
         }
         for dimension in [Overload::AwakeState, Overload::WakesInFlight, Overload::Forks, Overload::Connections,

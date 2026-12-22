@@ -353,6 +353,17 @@ pub struct ResolvedTransact {
 }
 
 impl ResolvedTransact {
+    /// About how many bytes a plain application batch records, whose staged rows hold `rows` bytes: its request, its
+    /// submit frame, the cells of its effects, which its rows hold as well, and the units and labels it names.
+    /// Only the framing of each member is left out.
+    pub(crate) fn recorded_bytes(&self, rows: u64) -> usize {
+        let named = self.receipt_units.iter().chain(&self.ended_labels).fold(0, |sum: usize, name| sum.saturating_add(name.len()));
+        self.request.as_ref().map_or(0, |request| request.as_bytes().len())
+            .saturating_add(self.adapter_frame.as_ref().map_or(0, Vec::len))
+            .saturating_add(usize::try_from(rows).unwrap_or(usize::MAX))
+            .saturating_add(named)
+    }
+
     /// A single-table ordinary put or delete batch whose effects can be rebound to a later position and system time.
     /// Keep all reads bounded so the judge can validate conflicts purely in memory.
     fn order_independent_row<'a>(&self, request: &'a GuardedWrite) -> Option<&'a TableRef> {

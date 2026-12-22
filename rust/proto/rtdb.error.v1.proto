@@ -30,6 +30,8 @@ enum LimitKind {
   LIMIT_KIND_PIN_DURABLE = 13;
   LIMIT_KIND_PIN_SYSTEM = 14;
   LIMIT_KIND_PIN_ACCOUNT = 15;
+  // The log record of the decision is larger than one append of the log carries.
+  LIMIT_KIND_RECORD_SIZE = 16;
 }
 
 // Closed Foundation error kind hierarchy.

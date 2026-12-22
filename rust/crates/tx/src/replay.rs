@@ -282,17 +282,31 @@ impl RecordedDecision {
     }
 }
 
+/// A record of at most this many bytes needs no measure: with its framing it is far below what one append carries.
+const SMALL_RECORD_BYTES: usize = 1024 * 1024;
+
+/// Refuses the body of a decision whose record no append of the log can carry.
+fn require_fits(body: &rtdb_history::Entry) -> Result<()> {
+    let bytes = body.sections().iter().fold(0, |sum: usize, section| sum.saturating_add(section.bytes().len()));
+    if bytes <= SMALL_RECORD_BYTES { return Ok(()); }
+    rtdb_log::segment_log::require_record_fits(&crate::log_entry::encode_continuing(&Record::Beacon, body)?)
+}
+
 impl StagedBatch {
-    /// Leaves the `TxBatch` encoding and its SHA-256 binding to the encoder for a plain application batch. An erasure,
-    /// metadata or retirement record is encoded here.
+    /// Leaves the `TxBatch` encoding and its SHA-256 binding to the encoder for a small plain application batch. An
+    /// erasure, metadata or retirement record is encoded here, and so is a large batch.
+    ///
+    /// A decision whose record no append of the log can carry is refused here. Nothing is staged on it yet, so the
+    /// refusal ends this request alone, and no other write of the burst and not the writer.
     pub fn from_decision(prepared: PreparedAppend) -> Result<(Self, RecordedDecision)> {
         let defers = prepared.can_defer_entry();
         let (judged, sections) = prepared.into_parts();
+        let rows = judged.rows().retained_batch_bytes();
         let judged = judged.held(|TransactionRecord::Tx(tx)| Arc::new(tx));
         let tx = Arc::clone(judged.record());
         tx.check_opens()?;
         let binding = Binding::default();
-        let held = if defers {
+        let held = if defers && tx.recorded_bytes(rows) <= SMALL_RECORD_BYTES {
             decided::Decided::later(tx, sections)
         } else {
             let held = decided::Decided::encoded(
@@ -301,6 +315,7 @@ impl StagedBatch {
             binding.set(held.current().and_then(Self::digest));
             held
         };
+        if let Some(body) = held.current() { require_fits(body)?; }
         Ok((Self::new(judged, binding.clone()), RecordedDecision { held, binding }))
     }
 

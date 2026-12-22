@@ -488,6 +488,9 @@ message Refusal {
     LIMIT_KIND_PIN_DURABLE = 24;
     LIMIT_KIND_PIN_SYSTEM = 25;
     LIMIT_KIND_PIN_ACCOUNT = 26;
+    // The log record of the decision is larger than one append of the log carries. The request was within its envelope,
+    // and this attempt appended nothing. The same request is refused again while the decision derives as much.
+    LIMIT_KIND_RECORD_SIZE = 27;
   }
 
   // DEFINITE: the request or one indivisible feed item exceeded a closed protocol limit. Nothing was applied.

@@ -790,6 +790,9 @@ The hosted transaction adapter checks at compile time that the portable submit e
 `rtdb-adapter-api::typed::append` owns the framing and decoded-row accounting shared by client measurement, Submit and publication-part admission.
 The server checks framing before decoding rows and charges each referenced row before lowering.
 Exceeding either bound refuses `AppendEnvelopeExceeded` with `NOT_APPLIED` and leaves the submit session open.
+A submit within the envelope can still decide a record that no keeper append carries, because the record also holds what the decision derived.
+`StagedBatch::from_decision` measures a large record before it is staged and refuses `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`.
+The refusal ends that submit alone: no other write of the burst is withdrawn and the writer does not recover.
 A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 1024 filter terms.
 The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.
 A guard predicate naming no place and no family selects every place.

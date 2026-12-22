@@ -41,6 +41,7 @@ impl From<AnomalyLimit> for LimitKind {
             AnomalyLimit::BatchSize => Self::BatchSize,
             AnomalyLimit::KeySize => Self::KeySize,
             AnomalyLimit::RowCount => Self::RowCount,
+            AnomalyLimit::RecordSize => Self::RecordSize,
             AnomalyLimit::RowDeadlines => Self::RowDeadlines,
             AnomalyLimit::PinRead => Self::PinRead,
             AnomalyLimit::PinDurable => Self::PinDurable,
@@ -63,6 +64,7 @@ impl LimitKind {
             Self::BatchSize => AnomalyLimit::BatchSize,
             Self::KeySize => AnomalyLimit::KeySize,
             Self::RowCount => AnomalyLimit::RowCount,
+            Self::RecordSize => AnomalyLimit::RecordSize,
             Self::RowDeadlines => AnomalyLimit::RowDeadlines,
             Self::PinRead => AnomalyLimit::PinRead,
             Self::PinDurable => AnomalyLimit::PinDurable,
@@ -451,7 +453,7 @@ mod tests {
             Reason::GenerationBelowFloor(floor) if floor == Default::default()));
         for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
             AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
-            AnomalyLimit::RowCount, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines,
+            AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines,
             AnomalyLimit::PinRead, AnomalyLimit::PinDurable, AnomalyLimit::PinSystem, AnomalyLimit::PinAccount] {
             assert_eq!(LimitKind::from(class).native(), Some(class));
             match reason(Kind::Incorrect(IncorrectKind::LimitExceeded(class))) {

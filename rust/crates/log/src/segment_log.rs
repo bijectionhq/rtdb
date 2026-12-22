@@ -629,6 +629,23 @@ impl CapturedFrame {
     }
 }
 
+/// The stored bytes a record may have so that one keeper append carries its frame. The rest of the append is for the
+/// entry's tag, epoch and witnesses and for the frame's seal.
+const RECORD_ROOM: usize = APPEND_BYTES - 64 * 1024;
+
+/// Refuses a record that no keeper append can carry, before anything is staged on it or sent. It compresses as
+/// [`PreparedPlain`] does, and only a record that does not fit as it is.
+pub fn require_record_fits(record: &[u8]) -> Result<()> {
+    if record.len() <= RECORD_ROOM { return Ok(()); }
+    if record.len() > MAX_DECODED_RECORD_BYTES {
+        return Err(segment_log_error(SegmentLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
+    }
+    let packed = zstd::bulk::compress(record, 1)
+        .map_err(|error| Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, error.to_string()))?;
+    if packed.len() > RECORD_ROOM { return Err(segment_log_error(SegmentLogError::TooLarge { max: APPEND_BYTES })); }
+    Ok(())
+}
+
 /// Framed plaintext and the witnesses that the accepted record must retain.
 pub struct PreparedPlain {
     bytes: Vec<u8>,
@@ -3863,6 +3880,25 @@ mod tests {
         }
         let tied = encode_entry(7, &[], b"body", Some(b"")).unwrap();
         assert_eq!(unframe_payload(&tied).unwrap().record, b"body");
+    }
+
+    #[test]
+    fn a_record_is_refused_by_its_stored_size_and_every_admitted_one_fits_an_append() {
+        use sha2::{Digest as _, Sha256};
+        // Hash output does not compress.
+        let mut noise = Vec::new();
+        while noise.len() < APPEND_BYTES + 1 {
+            noise.extend_from_slice(&<[u8; 32]>::from(Sha256::digest((noise.len() as u64).to_be_bytes())));
+        }
+        let too_large = |record: &[u8]| require_record_fits(record).unwrap_err().code == crate::errors::RECORD_TOO_LARGE;
+        assert!(too_large(&noise));
+        assert!(too_large(&noise[..RECORD_ROOM + 1]));
+        assert!(too_large(&vec![0; MAX_DECODED_RECORD_BYTES + 1]), "the decoded bound holds for a record that compresses");
+        for record in [&noise[..RECORD_ROOM], vec![42; 2 * APPEND_BYTES].as_slice()] {
+            require_record_fits(record).unwrap();
+            let stored = PreparedPlain::new(WriterEpoch(7), record, Vec::new()).unwrap().bytes().len();
+            assert!(stored + 32 * 1024 <= APPEND_BYTES);
+        }
     }
 
     #[test]

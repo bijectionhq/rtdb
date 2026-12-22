@@ -68,7 +68,7 @@ pub const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal
 /// Logkeeper would refuse its writes before RTDB's escrow of U does, so the configuration is refused where it opens.
 pub const QUOTA_BELOW_UNPUBLISHED: Code = Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RECORD_OPENING: Code = Code::new("rtdb.log/record-opening", Kind::Fault(FaultKind::Internal));
-pub const RECORD_TOO_LARGE: Code = Code::new("rtdb/log-record-too-large", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+pub const RECORD_TOO_LARGE: Code = Code::new("rtdb/log-record-too-large", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)));
 /// Logkeeper's definite refusals, one code per kind the refusal maps to ([`crate::refusal::log_error`]).
 pub const REFUSED_BUSY: Code = Code::new("rtdb.multi/log-refused-busy", Kind::Busy(BusyKind::Busy));
 pub const REFUSED_CONFLICT: Code = Code::new("rtdb.multi/log-refused-conflict", Kind::Conflict(ConflictKind::Conflict));

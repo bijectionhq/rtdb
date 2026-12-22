@@ -28,6 +28,14 @@ class WriterShellTests(ShellCase):
              "let pending = Ok(&pending).map_err(|why| match why {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            shell, "a decision whose record no append carries is refused where its record is made, before it is staged",
+            "if let Some(body) = held.current() { require_fits(body)?; }", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "a decision whose record no append carries is refused where its record is made, before it is staged",
+            "if defers && tx.recorded_bytes(rows) <= SMALL_RECORD_BYTES {", ("if defers {",),
+        )
         made = "let (batch, decision) = StagedBatch::from_decision(prepared)?;"
         self.check_forbidden_replacements(
             shell, "one place makes the record of a decision", made, (made + "\n        " + made,),

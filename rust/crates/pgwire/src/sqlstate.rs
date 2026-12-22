@@ -58,6 +58,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
                 | LimitKind::BatchSize
                 | LimitKind::KeySize
                 | LimitKind::RowCount
+                | LimitKind::RecordSize
                 | LimitKind::RowDeadlines
                 | LimitKind::PinRead
                 | LimitKind::PinDurable
