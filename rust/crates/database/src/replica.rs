@@ -294,10 +294,6 @@ impl ReplicaPushFeed {
     pub fn published_count(&self) -> u64 {
         self.published.load(Ordering::Relaxed)
     }
-
-    pub fn dropped_no_subscribers_count(&self) -> u64 {
-        self.dropped_no_subscribers.load(Ordering::Relaxed)
-    }
 }
 
 /// One follower replica's subscription to a [`ReplicaPushFeed`].
@@ -727,11 +723,6 @@ impl ReplicaHandle {
         if !self.applied.borrow().admits(position) {
             advance_hint(&self.certified, position);
         }
-    }
-
-    /// Attaches or replaces the non-blocking push-tail subscription on a running replica.
-    pub async fn attach_push(&self, push: PushSubscription) -> Result<()> {
-        self.commands.send(ReplicaCommand::AttachPush(push)).await.map_err(|_| replica_closed())
     }
 
     /// Lock-free snapshot of the replica's latest published [`AppliedHead`], without its head once its claim lapsed.

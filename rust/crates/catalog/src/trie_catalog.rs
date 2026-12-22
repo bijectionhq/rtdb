@@ -563,11 +563,6 @@ impl TrieCatalog {
         self.tables.iter().filter_map(|(table, state)| (!state.cold.is_empty()).then_some((table, &state.cold)))
     }
 
-    /// Whether `table` holds any cold manifest summaries.
-    pub fn has_cold_archive(&self, table: &TableRef) -> bool {
-        self.cold_archive(table).is_some()
-    }
-
     /// Replaces `table`'s [`crate::ColdArchiveRoot`] while keeping its hot tries intact.
     pub fn with_cold_archive(
         &self,
@@ -619,17 +614,6 @@ impl TrieCatalog {
             next.tables.insert(table.clone(), Arc::new(state));
         }
         Ok(next)
-    }
-
-    /// Zero-copy fork inheritance of every table's [`crate::ColdArchiveRoot`] summary pointers from `parent`.
-    pub fn inherit_cold_archives_from(&self, parent: &TrieCatalog) -> Self {
-        let mut next = self.clone();
-        for (table, cold) in parent.cold_archives() {
-            let mut state = next.tables.get(table).map(|existing| (**existing).clone()).unwrap_or_default();
-            state.cold = cold.clone();
-            next.tables.insert(table.clone(), Arc::new(state));
-        }
-        next
     }
 
     /// Atomically offloads aged historical (`r<date>`, level > 0) runs out of `table`'s hot `CatalogTrie`

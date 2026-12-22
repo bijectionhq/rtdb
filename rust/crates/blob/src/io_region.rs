@@ -101,12 +101,6 @@ impl ReadContext {
         self
     }
 
-    pub fn without_read_authority(mut self) -> Self {
-        self.held_view = None;
-        self.lease = None;
-        self
-    }
-
     /// Combines `self` with `other`: keeps the stricter I/O class, earlier read lease,
     /// nested held views, both retained owners, and all cancellation signals.
     pub fn merged_with(&self, other: &Self) -> Self {
@@ -313,19 +307,6 @@ impl IoRegion {
         Self::region(Arc::clone(&self.runtime), Some(self.clone()), None, Some(ProviderLane { lane, deployment: None }))
     }
 
-    pub fn child_in_deployment_lane(
-        self: &Arc<Self>,
-        lane: Arc<IoLane>,
-        deployment: Arc<str>,
-    ) -> Arc<Self> {
-        Self::region(
-            Arc::clone(&self.runtime),
-            Some(self.clone()),
-            None,
-            Some(ProviderLane { lane, deployment: Some(deployment) }),
-        )
-    }
-
     fn region(
         runtime: Arc<dyn Monotonic>,
         parent: Option<Arc<IoRegion>>,
@@ -432,21 +413,6 @@ impl IoRegion {
         self.run_sized(&ctx, bytes, move || work(&selection.0, &selection.1)).await
     }
 
-    pub fn read_inline<T>(
-        &self,
-        ctx: &ReadContext,
-        work: impl FnOnce() -> Result<T>,
-    ) -> Result<T> {
-        let operation = self.admit(ctx)?;
-        let lease = operation.lease.clone();
-        let result = work();
-        drop(operation);
-        match lease {
-            Some(lease) => lease.classify(result),
-            None => result,
-        }
-    }
-
     pub fn admit_read<O, A>(
         &self,
         ctx: &ReadContext,
@@ -460,22 +426,6 @@ impl IoRegion {
         let mut operation = self.admit(ctx)?;
         operation.lifetimes.push(HeldView::new(Arc::new((owner, target))));
         Ok(operation)
-    }
-
-    pub async fn read_async<T, O, A, F>(
-        &self,
-        ctx: &ReadContext,
-        owner: Arc<O>,
-        target: A,
-        work: impl FnOnce(Arc<O>, A) -> F + Send + 'static,
-    ) -> Result<T>
-    where
-        T: Send + 'static,
-        O: Send + Sync + ?Sized + 'static,
-        A: Clone + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<T>> + Send + 'static,
-    {
-        self.read_async_sized(ctx, 0, owner, target, work).await
     }
 
     pub async fn read_async_sized<T, O, A, F>(

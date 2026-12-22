@@ -894,12 +894,6 @@ impl MaterializedRight {
         self.rows.is_empty()
     }
 
-    /// Exact count of distinct non-null join keys in this materialized right relation,
-    /// or `None` when unkeyed (`non_equi`).
-    pub fn distinct_key_count(&self) -> Option<u64> {
-        (!self.unkeyed).then_some(self.distinct_keys)
-    }
-
     /// Exact maximum multiplicity of any single join key in this materialized right relation,
     /// or `None` when unkeyed or empty of non-null keys.
     pub fn max_key_fanout(&self) -> Option<u64> {

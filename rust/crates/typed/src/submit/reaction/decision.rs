@@ -192,7 +192,6 @@ impl ReactionDecision {
     pub fn lane_edits(&self) -> &[(ReactionAddress, Digest, ReactionLaneMutation)] { &self.lane_edits }
     pub fn registry(&self) -> Option<&ReactionRegistry> { self.registry.as_ref() }
     pub fn into_registry(self) -> Option<ReactionRegistry> { self.registry }
-    pub fn edit_enrollment(&mut self, edit: EnrollmentEdit) { self.enrollments.push(edit); }
 
     fn edit(&mut self, address: ReactionAddress) -> &mut ReactionSlotEdit {
         self.slots.entry(address).or_insert_with(|| ReactionSlotEdit {

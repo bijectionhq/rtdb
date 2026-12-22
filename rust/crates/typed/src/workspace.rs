@@ -369,17 +369,6 @@ impl Hold {
         self.bytes = self.bytes.checked_add(moved).expect("Combined holds fit their Account");
     }
 
-    /// Checked merge of `other` (from the same [`Account`]) into `self` without releasing or re-charging.
-    pub fn try_absorb(&mut self, mut other: Self) -> Result<()> {
-        if !Arc::ptr_eq(&self.node, &other.node) {
-            return Err(exhausted());
-        }
-        let next = checked_add_bytes(self.bytes, other.bytes)?;
-        other.bytes = 0;
-        self.bytes = next;
-        Ok(())
-    }
-
     /// Atomically transfers this hold's bytes onto `target` with zero uncharged gap and zero
     /// peak double-charging on shared ancestors.
     ///
@@ -444,9 +433,6 @@ pub struct HoldAdmission {
 impl HoldAdmission {
     /// Borrows the underlying [`Hold`].
     pub fn hold(&self) -> &Hold { &self.hold }
-
-    /// Mutably borrows the underlying [`Hold`] for direct resize, split or absorb transitions.
-    pub fn hold_mut(&mut self) -> &mut Hold { &mut self.hold }
 
     /// Extracts the underlying [`Hold`] with zero release and zero uncharged gap.
     pub fn into_hold(self) -> Hold { self.hold }

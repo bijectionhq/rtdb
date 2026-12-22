@@ -1092,11 +1092,6 @@ pub fn plan_window_with_receipt(inputs: WindowSeekInputs<'_>) -> PlanChoice<Wind
     }
 }
 
-/// Choose the physical strategy for a partitioned window purely from declarations.
-pub fn plan_window(inputs: WindowSeekInputs<'_>) -> WindowSeekPlan {
-    plan_window_with_receipt(inputs).plan
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

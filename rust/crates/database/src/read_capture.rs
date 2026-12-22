@@ -10,7 +10,7 @@ use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
 use super::read_files::DatabaseFiles;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -158,12 +158,6 @@ impl CapturedHead {
         self.0.snapshot().contains_table(table)
     }
 
-    pub fn table_shape(&self, table: &TableRef) -> (Option<i32>, StructFields<LogicalType>) {
-        let snapshot = self.0.snapshot();
-        let oid = snapshot.table_entry(table).map(|entry| entry.oid as i32);
-        (oid, snapshot.column_types(table))
-    }
-
     /// How `table`'s rows are keyed, which places a read's predicates bound it to; a table this head cannot key is
     /// home's, so a read of it is routed to home.
     pub fn row_iids(&self, table: &TableRef) -> rtdb_value::id::RowIids {
@@ -201,10 +195,6 @@ impl CapturedHead {
     /// The history floor raise this head folded, if any (`RaiseFloor`): its position and the time of its batch.
     pub fn raised_floor(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> {
         self.0.meta.raised_floor()
-    }
-
-    pub fn has_label_history(&self) -> bool {
-        self.0.meta.has_visibility_history()
     }
 
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
@@ -466,15 +456,6 @@ impl StatelessAnalyticalReader {
     /// Allocates a read budget charged exclusively to this analytical reader's isolated memory budget.
     pub fn read_budget(&self) -> Result<super::read_files::ReadBudget> {
         self.storage.analytical_budget(&self.memory)
-    }
-
-    /// Opens `tables` at this reader's pinned cut after enforcing pending-erasure checks.
-    pub async fn open_tables(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
-        if rtdb_effects::buggify!("database::delay_table_admission") {
-            rtdb_effects::yield_now().await;
-        }
-        self.head.check_erasure_pending(self.cut, tables).await?;
-        self.head.read(self.cut, tables).await
     }
 
     /// Resolves an admitted cut over this reader's pinned head and isolated storage.

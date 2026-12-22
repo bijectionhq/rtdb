@@ -166,26 +166,6 @@ pub fn group_page_properties(
     Ok(props)
 }
 
-/// Refine an [`crate::algebra::AdmittedPlan`] with ordered group pagination properties.
-pub fn admit_group_page_plan(
-    admitted: crate::algebra::AdmittedPlan,
-    order: &[GroupOrder],
-    key_names: &[String],
-    measure_names: &[String],
-    pending_erasure: bool,
-    limit: Option<u64>,
-) -> std::result::Result<crate::algebra::AdmittedPlan, crate::algebra::CompositionRefusal> {
-    let page_props = group_page_properties(
-        admitted.eligible(),
-        order,
-        key_names,
-        measure_names,
-        pending_erasure,
-        limit,
-    )?;
-    admitted.refine_eligible(page_props)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{GroupOrder, GroupTerm, order_groups};

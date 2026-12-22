@@ -25,14 +25,6 @@ use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 /// The most instants one resampling answers.
 pub const MAX_RESAMPLE_INSTANTS: usize = 8192;
 
-/// Delivered algebra properties for a native series resampling read.
-pub const fn resample_properties(
-    disclosure: crate::algebra::Disclosure,
-    max_instants: Option<u64>,
-) -> crate::algebra::Properties {
-    crate::algebra::Properties::series_window(disclosure, max_instants)
-}
-
 fn incorrect(detail: &str) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), detail)
 }

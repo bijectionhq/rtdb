@@ -614,10 +614,6 @@ impl MaintainedRelation {
         Ok(())
     }
 
-    pub fn partner_scope(&self, step: usize) -> Option<&PartnerScope> {
-        self.partner_scopes.get(step)
-    }
-
     pub fn spec(&self) -> &RelationSpec {
         &self.spec
     }
@@ -643,26 +639,6 @@ impl MaintainedRelation {
 
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
-    }
-
-    /// Number of distinct join keys currently indexed on `side` of join `step`.
-    pub fn join_key_count(&self, step: usize, side: Side) -> Option<usize> {
-        self.joins.get(step).map(|join| join.key_count(side))
-    }
-
-    /// Whether join `step` currently indexes `key` on `side`.
-    pub fn has_join_key(&self, step: usize, side: Side, key: &[Value]) -> bool {
-        let Ok(join_key) = JoinKey::new(key.to_vec()) else { return false };
-        self.joins.get(step).and_then(|join| join.matches(side, &join_key)).is_some()
-    }
-
-    /// Number of distinct tuples/rows indexed under `key` on `side` of join `step`.
-    pub fn partner_count(&self, step: usize, side: Side, key: &[Value]) -> usize {
-        let Ok(join_key) = JoinKey::new(key.to_vec()) else { return 0 };
-        self.joins
-            .get(step)
-            .and_then(|join| join.matches(side, &join_key))
-            .map_or(0, BTreeMap::len)
     }
 
     /// Total retained state bytes across all join indexes, tracked partner
@@ -1668,11 +1644,6 @@ impl MaintainedTree {
         }
         self.root.relation.page(order, after, size)
     }
-}
-
-/// Conservative heap size helper for a single relation row in callers' budgets.
-pub fn relation_row_bytes(row: &JoinedRow) -> u64 {
-    joined_row_bytes(row)
 }
 
 #[cfg(test)]

@@ -867,13 +867,6 @@ impl FundedUnionBuilder {
         offsets.append(offset)
     }
 
-    pub fn append_sparse(&mut self, type_id: i8) -> Result<()> {
-        if self.offsets.is_some() {
-            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Cannot append sparse entry to dense union"));
-        }
-        self.type_ids.append(type_id)
-    }
-
     pub fn finish(self, children: Vec<FundedColumn>) -> Result<FundedColumn> {
         let type_ids = self.type_ids.finish_scalar();
         let offsets = self.offsets.map(FundedBufferBuilder::finish_scalar);

@@ -35,7 +35,7 @@ use std::collections::BTreeSet;
 
 use rtdb_value::index_key::{
     KeyRange, ordered_bytes, ordered_field, ordered_instant, ordered_place, skip_ordered_place, split_ordered_place,
-    split_ordered_place_cow, successor,
+    successor,
 };
 use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
@@ -72,18 +72,6 @@ impl Index {
 
     /// The ordinary table holding this index of `table`. A declared name never holds `$`, so no typed table collides.
     pub fn of(self, table: &TableName) -> TableRef { TableRef::new(&table.schema, &format!("{}${}", table.name, self.suffix())) }
-}
-
-/// The source member named by an index posting's own storage key.
-pub fn posting_place<'a>(table: &TableRef, key: &'a [u8]) -> Option<std::borrow::Cow<'a, [u8]>> {
-    use std::borrow::Cow;
-
-    let (_, suffix) = table.table.rsplit_once('$')?;
-    match suffix {
-        "places" | "expires" | "changes" => split_ordered_place_cow(key).map(|(place, _)| place),
-        "units" => split_key(key.get(DIGEST_BYTES..)?).map(|(place, _)| Cow::Borrowed(place)),
-        _ => None,
-    }
 }
 
 /// The cell of an index entry naming the row's storage key.

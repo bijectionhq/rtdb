@@ -4,7 +4,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, RecordBatch, RecordBatchOptions,
+    Array, ArrayRef, ListArray, MapArray, RecordBatch, RecordBatchOptions,
     StructArray, UnionArray, make_array,
 };
 use arrow_buffer::{
@@ -197,34 +197,6 @@ impl FundedAllocation {
         let allocation: Arc<dyn Allocation> = owner.clone();
         // SAFETY: caller guarantees `owner` retains `buffer`'s backing immutably until drop.
         unsafe { Buffer::from_custom_allocation(start, buffer.len(), allocation) }
-    }
-
-    /// Wraps a foreign/external byte region (such as a C Data FFI import or transport block) whose
-    /// memory lifetime is owned by `custody` and whose declared byte size was admitted into `reservation`.
-    ///
-    /// # Safety
-    /// `ptr` must remain valid and immutable for `len` bytes for as long as `custody` is kept alive.
-    pub unsafe fn from_external(
-        ptr: NonNull<u8>,
-        len: usize,
-        reservation: Arc<MemoryReservation>,
-        custody: Arc<dyn FundedCustody>,
-    ) -> (Buffer, Option<Arc<Self>>) {
-        if len == 0 {
-            return (Buffer::from(MutableBuffer::new(0)), None);
-        }
-        let charged_bytes = reservation.bytes();
-        let owner = Arc::new(Self {
-            _backing: AllocationBacking::External {
-                reservation,
-            },
-            custody: Some(custody),
-            charged_bytes,
-        });
-        let allocation: Arc<dyn Allocation> = owner.clone();
-        // SAFETY: forwarded from caller's contract; `owner` keeps `custody` alive until drop.
-        let buffer = unsafe { Buffer::from_custom_allocation(ptr, len, allocation) };
-        (buffer, Some(owner))
     }
 
     /// Exact byte capacity charged for this allocation.
@@ -443,28 +415,6 @@ impl FundedColumn {
             None => None,
         };
         let array = ListArray::try_new(field, offsets.0, Arc::clone(values.array()), null_buffer)
-            .map_err(super::arrow_error)?;
-        Ok(Self::from_parts(Arc::new(array), owners))
-    }
-
-    /// Assembles a fixed-size list column from a funded values column and an optional funded null buffer.
-    pub fn from_fixed_size_list(
-        field: FieldRef,
-        size: i32,
-        values: FundedColumn,
-        nulls: Option<(NullBuffer, Option<Arc<FundedAllocation>>)>,
-    ) -> Result<Self> {
-        let mut owners = values.owners.to_vec();
-        let null_buffer = match nulls {
-            Some((nulls, owner)) => {
-                if let Some(owner) = owner {
-                    owners.push(owner);
-                }
-                Some(nulls)
-            }
-            None => None,
-        };
-        let array = FixedSizeListArray::try_new(field, size, Arc::clone(values.array()), null_buffer)
             .map_err(super::arrow_error)?;
         Ok(Self::from_parts(Arc::new(array), owners))
     }
@@ -730,19 +680,6 @@ impl FundedColumn {
         })
     }
 
-    /// Extracts one child leg of a `UnionArray` column, keeping the column's allocation owners.
-    pub fn union_child(&self, type_id: i8) -> Result<Self> {
-        let union = self
-            .array
-            .as_any()
-            .downcast_ref::<UnionArray>()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Expected UnionArray column"))?;
-        Ok(Self {
-            array: Arc::clone(union.child(type_id)),
-            owners: Arc::clone(&self.owners),
-        })
-    }
-
     /// Extracts the flattened values array of a 32-bit `ListArray` column, keeping the column's allocation owners.
     pub fn list_values(&self) -> Result<Self> {
         let list = self
@@ -754,25 +691,6 @@ impl FundedColumn {
             array: Arc::clone(list.values()),
             owners: Arc::clone(&self.owners),
         })
-    }
-
-    /// Unpacks a `StructArray` column into a [`FundedBatch`], keeping the column's allocation owners.
-    pub fn struct_into_batch(&self) -> Result<FundedBatch> {
-        let structure = self
-            .array
-            .as_any()
-            .downcast_ref::<StructArray>()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Expected StructArray column"))?;
-        let schema = Arc::new(Schema::new(structure.fields().clone()));
-        let columns = structure
-            .columns()
-            .iter()
-            .map(|child| Self {
-                array: Arc::clone(child),
-                owners: Arc::clone(&self.owners),
-            })
-            .collect();
-        FundedBatch::from_columns(schema, columns, structure.len())
     }
 }
 
@@ -967,17 +885,6 @@ impl FundedBatch {
     /// Exact retained byte charge summed across distinct [`FundedAllocation`] owners (by `Arc::ptr_eq`).
     pub fn retained_bytes(&self) -> usize {
         retained_bytes_of(self.columns.iter().flat_map(|col| col.owners().iter()))
-    }
-
-    /// Exact retained byte charge summed across distinct [`FundedAllocation`] owners,
-    /// excluding `excluded` (identified by `Arc::ptr_eq`).
-    pub fn retained_bytes_excluding(&self, excluded: &Arc<FundedAllocation>) -> usize {
-        retained_bytes_of(
-            self.columns
-                .iter()
-                .flat_map(|col| col.owners().iter())
-                .filter(|owner| !Arc::ptr_eq(owner, excluded)),
-        )
     }
 
     /// Projects the batch to `indices`, dropping allocation owners of unselected columns.
