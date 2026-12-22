@@ -1,0 +1,23 @@
+[
+  {
+    "name": "an_unselected_key_may_be_missed",
+    "file": "verification/verus/primary_walk/page_statement.rs",
+    "find": "selected(key) && #[trigger] stored(key) ==> reported(key)",
+    "replace": "selected(key) && #[trigger] stored(key) ==> stored(key)",
+    "theorem": "link_reports_every"
+  },
+  {
+    "name": "a_version_above_the_cut_is_the_newest",
+    "file": "verification/verus/primary_walk/page_statement.rs",
+    "find": "    &&& versions[index].3 <= cut\n",
+    "replace": "    &&& cut <= versions[index].3\n",
+    "theorem": "link_newest"
+  },
+  {
+    "name": "the_last_instant_is_not_asked",
+    "file": "verification/verus/primary_walk/page_statement.rs",
+    "find": "from <= at && at < to && #[trigger] newest",
+    "replace": "from <= at && at <= to && #[trigger] newest",
+    "theorem": "link_keeps_newest"
+  }
+]

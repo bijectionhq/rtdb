@@ -17,6 +17,8 @@ pub mod key_walk;
 #[path = "../../../rust/crates/typed/src/primary_order.rs"]
 pub mod primary_order;
 
+mod page_statement;
+
 mod laws;
 
 fn main() {}

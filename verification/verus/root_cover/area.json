@@ -56,7 +56,8 @@
     "proof::laws::tip": "verification/verus/root_cover/laws.rs",
     "proof::laws::cold": "verification/verus/root_cover/laws.rs",
     "proof::laws::window": "verification/verus/root_cover/laws.rs",
-    "proof::laws::inventory_whole": "verification/verus/root_cover/laws.rs"
+    "proof::laws::inventory_whole": "verification/verus/root_cover/laws.rs",
+    "proof::laws::every_written_key_is_stored": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
     "a_table_at_its_flushed_position_is_written_again": {
@@ -327,6 +328,23 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
           "function": "names_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_reads_the_files_alone": {
+      "defect": "The live rows are left out of what a page seeks, so a key only they hold is missing.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "(h.tables[table].held.contains(position) || h.tables[table].live.contains(position)) ==> stored(key)",
+          "replace": "h.tables[table].held.contains(position) ==> stored(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "every_written_key_is_stored",
           "category": "postcondition not satisfied"
         }
       ]

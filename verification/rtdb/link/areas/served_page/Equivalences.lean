@@ -1,0 +1,88 @@
+import RTDB.Link.Generated
+import RTDB.Read.PageLaws
+
+/-! The statements the Verus laws prove for a served page (`verification/verus/primary_walk/page_statement.rs`) are the
+ones `RTDB.Read.PageLaws` derives `Served` from. `served_by_the_laws` is that derivation over the generated statements,
+so each field of `Served` rests on a statement that a Verus law concludes. -/
+
+namespace RTDB.Link.served_page
+
+open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
+
+theorem link_reports_only (selected reported : List UInt8 → Bool) :
+    reports_only selected reported ↔ PageLaws.ReportsOnly selected reported :=
+  ⟨fun all key found => all key found, fun all key found => all key found⟩
+
+theorem link_reports_every (selected stored reported : List UInt8 → Bool) :
+    reports_every selected stored reported ↔ PageLaws.ReportsEvery selected stored reported :=
+  ⟨fun all key inside found => all key ⟨inside, found⟩, fun all key both => all key both.1 both.2⟩
+
+theorem link_stores_every (written : List UInt8 → Nat → Bool) (stored : List UInt8 → Bool) (cut : Nat) :
+    stores_every written stored cut ↔ PageLaws.StoresEvery written stored cut :=
+  ⟨fun all key position wrote low => all key position ⟨wrote, low⟩, fun all key position both => all key position both.1 both.2⟩
+
+theorem link_defined_by (version : Int × Int × Bool × Nat) (time : Int) :
+    defined_by version time ↔ PageLaws.Defines version time := by
+  simp [defined_by, PageLaws.Defines]
+
+private theorem indexed (versions : List (Int × Int × Bool × Nat)) (index : Int) (nonnegative : 0 ≤ index)
+    (present : index.toNat < versions.length) : versions[index.toNat]? = some (seqIndex versions index) := by
+  rw [seqIndex, ite_eq_left nonnegative, List.getElem?_eq_getElem present]
+  rfl
+
+theorem link_newest (versions : List (Int × Int × Bool × Nat)) (cut : Nat) (index time : Int) :
+    newest versions cut index time ↔ 0 ≤ index ∧ PageLaws.Newest versions cut index.toNat time := by
+  constructor
+  · rintro ⟨⟨nonnegative, inside⟩, admitted, defined, first⟩
+    have present : index.toNat < versions.length := by omega
+    refine ⟨nonnegative, ⟨_, indexed versions index nonnegative present, admitted, (link_defined_by _ _).mp defined⟩,
+      fun j before v found low defines => ?_⟩
+    have place : j < versions.length := by omega
+    have held := indexed versions (j : Int) (by omega) (by simpa using place)
+    rw [Int.toNat_natCast] at held
+    have same : v = seqIndex versions (j : Int) := Option.some.inj (found.symm.trans held)
+    rw [same] at low defines
+    exact first (j : Int) ⟨⟨by omega, by omega⟩, low⟩ ((link_defined_by _ _).mpr defines)
+  · rintro ⟨nonnegative, ⟨v, found, admitted, defined⟩, first⟩
+    obtain ⟨present, _⟩ := List.getElem?_eq_some_iff.mp found
+    have same : v = seqIndex versions index :=
+      Option.some.inj (found.symm.trans (indexed versions index nonnegative present))
+    rw [same] at admitted defined
+    refine ⟨⟨nonnegative, by omega⟩, admitted, (link_defined_by _ _).mpr defined, ?_⟩
+    rintro newer ⟨⟨positive, before⟩, low⟩ defines
+    have place : newer.toNat < versions.length := by omega
+    exact first newer.toNat (by omega) _ (indexed versions newer positive place) low ((link_defined_by _ _).mp defines)
+
+theorem link_keeps_newest (versions : List (Int × Int × Bool × Nat)) (cut : Nat) (kept : Int → Bool) (start stop : Int) :
+    keeps_newest versions cut kept start stop ↔
+      PageLaws.KeepsNewest versions cut (fun i => kept (i : Int)) start stop := by
+  constructor
+  · intro all i time after before found
+    exact all (i : Int) time ⟨⟨after, before⟩, (link_newest versions cut i time).mpr ⟨by omega, by simpa using found⟩⟩
+  · rintro all index time ⟨⟨after, before⟩, found⟩
+    obtain ⟨nonnegative, shown⟩ := (link_newest versions cut index time).mp found
+    have held : kept (index.toNat : Int) = true := all index.toNat time after before shown
+    rwa [Int.toNat_of_nonneg nonnegative] at held
+
+/-- Each field of `Served` from the statements the Verus laws conclude. `Seen` says how the running program fits them. -/
+theorem served_by_the_laws {V : Type} {log held : List UInt8 → List (Version V)}
+    {selected stored reported : List UInt8 → Bool} {written : List UInt8 → Nat → Bool} {kept : List UInt8 → Int → Bool}
+    {start stop : Int} {page : Page (List UInt8) V}
+    (seen : PageLaws.Seen log held reported written (fun k i => kept k (i : Int)) (fun t => start ≤ t ∧ t < stop) page)
+    (only : reports_only selected reported)
+    (every : reports_every selected stored reported)
+    (stores : stores_every written stored page.cut)
+    (newest : ∀ k, k ∈ page.keys → keeps_newest ((held k).map PageLaws.spanOf) page.cut (kept k) start stop) :
+    Served log (fun k => selected k = true) (fun t => start ≤ t ∧ t < stop) page :=
+  PageLaws.served_by seen ((link_reports_only _ _).mp only) ((link_reports_every _ _ _).mp every)
+    ((link_stores_every _ _ _).mp stores) fun k member => (link_keeps_newest _ _ _ _ _).mp (newest k member)
+
+#print axioms link_reports_only
+#print axioms link_reports_every
+#print axioms link_stores_every
+#print axioms link_defined_by
+#print axioms link_newest
+#print axioms link_keeps_newest
+#print axioms served_by_the_laws
+
+end RTDB.Link.served_page

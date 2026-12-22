@@ -1,6 +1,7 @@
 use crate::key_bound::{a_key_in_range_keeps_its_page, cut, encloses, overlaps, trailing_page_holds_later_keys, trails};
 use crate::key_walk::{after_row, apart, holds, leads, owed, WindowEnd};
 use crate::lex;
+use crate::page_statement::{reports_every, reports_only};
 use crate::primary_order::{Coordinate, precedes_in};
 use vstd::prelude::*;
 
@@ -523,5 +524,60 @@ pub(crate) proof fn a_page_without_a_continuation_is_the_last(
     ensures
         forall|n: int, key: Seq<u8>| 0 <= n < ranges.len() && stored(key) && #[trigger] holds(ranges[n], key) ==> observed(key),
 {}
+
+/// The keys a page answers for: those of its ranges, up to the last key it reported unless the walk finished.
+pub open spec fn answers_for(reverse: bool, ranges: Seq<Range>, done: int, frontier: Seq<u8>, key: Seq<u8>) -> bool {
+    &&& exists|n: int| 0 <= n < ranges.len() && #[trigger] holds(ranges[n], key)
+    &&& done == ranges.len() || !leads(reverse, frontier, key)
+}
+
+// LAW PRIMARY-WALK-17. `a_walk_misses_nothing` as the page says it: the keys reported are the stored keys the page answers
+// for. A source reports only keys of the range it seeks, and the last key reported is no later than the frontier.
+pub proof fn a_page_reports_its_keys(
+    reverse: bool, ranges: Seq<Range>, stored: spec_fn(Seq<u8>) -> bool, observed: spec_fn(Seq<u8>) -> bool,
+    done: int, at: int, frontier: Seq<u8>,
+)
+    requires
+        forall|n: int| 0 <= n < ranges.len() - 1 ==> #[trigger] next_apart(reverse, ranges, n),
+        forall|n: int| 0 <= n < ranges.len() ==> nonempty(#[trigger] ranges[n]),
+        0 <= at <= done <= ranges.len(), at < ranges.len(), holds(ranges[at], frontier),
+        forall|n: int, key: Seq<u8>| 0 <= n < done && stored(key) && #[trigger] holds(ranges[n], key) ==> observed(key),
+        done < ranges.len() ==> forall|key: Seq<u8>|
+            stored(key) && #[trigger] holds(ranges[done], key) && !leads(reverse, frontier, key) ==> observed(key),
+        forall|key: Seq<u8>| #[trigger] observed(key) ==> answers_for(reverse, ranges, done, frontier, key),
+    ensures
+        reports_only(|key: Seq<u8>| answers_for(reverse, ranges, done, frontier, key), observed),
+        reports_every(|key: Seq<u8>| answers_for(reverse, ranges, done, frontier, key), stored, observed),
+{
+    a_walk_misses_nothing(reverse, ranges, stored, observed, done, at, frontier);
+    assert forall|key: Seq<u8>| answers_for(reverse, ranges, done, frontier, key) && #[trigger] stored(key) implies observed(key) by {
+        let n = choose|n: int| 0 <= n < ranges.len() && #[trigger] holds(ranges[n], key);
+        assert(holds(ranges[n], key));
+    }
+}
+
+// LAW PRIMARY-WALK-18. `a_point_misses_nothing` as the page says it, for the page of one key.
+pub proof fn a_point_page_reports_its_key(
+    key: Seq<u8>, end: Seq<u8>, iid: Seq<u8>, live: Set<Seq<u8>>, pages: Seq<PointPage>,
+    stored: spec_fn(Seq<u8>) -> bool, resolved: bool,
+)
+    requires
+        end == key.push(0u8), holds((key, end), key),
+        forall|k: Seq<u8>| #[trigger] stored(k) ==>
+            live.contains(k) || exists|i: int| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(k),
+        forall|i: int| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(key) ==>
+            may_hold(pages[i].bounds, key)
+            && (pages[i].iids matches Some(b) ==> !lex::before(iid, b.0) && !lex::before(b.1, iid)),
+        live.contains(key) ==> resolved,
+        forall|i: int| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(key)
+            && !passed_over(pages[i], key, end, iid) ==> resolved,
+    ensures
+        reports_only(|held: Seq<u8>| holds((key, end), held), |held: Seq<u8>| held == key && resolved),
+        reports_every(|held: Seq<u8>| holds((key, end), held), stored, |held: Seq<u8>| held == key && resolved),
+{
+    assert forall|held: Seq<u8>| holds((key, end), held) && #[trigger] stored(held) implies held == key && resolved by {
+        a_point_misses_nothing(key, end, iid, live, pages, stored, resolved, held);
+    }
+}
 
 }

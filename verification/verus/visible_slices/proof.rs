@@ -12,6 +12,9 @@ pub mod start;
 #[path = "../../../rust/crates/catalog/src/cold_manifest/standing.rs"]
 pub mod standing;
 
+#[path = "../primary_walk/page_statement.rs"]
+mod page_statement;
+
 mod laws;
 
 fn main() {}

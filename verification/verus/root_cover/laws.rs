@@ -15,6 +15,7 @@
 // - `applied`: a `CatalogPublish` leaves the catalog the names it had, less those it takes out, and the record's own.
 // - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
 use crate::coverage::{Cover, Coverage, Covered, Extent, clear, decide, lacking, natural, rebuilt, selects, timed};
+use crate::page_statement::stores_every;
 use crate::stored::{Name, Publishable, Stored, all_stored, names_agree, outlasts};
 use vstd::prelude::*;
 
@@ -494,6 +495,22 @@ pub proof fn inventory_whole(h: Head, w: Wrote, cut: u64)
         assert(kept(h.tables[i], w.tables[i]));
         if h.tables[i].live.contains(p) { assert(low(h.tables[i], cut)); }
     }
+}
+
+/// `inventory_whole` as a page says it: every key a table was given at or below the cut is in a file of a complete cut, or
+/// among its live rows otherwise. `written` says where each key was written, and a position a layer holds brings every
+/// key written there: a flush takes the rows of a position together, and the live index drops them together.
+pub proof fn every_written_key_is_stored(
+    h: Head, w: Wrote, cut: u64, table: int, written: spec_fn(Seq<u8>, nat) -> bool, stored: spec_fn(Seq<u8>) -> bool,
+)
+    requires
+        safe(h, w), 0 <= table < h.tables.len(),
+        forall|key: Seq<u8>, position: nat| #[trigger] written(key, position) ==> w.tables[table].contains(position),
+        forall|key: Seq<u8>, position: nat| #[trigger] written(key, position)
+            && (h.tables[table].held.contains(position) || h.tables[table].live.contains(position)) ==> stored(key),
+    ensures stores_every(written, stored, cut),
+{
+    assert(kept(h.tables[table], w.tables[table]));
 }
 
 /// `RootAdmission.Landed.tip`: the root covers the tip, which can lie above the cut, when nothing is live between.

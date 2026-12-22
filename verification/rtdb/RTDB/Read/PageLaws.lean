@@ -1,0 +1,179 @@
+import RTDB.Read.ServedPage
+
+set_option autoImplicit false
+
+/-!
+# RTDB.Read.PageLaws
+
+The three fields of `ServedPage.Served`, from what the Verus laws establish for one page.
+
+`ReportsOnly`, `ReportsEvery`, `StoresEvery` and `KeepsNewest` are the statements of
+`verification/verus/primary_walk/page_statement.rs`. The link area `served_page` proves each equal to the one its Rust
+source generates, and states `served_by_the_laws` over the generated ones. The laws that conclude them:
+
+* `ReportsOnly` and `ReportsEvery`: Verus `a_page_reports_its_keys` and `a_point_page_reports_its_key`.
+* `StoresEvery`: Verus `every_written_key_is_stored`.
+* `KeepsNewest`: Verus `a_settled_read_keeps_the_newest`.
+
+What remains by reading is the fit of the running program to those laws, and `Seen.readable`: the versions the store
+still holds show what the whole log shows at the page's cut. That is the law of the merges.
+-/
+
+namespace RTDB.Read.PageLaws
+
+open RTDB.Read.VisibleWindow RTDB.Read.ServedPage
+
+variable {K V : Type}
+
+/-- A version as the Verus laws read it: its valid time, whether it erases the row, and its commit position. -/
+abbrev Span := Int × Int × Bool × Nat
+
+def spanOf (v : Version V) : Span := (v.lo, v.hi, v.erases, v.at_)
+
+def ReportsOnly (selected reported : K → Bool) : Prop :=
+  ∀ k, reported k = true → selected k = true
+
+def ReportsEvery (selected stored reported : K → Bool) : Prop :=
+  ∀ k, selected k = true → stored k = true → reported k = true
+
+def StoresEvery (written : K → Nat → Bool) (stored : K → Bool) (cut : Nat) : Prop :=
+  ∀ k p, written k p = true → p ≤ cut → stored k = true
+
+def Defines (v : Span) (t : Int) : Prop := v.2.2.1 = true ∨ (v.1 ≤ t ∧ t < v.2.1)
+
+/-- Of the versions the cut admits, newest first, the one at `i` is the newest that defines the instant. -/
+def Newest (versions : List Span) (cut i : Nat) (t : Int) : Prop :=
+  (∃ v, versions[i]? = some v ∧ v.2.2.2 ≤ cut ∧ Defines v t) ∧
+    ∀ j, j < i → ∀ v, versions[j]? = some v → v.2.2.2 ≤ cut → ¬ Defines v t
+
+def KeepsNewest (versions : List Span) (cut : Nat) (kept : Nat → Bool) (from_ to_ : Int) : Prop :=
+  ∀ i t, from_ ≤ t → t < to_ → Newest versions cut i t → kept i = true
+
+theorem defines_iff (v : Version V) (t : Int) : v.defines t = true ↔ Defines (spanOf v) t := by
+  simp [Version.defines, Defines, spanOf]
+
+/-- The versions a reader keeps, by their place in the key's history from `n` on. -/
+def keep (kept : Nat → Bool) (cut : Nat) : Nat → List (Version V) → List (Version V)
+  | _, [] => []
+  | n, v :: rest => if v.at_ ≤ cut ∧ kept n = true then v :: keep kept cut (n + 1) rest else keep kept cut (n + 1) rest
+
+theorem newest_later {v : Version V} {rest : List (Version V)} {cut i : Nat} {t : Int}
+    (passed : ¬ (v.at_ ≤ cut ∧ v.defines t = true)) (newest : Newest (rest.map spanOf) cut i t) :
+    Newest ((v :: rest).map spanOf) cut (i + 1) t := by
+  refine ⟨by simpa using newest.1, fun j before w present admitted defined => ?_⟩
+  cases j with
+  | zero =>
+    have same : spanOf v = w := by simpa using present
+    subst same
+    exact passed ⟨admitted, (defines_iff v t).mpr defined⟩
+  | succ j => exact newest.2 j (by omega) w (by simpa using present) admitted defined
+
+/-- `closure_sound` by place: a reader that keeps the newest version of an instant shows there what the whole history
+shows. -/
+theorem kept_shows (kept : Nat → Bool) (cut : Nat) (t : Int) : ∀ (log : List (Version V)) (n : Nat),
+    (∀ i, Newest (log.map spanOf) cut i t → kept (n + i) = true) →
+      show_ (keep kept cut n log) t = show_ (log.filter (fun v => decide (v.at_ ≤ cut))) t
+  | [], _, _ => rfl
+  | v :: rest, n, newest => by
+    have older (passed : ¬ (v.at_ ≤ cut ∧ v.defines t = true)) :
+        show_ (keep kept cut (n + 1) rest) t = show_ (rest.filter (fun v => decide (v.at_ ≤ cut))) t :=
+      kept_shows kept cut t rest (n + 1) fun i found => by
+        have here := newest (i + 1) (newest_later passed found)
+        have place : n + 1 + i = n + (i + 1) := by omega
+        rw [place]
+        exact here
+    by_cases admitted : v.at_ ≤ cut
+    · by_cases defined : v.defines t = true
+      · have first : Newest ((v :: rest).map spanOf) cut 0 t :=
+          ⟨⟨spanOf v, by simp, admitted, (defines_iff v t).mp defined⟩, fun j before => absurd before (Nat.not_lt_zero j)⟩
+        have held : kept n = true := newest 0 first
+        simp [keep, admitted, held, show_, defined]
+      · have later := older fun both => defined both.2
+        by_cases held : kept n = true
+        · simpa [keep, admitted, held, show_, defined] using later
+        · simpa [keep, admitted, held, show_, defined] using later
+    · have later := older fun both => admitted both.1
+      simpa [keep, admitted] using later
+
+theorem kept_reads {kept : Nat → Bool} {cut : Nat} {from_ to_ t : Int} {log : List (Version V)}
+    (newest : KeepsNewest (log.map spanOf) cut kept from_ to_) (after : from_ ≤ t) (before : t < to_) :
+    show_ (keep kept cut 0 log) t = (history (V := V)).readCut Version.at_ cut log t :=
+  kept_shows kept cut t log 0 fun i found => by
+    rw [Nat.zero_add]
+    exact newest i t after before found
+
+/-- A version a history shows is one of its versions. -/
+theorem shown_member : ∀ (log : List (Version V)) (t : Int) (v : Version V), show_ log t = some v → v ∈ log
+  | [], _, _, found => by simp [show_] at found
+  | e :: rest, t, v, found => by
+    by_cases defined : e.defines t = true
+    · have same : e = v := by simpa [show_, defined] using found
+      rw [same]
+      exact List.mem_cons_self
+    · have later : show_ rest t = some v := by simpa [show_, defined] using found
+      exact List.mem_cons_of_mem _ (shown_member rest t v later)
+
+/-- How the running program fits the laws, for one page. `held` is what the store still holds of each key, newest first.
+
+* `reports`: the keys of the page are the ones its walk reported.
+* `resolves`: each reported key resolved to the versions its reader kept.
+* `wrote`: `written` names each version of the log.
+* `readable`: the versions merges elided showed nothing at this cut. -/
+structure Seen (log held : K → List (Version V)) (reported : K → Bool) (written : K → Nat → Bool)
+    (kept : K → Nat → Bool) (asked : Int → Prop) (page : Page K V) : Prop where
+  reports : ∀ k, k ∈ page.keys ↔ reported k = true
+  resolves : ∀ k, k ∈ page.keys → page.resolved k = keep (kept k) page.cut 0 (held k)
+  wrote : ∀ k v, v ∈ log k → written k v.at_ = true
+  readable : ∀ k t, asked t → (history (V := V)).readCut Version.at_ page.cut (held k) t =
+    (history (V := V)).readCut Version.at_ page.cut (log k) t
+
+/-- The three fields of `Served`, each from the law named beside it. -/
+theorem served_by {log held : K → List (Version V)} {selected stored reported : K → Bool} {written : K → Nat → Bool}
+    {kept : K → Nat → Bool} {from_ to_ : Int} {page : Page K V}
+    (seen : Seen log held reported written kept (fun t => from_ ≤ t ∧ t < to_) page)
+    (only : ReportsOnly selected reported)
+    (every : ReportsEvery selected stored reported)
+    (stores : StoresEvery written stored page.cut)
+    (newest : ∀ k, k ∈ page.keys → KeepsNewest ((held k).map spanOf) page.cut (kept k) from_ to_) :
+    Served log (fun k => selected k = true) (fun t => from_ ≤ t ∧ t < to_) page where
+  selects k member := only k ((seen.reports k).mp member)
+  misses_nothing k t inside _ shows := by
+    obtain ⟨v, found⟩ := Option.isSome_iff_exists.mp shows
+    have member := List.mem_filter.mp (shown_member _ t v found)
+    have low : v.at_ ≤ page.cut := of_decide_eq_true member.2
+    exact (seen.reports k).mpr (every k inside (stores k v.at_ (seen.wrote k v member.1) low))
+  resolves k t member asked := by
+    rw [seen.resolves k member, kept_reads (newest k member) asked.1 asked.2]
+    exact seen.readable k t asked
+
+/-- Merges give `readable` in the same words: what is left of a key's log keeps the newest version of each instant asked
+for, so it shows the same at the cut. -/
+theorem merged_is_readable {log : List (Version V)} {left : Nat → Bool} {cut : Nat} {from_ to_ t : Int}
+    (newest : KeepsNewest (log.map spanOf) cut left from_ to_) (after : from_ ≤ t) (before : t < to_) :
+    (history (V := V)).readCut Version.at_ cut (keep left cut 0 log) t =
+      (history (V := V)).readCut Version.at_ cut log t := by
+  have admitted : ∀ (rest : List (Version V)) (n : Nat),
+      (keep left cut n rest).filter (fun v => decide (v.at_ ≤ cut)) = keep left cut n rest := by
+    intro rest
+    induction rest with
+    | nil => intro n; rfl
+    | cons v rest ih =>
+      intro n
+      by_cases taken : v.at_ ≤ cut ∧ left n = true
+      · simp [keep, taken, ih]
+      · simp only [keep, if_neg taken]
+        exact ih (n + 1)
+  show show_ ((keep left cut 0 log).filter (fun v => decide (v.at_ ≤ cut))) t = _
+  rw [admitted log 0]
+  exact kept_reads newest after before
+
+/-- Control: a reader that keeps the older of two versions does not keep the newest, and shows another row. -/
+theorem an_older_version_is_not_the_newest :
+    let log : List (Version Nat) := [⟨0, 10, false, 2, 8⟩, ⟨0, 10, false, 1, 7⟩]
+    (show_ (keep (fun i => decide (i = 1)) 2 0 log) 5).map Version.value ≠
+      (show_ (log.filter (fun v => decide (v.at_ ≤ 2))) 5).map Version.value := by decide
+
+#print axioms served_by
+#print axioms merged_is_readable
+
+end RTDB.Read.PageLaws

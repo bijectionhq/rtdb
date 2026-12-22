@@ -2761,3 +2761,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `sql_ident` (third module `lexicon`, 3 new controls) and `cargo test --locked -p rtdb-sql-ident -p rtdb-sql-syntax` (the const assertion is checked by rustc).
 - fix(cell,database): a followed replica that ended, or could not read its log for ten minutes, leaves memory at once.
   Unrun: `cargo test --locked -p rtdb-cell followers` (new: `an_ended_replica_leaves_memory_though_nobody_reads_its_database_again`), `-p rtdb-database replica`. Nothing was compiled. No test covers the ten-minute rule.
+- verify(read): the fields of `ServedPage.Served` from the Verus laws. New Lean `RTDB.Read.PageLaws` and `RTDB.Read.KeyLog`, link area `served_page`, and one statement file shared by the areas `primary_walk`, `root_cover` and `visible_slices`. Nothing was compiled, proved or run.
+  Owes the Lean build of `RTDB`, link `--area served_page` with its 3 controls, Verus `primary_walk`, `root_cover` and `visible_slices` with their new controls `a_page_answers_past_its_frontier`, `a_page_reads_the_files_alone` and `a_read_counts_a_version_above_its_cut`, and a regenerated `census.tsv`.

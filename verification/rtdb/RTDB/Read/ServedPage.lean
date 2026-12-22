@@ -17,7 +17,8 @@ gives it:
 * `resolves`: one key's versions (Verus `visible_slices`, `a_row_shows_its_timeline`,
   `a_settled_window_needs_no_older_version` and `a_closed_run_moves_no_start`; `closure_sound_at`).
 
-The fields are the premises of a page. They are not derived here from the running program.
+The fields are the premises of a page. `RTDB.Read.PageLaws.served_by` derives them from the statements those laws
+conclude, and `RTDB.Read.KeyLog` says that a key's log is the writes of the journal at that key.
 -/
 
 namespace RTDB.Read.ServedPage

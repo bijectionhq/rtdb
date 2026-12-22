@@ -72,7 +72,9 @@
     "proof::lex::order": "rust/crates/value/src/lex.rs",
     "proof::lex::transitive": "rust/crates/value/src/lex.rs",
     "proof::primary_order::compare": "rust/crates/typed/src/primary_order.rs",
-    "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs"
+    "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs",
+    "proof::laws::a_page_reports_its_keys": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_point_page_reports_its_key": "verification/verus/primary_walk/laws.rs"
   },
   "controls": {
     "point_end_skips_ids": {
@@ -395,6 +397,23 @@
           "file": "rust/crates/typed/src/key_walk.rs",
           "function": "window_end",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_answers_past_its_frontier": {
+      "defect": "A page that stopped at a frontier claims the keys after it too.",
+      "mutate": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "find": "    &&& done == ranges.len() || !leads(reverse, frontier, key)\n",
+          "replace": "    &&& done == ranges.len() || done <= ranges.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "function": "a_page_reports_its_keys",
+          "category": "assertion failed"
         }
       ]
     }

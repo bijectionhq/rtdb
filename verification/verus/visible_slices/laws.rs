@@ -1,6 +1,7 @@
 //! What a reader shows of one row, over every fold of its versions.
 
 use super::coverage::held;
+use super::page_statement::{defined_by, keeps_newest, newest};
 use super::standing::{may_stand, recorded, stands, Standing};
 use super::start::undecided;
 use super::timeline::{shown, Edit, Timeline};
@@ -110,6 +111,63 @@ fn a_closed_run_moves_no_start(
             may_stand(least_from, recency, floor, cut, cap)
         }
     }
+}
+
+pub open spec fn admitted_by(versions: Seq<(i64, i64, bool, u64)>, cut: u64, count: int, at: int) -> bool {
+    exists|i: int| 0 <= i < count && (#[trigger] versions[i]).3 <= cut && defined_by(versions[i], at)
+}
+
+/// VISIBLE-SLICES-5: a read that takes a key's versions newest first, passes over those above its cut and stops once the
+/// window is settled keeps the newest version of every instant of the window, as a page says it.
+fn a_settled_read_keeps_the_newest(versions: &[(i64, i64, bool, u64)], cut: u64, from: i64, to: i64) -> (count: usize)
+    ensures
+        count <= versions@.len(),
+        keeps_newest(versions@, cut, |i: int| i < count, from as int, to as int),
+{
+    let mut timeline = Timeline::new();
+    let mut count: usize = 0;
+    let mut settled = timeline.settled(from, to);
+    while !settled && count < versions.len()
+        invariant
+            count <= versions@.len(),
+            timeline.wf(),
+            forall|at: int| #[trigger] timeline.taken(at) == admitted_by(versions@, cut, count as int, at),
+            settled ==> forall|at: int| from <= at < to ==> #[trigger] timeline.taken(at),
+        decreases versions@.len() - count,
+    {
+        let version = versions[count];
+        let ghost before = timeline;
+        if version.3 <= cut {
+            let _ = timeline.take(Edit { lo: version.0, hi: version.1, shows: false, erases: version.2 });
+        }
+        proof {
+            assert(version == versions@[count as int]);
+            assert forall|at: int| #[trigger] timeline.taken(at) == admitted_by(versions@, cut, count + 1, at) by {
+                assert(before.taken(at) == admitted_by(versions@, cut, count as int, at));
+                if admitted_by(versions@, cut, count as int, at) {
+                    let i = choose|i: int| 0 <= i < count && (#[trigger] versions@[i]).3 <= cut && defined_by(versions@[i], at);
+                    assert(versions@[i].3 <= cut && defined_by(versions@[i], at));
+                }
+                if version.3 <= cut && defined_by(version, at) {
+                    assert(versions@[count as int].3 <= cut && defined_by(versions@[count as int], at));
+                }
+            }
+        }
+        settled = timeline.settled(from, to);
+        count += 1;
+    }
+    proof {
+        assert forall|index: int, at: int| from <= at && at < to && #[trigger] newest(versions@, cut, index, at)
+            implies index < count by {
+            if index >= count {
+                assert(timeline.taken(at));
+                assert(admitted_by(versions@, cut, count as int, at));
+                let i = choose|i: int| 0 <= i < count && (#[trigger] versions@[i]).3 <= cut && defined_by(versions@[i], at);
+                assert(!defined_by(versions@[i], at));
+            }
+        }
+    }
+    count
 }
 
 }

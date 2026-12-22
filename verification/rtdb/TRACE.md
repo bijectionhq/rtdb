@@ -2257,6 +2257,7 @@ It is the per-key half of a point read and a row page.
 | `a_settled_window_needs_no_older_version` | Once the versions taken define the window, no older one shows any of it. | `HistoryWindow::take`, `VisibleHistory::settle` |
 | `one_version_shows_an_instant` | No instant has two rows. | `Timeline::take` |
 | `a_closed_run_moves_no_start` | An archived run the reader leaves closed holds no standing version that could move a shown row's start. | `Reader::read_starts`, `matches_time_range_with_cap` |
+| `a_settled_read_keeps_the_newest` | A read that takes versions newest first, passes over those above its cut and stops once the window is settled keeps the newest version of each instant asked for. | `HistoryWindow::take` over `Timeline` |
 
 `RTDB.Read.VisibleWindow` states the same fold (`show_`), stop rule (`stop_sound`) and closure (`closure_sound`) in Lean. No mechanized link connects them.
 The caller must offer the versions newest first, and the choice of versions in `window_closure` is matched to `closure_sound` by reading.
@@ -2289,7 +2290,29 @@ Two reads have no digest: a file opened without its published directory (`PageRe
 
 `pages_cover_the_range` composes pages at one cut, given ranges that cover the read's.
 Verus `some_page_delivers_each_slice` and `no_two_pages_deliver_a_slice` give the cover for a primary page, and `every_chain_of_pages_is_one_read` for an ordered one.
-The fields of `Served` are premises. No mechanized link derives them from the Verus laws.
+
+The link area `served_page` derives each field of `Served` from the Verus laws (`served_by_the_laws`).
+The laws conclude statements of `verification/verus/primary_walk/page_statement.rs`, and the area translates those to `RTDB.Read.PageLaws`:
+
+| Field | Statement | Verus law that concludes it |
+| --- | --- | --- |
+| `selects` | `reports_only` | `a_page_reports_its_keys`, `a_point_page_reports_its_key` |
+| `misses_nothing` | `reports_every` | the same two |
+| `misses_nothing` | `stores_every` | `every_written_key_is_stored` |
+| `resolves` | `keeps_newest` | `a_settled_read_keeps_the_newest` |
+
+`PageLaws.Seen` states what is still read off the code: a page's keys are the ones its walk reported, each key resolves to the versions its reader kept, and the versions a store still holds show what the log shows at the cut.
+The last is the law of the merges, and `merged_is_readable` gives it from `keeps_newest`.
+`keeps_newest` has a law for a read that stops at a settled window. A read through `window_closure` has none yet.
+
+`RTDB.Read.KeyLog` ties a key's versions to the journal.
+`sorted_versions_are_the_key_log` says that versions in order of precedence, when they are the journal's writes of the key, are its log.
+`key_log_of_writes` gives a client's own log of a key when each of its entries writes the key at most once.
+Its premise that the fold holds exactly the journal's writes is by reading: `fold` proves that records are taken in order without a gap, not what each leaves in the live index.
+
+A page's cut need not be the end of the journal: an append that is not yet applied lies above it (`an_append_in_flight_leaves_the_cut_behind`).
+A read of position `p` needs only `p <= cut` (`covered_position`), and a fresh page's cut covers every position settled before the read (`fresh_page_covers`), which includes one a new writer recovered after its acknowledgment was lost (`HeadLease.Source.earlier`).
+`the_cut_is_the_head` gives equality when no append is in flight.
 
 ## The keeper range owner's word
 

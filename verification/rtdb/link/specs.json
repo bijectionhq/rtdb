@@ -407,6 +407,16 @@
       "unheld": "RTDB.System.Compose.Lifecycle.unheld"
     }
   },
+  "served_page": {
+    "verification/verus/primary_walk/page_statement.rs": {
+      "reports_only": "RTDB.Read.PageLaws.ReportsOnly",
+      "reports_every": "RTDB.Read.PageLaws.ReportsEvery",
+      "stores_every": "RTDB.Read.PageLaws.StoresEvery",
+      "defined_by": "RTDB.Read.PageLaws.Defines",
+      "newest": "RTDB.Read.PageLaws.Newest",
+      "keeps_newest": "RTDB.Read.PageLaws.KeepsNewest"
+    }
+  },
   "root_cover": {
     "rust/crates/fold-persisted/src/live/coverage.rs": {
       "lives": "RTDB.System.Compose.CutCoverage.liveThrough",

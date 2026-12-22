@@ -16,7 +16,8 @@
     "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
     "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs"
+    "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_settled_read_keeps_the_newest": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
     "a_delete_covers_nothing": {
@@ -118,6 +119,23 @@
           "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
           "function": "may_stand",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_counts_a_version_above_its_cut": {
+      "defect": "A version above the cut settles the window, so the page leaves out the version the cut shows.",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "        if version.3 <= cut {\n            let _",
+          "replace": "        if version.3 <= cut || version.3 > cut {\n            let _"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_settled_read_keeps_the_newest",
+          "category": "assertion failed"
         }
       ]
     }
