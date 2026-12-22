@@ -35,8 +35,9 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
     extremum,
-    float_order::{cmp_f64, f64_key},
+    float_order::cmp_f64,
     logical::{LogicalType, ScalarType, TimeUnit},
+    scalar_order,
     truth::Order,
     value::Value,
 };
@@ -859,6 +860,11 @@ impl VectorizedAccumulator {
     /// Deterministically merges a worker's partial accumulator `other` into
     /// `self`, mapping each local group `lgid` via `id_map` (or `0 -> 0` when
     /// `id_map` is `None` for global aggregates).
+    ///
+    /// MIN and MAX offer `other`'s answer to `self`'s as one more value through the verified rule
+    /// `extremum::replaces`, so merging the parts answers what one fold over the whole input does (Lean
+    /// `RTDB.Read.WholeAggregate.extremum_append`, `keep`). DOUBLE answers tracked with their rows order by the value
+    /// and then by the row, the earlier row first, which is the serial fold's tie.
     pub(crate) fn merge_from(
         &mut self,
         other: Self,
@@ -922,7 +928,8 @@ impl VectorizedAccumulator {
                         continue;
                     }
                     let g = id_map.map_or(lgid, |m| m[lgid] as usize);
-                    if valid[g] == 0 || (is_min && v < values[g]) || (!is_min && v > values[g]) {
+                    // The later part's answer is one more value offered to the earlier part's (`extremum_append`).
+                    if extremum::replaces((valid[g] != 0).then(|| Order::from(v.cmp(&values[g]))), is_min) {
                         values[g] = v;
                         valid[g] = 1;
                     }
@@ -939,23 +946,19 @@ impl VectorizedAccumulator {
                     }
                     let g = id_map.map_or(lgid, |m| m[lgid] as usize);
                     let src_row = f64_tie.as_ref().map_or(usize::MAX, |(_, sr)| sr[lgid]);
-                    if valid[g] == 0 {
+                    // Values tracked with their rows order by the value, then the earlier row first (so a tie keeps
+                    // the earlier row, as the serial fold does): `extremum_append` over (value, row) pairs.
+                    let candidate = (valid[g] != 0).then(|| {
+                        let rows = f64_tie.as_ref().map_or(Order::Equal, |(dst_rows, _)| {
+                            Order::from(if is_min { src_row.cmp(&dst_rows[g]) } else { dst_rows[g].cmp(&src_row) })
+                        });
+                        scalar_order::then(Order::from(cmp_f64(v, values[g])), rows)
+                    });
+                    if extremum::replaces(candidate, is_min) {
                         values[g] = v;
                         valid[g] = 1;
                         if let Some((dst_rows, _)) = &mut f64_tie {
                             dst_rows[g] = src_row;
-                        }
-                    } else {
-                        let k = f64_key(v);
-                        let cur = f64_key(values[g]);
-                        let beats = (is_min && k < cur)
-                            || (!is_min && k > cur)
-                            || (k == cur && f64_tie.as_ref().is_some_and(|(dr, _)| src_row < dr[g]));
-                        if beats {
-                            values[g] = v;
-                            if let Some((dst_rows, _)) = &mut f64_tie {
-                                dst_rows[g] = src_row;
-                            }
                         }
                     }
                 }
@@ -969,16 +972,10 @@ impl VectorizedAccumulator {
                 for (lgid, candidate) in src_vals.into_iter().enumerate() {
                     let Some(cand) = candidate else { continue; };
                     let g = id_map.map_or(lgid, |m| m[lgid] as usize);
-                    let beats = match &values[g] {
-                        None => true,
-                        Some(prev) => {
-                            if is_min {
-                                cand.as_bytes() < prev.as_bytes()
-                            } else {
-                                cand.as_bytes() > prev.as_bytes()
-                            }
-                        }
-                    };
+                    let beats = extremum::replaces(
+                        values[g].as_ref().map(|prev| Order::from(cand.as_bytes().cmp(prev.as_bytes()))),
+                        is_min,
+                    );
                     if beats {
                         let old_len = values[g].as_ref().map_or(0, String::len) as isize;
                         let new_len = cand.len() as isize;
