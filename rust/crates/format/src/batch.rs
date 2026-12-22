@@ -909,13 +909,24 @@ pub fn owned_live_event_schema(
     Ok((schema, reservation))
 }
 
-/// Refuses columns that no page of a table can hold: more union legs, or deeper nesting, than the widest layout a flush or a
-/// compaction writes them in can carry to a reader.
+/// The most memory that the page schema of one table may need, an eighth of the default execution budget. It is the same on
+/// every node, so the node that flushes a table can lay out what another node admitted. A plain column needs about 6 KiB.
+pub const MAX_LAYOUT_BYTES: usize = 64 << 20;
+
+/// Refuses columns that no page of a table can hold: more union legs, deeper nesting, or a larger schema than the widest
+/// layout a flush or a compaction writes them in can carry to a reader.
 pub fn require_event_layout(put_fields: &StructFields<LogicalType>, memory: &Arc<MemoryBudget>) -> Result<()> {
-    let _types = memory.reserve(event_schema_bytes(Some(put_fields))?)?;
+    let types = event_schema_bytes(Some(put_fields))?;
+    if types > MAX_LAYOUT_BYTES { return Err(layout_too_large()); }
+    let _types = memory.reserve(types)?;
     let schema = event_schema(Some(put_fields), Some(RunEndWidth::I32), true, true)?;
-    let _layout = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
+    let layout = rtdb_columnar::ipc::schema_translation_bound(&schema)?;
+    if layout > MAX_LAYOUT_BYTES - types { return Err(layout_too_large()); }
     Ok(())
+}
+
+fn layout_too_large() -> Anomaly {
+    Anomaly::from_code(crate::errors::LAYOUT_SIZE, format!("The columns of a table need a page schema of more than {MAX_LAYOUT_BYTES} bytes"))
 }
 
 pub fn owned_tombstone_batch(
@@ -1924,6 +1935,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_columns_of_a_table_fit_one_page_schema_or_are_refused_alike_on_every_node() {
+        let columns = |count: usize| (0..count).map(|column| (format!("c{column}"), LogicalType::Scalar(ScalarType::I64))).collect::<StructFields<_>>();
+        let memory = MemoryBudget::new(1 << 30);
+        require_event_layout(&columns(4096), &memory).unwrap();
+        let refused = require_event_layout(&columns(65_536), &memory).unwrap_err();
+        assert_eq!(refused.code, crate::errors::LAYOUT_SIZE);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

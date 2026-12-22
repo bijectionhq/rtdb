@@ -3552,3 +3552,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test damages a source file's record so that a real rebuild is refused.
 - proof(read): the version an instant shows is the one of the greatest recorded time, then transaction, then ordinal. Laws 9 and 10 of `visible_slices` and the new link area `slice_winner`. No production file changed. Nothing was compiled, proved or run.
   Owes Verus `visible_slices` with the new controls `the_oldest_version_is_taken_first` and `a_version_is_placed_before_a_newer_one`, the Lean build of `RTDB.Core.Temporal.OrderedRead`, and link `--area slice_winner` with its 2 controls.
+- fix(format): the page schema of one table needs at most 64 MiB, asked before the append with the other layout limits, so a node cannot admit columns that the node which flushes them cannot lay out. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-format` (new: `the_columns_of_a_table_fit_one_page_schema_or_are_refused_alike_on_every_node`) and the regeneration of `tools/crate-graph/persisted-names.json` for `rtdb.format/layout-size`.
+  Open: a node configured with an execution budget of a few times 64 MiB or less can still fail to flush such a table. Nothing refuses that configuration.

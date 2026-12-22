@@ -218,3 +218,8 @@ pub const XOR_FLOAT_STREAM: Code = Code::new(
     "rtdb.format/xor-float-stream",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// The joined columns of a table need a larger page schema than any node promises to lay out.
+pub const LAYOUT_SIZE: Code = Code::new(
+    "rtdb.format/layout-size",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
+);
