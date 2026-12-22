@@ -9,6 +9,14 @@ pub fn is_reserved_write_schema(schema: &str) -> bool {
     matches!(schema, "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema)
 }
 
+/// Whether an untyped write, a SQL statement or a native Transact, is refused `schema` by its name alone.
+/// Beside the schemas no transaction writes, those are the schemas of the typed tables. The judge of a typed submission
+/// writes the index entries of each row it changes, and guards, erasure by unit and feeds read those entries instead of
+/// the rows. An untyped write would leave none, so a guard would call its rows unchanged and an erase would miss them.
+pub fn refuses_untyped_write(schema: &str) -> bool {
+    is_reserved_write_schema(schema) || rtdb_typed::model::SCHEMAS.contains(&schema)
+}
+
 pub enum MetadataErasureUnit {
     Table { table: TableRef, id: EntityId },
 }

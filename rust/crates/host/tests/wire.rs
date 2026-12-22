@@ -618,6 +618,87 @@ async fn transit_copy_fragments_normalize_keyword_ids_and_copy_fail_discards_the
     drop(client); running.stop().await;
 }
 
+/// A statement is refused an engine's or a typed table however it spells the name and wherever it runs.
+#[tokio::test]
+async fn no_spelling_of_a_reserved_table_is_written_by_a_statement_or_a_copy() {
+    let refused = |sql: &str, frames: &[(u8, Vec<u8>)]| {
+        let body = &frames.iter().find(|frame| frame.0 == b'E').unwrap_or_else(|| panic!("{sql}: {:?}", tags(frames))).1;
+        let detail = error_fields(body).2;
+        assert!(matches!(detail["code"].as_str(), Some("rtdb.tx/forbidden-table" | "rtdb/system-table")), "{sql}: {detail}");
+    };
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, n) VALUES (1, 10)").await), b"CZ");
+
+    let names = [
+        "rtdb.receipts", "RTDB.Receipts", "\"rtdb\".\"receipts\"", "\"rtdb\".RECEIPTS", "rtdb.batches", "rtdb.row_deadlines",
+        "store.group_counts", "xt.txs", "sys._tables", "sys.held", "sys.bounds", "app.docs", "\"app\".\"docs$changes\"",
+    ];
+    for name in names {
+        for sql in [
+            format!("INSERT INTO {name} (_id) VALUES (1)"),
+            format!("INSERT INTO {name} RECORDS {{_id: 1}}"),
+            format!("INSERT INTO {name} (_id) SELECT _id FROM docs"),
+            format!("PATCH INTO {name} RECORDS {{_id: 1}}"),
+            format!("UPDATE {name} SET n = 1"),
+            format!("UPDATE {name} AS d SET n = 1 WHERE d._id = 1"),
+            format!("DELETE FROM {name}"),
+            format!("DELETE FROM {name} AS d WHERE d._id = 1"),
+            format!("ERASE FROM {name}"),
+            format!("CREATE TABLE {name} (_id BIGINT)"),
+            format!("CREATE INDEX by_n ON {name} (n)"),
+        ] {
+            refused(&sql, &client.query(&sql).await);
+            client.parse("", &sql, &[]).await;
+            client.bind("", "").await;
+            client.execute("", 0).await;
+            client.send(b'S', &[]).await;
+            refused(&sql, &client.through(b'Z').await);
+        }
+        let copy = format!("COPY {name} FROM STDIN WITH (FORMAT 'transit-json')");
+        client.send(b'Q', &cstring(&copy)).await;
+        let (tag, body) = client.receive().await;
+        if tag == b'G' {
+            client.send(b'd', br#"["^ ","_id",1]"#).await;
+            client.send(b'c', &[]).await;
+            refused(&copy, &client.through(b'Z').await);
+        } else {
+            refused(&copy, &[(tag, body)]);
+            client.through(b'Z').await;
+        }
+    }
+
+    // A transaction block refuses the statement or its commit.
+    client.query("BEGIN READ WRITE").await;
+    let mut block = client.query("DELETE FROM rtdb.receipts").await;
+    block.extend(client.query("COMMIT").await);
+    refused("a transaction block", &block);
+    client.query("ROLLBACK").await;
+
+    // The first schema of the search path is the schema of an unqualified target.
+    assert_eq!(tags(&client.query("SET search_path = 'rtdb, public'").await), b"SCZ");
+    for sql in ["DELETE FROM receipts", "INSERT INTO receipts (_id) VALUES (1)", "ERASE FROM RECEIPTS"] {
+        refused(sql, &client.query(sql).await);
+    }
+    assert_eq!(tags(&client.query("SET search_path = 'public'").await), b"SCZ");
+
+    // No statement defines a view or a foreign key, so neither can name a table a write then reaches.
+    for sql in [
+        "CREATE VIEW mine AS SELECT * FROM rtdb.receipts",
+        "CREATE TABLE child (_id BIGINT, parent BIGINT REFERENCES rtdb.receipts (_id) ON DELETE CASCADE)",
+        "CREATE TABLE child (_id BIGINT, FOREIGN KEY (_id) REFERENCES rtdb.receipts (_id) ON DELETE CASCADE)",
+        "TRUNCATE rtdb.receipts",
+        "ALTER TABLE rtdb.receipts RENAME TO mine",
+        "MERGE INTO rtdb.receipts USING docs ON true WHEN MATCHED THEN DELETE",
+        "DELETE FROM rtdb.rtdb.receipts",
+    ] {
+        assert!(tags(&client.query(sql).await).contains(&b'E'), "{sql}");
+    }
+    assert_eq!(rows(&client.query("SELECT n FROM docs").await), [vec![Some(b"10".to_vec())]]);
+    drop(client);
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn extended_copy_fail_reports_cancellation_once_and_fails_the_transaction_until_rollback() {
     let running = Running::start(ServerConfig::default(), None).await;

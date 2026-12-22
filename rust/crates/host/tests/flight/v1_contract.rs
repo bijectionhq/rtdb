@@ -10,6 +10,9 @@ use rtdb_wire::session::v1::{Capabilities, Feature};
 use rtdb_wire::v1::{self as v1, at::Selection};
 use rtdb_value::{error::AnomalyCategory, id::EntityId};
 
+#[path = "reserved_names.rs"]
+mod reserved_names;
+
 const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
 
 /// A caller of `rtdb.v1.Rtdb` on the listener, beside a Flight SQL session it writes fixtures through. Each rtdb.v1

@@ -302,13 +302,9 @@ impl<'a> Candidate<'a> {
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
     /// transaction's start.
     pub(super) fn execute(&mut self, effects: &Effects, visibility: &DecisionVisibility) -> Result<()> {
-        if effects.tables().any(crate::typed::hold_places::is_legal_hold_storage) {
-            return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "Legal hold storage requires the typed hold judge"));
-        }
-        if effects.tables().any(|table| rtdb_typed::model::TableName::new(&table.schema, &table.table)
-            .is_some_and(|table| rtdb_typed::erase::binding::is_system_table(&table)))
-        {
-            return Err(write_scope_error());
+        if effects.tables().any(|table| crate::transaction_api::submission::refuses_untyped_write(&table.schema)) {
+            return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE,
+                "A system table takes no write of a transaction, and a typed table only a typed submission's"));
         }
         let cut = self.terms();
         for effect in &effects.catalog {
@@ -1283,15 +1279,18 @@ mod registration_tests {
     }
 
     #[test]
-    fn a_native_arm_cannot_write_or_redeclare_legal_hold_or_receipt_storage() {
+    fn an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table() {
         let head = head();
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
         let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let held = rtdb_typed::model::legal_hold_definition().table;
+        let typed = rtdb_typed::model::TableName::new("app", "docs").unwrap();
         for table in [
             held.table_ref(), rtdb_typed::seek::Index::Units.of(&held), rtdb_fold_core::temporal::time_map::receipts_table(),
             rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
+            typed.table_ref(), rtdb_typed::seek::Index::Changes.of(&typed), TableRef::new("sys", "_tables"),
+            rtdb_typed::erase::binding::table().table_ref(), TableRef::new("sys", "bounds"),
         ] {
             let write = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
                 id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default(),

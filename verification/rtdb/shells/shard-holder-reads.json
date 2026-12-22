@@ -49,7 +49,6 @@
         "rust/crates/tx/src/typed/hold_places.rs"
       ],
       "require": {
-        "the held tables are sys.held and its own index tables alone (SHARD-v2 R33, R75)": "pub fn is_legal_hold_storage\\(table: &TableRef\\) -> bool \\{\\s*let base = table\\.table\\.split_once\\('\\$'\\)\\.map_or\\(table\\.table\\.as_str\\(\\), \\|\\(base, _\\)\\| base\\);\\s*rtdb_value::id::matches_legal_hold_table\\(&table\\.schema, base\\)\\s*\\}",
         "a held copy's row is its source_place and source_id columns (SHARD-v2 R33, R57 §6)": "\\(Some\\(Value::Binary\\(place\\)\\), Some\\(Value::Binary\\(id\\)\\)\\) => Some\\(\\(source, rtdb_value::place::row_key\\(place, id\\)\\)\\),"
       }
     }

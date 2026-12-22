@@ -1222,6 +1222,9 @@ rule FailSessionTransaction {
 -- A typed submission is one ordered batch: guards over predicates, then define, drop, put, delete, bounded add, erase
 -- by unit and row-deadline operations, with an optional alternative selected by a guard group or an add group.
 -- Guests define app tables; the kernel defines its own sys tables, and sys.held is built in.
+-- A SQL statement, a bulk load and a native Transact write and declare no table of the schemas app and sys: only a typed submission does.
+-- The judge of a typed submission writes the index entries that guards, erasure by unit and feeds read instead of the rows, and an untyped write would leave none.
+-- They write no table of the schemas rtdb, store, xt, information_schema and pg_catalog either, and the refusal is by name before any row is read.
 -- A row version carries at most 64 units; a put carrying more refuses the batch InvalidMutation.
 -- Beside each typed table its batches keep four indexes: the places that ever held a row, each unit with the rows that
 -- carried it, each expiry with its row, and each row a batch changed by place and position.

@@ -2,10 +2,26 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transaction_api/submission.rs"
+      ],
+      "require": {
+        "an untyped write is refused every schema of the engine and of the typed tables": "pub fn refuses_untyped_write\\(schema: &str\\) -> bool \\{\\s*is_reserved_write_schema\\(schema\\) \\|\\| rtdb_typed::model::SCHEMAS\\.contains\\(&schema\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/resolve/src/resolver.rs"
+      ],
+      "require": {
+        "a statement is refused the schemas a native transact is refused": "fn check_table\\(table: &TableRef\\) -> Result<\\(\\)> \\{\\s*if refuses_untyped_write\\(&table\\.schema\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "native row and catalog effects cannot bypass the typed hold judge": "pub\\(super\\) fn execute\\(&mut self, effects: &Effects, visibility: &DecisionVisibility\\) -> Result<\\(\\)> \\{\\s*if effects\\.tables\\(\\)\\.any\\(crate::typed::hold_places::is_legal_hold_storage\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SYSTEM_TABLE,"
+        "native row and catalog effects cannot bypass the typed hold judge": "pub\\(super\\) fn execute\\(&mut self, effects: &Effects, visibility: &DecisionVisibility\\) -> Result<\\(\\)> \\{\\s*if effects\\.tables\\(\\)\\.any\\(\\|table\\| crate::transaction_api::submission::refuses_untyped_write\\(&table\\.schema\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SYSTEM_TABLE,"
       }
     },
     {

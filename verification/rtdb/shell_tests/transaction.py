@@ -3136,9 +3136,6 @@ class TransactionShellTests(ShellCase):
     def test_a_held_copy_and_its_entries_have_one_owner_and_their_addresses_name_its_source_row(self):
         shell = "shard-holder-reads"
         for law, original, mutants in (
-            ("the held tables are sys.held and its own index tables alone (SHARD-v2 R33, R75)",
-             "rtdb_value::id::matches_legal_hold_table(&table.schema, base)",
-             ("table.is_legal_hold()", 'table.table.starts_with("held")')),
             ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
              'pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "held");',
              ('pub const LEGAL_HOLD_TABLE: (&str, &str) = ("public", "held");',
@@ -4022,10 +4019,20 @@ class TransactionShellTests(ShellCase):
     def test_native_row_and_catalog_effects_cannot_bypass_the_hold_judge(self):
         self.check_rejected_replacements(
             "held-image-erasure", "native row and catalog effects cannot bypass the typed hold judge",
-            "effects.tables().any(crate::typed::hold_places::is_legal_hold_storage)",
-            ("effects.rows.iter().map(RowEffect::table).any(crate::typed::hold_places::is_legal_hold_storage)",
-             "effects.catalog.iter().map(CatalogEffect::table).any(crate::typed::hold_places::is_legal_hold_storage)",
+            "effects.tables().any(|table| crate::transaction_api::submission::refuses_untyped_write(&table.schema))",
+            ("effects.rows.iter().map(RowEffect::table).any(|table| crate::transaction_api::submission::refuses_untyped_write(&table.schema))",
+             "effects.catalog.iter().map(CatalogEffect::table).any(|table| crate::transaction_api::submission::refuses_untyped_write(&table.schema))",
+             "effects.tables().any(|table| crate::transaction_api::submission::is_reserved_write_schema(&table.schema))",
              "false"),
+        )
+        self.check_rejected_replacements(
+            "held-image-erasure", "an untyped write is refused every schema of the engine and of the typed tables",
+            "is_reserved_write_schema(schema) || rtdb_typed::model::SCHEMAS.contains(&schema)",
+            ("is_reserved_write_schema(schema)", "rtdb_typed::model::SCHEMAS.contains(&schema)"),
+        )
+        self.check_rejected_replacements(
+            "held-image-erasure", "a statement is refused the schemas a native transact is refused",
+            "if refuses_untyped_write(&table.schema) {", ("if is_reserved_write_schema(&table.schema) {", "if false {"),
         )
 
     def test_a_reaction_matches_after_applying_its_enrollment_edits(self):

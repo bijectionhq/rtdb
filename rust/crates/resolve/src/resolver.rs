@@ -1,4 +1,4 @@
-use rtdb_tx::transaction_api::submission::is_reserved_write_schema;
+use rtdb_tx::transaction_api::submission::refuses_untyped_write;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -199,7 +199,7 @@ fn table_ref_context(table: &TableRef) -> serde_json::Value {
 }
 
 fn check_table(table: &TableRef) -> Result<()> {
-    if is_reserved_write_schema(&table.schema) {
+    if refuses_untyped_write(&table.schema) {
         return Err(Anomaly::from_code(crate::errors::FORBIDDEN_TABLE, format!("Cannot write to table: {}/{}", table.schema, table.table))
             .with_context("table", table_ref_context(table)));
     }
@@ -296,6 +296,7 @@ mod tests {
         assert_eq!(error.message.as_deref(), Some("Cannot write to table: information_schema/columns"));
         assert_eq!(error.context["table"], table_ref_context(&table));
         assert!(check_table(&TableRef::new("rtdb", "receipts")).is_err(), "no statement removes or forges a receipt");
+        assert!(check_table(&TableRef::new("app", "docs$changes")).is_err(), "only a typed submission writes a typed table");
         assert!(check_table(&TableRef::new("public", "columns")).is_ok());
     }
 

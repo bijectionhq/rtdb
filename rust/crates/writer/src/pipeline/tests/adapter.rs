@@ -681,7 +681,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
         kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
     });
     let document = |id: &[u8]| {
-        let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", id) else { unreachable!() };
         row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8("fox".into())));
         adapter::Mutation::Put { table, row }
     };
@@ -703,10 +703,8 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
 
     end_idle_hold(&child).await;
     cell.at(2_000);
-    let erase = request(42, RowEffect::Erase {
-        table: definition.table.table_ref(), ids: vec![EntityId::Binary(adapter_key(b"gone"))], permit_digest: None,
-    });
-    assert!(matches!(parent.apply_transaction(&erase).await.unwrap().outcome, Outcome::Then));
+    let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(b"gone")]);
+    assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     assert!(child.apply_lineage_masks().await.unwrap());
     assert!(!child.apply_lineage_masks().await.unwrap());
     let reflected = child.head();
@@ -3556,7 +3554,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
 }
 
 #[tokio::test]
-async fn a_typed_table_holding_rows_is_not_read_as_empty_by_a_visibility_declaration() {
+async fn a_typed_table_takes_no_declaration_of_an_untyped_write() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
@@ -3565,7 +3563,7 @@ async fn a_typed_table_holding_rows_is_not_read_as_empty_by_a_visibility_declara
 
     let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_value::labels::Visibility { column: "label".into() });
     let declared = writer.apply_transaction(&request(2, CatalogEffect::Declare { table: adapter_table().table_ref(), change: visibility })).await.unwrap();
-    assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code.name == "rtdb/visibility-declaration"), "{declared:?}");
+    assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code.name == "rtdb/system-table"), "{declared:?}");
 }
 
 #[tokio::test]
@@ -4229,20 +4227,18 @@ use rtdb_row_deadlines::RowDeadlineIndex;
         head => panic!("expected an open head: {head:?}"),
     };
     assert!(!index.slots(roots(log.head().await.unwrap()), &address(b"erased")).await.unwrap().is_empty());
-    let delete = request(42, RowEffect::Delete {
-        table: adapter_table().table_ref(),
-        ids: [b"a", b"b"].into_iter().map(|id| EntityId::Binary(adapter_key(id))).collect(),
-        valid: None,
-    });
-    let deleted = fork.apply_transaction(&delete).await.unwrap();
-    let expected: Vec<_> = row_deadlines[1..3].iter().map(|deadline| adapter::CancelledDeadline {
-        address: deadline.address.clone(),
-        armed: deadline.armed.unwrap(),
-    }).collect();
-    assert_eq!(deleted.cancelled_deadlines, expected);
-    let replayed = fork.apply_transaction(&delete).await.unwrap();
+    let removal = submission(&cell, &fork, 42, vec![], vec![delete(b"a"), delete(b"b")]);
+    let deleted = submit(&mut fork, epoch, removal.clone()).await;
+    let ended = |receipt: &Receipt| {
+        let Some(Evidence::Applied { cancelled, .. }) = &receipt.adapter else { panic!("expected an applied delete: {receipt:?}") };
+        cancelled.iter().map(|ended| (ended.mutation_ordinal, ended.address.clone(), ended.armed)).collect::<Vec<_>>()
+    };
+    let expected: Vec<_> = row_deadlines[1..3].iter().zip(0..)
+        .map(|(deadline, ordinal)| (ordinal, deadline.address.clone(), deadline.armed.unwrap())).collect();
+    assert_eq!(ended(&deleted), expected);
+    let replayed = submit(&mut fork, epoch, removal).await;
     assert!(replayed.replayed);
-    assert_eq!(replayed.cancelled_deadlines, expected);
+    assert_eq!(ended(&replayed), expected);
     let after = roots(log.head().await.unwrap());
     for id in [b"erased".as_slice(), b"a", b"b"] {
         assert!(index.slots(after, &address(id)).await.unwrap().is_empty());
@@ -4276,9 +4272,9 @@ use rtdb_row_deadlines::RowDeadlineIndex;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (mut parent, epoch) = writer_with_history(&cell).await;
-    let put = submission(&cell, &parent, 1, vec![], vec![put_value(b"gone", b"parent"), put_value(b"kept", b"parent")]);
-    submit(&mut parent, epoch, put).await;
+    let (mut parent, parent_epoch) = writer_with_history(&cell).await;
+    let put = submission(&cell, &parent, 1, vec![], vec![put_unit(b"gone", b"parent", UNIT), put_value(b"kept", b"parent")]);
+    submit(&mut parent, parent_epoch, put).await;
     let (mut child, epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
     let objects = child.options.row_deadline_store.clone().unwrap();
     let reporter = Arc::new(Timer::default());
@@ -4307,10 +4303,8 @@ use rtdb_row_deadlines::RowDeadlineIndex;
 
     end_idle_hold(&child).await;
     cell.at(20_000);
-    let erase = request(42, RowEffect::Erase {
-        table: adapter_table().table_ref(), ids: vec![EntityId::Binary(adapter_key(b"gone"))], permit_digest: None,
-    });
-    assert!(matches!(parent.apply_transaction(&erase).await.unwrap().outcome, Outcome::Then));
+    let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut parent, parent_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     assert!(child.apply_lineage_masks().await.unwrap());
     let after = read(log.head().await.unwrap());
     assert!(index.slots(after, &row(b"gone")).await.unwrap().is_empty());
@@ -4319,10 +4313,9 @@ use rtdb_row_deadlines::RowDeadlineIndex;
     let ended: std::collections::BTreeSet<_> = reporter.0.lock().unwrap().iter().map(|due| due.event_id).collect();
     assert_eq!(ended, row_deadlines[..2].iter().map(|deadline| deadline.armed.unwrap().event_id).collect());
 
-    let delete = request(43, RowEffect::Delete {
-        table: adapter_table().table_ref(), ids: vec![EntityId::Binary(adapter_key(b"gone"))], valid: None,
-    });
-    assert!(child.apply_transaction(&delete).await.unwrap().cancelled_deadlines.is_empty());
+    let removal = submission(&cell, &child, 43, vec![], vec![delete(b"gone")]);
+    let removed = submit(&mut child, epoch, removal).await;
+    assert!(matches!(&removed.adapter, Some(Evidence::Applied { cancelled, .. }) if cancelled.is_empty()), "{removed:?}");
 }
 
 #[tokio::test]
@@ -6171,7 +6164,7 @@ async fn non_keyed_firing(erase_source: bool) {
         adapter::Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table.clone(), None, None).unwrap())),
     ]);
     assert!(matches!(submit(&mut writer, epoch, enroll).await.adapter, Some(Evidence::Applied { .. })));
-    let source = admitted(submission(&cell, &writer, 96, vec![], vec![put_value(b"a", b"source")]));
+    let source = admitted(submission(&cell, &writer, 96, vec![], vec![put_unit(b"a", b"source", UNIT)]));
     let first = writer.apply_serial_transaction(&source, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt().basis.version();
 
     let observed = log.head().await.unwrap();
@@ -6199,10 +6192,8 @@ async fn non_keyed_firing(erase_source: bool) {
 
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Live)));
     if erase_source {
-        let erase = request(42, RowEffect::Erase {
-            table: table.table_ref(), ids: vec![EntityId::Binary(adapter_key(b"a"))], permit_digest: None,
-        });
-        assert!(matches!(writer.apply_transaction(&erase).await.unwrap().outcome, Outcome::Then));
+        let erase = submission(&cell, &writer, 42, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     }
     let live = admitted(submission(&cell, &writer, 99, vec![], vec![put_value(b"derived", b"effect"), advance]));
     let applied = writer.apply_serial_transaction(&live, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();

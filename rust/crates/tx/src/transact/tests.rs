@@ -2177,14 +2177,17 @@ impl BoundedSeats {
     async fn new() -> Result<Self> { Self::over(false).await }
 
     /// Seats whose rows hold over valid time where `period` is set.
-    async fn over(period: bool) -> Result<Self> {
+    async fn over(period: bool) -> Result<Self> { Self::opened(DbHead::genesis(Self::DATABASE.0), period).await }
+
+    /// Seats whose first submission follows `meta`.
+    async fn opened(meta: DbHead, period: bool) -> Result<Self> {
         use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TotalBound};
         use rtdb_typed::submit::Mutation;
 
         let store = rtdb_unit_store::memory::writer();
         let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-        let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis(Self::DATABASE.0), &store,
+        let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), meta, &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
         let mut author = TransactState::new(head, Arc::clone(&memory));
         let column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: true, backfill: None };
@@ -2563,11 +2566,10 @@ async fn whole_typed_replay_consumes_the_inherited_ttl_tail_even_without_a_live_
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName};
     use rtdb_typed::submit::{Instant, Mutation};
 
-    let mut seats = BoundedSeats::new().await?;
     let table = TableName::new("app", "periods").unwrap();
-    let mut declare = request(&[42; 16]).decode()?;
-    declare.then.catalog.push(CatalogEffect::Declare { table: table.table_ref(), change: Declaration::Ttl(Some(5)) });
-    assert_eq!(seats.adopt_and_replay(&declare, 2).await?.outcome, Outcome::Then);
+    let inherited = BranchTable { ttl_micros: Some(5), ..BranchTable::default() };
+    let meta = DbHead::genesis(BoundedSeats::DATABASE.0).define(table.table_ref(), inherited, Timestamp::MIN)?;
+    let mut seats = BoundedSeats::opened(meta, false).await?;
     let define = Mutation::Define(TableDef {
         table: table.clone(),
         columns: ["amount", "note"].into_iter().map(|name| ColumnDef {
@@ -2576,15 +2578,15 @@ async fn whole_typed_replay_consumes_the_inherited_ttl_tail_even_without_a_live_
         indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
     });
     let typed = |key, ops| BoundedSeats::request(key, ops, DecisionVisibility::unrestricted());
-    assert_eq!(seats.adopt_and_replay(&typed(3, vec![define]), 3).await?.outcome, Outcome::Then);
+    assert_eq!(seats.adopt_and_replay(&typed(2, vec![define]), 2).await?.outcome, Outcome::Then);
     let put = |id, start| {
         let Mutation::Put { mut row, .. } = BoundedSeats::put(id, None, 1) else { unreachable!() };
         row.valid_from = Some(Instant::CommitTime { plus_micros: start });
         row.valid_to = Some(Instant::CommitTime { plus_micros: 20 });
         Mutation::Put { table: table.clone(), row }
     };
-    let request = typed(4, vec![put(1, 1), put(2, 10)]);
-    let append = prepare_typed(&seats.author, &seats.buffers, &request, 4, None).await?;
+    let request = typed(3, vec![put(1, 1), put(2, 10)]);
+    let append = prepare_typed(&seats.author, &seats.buffers, &request, 3, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
     let at = append.cut().system_time.0;
     let spans = tx.effects.iter().enumerate().filter_map(|(i, effect)| match effect {
@@ -2601,18 +2603,18 @@ async fn whole_typed_replay_consumes_the_inherited_ttl_tail_even_without_a_live_
     for index in [live, tail, only] {
         let mut changed = tx.clone();
         changed.effects.remove(index);
-        assert_eq!(seats.follower.clone().apply(4, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
+        assert_eq!(seats.follower.clone().apply(3, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
     }
     let mut changed = tx.clone();
     changed.effects.swap(live, tail);
-    assert_eq!(seats.follower.clone().apply(4, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
+    assert_eq!(seats.follower.clone().apply(3, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
     let mut changed = tx.clone();
     let Effect::Delete { table, id, valid, units } = tx.effects[tail].clone() else { unreachable!() };
     let Effect::Delete { id: sibling, .. } = &tx.effects[only] else { unreachable!() };
     let iid = seats.follower.head().snapshot().row_iid(&table, sibling, None)?;
     changed.effects[tail] = Effect::DeletePlaced { table, id, iid, valid, units };
-    assert_eq!(seats.follower.clone().apply(4, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
-    assert_eq!(seats.adopt_and_replay(&request, 4).await?.outcome, Outcome::Then);
+    assert_eq!(seats.follower.clone().apply(3, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
+    assert_eq!(seats.adopt_and_replay(&request, 3).await?.outcome, Outcome::Then);
     Ok(())
 }
 
