@@ -13,6 +13,20 @@ fail() {
     exit 1
 }
 
+# The keeper's memory holds segment keys and recent batches. No page of it
+# reaches a disk: no swap, no core of a crashed process, no image of a crashed
+# kernel and no hibernation. A host that keeps swap or a crash kernel starts
+# no keeper.
+keep_memory_off_disk() {
+    systemctl mask --now swap.target
+    swapoff -a
+    [[ $(wc -l < /proc/swaps) -le 1 ]] || fail "The host keeps swap on"
+    systemctl mask hibernate.target hybrid-sleep.target suspend-then-hibernate.target kdump.service
+    systemctl stop kdump.service || true
+    [[ $(cat /sys/kernel/kexec_crash_loaded 2>/dev/null || echo 0) == 0 ]] || fail "The host keeps a crash kernel loaded"
+    sysctl -q -w 'kernel.core_pattern=|/bin/false'
+}
+
 mount_instance_store() {
     local destination=$1 devices device filesystem signatures stage_mount
     udevadm settle
@@ -410,6 +424,7 @@ start_keeper() {
     local region image id zone port ipv6 mac instance pools log_group
     # shellcheck source=issuer.sh
     source /usr/local/lib/logkeeper/issuer.sh
+    keep_memory_off_disk
 
     region=$(jq -er '.region' "$deployment")
     export AWS_REGION="$region" AWS_DEFAULT_REGION="$region" AWS_PAGER=""

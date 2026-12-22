@@ -222,6 +222,11 @@ resource "aws_launch_template" "keeper" {
     instance_metadata_tags      = "enabled"
   }
 
+  # Hibernation writes the memory of the host to its root volume.
+  hibernation_options {
+    configured = false
+  }
+
   block_device_mappings {
     device_name = data.aws_ami.keeper.root_device_name
     ebs {
