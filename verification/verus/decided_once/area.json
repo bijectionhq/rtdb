@@ -62,9 +62,28 @@
     "proof::applied_is_a_run": "verification/verus/decided_once/proof.rs",
     "proof::applies_a_record": "verification/verus/decided_once/proof.rs",
     "proof::applies_in_turn": "verification/verus/decided_once/proof.rs",
+    "proof::quiet::reaches_its_decision": "rust/crates/tx/src/replay/quiet.rs",
+    "proof::folds_a_record": "verification/verus/decided_once/proof.rs",
     "proof::decides_at_its_own_head": "verification/verus/decided_once/proof.rs"
   },
   "controls": {
+    "an_image_that_lost_a_decision": {
+      "defect": "A replay accepts an image that covers a decision's record but stops below it, so its key is decided again.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/quiet.rs",
+          "find": "if decides && before < at { after == at } else { after == before }",
+          "replace": "if decides && before < at { after <= at } else { after == before }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/quiet.rs",
+          "function": "reaches_its_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "another_cut_reads_as_absence": {
       "defect": "A read set of another cut shows the key absent.",
       "mutate": [

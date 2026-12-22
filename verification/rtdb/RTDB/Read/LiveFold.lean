@@ -196,11 +196,54 @@ theorem files_and_live [DecidableEq K] (k : K) (flushed : List (List (Write K V)
     live k flushed.length segments ++ keyLog 0 flushed k = keyLog 0 (flushed ++ segments.flatten) k := by
   rw [segments_are_the_log, keyLog_append, Nat.zero_add]
 
+/-! ## Receipts
+
+The receipts are the rows of one table, and a retry slot is a key of it. A snapshot shows the newest row of a slot, so
+the facts below say what it shows after a record: the slot's rows are unchanged unless the record writes that slot,
+and no older row is lost in either case. -/
+
+/-- After a record, a key's rows are the record's writes of it above the rows from before. -/
+theorem a_record_adds_its_writes [DecidableEq K] (k : K) (n : Nat) (sealed_ : List (List (List (Write K V))))
+    (active : List (List (Write K V))) (record : List (Write K V)) :
+    live k n (sealed_ ++ [active ++ [record]]) =
+      recordLog (n + (sealed_ ++ [active]).flatten.length + 1) record k ++ live k n (sealed_ ++ [active]) := by
+  rw [applied, keyLog_append, segments_are_the_log, keyLog_cons]
+  rfl
+
+/-- A record that writes no receipt of `k` leaves what a snapshot shows of `k`. -/
+theorem other_receipts_stay [DecidableEq K] (k : K) (n : Nat) (sealed_ : List (List (List (Write K V))))
+    (active : List (List (Write K V))) (record : List (Write K V)) (elsewhere : ∀ write ∈ record, write.key ≠ k) :
+    live k n (sealed_ ++ [active ++ [record]]) = live k n (sealed_ ++ [active]) := by
+  have none_here : record.filter (fun write => decide (write.key = k)) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro write member
+    simpa using elsewhere write member
+  rw [a_record_adds_its_writes, recordLog, none_here]
+  rfl
+
+/-- Every row of a slot survives a record, also a record that writes the same slot. -/
+theorem earlier_receipts_are_kept [DecidableEq K] (k : K) (n : Nat) (sealed_ : List (List (List (Write K V))))
+    (active : List (List (Write K V))) (record : List (Write K V)) (v : Version V)
+    (held : v ∈ live k n (sealed_ ++ [active])) : v ∈ live k n (sealed_ ++ [active ++ [record]]) := by
+  rw [a_record_adds_its_writes]
+  exact List.mem_append_right _ held
+
+/-- The receipt that a record writes is the newest row of its slot. -/
+theorem its_receipt_is_newest [DecidableEq K] (n : Nat) (sealed_ : List (List (List (Write K V))))
+    (active : List (List (Write K V))) (record : List (Write K V)) (receipt : Write K V)
+    (only : record.filter (fun write => decide (write.key = receipt.key)) = [receipt]) :
+    live receipt.key n (sealed_ ++ [active ++ [record]]) =
+      receipt.version (n + (sealed_ ++ [active]).flatten.length + 1) :: live receipt.key n (sealed_ ++ [active]) := by
+  rw [a_record_adds_its_writes, recordLog, only]
+  rfl
+
 end Segments
 
 #print axioms a_row_is_last
 #print axioms a_row_is_found_by_its_key
 #print axioms newest_row_first
 #print axioms files_and_live
+#print axioms earlier_receipts_are_kept
+#print axioms its_receipt_is_newest
 
 end RTDB.Read.LiveFold

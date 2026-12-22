@@ -54,6 +54,7 @@ mod cut;
 mod decided;
 mod evidence;
 mod frame_index;
+mod quiet;
 mod roots;
 mod staged;
 mod visit;
@@ -1990,6 +1991,8 @@ impl Committed {
         let frame_version = resolve_version(self, lsn, &entry)?;
         self.fold_witnesses(&entry)?;
         let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
+        let decides = matches!(batch, Some(EntryBatch::Application(_)));
+        let decided = self.transactions.cut().basis.position();
         // A segment that continues a sealed one opens with the boundary cut its claim appended, unless it holds a birth's
         // first record, whose birth root is the basis at its predecessor's end.
         let physical = rtdb_value::coord::Lsn(lsn.0);
@@ -2321,6 +2324,9 @@ impl Committed {
                 | <rtdb_fold_persisted::sections::HistoryFloorRaised as rtdb_value::schema::Schema>::NAME)))
         {
             self.since_root.metadata = Some(frame_version);
+        }
+        if !quiet::reaches_its_decision(decides, frame_version.0, decided, self.transactions.cut().basis.position()) {
+            return Err(invalid("The applied head does not hold exactly the decisions of its log"));
         }
         self.retain(entry.record, entry.sections);
         self.reach(visited);

@@ -73,6 +73,9 @@ mod model {
 #[path = "../../../rust/crates/tx/src/transact/held.rs"]
 mod held;
 
+#[path = "../../../rust/crates/tx/src/replay/quiet.rs"]
+mod quiet;
+
 use coord::TimedCut;
 use fork_cap::ForkCap;
 use ledger::RetryIdentity;
@@ -546,38 +549,90 @@ fn applies_in_turn(first: &RecordOrder, second: &RecordOrder) -> (out: Option<Re
     Records::of(first).then(Records::of(second))
 }
 
-/// A writer appends a decision of `key` at the end of its own log only after this lookup at the head of that log. The
-/// answer is the check the lost-reply theorem asks for. `end` is the last position of the log: the frames above the head
-/// are control frames, since a decision still in flight holds its key (`speculation::order::stage`).
+/// The log holds no decision above `from` through `to`.
+pub open spec fn undecided(log: Log, from: nat, to: nat) -> bool {
+    forall|p: nat| from < p <= to ==> #[trigger] log(p) is None
+}
+
+/// `Committed::fold_entry` and its final check. Versions that no record has decide nothing. The head's cut then has no
+/// decision between itself and the newest record, which is what `applies_a_record` asks of the next one.
+fn folds_a_record(decides: bool, at: u64, before: u64, after: u64, previous: Ghost<nat>, log: Ghost<Log>) -> (out: bool)
+    requires
+        undecided(log@, before as nat, previous@),
+        previous@ < at,
+        forall|p: nat| previous@ < p < at ==> #[trigger] (log@)(p) is None,
+        !decides ==> (log@)(at as nat) is None,
+    ensures
+        out ==> undecided(log@, after as nat, at as nat),
+        out && decides ==> at <= after,
+{
+    let out = quiet::reaches_its_decision(decides, at, before, after);
+    proof {
+        if out {
+            assert forall|p: nat| after < p <= at implies #[trigger] (log@)(p) is None by {
+                if p <= previous@ { assert(before < p); }
+                else if p < at { }
+                else { assert(p == at); }
+            }
+        }
+    }
+    out
+}
+
+/// The decisions in flight: every decision of the log above the head is one of them.
+pub open spec fn in_flight(pending: Seq<(nat, Slot)>, log: Log, head: nat, end: nat) -> bool {
+    forall|p: nat| head < p <= end && #[trigger] log(p) is Some ==>
+        exists|i: int| 0 <= i < pending.len() && #[trigger] pending[i] == (p, log(p)->0)
+}
+
+/// What a writer shows at the end of its log: the receipts of its head, and each decision in flight.
+pub open spec fn shown_in_flight(s: State, log: Log, head: nat, end: nat) -> spec_fn(nat) -> bool {
+    |p: nat| (s.present)(p) || (head < p <= end && log(p) is Some)
+}
+
+/// A writer appends a decision of `key` at `end`, the end of its own log, only after this lookup. The answer is the check
+/// the lost-reply theorem asks for. `deciding` is the answer of `speculation::order::Queue::is_deciding`, whose
+/// postcondition compares the slot with every entry of the queue. `stage` refuses a slot that the queue holds, and
+/// `retire` removes an entry only when its record is applied, so a decision in flight holds its key until then.
 fn decides_at_its_own_head(
-    held: &Held<Image>, key: &RetryIdentity, owner: Option<[u8; 32]>, same_cut: bool, row: Stored,
-    s: Ghost<State>, log: Ghost<Log>, end: Ghost<nat>,
+    held: &Held<Image>, key: &RetryIdentity, owner: Option<[u8; 32]>, same_cut: bool, row: Stored, deciding: bool,
+    s: Ghost<State>, log: Ghost<Log>, end: Ghost<nat>, pending: Ghost<Seq<(nat, Slot)>>,
 ) -> (out: Result<Option<Retained<u64>>, u8>)
     requires
         key.valid(),
         stands(s@, held.image(), log@),
         held.image().cut.basis.version.0 <= end@,
-        forall|p: nat| held.image().cut.basis.version.0 < p <= end@ ==> #[trigger] (log@)(p) is None,
-        same_cut ==> row.occupied == shows(s@, Slot { owner, key: key.wire() }),
+        in_flight(pending@, log@, held.image().cut.basis.version.0 as nat, end@),
+        !deciding ==> forall|i: int| 0 <= i < pending@.len() ==>
+            (#[trigger] pending@[i]).1 != (Slot { owner, key: key.wire() }),
+        same_cut && !deciding ==> row.occupied == shows(s@, Slot { owner, key: key.wire() }),
     ensures
-        out == Ok::<Option<Retained<u64>>, u8>(None) ==>
-            judged(log@, end@, s@.present, s@.floor, Slot { owner, key: key.wire() }),
+        out == Ok::<Option<Retained<u64>>, u8>(None) ==> judged(
+            log@, end@, shown_in_flight(s@, log@, held.image().cut.basis.version.0 as nat, end@), s@.floor,
+            Slot { owner, key: key.wire() },
+        ),
 {
+    if deciding { return Err(2); }
     let out = lookup(key, owner, held.get().witness, same_cut, row, s);
     proof {
         let slot = Slot { owner, key: key.wire() };
         let at = held.image().cut.basis.version.0 as nat;
+        let present = shown_in_flight(s@, log@, at, end@);
         if out == Ok::<Option<Retained<u64>>, u8>(None) {
             assert forall|p: nat| 0 < p <= end@ && #[trigger] (log@)(p) is Some implies
-                (s@.present)(p) || ledger::reached(horizon((log@)(p)->0), s@.floor) by {
-                assert(p <= at);
-                assert((s@.decided)(p) == (log@)(p));
+                present(p) || ledger::reached(horizon((log@)(p)->0), s@.floor) by {
+                if p <= at { assert((s@.decided)(p) == (log@)(p)); }
             }
-            assert forall|p: nat| 0 < p <= end@ && #[trigger] (log@)(p) is Some && (s@.present)(p) implies
+            assert forall|p: nat| 0 < p <= end@ && #[trigger] (log@)(p) is Some && present(p) implies
                 (log@)(p)->0 != slot by {
-                assert(p <= at);
-                assert((s@.decided)(p) == (log@)(p));
-                if (log@)(p)->0 == slot { assert(shows(s@, slot)); }
+                if p <= at {
+                    assert((s@.decided)(p) == (log@)(p));
+                    assert((s@.present)(p));
+                    if (log@)(p)->0 == slot { assert(shows(s@, slot)); }
+                } else {
+                    let i = choose|i: int| 0 <= i < pending@.len() && #[trigger] pending@[i] == (p, (log@)(p)->0);
+                    assert(pending@[i].1 != slot);
+                }
             }
         }
     }
