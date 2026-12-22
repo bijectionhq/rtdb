@@ -3230,3 +3230,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(rtdb): the state recovered after a crash is the fold of the history (`RTDB.System.RecoveredState.recovered_state`), and the two comparisons of an image's end have a Verus area and a link area. Nothing was compiled, elaborated, proved or run.
   Owes the Lean build of `RTDB.System.{RecoveredState,PresentedImage}` and `RTDB.System.Compose.{ImageChain,ReplacedWriter}`, Verus `image_end` (new, 5 controls), link `--area image_end` (new, 2 controls), the build and tests of `rtdb-log`, the shell gate `image-chain` with its mutants, and the census.
   `ImageChain.Injective`, `chain_injective`, `consumed_exactly`, `faithful` and `successor` are gone: they took a chain step with no collision on any input, which no digest of fixed width is.
+- verify(fold-persisted): `append_group` calls the one function whose contract says what an append adds. Nothing was compiled or run.
+  Owes Verus `live_install` (`relation::append`, `run_end`, new control `run-past-the-end`) and the tests of `rtdb-fold-persisted`.

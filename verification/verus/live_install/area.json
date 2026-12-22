@@ -35,12 +35,14 @@
     "proof::relation::pack_tail": "rust/crates/fold-persisted/src/live/relation.rs",
     "proof::relation::add_group": "rust/crates/fold-persisted/src/live/relation.rs",
     "proof::relation::locate": "rust/crates/fold-persisted/src/live/relation.rs",
-    "proof::laws::held_rows": "verification/verus/live_install/laws.rs",
-    "proof::laws::laid_follows_on": "verification/verus/live_install/laws.rs",
-    "proof::laws::prefix_rows": "verification/verus/live_install/laws.rs",
-    "proof::laws::a_group_is_appended": "verification/verus/live_install/laws.rs",
     "proof::laws::row_at": "verification/verus/live_install/laws.rs",
-    "proof::laws::a_row_is_found": "verification/verus/live_install/laws.rs"
+    "proof::laws::a_row_is_found": "verification/verus/live_install/laws.rs",
+    "proof::relation::held_rows": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::laid_follows_on": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::prefix_rows": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::append": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::run_end": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::rows_alike": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
     "skipped-write": {
@@ -192,6 +194,23 @@
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "locate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run-past-the-end": {
+      "defect": "A joined run of new batches ends before it starts, so its first batch is put again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "if end - from < FAN_IN { None } else { Some(end) }",
+          "replace": "if end - from < FAN_IN { None } else { Some(from) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "run_end",
           "category": "postcondition not satisfied"
         }
       ]

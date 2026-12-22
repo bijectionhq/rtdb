@@ -5,8 +5,8 @@
 //! state it had and its own writes. [`laid`] gives the batches of one table their row addresses. The replay of one record
 //! and the promotion of a whole group both come through here (`LiveIndex::with_writes`, `LiveTable::append_group`).
 //!
-//! That a batch read back from its table shows the rows it was given is the contract of the Arrow buffers and of
-//! `LiveRelation`, which may join neighbouring batches. No proof here reads inside a batch.
+//! [`super::relation::append`] puts those batches after the rows of the table and joins small neighbours. No proof reads
+//! inside a batch: that a joined batch holds the rows of its inputs is the contract of the Arrow buffers.
 
 #![allow(unexpected_cfgs)]
 

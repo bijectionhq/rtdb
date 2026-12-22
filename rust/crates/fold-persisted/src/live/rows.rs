@@ -2,8 +2,8 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
+use super::relation::{self, MAX_PACKED_BYTES, MAX_PACKED_ROWS, Packing, Stack};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use super::relation::{self, FAN_IN, MAX_PACKED_ROWS, Packing, Stack};
 use rtdb_format::event::{EncodedEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
 use {
@@ -53,8 +53,6 @@ pub struct IndexBatch {
 
 #[derive(Clone, Copy)]
 enum EventBuild { Write, CopyInferred, CopyCaptured }
-
-const MAX_PACKED_LIVE_INPUT_BYTES: usize = 256 << 10;
 
 impl IndexBatch {
     pub fn new(batch: RecordBatch, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
@@ -345,7 +343,7 @@ impl IndexBatch {
             }
         }
         let reserved_input = run.iter().try_fold(0usize, |bytes, batch| bytes.checked_add(batch.arrow().get_array_memory_size()))?;
-        if reserved_input > MAX_PACKED_LIVE_INPUT_BYTES { return None; }
+        if reserved_input > MAX_PACKED_BYTES { return None; }
         let mut packed = Self::concat_rows_of(run.iter().copied(), budget).ok()?;
         Arc::get_mut(&mut packed)?.packing_level = first.packing_level.checked_add(1)?;
         Some(packed)
@@ -506,29 +504,23 @@ impl Stack<u32> for Arc<Vec<u32>> {
     fn remove(&mut self) { Arc::make_mut(self).pop(); }
 }
 
-/// The new level-0 batches from `from` on that are joined into one before they are put, and where they end. This avoids
-/// repeated joins of eight rows while a burst of groups commits.
-fn joined_run(incoming: &[(u32, Arc<IndexBatch>)], from: usize) -> Option<(usize, Arc<IndexBatch>)> {
-    let first = &incoming[from].1;
-    if first.packing_level != 0 || first.is_empty() || first.len() > MAX_PACKED_ROWS / 2 { return None; }
-    let mut end = from + 1;
-    let mut rows = first.len();
-    let mut bytes = first.arrow().get_array_memory_size();
-    while let Some((_, next)) = incoming.get(end) {
-        let next_bytes = next.arrow().get_array_memory_size();
-        if next.packing_level != 0 || next.is_empty() || rows + next.len() > MAX_PACKED_ROWS
-            || next.arrow().schema_ref() != first.arrow().schema_ref()
-            || bytes.saturating_add(next_bytes) > MAX_PACKED_LIVE_INPUT_BYTES
-        {
-            break;
-        }
-        rows += next.len();
-        bytes += next_bytes;
-        end += 1;
+/// How the relation reads and joins its batches.
+fn packing() -> Packing<
+    impl Copy + Fn(&Arc<IndexBatch>) -> (usize, u8), impl Copy + Fn(&Arc<IndexBatch>) -> usize,
+    impl Copy + Fn(&Arc<IndexBatch>, &Arc<IndexBatch>) -> bool,
+    impl Copy + Fn(&[(u32, Arc<IndexBatch>)]) -> Option<Arc<IndexBatch>>,
+    impl Copy + Fn(&Arc<IndexBatch>) -> Arc<IndexBatch>,
+> {
+    Packing {
+        weigh: |batch: &Arc<IndexBatch>| (batch.len(), batch.packing_level),
+        bytes: |batch: &Arc<IndexBatch>| batch.arrow().get_array_memory_size(),
+        alike: |one: &Arc<IndexBatch>, other: &Arc<IndexBatch>| one.arrow().schema_ref() == other.arrow().schema_ref(),
+        join: |run: &[(u32, Arc<IndexBatch>)]| {
+            let parts: Vec<&IndexBatch> = run.iter().map(|(_, batch)| batch.as_ref()).collect();
+            IndexBatch::try_join_live_run(&parts)
+        },
+        share: |batch: &Arc<IndexBatch>| Arc::clone(batch),
     }
-    if end - from < FAN_IN { return None; }
-    let run: Vec<&IndexBatch> = incoming[from..end].iter().map(|(_, batch)| batch.as_ref()).collect();
-    Some((end, IndexBatch::try_join_live_run(&run)?))
 }
 
 impl LiveRelation {
@@ -561,18 +553,16 @@ impl LiveRelation {
     pub fn last_started(&self, row: u32) -> Option<(usize, u32)> {
         relation::locate(&self.starts, row)
     }
-    /// Puts `incoming` after every row of the relation, each batch at the address after the rows before it. `pack` joins
-    /// small neighbours. No edit moves, drops or repeats a row ([`relation`]).
-    pub fn push_group(&mut self, incoming: &[(u32, Arc<IndexBatch>)], pack: bool) {
-        relation::add_group(&mut self.batches, &mut self.starts, incoming, pack, Packing {
-            weigh: |batch: &Arc<IndexBatch>| (batch.len(), batch.packing_level),
-            join: |batches: &Batches, first: usize| {
-                let run: Vec<&IndexBatch> = batches.held.focus().narrow(first..).into_iter().map(|(_, batch)| batch.as_ref()).collect();
-                IndexBatch::try_join_live_run(&run)
-            },
-            run: joined_run,
-            share: |batch: &Arc<IndexBatch>| Arc::clone(batch),
-        });
+    /// Puts `batch` after every row of the relation. `start` is the number of rows before it. `pack` joins small
+    /// neighbours. No edit moves, drops or repeats a row ([`relation`]).
+    pub fn push(&mut self, start: u32, batch: Arc<IndexBatch>, pack: bool) {
+        relation::add_group(&mut self.batches, &mut self.starts, &[(start, batch)], pack, packing());
+    }
+    /// Puts the batches of `writes` after the `count` rows of the relation, as [`relation::append`] says.
+    pub(super) fn append<W>(
+        &mut self, count: u32, writes: &[W], batch: impl Fn(&W) -> Option<(usize, Arc<IndexBatch>)>, pack: bool,
+    ) -> Option<(Vec<(u32, Arc<IndexBatch>)>, u32)> {
+        relation::append(&mut self.batches, &mut self.starts, count, writes, batch, pack, packing())
     }
 }
 
