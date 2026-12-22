@@ -366,7 +366,7 @@ impl LifecycleApi {
                 let child = req.child;
                 let child_name = DatabaseName::parse(&child.to_string()).map_err(|e| refusal(&e))?;
                 let now = self.now_millis();
-                let key = req.retry_key.receipt_key(caller.principal());
+                let key = req.retry_key.discard_receipt_key(caller.principal());
                 let (parent, cut) = (req.parent, req.cut);
                 let order = fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, &req.retry_key.wire_bytes());
                 let target = ForkDiscardTarget {

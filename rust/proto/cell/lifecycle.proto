@@ -349,7 +349,7 @@ message ForkReply {
   }
 }
 
-// DiscardFork takes the original ForkRequest in ORDER mode.
+// DiscardFork takes the original ForkRequest in ORDER mode, with its retry key. The discard has a receipt of its own.
 // The original scoped provisioning principal and immutable reservation authenticate disposal.
 // Each admitted staging attempt arms its own durable collection before writing any child storage.
 // After the named staging deadline, RTDB fences outstanding uploads and checks their digests against the provider.

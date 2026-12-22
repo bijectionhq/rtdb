@@ -221,7 +221,9 @@ fn a_fork_reservation_names_exactly_one_retry_key() {
     let other_time = ReceiptKey { issued_at_millis: 124, ..reservation.clone() };
     let short = ReceiptKey { key: reservation.key[..62].to_owned(), ..reservation.clone() };
     let attach = ReceiptKey { key: format!("attach-{}", reservation.key), ..reservation };
-    for refused in [uppercase, other_time, short, attach] {
+    let discard = key.discard_receipt_key("caller");
+    assert_eq!((discard.issued_at_millis, discard.principal.as_str()), (123, "caller"));
+    for refused in [uppercase, other_time, short, attach, discard] {
         assert_eq!(ForkRetryKey::of_reservation(&refused), None);
     }
 }

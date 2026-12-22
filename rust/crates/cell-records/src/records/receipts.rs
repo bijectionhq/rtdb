@@ -169,6 +169,13 @@ impl ForkRetryKey {
         }
     }
 
+    /// The receipt key of the fork's discard. A caller sends the discard under the fork's own key, whose receipt keeps the
+    /// fork, so the discard keeps its answer under a key of its own.
+    pub fn discard_receipt_key(self, principal: &str) -> ReceiptKey {
+        let fork = self.receipt_key(principal);
+        ReceiptKey { key: format!("discard-{}", fork.key), ..fork }
+    }
+
     /// The fork retry key `reservation` was derived from, when it is exactly one fork reservation's receipt key.
     pub fn of_reservation(reservation: &ReceiptKey) -> Option<Self> {
         let hex = reservation.key.as_bytes();

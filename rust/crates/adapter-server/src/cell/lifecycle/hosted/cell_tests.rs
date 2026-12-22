@@ -69,6 +69,9 @@ impl ActDispatcher for RecordingDispatcher {
                     fence_sealed: None, sealed: None,
                 }),
             }),
+            LifecycleAct::DiscardFork { child, .. } => Ok(LifecycleOutcome::ForkDiscarded {
+                child, pool: pool.clone(), fence: ForkDiscardFence::Unborn(b"fence".to_vec()),
+            }),
             other => panic!("unexpected act in hosted lifecycle test: {other:?}"),
         }
     }
@@ -609,6 +612,37 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     assert_eq!(grant.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(own) }).await, Err(forbidden.clone()));
     assert_eq!(grant.read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden));
     assert_eq!(dispatcher.acts.lock().len(), acts);
+}
+
+/// The caller sends the discard as its original fork request. The receipt of the fork made it a key conflict, for as long as
+/// that receipt stood.
+#[tokio::test]
+async fn a_caller_discards_the_fork_that_it_ordered() {
+    use crate::protocol::decode::cell::DecodedFork;
+    use rtdb_cell_records::records::{ForkRetryKey, ReceiptRecord};
+
+    let (api, dispatcher, records) = api_harness();
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let retry_key = ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [7; 8], [7; 8], [7; 8]].concat()).unwrap();
+    let child = Db(Uuid::from_u128(5));
+    let fork = DecodedFork {
+        custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        child, parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: None },
+        filter: None, mode: Some(proto::LifecycleMode::Order), feed_key: vec![9], retry_key, evidence: vec![],
+    };
+    let forked = records.receipt_key(&Pool::new("pool-1"), &retry_key.receipt_key("alice")).unwrap();
+    let receipt = ReceiptRecord {
+        request_fingerprint: [9; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None,
+        outcome: Some(LifecycleOutcome::Refused { code: "fork".into(), message: "The answer of the fork".into() }),
+        issued_at_millis: 1,
+    };
+    records.receipts().create(&forked, &receipt).await.unwrap();
+
+    let first = api.dispatch(&caller, None, None, Request::DiscardFork(fork.clone())).await.unwrap();
+    assert!(matches!(&first, Done::ForkDiscarded(discarded) if discarded.database_id[..] == child.0.as_bytes()[..]));
+    assert_eq!(api.dispatch(&caller, None, None, Request::DiscardFork(fork)).await.unwrap(), first);
+    assert_eq!(dispatcher.acts.lock().len(), 1, "a repeated discard answers its receipt");
+    assert_eq!(records.receipts().read(&forked).await.unwrap().unwrap().value, receipt, "the fork keeps its own");
 }
 
 /// The verbs that make a child of a database, publish it or split the database.
