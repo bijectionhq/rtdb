@@ -899,9 +899,7 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
 /// the manifest records the birth, and collection takes it only once the database has published another. So where this
 /// answers no and the manifest, read later, records no birth, no attempt has borne the database yet.
 async fn has_root(store: &UnitStore, database: Uuid) -> Result<bool> {
-    let birth = Passthrough::birth_root(database)?;
-    let (directory, _) = birth.key().as_str().rsplit_once('/').ok_or_else(malformed)?;
-    let directory = ObjectKey::new(directory)?;
+    let directory = Passthrough::roots(database)?;
     let mut next = None;
     loop {
         let page = store.list_page(&directory, next.as_ref(), 1).await?;
@@ -1863,6 +1861,25 @@ mod tests {
         assert!(super::super::lineage_secrets::has_birth(&store, born).await.unwrap());
         assert!(refuse_birth(&store, parent, stopped).await.unwrap(), "no root: it was never born");
         assert_eq!(birth_root_reference(&store, parent, stopped).await.unwrap(), None);
+    }
+
+    /// Collection takes the birth root once the fork has published another, so only a root at a later cut is left to tell
+    /// that the fork was born.
+    #[tokio::test]
+    async fn a_fork_whose_birth_root_was_collected_is_told_by_a_later_root() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, born] = [1, 2].map(Uuid::from_u128);
+        super::super::lineage_secrets::write_birth(&store, born, parent).await.unwrap();
+        reference_birth_root(&store, parent, born, 7, [9; 32]).await.unwrap();
+        record_child(&store, parent, born, FORK, None).await.unwrap();
+        Passthrough::root_object(born, "00000000000000000012/00000000000000000003/cut").unwrap()
+            .write(&store, Bytes::from_static(b"cut")).await.unwrap();
+        lose_register(&store, born).await;
+
+        assert!(!refuse_birth(&store, parent, born).await.unwrap());
+        assert!(!lineage(&store, born).await.unwrap().is_spent());
+        assert_eq!(birth_root_reference(&store, parent, born).await.unwrap(), Some((7, [9; 32])));
+        assert!(super::super::lineage_secrets::has_birth(&store, born).await.unwrap());
     }
 
     #[tokio::test]

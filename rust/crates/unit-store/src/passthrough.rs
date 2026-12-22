@@ -35,9 +35,12 @@ pub struct Passthrough {
 }
 
 impl Passthrough {
+    /// `db/<database>/roots`: the directory of every root object of a database, its birth root and those its writers cut.
+    pub fn roots(database: Uuid) -> Result<ObjectKey> { ObjectKey::new(format!("db/{database}/roots")) }
+
     /// `db/<database>/roots/<name>`: a root object.
     pub fn root_object(database: Uuid, name: &str) -> Result<Self> {
-        Self::publication(format!("db/{database}/roots/{}", segment(name)?))
+        Self::publication(format!("{}/{}", Self::roots(database)?, segment(name)?))
     }
 
     /// The one root object a database is born with, written before any writer of it exists.
