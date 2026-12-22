@@ -1102,12 +1102,17 @@ impl SeatLifecycle<'_> {
                     let older_outstanding = records.outstanding_segment_drops(log.database()).await?
                         .into_iter()
                         .any(|(_, record)| record.extent.end < segment.genesis.base.0);
-                    if walked_unretired || older_outstanding {
+                    let current = !walked_unretired && !older_outstanding && {
+                        // A park that stopped between its seal and its register write left this root pending.
+                        self.database.flush_read().register_roots(writer_epoch, None).await?;
+                        records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint))
+                    };
+                    if !current {
+                        // An older segment goes first. Once the register has moved past the park's own seal, the segment
+                        // goes under the newest root in this writer's own drop pass, so it never keeps a successor out.
                         let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
                         records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
                     } else {
-                        // A park that stopped between its seal and its register write left this root pending.
-                        self.database.flush_read().register_roots(writer_epoch, None).await?;
                         self.database.write_view().drop_parked_history(&log, &segment, checkpoint).await?;
                     }
                 }

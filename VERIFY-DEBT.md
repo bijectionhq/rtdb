@@ -2162,3 +2162,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-tx -p rtdb-writer -p rtdb-cell-records -p rtdb-host`, Lean `RTDB.Transaction.AppendedNothing`, Verus `system_time`, `receipt_visibility` and `retained_watch_ack`, and the `group-commit`, `window-pending`, `cell-ingress`, `suspension`, `adapter-erase`, `saturating-adds`, `speculative-submit-settlement` and `staged-publication` shell gates with their mutants.
   The Lean model is not linked to the Rust: that `unpublished` in `writer/src/speculation.rs` is the only source of an append candidate is a source rule.
   Nothing was compiled or run.
+
+
+- fix(writer): let a successor open over a deferred parked segment whose seal the root register has moved past.
+  Unbuilt, found by reading. Owes `cargo test --locked -p rtdb-writer`, first `a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_register_no_longer_selects` and
+  `a_write_a_deposed_writer_could_not_append_is_applied_once_by_the_successor`. Neither was run, and the first writes the register directly to reach the state.

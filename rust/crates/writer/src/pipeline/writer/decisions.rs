@@ -1748,6 +1748,30 @@ pub(super) mod tests {
         assert_eq!(replayed.basis, original.basis);
     }
 
+    /// A client sends a new write to a writer that still believes it owns the database, then to the successor. The old
+    /// writer stores nothing and never answers the key again. The successor applies it once.
+    #[tokio::test]
+    async fn a_write_a_deposed_writer_could_not_append_is_applied_once_by_the_successor() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut displaced = cell.writer(DATABASE, 1).await;
+        let recovered = displaced.apply_transaction(&put(1, 1, "before")).await.unwrap();
+        let mut successor = cell.writer(DATABASE, 2).await;
+        assert!(displaced.seat.phase.serving().is_some(), "nothing told the old writer yet");
+
+        let request = put(2, 2, "retried");
+        displaced.apply_transaction(&request).await.unwrap_err();
+        assert!(successor.write_view().retry_receipt(&request, None, None).await.unwrap().is_none());
+        let applied = successor.apply_transaction(&request).await.unwrap();
+        assert!(!applied.replayed);
+        assert!(applied.basis.position() > recovered.basis.position());
+
+        displaced.apply_transaction(&request).await.unwrap_err();
+        let replayed = successor.apply_transaction(&request).await.unwrap();
+        assert!(replayed.replayed);
+        assert_eq!(replayed.basis, applied.basis);
+    }
+
     /// The successor applied the write and the deposed writer has not seen it. Its lookup misses, and a refusal decided
     /// over that miss used to say that the write was not applied.
     #[tokio::test]

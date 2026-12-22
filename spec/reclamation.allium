@@ -376,6 +376,7 @@ entity SegmentRetirement {
     -- A park that stopped between its seal and its register write leaves the root pending, so a wake or a restore registers the seal before it drops the parked segment.
     -- A restore drops the parked segment before it claims its private view. A pending claim makes the public head unreadable, so a resumed claim relies on the drop its first attempt made.
     -- The writer's own pass over a deferred parked segment requires the same selection before its first root is published.
+    -- A successor that opens over a deferred parked segment never waits for that selection. When the register has moved past the park's seal, it records the drop as outstanding, opens, and drops the segment under its own newer root.
     -- The trim decision ends with Logkeeper's NamedCheckpoint, and every puncture, drop and key sweep takes that one value.
     -- When the head cannot name the newest root's checkpoint, since a segment between them is gone, nothing goes and one new root is due.
     -- A parked probe whose root is replaced or cannot be named leaves the segment undropped for the newer root and fails no wake.

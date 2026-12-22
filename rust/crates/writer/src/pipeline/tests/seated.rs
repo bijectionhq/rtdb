@@ -941,6 +941,47 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     );
 }
 
+/// A woken writer deferred the drop of the parked segment, the register moved past the park's own seal, and the writer died.
+/// Its successor opens and serves, and its own pass drops the segment under its newer root.
+#[tokio::test]
+async fn a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_register_no_longer_selects() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let sealed = parked_with_two_rows(&cell, &handle, cold).await;
+    let parked_id = sealed.value.checkpoint().unwrap().genesis().id();
+    let mut flaky = handle.clone();
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    flaky.segments = faults;
+    let mut woken = wake(&cell, &flaky, sealed.clone()).await;
+    assert!(log.holds_key(parked_id));
+    let docs = super::visible_docs(&woken).await;
+    woken.apply_transaction(&put(5, 5, "by the woken writer")).await.unwrap();
+    let epoch = woken.authority().unwrap();
+    woken.seat.admission.suspension = crate::WriterAdmission::Suspended {
+        scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
+        fence: Some(rtdb_value::coord::TerminalCut { position: 0, time_micros: None }),
+        retired_through: 0,
+    };
+    woken.flush_writer().flush().await.unwrap().expect("a newer root while drops are held");
+    assert!(log.holds_key(parked_id));
+    let newest = woken.state().newest_root().unwrap().root_publish.clone();
+    CollectionRecords::new(cell.store.as_ref())
+        .write_root_register(DATABASE, epoch.epoch.0, [(newest.through.0, newest.root)], None).await.unwrap();
+    assert!(!register_selects(&cell, &sealed).await);
+    drop(woken);
+
+    let (mut successor, _) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(super::visible_docs(&successor).await, docs + 1);
+    successor.apply_transaction(&put(6, 6, "by the successor")).await.unwrap();
+    successor.flush_writer().flush().await.unwrap();
+    assert!(!log.holds_key(parked_id), "the segment goes under the successor's root");
+    assert_eq!(super::visible_docs(&successor).await, docs + 2);
+}
+
 /// After a crash behind the drop of a segment between them, the head cannot name the newest root's checkpoint again. The
 /// writer then cuts one new root, so its log does not stay for good.
 #[tokio::test]

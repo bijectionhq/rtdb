@@ -378,6 +378,7 @@ The `TrimBasis` holds the `NamedCheckpoint` that this returns, so one value carr
 After a crash, a segment between the head and the checkpoint can be gone, and the head then cannot name the checkpoint again.
 Its records stay, and the writer owes one new root (`WriterCore::unnamed_root`), which lies in the head's own segment and so is always nameable.
 A parked probe that meets this, or whose root a newer one replaced, reports the segment undropped, and the segment goes under the newer root.
+A successor does the same when it opens over a deferred parked segment whose seal the register no longer selects: it records the outstanding drop and serves.
 Nothing above that root's cut goes, so a replacement writer always finds what it recovers from.
 Absent a covering checkpoint, eligible listing, purged barrier, fresh ownership or collection reporter, the live key remains held.
 A delayed primary landing instead permits regional follow and independent confirmation by name.
