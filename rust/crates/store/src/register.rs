@@ -439,6 +439,22 @@ impl<T> Identified<T> {
     }
 }
 
+/// One read of one register: its key, the value it held and the tag that names that value.
+///
+/// Only [`Register::observe`] forms one, and [`Register::replace_observed`] writes at its key and tag. A decision made from
+/// [`value`](Self::value) is therefore installed over exactly the value it was made from, or not at all: no caller can join
+/// a value to the tag of another read or the key of another register.
+#[derive(Debug)]
+pub struct Observed<T> {
+    key: RegisterKey,
+    held: Option<Tagged<T>>,
+}
+
+impl<T> Observed<T> {
+    /// The value the register held, or `None` where it held none.
+    pub fn value(&self) -> Option<&T> { self.held.as_ref().map(|held| &held.value) }
+}
+
 /// Result of a conditional tag-checked read carrying the stored [`WriteId`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdentifiedRead<T> {
@@ -1187,6 +1203,11 @@ impl<T: DeserializeOwned> Register<T> {
         Ok(self.read_identified(key).await?.map(Identified::into_tagged))
     }
 
+    /// Reads the register for a decision that [`Self::replace_observed`] will install.
+    pub async fn observe(&self, key: &RegisterKey) -> Result<Observed<T>> {
+        Ok(Observed { key: key.clone(), held: self.read(key).await? })
+    }
+
     pub async fn read_if_changed_identified(&self, key: &RegisterKey, known: &Tag) -> Result<IdentifiedRead<T>> {
         self.check_family(key.1)?;
         match self.store.read_tagged(key.as_str(), known).await? {
@@ -1357,6 +1378,11 @@ impl<T: Serialize> Register<T> {
         }
         self.store.cas(key.as_str(), observed, encode_envelope(self.family.format, value)?).await
     }
+
+    /// Writes `value` over exactly what `observed` read: a create where it read nothing, a replace under its tag otherwise.
+    pub async fn replace_observed(&self, observed: &Observed<T>, value: &T) -> Result<CasOutcome> {
+        self.cas(&observed.key, observed.held.as_ref().map(|held| &held.tag), value).await
+    }
 }
 
 impl<T: Serialize + DeserializeOwned> Register<T> {
@@ -1442,6 +1468,21 @@ mod tests {
         let cloned = register.clone();
         assert!(matches!(cloned.create(&key, &Value(42)).await.unwrap(), CasOutcome::Applied(_)));
         assert_eq!(register.read(&key).await.unwrap().unwrap().value.0, 42);
+    }
+
+    #[tokio::test]
+    async fn a_decision_is_installed_only_over_the_value_it_was_made_from() {
+        let register = Register::<u64>::new(RegisterStore::in_memory(), TEST_FAMILY);
+        let key = register.key("scope", &["item"]).unwrap();
+        let absent = register.observe(&key).await.unwrap();
+        assert_eq!(absent.value(), None);
+        assert!(matches!(register.replace_observed(&absent, &1).await.unwrap(), CasOutcome::Applied(_)));
+        assert_eq!(register.replace_observed(&absent, &2).await.unwrap(), CasOutcome::Conflict, "a create never replaces");
+        let first = register.observe(&key).await.unwrap();
+        assert_eq!(first.value(), Some(&1));
+        assert!(matches!(register.replace_observed(&first, &2).await.unwrap(), CasOutcome::Applied(_)));
+        assert!(matches!(register.cas(&key, Some(&register.read(&key).await.unwrap().unwrap().tag), &1).await.unwrap(), CasOutcome::Applied(_)));
+        assert_eq!(register.replace_observed(&first, &3).await.unwrap(), CasOutcome::Conflict, "an equal value written later is another object");
     }
 
     #[test]

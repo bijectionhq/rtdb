@@ -613,7 +613,7 @@ class ReclamationShellTests(ShellCase):
             ("orphan collection uses the committed archive floor or disposal",
              "let evidence = if expired.contains(key) { &expired_claims } else { &claims };", "let evidence = &claims;"),
             ("the scoped birth proof is installed independently of the archive",
-             "if restore::marked(&bytes) { return Err(Refusal::Busy); }", ""),
+             "if restore::marked(bytes) { return Err(Refusal::Busy); }", ""),
             ("the scoped birth proof is installed independently of the archive",
              "BirthEvidence { birth: &evidence, ..prior }", "prior"),
         ):

@@ -447,12 +447,11 @@ impl FenceLineages {
     async fn settle_installation(&self, namespace: FenceNamespace) -> Result<()> {
         let admission = self.installation_key(namespace)?;
         loop {
-            let held = self.installs.read(&admission).await.map_err(register_error)?;
-            if matches!(&held, Some(Tagged { value: InstallationState::Installed, .. })) {
+            let read = self.installs.observe(&admission).await.map_err(register_error)?;
+            if matches!(read.value(), Some(InstallationState::Installed)) {
                 return Ok(());
             }
-            self.installs.cas(&admission, held.as_ref().map(|held| &held.tag), &InstallationState::Installed)
-                .await.map_err(register_error)?;
+            self.installs.replace_observed(&read, &InstallationState::Installed).await.map_err(register_error)?;
         }
     }
 
@@ -468,8 +467,8 @@ impl FenceLineages {
         let admission = self.installation_key(namespace)?;
         let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         loop {
-            let read = self.installs.read(&admission).await.map_err(register_error)?;
-            let held = match read.as_ref().map(|read| &read.value) {
+            let read = self.installs.observe(&admission).await.map_err(register_error)?;
+            let held = match read.value() {
                 None => Installation::Unrecorded,
                 Some(InstallationState::Installed) => Installation::Installed,
                 Some(InstallationState::Installing { first: held }) => Installation::Pending { own: *held == first },
@@ -480,8 +479,7 @@ impl FenceLineages {
                 InstallStep::Answer => return self.current(namespace).await,
                 InstallStep::Settle => self.settle_installation(namespace).await?,
                 InstallStep::Propose => {
-                    self.installs.cas(&admission, read.as_ref().map(|read| &read.tag), &InstallationState::Installing { first })
-                        .await.map_err(register_error)?;
+                    self.installs.replace_observed(&read, &InstallationState::Installing { first }).await.map_err(register_error)?;
                 }
                 InstallStep::Create => self.create_first(&key, first).await?,
             }

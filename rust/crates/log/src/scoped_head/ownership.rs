@@ -20,6 +20,17 @@ pub(super) fn held_back(marked: bool, ending: bool, recovers: bool) -> bool {
     marked && !ending && !recovers
 }
 
+/// Whether a write that asked nothing about a mark may replace a head. It keeps the tenure that the public head records,
+/// which is the pair of its writer epoch and its last seal together with the head itself (`same_head`), or it publishes the
+/// private restore that the replaced object holds. So a new tenure becomes public only by a seal that [`held_back`] judged,
+/// or by the end of a restore that began over a head without a mark.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((before == next && same_head) || (was_private && !private)),
+))]
+pub(super) fn unsealed(before: (u64, u64), next: (u64, u64), same_head: bool, was_private: bool, private: bool) -> bool {
+    (before.0 == next.0 && before.1 == next.1 && same_head) || (was_private && !private)
+}
+
 /// The segment a `Hot` head names. `opened_*` is what the genesis recorded beside it binds: the segment it derives, its
 /// writer and the writer's node.
 #[derive(Clone, Copy)]
@@ -181,6 +192,14 @@ mod tests {
     fn a_marked_head_passes_only_its_resolution() {
         assert!(held_back(true, false, false));
         assert!(!held_back(true, true, false) && !held_back(true, false, true) && !held_back(false, false, false));
+    }
+
+    #[test]
+    fn a_write_without_a_seal_keeps_the_tenure_or_ends_a_private_restore() {
+        assert!(unsealed((3, 5), (3, 5), true, false, false) && unsealed((3, 5), (3, 5), true, false, true));
+        assert!(!unsealed((3, 5), (6, 6), true, false, false) && !unsealed((3, 5), (3, 6), true, false, false));
+        assert!(!unsealed((3, 5), (3, 5), false, false, false) && !unsealed((3, 5), (6, 6), false, true, true));
+        assert!(unsealed((3, 5), (6, 6), false, true, false));
     }
 
     const HOT: HotHead = HotHead { segment: 5, writer: [1; 32], opened_segment: 5, opened_writer: [1; 32], opened_node: 9 };

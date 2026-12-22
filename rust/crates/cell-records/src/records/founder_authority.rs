@@ -136,7 +136,7 @@ impl FounderTrust {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FounderRegister {
     authority: SignedFounder,
@@ -154,7 +154,7 @@ pub struct FounderRaise {
     pub bound_micros: u64,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FounderDecision {
     key: ReceiptKey,
@@ -163,7 +163,7 @@ struct FounderDecision {
     outcome: FounderOutcome,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum FounderOutcome {
     Accepted(SignedFounder),
@@ -318,13 +318,15 @@ impl ControlRecords {
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
         for _ in 0..DEFAULT_CAS_BUDGET {
-            let record = self.read_founder(cell, db).await?;
-            if record.value.settled {
+            self.require_founder_target(cell, db).await?;
+            let observed = register.observe(&key).await.map_err(register_error)?;
+            let record = observed.value().ok_or_else(founder_undeclared)?;
+            if record.settled {
                 return Ok(());
             }
             let trust = self.require_founder_trust(cell).await?;
             let current = trust.current()?;
-            let mut next = record.value;
+            let mut next = record.clone();
             if entry_settles(next.authority.trust_revision.get(), current.revision.get()) {
                 next.settled = true;
             } else {
@@ -340,7 +342,7 @@ impl ControlRecords {
                 next.authority = signed;
             }
             // Whichever write won is judged again.
-            register.cas(&key, Some(&record.tag), &next).await?;
+            register.replace_observed(&observed, &next).await?;
         }
         Err(unavailable("Unable to settle the founder entry under the current trust revision"))
     }

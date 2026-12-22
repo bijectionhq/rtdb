@@ -63,7 +63,7 @@
         "rust/crates/cell-records/src/fences.rs"
       ],
       "require": {
-        "a pending installation passes to the next ledger only while no lineage exists": "Some\\(InstallationState::Installing \\{ first: held \\}\\) => Installation::Pending \\{ own: \\*held == first \\},\\s*\\};\\s*let registered = !matches!\\(held, Installation::Installed\\)\\s*&& self\\.store\\.read\\(&key\\)\\.await\\.map_err\\(register_error\\)\\?\\.is_some\\(\\);\\s*match install_step\\(held, registered\\) \\{[\\s\\S]*?InstallStep::Propose => \\{\\s*self\\.installs\\.cas\\(&admission, read\\.as_ref\\(\\)\\.map\\(\\|read\\| &read\\.tag\\), &InstallationState::Installing \\{ first \\}\\)[\\s\\S]*?InstallStep::Create => self\\.create_first\\(&key, first\\)\\.await\\?,",
+        "a pending installation passes to the next ledger only while no lineage exists": "Some\\(InstallationState::Installing \\{ first: held \\}\\) => Installation::Pending \\{ own: \\*held == first \\},\\s*\\};\\s*let registered = !matches!\\(held, Installation::Installed\\)\\s*&& self\\.store\\.read\\(&key\\)\\.await\\.map_err\\(register_error\\)\\?\\.is_some\\(\\);\\s*match install_step\\(held, registered\\) \\{[\\s\\S]*?InstallStep::Propose => \\{\\s*self\\.installs\\.replace_observed\\(&read, &InstallationState::Installing \\{ first \\}\\)[\\s\\S]*?InstallStep::Create => self\\.create_first\\(&key, first\\)\\.await\\?,",
         "first installation cannot recreate a lost lineage object (R84 Appendix F TH10)": "Some\\(InstallationState::Installed\\) => Installation::Installed,[\\s\\S]*?InstallStep::Answer => return self\\.current\\(namespace\\)\\.await,"
       }
     },

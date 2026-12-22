@@ -670,7 +670,7 @@ class ProtocolsShellTests(ShellCase):
             ("a private writer can replace only an empty segment and park only its singleton",
              "restore::installed(original, park, true, genesis.base.0, genesis.masking_base.0)", "true"),
             ("a private writer can replace only an empty segment and park only its singleton",
-             "if !restore::claim_room(&bytes, base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }", ""),
+             "if !restore::claim_room(bytes, base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }", ""),
             ("a private writer can replace only an empty segment and park only its singleton",
              "if !restore::seal_room(prior, park) { return Err(revision_exhausted()); }", ""),
             ("a private writer can replace only an empty segment and park only its singleton",
@@ -680,8 +680,8 @@ class ProtocolsShellTests(ShellCase):
             ("the register CAS checks the Restore input and the roll source independently",
              "let roll = envelope.and_then(SealEnvelope::roll);", "let roll = None;"),
             ("the register CAS checks the Restore input and the roll source independently",
-             "return self.commit_head(key, replaced, staged, &on_record).await.map(|(_, tag)| tag);",
-             "return self.commit_head(key, replaced, working, &on_record).await.map(|(_, tag)| tag);"),
+             "return self.commit_head(replaced, staged, &on_record).await.map(HeadObject::into_tag);",
+             "return self.commit_head(replaced, working, &on_record).await.map(HeadObject::into_tag);"),
             ("the register CAS checks the Restore input and the roll source independently",
              "&& *previous == *writer", "&& true"),
             ("the register CAS checks the Restore input and the roll source independently",
@@ -992,7 +992,9 @@ class ProtocolsShellTests(ShellCase):
             ("only a terminal seal or the recovery of a held batch passes a quarantined head",
              "Some(pending) => pending.base(&current.db).ok_or_else(malformed)?.0,", "Some(_) => current,"),
             ("a seal is written over exactly the object its quarantine check judged",
-             "self.release(object, seal, &next, resumed || prepared.is_some()).await?", "Replaced::unsealed(object.0, object.1)"),
+             "self.release(object, seal, &next, resumed || prepared.is_some()).await?", "Replaced::unsealed(object)"),
+            ("the write is conditioned on the tag of the object that was judged",
+             "Condition::Matches(object.tag.clone())", "Condition::Absent"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 

@@ -892,7 +892,7 @@ class LogShellTests(ShellCase):
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version()).map_err(Anomaly::with_prior_use_unknown)?",
              "self.cut_lsn(receipt.basis.position() + 1).map_err(Anomaly::with_prior_use_unknown)?"),
             ("the readback takes the head and annex from the requested database key",
-             "let reads_base = matches!(view, HeadView::RestoreBasis(_)) && restore::marked(&bytes);",
+             "let reads_base = matches!(view, HeadView::RestoreBasis(_)) && restore::marked(bytes);",
              "let reads_base = false;"),
             ("a private restore exposes the original basis or a working head for its own turn",
              "restore::select(bytes, matches!(view, HeadView::RestoreBasis(_)))",
@@ -902,13 +902,13 @@ class LogShellTests(ShellCase):
             ("a private restore exposes the original basis or a working head for its own turn",
              "private.as_ref(), turn.map(|t| t.input.as_ref())", "None, None"),
             ("the readback takes the head and annex from the requested database key",
-             "        let register = Some(ObservedRegister { key, raw: bytes.slice_ref(raw), reads_base, stored: bytes, tag",
-             "        let register = Some(ObservedRegister { key, raw: bytes.slice_ref(raw), reads_base, stored: bytes.slice_ref(raw), tag"),
+             "        let register = Some(ObservedRegister { raw: bytes.slice_ref(raw), reads_base, object });",
+             "        let register = Some(ObservedRegister { raw: bytes.clone(), reads_base, object });"),
             ("the private restore can expose only a strictly later version of the same open database",
              "matches!(&head.head, Head::End { .. }), next.db == head.db,",
              "false, true,"),
             ("the public observation compares all fields against the full matched register",
-             "if restore::marked(&register.stored) {",
+             "if restore::marked(register.object.bytes()) {",
              "if false {"),
             ("the public observation compares all fields against the full matched register",
              "cut == self.cut,",
@@ -920,8 +920,8 @@ class LogShellTests(ShellCase):
              "Some(control) if control.kind == ControlKind::Resume => ControlBasis::Resuming,",
              "Some(control) if control.kind == ControlKind::Resume => ControlBasis::Unfenced,"),
             ("a control write uses the selected basis and retains the matched tag and evidence",
-             "self.commit_head(&register.key, Replaced::unsealed(&register.stored, &register.tag), bytes, &KeepersOnRecord::nothing()).await",
-             "self.commit_head(&register.key, Replaced::nothing(), bytes, &KeepersOnRecord::nothing()).await"),
+             "self.commit_head(Replaced::unsealed(&register.object), bytes, &KeepersOnRecord::nothing()).await",
+             "self.commit_head(Replaced::nothing(register.object.key()), bytes, &KeepersOnRecord::nothing()).await"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
              "if !control::admitted(proposed.control_digest.map(|d| d.kind), false, false, false) {",
              "if false {"),
@@ -929,7 +929,7 @@ class LogShellTests(ShellCase):
              "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;",
              "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal)?;"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
-             "= &before && envelope.is_none() {", "= &before {"),
+             "(&before, held) && envelope.is_none() {", "(&before, held) {"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
              "(next.version.0, next.nonce),", "(next.version.0, current.nonce),"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
@@ -938,19 +938,21 @@ class LogShellTests(ShellCase):
              "if !annex_step::direct(Self::history(&old), Self::history(&proposed)) {",
              "if false {"),
             ("writes without events go directly to the per-database register",
-             "revision::stamp(held.map(|(raw, _)| raw), &mut next)",
+             "revision::stamp(held.map(|object| object.stored.as_ref()), &mut next)",
              "revision::stamp(None, &mut next)"),
             ("writes without events go directly to the per-database register",
-             "put_if_exact(self.store.as_ref(), key, submitted.clone(), condition).await",
-             "put_if_exact(self.store.as_ref(), key, submitted.clone(), Condition::Absent).await"),
+             "put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await",
+             "put_if_exact(self.store.as_ref(), key, stored.clone(), Condition::Absent).await"),
+            ("writes without events go directly to the per-database register",
+             "&& !leaves_tenure(&object.stored, &bytes)? {", "&& false {"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_unstarted_release_requires_the_claimed_bytes(self):
         law = "only the original claim can release an unstarted restore"
         for original, replacement in (
-            ("let base = restore::unstarted(&self.stored)", "let base = Some(self.stored.as_ref())"),
-            ("&self.stored, self.tag.clone(), self.stored.slice_ref(base)", "base, self.tag.clone(), self.stored.slice_ref(base)"),
+            ("let base = restore::unstarted(self.object.bytes())", "let base = Some(self.object.bytes().as_ref())"),
+            ("&self.object, self.object.bytes().slice_ref(base)", "&self.object, self.object.bytes().clone()"),
         ):
             self.check_rejected_replacements("scoped-head-cas", law, original, (replacement,))
 

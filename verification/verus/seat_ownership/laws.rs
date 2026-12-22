@@ -4,7 +4,7 @@
 // which seat a head names (`rust/crates/log/src/scoped_head/ownership.rs`). `RTDB.System.Multi.SeatOwnership` composes the same
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
-use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back};
+use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
 use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_route, loss_waits_fit, move_step, stand};
 use vstd::prelude::*;
@@ -114,6 +114,14 @@ pub fn evidence_of_another_epoch_serves_nobody(occupied: u64, named: Named)
 pub fn a_quarantined_head_admits_only_its_resolution(ending: bool, recovers: bool) {
     let waits = held_back(true, ending, recovers);
     assert(waits || ending || recovers);
+}
+
+// An annex edit, birth evidence or the start of a restore leaves the public epoch, seal and head as they were.
+pub(crate) fn a_tenure_changes_only_by_a_judged_seal_or_a_restores_end(before: (u64, u64), next: (u64, u64), same_head: bool, private: bool)
+    requires before != next || !same_head,
+{
+    let allowed = unsealed(before, next, same_head, false, private);
+    assert(!allowed);
 }
 
 // A register that records epochs names a seat only at the epoch the seat holds, so a writer that comes back to its node
