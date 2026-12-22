@@ -36,7 +36,7 @@ impl GrpcPathRouter {
             + NamedService + Clone + Send + Sync + 'static,
         S::Future: Send + 'static,
     {
-        let metered = service.map_request(move |request: http::Request<Body>| unadmitted.meter(request));
+        let metered = service.map_request(move |request: http::Request<Body>| unadmitted.meter(request, false));
         self.insert(S::NAME, BoxCloneSyncService::new(metered));
     }
 

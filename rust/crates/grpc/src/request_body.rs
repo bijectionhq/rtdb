@@ -3,7 +3,8 @@
 //! tonic gathers a whole message before the service sees the call, so without this a peer that is not logged in yet could
 //! fill the process with messages nobody admitted. [`MeteredBody`] charges each message as it arrives, for what arrived
 //! and never for what its header declares, and gives the charge back once the decoder has taken the message: the handler
-//! then charges what it decodes. A message that stops arriving is refused.
+//! then charges what it decodes. A message that stops arriving is refused, and so is a call whose first message never starts:
+//! it holds a place among the concurrent calls. A stream may be silent for as long as it likes after a message.
 
 use std::{pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
@@ -17,7 +18,8 @@ use tonic::{Status, body::Body, codegen::Bytes};
 const PREFIX: usize = 5;
 /// A message up to this size is charged apart from larger ones, so a few large messages cannot refuse every small one.
 const SMALL: usize = 64 * 1024;
-/// How long a message in progress may take for each [`SMALL`] bytes of it, or for its rest.
+/// How long a message in progress may take for each [`SMALL`] bytes of it, or for its rest, and how long a call may take to
+/// start its first message once its handler waits for it.
 const STALL: Duration = Duration::from_secs(30);
 
 /// Where the messages of one kind of caller are charged while they arrive.
@@ -43,10 +45,11 @@ impl RequestMemory {
         }
     }
 
-    /// `request` with its body charged here.
-    pub(crate) fn meter(&self, request: http::Request<Body>) -> http::Request<Body> {
+    /// `request` with its body charged here. `may_open_silent` is for a call that holds no place among the concurrent
+    /// calls: it may wait as long as it likes before its first message.
+    pub(crate) fn meter(&self, request: http::Request<Body>, may_open_silent: bool) -> http::Request<Body> {
         let memory = self.clone();
-        request.map(|inner| Body::new(MeteredBody { inner, memory, framing: Framing::default(), charge: None, stall: None }))
+        request.map(|inner| Body::new(MeteredBody { inner, memory, framing: Framing::default(), charge: None, stall: None, begun: may_open_silent }))
     }
 }
 
@@ -97,6 +100,8 @@ struct MeteredBody {
     charge: Option<(bool, Arc<MemoryReservation>)>,
     /// When the message in progress must have grown by [`SMALL`], and its size when that was set.
     stall: Option<(Pin<Box<Sleep>>, usize)>,
+    /// Whether the first message started to arrive, or need not.
+    begun: bool,
 }
 
 impl MeteredBody {
@@ -118,7 +123,7 @@ impl MeteredBody {
 
     fn stalled(&mut self, cx: &mut Context<'_>) -> bool {
         let size = self.framing.partial;
-        if size == 0 { return false; }
+        if size == 0 && self.begun { return false; }
         let (deadline, _) = self.stall.get_or_insert_with(|| (Box::pin(tokio::time::sleep(STALL)), size));
         deadline.as_mut().poll(cx).is_ready()
     }
@@ -127,7 +132,8 @@ impl MeteredBody {
         let held = self.framing.partial.saturating_add(data.len());
         self.hold(held)?;
         let completed = self.framing.advance(data);
-        if completed || self.stall.as_ref().is_some_and(|(_, from)| self.framing.partial.saturating_sub(*from) >= SMALL) {
+        let first = !data.is_empty() && !std::mem::replace(&mut self.begun, true);
+        if first || completed || self.stall.as_ref().is_some_and(|(_, from)| self.framing.partial.saturating_sub(*from) >= SMALL) {
             self.stall = None;
         }
         Ok(())
@@ -189,7 +195,7 @@ mod tests {
 
     fn metered(memory: &RequestMemory, frames: Vec<Vec<u8>>) -> Body {
         let body = Body::new(Unfinished(frames.into_iter().map(Bytes::from).collect()));
-        memory.meter(http::Request::new(body)).into_body()
+        memory.meter(http::Request::new(body), false).into_body()
     }
 
     async fn next(body: &mut Body) -> Option<Result<Frame<Bytes>, Status>> {
@@ -223,6 +229,21 @@ mod tests {
         assert_eq!(next(&mut body).await.unwrap().unwrap_err().code(), tonic::Code::DeadlineExceeded);
         drop(body);
         assert_eq!(node.used_bytes(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_whose_first_message_never_starts_is_refused() {
+        let memory = RequestMemory::admitted(&MemoryBudget::new(1 << 20));
+        for frames in [vec![], vec![Vec::new()]] {
+            let mut body = metered(&memory, frames);
+            let refused = loop {
+                if let Err(refused) = next(&mut body).await.unwrap() { break refused; }
+            };
+            assert_eq!(refused.code(), tonic::Code::DeadlineExceeded);
+        }
+        let watch = http::Request::new(Body::new(Unfinished(VecDeque::new())));
+        let mut watch = memory.meter(watch, true).into_body();
+        assert!(tokio::time::timeout(10 * STALL, next(&mut watch)).await.is_err());
     }
 
     #[tokio::test(start_paused = true)]
