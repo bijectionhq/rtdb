@@ -187,6 +187,11 @@ A keyhome operation succeeds only once the secondary holds the primary's revisio
 `rtdb-keys` owns the publication keyrings and lineage secrets on the shared Logkeeper bucket port.
 The deployment admits that port only for two distinct, never-versioned key buckets.
 `Keyrings::settle` (through `UnitKeyrings::settle`) reads the primary, follows its revision into the secondary, and answers live or retired only once the secondary holds it; RTDB asks it wherever an answer depends on the recovery region's copy.
+`PublicationKeyHome` answers reads in two ways.
+`Keyrings::read` serves readers and may answer from the secondary while the primary is unreachable.
+`UnitKeyrings::primary_keyring` reads the primary bucket alone and returns a `PrimaryKeyring`, the only value the erase job, its audit and the collection walk take successors from.
+During a primary outage those passes refuse `rtdb.storage/key-home-busy`, delete nothing and stay owed to their timers.
+An absence at the secondary is confirmed at the primary before it is reported as a missing keyring.
 Both key buckets are unversioned, and their policies deny versioning, Object Lock and replication, so a tombstone or a puncture leaves no readable copy behind it.
 
 No caller's KMS root is replicated.

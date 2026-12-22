@@ -1064,6 +1064,8 @@ rule DestroyDisposedGenerationSeries {
     -- A repeated inventory cursor keeps fork staging pending and cannot establish the absence of writers.
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
     -- An unreadable key home supplies no new observation and cannot erase a previous live observation.
+    -- Collection follows page successors and samples recorded names from the key home's primary alone, since the secondary can lack a successor whose patch is live.
+    -- While the primary is unreachable the walk refuses and the pass deletes nothing.
     -- A successful missing name-set read after a live reading rules out first creation, but only settlement confirms both regions.
     -- A publication keyring collection retires is destroying while only the serving region holds its tombstone: collection settles it through the key home and fails the pass until both regions hold the tombstone, keeping the retirement record that names it.
     -- If the keyring still protects other objects, the pass settles the puncture revision through the key home, including on a retry whose puncture changes nothing in the primary.

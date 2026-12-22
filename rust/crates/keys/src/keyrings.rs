@@ -395,11 +395,23 @@ impl UnitKeyrings {
         }
     }
 
-    /// The keyring `seal` names, read from the key home past every lease.
+    /// The keyring `seal` names, read from the key home past every lease, for a reader to open pages under. While the
+    /// primary is unreachable it is the secondary's copy, which may lag. A caller that destroys, collects, retires or
+    /// skips something reads [`Self::primary_keyring`].
     pub async fn fresh(&self, object: &ObjectKey, seal: UnitSeal) -> Result<Keyring> {
         self.keyrings.read(seal.lineage, &keyring_name(seal.keyring)).await
             .map_err(|error| key_error(object, error))?
             .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
+    }
+
+    /// The keyring `seal` names as the key home's primary holds it now, past every lease: what a destructive decision
+    /// about `object` reads. It never answers from the secondary, so an erase the secondary has not followed is always
+    /// in it. While the primary is unreachable it refuses [`Error::KeyHomeBusy`], which leaves the decision owed.
+    pub async fn primary_keyring(&self, object: &ObjectKey, seal: UnitSeal) -> Result<PrimaryKeyring> {
+        let keyring = self.keyrings.read_primary(seal.lineage, &keyring_name(seal.keyring)).await
+            .map_err(|error| key_error(object, error))?
+            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
+        Ok(PrimaryKeyring { keyring, object: u32::from(seal.object) })
     }
 
     pub async fn fresh_assignment(&self, object: &ObjectKey, seal: UnitSeal) -> Result<AssignedKeyring> {
@@ -433,38 +445,15 @@ impl UnitKeyrings {
         }).collect())
     }
 
-    /// Every successor recorded on any of the `pages` pages of the object `seal` names, in any scope, read from the
-    /// key home past every lease, as [`Self::fresh_successors`] reads one page's.
-    pub async fn fresh_object_successors(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<Vec<(u32, Successor)>> {
-        let keyring = self.fresh(object, seal).await?;
-        Ok((0..pages.max(1)).flat_map(|page| {
-            keyring.successors(Leaf { object: u32::from(seal.object), page }).cloned().map(move |successor| (page, successor))
-        }).collect())
-    }
-
-    /// The pages of the `pages`-page object `seal` names that are punctured with no successor on the page itself to
-    /// read in its place: rows no reader can reach again. Read from the key home past every lease.
-    pub async fn lost_pages(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<BTreeSet<u32>> {
-        let keyring = self.fresh(object, seal).await?;
-        let leaf = |page| Leaf { object: u32::from(seal.object), page };
-        Ok((0..pages.max(1)).filter(|page| keyring.is_punctured(leaf(*page)) && keyring.successors(leaf(*page)).next().is_none()).collect())
-    }
-
-    /// Every successor recorded for page `page` of the object `seal` names, in any scope, read from the key home past
-    /// every lease: what collection decides reachability from, since a lease up to [`L_KEY`] old can miss a successor
-    /// recorded since and so a patch it names.
-    pub async fn fresh_successors(&self, object: &ObjectKey, seal: UnitSeal, page: u32) -> Result<Vec<Successor>> {
-        let keyring = self.fresh(object, seal).await?;
-        Ok(keyring.successors(Leaf { object: u32::from(seal.object), page }).cloned().collect())
-    }
-
     /// Names registered by publication, adoption or claim handoff.
-    /// This observation cannot authorize retirement. Use [`Self::inventory`] for that.
+    /// Read from the primary, but unfenced: it cannot authorize retirement. Use [`Self::inventory`] for that.
     pub async fn recorded_objects(&self, ring: KeyringId) -> Result<Option<Vec<String>>> {
         Ok(self.held(ring).await?.map(|keyring| keyring.objects().map(|(_, name)| name.to_owned()).collect()))
     }
 
-    /// The object name `ring` records for each ordinal, or `None` where the key home holds no such keyring.
+    /// The object name `ring` records for each ordinal in the primary, or `None` where the primary holds no such
+    /// keyring. Collection spares a shared entry and the erase job places its edits by these names, so a secondary that
+    /// lacks one never answers.
     pub async fn named_objects(&self, ring: KeyringId) -> Result<Option<BTreeMap<u32, String>>> {
         Ok(self.held(ring).await?.map(|keyring| keyring.objects().map(|(object, name)| (object, name.to_owned())).collect()))
     }
@@ -539,9 +528,9 @@ impl UnitKeyrings {
         reserved.ok_or_else(|| Error::Task(format!("Shared keyring {} reserved no ordinal for {name}", hex(&ring.keyring))))
     }
 
-    /// `ring` as the key home holds it: `None` before it is published, and once it is retired.
+    /// `ring` as the primary holds it: `None` before it is published, and once it is retired.
     async fn held(&self, ring: KeyringId) -> Result<Option<Keyring>> {
-        match self.keyrings.read(ring.lineage, &keyring_name(ring.keyring)).await {
+        match self.keyrings.read_primary(ring.lineage, &keyring_name(ring.keyring)).await {
             Ok(keyring) => Ok(keyring),
             Err(keyhome::Error::Punctured) => Ok(None),
             Err(error) => Err(keyring_error(ring, error)),
@@ -597,8 +586,56 @@ pub enum KeyringRegions {
     Absent,
 }
 
-/// Whether a successor read is served from this node's lease of the keyring, at most [`L_KEY`] old, or read from the
-/// key home past it.
+/// One object's leaves in its keyring, as the key home's primary held them when [`UnitKeyrings::primary_keyring`] read
+/// it. Nothing else makes one, so a decision that takes it cannot be handed the secondary's copy.
+///
+/// The successors are what the distinction is for: the secondary misses the ones it has not followed, and a walk that
+/// misses a successor takes the patch it names for unreachable.
+#[derive(Clone, Debug)]
+pub struct PrimaryKeyring {
+    keyring: Keyring,
+    object: u32,
+}
+
+impl PrimaryKeyring {
+    fn leaf(&self, page: u32) -> Leaf {
+        Leaf { object: self.object, page }
+    }
+
+    /// Every successor recorded for page `page`, in any scope.
+    pub fn successors(&self, page: u32) -> impl Iterator<Item = &Successor> {
+        self.keyring.successors(self.leaf(page))
+    }
+
+    /// Every successor recorded on any of the object's `pages` pages, in any scope, with the page it is on.
+    pub fn object_successors(&self, pages: u32) -> Vec<(u32, Successor)> {
+        (0..pages.max(1)).flat_map(|page| self.successors(page).cloned().map(move |successor| (page, successor))).collect()
+    }
+
+    /// The successor a database reads in place of page `page`: the one recorded for the nearest of `lineage`.
+    pub fn successor_for(&self, page: u32, lineage: &[[u8; 16]]) -> Option<&Successor> {
+        self.keyring.successor_for(self.leaf(page), lineage)
+    }
+
+    /// [`Self::successor_for`] for each of the object's `pages` pages that has one.
+    pub fn page_successors(&self, pages: u32, lineage: &[[u8; 16]]) -> BTreeMap<u32, Successor> {
+        (0..pages.max(1)).filter_map(|page| {
+            self.successor_for(page, lineage).map(|successor| (page, successor.clone()))
+        }).collect()
+    }
+
+    /// The object's pages, of `pages`, that are punctured with no successor on the page itself to read in its place:
+    /// rows no reader can reach again.
+    pub fn lost_pages(&self, pages: u32) -> BTreeSet<u32> {
+        (0..pages.max(1)).filter(|page| {
+            self.keyring.is_punctured(self.leaf(*page)) && self.successors(*page).next().is_none()
+        }).collect()
+    }
+}
+
+/// Whether a reader's successor read is served from this node's lease of the keyring, at most [`L_KEY`] old, or read
+/// from the key home past it. Either may come from the secondary while the primary is unreachable, so neither decides
+/// anything destructive: that reads a [`PrimaryKeyring`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyringRead {
     Leased,
@@ -1455,15 +1492,15 @@ mod tests {
             BTreeMap::from([(1, farther.clone()), (3, nearer.clone())]), "each page reads the successor on its own leaf");
         assert_eq!(keyrings.page_successors(&object, seal, 3, &[issuer], KeyringRead::Leased).await.unwrap(), BTreeMap::new(), "a page past the object's is not read");
         assert_eq!(keyrings.page_successors(&object, seal, 5, &[child], KeyringRead::Leased).await.unwrap(), BTreeMap::new(), "a scope outside the lineage is not read");
-        assert_eq!(keyrings.lost_pages(&object, seal, 5).await.unwrap(), BTreeSet::new(), "the punctured page has its successor");
-        assert_eq!(keyrings.fresh_object_successors(&object, seal, 5).await.unwrap(), vec![(1, farther), (3, nearer)]);
+        assert_eq!(keyrings.primary_keyring(&object, seal).await.unwrap().lost_pages(5), BTreeSet::new(), "the punctured page has its successor");
+        assert_eq!(keyrings.primary_keyring(&object, seal).await.unwrap().object_successors(5), vec![(1, farther), (3, nearer)]);
         let (keyring, _) = keyrings.lease(&object, seal).await.unwrap();
         assert!(keyring.is_punctured(Leaf { object: 0, page: 3 }), "the reached page no longer opens");
         assert!(!keyring.is_punctured(Leaf { object: 0, page: 2 }), "the object's other pages still open");
     }
 
     #[tokio::test]
-    async fn fresh_successors_name_a_successor_another_node_recorded_within_the_lease() {
+    async fn a_primary_keyring_names_a_successor_another_node_recorded_within_the_lease() {
         let clock = Arc::new(ManualLeaseClock::default());
         let reader = memory_keyrings(clock.clone()).unwrap();
         let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock));
@@ -1479,10 +1516,15 @@ mod tests {
         writer.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
 
         assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Leased).await.unwrap(), None, "the lease still serves its copy");
-        assert_eq!(reader.fresh_successors(&object, seal, 0).await.unwrap(), vec![successor.clone()],
-            "a fresh read sees the successor the lease hides");
+        assert_eq!(recorded(&reader, &object, seal, 0).await, vec![successor.clone()],
+            "the primary holds the successor the lease hides");
         assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Fresh).await.unwrap(), Some(successor),
             "and so does a reader that reads past its lease");
+    }
+
+    /// The successors the primary records on page `page` of `object`.
+    async fn recorded(keyrings: &UnitKeyrings, object: &ObjectKey, seal: UnitSeal, page: u32) -> Vec<Successor> {
+        keyrings.primary_keyring(object, seal).await.unwrap().successors(page).cloned().collect()
     }
 
     /// `successor` on page `page`, built over a leaf that held no successor.
@@ -1560,7 +1602,61 @@ mod tests {
 
         primary.busy_after_write.store(false, Ordering::SeqCst);
         primary.busy.store(false, Ordering::SeqCst);
-        assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first, second], "the swap landed");
+        assert_eq!(recorded(&keyrings, &object, seal, 2).await, vec![first, second], "the swap landed");
+    }
+
+    /// The secondary refused an erase's follow and then the primary went out of reach. A reader may be served the
+    /// secondary's copy, which lacks the successor. A destructive decision is refused until the primary answers.
+    #[tokio::test]
+    async fn a_lagging_secondary_serves_a_reader_and_decides_nothing_while_the_primary_is_out() {
+        let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
+        let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
+        let object = ObjectKey::new("~objects/e/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        let ring = publication.ring().unwrap();
+        let successor = Successor { patch: "data/test/patches/p.pages".into(), page: 0, scope: [1; 16], segment: 1 };
+
+        recovery.refuse_writes.store(true, Ordering::SeqCst);
+        let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &successor)), None);
+        assert_eq!(keyrings.erase(ring, std::num::NonZeroU64::MIN, &[edit]).await.unwrap(), KeyringCommit::Behind);
+        assert_eq!(recorded(&keyrings, &object, seal, 2).await, vec![successor.clone()], "the primary decides while the secondary lags");
+
+        primary.busy.store(true, Ordering::SeqCst);
+        let served = keyrings.fresh(&object, seal).await.unwrap();
+        assert!(served.successors(Leaf { object: 0, page: 2 }).next().is_none(), "the reader is served the copy that missed the erase");
+        assert!(matches!(keyrings.primary_keyring(&object, seal).await, Err(Error::KeyHomeBusy { .. })));
+        assert!(matches!(keyrings.named_objects(ring).await, Err(Error::KeyHomeBusy { .. })));
+        assert!(matches!(keyrings.recorded_objects(ring).await, Err(Error::KeyHomeBusy { .. })));
+
+        primary.busy.store(false, Ordering::SeqCst);
+        assert_eq!(recorded(&keyrings, &object, seal, 2).await, vec![successor], "the decision resumes on what the primary holds");
+    }
+
+    /// A keyring whose create the secondary never acknowledged is absent there and live in the primary. During an
+    /// outage its absence is unknown, never a missing key.
+    #[tokio::test]
+    async fn an_absence_in_the_secondary_is_not_a_missing_keyring_while_the_primary_is_out() {
+        let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
+        let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
+        let ring = KeyringId { lineage: LineageId([8; 16]), keyring: [7; 16] };
+        keyrings.lineages().create(ring.lineage).await.unwrap();
+        recovery.refuse_writes.store(true, Ordering::SeqCst);
+        assert!(keyrings.ensure_keyring(ring).await.is_err(), "the secondary did not take the keyring");
+        let object = ObjectKey::new("~objects/e/0").unwrap();
+        let seal = UnitSeal { lineage: ring.lineage, keyring: ring.keyring, object: 0 };
+
+        primary.busy.store(true, Ordering::SeqCst);
+        assert!(matches!(keyrings.fresh(&object, seal).await, Err(Error::KeyHomeBusy { .. })));
+        assert!(matches!(keyrings.puncture_object(&object, seal).await, Err(Error::KeyHomeBusy { .. })));
+
+        primary.busy.store(false, Ordering::SeqCst);
+        assert!(keyrings.fresh(&object, seal).await.is_ok());
     }
 
     #[tokio::test]
@@ -1579,7 +1675,7 @@ mod tests {
 
         assert!(matches!(keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[descendants]).await, Err(Error::SuccessorMoved { page: 2, .. })),
             "the descendant's patch was read from the page the ancestor's successor now replaces");
-        assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first.clone()], "the refused swap wrote nothing");
+        assert_eq!(recorded(&keyrings, &object, seal, 2).await, vec![first.clone()], "the refused swap wrote nothing");
         keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[ancestors]).await.unwrap();
 
         let rebuilt = ObjectErasure::successors(
@@ -1589,7 +1685,7 @@ mod tests {
             None,
         );
         keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[rebuilt]).await.unwrap();
-        assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first, raced], "one built over the leaf as it stands lands");
+        assert_eq!(recorded(&keyrings, &object, seal, 2).await, vec![first, raced], "one built over the leaf as it stands lands");
     }
 
     #[tokio::test]

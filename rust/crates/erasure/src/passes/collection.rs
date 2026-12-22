@@ -46,7 +46,7 @@ use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Res
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
-use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
+use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors}};
 use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LostLog, PublishedRoot, RegisteredRoot,
     Retirement, RetirementSettlement, RootRegister, Tombstone,
@@ -384,7 +384,7 @@ impl ByReachability {
     }
 
     pub fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        Arc::new(LineageSuccessors::resolved(store, units, database, chain))
+        Arc::new(PrimarySuccessors::resolved(store, units, database, chain))
     }
 }
 

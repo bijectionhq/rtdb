@@ -16,6 +16,9 @@
 -- The key home's commit follows the primary revision to the secondary before a create, replace, keep or retire succeeds.
 -- A lost replacement supplies the current keyring as the next base and settles that revision first.
 -- KeyHome preserves the inclusive swap floor on every ordinary replacement.
+-- A keyring read that serves a reader may answer from the secondary while the primary is unreachable, and that copy may lack changes the primary holds.
+-- A decision that destroys, collects, retires or skips reads the primary bucket alone and is refused while it is unreachable.
+-- Only the primary declares a keyring absent, so an absence at the secondary during an outage is contention and never a missing key.
 -- An erase retry carries the original generation through the slot lock, every new base and every conditional put.
 -- KeyHome.close_through preserves a live payload while advancing the floor or observes a covering revision or permanent tombstone.
 -- Only a completed follow yields evidence for the open home and full keyring path.

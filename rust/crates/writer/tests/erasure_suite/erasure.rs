@@ -1025,7 +1025,7 @@ async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte
     let opens = opening_pages(&cell, &data).await;
     let punctured: BTreeSet<u32> = (0..data.pages).filter(|page| !opens[*page as usize]).collect();
     assert_eq!(punctured, holding, "only the reached page is punctured: {opens:?}");
-    let on: BTreeSet<u32> = cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap()
+    let on: BTreeSet<u32> = cell.keyrings.primary_keyring(&data.key, data.seal).await.unwrap().object_successors(data.pages)
         .into_iter().map(|(page, _)| page).collect();
     assert_eq!(on, holding, "the successor is on the reached page alone");
 
@@ -1395,7 +1395,7 @@ async fn a_pass_that_crashes_after_publishing_its_patch_and_before_its_swap_leav
 
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the swap on the original's keyring does not land");
     assert!(opening_pages(&cell, &data).await.iter().all(|opens| *opens), "no page is punctured without its swap");
-    assert!(cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap().is_empty(),
+    assert!(cell.keyrings.primary_keyring(&data.key, data.seal).await.unwrap().object_successors(data.pages).is_empty(),
         "and no successor is named without its puncture");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read from the original");
 
@@ -1415,7 +1415,7 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the pass stops once its swap has landed");
     assert!(crashed.load(Ordering::SeqCst), "the swap on the original's keyring landed");
     assert_eq!(opening_pages(&cell, &data).await.iter().filter(|opens| !**opens).count(), 1, "the swap punctured the reached page");
-    assert!(!cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap().is_empty(),
+    assert!(!cell.keyrings.primary_keyring(&data.key, data.seal).await.unwrap().object_successors(data.pages).is_empty(),
         "in the same swap that named its successor");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read through the successor");
 
@@ -1498,6 +1498,87 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert_eq!(copy(primary.as_ref()).await, copy(&secondary.inner).await, "the recovery region holds the puncture");
     assert!(evidence().await.recovery_settled(), "and only now is the erase purged");
+}
+
+/// A serving-region key-home bucket that answers nothing while `out` is set, as a serving region out of reach.
+struct ServingOutage {
+    inner: keyhome::MemoryKeyBucket,
+    out: std::sync::atomic::AtomicBool,
+}
+
+impl ServingOutage {
+    fn reached(&self) -> std::result::Result<(), RegisterError> {
+        if self.out.load(Ordering::SeqCst) { Err(RegisterError::Busy) } else { Ok(()) }
+    }
+}
+
+impl Objects for ServingOutage {
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
+        Box::pin(async move { self.reached()?; self.inner.get(path).await })
+    }
+
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Condition,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        Box::pin(async move { self.reached()?; self.inner.put_if(path, bytes, condition).await })
+    }
+}
+
+impl Bucket for ServingOutage {
+    fn name(&self) -> &str { Bucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        Box::pin(async move { self.reached()?; self.inner.list(prefix).await })
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
+        Box::pin(async move { self.reached()?; self.inner.delete(path).await })
+    }
+}
+
+/// An erase landed in the serving region alone, and then the serving region went out of reach. The recovery region's
+/// keyring names no patch, so a pass that decided from it would take the live patch for unreachable. Collection and the
+/// erase job wait instead, and the erase settles once both regions answer.
+#[tokio::test]
+async fn an_outage_over_a_lagging_recovery_copy_keeps_the_patch_and_the_erase_owed_until_the_serving_region_returns() {
+    use rtdb_unit_store::keyrings::KeyringRead;
+    use rtdb_value::error::{BusyKind, Kind};
+    let refused = Arc::new(std::sync::Mutex::new(None));
+    let primary = Arc::new(ServingOutage { inner: keyhome::MemoryKeyBucket::new("primary"), out: Default::default() });
+    let secondary = Arc::new(RecoveryRefusing { inner: keyhome::MemoryKeyBucket::new("secondary"), ring: Arc::clone(&refused) });
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary.clone(), secondary, keyhome::KeyRuntime::host()).await.unwrap();
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
+    let (_writer, data) = erased_from_a_small_file(&cell).await;
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let evidence = async || rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    let collect = async || Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await;
+    *refused.lock().unwrap() = Some(ring_name(&data));
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await
+        .expect_err("the swap lands in the serving region and not in the recovery region");
+    let written = patches(&cell, DATABASE).await;
+    assert!(written > 0, "the erase wrote its patches");
+
+    primary.out.store(true, Ordering::SeqCst);
+    let lineage = [*DATABASE.as_bytes()];
+    assert!(cell.keyrings.page_successors(&data.key, data.seal, data.pages, &lineage, KeyringRead::Fresh).await.unwrap().is_empty(),
+        "a reader is served the copy that names no patch");
+    assert!(collect().await.is_err(), "collection cannot tell what the erase reaches");
+    let owed = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await
+        .expect_err("the erase job cannot tell what it already patched");
+    assert!(owed.is(&Kind::Busy(BusyKind::Busy)), "the pass is owed again, not failed for good: {owed:?}");
+    assert_eq!(patches(&cell, DATABASE).await, written, "no patch left while the primary could not name it");
+    assert!(!evidence().await.recovery_settled(), "the erase is pending");
+
+    primary.out.store(false, Ordering::SeqCst);
+    *refused.lock().unwrap() = None;
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    assert!(evidence().await.recovery_settled(), "the same erase settles once both regions hold it");
+    collect().await.unwrap();
+    assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read through it");
 }
 
 fn put_ids(key: u8, ids: &[EntityId]) -> GuardedWrite {
@@ -2561,7 +2642,7 @@ impl Objects for ContendingBucket {
                 let n = self.rivals.fetch_add(1, SeqCst);
                 let mut successors = Vec::new();
                 for page in 0..rival.pages {
-                    let over = rival.keyrings.fresh_successors(&rival.object, rival.seal, page).await.unwrap().into_iter().collect();
+                    let over = rival.keyrings.primary_keyring(&rival.object, rival.seal).await.unwrap().successors(page).cloned().collect();
                     let suffix = (u128::from(n) << 32) | u128::from(page);
                     let patch = format!("data/test/patches/{}/{:016x}-{suffix:032x}.pages", DATABASE.simple(), rival.position);
                     successors.push(PageSuccessor { page, successor: Successor { patch, page: 0, scope: [0xee; 16], segment: rival.position }, over });

@@ -554,9 +554,10 @@ class ReclamationShellTests(ShellCase):
              leaf, ("Some(_) => (site.original.clone(), page),",)),
             ("the slot lock cannot refresh the generation and installed successors precede conflict refusal",
              compare, ("if false {", "if keyring.successors(leaf).eq(over.iter()) {")),
-            ("the expected leaf links are fresh and exclude links visible in the selected view",
+            ("the expected leaf links are the primary's and exclude links visible in the selected view",
              "if over.iter().any(|successor| follows.contains(&successor.scope)) {", ("if false {",)),
-            ("the collector and audit resolve a fresh view", "read: KeyringRead::Fresh,", ("read: KeyringRead::Leased,",)),
+            ("the collector and audit resolve the primary's view", "read: ChainRead::Primary,",
+             ("read: ChainRead::Serving(KeyringRead::Leased),", "read: ChainRead::Serving(KeyringRead::Fresh),")),
         ):
             self.check_rejected_replacements("page-successors", law, original, replacements)
 
@@ -573,7 +574,7 @@ class ReclamationShellTests(ShellCase):
             ("lost reached pages are refused unless the view already overlays them",
              ".filter(|page| reached_pages.contains(page) && !overlay.contains_key(page))",
              ".filter(|page| !reached_pages.contains(page) && !overlay.contains_key(page))"),
-            ("collection traverses fresh page patches and replacement metadata", "PatchKind::Pages => pending.push(patch),",
+            ("collection traverses the primary's page patches and replacement metadata", "PatchKind::Pages => pending.push(patch),",
              "PatchKind::Pages => (),"),
         ):
             self.check_rejected_replacements("page-successors", law, original, (changed,))
@@ -604,11 +605,11 @@ class ReclamationShellTests(ShellCase):
              "replaced.run_index = patch.file.run_index;", ("replaced.artefacts.clear();",)),
             ("a view replaces metadata and run index from each metadata patch without a dropped list",
              "replaced.sections = patch.file.sections;", ("", "replaced.sections.clear();")),
-            ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
+            ("the metadata audit walks every link the primary holds and checks catalog derived objects over the replaced view",
              drops, ("std::iter::empty()", "file.artefacts.iter()")),
-            ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
+            ("the metadata audit walks every link the primary holds and checks catalog derived objects over the replaced view",
              "let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer", ("true",)),
-            ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
+            ("the metadata audit walks every link the primary holds and checks catalog derived objects over the replaced view",
              "pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal, next.or_else(|| data.clone()), next_sections)));", ("",)),
         ):
             self.check_rejected_replacements("page-successors", law, original, replacements)

@@ -970,6 +970,8 @@ rule PunctureReachesEveryRegion {
     -- A later live revision retains every earlier puncture.
     -- A settled retired keyring has a tombstone in both regions.
     -- In-flight retirement leaves recovery fallback potentially readable.
+    -- A successor chain that decides which leaf a patch replaces, what an audit finds replaced or what a rewrite copies is read from the key home's primary alone.
+    -- While the primary is unreachable that read refuses key-home contention, whatever the secondary holds, and the erase stays pending for its next firing.
     -- The pass samples a reader deadline after confirmation and rereads the digest after recording or reusing a confirmation.
     -- A failed follow or changed digest leaves audit, held-answer purge, Settled and coverage owed even if all serving edits landed.
     -- A new attempt, completed puncturing pass or additional ring invalidates the old reader and recovery evidence.

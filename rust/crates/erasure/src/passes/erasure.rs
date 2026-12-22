@@ -59,11 +59,11 @@ pub(crate) fn condemned_by(patch: &str) -> Option<(Uuid, u64)> {
 }
 
 /// The earliest `erase_by` of the erases that condemned `file`, a sealed object: those whose successors any of its
-/// pages names in its keyring, read fresh. `None` for an object no erase patched.
+/// pages names in its keyring, as the key home's primary holds it. `None` for an object no erase patched.
 pub(crate) async fn condemned_until(store: &UnitStore, units: &UnitStore, domain: &str, file: &ObjectKey) -> Result<Option<Timestamp>> {
     let header = units.header_of(file).await?;
     let mut until = None;
-    for (_, successor) in units.keys().fresh_object_successors(file, header.seal, header.page_count()).await? {
+    for (_, successor) in units.keys().primary_keyring(file, header.seal).await?.object_successors(header.page_count()) {
         let Some((issuer, position)) = condemned_by(&successor.patch) else { continue };
         let erase_by = erase_ledger::entry(store, domain, issuer, position).await?.erase_by;
         until = Some(until.map_or(erase_by, |until: Timestamp| until.min(erase_by)));
@@ -105,8 +105,17 @@ fn unsealed(object: &publication::PhysicalObject, incidents: &dyn rtdb_observe::
     ErasureIncident::failure(&[incident])
 }
 
+/// Where a successor chain is read: a reader's lease or the key home behind it, either of which may be the secondary's
+/// copy, or the key home's primary alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChainRead {
+    Serving(KeyringRead),
+    Primary,
+}
+
 /// The successors one database follows: those scoped to it, to any of its ancestors, or to a lost database id's
-/// successor it descends from through a declared loss, nearest first.
+/// successor it descends from through a declared loss, nearest first. It serves reads; the erase job, its audit and
+/// a worker's rewrite read through [`PrimarySuccessors`].
 pub(crate) struct LineageSuccessors {
     store: Arc<UnitStore>,
     units: UnitStore,
@@ -114,7 +123,33 @@ pub(crate) struct LineageSuccessors {
     ancestors: Vec<Uuid>,
     /// The reading database, then its lineage chain through losses, read from the declared losses on first follow.
     lineage: tokio::sync::OnceCell<Vec<[u8; 16]>>,
-    read: KeyringRead,
+    read: ChainRead,
+}
+
+/// [`LineageSuccessors`] with every keyring on the chain read from the key home's primary: what decides which leaf a
+/// patch replaces, what the audit finds replaced, and what a rewrite copies. While the primary is unreachable it
+/// refuses instead of following the secondary's chain, which may stop short of a successor already recorded.
+#[derive(Debug)]
+pub(crate) struct PrimarySuccessors(LineageSuccessors);
+
+impl PrimarySuccessors {
+    /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
+    pub(crate) fn resolved(store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Self {
+        Self(LineageSuccessors {
+            store, units, database, ancestors: chain.to_vec(), lineage: tokio::sync::OnceCell::new_with(Some(follows(database, chain))),
+            read: ChainRead::Primary,
+        })
+    }
+
+    /// The successor the database follows on page `page` of `object`.
+    async fn successor(&self, object: &ObjectKey, seal: UnitSeal, page: u32) -> Result<Option<Successor>> {
+        self.0.successor(object, seal, page, ChainRead::Primary).await
+    }
+
+    /// Each page of `object` the database reads from a patch, with the patch page it reads in its place.
+    async fn overlay(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<BTreeMap<u32, PatchPage>> {
+        self.0.overlay(object, seal, pages, ChainRead::Primary).await
+    }
 }
 
 impl LineageSuccessors {
@@ -127,16 +162,7 @@ impl LineageSuccessors {
         } else {
             KeyringRead::Leased
         };
-        Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read }
-    }
-
-    /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved, read
-    /// from the key home past every lease: the erase job and its audit decide which leaf a patch replaces from them.
-    pub(crate) fn resolved(store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Self {
-        Self {
-            store, units, database, ancestors: chain.to_vec(), lineage: tokio::sync::OnceCell::new_with(Some(follows(database, chain))),
-            read: KeyringRead::Fresh,
-        }
+        Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read: ChainRead::Serving(read) }
     }
 
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
@@ -148,7 +174,7 @@ impl LineageSuccessors {
         }).await.map(Vec::as_slice)
     }
 
-    /// `found`, a leased read of `object`'s keyring. Collection punctures what it deletes, so a reader still on a
+    /// `found`, a read of `object`'s keyring. Collection punctures what it deletes, so a reader still on a
     /// collected root meets the puncture first; the object's absence is what lets that read restart.
     async fn leased<T>(&self, object: &ObjectKey, found: rtdb_blob::error::Result<T>) -> Result<T> {
         match found {
@@ -161,18 +187,28 @@ impl LineageSuccessors {
     }
 
     /// The successor the reading database follows on page `page` of `object`.
-    async fn successor(&self, object: &ObjectKey, seal: UnitSeal, page: u32, read: KeyringRead) -> Result<Option<Successor>> {
+    async fn successor(&self, object: &ObjectKey, seal: UnitSeal, page: u32, read: ChainRead) -> Result<Option<Successor>> {
         let lineage = self.lineage().await?;
-        self.leased(object, self.units.keys().successor(object, seal, page, lineage, read).await).await
+        let found = match read {
+            ChainRead::Serving(read) => self.units.keys().successor(object, seal, page, lineage, read).await,
+            ChainRead::Primary => self.units.keys().primary_keyring(object, seal).await
+                .map(|keyring| keyring.successor_for(page, lineage).cloned()),
+        };
+        self.leased(object, found).await
     }
 
     /// Each page of `object` the reading database reads from a patch, with the patch page it reads in its place:
     /// the page its successor names, followed through every successor recorded on that patch page in turn.
-    async fn overlay(&self, object: &ObjectKey, seal: UnitSeal, pages: u32, read: KeyringRead) -> Result<BTreeMap<u32, PatchPage>> {
+    async fn overlay(&self, object: &ObjectKey, seal: UnitSeal, pages: u32, read: ChainRead) -> Result<BTreeMap<u32, PatchPage>> {
         let lineage = self.lineage().await?;
         let mut seals: BTreeMap<ObjectKey, UnitSeal> = BTreeMap::new();
         let mut overlay = BTreeMap::new();
-        for (page, successor) in self.leased(object, self.units.keys().page_successors(object, seal, pages, lineage, read).await).await? {
+        let found = match read {
+            ChainRead::Serving(read) => self.units.keys().page_successors(object, seal, pages, lineage, read).await,
+            ChainRead::Primary => self.units.keys().primary_keyring(object, seal).await
+                .map(|keyring| keyring.page_successors(pages, lineage)),
+        };
+        for (page, successor) in self.leased(object, found).await? {
             let mut at = patch_page(&successor)?;
             for link in 0.. {
                 if link == SUCCESSOR_CHAIN {
@@ -196,7 +232,7 @@ impl LineageSuccessors {
         Ok(overlay)
     }
 
-    async fn follow_with(&self, file: &Arc<publication::File>, read: KeyringRead) -> Result<Option<publication::File>> {
+    async fn follow_with(&self, file: &Arc<publication::File>, read: ChainRead) -> Result<Option<publication::File>> {
         let mut followed: Option<publication::File> = None;
         let mut patch_overlay: Option<BTreeMap<u32, PatchPage>> = None;
         let mut metadata = sealed_object(file.metadata.as_ref())?;
@@ -302,12 +338,19 @@ impl Successors for LineageSuccessors {
         // lease boundaries; once leased reads observe any metadata or page successor, re-resolve
         // both chains fresh so a stale leased keyring never pairs a patched PageDirectory with
         // unpatched data pages (or vice versa).
-        let resolved = if followed.is_some() && self.read != KeyringRead::Fresh {
-            self.follow_with(file, KeyringRead::Fresh).await?
+        let resolved = if followed.is_some() && self.read == ChainRead::Serving(KeyringRead::Leased) {
+            self.follow_with(file, ChainRead::Serving(KeyringRead::Fresh)).await?
         } else {
             followed
         };
         Ok(resolved.map_or_else(|| Arc::clone(file), Arc::new))
+    }
+}
+
+#[async_trait::async_trait]
+impl Successors for PrimarySuccessors {
+    async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
+        self.0.follow(file).await
     }
 }
 
@@ -316,7 +359,8 @@ pub(crate) async fn erase_scope(storage: &ErasureStorage, issuer: Uuid) -> Resul
     ErasePlan::over(storage).scope(issuer).await
 }
 
-/// Every object a successor of `file` keeps reachable, including successive replacements.
+/// Every object a successor of `file` keeps reachable, including successive replacements, as the key home's primary
+/// records them. An object this omits is one collection may delete.
 pub(crate) async fn successor_objects(
     store: &UnitStore, units: &UnitStore, file: &publication::File, historical: bool,
 ) -> Result<Vec<ObjectKey>> {
@@ -327,7 +371,7 @@ pub(crate) async fn successor_objects(
     Ok(follow_successors(store, units, objects, scope).await?.split_off(count))
 }
 
-/// `keys` and every patch and replacement they lead to, read fresh.
+/// `keys` and every patch and replacement they lead to, as the key home's primary records them.
 pub(crate) async fn retirement_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
     follow_successors(store, units, keys, SuccessorWalk::Disposal).await
 }
@@ -347,6 +391,10 @@ fn live_reach_cannot_skip_a_missing_header_that_still_routes_to_a_replacement() 
     assert!(SuccessorWalk::Disposal.permits_missing_header());
 }
 
+/// Walks every link from `keys` as the key home's primary records it. What the walk omits is taken for unreachable, so
+/// no answer of the secondary enters it: an erase whose follow failed is in the primary alone, and the patch it names
+/// is live. While the primary is unreachable the walk refuses `rtdb.storage/key-home-busy` and its caller deletes
+/// nothing; the timer that fired the pass keeps it owed, backs off, escalates, and finishes it once the primary answers.
 async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, scope: SuccessorWalk) -> Result<Vec<ObjectKey>> {
     let historical = scope == SuccessorWalk::Historical;
     let mut seen: BTreeSet<ObjectKey> = keys.iter().cloned().collect();
@@ -359,11 +407,11 @@ async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<Objec
             Err(rtdb_blob::error::Error::MissingObject(_)) if scope.permits_missing_header() => continue,
             Err(error) => return Err(error.into()),
         };
-        let successors = match units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await {
+        let keyring = match units.keys().primary_keyring(&key, header.seal).await {
             Err(rtdb_blob::error::Error::UnitKeyMissing { .. }) if historical => continue,
             result => result?,
         };
-        for (_, successor) in successors {
+        for (_, successor) in keyring.object_successors(header.page_count()) {
             let patch = ObjectKey::new(successor.patch.clone())?;
             if !seen.insert(patch.clone()) { continue; }
             all.push(patch.clone());

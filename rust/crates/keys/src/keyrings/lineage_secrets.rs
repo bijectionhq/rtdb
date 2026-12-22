@@ -9,8 +9,16 @@ use logkeeper_proto::Bucket;
 use super::{LineageId, LineageKey, custody, hex, leases::Leases, page};
 
 /// The two-region key home. Only lineage-key destruction uses the raw bucket deletes.
+///
+/// It answers a read in one of two ways, and the answer's type says which:
+///
+/// - `home` serves. It falls back to the secondary while the primary is unreachable, so an answer may lag the
+///   primary by every change whose follow has not succeeded.
+/// - `primary` decides. It is a one-bucket reader over the primary bucket alone, so it answers what the primary holds
+///   or refuses. Whatever destroys, collects, retires or skips on the strength of a key object reads it here.
 pub struct PublicationKeyHome {
     home: Arc<KeyHome>,
+    primary: RecoveryReplica,
 }
 
 impl PublicationKeyHome {
@@ -20,7 +28,9 @@ impl PublicationKeyHome {
         replica: Arc<dyn Bucket>,
         runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
-        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?) })
+        // The key home exports its one-bucket reader under the name of its first caller, a recovery region.
+        let deciding = RecoveryReplica::open(domain, Arc::clone(&primary))?;
+        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?), primary: deciding })
     }
 
     pub fn storage(&self) -> &Arc<KeyHome> {
@@ -96,6 +106,11 @@ impl LineageSecrets {
 
     pub(super) fn home(&self) -> &KeyHome {
         self.home.storage()
+    }
+
+    /// The primary bucket alone: it never answers from the secondary, and refuses while the primary is unreachable.
+    pub(super) fn primary(&self) -> &RecoveryReplica {
+        &self.home.primary
     }
 
     /// Creates the lineage key or settles the existing key in both buckets.

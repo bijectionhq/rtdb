@@ -7,7 +7,7 @@ use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
-use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRead, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
+use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
@@ -602,10 +602,10 @@ impl<'a> EraseSwap<'a> {
                         let data = reached.iter().find(|object| object.kind == PageKind::Data);
                         let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
                         if !overlay.is_empty() && scope.may_puncture(&original) {
-                            let reader = super::LineageSuccessors::resolved(
+                            let reader = super::PrimarySuccessors::resolved(
                                 Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain,
                             );
-                            let existing = reader.overlay(&original, seal, sealed_pages, KeyringRead::Fresh).await?;
+                            let existing = reader.overlay(&original, seal, sealed_pages).await?;
                             for (&page, target) in &overlay {
                                 if existing.get(&page) == Some(target) { continue; }
                                 let stored = stored.get(&file.meta.object.name)
@@ -638,7 +638,8 @@ impl<'a> EraseSwap<'a> {
                             Some(Reach::Whole) => (0..header.page_count()).collect(),
                             Some(Reach::Untouched) | None => BTreeSet::new(),
                         };
-                        let lost: BTreeSet<u32> = self.storage.units().keys().lost_pages(&original, seal, sealed_pages).await?.into_iter()
+                        let lost: BTreeSet<u32> = self.storage.units().keys().primary_keyring(&original, seal).await?
+                            .lost_pages(sealed_pages).into_iter()
                             .filter(|page| reached_pages.contains(page) && !overlay.contains_key(page)).collect();
                         if !lost.is_empty() {
                             outcome.lost.insert(original, lost);
@@ -879,7 +880,7 @@ impl<'a> EraseSwap<'a> {
 /// Recover only the edge actually introduced by a visible metadata publication.
 /// Later metadata can carry the same page without acquiring the publisher's scope.
 async fn repair_link(
-    reader: &super::LineageSuccessors, stored: &publication::File, selected: &ObjectKey, page: u32,
+    reader: &super::PrimarySuccessors, stored: &publication::File, selected: &ObjectKey, page: u32,
     existing: Option<&PatchPage>, target: &PatchPage, issuer: Uuid, domain: &str,
 ) -> Result<(KeyringId, Successor)> {
     let mut metadata = sealed_object(stored.metadata.as_ref())?;
@@ -887,8 +888,8 @@ async fn repair_link(
     let mut edge = None;
     for _ in 0..super::SUCCESSOR_CHAIN {
         let Some((key, seal, _)) = metadata else { break };
-        let Some(link) = reader.successor(&key, seal, 0, KeyringRead::Fresh).await? else { break };
-        let patch = super::read_metadata_patch(reader.store.as_ref(), &link).await?;
+        let Some(link) = reader.successor(&key, seal, 0).await? else { break };
+        let patch = super::read_metadata_patch(reader.0.store.as_ref(), &link).await?;
         if patch.file.data.is_some() {
             prior = None;
             edge = None;
@@ -903,8 +904,8 @@ async fn repair_link(
         if metadata.as_ref().is_some_and(|(key, _, _)| key == selected) {
             let (ring, link) = edge.ok_or_else(|| super::corrupt("Overlay disagrees with its page predecessor"))?;
             let successor = repair_successor(&link, target, issuer, domain)?;
-            let header = reader.units.header_of(&target.patch).await?;
-            if target.page >= header.page_count() || reader.successor(&target.patch, header.seal, target.page, KeyringRead::Fresh).await?.is_some() {
+            let header = reader.0.units.header_of(&target.patch).await?;
+            if target.page >= header.page_count() || reader.successor(&target.patch, header.seal, target.page).await?.is_some() {
                 return Err(super::corrupt("Overlay repair target is not a terminal page"));
             }
             return Ok((ring, successor));
@@ -933,11 +934,11 @@ fn puncture(scope: &PunctureScope, object: &ObjectKey, pages: BTreeSet<u32>, who
     }
 }
 
-/// The successors page `page` of `object` holds now, read past every lease: what the swap that records a successor
+/// The successors page `page` of `object` holds now in the key home's primary: what the swap that records a successor
 /// on it requires it still to hold. Refuses [`SUCCESSOR_MOVED`] where one is scoped to `follows`, since the view
 /// that chose this leaf would have followed it.
 pub(super) async fn successors_over(units: &UnitStore, object: &ObjectKey, seal: UnitSeal, page: u32, follows: &[[u8; 16]]) -> Result<BTreeSet<Successor>> {
-    let over: BTreeSet<Successor> = units.keys().fresh_successors(object, seal, page).await?.into_iter().collect();
+    let over: BTreeSet<Successor> = units.keys().primary_keyring(object, seal).await?.successors(page).cloned().collect();
     if over.iter().any(|successor| follows.contains(&successor.scope)) {
         return Err(Anomaly::from_code(SUCCESSOR_MOVED,
             format!("Page {page} of {object} gained a successor its reader follows since the erase read it")));
@@ -1209,7 +1210,7 @@ async fn skewed_rings_rebuild_above_the_highest_floor_and_recheck_a_raced_close(
     let (first, published) = &targets[0];
     let edit = &published.edits[0];
     assert!(!edit.punctures());
-    assert_eq!(units.keys().fresh_successors(&edit.object, edit.seal, 0).await.unwrap(), vec![link]);
+    assert_eq!(units.keys().primary_keyring(&edit.object, edit.seal).await.unwrap().successors(0).cloned().collect::<Vec<_>>(), vec![link]);
     units.keys().close_swaps(*first, generation).await.unwrap().unwrap();
     assert!(matches!(units.erase(*first, generation, &published.edits).await,
         Err(rtdb_blob::error::Error::SwapGenerationClosed { closed_through: 26, .. })));

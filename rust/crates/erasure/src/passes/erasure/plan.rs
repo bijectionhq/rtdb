@@ -25,7 +25,7 @@ use {
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-use super::{ErasureIncident, LineageSuccessors, content::FileContent, data_key};
+use super::{ErasureIncident, PrimarySuccessors, content::FileContent, data_key};
 use crate::ErasureStorage;
 use super::super::collection;
 
@@ -527,7 +527,7 @@ impl<'a> ErasePlan<'a> {
         let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
         let lost = lineage::loss_links(store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
         let chain = lineage::through_losses(database, ancestors, &lost);
-        let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
+        let successors = PrimarySuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
         Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, chain }))
     }
@@ -590,7 +590,7 @@ impl<'a> ErasePlan<'a> {
             let root = root_ref(owner, Lsn(through), digest);
             if root == member.root { continue; }
             let installed = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(owner).await?, Arc::clone(&cache), self.storage.head_codec()).await?;
-            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));
+            let successors = Arc::new(PrimarySuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }
         Ok(catalogs)

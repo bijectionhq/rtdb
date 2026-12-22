@@ -407,7 +407,7 @@ impl<'a> ErasureAudit<'a> {
 
     /// What the metadata patches of `issuer`'s erases took out of the views of `file`, an original: walking every
     /// successor recorded on the first page of its metadata and of each metadata a patch put in its place, in any scope
-    /// and read fresh, each metadata object such a patch replaced and each derived object in the catalog built over the
+    /// and read from the key home's primary, each metadata object such a patch replaced and each derived object in the catalog built over the
     /// replaced [`OwnerView`] (X8''', X8'''').
     pub(super) async fn replaced_by(&self, issuer: Uuid, file: &publication::File) -> Result<Replaced> {
         let mut replaced = Replaced::default();
@@ -426,7 +426,7 @@ impl<'a> ErasureAudit<'a> {
             } else {
                 OwnerView::Patched { metadata_key: metadata.to_string() }
             };
-            for successor in self.storage.units().keys().fresh_successors(&metadata, seal, 0).await? {
+            for successor in self.storage.units().keys().primary_keyring(&metadata, seal).await?.successors(0) {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
                 let next = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
                 let next_sections = SectionKeys::of(&patch.file)?;
