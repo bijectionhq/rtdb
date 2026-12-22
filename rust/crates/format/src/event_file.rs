@@ -169,13 +169,6 @@ impl EventFile {
             Self::Parquet(_) => None,
         }
     }
-
-    pub fn as_parquet(&self) -> Option<&ParquetEventFile> {
-        match self {
-            Self::Parquet(file) => Some(file),
-            Self::Arrow(_) => None,
-        }
-    }
 }
 
 /// Reads the first 6 bytes of `reader` to sniff Arrow IPC (`ARROW1`) or Parquet (`PAR1`) magic,

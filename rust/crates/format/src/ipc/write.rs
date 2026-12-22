@@ -426,21 +426,6 @@ impl<W: Write> ArrowFileWriter<W> {
         self.write_page(page)
     }
 
-    /// Returns the exact file range and digest of a dictionary-free record page.
-    pub fn write_hashed_page(&mut self, page: &RecordBatch) -> Result<(Range<u64>, [u8; 32])> {
-        if dictionary_count(page.schema_ref())? != 0 {
-            return Err(invalid("Arrow page hashing requires a dictionary-free schema"));
-        }
-        let sink = self.writer.sink();
-        let start = sink.position;
-        sink.page_sha256 = Some(sha2::Digest::new());
-        let written = self.write(page);
-        let sink = self.writer.sink();
-        let hash = sink.page_sha256.take().expect("page hashing is active");
-        written?;
-        Ok((start..sink.position, sha2::Digest::finalize(hash).into()))
-    }
-
     /// Writes a compact event page, charging IPC scratch through the write.
     pub fn write_event_page(&mut self, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let bound = page.columns().iter().try_fold(schema_translation_bound(page.schema_ref())?, |bytes, column| {
@@ -551,10 +536,6 @@ impl RowStreamEncoder {
         let schema = retained_stream_schema_bound(&self.schema)?;
         let frame = allocation_add(schema, self.schema_frame.capacity())?;
         allocation_add(std::mem::size_of::<Self>(), frame)
-    }
-
-    pub fn has_dictionaries(&self) -> bool {
-        self.dictionaries != 0
     }
 
     /// Encodes a row's dictionary and record frames. A complete stream also needs its schema and end marker.

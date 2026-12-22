@@ -165,56 +165,6 @@ impl Mover {
         self.hand_over(db_id, &candidate, budget).await
     }
 
-    /// Two-phase planned move to `node`: runs Phase 1 pre-warm on `pre_warm` while this node continues serving
-    /// writes with zero interruption, then performs Phase 2 atomic fence and `SealHandoff` once `PreWarmReady`
-    /// arrives. If Phase 1 fails or cancels, this node never fences and continues serving undisturbed.
-    pub async fn move_to_prewarmed(
-        &self,
-        db_id: DatabaseId,
-        node: &str,
-        pre_warm: &dyn PreWarmPort,
-        config: PreWarmConfig,
-        cancel: CancellationToken,
-    ) -> Result<PreWarmReady> {
-        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
-        let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget).await.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::MOVE_TO, format!("{node} advertises no member record"))
-        })?;
-        self.hand_over_prewarmed(db_id, &candidate, pre_warm, config, cancel).await
-    }
-
-    /// Two-phase planned handoff to `candidate`: Phase 1 warms the target's read-only tail follower to `head - ε`
-    /// while this node still serves writes; only after [`PreWarmReady`] (and if uncancelled) does Phase 2 fence
-    /// this writer — strictly verifying that this node still holds `ready`'s exact `(predecessor_epoch, segment)`
-    /// under the database turn — and ask `candidate` to seal the successor epoch.
-    pub async fn hand_over_prewarmed(
-        &self,
-        db_id: DatabaseId,
-        candidate: &WriterPeer,
-        pre_warm: &dyn PreWarmPort,
-        config: PreWarmConfig,
-        cancel: CancellationToken,
-    ) -> Result<PreWarmReady> {
-        let ready = pre_warm
-            .pre_warm(db_id, config, cancel.clone())
-            .await
-            .map_err(|abort| abort.into_anomaly(db_id))?;
-        if cancel.is_cancelled() {
-            return Err(PreWarmAbort::Cancelled.into_anomaly(db_id));
-        }
-        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
-        self.hand_over_for(
-            db_id,
-            candidate,
-            budget,
-            crate::lifecycle::acts::MoveFenceTarget::ExpectedTenure {
-                writer_epoch: ready.predecessor_epoch,
-                segment: ready.segment,
-            },
-        ).await?;
-        Ok(ready)
-    }
-
     pub(crate) async fn prune_history_here(&self, db: Db, parked: bool) -> Result<()> {
         self.residency.prune_history(db, parked).await
     }
