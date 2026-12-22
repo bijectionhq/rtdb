@@ -15,6 +15,7 @@ pub mod fsst;
 pub mod derived;
 pub mod diagnostic;
 pub mod entity_history;
+pub mod held;
 pub mod hll;
 pub mod ipc;
 mod ipc_decimal;

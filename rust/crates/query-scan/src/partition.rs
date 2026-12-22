@@ -19,7 +19,7 @@ use rtdb_value::cell::{Cell};
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
-use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, labels::ReadVisibility, timestamp::Timestamp, value::Value};
+use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, labels::ReadVisibility, timestamp::Timestamp, value::Value, zone::ZoneId};
 use rtdb_format::table_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, Head, IidScope, JoinFilterHeaders, JoinFilterObservation,
@@ -113,6 +113,8 @@ pub trait ScanEvaluator: BatchWork + Clone + Send + 'static {
 
     fn cancellation(&self) -> Option<[&CancellationToken; 2]> { None }
 
+    /// The session zone, in which `select_filter` places dates and local timestamps.
+    fn zone(&self) -> ZoneId;
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value>;
     async fn select_filter(&self, filter: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection>;
 }
@@ -524,7 +526,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         let execution = &self.read.evaluator;
         let seed = self.read.snapshot.stats_seed();
-        let predicate_test = PageTest::for_scan(&self.read.scan, seed, |expression| async move {
+        let predicate_test = PageTest::for_scan(&self.read.scan, seed, execution.zone(), |expression| async move {
             execution.evaluate_constant(expression).await
         }).await?;
         let visibility_test = PageTest::for_visibility(&self.visibility, seed);
@@ -1549,6 +1551,7 @@ mod pruning_tests {
     impl ScanEvaluator for TestEval {
         type Narrowing = TestNarrow;
         type Filter = TestFilter;
+        fn zone(&self) -> ZoneId { ZoneId::utc() }
         async fn evaluate_constant(&self, expr: &Expr) -> Result<Value> {
             Ok(match expr { Expr::Literal(v) => v.clone(), _ => Value::Null })
         }

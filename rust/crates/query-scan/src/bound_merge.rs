@@ -274,6 +274,7 @@ mod tests {
     impl ScanEvaluator for DummyEval {
         type Narrowing = DummyNarrowing;
         type Filter = DummyFilter;
+        fn zone(&self) -> rtdb_value::zone::ZoneId { rtdb_value::zone::ZoneId::utc() }
         async fn evaluate_constant(&self, _: &rtdb_plan::Expr) -> Result<Value> { Ok(Value::Null) }
         async fn select_filter(&self, _: &Self::Filter, _: &ColumnBatch) -> Result<rtdb_columnar::PredicateSelection> {
             unreachable!()

@@ -441,6 +441,7 @@ verification/rtdb/shells/oidc-proof-lifetime.json	-	shell	keep	eg-w8-access	Conf
 verification/rtdb/shells/oidc-validity.json	-	shell	keep	eg-w8-access	OIDC proves audience, issuer and validity before admission [rtdb-auth]	design	active
 verification/rtdb/shells/ordered-principal-revocations.json	-	shell	keep	eg-w8-access	Ready revocations fence later writer decisions [rtdb-writer]	design	active
 verification/rtdb/shells/ordered-stage-time.json	-	shell	keep	r-w5-compaction	Stage work and section requests use the same timed projection admission [rtdb-maintenance]	design	active
+verification/rtdb/shells/page-exclusion.json	-	shell	keep	r-w4-query	a page is skipped only when no row on it can satisfy the predicate, and an unknown bound excludes nothing [rtdb-format, rtdb-query-scan, rtdb-query-operators]	design	active
 verification/rtdb/shells/peer-io-lifetime.json	-	shell	keep	r-w6-tenure	Peer work stays within both the admitted tick and wall cutoff [rtdb-net]	design	active
 verification/rtdb/shells/persisted-carrier-freeze.json	-	shell	keep	r-w2-fold	A frozen Stage advances time without changing its logical root [rtdb-tx]	design	active
 verification/rtdb/shells/public-health.json	-	shell	keep	eg-multi-serve	The public health listener receives only its probe shutdown scope [rtdb-host]	design	active

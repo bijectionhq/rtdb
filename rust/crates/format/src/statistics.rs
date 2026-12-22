@@ -1,5 +1,5 @@
 use rtdb_value::ordered::StructFields;
-use std::{collections::BTreeMap, ops::Range, sync::Arc};
+use std::{collections::BTreeMap, ops::{Bound, Range}, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BooleanArray, FixedSizeListArray, Float64Array, Int32Array, Int64Array,
@@ -13,7 +13,7 @@ use arrow_buffer::{
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, value::Value};
 
-use crate::bloom::BloomFilter;
+use crate::{bloom::BloomFilter, held::Held};
 
 enum Mask {
     All,
@@ -84,15 +84,19 @@ pub const BYTE_BOUND_PREFIX: usize = 64;
 
 /// Whether a page whose byte column has `bounds` may hold a value in `[lo, hi)`, an empty `hi` leaving it unbounded.
 pub fn byte_bounds_meet((min, max): (&[u8], &[u8]), lo: &[u8], hi: &[u8]) -> bool {
-    let lo = &lo[..lo.len().min(BYTE_BOUND_PREFIX)];
-    lo <= max && (hi.is_empty() || min < hi)
+    Held::Within(min, max).may_meet(
+        Bound::Included(byte_bound_prefix(lo)), if hi.is_empty() { Bound::Unbounded } else { Bound::Excluded(hi) },
+    )
 }
 
 /// Whether a page whose byte column has `bounds` may hold a value equal to `target`.
 pub fn byte_bounds_contain((min, max): (&[u8], &[u8]), target: &[u8]) -> bool {
-    let prefix = &target[..target.len().min(BYTE_BOUND_PREFIX)];
-    min <= prefix && prefix <= max
+    let prefix = byte_bound_prefix(target);
+    Held::Within(min, max).may_meet(Bound::Included(prefix), Bound::Included(prefix))
 }
+
+/// The part of a value that a stored prefix bound can be compared with.
+pub fn byte_bound_prefix(value: &[u8]) -> &[u8] { &value[..value.len().min(BYTE_BOUND_PREFIX)] }
 
 fn byte_cell(array: &dyn Array, row: usize) -> Option<&[u8]> {
     if array.is_null(row) { return None; }
@@ -222,9 +226,9 @@ fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, ma
         }
     };
     for (name, (min, max)) in statistics.numeric {
-        statistics.flavours.insert(name.into(), Flavour::Bounds(
-            (min != f64::INFINITY).then_some(min), (max != f64::NEG_INFINITY).then_some(max),
-        ));
+        // The untouched extrema are the only ones out of order. An infinite value is an extremum like any other.
+        let unseen = min > max;
+        statistics.flavours.insert(name.into(), Flavour::Bounds((!unseen).then_some(min), (!unseen).then_some(max)));
     }
     if statistics.bytes_seen {
         statistics.flavours.insert("bytes".into(), Flavour::Bytes(statistics.bloom, statistics.byte_bounds));
@@ -465,6 +469,19 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
             };
             let child = write_column(element, values.as_ref(), false, blooms, &Mask::All, output, base, depth + 1)?;
             let name = if field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == rtdb_columnar::ExtensionType::Set.name()) { "set" } else { "list" };
+            // Two list legs, such as a list and a fixed-size list, share a name. Neither element summary covers the
+            // other's elements, so the pair is summarized by its count alone.
+            let child = match statistics.flavours.get(name) {
+                Some(Flavour::Child(first)) => {
+                    let elements = |index: i32| output[(index - base) as usize].count;
+                    let count = elements(*first).saturating_add(elements(child));
+                    let merged = i32::try_from(output.len()).ok().and_then(|index| index.checked_add(base))
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, "Metadata child index overflow"))?;
+                    output.push(ColumnSummary { name: element.name().clone(), root: false, count, flavours: StructFields::default() });
+                    merged
+                }
+                _ => child,
+            };
             statistics.flavours.insert(name.into(), Flavour::Child(child));
             return Ok(());
         }

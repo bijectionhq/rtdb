@@ -97,6 +97,19 @@
 -- A named window definition belongs to its SELECT and may inherit an earlier definition in that SELECT.
 
 
+---- Page exclusion
+
+-- A scan may skip a page only if no row on it can satisfy the predicate under the engine's own comparison.
+-- A bound excludes only by a proven separation, and an unknown bound excludes nothing.
+-- An ordering between two kinds of value follows the order of kinds, so a page holding another kind stays eligible.
+-- Dates and local timestamps are placed in the session zone, and page bounds are wide enough for every zone offset.
+-- One instant recorded in two units may round to two bounds, and that difference excludes nothing.
+-- Text, keywords, binary values and UUIDs compare with each other as signed bytes, for which no page bound exists.
+-- A URI equals its other spellings, so its bytes exclude nothing.
+-- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
+-- The key filter of a join covers byte values only and excludes no page holding another kind.
+
+
 ---- Relational rewrites
 
 -- An inner join can infer a literal equality for another column in the same equality class when the bound types share an exact equality domain.

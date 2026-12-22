@@ -15,6 +15,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, StatsSeed}, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
 
 use crate::{
+    held::Held,
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
     page_directory::PageDirectory,
     run_index::{self, PointDirectory, PointNode, RunIndexRef, StatisticsReader},
@@ -25,7 +26,7 @@ const PAGE_DIRECTORY: &str = "rtdb.page_directory";
 /// The file's column sketches: by column name, the union over its pages of [`crate::hll::from_event_batch`].
 const COLUMN_SKETCHES: &str = "rtdb.column_sketches";
 
-pub use crate::statistics::{BYTE_BOUND_PREFIX, byte_bounds_contain, byte_bounds_meet, column_metadata, columns_for_event_page};
+pub use crate::statistics::{BYTE_BOUND_PREFIX, byte_bound_prefix, byte_bounds_contain, byte_bounds_meet, column_metadata, columns_for_event_page};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MetadataNode {
@@ -189,6 +190,25 @@ impl<'a> StatisticCell<'a> {
         }
     }
 
+    fn any_field(self, mut test: impl FnMut(&str, Self) -> bool) -> bool {
+        match self {
+            Self::Value(Value::Struct(fields)) => fields.iter().any(|(name, value)| test(name, Self::Value(value))),
+            Self::Value(_) => false,
+            Self::Arrow(cell) => cell.structure().is_some_and(|mut children| children.any(|child| test(child.field.name(), Self::Arrow(child)))),
+            Self::Record(records, row) => records.fields().iter().zip(records.columns())
+                .any(|(field, array)| test(field.name(), Self::Arrow(ArrowCell { field, array: array.as_ref(), row }))),
+        }
+    }
+
+    /// An unreadable cell counts as present, so it can never prove that a kind is missing.
+    fn is_present(self) -> bool {
+        match self {
+            Self::Value(value) => !matches!(value, Value::Null | Value::Undefined),
+            Self::Arrow(cell) => !cell.is_null().unwrap_or(false),
+            Self::Record(..) => true,
+        }
+    }
+
     fn primitive<A: Array + 'static>(self) -> Option<(&'a A, usize)> {
         let Self::Arrow(cell) = self else { return None; };
         let ArrowCell { field, array, row } = cell.physical().ok()?;
@@ -217,6 +237,39 @@ impl<'a> ColumnStatistics<'a> {
             StatisticCell::Value(Value::I64(value)) => Some(*value),
             cell => cell.primitive::<arrow_array::Int64Array>().map(|(values, row)| values.value(row)),
         }
+    }
+
+    /// The column's `numbers`, `date-times`, `times-of-day` or `durations` on the page, on the summary's scale.
+    pub fn numeric(self, flavour: &str) -> Held<f64> {
+        if let Some(held) = self.unrecorded_kind(flavour) { return held; }
+        match (self.bound(flavour, "min"), self.bound(flavour, "max")) {
+            (Some(min), Some(max)) => Held::Within(min, max),
+            _ => Held::Unbounded,
+        }
+    }
+
+    /// The column's byte-backed values on the page, as their prefixes of `BYTE_BOUND_PREFIX` bytes.
+    pub fn bytes(self) -> Held<&'a [u8]> {
+        if let Some(held) = self.unrecorded_kind("bytes") { return held; }
+        self.byte_bounds().map_or(Held::Unbounded, |(min, max)| Held::Within(min, max))
+    }
+
+    /// What the summary says of a kind without reading its bounds: a summary that records some kind records them all.
+    fn unrecorded_kind<B>(self, flavour: &str) -> Option<Held<B>> {
+        if self.count() == Some(0) { return Some(Held::Absent); }
+        if self.0.field(flavour).is_some_and(StatisticCell::is_present) { return None; }
+        Some(if self.any_kind(|_| true) { Held::Absent } else { Held::Unbounded })
+    }
+
+    /// Whether the column may hold a value of the kind on the page.
+    pub fn may_hold(self, flavour: &str) -> bool { !matches!(self.unrecorded_kind::<()>(flavour), Some(Held::Absent)) }
+
+    /// Whether every value of the column on the page is of one kind, so that the kind's summary covers all of them.
+    pub fn holds_only(self, flavour: &str) -> bool { !self.any_kind(|kind| kind != flavour) }
+
+    fn any_kind(self, mut test: impl FnMut(&str) -> bool) -> bool {
+        self.0.any_field(|name, cell| !matches!(name, "col-name" | "root-col?" | "count" | "redacted?")
+            && test(name) && cell.is_present())
     }
 
     pub fn bound(self, flavour: &str, key: &str) -> Option<f64> {

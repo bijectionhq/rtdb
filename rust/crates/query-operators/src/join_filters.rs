@@ -289,8 +289,8 @@ impl Pushdowns {
                 continue;
             }
             let Some(column) = columns.root_column(&field.name) else { return Ok(false); };
-            // A mixed column's persisted byte Bloom does not cover its Date64 leg.
-            if rtdb_columnar::may_have_date64(&field.data_type) { continue; }
+            // The persisted Bloom covers the column's byte values, so a page with any other kind can match outside it.
+            if !column.holds_only("bytes") { continue; }
             if let Some(bytes) = column.bloom() {
                 let _reservation = memory.reserve(bytes.len().checked_mul(8).and_then(|bytes| bytes.checked_add(1 << 20)).ok_or_else(size_error)?)?;
                 if !bloom.filter.intersects(&BloomFilter::from_bytes(bytes)?) { return Ok(false); }
@@ -815,7 +815,12 @@ mod tests {
         let page = LeafColumns::new(vec![Value::Struct(StructFields::from([
             ("col-name".into(), Value::Utf8("d".into())),
             ("root-col?".into(), Value::Bool(true)),
-            ("bloom".into(), Value::Binary(BloomFilter::default().to_bytes().unwrap())),
+            ("bytes".into(), Value::Struct(StructFields::from([
+                ("bloom".into(), Value::Binary(BloomFilter::default().to_bytes().unwrap())),
+            ]))),
+            ("date-times".into(), Value::Struct(StructFields::from([
+                ("min".into(), Value::F64(-86_400.0)), ("max".into(), Value::F64(-86_400.0)),
+            ]))),
         ]))]);
         let stats = page.statistics().unwrap();
         let field = Field { id: ColumnId(0), name: "d".into(), qualifier: None, qualified_only: false, unnamed: false,

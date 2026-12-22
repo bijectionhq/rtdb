@@ -1,0 +1,49 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/held.rs"
+      ],
+      "require": {
+        "an absent kind excludes and an unknown bound does not": "Self::Absent\\ =>\\ return\\ false,\\s*Self::Unbounded\\ =>\\ return\\ true,",
+        "only a proven separation excludes": "Bound::Included\\(least\\)\\ =>\\ high\\ <\\ least,\\s*Bound::Excluded\\(least\\)\\ =>\\ high\\ <=\\ least,(?s:.*?)Bound::Included\\(greatest\\)\\ =>\\ low\\ >\\ greatest,\\s*Bound::Excluded\\(greatest\\)\\ =>\\ low\\ >=\\ greatest,(?s:.*?)!\\(below\\ \\|\\|\\ above\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/metadata.rs"
+      ],
+      "require": {
+        "a page without the bound of a recorded kind is unbounded": "\\(Some\\(min\\),\\ Some\\(max\\)\\)\\ =>\\ Held::Within\\(min,\\ max\\),\\s*_\\ =>\\ Held::Unbounded,",
+        "a kind is absent only when the page records other kinds or no value": "if\\ self\\.count\\(\\)\\ ==\\ Some\\(0\\)\\ \\{\\ return\\ Some\\(Held::Absent\\);\\ \\}\\s*if\\ self\\.0\\.field\\(flavour\\)\\.is_some_and\\(StatisticCell::is_present\\)\\ \\{\\ return\\ None;\\ \\}\\s*Some\\(if\\ self\\.any_kind\\(\\|_\\|\\ true\\)\\ \\{\\ Held::Absent\\ \\}\\ else\\ \\{\\ Held::Unbounded\\ \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/statistics.rs"
+      ],
+      "require": {
+        "an infinite extremum is recorded": "let\\ unseen\\ =\\ min\\ >\\ max;\\s*statistics\\.flavours\\.insert\\(name\\.into\\(\\),\\ Flavour::Bounds\\(\\(!unseen\\)\\.then_some\\(min\\),\\ \\(!unseen\\)\\.then_some\\(max\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/page_metadata.rs"
+      ],
+      "require": {
+        "an ordering keeps a page that holds another kind": "if\\ \\*ordering\\ \\&\\&\\ !column\\.holds_only\\(flavour\\)\\ \\{\\ return\\ Ok\\(column\\.count\\(\\)\\ !=\\ Some\\(0\\)\\);\\ \\}",
+        "a placed date-time is compared beyond every zone offset": "if\\ placed\\ \\{\\ rounding\\ \\+\\ ZONE_SLACK\\ \\}\\ else\\ \\{\\ rounding\\ \\}",
+        "bytes of two kinds have no stored order": "\\|leg\\|\\ is_byte_backed\\(leg\\)\\ \\&\\&\\ !same_byte_kind\\(leg,\\ \\&value\\)",
+        "a spelling of a URI excludes nothing": "Value::Uri\\(_\\)\\ =>\\ Self::Always,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-operators/src/join_filters.rs"
+      ],
+      "require": {
+        "a join key filter excludes only pages its Bloom covers": "if\\ !column\\.holds_only\\(\"bytes\"\\)\\ \\{\\ continue;\\ \\}"
+      }
+    }
+  ]
+}

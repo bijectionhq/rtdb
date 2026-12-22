@@ -2,13 +2,14 @@
 //! together with visibility-label and erasure-unit pruning tests over leaf statistics and `RTDBDIR3` zone maps.
 //! A test that returns false proves that no row of the page satisfies the scan predicates or visibility scope.
 
-use std::future::Future;
+use std::{future::Future, ops::Bound};
 use rtdb_columnar::may_have_date64;
 
 use rtdb_format::{
     SystemColumn,
     bloom::{BLOOM_K, BloomFilter},
-    metadata::{BYTE_BOUND_PREFIX, LeafStatistics, byte_bounds_contain},
+    held::Held,
+    metadata::{BYTE_BOUND_PREFIX, ColumnStatistics, LeafStatistics, byte_bound_prefix},
     trie::TemporalSummary,
     zone_map::{FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, PageZoneMap, label_bit},
 };
@@ -16,15 +17,22 @@ use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};
 use rtdb_value::{
     error::Result,
     id::StatsSeed,
+    logical::{LogicalType, ScalarType},
     time::EventHeader,
     unit_digest::UnitDigest,
     value::Value,
+    zone::{FixedOffset, ZoneId},
 };
 
 use crate::{RowVisibility, coverage::{COL_PLACE, COL_UNITS}};
 
+/// How far, in seconds, a session zone can move two date-times apart from their distance in UTC: a date or local
+/// timestamp becomes an instant at one of the zone's offsets, and each offset is at most eighteen hours.
+const ZONE_SLACK: f64 = 36.0 * 3_600.0;
+
+/// What a comparison needs to know about its column and session besides the page.
 #[derive(Clone, Copy)]
-pub enum Extremum { Min, Max }
+struct Compared<'a> { name: &'a str, data_type: &'a LogicalType, zone: ZoneId }
 
 /// A passive value built once per scan, with its constant operands already evaluated.
 pub enum PageTest {
@@ -32,8 +40,9 @@ pub enum PageTest {
     Never,
     All(Vec<PageTest>),
     Any(Vec<PageTest>),
-    /// Rounded extrema can rule out a page only on strict separation.
-    Bound { column: String, flavour: &'static str, extremum: Extremum, value: f64, may_have_legacy_date64: bool },
+    /// The closed range that holds every accepted number, date-time, time or duration on the summary's rounded scale.
+    /// An `ordering` accepts values of other kinds too, because the engine orders kinds among themselves.
+    Numeric { column: String, flavour: &'static str, least: f64, greatest: f64, ordering: bool, may_have_legacy_date64: bool },
     /// Ordered comparison `column op value` over a root byte-backed column's truncated prefix bounds.
     ByteRange { column: String, op: BinaryOp, value: Vec<u8> },
     /// Equality probe over a root byte-backed column's prefix bounds and Bloom filter.
@@ -50,10 +59,11 @@ pub enum PageTest {
 
 impl PageTest {
     /// `seed` is the stats seed the scanned database's meta-file blooms were written under.
-    pub async fn for_scan<'scan, F>(scan: &'scan Scan, seed: StatsSeed, evaluate: impl Fn(&'scan Expr) -> F) -> Result<Self>
+    /// `zone` is the session zone, in which the residual filter places dates and local timestamps.
+    pub async fn for_scan<'scan, F>(scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: impl Fn(&'scan Expr) -> F) -> Result<Self>
     where F: Future<Output = Result<Value>> {
         let mut tests = Vec::with_capacity(scan.predicates.len());
-        for predicate in &scan.predicates { tests.push(Box::pin(Self::build(predicate, scan, seed, &evaluate)).await?); }
+        for predicate in &scan.predicates { tests.push(Box::pin(Self::build(predicate, scan, seed, zone, &evaluate)).await?); }
         Ok(Self::all(tests))
     }
 
@@ -113,7 +123,7 @@ impl PageTest {
         Self::any(tests)
     }
 
-    async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
+    async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
     where F: Future<Output = Result<Value>> {
         let column_of = |expr: &Expr| match expr {
             Expr::Column { id, .. } => scan.columns.iter().find(|field| field.id == *id)
@@ -125,24 +135,22 @@ impl PageTest {
             Expr::In { expr, values, negated: false } => {
                 let Some(column) = column_of(expr) else { return Ok(Self::Always) };
                 if !values.iter().all(is_constant) { return Ok(Self::Always); }
-                let may_have_legacy_date64 = may_have_date64(&column.data_type);
+                let compared = Compared { name: &column.name, data_type: &column.data_type, zone };
                 let mut tests = Vec::with_capacity(values.len());
                 for item in values {
                     let value = evaluate(item).await?;
                     if matches!(value, Value::Null | Value::Undefined) {
                         tests.push(Self::Never);
                     } else {
-                        tests.push(Self::comparison(
-                            BinaryOp::Eq, column.name.clone(), value, true, may_have_legacy_date64, seed,
-                        )?);
+                        tests.push(Self::comparison(BinaryOp::Eq, compared, value, true, seed)?);
                     }
                 }
                 Ok(Self::any(tests))
             }
             Expr::Binary { op, left, right } => match op {
                 BinaryOp::And | BinaryOp::Or => {
-                    let left = Box::pin(Self::build(left, scan, seed, evaluate)).await?;
-                    let right = Box::pin(Self::build(right, scan, seed, evaluate)).await?;
+                    let left = Box::pin(Self::build(left, scan, seed, zone, evaluate)).await?;
+                    let right = Box::pin(Self::build(right, scan, seed, zone, evaluate)).await?;
                     Ok(if *op == BinaryOp::And { Self::all(vec![left, right]) } else { Self::any(vec![left, right]) })
                 }
                 BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => {
@@ -152,8 +160,7 @@ impl PageTest {
                         _ => return Ok(Self::Always),
                     };
                     let value = evaluate(value).await?;
-                    let may_have_legacy_date64 = may_have_date64(&column.data_type);
-                    Self::comparison(*op, column.name.clone(), value, column_first, may_have_legacy_date64, seed)
+                    Self::comparison(*op, Compared { name: &column.name, data_type: &column.data_type, zone }, value, column_first, seed)
                 }
                 _ => Ok(Self::Always),
             },
@@ -161,35 +168,36 @@ impl PageTest {
         }
     }
 
-    fn comparison(op: BinaryOp, column: String, value: Value, column_first: bool, may_have_legacy_date64: bool, seed: StatsSeed) -> Result<Self> {
-        use {BinaryOp as B, Extremum::*};
-        let bound = |extremum| match meta_double(&value) {
-            Some((flavour, value)) => Self::Bound { column: column.clone(), flavour, extremum, value, may_have_legacy_date64 },
-            None => Self::Always,
+    /// The test of `column op value`, or of `value op column`.
+    fn comparison(op: BinaryOp, compared: Compared<'_>, value: Value, column_first: bool, seed: StatsSeed) -> Result<Self> {
+        use BinaryOp as B;
+        let column = compared.name.to_owned();
+        let op = match (op, column_first) {
+            (B::Lt, false) => B::Gt,
+            (B::LtEq, false) => B::GtEq,
+            (B::Gt, false) => B::Lt,
+            (B::GtEq, false) => B::LtEq,
+            (op, _) => op,
         };
-        let byte_range = |normalized_op| match ordered_bytes(&value) {
-            Some(bytes) => Self::ByteRange { column: column.clone(), op: normalized_op, value: bytes.to_vec() },
-            None => Self::Always,
-        };
-        Ok(match (op, column_first) {
-            (B::Lt, true) => if ordered_bytes(&value).is_some() { byte_range(B::Lt) } else { bound(Min) },
-            (B::LtEq, true) => if ordered_bytes(&value).is_some() { byte_range(B::LtEq) } else { bound(Min) },
-            (B::Gt, true) => if ordered_bytes(&value).is_some() { byte_range(B::Gt) } else { bound(Max) },
-            (B::GtEq, true) => if ordered_bytes(&value).is_some() { byte_range(B::GtEq) } else { bound(Max) },
-            (B::Lt, false) => if ordered_bytes(&value).is_some() { byte_range(B::Gt) } else { bound(Max) },
-            (B::LtEq, false) => if ordered_bytes(&value).is_some() { byte_range(B::GtEq) } else { bound(Max) },
-            (B::Gt, false) => if ordered_bytes(&value).is_some() { byte_range(B::Lt) } else { bound(Min) },
-            (B::GtEq, false) => if ordered_bytes(&value).is_some() { byte_range(B::LtEq) } else { bound(Min) },
-            _ if byte_slice(&value).is_some() => {
-                let bytes = byte_slice(&value).expect("checked above").to_vec();
-                let positions = BloomFilter::byte_value_positions(&value, seed)?;
-                Self::ByteEq { column, bytes, positions }
+        if op != B::Eq {
+            if let Some(bytes) = ordered_bytes(&value) {
+                // Two kinds of bytes compare as signed bytes, which no stored bound orders.
+                return Ok(if compared.data_type.any_scalar_leg(|leg| is_byte_backed(leg) && !same_byte_kind(leg, &value)) {
+                    Self::Always
+                } else {
+                    Self::ByteRange { column, op, value: bytes.to_vec() }
+                });
             }
-            (B::Eq, _) if matches!(&value, Value::List(_) | Value::FixedSizeList(_)) => {
-                let (Value::List(items) | Value::FixedSizeList(items)) = &value else { unreachable!() };
+            return Ok(Self::numeric(op, compared, &value));
+        }
+        Ok(match &value {
+            // A URI equals every other spelling of itself, and the page records spellings.
+            Value::Uri(_) => Self::Always,
+            Value::List(items) | Value::FixedSizeList(items) => {
                 let is_units = column == COL_UNITS;
                 let mut tests = Vec::new();
                 for item in items.iter() {
+                    if matches!(item.as_ref(), Value::Uri(_)) { continue; }
                     if let Some(bytes) = byte_slice(item.as_ref()) {
                         let positions = BloomFilter::byte_value_positions(item.as_ref(), seed)?;
                         let unit_digest = (is_units && matches!(item.as_ref(), Value::Binary(_)))
@@ -204,12 +212,34 @@ impl PageTest {
                 }
                 Self::all(tests)
             }
-            _ => {
-                let mut tests = vec![bound(Min), bound(Max)];
-                if column_first { if let Some(leg) = presence_leg(&value) { tests.push(Self::Presence { column, leg }); } }
-                Self::all(tests)
-            }
+            value => match (byte_slice(value), presence_leg(value)) {
+                (Some(bytes), _) => Self::ByteEq { column, bytes: bytes.to_vec(), positions: BloomFilter::byte_value_positions(value, seed)? },
+                (None, Some(leg)) => Self::Presence { column, leg },
+                (None, None) => Self::numeric(op, compared, value),
+            },
         })
+    }
+
+    fn numeric(op: BinaryOp, compared: Compared<'_>, value: &Value) -> Self {
+        let Some((flavour, seconds)) = meta_double(value) else { return Self::Always };
+        let slack = match flavour {
+            "numbers" => 0.0,
+            _ => {
+                let zoned = matches!(value, Value::Timestamp { timezone: Some(_), .. })
+                    && !compared.data_type.any_scalar_leg(is_placed_by_the_session);
+                // Equal readings in two units can round apart, so only a separation beyond rounding counts.
+                let rounding = seconds.abs() * f64::EPSILON * 4.0;
+                let placed = flavour == "date-times" && !zoned && compared.zone.fixed_offset() != Some(FixedOffset::UTC);
+                if placed { rounding + ZONE_SLACK } else { rounding }
+            }
+        };
+        let (least, greatest) = match op {
+            BinaryOp::Lt | BinaryOp::LtEq => (f64::NEG_INFINITY, seconds + slack),
+            BinaryOp::Gt | BinaryOp::GtEq => (seconds - slack, f64::INFINITY),
+            _ => (seconds - slack, seconds + slack),
+        };
+        Self::Numeric { column: compared.name.to_owned(), flavour, least, greatest, ordering: op != BinaryOp::Eq,
+            may_have_legacy_date64: may_have_date64(compared.data_type) }
     }
 
     pub fn all(tests: Vec<Self>) -> Self {
@@ -235,70 +265,47 @@ impl PageTest {
             Self::Never => false,
             Self::All(tests) => { for test in tests { if !test.matches(columns)? { return Ok(false); } } true }
             Self::Any(tests) => { for test in tests { if test.matches(columns)? { return Ok(true); } } false }
-            Self::Bound { column: name, flavour, extremum, value, may_have_legacy_date64 } => {
+            Self::Numeric { column: name, flavour, least, greatest, ordering, may_have_legacy_date64 } => {
                 if columns.is_empty() { return Ok(true); }
-                let key = match extremum { Extremum::Min => "min", Extremum::Max => "max" };
-                match columns.root_column(name).and_then(|column| column.bound(flavour, key)) {
-                    // The stored extrema are NaN if any value was NaN. Such
-                    // a bound proves nothing about the page's other values.
-                    Some(bound) if bound.is_nan() || value.is_nan() => true,
-                    Some(bound) => {
-                        // Legacy Date64 extrema rounded partial pre-epoch days toward zero.
-                        let bound = if *may_have_legacy_date64 && *flavour == "date-times"
-                            && matches!(extremum, Extremum::Min) && bound <= 0.0 {
-                            bound - 86_400.0
-                        } else { bound };
-                        // Even distinct i64s can round to the same f64. The residual owns strictness.
-                        match extremum { Extremum::Min => bound <= *value, Extremum::Max => bound >= *value }
-                    }
-                    _ => false,
-                }
+                let Some(column) = columns.root_column(name) else { return Ok(false); };
+                if *ordering && !column.holds_only(flavour) { return Ok(column.count() != Some(0)); }
+                let held = match column.numeric(flavour) {
+                    // Legacy Date64 extrema rounded partial pre-epoch days toward zero.
+                    Held::Within(min, max) if *may_have_legacy_date64 && *flavour == "date-times" && min <= 0.0 =>
+                        Held::Within(min - 86_400.0, max),
+                    held => held,
+                };
+                // Even distinct i64s can round to the same f64. The residual owns strictness.
+                held.may_meet(Bound::Included(*least), Bound::Included(*greatest))
             }
             Self::ByteRange { column: name, op, value } => {
                 if columns.is_empty() { return Ok(true); }
                 let Some(column) = columns.root_column(name) else { return Ok(false); };
-                if column.count() == Some(0) { return Ok(false); }
-                let Some((min, max)) = column.byte_bounds() else { return Ok(true); };
-                match op {
-                    BinaryOp::Lt => min < value.as_slice(),
-                    BinaryOp::LtEq => min <= value.as_slice(),
-                    BinaryOp::Gt => if value.len() < BYTE_BOUND_PREFIX {
-                        max > value.as_slice()
-                    } else {
-                        max >= &value[..BYTE_BOUND_PREFIX]
-                    },
-                    _ => max >= &value[..value.len().min(BYTE_BOUND_PREFIX)],
-                }
+                if !column.holds_only("bytes") { return Ok(column.count() != Some(0)); }
+                let value = value.as_slice();
+                let (least, greatest) = match op {
+                    BinaryOp::Lt => (Bound::Unbounded, Bound::Excluded(value)),
+                    BinaryOp::LtEq => (Bound::Unbounded, Bound::Included(value)),
+                    BinaryOp::Gt if value.len() < BYTE_BOUND_PREFIX => (Bound::Excluded(value), Bound::Unbounded),
+                    _ => (Bound::Included(byte_bound_prefix(value)), Bound::Unbounded),
+                };
+                column.bytes().may_meet(least, greatest)
             }
             Self::ByteEq { column: name, bytes, positions } => {
                 if columns.is_empty() { return Ok(true); }
                 let Some(column) = columns.root_column(name) else { return Ok(false); };
-                if column.count() == Some(0) { return Ok(false); }
-                if let Some(bounds) = column.byte_bounds() && !byte_bounds_contain(bounds, bytes) {
-                    return Ok(false);
-                }
-                match column.bloom() {
-                    Some(bloom) => BloomFilter::contains_serialized_positions(bloom, positions)?,
-                    None => true,
-                }
+                may_hold_bytes(column, bytes, positions)?
             }
             Self::ListElementByteEq { column: name, bytes, positions, .. } => {
                 if columns.is_empty() { return Ok(true); }
                 let Some(list_col) = columns.root_column(name) else { return Ok(false); };
                 if list_col.count() == Some(0) { return Ok(false); }
                 let Some(element) = columns.list_element_column(name) else { return Ok(true); };
-                if element.count() == Some(0) { return Ok(false); }
-                if let Some(bounds) = element.byte_bounds() && !byte_bounds_contain(bounds, bytes) {
-                    return Ok(false);
-                }
-                match element.bloom() {
-                    Some(bloom) => BloomFilter::contains_serialized_positions(bloom, positions)?,
-                    None => true,
-                }
+                may_hold_bytes(element, bytes, positions)?
             }
             Self::Presence { column: name, leg } => {
                 if columns.is_empty() { return Ok(true); }
-                columns.root_column(name).and_then(|column| column.flag(leg)) == Some(true)
+                columns.root_column(name).is_some_and(|column| column.may_hold(leg))
             }
         })
     }
@@ -312,7 +319,7 @@ impl PageTest {
             return true;
         }
         match self {
-            Self::Always | Self::Bound { .. } | Self::ByteRange { .. } | Self::Presence { .. } => true,
+            Self::Always | Self::Numeric { .. } | Self::ByteRange { .. } | Self::Presence { .. } => true,
             Self::Never => false,
             Self::All(tests) => tests.iter().all(|test| test.matches_zone_map(zm, salt)),
             Self::Any(tests) => tests.iter().any(|test| test.matches_zone_map(zm, salt)),
@@ -332,6 +339,28 @@ impl PageTest {
             Self::ListElementByteEq { .. } => true,
         }
     }
+}
+
+/// Whether the column may hold a value of these bytes: its prefix bounds and its Bloom filter must both admit them.
+fn may_hold_bytes(column: ColumnStatistics<'_>, bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Result<bool> {
+    let prefix = byte_bound_prefix(bytes);
+    if !column.bytes().may_meet(Bound::Included(prefix), Bound::Included(prefix)) { return Ok(false); }
+    column.bloom().map_or(Ok(true), |bloom| BloomFilter::contains_serialized_positions(bloom, positions))
+}
+
+/// A date or local timestamp, whose instant depends on the session zone.
+fn is_placed_by_the_session(leg: &ScalarType) -> bool {
+    matches!(leg, ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. })
+}
+
+fn is_byte_backed(leg: &ScalarType) -> bool {
+    matches!(leg, ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Uuid | ScalarType::Uri | ScalarType::Binary | ScalarType::FixedSizeBinary(_))
+}
+
+/// Whether the engine orders the leg's values and `value` as unsigned bytes of one kind.
+fn same_byte_kind(leg: &ScalarType, value: &Value) -> bool {
+    matches!((leg, value), (ScalarType::Utf8, Value::Utf8(_)) | (ScalarType::Uuid, Value::Uuid(_))
+        | (ScalarType::Binary | ScalarType::FixedSizeBinary(_), Value::Binary(_) | Value::FixedSizeBinary(_)))
 }
 
 /// The reference's `_meta_double`: the flavour column a value's bounds live in, and the value on that column's scale.
@@ -419,6 +448,117 @@ mod tests {
     use rtdb_format::metadata::LeafColumns;
     use rtdb_value::{id::Keyword, ordered::StructFields};
 
+    fn comparison(op: BinaryOp, name: &str, data_type: &LogicalType, value: Value, column_first: bool) -> PageTest {
+        PageTest::comparison(op, Compared { name, data_type, zone: ZoneId::utc() }, value, column_first,
+            rtdb_keys::memory::stats_seed()).unwrap()
+    }
+
+    /// The page test's verdict on one page of `cells`, beside the engine's own verdict on each of them.
+    fn verdicts(op: BinaryOp, cells: &[Value], value: &Value, zone: ZoneId) -> (bool, bool) {
+        use rtdb_value::order::{OrderKey, compare_predicate_values};
+        let ty = LogicalType::from_legs(cells.iter().flat_map(|cell| cell.logical_type().legs()));
+        let field = rtdb_columnar::to_field("x", &ty).unwrap();
+        let array = rtdb_columnar::build_array(&ty, cells).unwrap();
+        let mut columns = Vec::new();
+        let seed = rtdb_keys::memory::stats_seed();
+        rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, true, seed, &mut columns).unwrap();
+        let page = LeafColumns::new(columns);
+        let kept = PageTest::comparison(op, Compared { name: "x", data_type: &ty, zone }, value.clone(), true, seed).unwrap()
+            .matches(&page.statistics().unwrap()).unwrap();
+        let accepts = |cell: &Value| {
+            if matches!(cell, Value::Null) { return false; }
+            if op == BinaryOp::Eq {
+                return OrderKey::from_value(cell, zone).unwrap().sql_eq(&OrderKey::from_value(value, zone).unwrap()) == Some(true);
+            }
+            compare_predicate_values(cell, value, zone).is_ok_and(|order| match op {
+                BinaryOp::Lt => order.is_lt(), BinaryOp::LtEq => order.is_le(), BinaryOp::Gt => order.is_gt(), _ => order.is_ge(),
+            })
+        };
+        (kept, cells.iter().any(accepts))
+    }
+
+    #[test]
+    fn a_page_holding_a_row_the_engine_accepts_is_never_excluded() {
+        use rtdb_value::logical::TimeUnit::{Microsecond, Nanosecond, Second};
+        let at = |value, unit, zoned: bool| Value::Timestamp { value, unit, timezone: zoned.then(|| "UTC".into()) };
+        let instant = 1_835_899_331_714_642;
+        let midnight = 1_767_193_200; // 2025-12-31T15:00:00Z, the start of 2026 in Tokyo.
+        let values = [
+            Value::Null, Value::I64(5), Value::I64(-3), Value::I64((1 << 53) + 1), Value::F64(-0.0), Value::F64(0.0),
+            Value::F64(f64::INFINITY), Value::F64(f64::NEG_INFINITY), Value::F64(f64::NAN), Value::F64(1.5),
+            Value::Utf8("".into()), Value::Utf8("m".into()), Value::Utf8("\u{e9}".into()), Value::Utf8("k".repeat(80)),
+            Value::Binary(b"m".to_vec()), Value::Binary(vec![0xc3]), Value::Uuid([0xff; 16]), Value::Uuid([1; 16]),
+            Value::Keyword(Keyword::from_name("m")),
+            Value::Uri("http://example.test/%ab".into()), Value::Uri("HTTP://EXAMPLE.test/%AB".into()),
+            at(instant, Microsecond, true), at(instant * 1000, Nanosecond, true), at(midnight, Second, true),
+            at(midnight, Second, false), at(1_774_751_400, Second, false), at(1_774_754_100, Second, false),
+            Value::DateDay(20_454), Value::DateDay(20_453), Value::Bool(true), Value::Bool(false),
+        ];
+        let mut excluded = 0;
+        for zone in ["UTC", "Asia/Tokyo", "Europe/Paris"] {
+            let zone = ZoneId::parse(zone).unwrap();
+            for op in [BinaryOp::Eq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq] {
+                for value in values.iter().filter(|value| !matches!(value, Value::Null)) {
+                    for (index, first) in values.iter().enumerate() {
+                        for second in &values[index..] {
+                            let cells = [first.clone(), second.clone()];
+                            let (kept, accepted) = verdicts(op, &cells, value, zone);
+                            assert!(kept || !accepted, "{op:?} {value:?} over {cells:?} in {zone:?}");
+                            excluded += usize::from(!kept);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(excluded > 1_000, "the tests still exclude pages");
+    }
+
+    #[test]
+    fn a_bound_excludes_only_what_the_full_comparison_excludes() {
+        use rtdb_value::logical::TimeUnit::{Microsecond, Nanosecond, Second};
+        let utc = ZoneId::utc();
+        let tokyo = ZoneId::parse("Asia/Tokyo").unwrap();
+        let zoned = |value, unit| Value::Timestamp { value, unit, timezone: Some("UTC".into()) };
+        let infinite = Value::F64(f64::INFINITY);
+        for (op, cell, value, zone) in [
+            // The page's least value is infinite, not missing.
+            (BinaryOp::Eq, infinite.clone(), infinite.clone(), utc),
+            (BinaryOp::LtEq, infinite.clone(), infinite, utc),
+            // Text follows every number in the engine's order.
+            (BinaryOp::Gt, Value::Utf8("a".into()), Value::I64(5), utc),
+            // 2026 starts in Tokyo nine hours before it starts in UTC.
+            (BinaryOp::GtEq, zoned(1_767_211_200, Second), Value::DateDay(20_454), tokyo),
+            // One instant in two units rounds to two neighbouring doubles.
+            (BinaryOp::Eq, zoned(1_835_899_331_714_642_000, Nanosecond), zoned(1_835_899_331_714_642, Microsecond), utc),
+            // Text and binary compare as signed bytes.
+            (BinaryOp::Lt, Value::Utf8("\u{e9}".into()), Value::Binary(b"m".to_vec()), utc),
+            // One URI, two spellings.
+            (BinaryOp::Eq, Value::Uri("http://example.test/a".into()), Value::Uri("HTTP://EXAMPLE.test/a".into()), utc),
+        ] {
+            assert_eq!(verdicts(op, std::slice::from_ref(&cell), &value, zone), (true, true), "{cell:?} {op:?} {value:?}");
+        }
+        for (op, cell, value) in [
+            (BinaryOp::Gt, Value::F64(1.0), Value::F64(f64::INFINITY)),
+            (BinaryOp::Gt, Value::I64(5), Value::I64(6)),
+            (BinaryOp::Eq, Value::Utf8("a".into()), Value::I64(5)),
+            (BinaryOp::GtEq, zoned(1_767_211_199, Second), zoned(1_767_211_200, Second)),
+            (BinaryOp::Lt, Value::Utf8("z".into()), Value::Utf8("m".into())),
+            (BinaryOp::Gt, Value::Null, Value::I64(0)),
+        ] {
+            assert_eq!(verdicts(op, std::slice::from_ref(&cell), &value, tokyo), (false, false), "{cell:?} {op:?} {value:?}");
+        }
+    }
+
+    #[test]
+    fn two_kinds_of_list_in_one_column_are_not_summarized_by_either() {
+        let text = |value: &str| Value::Utf8(value.into());
+        let cells = [Value::List(vec![text("a")].into()), Value::FixedSizeList(vec![text("y"), text("z")].into())];
+        for cell in &cells {
+            assert_eq!(verdicts(BinaryOp::Eq, &cells, cell, ZoneId::utc()), (true, true), "{cell:?}");
+        }
+        assert_eq!(verdicts(BinaryOp::Eq, &cells[..1], &cells[1], ZoneId::utc()), (false, false));
+    }
+
     fn byte_statistics(column: &str, bloom: Option<Vec<u8>>) -> Value {
         let mut fields = StructFields::from([
             ("col-name".into(), Value::Utf8(column.into())),
@@ -442,7 +582,6 @@ mod tests {
             Value::FixedSizeBinary(vec![7, 0, 255]),
             Value::Keyword(Keyword::from_name("ns/café")),
             Value::Uuid([9; 16]),
-            Value::Uri("https://example.test/a%20b".into()),
         ] {
             let ty = value.logical_type();
             let field = rtdb_columnar::to_field("payload", &ty).unwrap();
@@ -453,7 +592,7 @@ mod tests {
             let stats = page.statistics().unwrap();
             assert!(stats.root_column("payload").unwrap().bloom().is_some(), "{value:?}");
             for column_first in [false, true] {
-                let test = PageTest::comparison(BinaryOp::Eq, "payload".into(), value.clone(), column_first, false, rtdb_keys::memory::stats_seed()).unwrap();
+                let test = comparison(BinaryOp::Eq, "payload", &ty, value.clone(), column_first);
                 assert!(test.matches(&stats).unwrap(), "{value:?}");
                 assert!(!test.matches(&miss.statistics().unwrap()).unwrap(), "{value:?}");
             }
@@ -462,9 +601,8 @@ mod tests {
 
     #[test]
     fn byte_equality_validates_blooms_only_when_reached() {
-        let equality = |column: &str| PageTest::comparison(
-            BinaryOp::Eq, column.into(), Value::Utf8("needle".into()), true, false, rtdb_keys::memory::stats_seed(),
-        ).unwrap();
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        let equality = |column: &str| comparison(BinaryOp::Eq, column, &text, Value::Utf8("needle".into()), true);
         let mut trailing = BloomFilter::default().to_bytes().unwrap();
         trailing.push(0);
         let mut bloom = BloomFilter::default();
@@ -506,7 +644,7 @@ mod tests {
             let page = LeafColumns::new(columns);
             let stats = page.statistics().unwrap();
             for (op, first) in [(direct, true), (reverse, false)] {
-                let test = PageTest::comparison(op, "v".into(), Value::I64(limit), first, false, seed).unwrap();
+                let test = comparison(op, "v", &ty, Value::I64(limit), first);
                 assert!(test.matches(&stats).unwrap());
             }
         }
@@ -524,8 +662,8 @@ mod tests {
         ]))]);
         let stats = page.statistics().unwrap();
         let matches = |date, compatibility| {
-            PageTest::comparison(BinaryOp::Eq, "d".into(), date, true, compatibility, rtdb_keys::memory::stats_seed())
-                .unwrap().matches(&stats).unwrap()
+            let ty = LogicalType::Scalar(if compatibility { ScalarType::DateMilli } else { ScalarType::DateDay });
+            comparison(BinaryOp::Eq, "d", &ty, date, true).matches(&stats).unwrap()
         };
         assert!(matches(Value::DateDay(-1), true));
         assert!(!matches(Value::DateDay(-1), false));

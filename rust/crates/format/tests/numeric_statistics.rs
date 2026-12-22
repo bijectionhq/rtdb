@@ -20,3 +20,11 @@ fn numeric_bounds_are_the_least_and_greatest_cells_as_seconds_and_nan_absorbs_th
     assert_eq!(bounds(Arc::new(TimestampMicrosecondArray::from(vec![Some(1_500_000), None, Some(-2_000_000)]).with_timezone("UTC")), "date-times"), (Value::F64(-2.0), Value::F64(1.5)));
     assert_eq!(bounds(Arc::new(Date32Array::from(vec![Some(2), Some(1)])), "date-times"), (Value::F64(86_400.0), Value::F64(172_800.0)));
 }
+
+#[test]
+fn an_infinite_cell_is_a_bound_and_only_a_page_without_cells_has_none() {
+    for value in [f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(bounds(Arc::new(Float64Array::from(vec![Some(value), None])), "numbers"), (Value::F64(value), Value::F64(value)));
+    }
+    assert_eq!(bounds(Arc::new(Float64Array::from(vec![None, None])), "numbers"), (Value::Null, Value::Null));
+}

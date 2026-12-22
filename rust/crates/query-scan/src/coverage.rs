@@ -684,6 +684,7 @@ mod tests {
     impl ScanEvaluator for DummyEval {
         type Narrowing = DummyNarrow;
         type Filter = DummyFilter;
+        fn zone(&self) -> rtdb_value::zone::ZoneId { rtdb_value::zone::ZoneId::utc() }
         async fn evaluate_constant(&self, _: &Expr) -> Result<Value> { Ok(Value::Null) }
         async fn select_filter(&self, _: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection> {
             PredicateSelection::from_bits(std::iter::repeat_n(true, input.len), &self.0)

@@ -862,6 +862,27 @@ class ReadShellTests(ShellCase):
             ("self.input.remaining()",),
         )
 
+    def test_a_page_is_skipped_only_when_no_row_can_satisfy_the_predicate(self):
+        for law, original, mutants in (
+            ("an absent kind excludes and an unknown bound does not", "Self::Unbounded => return true,", ("Self::Unbounded => return false,",)),
+            ("only a proven separation excludes", "Bound::Included(least) => high < least,", ("Bound::Included(least) => high <= least,",)),
+            ("only a proven separation excludes", "Bound::Included(greatest) => low > greatest,", ("Bound::Included(greatest) => !(low <= greatest),",)),
+            ("a page without the bound of a recorded kind is unbounded", "            _ => Held::Unbounded,", ("            _ => Held::Absent,",)),
+            ("a kind is absent only when the page records other kinds or no value",
+             "Some(if self.any_kind(|_| true) { Held::Absent } else { Held::Unbounded })", ("Some(Held::Absent)",)),
+            ("an infinite extremum is recorded", "Flavour::Bounds((!unseen).then_some(min), (!unseen).then_some(max))",
+             ("Flavour::Bounds((min != f64::INFINITY).then_some(min), (max != f64::NEG_INFINITY).then_some(max))",)),
+            ("an ordering keeps a page that holds another kind", "if *ordering && !column.holds_only(flavour) { return Ok(column.count() != Some(0)); }", ("",)),
+            ("a placed date-time is compared beyond every zone offset", "if placed { rounding + ZONE_SLACK } else { rounding }",
+             ("rounding", "if placed { ZONE_SLACK } else { 0.0 }")),
+            ("bytes of two kinds have no stored order", "is_byte_backed(leg) && !same_byte_kind(leg, &value)", ("false",)),
+            ("a spelling of a URI excludes nothing", "Value::Uri(_) => Self::Always,", ("",)),
+            ("a join key filter excludes only pages its Bloom covers", 'if !column.holds_only("bytes") { continue; }',
+             ("if rtdb_columnar::may_have_date64(&field.data_type) { continue; }",)),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("page-exclusion", law, original, mutants)
+
     def test_embedded_submit_dispatches_authenticated_census_premises(self):
         law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
         for original in (

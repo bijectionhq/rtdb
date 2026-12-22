@@ -324,6 +324,8 @@ impl ScanEvaluator for Execution {
         Some([&self.context.cancellation, &self.context.owner_cancellation])
     }
 
+    fn zone(&self) -> rtdb_value::zone::ZoneId { *self.context.session_env.timezone() }
+
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value> {
         self.evaluate(&self.scope()?, expression, &Schema::default(), &[]).await
     }
