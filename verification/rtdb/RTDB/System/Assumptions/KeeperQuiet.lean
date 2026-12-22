@@ -8,7 +8,8 @@ open Units
 
 variable {params : Params} {env : Environment}
 
-/-- A keeper's configured quiet floor covers a serving lease after whole-millisecond rounding. -/
+/-- A keeper's configured quiet floor covers a serving lease after whole-millisecond rounding and one microsecond at
+each reading. -/
 abbrev KeeperQuietCoversLease (lease : Duration) (rateErrorPpm quietMs : Nat) : Prop :=
   Serve.Lease.quietFloorCoversLease lease.microseconds rateErrorPpm ((ofMillis quietMs).microseconds - 999)
 
@@ -16,8 +17,8 @@ theorem genesis_quiet_covers_lease {lease : Duration} {rateErrorPpm cellQuietMs 
     (cellFloor : KeeperQuietCoversLease lease rateErrorPpm cellQuietMs)
     (genesisAdmitted : cellQuietMs ≤ genesisQuietMs) :
     KeeperQuietCoversLease lease rateErrorPpm genesisQuietMs :=
-  ⟨cellFloor.1, Nat.le_trans cellFloor.2 (Nat.mul_le_mul_right _
-    (Nat.sub_le_sub_right (ofMillis_le_ofMillis.mpr genesisAdmitted) 999))⟩
+  ⟨cellFloor.1, Nat.le_trans cellFloor.2 (Nat.mul_le_mul_right _ (Nat.sub_le_sub_right
+    (Nat.sub_le_sub_right (ofMillis_le_ofMillis.mpr genesisAdmitted) 999) 2))⟩
 
 /-- The keeper rounds its local samples while the shared event instants retain microsecond precision. -/
 theorem keeper_quiet_samples_expire_the_predecessor

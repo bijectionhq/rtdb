@@ -141,9 +141,10 @@ structure Assumptions (params : Params) (env : Environment) : Prop where
     env.authorization.issuedFor capability (env.authorization.transportIdentity request) request
   /-- X-1 (cryptography); `spec/rtdb.allium` Premise ledger. -/
   aCrypto : CryptoModel env.crypto
-  /-- X-5 (local clock rate), between the instants at which the run read the clock. Over every pair of microseconds
-  only a clock without drift would meet it (`Serve.Lease.bounded_everywhere_has_no_drift`); `spec/rtdb.allium` Premise
-  ledger. -/
+  /-- X-5 (local clock rate), between the instants at which the run read the clock and to within one microsecond of
+  rounding at each reading. A clock that drifts and reads in whole microseconds meets it at every pair of instants
+  (`Serve.Lease.a_drifting_clock_in_whole_ticks_is_bounded`), and without the rounding would not
+  (`Serve.Lease.close_readings_need_the_ticks`); `spec/rtdb.allium` Premise ledger. -/
   aRate : ∀ process start finish, env.clockRead process start → env.clockRead process finish → start ≤ finish →
     env.monotonicReading process start ≤ env.monotonicReading process finish ∧
     RateBound params.rateErrorPpm (finish - start)
@@ -199,13 +200,15 @@ theorem a_window_beyond_its_budget_leaves_no_majority :
   decide
 
 /-- X-6 read, with X-1: a message that more governing signers of one role verify than the role's
-fault budget lets be stolen was signed by the holder of one of their keys. -/
+fault budget lets be stolen was signed by the holder of one of their keys. The run need have checked only the
+signatures it counts. -/
 theorem governing_quorum_has_an_honest_signer
     (assumptions : Assumptions params env)
     {role : StreamRole} {signers : List env.crypto.SigningKey}
     (governing : (role, signers) ∈ env.governingSigners)
     {message : env.crypto.Message} {signature : env.crypto.SigningKey → env.crypto.Signature}
-    (checked : ∀ key ∈ signers, env.crypto.checked key message (signature key))
+    (checked : ∀ key ∈ signers, env.crypto.verifies key message (signature key) = true →
+      env.crypto.checked key message (signature key))
     (quorum : role.faultBudget <
       signers.countP (fun key => env.crypto.verifies key message (signature key))) :
     ∃ key ∈ signers, env.crypto.signed key message := by
@@ -223,7 +226,7 @@ theorem governing_quorum_has_an_honest_signer
       | false => exact absurd ⟨key, member, verified, stolen⟩ noHonest
     omega
   obtain ⟨key, member, verified, unstolen⟩ := honest
-  exact ⟨key, member, assumptions.aCrypto.unforgeable (checked key member) verified unstolen⟩
+  exact ⟨key, member, assumptions.aCrypto.unforgeable (checked key member verified) verified unstolen⟩
 
 /-- A cryptography whose keys 0 and 1 are stolen and verify every message, though no holder signs
 anything: it satisfies `CryptoModel` (X-1), so only X-6's budget can exclude it. -/
@@ -277,8 +280,8 @@ theorem keeper_clock_rate (assumptions : Assumptions params env)
     (last : env.clockRead process (ofMillis finish).microseconds) (ordered : start ≤ finish) :
     let localElapsed := keeperReading (env.monotonicReading process) finish -
       keeperReading (env.monotonicReading process) start
-    (finish - start) * (partsPerMillion - params.rateErrorPpm) ≤ localElapsed * partsPerMillion + (partsPerMillion - 1) ∧
-      localElapsed * partsPerMillion ≤ (finish - start) * (partsPerMillion + params.rateErrorPpm) + (partsPerMillion - 1) := by
+    (finish - start) * (partsPerMillion - params.rateErrorPpm) ≤ localElapsed * partsPerMillion + 1001 * 1000 ∧
+      localElapsed * partsPerMillion ≤ (finish - start) * (partsPerMillion + params.rateErrorPpm) + 1001 * 1000 := by
   have limit := assumptions.aRate process _ _ first last (ofMillis_le_ofMillis.mpr ordered)
   exact keeperReading_rate limit.1 limit.2
 

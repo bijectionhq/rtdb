@@ -8,7 +8,8 @@ open Units
 
 variable {params : Params} {env : Environment}
 
-/-- The rate-adjusted interval after a successful forget expires leases started at or before its return. -/
+/-- The rate-adjusted interval after a successful forget expires leases started at or before its return. Of its three
+extra microseconds, one covers the floor from nanoseconds and two the rounding of the clock's readings. -/
 theorem epoch_key_lease_expires_after_forget
     (shared : Assumptions params env)
     (keeper : env.Process) (lease : Duration) {requested forgetReturned now startNanos useNanos : Nat}
@@ -16,7 +17,7 @@ theorem epoch_key_lease_expires_after_forget
     (requestRead : env.clockRead keeper requested) (useRead : env.clockRead keeper now)
     (requestSample : env.monotonicReading keeper requested = startNanos / 1000)
     (useSample : env.monotonicReading keeper now = useNanos / 1000)
-    (elapsed : (lease.microseconds + 1) * partsPerMillion ≤
+    (elapsed : (lease.microseconds + 3) * partsPerMillion ≤
       (now - forgetReturned) * (partsPerMillion - params.rateErrorPpm)) :
     startNanos + lease.microseconds * 1000 ≤ useNanos := by
   have requestBeforeUse := Nat.le_trans requestBeforeForget forgetBeforeUse
@@ -39,25 +40,16 @@ theorem epoch_key_lease_expires_after_forget
 /-- The non-overflowing branch of key_lease_wait_us.
 The division rounds up before adding LEASE_PRECISION_US. -/
 def keyLeaseWait (lease : Duration) (rate : Nat) : Nat :=
-  let scale := partsPerMillion - rate
-  (lease.microseconds * partsPerMillion + scale - 1) / scale + 1000
+  Serve.Lease.inflatedWait lease.microseconds rate
 
 private theorem key_lease_wait_covers_rounding (lease : Duration) {rate : Nat}
     (valid : rate ≤ 5000) :
-    (lease.microseconds + 1) * partsPerMillion ≤
+    (lease.microseconds + 3) * partsPerMillion ≤
       keyLeaseWait lease rate * (partsPerMillion - rate) := by
-  let scale := partsPerMillion - rate
-  let numerator := lease.microseconds * partsPerMillion + scale - 1
-  have large : 995000 ≤ scale := by unfold scale partsPerMillion; omega
-  have fraction := Nat.mod_lt numerator (show 0 < scale by omega)
-  have division := Nat.mod_add_div numerator scale
-  rw [Nat.mul_comm scale (numerator / scale)] at division
-  change _ ≤ (numerator / scale + 1000) * scale
-  rw [Nat.add_mul, Nat.add_mul]
-  have unround : numerator + 1 = lease.microseconds * partsPerMillion + scale := by
-    unfold numerator
-    omega
-  unfold partsPerMillion at unround ⊢
+  have covers := Serve.Lease.inflatedWait_covers (length := lease.microseconds) (rate := rate)
+    (by unfold Serve.Lease.scale; omega)
+  refine Nat.le_trans ?_ covers
+  unfold Serve.Lease.scale partsPerMillion
   omega
 
 /-- A reader acquired before regional agreement cannot use its cached key at a
@@ -100,7 +92,7 @@ theorem destroyed_segment_key_lease_cannot_authorize_decryption
     (requestRead : env.clockRead process requested) (useRead : env.clockRead process now)
     (requestSample : env.monotonicReading process requested = startNanos / 1000)
     (decryptSample : env.monotonicReading process now = decryptNanos / 1000)
-    (elapsed : (lease.microseconds + 1) * partsPerMillion ≤
+    (elapsed : (lease.microseconds + 3) * partsPerMillion ≤
       (now - destroyedAt) * (partsPerMillion - params.rateErrorPpm)) :
     ¬ Serve.Lease.valid startNanos decryptNanos (lease.microseconds * 1000) := by
   have authorizedBeforeDestruction : authorized < destroyedAt :=
@@ -113,9 +105,9 @@ theorem destroyed_segment_key_lease_cannot_authorize_decryption
   omega
 
 theorem thirty_second_key_lease_bound_accounts_for_rate_and_rounding :
-    let needed := ((ofMillis 30_000).microseconds + 1) * partsPerMillion
+    let needed := ((ofMillis 30_000).microseconds + 3) * partsPerMillion
     let lowerRate := partsPerMillion - Params.defaultRateErrorPpm
-    ¬ needed ≤ 30_030_031 * lowerRate ∧ needed ≤ 30_030_032 * lowerRate := by decide
+    ¬ needed ≤ 30_030_033 * lowerRate ∧ needed ≤ 30_030_034 * lowerRate := by decide
 
 theorem rounded_thirty_second_samples_can_leave_a_key_lease_live :
     let leaseNanos := (ofMillis 30_000).microseconds * 1000

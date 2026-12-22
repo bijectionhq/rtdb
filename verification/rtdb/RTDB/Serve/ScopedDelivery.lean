@@ -10,97 +10,106 @@ open RTDB.Writer.SeatRoll (Quorum keepers_quorums_intersect)
 
 def nanosPerMillisecond : Nat := 1000000
 
-def driftMillis (quietMs error : Nat) : Nat :=
-  (quietMs * 2 * error + 999999) / scale
+open Logkeeper.ProtocolBasis (headLeaseHoldsNs headLeaseHoldsUs headLeaseHoldsUs_iff rate_composition)
 
-def headLeaseWindow (quietMs error : Nat) : Nat :=
-  quietMs * nanosPerMillisecond - (driftMillis quietMs error + 1) * nanosPerMillisecond
-
-theorem drift_margin_rounds_up (quietMs error : Nat) :
-    quietMs * 2 * error ≤ driftMillis quietMs error * scale := by
-  simp only [driftMillis, scale]
+/-- The production lease decision keeps one millisecond of the quiet window, in nanoseconds, after both clocks' rates and
+one tick of rounding at each of their four readings. The keeper's own millisecond counter spends less than that
+millisecond. `ClockBounds` admits at most 5000 parts per million on each side. -/
+theorem held_lease_leaves_a_millisecond {elapsed quietUs holderRate keeperRate real silence : Nat}
+    (room : holderRate + keeperRate ≤ 990_000)
+    (holderClock : real * (scale - holderRate) ≤ (elapsed + 2) * scale)
+    (keeperClock : silence * scale ≤ real * (scale + keeperRate) + 2 * scale)
+    (held : headLeaseHoldsUs ((elapsed + 999) / 1000) quietUs holderRate keeperRate = true) :
+    silence + nanosPerMillisecond ≤ quietUs * 1000 := by
+  obtain ⟨_, _, before⟩ := (headLeaseHoldsUs_iff _ _ _ _).mp held
+  unfold Logkeeper.ProtocolBasis.rateScale Logkeeper.ProtocolBasis.leasePrecisionUs at before
+  unfold scale at holderClock keeperClock
+  generalize denominator : 1000000 - (holderRate + keeperRate) = d at before
+  generalize rounded : (elapsed + 999) / 1000 = m at before
+  generalize ceiling : (m * 1000000 + d - 1) / d = c at before
+  have positive : 0 < d := by omega
+  have covered : m * 1000000 ≤ c * d := by
+    have parts := Nat.div_add_mod (m * 1000000 + d - 1) d
+    have small := Nat.mod_lt (m * 1000000 + d - 1) positive
+    rw [ceiling, Nat.mul_comm d c] at parts
+    omega
+  have shared : (silence - 2) * d ≤ (elapsed + 2) * 1000000 :=
+    rate_composition (S := 1000000) (a := holderRate) (b := keeperRate) (t := real)
+      (by omega) (by decide) holderClock
+      (by rw [Nat.sub_mul]; exact Nat.sub_le_iff_le_add.mpr keeperClock)
+  have spent : (silence - 2) * d ≤ (c * 1000 + 200) * d := by
+    rw [Nat.add_mul, Nat.mul_right_comm c 1000 d]
+    omega
+  have bound := Nat.le_of_mul_le_mul_right spent positive
+  unfold nanosPerMillisecond
   omega
 
-private theorem quiet_covers_the_shortened_window {quiet margin precision error : Nat}
-    (rate : error < scale) (enough : quiet * 2 * error ≤ margin * scale)
-    (nonempty : 0 < quiet - (margin + precision)) :
-    quietFloorCoversLease (quiet - (margin + precision)) error (quiet - precision) := by
-  let window := quiet - (margin + precision)
-  let effective := quiet - precision
-  have splitQuiet : window + margin = effective := by
-    dsimp [window, effective]
-    omega
-  have spent : window + effective ≤ quiet * 2 := by
-    dsimp [window, effective]
-    omega
-  have coversDrift := Nat.le_trans (Nat.mul_le_mul_right error spent) enough
-  have before : window * (scale + error) + effective * error ≤ effective * scale := calc
-    _ = window * scale + (window + effective) * error := by
-      rw [Nat.mul_add, Nat.add_mul, Nat.add_assoc]
-    _ ≤ window * scale + margin * scale := Nat.add_le_add_left coversDrift _
-    _ = effective * scale := by rw [← Nat.add_mul, splitQuiet]
-  have sumRates : effective * (scale - error) + effective * error = effective * scale := by
-    rw [← Nat.mul_add, Nat.sub_add_cancel (Nat.le_of_lt rate)]
-  rw [← sumRates] at before
-  have scaled : window * (scale + error) ≤ effective * (scale - error) := by omega
-  exact ⟨rate, scaled⟩
+theorem held_ns_leaves_a_millisecond {elapsed quiet holderRate keeperRate real silence : Nat}
+    (room : holderRate + keeperRate ≤ 990_000)
+    (holderClock : real * (scale - holderRate) ≤ (elapsed + 2) * scale)
+    (keeperClock : silence * scale ≤ real * (scale + keeperRate) + 2 * scale)
+    (held : headLeaseHoldsNs elapsed quiet holderRate keeperRate = true) :
+    silence + nanosPerMillisecond ≤ quiet :=
+  Nat.le_trans (held_lease_leaves_a_millisecond (quietUs := quiet / 1000) room holderClock keeperClock
+    ((Bool.and_eq_true _ _).mp held).2)
+    (Nat.div_mul_le_self quiet 1000)
 
-theorem integer_margin_covers_clock_rate_and_timer_precision {quietMs error : Nat}
-    (rate : error < scale) (nonempty : 0 < headLeaseWindow quietMs error) :
-    quietFloorCoversLease (headLeaseWindow quietMs error) error
-      (quietMs * nanosPerMillisecond - nanosPerMillisecond) := by
-  have rounded := Nat.mul_le_mul_right nanosPerMillisecond (drift_margin_rounds_up quietMs error)
-  have covers : (quietMs * nanosPerMillisecond) * 2 * error ≤
-      (driftMillis quietMs error * nanosPerMillisecond) * scale := by
-    simpa [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm] using rounded
-  simpa only [headLeaseWindow, Nat.add_mul, Nat.one_mul] using
-    (quiet_covers_the_shortened_window (precision := nanosPerMillisecond) rate covers
-      (by simpa only [headLeaseWindow, Nat.add_mul, Nat.one_mul] using nonempty))
+/-- A silent interval as long as the real one, for the holder's side alone. -/
+private theorem real_interval_is_bounded (real rate : Nat) :
+    real * scale ≤ real * (scale + rate) + 2 * scale :=
+  Nat.le_trans (Nat.mul_le_mul_left real (Nat.le_add_right scale rate)) (Nat.le_add_right _ _)
 
-theorem keeper_counter_rounding_costs_at_most_one_millisecond {«from» to quietMs : Nat}
+theorem keeper_counter_rounding_costs_less_than_one_millisecond {«from» to quietMs : Nat}
     (waited : quietMs ≤ to / nanosPerMillisecond - «from» / nanosPerMillisecond) :
-    quietMs * nanosPerMillisecond - nanosPerMillisecond ≤ to - «from» := by
+    quietMs * nanosPerMillisecond < to - «from» + nanosPerMillisecond := by
   unfold nanosPerMillisecond at *
   omega
 
 theorem a_final_local_check_precedes_a_successors_quiet_fence
-    {error sent acknowledged snapshot checked fenced quietMs : Nat}
+    {holderRate keeperRate sent acknowledged snapshot checked fenced quietMs : Nat}
     (writer : Nat → Nat) (keeper : Nat → Nat → Nat)
     {writerRead : Nat → Prop} {keeperRead : Nat → Nat → Prop}
-    (writerBounded : boundedReading error writerRead writer)
-    (keeperBounded : ∀ member, boundedReading error (keeperRead member) (keeper member))
+    (writerBounded : boundedReading holderRate writerRead writer)
+    (keeperBounded : ∀ member, boundedReading keeperRate (keeperRead member) (keeper member))
     (sendRead : writerRead sent) (checkRead : writerRead checked)
     (acks fence : Quorum) (received signed : Nat → Nat)
-    (rate : error < scale) (ackSeen : acknowledged ≤ checked) (captured : snapshot ≤ checked)
+    (room : holderRate + keeperRate ≤ 990_000) (ackSeen : acknowledged ≤ checked) (captured : snapshot ≤ checked)
     (receipts : ∀ member ∈ acks.members, sent ≤ received member ∧ received member ≤ acknowledged)
     (quietFence : ∀ member ∈ fence.members, member ∈ acks.members →
       (keeperRead member (received member) ∧ keeperRead member (signed member)) ∧
         received member ≤ signed member ∧
-        keeper member (received member) ≤ keeper member (signed member) ∧
         quietMs ≤ keeper member (signed member) / nanosPerMillisecond -
           keeper member (received member) / nanosPerMillisecond)
     (assembled : ∀ member ∈ fence.members, signed member ≤ fenced)
-    (leased : valid (writer sent) (writer checked) (headLeaseWindow quietMs error)) :
+    (leased : headLeaseHoldsNs (writer checked - writer sent) (quietMs * nanosPerMillisecond)
+      holderRate keeperRate = true) :
     snapshot ≤ checked ∧ checked < fenced := by
   obtain ⟨member, acked, signing⟩ := keepers_quorums_intersect acks fence
   obtain ⟨sentBefore, heard⟩ := receipts member acked
-  obtain ⟨⟨receiptRead, signingRead⟩, signedAfterReceipt, monotone, quiet⟩ := quietFence member signing acked
-  have beforeSignature := quiet_claim_excludes_prior_service (toServingRate error writerRead writer writerBounded)
-    (toServingRate error (keeperRead member) (keeper member) (keeperBounded member))
-    sendRead checkRead receiptRead signingRead
-    sentBefore signedAfterReceipt (Nat.le_trans sentBefore (Nat.le_trans heard ackSeen))
-    leased monotone (keeper_counter_rounding_costs_at_most_one_millisecond quiet)
-    (integer_margin_covers_clock_rate_and_timer_precision rate
-      (Nat.lt_of_le_of_lt (Nat.zero_le _) leased.2))
+  obtain ⟨⟨receiptRead, signingRead⟩, signedAfterReceipt, quiet⟩ := quietFence member signing acked
+  have sentBeforeCheck := Nat.le_trans sentBefore (Nat.le_trans heard ackSeen)
+  have waited := keeper_counter_rounding_costs_less_than_one_millisecond quiet
+  have beforeSignature : checked < signed member := by
+    apply Nat.lt_of_not_ge
+    intro late
+    have longer : signed member - received member ≤ checked - sent := by omega
+    have covered := held_ns_leaves_a_millisecond room
+      (writerBounded sent checked sendRead checkRead sentBeforeCheck).1
+      (Nat.le_trans (keeperBounded member _ _ receiptRead signingRead signedAfterReceipt).2
+        (Nat.add_le_add_right (Nat.mul_le_mul_right _ longer) _)) leased
+    omega
   exact ⟨captured, Nat.lt_of_lt_of_le beforeSignature (assembled member signing)⟩
 
 theorem delayed_acknowledgement_cannot_renew_the_send_time_window
-    {sent acknowledged checked quietMs error : Nat}
-    (arrivesLate : headLeaseWindow quietMs error ≤ acknowledged - sent)
-    (ackSeen : acknowledged ≤ checked) :
-    ¬ valid sent checked (headLeaseWindow quietMs error) := by
-  intro validAtCheck
-  have expires := validAtCheck.2
+    {sent acknowledged checked quiet holderRate keeperRate : Nat}
+    (room : holderRate + keeperRate ≤ 990_000)
+    (arrivesLate : quiet ≤ acknowledged - sent) (ackSeen : acknowledged ≤ checked) :
+    ¬ headLeaseHoldsNs (checked - sent) quiet holderRate keeperRate = true := by
+  intro held
+  have covered := held_ns_leaves_a_millisecond (real := checked - sent) (silence := checked - sent) room
+    (Nat.mul_le_mul (Nat.le_add_right _ 2) (Nat.sub_le scale holderRate))
+    (real_interval_is_bounded _ keeperRate) held
+  unfold nanosPerMillisecond at covered
   omega
 
 structure Stand where
@@ -115,7 +124,6 @@ structure Stand where
   capability : Bool
 
 open Logkeeper.DurableTime (observeSuspend gap_persists)
-open Logkeeper.ProtocolBasis (headLeaseHoldsUs headLeaseHoldsUs_excludes_silent_fence)
 
 /-- The seat serializes observations even across overlapping sends.
 The acknowledgement selects a send, never a new counter origin. -/
@@ -147,26 +155,18 @@ theorem gap_forces_head_read (stand : Stand) (later : List (Option Nat))
   apply scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
   simp [excludesFence, gap_persists, observeSuspend]
 
-/-- Compare the keeper's silence in any positive number of ticks per
-microsecond, including native nanoseconds. Only the local elapsed duration
+/-- Compare the keeper's silence in the clocks' own nanoseconds. Only the local elapsed duration
 is rounded up for the lease check. -/
 theorem local_excludes_silence {stand : Stand}
-    {checked quietUs holderRate trueTicks silentTicks ticks : Nat}
-    (unitPos : 0 < ticks)
+    {checked quietUs holderRate real silence : Nat}
+    (room : holderRate + stand.signedRate ≤ 990_000)
     (localUse : excludesFence stand checked quietUs holderRate)
     (holder : ∀ sent, stand.acknowledgedSend = some sent →
-      trueTicks * (Logkeeper.ProtocolBasis.rateScale - holderRate) * 1000 ≤
-        ticks * (checked - sent) * Logkeeper.ProtocolBasis.rateScale)
-    (keeper : silentTicks * Logkeeper.ProtocolBasis.rateScale ≤
-      trueTicks * (Logkeeper.ProtocolBasis.rateScale + stand.signedRate)) :
-    silentTicks + ticks * Logkeeper.ProtocolBasis.leasePrecisionUs < ticks * quietUs := by
+      real * (scale - holderRate) ≤ (checked - sent + 2) * scale)
+    (keeper : silence * scale ≤ real * (scale + stand.signedRate) + 2 * scale) :
+    silence + nanosPerMillisecond ≤ quietUs * 1000 := by
   obtain ⟨_, _, _, _, _, sent, ack, _, live⟩ := localUse
-  refine headLeaseHoldsUs_excludes_silent_fence unitPos ?_ keeper live
-  apply Nat.le_of_mul_le_mul_right _ (by decide : 0 < 1000)
-  have rounded : checked - sent ≤ ((checked - sent + 999) / 1000) * 1000 := by omega
-  refine Nat.le_trans (holder sent ack) ?_
-  rw [Nat.mul_right_comm (ticks * _) Logkeeper.ProtocolBasis.rateScale 1000, Nat.mul_assoc ticks _ 1000]
-  exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_left ticks rounded)
+  exact held_lease_leaves_a_millisecond room (holder sent ack) keeper live
 
 example : headLeaseHoldsUs ((1 + 999) / 1000) 1001 0 0 = false ∧
     headLeaseHoldsUs 0 1001 0 0 = true := by decide
@@ -252,40 +252,59 @@ theorem suspension_between_selection_and_release (asked : Nat) (first last : Opt
   cases Option.some.inj same
   exact an_epoch_call_is_rejected_under_suspension _ asked blocked allowed
 
-example : valid 0 (97 * nanosPerMillisecond) (headLeaseWindow 100 1000) ∧
-    ¬ valid 0 (98 * nanosPerMillisecond) (headLeaseWindow 100 1000) := by
-  unfold valid
+example : headLeaseHoldsNs (98 * nanosPerMillisecond) (100 * nanosPerMillisecond) 1000 1000 = true ∧
+    headLeaseHoldsNs (99 * nanosPerMillisecond) (100 * nanosPerMillisecond) 1000 1000 = false := by
   decide
 
-example : valid 0 (98 * nanosPerMillisecond)
-    ((100 - driftMillis 100 1000) * nanosPerMillisecond) := by
-  unfold valid
-  decide
+/-- A host that waits the inflated length on its own clock has waited the length in true time, however fast that clock
+runs within its bound and however its two readings round. Lengths and waits are in microseconds, readings in
+nanoseconds. -/
+theorem an_inflated_wait_outlasts_its_length {length rate waited real : Nat} (valid : rate < scale)
+    (clock : waited * scale ≤ real * (scale + rate) + 2 * scale)
+    (slept : inflatedWait length rate * 1000 ≤ waited) : length * 1000 ≤ real := by
+  have covers := inflatedWait_covers (length := length) valid
+  have counted : (waited - 2) * (scale - rate) ≤ real * scale :=
+    rate_composition (S := scale) (a := 0) (b := rate) (t := real)
+      (by omega) (by decide) (Nat.le_refl _)
+      (by rw [Nat.sub_mul]; exact Nat.sub_le_iff_le_add.mpr clock)
+  have reached := Nat.le_trans (Nat.mul_le_mul_right (scale - rate) (Nat.sub_le_sub_right slept 2)) counted
+  rw [Nat.sub_mul, Nat.mul_right_comm (inflatedWait length rate) 1000 (scale - rate)] at reached
+  refine Nat.le_of_mul_le_mul_right ?_ (by decide : 0 < scale)
+  rw [Nat.mul_right_comm length 1000 scale]
+  omega
 
-def lossDeadline (receiptReading quietMs : Nat) : Nat :=
-  receiptReading + quietMs * nanosPerMillisecond
-
+/-- The declarer sleeps the quiet window inflated by its own host's rate (`QuietWindow::from_limits`). The rate the
+keepers signed bounds their clocks and says nothing of the declarer's. -/
 theorem the_loss_deadline_outlasts_a_lease_started_before_termination
-    {error sent terminated observed turn checked quietMs : Nat} (writer declarer : Nat → Nat)
+    {holderRate signedRate declarerRate sent terminated observed turn checked quietUs : Nat}
+    (writer declarer : Nat → Nat)
     {writerRead declarerRead : Nat → Prop}
-    (writerBounded : boundedReading error writerRead writer)
-    (declarerBounded : boundedReading error declarerRead declarer)
+    (writerBounded : boundedReading holderRate writerRead writer)
+    (declarerBounded : boundedReading declarerRate declarerRead declarer)
     (sendRead : writerRead sent) (checkRead : writerRead checked)
     (observationRead : declarerRead observed) (turnRead : declarerRead turn)
-    (rate : error < scale) (oldSend : sent ≤ terminated) (confirmed : terminated ≤ observed)
+    (room : holderRate + signedRate ≤ 990_000) (valid : declarerRate < scale)
+    (oldSend : sent ≤ terminated) (confirmed : terminated ≤ observed)
     (takeTurn : observed ≤ turn) (sentBeforeCheck : sent ≤ checked)
-    (monotone : declarer observed ≤ declarer turn)
-    (waited : lossDeadline (declarer observed) quietMs ≤ declarer turn)
-    (leased : valid (writer sent) (writer checked) (headLeaseWindow quietMs error)) :
+    (waited : declarer observed + inflatedWait quietUs declarerRate * 1000 ≤ declarer turn)
+    (leased : headLeaseHoldsNs (writer checked - writer sent) (quietUs * 1000) holderRate signedRate = true) :
     checked < turn := by
-  have elapsed : quietMs * nanosPerMillisecond - nanosPerMillisecond ≤
-      declarer turn - declarer observed := by
-    unfold lossDeadline at waited
-    omega
-  exact quiet_claim_excludes_prior_service (toServingRate error writerRead writer writerBounded)
-    (toServingRate error declarerRead declarer declarerBounded) sendRead checkRead observationRead turnRead (Nat.le_trans oldSend confirmed)
-    takeTurn sentBeforeCheck leased monotone elapsed
-    (integer_margin_covers_clock_rate_and_timer_precision rate
-      (Nat.lt_of_le_of_lt (Nat.zero_le _) leased.2))
+  have covered := held_ns_leaves_a_millisecond (silence := checked - sent) room
+    (writerBounded sent checked sendRead checkRead sentBeforeCheck).1
+    (real_interval_is_bounded _ signedRate) leased
+  have outlasted := an_inflated_wait_outlasts_its_length (length := quietUs) valid
+    (declarerBounded observed turn observationRead turnRead takeTurn).2 (by omega)
+  unfold nanosPerMillisecond at covered
+  omega
+
+/-- Negative control: a declarer that waits only the raw window. The keepers signed 500 parts per million and the
+declarer's host is admitted at 5000. Its clock counts five seconds in 4.976 s of true time, while a holder 500 parts slow
+still holds the lease at 4.992 s. -/
+theorem a_raw_quiet_wait_can_end_inside_the_lease :
+    headLeaseHoldsNs 4_990_000_000 5_000_000_000 500 500 = true ∧
+      4_992_000_000 * (scale - 500) ≤ (4_990_000_000 + 2) * scale ∧
+      5_000_000_000 * scale ≤ 4_976_000_000 * (scale + 5000) + 2 * scale ∧
+      ¬ inflatedWait 5_000_000 5000 * 1000 ≤ 5_000_000_000 := by
+  decide
 
 end RTDB.Serve.ScopedDelivery

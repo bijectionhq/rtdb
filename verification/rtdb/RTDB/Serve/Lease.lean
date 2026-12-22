@@ -15,50 +15,61 @@ def valid (requestedAt now window : Nat) : Prop :=
 
 def drainElapsed (closureSeen now window rateError : Nat) : Prop :=
   rateError < scale ∧ closureSeen ≤ now ∧
-    window * (scale + rateError) ≤ (now - closureSeen) * (scale - rateError)
+    (window + 2) * (scale + rateError) ≤ (now - closureSeen - 2) * (scale - rateError)
 
-/-- One process's clock and the instants at which the run read it. The rate is bounded between two of those readings.
-A bound between every two instants would leave no room for drift (`bounded_everywhere_has_no_drift`). -/
+/-- One process's clock and the instants at which the run read it. The rate is bounded between two of those readings, to
+within one tick at each of them: a clock reads in whole ticks, so the two roundings hide up to two. -/
 structure Rate (error : Nat) where
   reading : Nat → Nat
   read : Nat → Prop
   lower (a b : Nat) : read a → read b → a ≤ b →
-    (b - a) * (scale - error) ≤ (reading b - reading a) * scale
+    (b - a) * (scale - error) ≤ (reading b - reading a + 2) * scale
   upper (a b : Nat) : read a → read b → a ≤ b →
-    (reading b - reading a) * scale ≤ (b - a) * (scale + error)
+    (reading b - reading a) * scale ≤ (b - a) * (scale + error) + 2 * scale
 
-/-- A clock whose elapsed time stays within `error` parts per `scale` of real elapsed time between two instants at which
-the run read it, stated over readings alone so that modules outside the clock fence can carry the bound. -/
+/-- A clock whose elapsed time stays within `error` parts per `scale` of real elapsed time, and one tick of rounding at
+each reading, between two instants at which the run read it. It is stated over readings alone so that modules outside the
+clock fence can carry the bound. -/
 def boundedReading (error : Nat) (read : Nat → Prop) (reading : Nat → Nat) : Prop :=
   ∀ start finish, read start → read finish → start ≤ finish →
-    (finish - start) * (scale - error) ≤ (reading finish - reading start) * scale ∧
-      (reading finish - reading start) * scale ≤ (finish - start) * (scale + error)
+    (finish - start) * (scale - error) ≤ (reading finish - reading start + 2) * scale ∧
+      (reading finish - reading start) * scale ≤ (finish - start) * (scale + error) + 2 * scale
 
-/-- Bounded between every two instants, a clock gains exactly one unit in each unit of real time. No clock that drifts
-satisfies this form, whatever its rate error. -/
-theorem bounded_everywhere_has_no_drift {error : Nat} {reading : Nat → Nat} (small : error < scale)
-    (bounded : boundedReading error (fun _ => True) reading) (instant : Nat) :
-    reading (instant + 1) = reading instant + 1 := by
-  have unit := bounded instant (instant + 1) trivial trivial (Nat.le_succ instant)
-  rw [show instant + 1 - instant = 1 by omega] at unit
-  unfold scale at small unit
+/-- A clock that loses one part in a thousand and reads in whole ticks meets the default bound at every pair of
+instants, however close. -/
+theorem a_drifting_clock_in_whole_ticks_is_bounded :
+    boundedReading defaultRateError (fun _ => True) (fun instant => instant * 999 / 1000) := by
+  intro start finish _ _ ordered
+  simp only [scale, defaultRateError, Nat.reduceSub, Nat.reduceAdd]
+  constructor <;> omega
+
+/-- That clock reads 0 and 499 at the instants 0 and 500. Without the ticks the bound fails there, so no clock read
+more often than once in a thousand ticks could drift. -/
+theorem close_readings_need_the_ticks :
+    500 * 999 / 1000 - 0 * 999 / 1000 = 499 ∧
+      ¬ 500 * (scale - defaultRateError) ≤ 499 * scale ∧
+      500 * (scale - defaultRateError) ≤ (499 + 2) * scale := by decide
+
+/-- The true time in which a clock at the slowest admitted rate counts `length`, rounded up, and the precision Logkeeper
+adds: the finite branch of `key_lease_wait_us`. -/
+def inflatedWait (length rate : Nat) : Nat :=
+  (length * scale + (scale - rate) - 1) / (scale - rate) + 1000
+
+theorem inflatedWait_covers {length rate : Nat} (valid : rate < scale) :
+    length * scale + 1000 * (scale - rate) ≤ inflatedWait length rate * (scale - rate) := by
+  unfold inflatedWait
+  generalize denominator : scale - rate = d
+  have positive : 0 < d := by omega
+  have parts := Nat.div_add_mod (length * scale + d - 1) d
+  have small := Nat.mod_lt (length * scale + d - 1) positive
+  rw [Nat.mul_comm d ((length * scale + d - 1) / d)] at parts
+  rw [Nat.add_mul]
   omega
-
-/-- A clock that loses one part in two thousand meets the default bound at two readings thirty seconds apart. -/
-theorem a_drifting_clock_is_bounded_at_its_readings :
-    boundedReading defaultRateError (fun instant => instant = 0 ∨ instant = 30_000_000)
-      (fun instant => instant - instant / 2000) := by
-  intro start finish first last ordered
-  rcases first with rfl | rfl <;> rcases last with rfl | rfl
-  · decide
-  · decide
-  · exact absurd ordered (by decide)
-  · decide
 
 def toServingRate (errorPpm : Nat) (read : Nat → Prop) (reading : Nat → Nat)
     (bounded : ∀ start finish, read start → read finish → start ≤ finish →
-      (finish - start) * (scale - errorPpm) ≤ (reading finish - reading start) * scale ∧
-        (reading finish - reading start) * scale ≤ (finish - start) * (scale + errorPpm)) :
+      (finish - start) * (scale - errorPpm) ≤ (reading finish - reading start + 2) * scale ∧
+        (reading finish - reading start) * scale ≤ (finish - start) * (scale + errorPpm) + 2 * scale) :
     Rate errorPpm where
   reading := reading
   read := read
@@ -67,15 +78,28 @@ def toServingRate (errorPpm : Nat) (read : Nat → Prop) (reading : Nat → Nat)
 
 example : (toServingRate 0 (fun _ => True) (fun t => t + 7) (by
     intro start finish _ _ _
-    simp [Nat.add_sub_add_right])).reading 3 = 10 := rfl
+    show (finish - start) * scale ≤ (finish + 7 - (start + 7) + 2) * scale ∧
+      (finish + 7 - (start + 7)) * scale ≤ (finish - start) * scale + 2 * scale
+    rw [Nat.add_sub_add_right]
+    exact ⟨Nat.mul_le_mul_right _ (Nat.le_add_right _ 2), Nat.le_add_right _ _⟩)).reading 3 = 10 := rfl
 
 theorem stale_service_bounded {error requested now window : Nat} (clock : Rate error)
     (requestRead : clock.read requested) (useRead : clock.read now)
     (permitted : valid (clock.reading requested) (clock.reading now) window)
     (ordered : requested ≤ now) :
-    (now - requested) * (scale - error) < window * scale :=
+    (now - requested) * (scale - error) < (window + 2) * scale :=
   Nat.lt_of_le_of_lt (clock.lower requested now requestRead useRead ordered)
-    (Nat.mul_lt_mul_of_pos_right permitted.2 (by decide))
+    (Nat.mul_lt_mul_of_pos_right (Nat.add_lt_add_right permitted.2 2) (by decide))
+
+private theorem drained_interval {window counted real slow fast : Nat} (positive : 0 < fast)
+    (drained : window * fast ≤ counted * slow) (upper : counted * scale ≤ real * fast) :
+    window * scale ≤ real * slow := by
+  refine Nat.le_of_mul_le_mul_right ?_ positive
+  calc window * scale * fast = window * fast * scale := Nat.mul_right_comm window scale fast
+    _ ≤ counted * slow * scale := Nat.mul_le_mul_right scale drained
+    _ = counted * scale * slow := Nat.mul_right_comm counted slow scale
+    _ ≤ real * fast * slow := Nat.mul_le_mul_right slow upper
+    _ = real * slow * fast := Nat.mul_right_comm real fast slow
 
 theorem declared_successor_closes_acks {error requested closure observed published now window : Nat}
     (holder declarer : Rate error)
@@ -89,15 +113,11 @@ theorem declared_successor_closes_acks {error requested closure observed publish
     (drained : drainElapsed (declarer.reading observed) (declarer.reading published) window error) :
     now < published := by
   have ratePlusPositive : 0 < scale + error := by unfold scale; omega
-  have enoughRealTime : window * scale ≤ (published - observed) * (scale - error) := by
-    have bound := Nat.mul_le_mul_right (scale - error)
+  have enoughRealTime : (window + 2) * scale ≤ (published - observed) * (scale - error) := by
+    refine drained_interval ratePlusPositive drained.2.2 ?_
+    rw [Nat.sub_mul]
+    exact Nat.sub_le_iff_le_add.mpr
       (declarer.upper observed published observationRead publicationRead observationBeforePublish)
-    have composed := Nat.le_trans (Nat.mul_le_mul_right scale drained.2.2)
-      (show ((declarer.reading published - declarer.reading observed) * (scale - error)) * scale ≤
-        ((published - observed) * (scale + error)) * (scale - error) by
-          simpa [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm] using bound)
-    apply Nat.le_of_mul_le_mul_right _ ratePlusPositive
-    simpa [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm] using composed
   apply Nat.lt_of_not_ge
   intro late
   have longer : published - observed ≤ now - requested := by omega
@@ -105,7 +125,7 @@ theorem declared_successor_closes_acks {error requested closure observed publish
     (stale_service_bounded holder requestRead useRead leased requestBeforeUse)
 
 def quietFloorCoversLease (window rateError quiet : Nat) : Prop :=
-  rateError < scale ∧ window * (scale + rateError) ≤ quiet * (scale - rateError)
+  rateError < scale ∧ (window + 2) * (scale + rateError) ≤ (quiet - 2) * (scale - rateError)
 
 /-- A keeper measuring quiet can run fast while the displaced holder runs slow. -/
 theorem quiet_claim_excludes_prior_service {error requested quietSince grant now window quiet : Nat}
@@ -120,7 +140,7 @@ theorem quiet_claim_excludes_prior_service {error requested quietSince grant now
     (floor : quietFloorCoversLease window error quiet) : now < grant :=
   declared_successor_closes_acks holder keeper requestRead useRead quietRead grantRead requestBeforeQuiet (Nat.le_refl quietSince)
     quietBeforeGrant requestBeforeUse leased
-    ⟨floor.1, keeperMonotonic, Nat.le_trans floor.2 (Nat.mul_le_mul_right _ observed)⟩
+    ⟨floor.1, keeperMonotonic, Nat.le_trans floor.2 (Nat.mul_le_mul_right _ (Nat.sub_le_sub_right observed 2))⟩
 
 example :
     defaultWindow * scale ≤ 30_031_000 * (scale - defaultRateError) ∧
@@ -240,7 +260,7 @@ theorem permit_unneeded_within_model (ended lossProved commit : Prop)
   terminal.elim endSilent lossSilent
 
 theorem default_deadline_has_rate_margin :
-    defaultWindow * scale < defaultDeadline * (scale - defaultRateError) := by decide
+    (defaultWindow + 2) * scale < defaultDeadline * (scale - defaultRateError) := by decide
 
 theorem drain_no_rate_margin : ¬ drainElapsed 0 defaultWindow defaultWindow defaultRateError := by
   unfold drainElapsed
