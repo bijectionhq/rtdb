@@ -243,9 +243,16 @@ Changing the outer revision after cancellation changes the revision in the next 
 The owner check compares the full input and database before a private read or seal.
 A delayed private request cannot fall back to a public head or use a subsequent claim.
 A private claim needs a new segment base strictly below the final log position reserved by Logkeeper.
-It needs two head versions, one for the hot writer and one for the later parked seal.
+It needs two logical versions, one for the hot writer and one for the parked seal.
+The register also needs four physical revisions for the claim, wake, Park and exposure.
+Only a fresh claim tests all four. A retry of a held claim reuses its reservation.
 The first wake starts from the exact parked bytes.
-An empty segment can roll again only while two versions remain.
+An empty segment can roll again only while two logical versions and three physical revisions remain.
+Park needs one revision for itself and one for exposure.
+Those bounds also leave room for a single cancellation where cancellation is still legal.
+Every additional empty replacement costs exactly one logical version and one physical revision.
+The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) constructs this route for arbitrary draft payloads whenever its counters fit.
+It assumes successful comparisons for the constructed route. Concurrent delays and failed comparisons can prevent progress.
 Each replacement must still start at the same physical position and carry the same masking base.
 If the old writer appended a frame, its successor would start one position later, so the register refuses the replacement.
 The parked seal closes this sequence.

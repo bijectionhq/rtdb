@@ -3132,6 +3132,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Verus `parked_receipt` checks both exposed epochs over the pinned batch encoding.
   `masking_witness` distinguishes a stamp from a rewind by the final masking position.
   Birth, saved scope, root publication, caller authentication and delivery still require refinement.
+- Verus `rollback::physical_cost` counts exactly the comparisons applied in a delivery interval.
+  `header_history` and `restore_budget` construct counter witnesses at every physical starting revision, including the last four.
+  A completed route with `k` empty replacements uses `4 + k` physical revisions and `2 + k` logical versions.
+  Proving every successful provider route projects to the prescribed sequence of drafts remains open.
 - Verus `private_writer` and `private_park` show every hot installation retains the original first position and the version needed for parking.
   A parked seal ends the private sequence.
   `private_start` proves exact agreement on available versions and positions with Logkeeper's transition.

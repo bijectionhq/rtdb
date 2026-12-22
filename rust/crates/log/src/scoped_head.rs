@@ -849,10 +849,7 @@ impl ScopedHeadRegisters {
         let mut next = bytes::BytesMut::from(bytes);
         revision::stamp(held.map(|(raw, _)| raw), &mut next).map_err(|error| match error {
             revision::Failure::Short => malformed(),
-            revision::Failure::Exhausted => RegisterError::Refused {
-                code: crate::errors::LOG_EXHAUSTED.name.to_owned(),
-                detail: "The scoped head revision is exhausted".into(),
-            },
+            revision::Failure::Exhausted => revision_exhausted(),
         })?;
         let condition = held.map_or(Condition::Absent, |(_, tag)| Condition::Matches(tag.clone()));
         let submitted = next.freeze();
@@ -975,7 +972,7 @@ impl ScopedHeadRegisters {
                 return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
             }
             HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
-            if !restore::wake_room(base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }
+            if !restore::claim_room(&bytes, base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }
             let staged = PendingRestore { retry, predecessor_epoch, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
             match self.write_head(&key, &bytes, tag, staged).await {
                 Ok((stored, tag)) => return Ok((base.clone().into(), base.into(), RestoreClaim { registers: self, key, stored, tag })),
@@ -1189,6 +1186,7 @@ fn private_seal<'a>(
     };
     let writer = restore::staging_epoch(&pending, original, current.version.0, epoch, hot, park)
         .ok_or(RegisterError::Busy)?;
+    if !restore::seal_room(prior, park) { return Err(revision_exhausted()); }
     if let Some(next) = proposed {
         if next.db != current.db || next.feed_key != current.feed_key { return Err(malformed()); }
         let installed = match (&next.head, envelope.next()) {
@@ -1596,6 +1594,13 @@ async fn recovered_cut(
     }
     cut.pending = cut.pending.or(previous.pending);
     Ok(cut)
+}
+
+fn revision_exhausted() -> RegisterError {
+    RegisterError::Refused {
+        code: crate::errors::LOG_EXHAUSTED.name.to_owned(),
+        detail: "The scoped head has too few revisions left to complete this operation".into(),
+    }
 }
 
 fn malformed() -> RegisterError { RegisterError::Failed("Invalid RTDB head register".into()) }
@@ -3039,6 +3044,38 @@ mod tests {
         let bytes = Bytes::from(record.bytes());
         store.put_if(&head_key(&db), bytes, Condition::Absent).await.unwrap();
         assert_eq!(registers.read(&db, None).await, Err(Refusal::Corrupted));
+    }
+
+    #[tokio::test]
+    async fn a_new_restore_reserves_the_route_to_exposure_and_a_retry_uses_the_same_claim() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let key = head_key(&db);
+        let version = HeadVersion(u64::MAX - 2);
+        let record = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version, nonce: 0,
+            annex: HeadAnnex::default().encode().unwrap(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        for left in 0..=4 {
+            let store = Arc::new(MemoryRegisters::new());
+            let registers = ScopedHeadRegisters::new(store.clone());
+            let mut raw = encode(1, RecordedCut::default(), &record.bytes()).to_vec();
+            raw[PREFIX..PREFIX + HEADER_SIZE].copy_from_slice(&(u128::MAX - left).to_be_bytes());
+            let base = Bytes::from(raw);
+            store.put_if(&key, base.clone(), Condition::Absent).await.unwrap();
+            let claim = registers.begin_restore(&db, version, [9; 32], 1).await;
+            if left < 4 {
+                assert!(matches!(claim, Err(Refusal::Exhausted)));
+                assert_eq!(store.get(&key).await.unwrap().unwrap().0, base);
+                continue;
+            }
+            let (_, _, first) = claim.unwrap();
+            let (_, _, retry) = registers.begin_restore(&db, version, [9; 32], 1).await.unwrap();
+            assert_eq!(first.stored, retry.stored);
+            assert!(restore::seal_room(&retry.stored, None));
+            retry.cancel_unstarted().await.unwrap();
+            assert!(matches!(registers.begin_restore(&db, version, [9; 32], 1).await, Err(Refusal::Exhausted)));
+        }
     }
 
     #[tokio::test]

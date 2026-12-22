@@ -392,6 +392,9 @@
 -- A private read or seal cannot use a public head, including a public Resume. Private seals always update the existing wrapper.
 -- A wake requires an untouched base or a private writer at the same starting position and masking base.
 -- It needs two remaining head versions and a segment base below the reserved final position.
+-- A fresh claim reserves four physical revisions for claim, wake, Park and exposure. Recovery reuses a held claim.
+-- Every wake or replacement needs three physical revisions left. Park needs two, leaving one for exposure.
+-- A failed comparison costs no revision. Losing the response to an applied write does not refund its revision.
 -- The actual next writer must start there too, excluding a nonempty predecessor.
 -- Only that private writer can park. Parking may use the last version. A parked private image cannot wake again.
 -- A seal read at a later version remains available for settling the older request.

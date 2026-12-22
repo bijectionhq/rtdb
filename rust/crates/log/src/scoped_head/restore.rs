@@ -3,12 +3,13 @@
 
 #![allow(unexpected_cfgs)]
 
+use super::revision;
 use crate::head_word as big_endian;
 use logkeeper_contract::BatchSeal;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const RESTORE_TAG: &[u8; super::revision::PREFIX] = b"rtdb/head-restore/v9\0";
+pub(super) const RESTORE_TAG: &[u8; revision::PREFIX] = b"rtdb/head-restore/v9\0";
 const HEADER_SIZE: usize = 16;
 // Metadata preceding the base and working byte strings.
 const FIXED: usize = 21 + HEADER_SIZE + 32 + 8 + 4;
@@ -320,6 +321,30 @@ pub(super) open spec fn publishable(
 ))]
 fn bounded_epoch(epoch: u64, version: u64) -> bool {
     epoch > 0 && epoch <= version
+}
+
+/// A fresh claim needs four comparisons with the outer register.
+/// Claim and exposure keep the working version, wake and Park advance it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        raw@.len() >= 37 && revision::number(raw@) + 4 <= u128::MAX
+            && version + 2 <= u64::MAX && through + 1 < u64::MAX
+    ),
+))]
+pub(super) fn claim_room(raw: &[u8], version: u64, through: u64) -> bool {
+    wake_room(version, through) && revision::room(raw, 4)
+}
+
+/// Every writer, including a replacement, leaves space for Park and
+/// exposure. A Park itself only needs one further comparison.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        raw@.len() >= 37
+            && revision::number(raw@) + (if park is Some { 2int } else { 3int }) <= u128::MAX
+    ),
+))]
+pub(super) fn seal_room(raw: &[u8], park: Option<(u64, u64)>) -> bool {
+    revision::room(raw, if park.is_some() { 2 } else { 3 })
 }
 
 /// A new segment must start strictly below Logkeeper's final position.

@@ -51,19 +51,39 @@ pub(super) proof fn bounds(raw: Seq<u8>)
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out is Some <==> raw@.len() >= 37,
+        out matches Some((h, l)) ==> ordinal(h, l) == number(raw@),
+))]
+fn read(raw: &[u8]) -> Option<(u64, u64)> {
+    if raw.len() < END { return None; }
+    let (high, low_bytes) = big_endian::split(&raw[PREFIX..])?;
+    let (low, _) = big_endian::split(low_bytes)?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(low_bytes@ =~= raw@.skip(29));
+    }
+    Some((high, low))
+}
+
+/// Count the current comparison and all writes still needed to finish.
+/// Only the last high word can leave fewer than a u64 of writes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (raw@.len() >= 37 && number(raw@) + needed <= u128::MAX),
+))]
+pub(super) fn room(raw: &[u8], needed: u64) -> bool {
+    let Some((high, low)) = read(raw) else { return false; };
+    high != u64::MAX || low <= u64::MAX - needed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
         out matches Err(Failure::Short) <==> !readable(prior),
         out matches Err(Failure::Exhausted) <==> readable(prior) && start(prior) == u128::MAX,
         out matches Ok((h, l)) ==> readable(prior) && ordinal(h, l) == start(prior) + 1,
 ))]
 fn successor(prior: Option<&[u8]>) -> Result<(u64, u64), Failure> {
     let Some(raw) = prior else { return Ok((0, 0)); };
-    if raw.len() < END { return Err(Failure::Short); }
-    let Some((high, low_bytes)) = big_endian::split(&raw[PREFIX..]) else { return Err(Failure::Short); };
-    let Some((low, _)) = big_endian::split(low_bytes) else { return Err(Failure::Short); };
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(low_bytes@ =~= raw@.skip(29));
-    }
+    let (high, low) = read(raw).ok_or(Failure::Short)?;
     if let Some(next) = low.checked_add(1) {
         Ok((high, next))
     } else {

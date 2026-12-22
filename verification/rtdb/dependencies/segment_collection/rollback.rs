@@ -186,12 +186,21 @@ fn prepare(
 ) -> (result: Result<(), revision::Failure>)
     requires well_formed(h), 0 <= read <= h.len(), snapshot(before) == replay(h, read),
     ensures
+        result is Ok <==> revision::readable(before) && old(bytes)@.len() >= 37
+            && revision::start(before) < u128::MAX,
         result is Ok ==> offered(snapshot(before), final(bytes)@),
+        result is Ok ==> final(bytes)@.take(21) == old(bytes)@.take(21)
+            && final(bytes)@.skip(37) == old(bytes)@.skip(37),
         result is Ok ==> well_formed(h.push(Some(Write {
             read, before: snapshot(before), bytes: final(bytes)@, compare,
         }))),
         result is Err ==> final(bytes)@ == old(bytes)@,
 {
+    proof {
+        if let Some(raw) = before {
+            if raw@.len() >= 37 { revision::bounds(raw@); }
+        }
+    }
     revision::stamp(before, bytes)?;
     proof {
         extend(h, Some(Write { read, before: snapshot(before), bytes: bytes@, compare }));
@@ -201,6 +210,203 @@ fn prepare(
 
 spec fn attempt(read: int, before: Image, bytes: Seq<u8>) -> Option<Write> {
     Some(Write { read, before, bytes, compare: true })
+}
+
+spec fn installs(h: History, lo: int, hi: int) -> int
+    recommends 0 <= lo <= hi <= h.len(),
+    decreases hi - lo,
+{
+    if hi <= lo { 0 }
+    else { installs(h, lo, hi - 1) + if won(h, hi - 1) { 1int } else { 0int } }
+}
+
+/// The exact cost of any interval of deliveries includes every applied
+/// write, regardless of lost replies, and no rejected or repeated send.
+proof fn physical_cost(h: History, lo: int, hi: int)
+    requires well_formed(h), 0 <= lo <= hi <= h.len(),
+    ensures
+        0 <= installs(h, lo, hi) <= hi - lo,
+        age(replay(h, lo)) + installs(h, lo, hi) == age(replay(h, hi)),
+        age(replay(h, hi)) <= u128::MAX,
+        replay(h, hi) matches Some(bytes) ==> bytes.len() >= 37,
+    decreases hi,
+{
+    if hi == 0 {
+        reveal(replay);
+    } else {
+        let i = hi - 1;
+        physical_cost(h, if lo == hi { i } else { lo }, i);
+        step(h, i);
+        if won(h, i) {
+            assert(issued(h, i));
+            revision::bounds(h[i]->Some_0.bytes);
+        }
+    }
+}
+
+/// A complete physical header exists at every ordinal. The contents
+/// outside the revision can be arbitrary at this storage boundary.
+spec fn at_age(raw: Seq<u8>, n: int) -> Seq<u8>
+    recommends raw.len() >= 37, 0 <= n <= u128::MAX,
+{
+    let high = (n / 18446744073709551616) as u64;
+    let low = (n % 18446744073709551616) as u64;
+    raw.take(21) + big_endian::bytes(high) + big_endian::bytes(low) + raw.skip(37)
+}
+
+proof fn age_bytes(raw: Seq<u8>, n: int)
+    requires raw.len() >= 37, 0 <= n <= u128::MAX,
+    ensures
+        at_age(raw, n).len() == raw.len(),
+        at_age(raw, n).take(21) == raw.take(21),
+        at_age(raw, n).skip(37) == raw.skip(37),
+        revision::number(at_age(raw, n)) == n,
+{
+    let high = (n / 18446744073709551616) as u64;
+    let low = (n % 18446744073709551616) as u64;
+    let bytes = at_age(raw, n);
+    assert(revision::ordinal(high, low) == n);
+    assert(bytes.take(21) =~= raw.take(21));
+    assert(bytes.skip(37) =~= raw.skip(37));
+    assert(bytes.skip(21).take(8) =~= big_endian::bytes(high));
+    assert(bytes.skip(29).take(8) =~= big_endian::bytes(low));
+    big_endian::bytes_value(bytes.skip(21));
+    big_endian::bytes_value(bytes.skip(29));
+    big_endian::value_bytes(high);
+    big_endian::value_bytes(low);
+    big_endian::value_bytes(big_endian::value(bytes.skip(21)));
+    big_endian::value_bytes(big_endian::value(bytes.skip(29)));
+}
+
+/// The history premise of the capacity theorem excludes no physical
+/// starting header, including the last four revisions.
+proof fn header_history(raw: Seq<u8>) -> (h: History)
+    requires raw.len() >= 37,
+    ensures
+        well_formed(h), replay(h, h.len() as int) == Some(raw),
+        h.len() == revision::number(raw) + 1,
+    decreases revision::number(raw),
+{
+    revision::bounds(raw);
+    let n = revision::number(raw);
+    let h = if n == 0 {
+        Seq::empty()
+    } else {
+        age_bytes(raw, n - 1);
+        header_history(at_age(raw, n - 1))
+    };
+    let i = h.len() as int;
+    let write = attempt(i, replay(h, i), raw);
+    extend(h, write);
+    let after = h.push(write);
+    prefix(h, write, i);
+    assert(after[i] == write);
+    step(after, i);
+    after
+}
+
+/// A successful comparison using the actual stamp operation. Its
+/// payload, including any private wrapper, comes from the caller.
+fn install(
+    raw: &[u8], draft: &[u8], Ghost(h): Ghost<History>,
+) -> (out: (Vec<u8>, Ghost<History>))
+    requires
+        raw@.len() >= 37, draft@.len() >= 37, revision::number(raw@) < u128::MAX,
+        well_formed(h), replay(h, h.len() as int) == Some(raw@),
+    ensures
+        offered(Some(raw@), out.0@),
+        out.0@.take(21) == draft@.take(21), out.0@.skip(37) == draft@.skip(37),
+        well_formed(out.1@), out.1@.len() == h.len() + 1,
+        replay(out.1@, out.1@.len() as int) == Some(out.0@),
+        forall|i: int| 0 <= i <= h.len() ==> #[trigger] replay(out.1@, i) == replay(h, i),
+        forall|i: int| 0 <= i < h.len() ==> #[trigger] out.1@[i] == h[i],
+{
+    let mut next = Vec::new();
+    next.extend_from_slice(draft);
+    assert(next@ =~= draft@);
+    let ok = prepare(Some(raw), &mut next, Ghost(h), Ghost(h.len() as int), Ghost(true));
+    assert(ok is Ok);
+    let ghost event = attempt(h.len() as int, Some(raw@), next@);
+    let ghost after = h.push(event);
+    proof {
+        assert forall|i: int| 0 <= i <= h.len() implies #[trigger] replay(after, i) == replay(h, i) by {
+            prefix(h, event, i);
+        }
+        assert(after[h.len() as int] == event);
+        step(after, h.len() as int);
+    }
+    (next, Ghost(after))
+}
+
+/// Any route has claim, one or more writer installs, Park, then
+/// exposure. The caller supplies the payloads. Only the two external
+/// comparisons leave the working version unchanged.
+fn restore_budget(
+    base: &[u8], version: u64, through: u64, drafts: &[Vec<u8>], Ghost(h): Ghost<History>,
+) -> (out: Option<(Vec<u8>, u64, Ghost<History>)>)
+    requires
+        base@.len() >= 37, drafts@.len() >= 4,
+        forall |i: int| 0 <= i < drafts@.len() ==> #[trigger] drafts@[i]@.len() >= 37,
+        well_formed(h), replay(h, h.len() as int) == Some(base@),
+    ensures
+        out is Some <==> {
+            &&& revision::number(base@) + drafts@.len() <= u128::MAX
+            &&& version + drafts@.len() - 2 <= u64::MAX
+            &&& through + 1 < u64::MAX
+        },
+        out matches Some((raw, v, trace)) ==> {
+            &&& v == version + drafts@.len() - 2
+            &&& revision::number(raw@) == revision::number(base@) + drafts@.len()
+            &&& well_formed(trace@) && trace@.len() == h.len() + drafts@.len()
+            &&& trace@.take(h.len() as int) == h
+            &&& replay(trace@, trace@.len() as int) == Some(raw@)
+            &&& installs(trace@, h.len() as int, trace@.len() as int) == drafts@.len()
+        },
+{
+    let mut raw = Vec::new();
+    raw.extend_from_slice(base);
+    assert(raw@ =~= base@);
+    let mut trace = Ghost(h);
+    let mut v = version;
+    let n = drafts.len();
+    let mut i = 0usize;
+    proof { revision::bounds(base@); }
+    while i < n
+        invariant
+            0 <= i <= n, n == drafts@.len(), n >= 4,
+            forall |j: int| 0 <= j < n ==> #[trigger] drafts@[j]@.len() >= 37,
+            raw@.len() >= 37, revision::number(raw@) == revision::number(base@) + i,
+            revision::number(raw@) <= u128::MAX,
+            v == version + (if i == 0 { 0int } else if i == n { i - 2 } else { i - 1 }),
+            i > 0 ==> through + 1 < u64::MAX,
+            1 <= i <= n - 2 ==> v < u64::MAX && revision::number(raw@) + 2 <= u128::MAX,
+            i == n - 1 ==> revision::number(raw@) < u128::MAX,
+            well_formed(trace@), trace@.len() == h.len() + i,
+            replay(trace@, trace@.len() as int) == Some(raw@),
+            replay(trace@, h.len() as int) == Some(base@),
+            forall |j: int| 0 <= j < h.len() ==> #[trigger] trace@[j] == h[j],
+        decreases n - i,
+    {
+        if i == 0 {
+            if !restore::claim_room(&raw, version, through) { return None; }
+        } else if i < n - 2 {
+            if !restore::wake_room(v, through) || !restore::seal_room(&raw, None) { return None; }
+            v += 1;
+        } else if i == n - 2 {
+            let ready = restore::seal_room(&raw, Some((through + 1, through + 1)));
+            assert(ready);
+            v += 1;
+        }
+        let (next, history) = install(&raw, &drafts[i], trace);
+        raw = next;
+        trace = history;
+        i += 1;
+    }
+    proof {
+        assert(trace@.take(h.len() as int) =~= h);
+        physical_cost(trace@, h.len() as int, trace@.len() as int);
+    }
+    Some((raw, v, trace))
 }
 
 /// Birth, a claim, cancellation, then a late delivery of that same claim.
@@ -264,8 +470,9 @@ proof fn frame_after_stamp(
     };
 }
 
-/// A complete claim and release is possible with exactly two revisions
-/// left. All public fields except the physical generation survive.
+/// The cancellation path in isolation costs two revisions. Admission
+/// also has to budget for success. All public fields except the
+/// physical generation survive a cancellation.
 fn claim_round(base: &[u8], retry: [u8; 32], epoch: u64) -> (out: (Vec<u8>, Vec<u8>))
     requires
         37 <= base@.len() <= u32::MAX, 81 + 2 * base@.len() <= isize::MAX,
