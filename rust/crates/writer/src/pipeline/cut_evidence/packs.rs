@@ -43,13 +43,20 @@ pub(crate) fn packs_due(before: u64, through: u64, segment_base: u64) -> (bool, 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const KEPT_EVIDENCE_QUOTAS: u64 = 48;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// The evidence is below 48 quotas, which is [`KEPT_EVIDENCE_QUOTAS`].
+    // lean-link: evidence_room = RTDB.Writer.LogHeadroom.room
+    pub(crate) open spec fn has_room(kept: u64, quota: u64) -> bool { kept < 48 * quota }
+}
+
 /// Whether a database that keeps `kept` bytes of evidence below its history floor may take any client write under the
 /// retained-log quota `quota`. Without a quota nothing is limited.
 ///
 /// The answer is about new writes only. It never lets evidence go: a pack leaves when `Archive::evidence_bound` says that no
 /// retry can need it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (quota matches Some(quota) ==> kept < KEPT_EVIDENCE_QUOTAS * quota),
+    out == (quota matches Some(quota) ==> has_room(kept, quota)),
 ))]
 pub(crate) fn evidence_has_room(kept: u64, quota: Option<u64>) -> bool {
     match quota {
@@ -64,24 +71,28 @@ pub(crate) const ERASURE_RESERVE_RECORDS: u64 = 1 << 24;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// Lean `RTDB.Writer.LogHeadroom.past`.
-    pub(crate) open spec fn past(room: bool, erasures: Option<u64>, spent: u64) -> Option<u64> {
+    /// The count once a group is admitted under a reserve of `reserve` records.
+    // lean-link: evidence_room = RTDB.Writer.LogHeadroom.past
+    pub(crate) open spec fn past(room: bool, erasures: Option<u64>, spent: u64, reserve: u64) -> Option<int> {
         if room {
-            Some(0u64)
+            Some(0)
         } else {
             match erasures {
-                Some(records) => if spent + records <= ERASURE_RESERVE_RECORDS { Some((spent + records) as u64) } else { None::<u64> },
-                None => None::<u64>,
+                Some(records) => if spent + records <= reserve { Some(spent + records) } else { None },
+                _ => None,
             }
         }
     }
+
+    // lean-link: evidence_room = RTDB.Writer.LogHeadroom.takes
+    pub(crate) open spec fn takes(beyond: bool, erases: bool) -> bool { beyond ==> erases }
 }
 
 /// Whether a record may draw on the erasure reserve. `beyond` says that it commits more than erasure
 /// (`rtdb_tx::log_entry::commits_beyond_erasure`), and `erases` that it erases a version the database stores
 /// (`rtdb_tx::log_entry::erases_stored_versions`). A submit is atomic, so one with an effective erase draws whole. An erase
 /// that selects nothing carries no other work through.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (beyond ==> erases)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == takes(beyond, erases)))]
 pub(crate) fn takes_reserve(beyond: bool, erases: bool) -> bool {
     !beyond || erases
 }
@@ -93,7 +104,10 @@ pub(crate) fn takes_reserve(beyond: bool, erases: bool) -> bool {
 /// evidence it left, takes nothing from what erasures may still append.
 /// The count bounds bytes too: the evidence of a record holds its header and one digest of its body, so its size does not
 /// depend on the operations of the submit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == past(room, erasures, spent)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> past(room, erasures, spent, ERASURE_RESERVE_RECORDS) is None,
+    out matches Some(count) ==> past(room, erasures, spent, ERASURE_RESERVE_RECORDS) == Some(count as int),
+))]
 pub(crate) fn spent_past_limit(room: bool, erasures: Option<u64>, spent: u64) -> Option<u64> {
     if room { return Some(0); }
     match erasures {

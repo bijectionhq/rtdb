@@ -13,6 +13,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The window's inclusive lower bound, if it has one.
+// lean-link: adapter_window = RTDB.Writer.AdapterWindow.Window.lower
 pub open spec fn window_lower(window: WindowBounds) -> Option<i64> {
     match window {
         WindowBounds::NotBefore(not_before) => Some(not_before),
@@ -22,6 +23,7 @@ pub open spec fn window_lower(window: WindowBounds) -> Option<i64> {
 }
 
 /// The window's exclusive upper bound, if it has one.
+// lean-link: adapter_window = RTDB.Writer.AdapterWindow.Window.upper
 pub open spec fn window_upper(window: WindowBounds) -> Option<i64> {
     match window {
         WindowBounds::NotBefore(_) => None,
@@ -30,6 +32,7 @@ pub open spec fn window_upper(window: WindowBounds) -> Option<i64> {
     }
 }
 
+// lean-link: adapter_window
 pub open spec fn below_window(window: WindowBounds, assigned: i64) -> bool {
     match window_lower(window) {
         Some(lower) => assigned < lower,
@@ -37,6 +40,7 @@ pub open spec fn below_window(window: WindowBounds, assigned: i64) -> bool {
     }
 }
 
+// lean-link: adapter_window
 pub open spec fn past_window(window: WindowBounds, assigned: i64) -> bool {
     match window_upper(window) {
         Some(upper) => upper <= assigned,
@@ -45,6 +49,7 @@ pub open spec fn past_window(window: WindowBounds, assigned: i64) -> bool {
 }
 
 /// `[not_before, before)`: below the lower bound is `Early`, otherwise at or past the upper bound is `Late`.
+// lean-link: adapter_window = RTDB.Writer.AdapterWindow.judge
 pub open spec fn window_verdict(window: WindowBounds, assigned: i64) -> Result<(), WindowViolation> {
     if below_window(window, assigned) {
         Err(WindowViolation::Early)
@@ -56,6 +61,7 @@ pub open spec fn window_verdict(window: WindowBounds, assigned: i64) -> Result<(
 }
 
 /// No window admits every time; a window admits exactly the times its verdict admits.
+// lean-link: adapter_window = RTDB.Writer.AdapterWindow.outside
 pub open spec fn within_verdict(within: Option<WindowBounds>, assigned: i64) -> WindowDecision {
     match within {
         None => WindowDecision::Admitted,
@@ -134,6 +140,7 @@ pub open spec fn saturated(value: int) -> int {
 /// Which side of a history window an assigned history time fell outside.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+// lean-link: adapter_window
 pub enum WindowViolation {
     Early,
     Late,
@@ -142,6 +149,7 @@ pub enum WindowViolation {
 /// Bounds of a non-empty half-open history window `[not_before, before)`.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+// lean-link: adapter_window
 pub enum WindowBounds {
     NotBefore(i64),
     Before(i64),
@@ -191,6 +199,7 @@ pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowVio
 /// Result of evaluating an optional history window on an assigned history time.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+// lean-link: adapter_window
 pub enum WindowDecision {
     Admitted,
     Outside(WindowViolation),

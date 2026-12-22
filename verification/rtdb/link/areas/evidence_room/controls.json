@@ -1,0 +1,23 @@
+[
+  {
+    "name": "evidence_at_the_limit_has_room",
+    "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+    "find": "{ kept < 48 * quota }",
+    "replace": "{ kept <= 48 * quota }",
+    "theorem": "link_has_room"
+  },
+  {
+    "name": "an_idle_erase_draws_on_the_reserve",
+    "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+    "find": "-> bool { beyond ==> erases }",
+    "replace": "-> bool { true }",
+    "theorem": "link_takes"
+  },
+  {
+    "name": "a_group_passes_the_reserve",
+    "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+    "find": "if spent + records <= reserve { Some(spent + records) } else { None }",
+    "replace": "Some(spent + records)",
+    "theorem": "link_past"
+  }
+]
