@@ -3,13 +3,13 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_tx::transact::CanonicalRequest;
-use rtdb_value::{coord::Cut, retry_identity::{RetryIdentity, same_slot}};
+use rtdb_tx::transact::{CanonicalRequest, Receipt};
+use rtdb_value::retry_identity::{RetryIdentity, same_slot};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(crate) struct Request<'a, B> {
-    pub(crate) key: &'a RetryIdentity,
+pub(crate) struct Request<'a, T, B> {
+    pub(crate) source: &'a T,
     pub(crate) namespace: Option<[u8; 32]>,
     pub(crate) admission: Option<&'a [u8]>,
     pub(crate) body: B,
@@ -18,11 +18,12 @@ pub(crate) struct Request<'a, B> {
 #[cfg(verus_keep_ghost)]
 verus! {
     pub(crate) open spec fn bound<F>(
-        database: [u8; 16], version: u64, basis: Cut, request_only: bool,
-        staged: Request<Option<&CanonicalRequest>>, waiter: Request<F>, encoded: Option<CanonicalRequest>,
+        database: [u8; 16], version: u64,
+        staged: Request<Receipt, Option<&CanonicalRequest>>, waiter: Request<RetryIdentity, F>, encoded: Option<CanonicalRequest>,
     ) -> bool {
-        &&& !request_only && basis.database.0 == database && basis.version.0 == version
-        &&& staged.key.wire() == waiter.key.wire()
+        &&& !staged.source.request_local()
+        &&& staged.source.basis.database.0 == database && staged.source.basis.version.0 == version
+        &&& staged.source.key.wire() == waiter.source.wire()
         &&& staged.namespace == waiter.namespace
         &&& match staged.admission {
             None => true,
@@ -49,15 +50,15 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     requires
         call_requires(waiter.body, ()),
         forall|r: Option<CanonicalRequest>| #[trigger] call_ensures(waiter.body, (), r) ==> r == encoded@,
-    ensures out == bound(database, version, basis, request_only, *staged, *waiter, encoded@),
+    ensures out == bound(database, version, *staged, *waiter, encoded@),
 ))]
 pub(crate) fn matches<F: Fn() -> Option<CanonicalRequest>>(
-    database: [u8; 16], version: u64, basis: Cut, request_only: bool,
-    staged: &Request<Option<&CanonicalRequest>>, waiter: &Request<F>,
+    database: [u8; 16], version: u64,
+    staged: &Request<Receipt, Option<&CanonicalRequest>>, waiter: &Request<RetryIdentity, F>,
     #[cfg(verus_keep_ghost)] encoded: Ghost<Option<CanonicalRequest>>,
 ) -> bool {
-    if request_only || !basis.is_at(database, version)
-        || !same_slot(waiter.key.as_bytes(), waiter.namespace, staged.key.as_bytes(), staged.namespace)
+    if !staged.source.original_at(database, version)
+        || !same_slot(waiter.source.as_bytes(), waiter.namespace, staged.source.key.as_bytes(), staged.namespace)
     {
         return false;
     }
@@ -75,19 +76,28 @@ fn the_recorded_request_must_be_original_and_keep_its_admission() {
     let request = crate::pipeline::tests::put(9, 1, "recorded");
     let body = request.canonical_request().unwrap();
     let database = [3; 16];
-    let basis = Cut::new(database, 7);
+    let original = Receipt {
+        key: request.key.clone(),
+        basis: rtdb_value::coord::Cut::new(database, 7),
+        system_time: rtdb_value::timestamp::Timestamp(17),
+        outcome: rtdb_tx::transaction_api::settlement::Outcome::Then,
+        replayed: false,
+        erasure: None, adapter: None, reservation_guard: None, extension: None,
+        cancelled_deadlines: Vec::new(), admission: None,
+    };
+    let replayed = Receipt { replayed: true, ..original.clone() };
     let staged = Request {
-        key: &request.key, namespace: Some([4; 32]), admission: Some(&[1, 2]), body: Some(&body),
+        source: &original, namespace: Some([4; 32]), admission: Some(&[1, 2]), body: Some(&body),
     };
     let waiter = Request {
-        key: &request.key, namespace: Some([4; 32]), admission: Some(&[1, 2]),
+        source: &request.key, namespace: Some([4; 32]), admission: Some(&[1, 2]),
         body: || request.canonical_request().ok(),
     };
-    assert!(matches(database, 7, basis, false, &staged, &waiter));
-    assert!(!matches(database, 7, basis, true, &staged, &waiter));
-    assert!(!matches(database, 8, basis, false, &staged, &waiter));
+    assert!(matches(database, 7, &staged, &waiter));
+    assert!(!matches(database, 7, &Request { source: &replayed, ..staged }, &waiter));
+    assert!(!matches(database, 8, &staged, &waiter));
     let changed = Request { admission: Some(&[2, 1]), ..waiter };
-    assert!(!matches(database, 7, basis, false, &staged, &changed));
+    assert!(!matches(database, 7, &staged, &changed));
     let absent = Request { admission: None, ..changed };
-    assert!(!matches(database, 7, basis, false, &staged, &absent));
+    assert!(!matches(database, 7, &staged, &absent));
 }

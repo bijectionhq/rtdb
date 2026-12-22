@@ -45,17 +45,16 @@ impl Append {
     /// and client admission commitment. A scoped retry key alone can collide.
     pub(super) fn matches_request(&self, database: [u8; 16], request: &GuardedWrite, namespace: Option<[u8; 32]>) -> bool {
         let Some(tx) = &self.staged_tx else { return false };
-        let original = tx.receipt();
         binding::matches(
-            database, self.version.0, original.basis, original.is_request_local(),
+            database, self.version.0,
             &binding::Request {
-                key: &original.key,
+                source: tx.receipt(),
                 namespace: tx.receipt_namespace(),
                 admission: tx.write_admission().map(|admission| admission.encoded()),
                 body: tx.canonical_request(),
             },
             &binding::Request {
-                key: &request.key,
+                source: &request.key,
                 namespace,
                 admission: request.write_admission.as_ref().map(|admission| admission.encoded()),
                 body: || request.canonical_request().ok(),

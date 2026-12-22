@@ -1784,31 +1784,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn bound_owner(&self, table: &TableName, key: &[u8]) -> u64;
 }
 
-/// What a transaction receipt says of an adapter submission beyond its cut.
-/// An applied batch carries its original head, branch, the SHA-256 of its submit frame, its add results and its erasures.
-/// A validation and an unrecorded refusal answer at the head and are never stored.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum Evidence {
-    Applied {
-        head: Head,
-        branch: Branch,
-        batch_digest: Digest,
-        adds: Vec<AddResult>,
-        condition_adds: Vec<AddResult>,
-        row_deadlines: Vec<RowDeadlineEdited>,
-        cancelled: Vec<RowDeadlineCancelled>,
-        erasures: Vec<[u8; 16]>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        fit_denials: Vec<BoundGroup>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        fences: Vec<crate::fence::FenceState>,
-    },
-    Refused(Refusal),
-    #[serde(skip)]
-    Validated { head: Head, branch: Branch, fences: Option<Vec<crate::fence::FenceState>> },
-    #[serde(skip)]
-    Unrecorded(Refusal),
-}
+mod evidence;
+pub use evidence::Evidence;
 
 impl Evidence {
     /// Only the primary arm records its placements and ends the pins it replaces.

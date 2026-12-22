@@ -12,6 +12,7 @@
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/tx/proto/outcome.proto",
     "rust/crates/tx/src/model.rs",
+    "rust/crates/tx/src/model/receipt.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
     "rust/crates/tx/src/adapter.rs",

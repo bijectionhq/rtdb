@@ -1525,6 +1525,8 @@ entity CensusFencedAppend {
 -- The ordering authority fixes the optional receipt namespace. The request names its key and anchor.
 -- Application must return the original unchanged receipt before the writer can retire its key.
 -- Neither staging nor release borrows a failed reservation guard from the request.
+-- Before binding a waiter, read the database, version, retry word, replay status, guard and typed evidence from the very same staged receipt.
+-- A validation or unrecorded refusal is request-local even without a guard and even at the expected cut.
 -- Staging, publication and retained reads use the same pair of namespace and complete retry ledger word.
 -- Pending versions increase strictly, including across holes left by non-transaction frames.
 -- A group covers the entire pending prefix through its last version exactly when its positive count

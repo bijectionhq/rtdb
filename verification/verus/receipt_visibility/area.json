@@ -40,7 +40,7 @@
     "rust/crates/format/src/log_record.rs",
     "rust/crates/tx/src/transact.rs",
     "rust/crates/tx/src/transact/decide.rs",
-    "rust/crates/tx/src/model.rs"
+    "rust/crates/tx/src/model/receipt.rs"
   ],
   "required_functions": {
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",

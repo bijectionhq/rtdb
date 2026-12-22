@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -15,7 +15,8 @@
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/outcome.rs",
-    "rust/crates/tx/src/transact/receipts.rs"
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/typed/src/submit.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -87,7 +88,9 @@
     "proof::order::withdraw_from": "rust/crates/writer/src/speculation/order.rs",
     "proof::pending_history": "verification/verus/retained_watch_ack/proof.rs",
     "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
-    "proof::Staged::request_only": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::receipt::Receipt::original_at": "rust/crates/tx/src/model/receipt.rs",
+    "proof::receipt::Receipt::is_request_local": "rust/crates/tx/src/model/receipt.rs",
+    "proof::receipt::Receipt::timed_cut": "rust/crates/tx/src/model/receipt.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -941,8 +944,8 @@
     "replay_as_fresh": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "if request_only || !basis.is_at",
-        "replace": "if !basis.is_at"
+        "find": "!staged.source.original_at(database, version)",
+        "replace": "!staged.source.basis.is_at(database, version)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
@@ -952,33 +955,33 @@
     },
     "ignore_original_database": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "!basis.is_at(database, version)",
-        "replace": "basis.position() != version"
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.basis.is_at(database, position)",
+        "replace": "self.basis.position() == position"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "original_at",
         "category": "postcondition not satisfied"
       }]
     },
     "ignore_original_version": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "!basis.is_at(database, version)",
-        "replace": "basis.database_id() != database"
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.basis.is_at(database, position)",
+        "replace": "self.basis.database_id() == database"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "original_at",
         "category": "postcondition not satisfied"
       }]
     },
     "reuse_staged_key": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "same_slot(waiter.key.as_bytes(), waiter.namespace,",
-        "replace": "same_slot(staged.key.as_bytes(), waiter.namespace,"
+        "find": "same_slot(waiter.source.as_bytes(), waiter.namespace,",
+        "replace": "same_slot(staged.source.key.as_bytes(), waiter.namespace,"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
@@ -989,8 +992,8 @@
     "lose_receipt_scope": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "staged.key.as_bytes(), staged.namespace)",
-        "replace": "staged.key.as_bytes(), waiter.namespace)"
+        "find": "staged.source.key.as_bytes(), staged.namespace)",
+        "replace": "staged.source.key.as_bytes(), waiter.namespace)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
@@ -1145,8 +1148,8 @@
     "drop_request_equivalence": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "ensures out == bound(database, version, basis, request_only, *staged, *waiter, encoded@),",
-        "replace": "ensures out ==> bound(database, version, basis, request_only, *staged, *waiter, encoded@),"
+        "find": "ensures out == bound(database, version, *staged, *waiter, encoded@),",
+        "replace": "ensures out ==> bound(database, version, *staged, *waiter, encoded@),"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -1397,8 +1400,8 @@
     "origin_shift_offset": {
       "mutate": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "let original = original::original_position(database, offset, tx.basis, tx.request_only());",
-        "replace": "let original = original::original_position(database, 0, tx.basis, tx.request_only());"
+        "find": "let original = original::original_position(database, offset, tx.receipt.source.basis, tx.receipt.source.is_request_local());",
+        "replace": "let original = original::original_position(database, 0, tx.receipt.source.basis, tx.receipt.source.is_request_local());"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -1409,8 +1412,8 @@
     "origin_ignore_replay": {
       "mutate": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "receipt, tx.receipt.key, tx.receipt.namespace, tx.request_only());",
-        "replace": "receipt, tx.receipt.key, tx.receipt.namespace, false);"
+        "find": "receipt, &tx.receipt.source.key, tx.receipt.namespace, tx.receipt.source.is_request_local());",
+        "replace": "receipt, &tx.receipt.source.key, tx.receipt.namespace, false);"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -1652,13 +1655,61 @@
     },
     "ignore_local_guard": {
       "mutate": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "settlement::request_only(self.replayed, &self.guard, self.transient)",
-        "replace": "settlement::request_only(self.replayed, &None::<u64>, self.transient)"
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "request_only(self.replayed, &self.reservation_guard, transient)",
+        "replace": "request_only(self.replayed, &None::<rtdb_typed::submit::Guard>, transient)"
       }],
       "expect": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "request_only",
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "is_request_local",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_response_replay": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "request_only(self.replayed, &self.reservation_guard, transient)",
+        "replace": "request_only(false, &self.reservation_guard, transient)"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "is_request_local",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "validation_is_recorded": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "Some(Evidence::Validated { .. } | Evidence::Unrecorded(_))",
+        "replace": "Some(Evidence::Unrecorded(_))"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "is_request_local",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "transient_is_recorded": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "Some(Evidence::Validated { .. } | Evidence::Unrecorded(_))",
+        "replace": "Some(Evidence::Validated { .. })"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "is_request_local",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "fresh_cut_time": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "Cut { basis: self.basis, system_time: self.system_time }",
+        "replace": "Cut { basis: self.basis, system_time: Timestamp(0) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "timed_cut",
         "category": "postcondition not satisfied"
       }]
     }

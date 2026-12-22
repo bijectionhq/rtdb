@@ -30,12 +30,10 @@ use rtdb_value::{
     timestamp::Timestamp,
     value::Value,
 };
-use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
     errors::invalid_record,
-    transaction_api::settlement::Outcome,
     valid_time::ValidTime,
 };
 
@@ -50,50 +48,8 @@ mod identity;
 pub use identity::TxKey;
 pub(crate) use identity::matches_cut;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Receipt {
-    pub key: RetryIdentity,
-    pub basis: Basis,
-    pub system_time: Timestamp,
-    pub outcome: Outcome,
-    pub replayed: bool,
-    #[serde(default)]
-    pub erasure: Option<Timestamp>,
-    /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adapter: Option<rtdb_typed::submit::Evidence>,
-    /// Request-local evidence of the common guard that refused an adapter submission.
-    #[serde(skip)]
-    pub reservation_guard: Option<rtdb_typed::submit::Guard>,
-    /// An opaque critical extension carried by the receipt and its retained copies.
-    #[serde(skip)]
-    pub extension: Option<Vec<u8>>,
-    /// The deadlines ended by this ordinary or internal transaction's removal effects.
-    #[serde(default)]
-    pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
-    /// The admission evidence the writer committed with this decision's application events, released with the receipt
-    /// of the write that committed them. Its record carries it in the entry's owner section, not in the receipt row.
-    #[serde(skip)]
-    pub admission: Option<rtdb_format::event::EventAdmission>,
-}
-
-impl Receipt {
-    /// Does this answer carry request-only information? A negative answer
-    /// still needs the staged transaction and its exact recorded evidence.
-    pub fn is_request_local(&self) -> bool {
-        use rtdb_typed::submit::Evidence;
-        let transient = matches!(&self.adapter, Some(Evidence::Validated { .. } | Evidence::Unrecorded(_)));
-        crate::transaction_api::settlement::request_only(self.replayed, &self.reservation_guard, transient)
-    }
-
-    pub(crate) fn timed_cut(&self) -> Cut {
-        Cut { basis: self.basis, system_time: self.system_time }
-    }
-
-    pub(crate) fn original_at(&self, database: [u8; 16], position: u64) -> bool {
-        !self.is_request_local() && self.basis.is_at(database, position)
-    }
-}
+mod receipt;
+pub use receipt::Receipt;
 
 /// Whether `receipt` is a recorded refusal of a total bound (SHARD-v2 R65): terminal and typed, it has a receipt share and no effects.
 pub fn recorded_total_bound_refusal(receipt: &Receipt) -> bool {

@@ -1457,3 +1457,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   `cargo test --locked -p rtdb-erasure a_listed_root_the_register_does_not_publish_discharges_no_log_tail`,
   `python3.14 -B verification/rtdb/shell_gate.py retained-trust-predecessor` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Register persistence, enumeration, object digest provenance and the drop path remain outside the checked register observation.
+- refactor(writer): bind waiters directly to the staged Receipt.
+  The native request and admission regression, group-commit, version-time
+  and receipt-extension shell controls are unexecuted.
+  The typed receipt and evidence projection is checked with independent
+  opaque carriers for unread nested payloads. Capturing the transaction
+  fields and caller serialization still require refinement.

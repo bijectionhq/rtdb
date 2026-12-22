@@ -1109,7 +1109,7 @@ class WriterShellTests(ShellCase):
             ("sealed chunks carry each write with its stored charge and identity in submission order",
              "Frame::new(frame.write, &frame.record.bytes, frame.digest)", "Frame::new(frame.write, &[], frame.digest)"),
             ("the staged transaction binds its scoped waiter before application",
-             "original.basis, original.is_request_local()", "original.basis, false"),
+             "source: tx.receipt(),", "source: &Receipt { replayed: false, ..tx.receipt().clone() },"),
             ("the ordering authority names the queue's receipt namespace",
              "self.transaction().authority().map(|authority| authority.receipt_namespace)", "None"),
             ("the ordering authority names the queue's receipt namespace",
