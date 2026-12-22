@@ -1422,7 +1422,15 @@ This section records how release is gated, the endgame in which every release sp
   `Cleared::unerasable` is the other mint: it names why no erase can reach the reply (`NoErasable`).
   A capture that holds its basis instead clears its page through `DatabaseHandle::clear_family` (sealed databases and owner archives) or `HostedDatabase::adapter_clear_feed` (a live feed's own baseline), and `Cleared::relayed` marks a frame its origin already cleared.
   Every unary answer of the Data and Cell services (`UnaryAnswer`), every watch batch and every change feed frame (`FeedFrame::Released`) requires it, and `ReleasedFrames::cleared` holds the custody it carries until the last frame has entered the stream.
-  `Cleared::unjudged` names the replies that can say something about an erased row and that no closure check covers yet (`Unjudged`): the armed and fired deadline lists, the row dues of a pool feed page and the logical census.
+  `Cleared::judged` names a check made outside the view a value was read from (`Judged`), and `HeadAccess::clear_deadlines` is its only caller.
+  It clears the armed and fired deadline lists and the row dues of a pool feed page.
+  A listed deadline leaves only if its database's head still holds that event in the row's slot, and for a member that inherits erases, only if the row itself stands under the family mask in force.
+  Each distinct database of a page is judged once: one read of its birth record, one head read and one slot read for each listed deadline.
+  A database that founded its fork family inherits no erase and costs nothing more.
+  Any other member costs one cut view for the page: a replay from its recorded root to that head, one admission of the family mask, one row read for each listed deadline and one recheck of the mask.
+  The views are opened one after another, so a page holds at most one permit of the node's bound of cut views.
+  A database that cannot be judged now (no open head in the pool, no birth record, or a member that is quarantined, moving or changing its suspension) has none of its deadlines listed, and a pool feed page names it among the databases it clipped.
+  A logical census confirms the recorded masks its totals were computed under as its last step (`Cleared::under_recorded_masks`) and refuses `rtdb.census/masks-changed` otherwise.
   The live typed and SQL reads still check the closure beside their release (`StreamEgress::admit`, `DeliveryGrant::deliver`), so their list is still kept by hand.
   Every grant of a streamed answer comes from one of two owners: `AnswerRead::grant`, which rechecks the family closure of a typed read, or `QueryDelivery::grant`, which asks the statement's `QueryDeliveryGuard`.
   Flight SQL statements on an attached database, both `rtdb.v1` change feeds and pgwire are opened with `HeldQueryDelivery` as that guard.

@@ -51,7 +51,7 @@ impl PoolWatch {
         let owner_counters = selection.owner_counters;
         let intervals_wire: Vec<_> = ranges.iter().cloned().map(super::subscription::store_interval).collect();
         let pool = self.pool.clone();
-        let (tx, rx) = mpsc::channel::<Reply<(proto::PoolWatchPage, AnswerRelease)>>(4);
+        let (tx, rx) = mpsc::channel::<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>(4);
         let cancellation = CancellationToken::new();
         let cancel_on_drop = cancellation.clone().drop_guard();
 
@@ -176,7 +176,7 @@ struct HeadSweep {
     pool: String,
     memory: Arc<MemoryBudget>,
     state: Arc<tokio::sync::Mutex<FeedState>>,
-    tx: mpsc::Sender<Reply<(proto::PoolWatchPage, AnswerRelease)>>,
+    tx: mpsc::Sender<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>,
     owner_counters: bool,
 }
 
@@ -279,7 +279,7 @@ struct Delivery<'a> {
     memory: &'a Arc<MemoryBudget>,
     position_memory: &'a mut Option<Arc<MemoryReservation>>,
     cursors: &'a mut DatabaseCursors,
-    tx: &'a mpsc::Sender<Reply<(proto::PoolWatchPage, AnswerRelease)>>,
+    tx: &'a mpsc::Sender<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>,
     shard_horizons: Vec<proto::PoolFeedShardHorizon>,
     owner_counters: bool,
 }
@@ -308,8 +308,8 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         return false;
     };
     *position_memory = Some(pos_mem);
-    let row_dues = match watch.row_dues(node, principal, &changes).await {
-        Ok(row_dues) => row_dues,
+    let (row_dues, closure) = match watch.row_dues(node, principal, &changes).await {
+        Ok(row_dues) => row_dues.split(),
         Err(reason) => {
             let _ = tx.send(Err(reason)).await;
             return false;
@@ -364,5 +364,5 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
             HeldCursor { cursor: cursor.clone(), _memory: Some(mem) },
         );
     }
-    tx.send(Ok((page, release))).await.is_ok()
+    tx.send(Ok((closure.over(page), release))).await.is_ok()
 }

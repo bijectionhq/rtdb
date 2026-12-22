@@ -12,7 +12,7 @@ use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::cleared::{Cleared, NoErasable, Unjudged};
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use std::{collections::{BTreeMap, BTreeSet, HashMap}, future::Future, sync::Arc};
 
 use bytes::Bytes;
@@ -1430,7 +1430,7 @@ pub async fn pool_watch(
     request: proto::PoolWatchRequest,
 ) -> Result<UnaryAnswer<proto::PoolWatchReply>, Status> {
     let decoded = DecodedPoolWatch::try_from(request)?;
-    Ok(UnaryAnswer::from_unjudged(backend.pool_watch(decoded).await, Unjudged::PoolFeedRowDues, pool_watch_reply))
+    Ok(UnaryAnswer::from_read(backend.pool_watch(decoded).await, pool_watch_reply))
 }
 
 pub async fn pool_head_replay(
@@ -1453,7 +1453,7 @@ pub async fn armed_deadlines(
 ) -> Result<UnaryAnswer<proto::ArmedDeadlinesReply>, Status> {
     use proto::armed_deadlines_reply::Outcome;
     let decoded = DecodedArmedDeadlines::try_from(request)?;
-    Ok(UnaryAnswer::from_unjudged(backend.armed_deadlines(decoded).await, Unjudged::ArmedDeadlines, |answer| {
+    Ok(UnaryAnswer::from_read(backend.armed_deadlines(decoded).await, |answer| {
         let outcome = match answer {
             Ok(page) => Outcome::Page(page),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ArmedDeadlines, reason, true)),
@@ -1468,7 +1468,7 @@ pub async fn fired_deadlines(
 ) -> Result<UnaryAnswer<proto::FiredDeadlinesReply>, Status> {
     use proto::fired_deadlines_reply::Outcome;
     let decoded = DecodedFiredDeadlines::try_from(request)?;
-    Ok(UnaryAnswer::from_unjudged(backend.fired_deadlines(decoded).await, Unjudged::FiredDeadlines, |answer| {
+    Ok(UnaryAnswer::from_read(backend.fired_deadlines(decoded).await, |answer| {
         let outcome = match answer {
             Ok(page) => Outcome::Page(page),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FiredDeadlines, reason, true)),
@@ -1714,7 +1714,7 @@ pub(crate) enum WatchFrame {
     Refusal(proto::Refusal),
     PoolRefusal(proto::refusal::Reason),
     Event(proto::SubscriptionEvent, AnswerRelease),
-    Page(proto::PoolWatchPage, AnswerRelease),
+    Page(Cleared<proto::PoolWatchPage>, AnswerRelease),
 }
 
 impl WatchSubscription {

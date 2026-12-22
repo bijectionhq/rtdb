@@ -192,13 +192,16 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     use crate::verbs::{self, WatchRequest, WatchSubscription};
     use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply, watch_session_reply, watch_session_request};
     use rtdb_cell_due::due_queue::DueMarker;
-    use rtdb_row_deadlines::{DueTarget, RowDeadlineTimer};
+    use rtdb_history::row_deadline::{Edit, RowAddress, Slots};
+    use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     use rtdb_trust::capability::Coverage;
     use rtdb_value::labels::LabelScope;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let db = fixture.bind("orders", 60).await;
+    let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
+    let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
+    let db = fixture.create("orders", 60).await;
+    rtdb_lineage::lineage_secrets::write_birth(storage.storage().store(), db.0, db.0).await.unwrap();
     let timer = RowDeadlineTimer {
         target: DueTarget::Unsharded,
         table: rtdb_value::id::TableRef::new("app", "leases"),
@@ -210,6 +213,16 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     let marker = DueMarker::of_row_deadline(Pool::new("pool"), db, &timer);
     let payload = serde_json::to_string(&timer).unwrap();
     fixture.registers.timers().arm_named(&marker, "n", Some(&payload)).await.unwrap();
+    let mut slots = Slots::default();
+    slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
+    let memory = MemoryBudget::new(1 << 20);
+    let pool = Pool::new("pool");
+    let roots = RowDeadlineIndex::new(fixture.registers.directory().shared().objects(), &memory, &pool, db).stage_rows(
+        Default::default(),
+        BTreeMap::from([(RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() }, slots)]),
+    ).await.unwrap();
+    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
+    log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
     let issue = route_feed_chains(&fixture, store).await;
     let public = issue(Coverage::Cell, RightSet::only(Right::Read));
     let labelled = |labels| issue(Coverage::Database {
@@ -229,6 +242,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     let opened = Arc::clone(&fixture.heads).bind(unrestricted, None);
     let (page, release) = opened.armed_deadlines(armed.clone().try_into().unwrap()).await.unwrap();
     assert_eq!(release.windows().len(), 1);
+    let page = page.split().0;
     let [deadline] = page.deadlines.as_slice() else { panic!("expected the armed deadline") };
     assert_eq!(deadline.address.as_ref().unwrap().row_key.as_ref(), timer.row_key.as_slice());
     assert!(matches!(page.remainder, Some(proto::armed_deadlines_page::Remainder::Continuation(_))));

@@ -62,25 +62,20 @@ pub enum NoErasable {
     ForkFilter,
     /// The bytes a database retains.
     Footprint,
+    /// The groups and counters a database declared for its census, its cut and its suspension identity, with no total, or
+    /// the totals of a birth root that holds no row.
+    CensusRegister,
     /// The fence lineages an actor enrolled, by the names it gave them.
     FenceEnrollments,
 }
 
-/// A reply that can say something about an erased row and that no closure check covers. Each case is an open gap in the
-/// erasure guarantee, named here so that the list of unchecked replies is complete.
+/// A check made outside the view a value was read from, after the value was computed. Each case names the whole check,
+/// and only the code that makes it states it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Unjudged {
-    /// The row keys of a pool's armed deadlines, listed from the due queue without reading any database's head: an
-    /// erased row stays listed until its timer is retired.
-    ArmedDeadlines,
-    /// The row keys of a pool's fired deadlines, each verified against its database's own slots: a fork still lists a
-    /// row an ancestor erased.
-    FiredDeadlines,
-    /// The row dues of a pool feed page, read as [`Self::FiredDeadlines`] reads them.
-    PoolFeedRowDues,
-    /// The group and counter names and totals of a parked head's census: a fork still counts a row an ancestor erased
-    /// until its own census is rewritten.
-    LogicalCensus,
+pub enum Judged {
+    /// Every listed row stands at its database's current head: its deadline slot is there, which an erase of that database
+    /// cancels in its own commit, and where the database inherits erases, the row itself under the family mask in force.
+    StandingRows,
 }
 
 /// A value whose closure check has passed, with the custody that check left, or a value no erase can reach.
@@ -90,20 +85,32 @@ pub struct Cleared<T> {
     grants: Vec<DeliveryGrant>,
 }
 
+impl<T: std::fmt::Debug> std::fmt::Debug for Cleared<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cleared").field("value", &self.value).finish_non_exhaustive()
+    }
+}
+
 impl<T> Cleared<T> {
     /// A reply no erase can reach, for the reason `_why` states.
     pub fn unerasable(value: T, _why: NoErasable) -> Self {
         Self { value, grants: Vec::new() }
     }
 
-    /// A reply that owes a closure check nobody makes yet, for the gap `_gap` names.
-    pub fn unjudged(value: T, _gap: Unjudged) -> Self {
+    /// A value the check `_by` names has just passed.
+    pub fn judged(value: T, _by: Judged) -> Self {
         Self { value, grants: Vec::new() }
     }
 
     /// A value whose fork-family check has just passed. Only the check itself calls this.
     pub(crate) fn checked(value: T) -> Self {
         Self { value, grants: Vec::new() }
+    }
+
+    /// A value computed at the recorded head `reader` was opened at, once the masks it read under still hold every
+    /// committed erase of its family. `None` where an erase is ahead of them or of the head.
+    pub async fn under_recorded_masks(value: T, reader: &rtdb_writer::WriterHandle, recorded: u64) -> Result<Option<Self>> {
+        Ok(reader.confirm_recorded_masks(recorded).await?.then(|| Self::checked(value)))
     }
 
     /// An answer another node cleared before it sent it, under the keeper witness it carries. The release minted from

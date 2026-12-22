@@ -1,7 +1,7 @@
 use rtdb_history::row_deadline::{FiredKey, RowRange};
 use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, RowDeadlineTimer, StandingDeadlines};
 use rtdb_database::feeds::ExpiredRestore;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::{id::TableRef, labels::ReaderScope, timestamp::Timestamp};
@@ -15,9 +15,10 @@ use crate::protocol::{PendingRowDuesResponse, decode::cell::FiredDeadlineTable};
 use super::*;
 
 impl NodeHeads {
-    pub(super) async fn fired_due_lineage(&self, database: Db) -> Reply<[u8; 16]> {
+    /// The listed deadlines whose rows stand now, each database judged once for the whole page.
+    pub(super) async fn clear_deadlines<D: ListedDeadline>(&self, pool: &str, listed: Vec<D>) -> Reply<Cleared<StandingDeadlines<D>>> {
         let reader = self.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        reader.due_lineage(database.0).await.map_err(|error| refusal(&error))
+        self.access.clear_deadlines(reader, pool, listed).await.map_err(|error| refusal(&error))
     }
 }
 
@@ -232,8 +233,8 @@ impl BoundHeads {
     }
 
     /// One page of the pool's armed row deadlines, selected by due time, table, row-key prefix and purpose.
-    /// Each listed deadline's database feed must be readable by the admitted capability.
-    pub(super) async fn read_armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<(proto::ArmedDeadlinesPage, AnswerRelease)> {
+    /// Each listed deadline's database feed must be readable by the admitted capability, and its row must stand.
+    pub(super) async fn read_armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<(Cleared<proto::ArmedDeadlinesPage>, AnswerRelease)> {
         let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;
         let binding = armed_binding(&request, self.heads.access.cell());
         let resume = request.continuation.as_deref()
@@ -247,8 +248,7 @@ impl BoundHeads {
             .await.map_err(|error| refusal(&error))?;
         let now = watch.wall.now();
         let mut birth_keys = std::collections::BTreeMap::new();
-        let mut deadlines = Vec::with_capacity(page.deadlines.len());
-        let mut disclosed = std::collections::BTreeSet::new();
+        let mut readable = Vec::with_capacity(page.deadlines.len());
         for armed in page.deadlines {
             let database = armed.db.0;
             if !birth_keys.contains_key(&database) {
@@ -259,29 +259,31 @@ impl BoundHeads {
             let Some(birth_key) = birth_keys[&database].as_deref() else { continue };
             let target = AccessTarget::FeedOf { id: *database.as_bytes(), birth_key };
             if !capability.rights_on(target, now).map_err(|error| refusal(&error))?.contains(Right::Read) { continue; }
-            disclosed.insert(database);
-            deadlines.push(proto::ArmedDeadline {
-                database_id: Bytes::copy_from_slice(database.as_bytes()),
-                address: Some(proto::RowDeadlineAddress {
-                    table: Some(proto::Table { schema: armed.timer.table.schema.clone(), name: armed.timer.table.table.clone() }),
-                    row_key: armed.timer.row_key.into(), purpose: armed.timer.role,
-                }),
-                at_micros: armed.timer.at_micros,
-                due_at_micros: armed.due_at.saturating_mul(1_000),
-                event_id: Bytes::copy_from_slice(armed.timer.event_id.as_bytes()),
-            });
+            readable.push(armed);
         }
+        let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), readable).await?.split();
+        let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(armed, _)| armed.db.0).collect();
+        let deadlines = standing.deadlines.into_iter().map(|(armed, _)| proto::ArmedDeadline {
+            database_id: Bytes::copy_from_slice(armed.db.0.as_bytes()),
+            address: Some(proto::RowDeadlineAddress {
+                table: Some(proto::Table { schema: armed.timer.table.schema.clone(), name: armed.timer.table.table.clone() }),
+                row_key: armed.timer.row_key.into(), purpose: armed.timer.role,
+            }),
+            at_micros: armed.timer.at_micros,
+            due_at_micros: armed.due_at.saturating_mul(1_000),
+            event_id: Bytes::copy_from_slice(armed.timer.event_id.as_bytes()),
+        }).collect();
         let remainder = match page.resume {
             Some(resume) => proto::armed_deadlines_page::Remainder::Continuation(encode_armed_cursor(&resume, binding, &request.pool)),
             None => proto::armed_deadlines_page::Remainder::Complete(Empty {}),
         };
         let release = self.deadline_release(&request.pool, disclosed).await?;
-        Ok((proto::ArmedDeadlinesPage { deadlines, remainder: Some(remainder) }, release))
+        Ok((closure.over(proto::ArmedDeadlinesPage { deadlines, remainder: Some(remainder) }), release))
     }
 
     /// One page of fired deadlines in the selected table or typed table prefix.
     /// Both selections list only dues whose database feeds the caller can read.
-    pub(super) async fn read_fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(proto::FiredDeadlinesPage, AnswerRelease)> {
+    pub(super) async fn read_fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
         let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;
         let table = match &request.table {
             FiredDeadlineTable::Exact(table) => FiredTables::Exact(table),
@@ -319,25 +321,16 @@ impl BoundHeads {
         };
         let page = self.heads.access.fired_row_deadlines(request.pool.as_str(), &selection, resume.as_ref(), request.limit, admits)
             .await.map_err(|error| refusal(&error))?;
-        let mut dues = Vec::with_capacity(page.dues.len());
-        let mut lineages = std::collections::BTreeMap::new();
-        for due in page.dues {
-            let lineage = match lineages.get(&due.db) {
-                Some(&lineage) => lineage,
-                None => {
-                    let lineage = self.heads.fired_due_lineage(due.db).await?;
-                    lineages.insert(due.db, lineage);
-                    lineage
-                }
-            };
-            dues.push(watch.wire_row_due(&self.heads, &self.principal, due, lineage)?);
-        }
+        let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), page.dues).await?.split();
+        let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(due, _)| due.db.0).collect();
+        let dues = standing.deadlines.into_iter()
+            .map(|(due, lineage)| watch.wire_row_due(&self.heads, &self.principal, due, lineage)).collect::<Reply<_>>()?;
         let remainder = match page.resume {
             Some(resume) => proto::fired_deadlines_page::Remainder::Continuation(encode_fired_cursor(&resume, binding)),
             None => proto::fired_deadlines_page::Remainder::Complete(Empty {}),
         };
-        let release = self.deadline_release(&request.pool, lineages.into_keys().map(|db| db.0)).await?;
-        Ok((proto::FiredDeadlinesPage { dues, remainder: Some(remainder) }, release))
+        let release = self.deadline_release(&request.pool, disclosed).await?;
+        Ok((closure.over(proto::FiredDeadlinesPage { dues, remainder: Some(remainder) }), release))
     }
 }
 

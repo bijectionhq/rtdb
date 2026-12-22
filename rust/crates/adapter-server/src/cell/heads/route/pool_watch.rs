@@ -138,6 +138,8 @@ impl PageChanges {
 }
 
 struct ReadPage {
+    /// The check of the page's row dues, the only rows it names.
+    closure: Cleared<()>,
     page: proto::PoolWatchPage,
     full: bool,
     position: FeedPosition,
@@ -259,13 +261,13 @@ impl PoolWatch {
         node: &NodeHeads,
         principal: &Principal,
         request: DecodedPoolWatch,
-    ) -> Reply<(proto::PoolWatchPage, AnswerRelease)> {
+    ) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
         let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
         let read = self.poll_interval(node, principal, request.feed, None, &cursors, request.owner_counters).await?;
         let release = self.release_feed(node, capability, &ranges)?;
-        Ok((read.page, release))
+        Ok((read.closure.over(read.page), release))
     }
 
     pub(in crate::cell::heads::route) async fn replay_heads(
@@ -459,11 +461,11 @@ impl PoolWatch {
                 root_set_version: self.roots.versions().cell,
                 feed_position: encoded.into(),
             };
-            let row_dues = if database.is_none() {
+            let (row_dues, closure) = if database.is_none() {
                 self.row_dues(node, principal, &changes).await?
             } else {
-                RowDues::default()
-            };
+                Cleared::unerasable(RowDues::default(), NoErasable::Directory)
+            }.split();
             let owner_counters_asked = owner_counters;
             let owner_counters = if owner_counters {
                 Some(owner_counters::watch_wakes(node, principal, &self.pool, changes.counter_scopes()).await)
@@ -488,7 +490,7 @@ impl PoolWatch {
                 self.state_page(node, &capability, &mut page, owner_counters_asked)?;
             }
             changes.check_transport(prost::encoding::message::encoded_len(1, &page))?;
-            Ok(ReadPage { page, full, position: applied.position, first: changes.first })
+            Ok(ReadPage { page, closure, full, position: applied.position, first: changes.first })
         })
     }
 
@@ -675,23 +677,31 @@ impl PoolWatch {
     }
 
     /// The row dues of a page: the fired, unclaimed row deadlines of each database whose change on it advanced its fired
-    /// index, read from the pool's fired index by database and verified against the database's head, at most
-    /// [`ROW_DUES_PER_PAGE`]. The page admitted each of those changes under the capability's read of that database's feed.
-    /// The feed position passes the change either way, so the page names each database whose dues it does not list in full.
-    async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<RowDues> {
-        let mut page = RowDues::default();
+    /// index, read from the pool's fired index by database, verified against the database's head and judged once per
+    /// database for the page ([`HeadAccess::clear_deadlines`]), at most [`ROW_DUES_PER_PAGE`]. The page admitted each of
+    /// those changes under the capability's read of that database's feed. The feed position passes the change either way,
+    /// so the page names each database whose dues it does not list in full, one it could not judge included.
+    async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<Cleared<RowDues>> {
+        let mut clipped = std::collections::BTreeSet::new();
+        let mut fired = Vec::new();
         for &db in &changes.row_due {
-            let left = ROW_DUES_PER_PAGE - page.events.len();
-            let fired = node.access.fired_row_deadlines_of(&self.pool, rtdb_cell::head_access::Db(db), left)
-                .await.map_err(|error| refusal(&error))?;
-            if fired.clipped { page.clipped.push(Bytes::copy_from_slice(db.as_bytes())); }
-            if fired.dues.is_empty() { continue; }
-            let lineage = node.fired_due_lineage(rtdb_cell::head_access::Db(db)).await?;
-            for due in fired.dues {
-                page.events.push(self.wire_row_due(node, principal, due, lineage)?);
-            }
+            let db = rtdb_cell::head_access::Db(db);
+            let left = ROW_DUES_PER_PAGE - fired.len();
+            let read = node.access.fired_row_deadlines_of(&self.pool, db, left).await.map_err(|error| refusal(&error))?;
+            if read.clipped { clipped.insert(db); }
+            fired.extend(read.dues);
         }
-        Ok(page)
+        let names = |clipped: std::collections::BTreeSet<rtdb_cell::head_access::Db>| {
+            clipped.into_iter().map(|db| Bytes::copy_from_slice(db.0.as_bytes())).collect()
+        };
+        if fired.is_empty() {
+            return Ok(Cleared::unerasable(RowDues { events: Vec::new(), clipped: names(clipped) }, NoErasable::Directory));
+        }
+        let (standing, closure) = node.clear_deadlines(&self.pool, fired).await?.split();
+        clipped.extend(standing.unjudged);
+        let events = standing.deadlines.into_iter()
+            .map(|(due, lineage)| self.wire_row_due(node, principal, due, lineage)).collect::<Reply<_>>()?;
+        Ok(closure.over(RowDues { events, clipped: names(clipped) }))
     }
 }
 

@@ -296,7 +296,7 @@ impl Fixture {
     }
 
     /// A fixture whose retained-history reads open through a cut-view opener over the fixture's own pool log.
-    pub(super) fn with_sealed_changes(registers: DueStore, opener: rtdb_writer::DatabaseOpener) -> Self {
+    pub fn with_sealed_changes(registers: DueStore, opener: rtdb_writer::DatabaseOpener) -> Self {
         Self::with_source(registers, None, Arc::new(EmptyAdvanceSource::default()), CellHeadsCollaborators::default(), Some(opener))
     }
 

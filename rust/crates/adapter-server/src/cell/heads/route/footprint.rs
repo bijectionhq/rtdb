@@ -1,5 +1,4 @@
 use crate::protocol::release::UnaryAnswer;
-use rtdb_database::delivery::cleared::Unjudged;
 use rtdb_auth::{AnswerRelease, ConfiguredFootprint};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
@@ -201,7 +200,10 @@ impl BoundHeads {
             let answer = self.census(query, &database_id, grant).await;
             let entry = |outcome| proto::LogicalCensusEntry { database_id, outcome: Some(outcome) };
             match answer {
-                Ok((outcome, release)) => UnaryAnswer::cleared(Cleared::unjudged(entry(outcome), Unjudged::LogicalCensus), release),
+                Ok((outcome, release)) => {
+                    let (outcome, closure) = outcome.split();
+                    UnaryAnswer::cleared(closure.over(entry(outcome)), release)
+                }
                 Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::new(
                     reason, crate::protocol::RefusalEffect::NotApplied,
                 )))),
@@ -212,7 +214,7 @@ impl BoundHeads {
 
     async fn census(
         &self, query: CensusQuery, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
-    ) -> Reply<(proto::logical_census_entry::Outcome, AnswerRelease)> {
+    ) -> Reply<(Cleared<proto::logical_census_entry::Outcome>, AnswerRelease)> {
         use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, Outcome}};
 
         let grant = *grant.as_ref().map_err(Clone::clone)?;
@@ -224,7 +226,8 @@ impl BoundHeads {
         let cut_message = |cut: rtdb_value::coord::TerminalCut| proto::Cut {
             database_id: database_id.clone(), position: cut.position, time_micros: cut.time_micros,
         };
-        let outcome = match result.map_err(|error| refusal(&error))? {
+        let (census, closure) = result.map_err(|error| refusal(&error))?.split();
+        let outcome = match census {
             Census::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
                 current_head_version: current.version,
                 current_cut: Some(cut_message(current.cut)),
@@ -266,7 +269,7 @@ impl BoundHeads {
                 })
             }
         };
-        Ok((outcome, release))
+        Ok((closure.over(outcome), release))
     }
 }
 

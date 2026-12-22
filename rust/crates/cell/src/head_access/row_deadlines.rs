@@ -215,7 +215,8 @@ impl HeadAccess {
     /// One page of `pool`'s armed row deadlines whose due time lies in `window` (inclusive, Store microseconds) and
     /// that `select` admits: read from the due queue's per-shard time index ([`rtdb_cell_due::due_queue::DueRegisters::armed_row_deadlines`]),
     /// never from a database's own log, so a page costs one list per due shard it reaches and one subject read per
-    /// listed entry, at most [`ARMED_DEADLINE_SCAN`] entries, whatever the number of databases.
+    /// listed entry, at most [`ARMED_DEADLINE_SCAN`] entries, whatever the number of databases. The queue may still name
+    /// an erased row, so a page leaves only through [`Self::clear_deadlines`].
     pub async fn armed_row_deadlines(
         &self, pool: &str, window: (i64, i64), resume: Option<&ArmedDeadlinePosition>, limit: usize,
         select: impl Fn(Db, &RowDeadlineTimer) -> bool,
@@ -233,6 +234,7 @@ impl HeadAccess {
     /// head read and one slot read of its database, and the selection's entries are the only ones listed, so a page
     /// costs what the fired deadlines it reaches cost, never an armed deadline or a database without one. An entry found
     /// spurious is forgotten (and recorded again if a head CAS made it pending meanwhile), so it costs one page once.
+    /// A fork's own slots may still hold a row an ancestor erased, so a page leaves only through [`Self::clear_deadlines`].
     ///
     /// `admits` is the caller's authority and is applied to each entry first, before it is counted, verified or named
     /// by a position: an entry it refuses is skipped as though the index did not hold it, so it never shapes the order,
@@ -642,6 +644,26 @@ async fn row_is_visible(
     use rtdb_typed::model::{EXPIRES, PLACE};
     use rtdb_value::value::Value;
 
+    row_event_stands(head, storage, row, |event| {
+        scope.is_none_or(|scope| rtdb_database::visibility::readable_row_image(head, &row.table, event, scope))
+            && matches!(
+                &event.operation,
+                StoredOperation::Put(cells)
+                    if matches!(cells.get(COUNTER_FIELD), Some(Value::I64(_)))
+                        || matches!(cells.get(PLACE), Some(Value::Binary(_)))
+                        || matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. }))
+            )
+    }).await
+}
+
+/// Whether the row's current version under this head's masks is one `admits` takes. A row whose version was deleted,
+/// expired or erased has none.
+pub(super) async fn row_event_stands(
+    head: &rtdb_database::read_capture::CapturedHead,
+    storage: &rtdb_database::read_files::DatabaseFiles,
+    row: &RowAddress,
+    admits: impl Fn(&rtdb_format::event::StoredEvent) -> bool,
+) -> Result<bool> {
     let current = head.cut();
     head.check_erasure_pending(current, std::slice::from_ref(&row.table)).await?;
     let mut through = row.row_key.clone();
@@ -651,16 +673,7 @@ async fn row_is_visible(
     let histories = storage.range_histories(head, current, &row.table, &bounds, &mut budget).await?;
     for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
         if key != &row.row_key { continue; }
-        return Ok(head.visible_event(&row.table, events, current.system_time)
-            .is_some_and(|event| scope.is_none_or(|scope| {
-                rtdb_database::visibility::readable_row_image(head, &row.table, event, scope)
-            }) && matches!(
-                &event.operation,
-                StoredOperation::Put(cells)
-                    if matches!(cells.get(COUNTER_FIELD), Some(Value::I64(_)))
-                        || matches!(cells.get(PLACE), Some(Value::Binary(_)))
-                        || matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. }))
-            )));
+        return Ok(head.visible_event(&row.table, events, current.system_time).is_some_and(&admits));
     }
     Ok(false)
 }

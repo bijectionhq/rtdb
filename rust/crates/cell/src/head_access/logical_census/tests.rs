@@ -38,7 +38,7 @@ impl Fixture {
     }
 
     async fn census(&self, version: HeadVersion) -> Census {
-        self.access.logical_census("pool", self.log.database(), version.0, Some(&self.inventory)).await.unwrap()
+        self.access.logical_census("pool", self.log.database(), version.0, Some(&self.inventory)).await.unwrap().split().0
     }
 
     /// Parks as Cell does: seals the head Cold, then drops the sealed segment under the park's own checkpoint.
@@ -499,7 +499,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let scope = ScopeRef { database_id: db, writer_epoch: epoch };
     assert_eq!(parked.version.0, cut.head_version);
 
-    let before = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap();
+    let before = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap().split().0;
     let Census::At(CensusAt { as_of: before_as_of, contents: CensusContents::Exact(ref before_aggregate), .. }) = before
         else { panic!("expected the parked census") };
     let before_aggregate = before_aggregate.clone();
@@ -539,11 +539,11 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert_eq!(to_db.head().await.unwrap(), adopted);
 
     assert!(matches!(
-        access.logical_census(to.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap(),
+        access.logical_census(to.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap().split().0,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
             if version == adopted.version.0 && cut == fence && held.scope == scope && held.retry_key == retry_key
     ));
-    let after = access.logical_census(to.as_str(), db.0, adopted.version.0, Some(&inventory)).await.unwrap();
+    let after = access.logical_census(to.as_str(), db.0, adopted.version.0, Some(&inventory)).await.unwrap().split().0;
     let Census::At(CensusAt { as_of: after_as_of, contents: CensusContents::Exact(ref after_aggregate), .. }) = after
         else { panic!("expected the adopted census") };
     assert!(after_as_of >= before_as_of);
@@ -575,7 +575,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         ColdRoot::Empty { census, .. } if census == register
     ));
     assert!(matches!(
-        access.logical_census(to.as_str(), empty_db.0, empty_parked.version.0, Some(&inventory)).await.unwrap(),
+        access.logical_census(to.as_str(), empty_db.0, empty_parked.version.0, Some(&inventory)).await.unwrap().split().0,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
             if version == empty_adopted.version.0 && cut == TerminalCut { position: 0, time_micros: None }
                 && held.scope == empty_scope && held.retry_key == vec![6; 16]
@@ -607,7 +607,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     let (before, fence, scope) = suspension_fixture(&child_log, &retry_key).await;
 
     assert_docs(
-        fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap(),
+        fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap().split().0,
         &before, 2,
     );
     let mut reader = fixture.cell.storage().recorded_reader_at_head(child_log.clone(), before.clone()).await.unwrap();
@@ -652,7 +652,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(from <= fence.position);
     let after = verify_fixture_erases(&child_log, after, after_cut.position).await;
 
-    let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap();
+    let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap().split().0;
     assert!(matches!(
         changed,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
@@ -660,7 +660,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     ), "census at the old version must give HeadChanged with the exact same suspension identity");
 
     assert_docs(
-        fixture.access.logical_census("pool", child, after.version.0, Some(&fixture.inventory)).await.unwrap(),
+        fixture.access.logical_census("pool", child, after.version.0, Some(&fixture.inventory)).await.unwrap().split().0,
         &after, 1,
     );
     let mut reader = fixture.cell.storage().recorded_reader_at_head(child_log, after).await.unwrap();

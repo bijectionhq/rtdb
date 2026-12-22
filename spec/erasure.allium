@@ -437,9 +437,11 @@ rule FamilyReadAdmitsCommittedErase {
 -- A writer-port read returns its reply only with its closure check, or with the named reason no erase can reach it (delivery::cleared::Cleared).
 -- A change feed frame, a sealed changes page and a sealed read require the same evidence, and a relayed feed frame was cleared by the node that read it.
 -- Every other unary answer of the Data and Cell services requires it too, pending row dues and reaction debt after their capture is confirmed.
--- Open gap: the armed and fired deadline lists, a pool feed page's row dues and the logical census leave without a closure check (delivery::cleared::Unjudged).
--- A fork can still list or count a row its ancestor erased there, and an armed deadline stays listed until its timer is retired.
--- The exempt replies are the directory of routes, scopes, positions and seals, a fork's stated filter, a footprint's bytes, the fence enrollments, the database's history floors, the global generations, the fence register, the owner counters, a reaction's lane and layout, and an index's build coverage: each says nothing about a row.
+-- The armed and fired deadline lists and a pool feed page's row dues list a deadline only while its row stands at its database's current head (HeadAccess::clear_deadlines).
+-- The head's slots reflect the database's own erases, and a member that inherits erases has each row read under the family mask in force before the page leaves.
+-- A database that cannot be judged has none of its deadlines listed, and a pool feed page names it as clipped.
+-- A logical census confirms the masks behind its totals after its last head read and refuses MasksChanged when an erase is ahead of them.
+-- The exempt replies are the directory of routes, scopes, positions and seals, a fork's stated filter, a footprint's bytes, the fence enrollments, the database's history floors, the global generations, the fence register, the owner counters, a reaction's lane and layout, an index's build coverage, and a census register without totals: each says nothing about a row.
 -- A live feed takes the closure when it opens and ends IncompleteHistory once an inherited unit mask advances, since an inherited mask has no position on its line.
 -- A sealed continuation stamps the admitted head's erasure fingerprint and refuses a resume under any other before reading a row: section, scan, census, ranked and native query continuations alike.
 -- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) fits inside EraseInflight::DELIVERY_MARGIN, which is shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.

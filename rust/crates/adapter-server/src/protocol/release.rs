@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::{DeliveryGrant, cleared::{Cleared, NoErasable, Unjudged}, egress::stream::ReleasedFrames};
+use rtdb_database::delivery::{DeliveryGrant, cleared::{Cleared, NoErasable}, egress::stream::ReleasedFrames};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use tonic::Status;
 
@@ -49,13 +49,6 @@ impl<T> UnaryAnswer<T> {
         result: super::Outcome<(R, AnswerRelease)>, why: NoErasable, render: impl FnOnce(super::Outcome<R>) -> T,
     ) -> Self {
         Self::from_read(result.map(|(page, release)| (Cleared::unerasable(page, why), release)), render)
-    }
-
-    /// [`Self::from_read`] for a read that owes a closure check nobody makes yet.
-    pub(crate) fn from_unjudged<R>(
-        result: super::Outcome<(R, AnswerRelease)>, gap: Unjudged, render: impl FnOnce(super::Outcome<R>) -> T,
-    ) -> Self {
-        Self::from_read(result.map(|(page, release)| (Cleared::unjudged(page, gap), release)), render)
     }
 
     pub(crate) fn map<U>(self, encode: impl FnOnce(T) -> U) -> UnaryAnswer<U> {

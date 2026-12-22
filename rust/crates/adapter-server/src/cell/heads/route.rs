@@ -323,11 +323,11 @@ impl BoundHeads {
         self.read_pending_row_dues(request).await
     }
 
-    pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<(proto::ArmedDeadlinesPage, AnswerRelease)> {
+    pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<(Cleared<proto::ArmedDeadlinesPage>, AnswerRelease)> {
         self.read_armed_deadlines(request).await
     }
 
-    pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(proto::FiredDeadlinesPage, AnswerRelease)> {
+    pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
         self.read_fired_deadlines(request).await
     }
 
@@ -371,7 +371,7 @@ impl BoundHeads {
         watch.position(&self.heads, &self.principal, request).await
     }
 
-    pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<(proto::PoolWatchPage, AnswerRelease)> {
+    pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }

@@ -2,6 +2,7 @@ use rtdb_fold_persisted::{census::Aggregate, durable_roots::{ColdImage, ColdRoot
 use rtdb_format::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_cell_records::standing::{HeldSuspension, Standing};
+use rtdb_database::delivery::cleared::NoErasable;
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::timestamp::Timestamp;
 
@@ -36,10 +37,21 @@ pub struct CensusHead {
     pub register: CensusRegister,
 }
 
+/// The totals of a recorded head and the moment they hold at, with the reader that computed them. An empty birth root
+/// has no reader: it counted no row.
+struct RecordedTotals {
+    aggregate: Aggregate,
+    moment_time: Timestamp,
+    reader: Option<rtdb_writer::WriterHandle>,
+}
+
 impl HeadAccess {
+    /// The census of the database's recorded head. Totals leave only while the masks they were computed under still hold
+    /// every committed erase of the family, checked last. They refuse `rtdb.census/masks-changed` otherwise, until the
+    /// writer commits the inherited mask and so advances the head.
     pub async fn logical_census(
         &self, pool: &str, database: Uuid, expected: u64, inventory: Option<&FootprintInventory>,
-    ) -> Result<Census> {
+    ) -> Result<Cleared<Census>> {
         let db = Db(database);
         let here = Pool::new(pool);
         let pool = self.logs.of(&here).await?;
@@ -57,11 +69,11 @@ impl HeadAccess {
         let data = census_at(&log, &observed, inventory, !initially_quarantined).await;
         let quarantined = initially_quarantined || incident_pending().await?;
         let read_time = rtdb_log::KeeperTime::new(&log).witness().await?.upper();
-        let (register, aggregate, as_of) = match (data, quarantined) {
-            (Ok((register, Some((aggregate, moment_time)))), false) => {
-                let target = read_time.max(moment_time);
+        let (register, totals, as_of) = match (data, quarantined) {
+            (Ok((register, Some(totals))), false) => {
+                let target = read_time.max(totals.moment_time);
                 let fenced = Timestamp(self.registers.control_records().advance_census_fence(&self.cell, db, target.0).await?);
-                (register, Some(aggregate), fenced)
+                (register, Some(totals), fenced)
             }
             (Err(_), true) => {
                 let (register, _) = census_at(&log, &observed, inventory, false).await?;
@@ -74,17 +86,21 @@ impl HeadAccess {
         let current = head_evidence::observe(&pool, db).await?;
         if current.head.version.0 != version { return self.changed_census_head(&here, &pool, db, current, inventory).await; }
         self.ended_or_moved(&here, db, &current.head).await?;
-        let contents = if quarantined {
-            CensusContents::WriterQuarantined
-        } else {
-            CensusContents::Exact(aggregate.expect("an admitted census asks for totals"))
-        };
-        Ok(Census::At(CensusAt { version, cut, register, as_of, contents }))
+        let census = |contents| Census::At(CensusAt { version, cut, register, as_of, contents });
+        if quarantined {
+            return Ok(Cleared::unerasable(census(CensusContents::WriterQuarantined), NoErasable::CensusRegister));
+        }
+        let RecordedTotals { aggregate, reader, .. } = totals.expect("an admitted census asks for totals");
+        let census = census(CensusContents::Exact(aggregate));
+        let Some(reader) = reader else { return Ok(Cleared::unerasable(census, NoErasable::CensusRegister)) };
+        Cleared::under_recorded_masks(census, &reader, cut.position).await?.ok_or_else(|| Anomaly::from_code(
+            rtdb_cell_records::errors::MASKS_CHANGED, "The recorded census is awaiting an erase-aware cut",
+        ))
     }
 
     async fn changed_census_head(
         &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, mut observed: HeadObservation, inventory: Option<&FootprintInventory>,
-    ) -> Result<Census> {
+    ) -> Result<Cleared<Census>> {
         let log = pool.database(db.0);
         for _ in 0..3 {
             self.ended_or_moved(here, db, &observed.head).await?;
@@ -94,7 +110,8 @@ impl HeadAccess {
             let register = census_at(&log, &observed, inventory, false).await;
             observed = head_evidence::observe(pool, db).await?;
             if observed.head.version.0 == version {
-                return Ok(Census::HeadChanged(CensusHead { version, cut, held, register: register?.0 }));
+                let changed = Census::HeadChanged(CensusHead { version, cut, held, register: register?.0 });
+                return Ok(Cleared::unerasable(changed, NoErasable::CensusRegister));
             }
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::HEAD_CHANGING, "The database's recorded head changed while reading its suspension"))
@@ -123,28 +140,23 @@ fn recorded_cut(observed: &HeadObservation) -> TerminalCut {
 
 async fn census_at(
     log: &DatabaseLog, observed: &HeadObservation, inventory: Option<&FootprintInventory>, totals: bool,
-) -> Result<(CensusRegister, Option<(Aggregate, Timestamp)>)> {
+) -> Result<(CensusRegister, Option<RecordedTotals>)> {
     let position = observed.head.value.recorded().0;
     if position == 0
         && let Some(image) = ColdImage::of_cold_head(&observed.head.value)
         && let ColdRoot::Empty { lost: None, census, .. } = image.decode()?
     {
-        let aggregate = totals.then(|| (Aggregate::empty(census.clone()), Timestamp::MIN));
+        let aggregate = totals.then(|| RecordedTotals {
+            aggregate: Aggregate::empty(census.clone()), moment_time: Timestamp::MIN, reader: None,
+        });
         return Ok((census, aggregate));
     }
     let inventory = inventory.ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::STORAGE_UNAVAILABLE, "The recorded census root is unavailable on this node"))?;
     let reader = inventory.0.recorded_reader_at_head(log.clone(), observed.head.clone()).await?;
     let register = reader.applied_head().await?.meta.census_register().clone();
-    let aggregate = if totals {
-        let aggregate = reader.recorded_census_at(observed.cut.time_micros.map(Timestamp)).await?;
-        if !reader.confirm_recorded_masks(position).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::MASKS_CHANGED, "The recorded census is awaiting an erase-aware cut"));
-        }
-        Some(aggregate)
-    } else {
-        None
-    };
-    Ok((register, aggregate))
+    if !totals { return Ok((register, None)); }
+    let (aggregate, moment_time) = reader.recorded_census_at(observed.cut.time_micros.map(Timestamp)).await?;
+    Ok((register, Some(RecordedTotals { aggregate, moment_time, reader: Some(reader) })))
 }
 
 #[cfg(test)]

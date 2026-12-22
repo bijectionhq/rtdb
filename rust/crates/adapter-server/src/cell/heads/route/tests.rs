@@ -73,7 +73,7 @@ async fn a_watch_page_waiting_past_its_signed_expiry_cannot_enter_the_session() 
     assert!(deadline(&[([1; 16], vec![1]), ([2; 16], vec![3])]).is_err());
     let release = watch.release_directory(&fixture.heads, capability, DirectoryRead::Feed { pool: "pool", ranges: &ranges }).unwrap();
     let expired = rtdb_effects::manual::FixedWall::at_micros(capability.expires_at().as_micros());
-    let frame = WatchFrame::Page(proto::PoolWatchPage::default(), release);
+    let frame = WatchFrame::Page(Cleared::fixture(proto::PoolWatchPage::default()), release);
     assert!(watch_reply(1, frame, Arc::clone(&watch.monotonic), Arc::clone(&expired)).is_err());
     assert!(watch_reply(1, WatchFrame::Unsubscribed, Arc::clone(&watch.monotonic), expired).is_ok());
 }
@@ -827,7 +827,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
         pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
         ..Default::default()
     };
-    let answer = backend.pool_watch(selection.clone().try_into().unwrap()).await.map(|(page, _)| page);
+    let answer = backend.pool_watch(selection.clone().try_into().unwrap()).await.map(|(page, _)| page.split().0);
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
     let replay = proto::PoolHeadReplayRequest {
         pool: selection.pool.clone(),
@@ -1121,7 +1121,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         pool: "pool".into(), intervals: vec![interval.clone()], position,
         databases: vec![db_cursor.clone()], ..Default::default()
     };
-    let repaired = backend.pool_watch(watch_req(Some(initial.clone())).try_into().unwrap()).await.unwrap().0;
+    let repaired = backend.pool_watch(watch_req(Some(initial.clone())).try_into().unwrap()).await.unwrap().0.split().0;
     assert_eq!(repaired.from_feed_position, initial.feed_position, "a repaired page still starts where the reader stood");
     let [change] = repaired.changes.as_slice() else { panic!("expected inline repaired advance") };
     assert_eq!(change.database_id, database_id);
@@ -1133,7 +1133,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
 
     source.refuse_replay.store(true, Ordering::Relaxed);
     assert_eq!(
-        backend.pool_watch(watch_req(Some(initial)).try_into().unwrap()).await.map(|(page, _)| page),
+        backend.pool_watch(watch_req(Some(initial)).try_into().unwrap()).await.map(|(page, _)| page.split().0),
         Err(Reason::CursorExpired(proto::refusal::CursorExpired::default())),
     );
 }
@@ -2594,8 +2594,6 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     let purpose = "owner";
     let memory = MemoryBudget::new(1 << 20);
     let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
-    let founder = Uuid::from_u128(101);
-    write_birth(storage.storage().store(), founder, founder).await.unwrap();
     let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
     let objects = fixture.registers.directory().shared().objects();
     let log = fixture.logs.of(&pool).await.unwrap();
@@ -2606,7 +2604,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
         ("leases_d", b'a', 4),
     ] {
         let db = fixture.create(name, (u128::from(feed) << 120) | ordinal).await;
-        write_birth(storage.storage().store(), db.0, founder).await.unwrap();
+        write_birth(storage.storage().store(), db.0, db.0).await.unwrap();
         let table = TableRef::new("app", name);
         let row_key = b"lease".to_vec();
         let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
@@ -2642,21 +2640,22 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     };
     let (first, release) = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();
     assert_eq!(release.windows().len(), 1);
+    let first = first.split().0;
     let [due] = first.dues.as_slice() else { panic!("expected one readable due on the first page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_b");
     assert_eq!(due.owner, Some(0));
-    assert_eq!(due.lineage_id.as_deref(), Some(founder.as_bytes().as_slice()));
+    assert_eq!(due.lineage_id.as_deref(), Some(due.scope.as_ref().unwrap().r#ref.as_ref().unwrap().database_id.as_ref()), "a founder names its own family");
     let Some(Remainder::Continuation(continuation)) = first.remainder else { panic!("expected a continuation"); };
     let cursor = proto::FiredDeadlinesCursor::decode(continuation.clone()).unwrap();
     assert!(cursor.after.ends_with(&Uuid::from_u128(2).simple().to_string()));
 
     let last = backend.fired_deadlines(proto::FiredDeadlinesRequest {
         continuation: Some(continuation), limit: 2, ..request
-    }.try_into().unwrap()).await.unwrap().0;
+    }.try_into().unwrap()).await.unwrap().0.split().0;
     let [due] = last.dues.as_slice() else { panic!("expected one readable due on the last page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_d");
     assert_eq!(due.owner, Some(0));
-    assert_eq!(due.lineage_id.as_deref(), Some(founder.as_bytes().as_slice()));
+    assert_eq!(due.lineage_id.as_deref(), Some(due.scope.as_ref().unwrap().r#ref.as_ref().unwrap().database_id.as_ref()), "a founder names its own family");
     assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));
 }
 
@@ -2785,7 +2784,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
         owner_counters: false,
         pool: "pool".into(), intervals: vec![interval.clone()], position: Some(position.clone()),
         databases: vec![replayed_cursor], ..Default::default()
-    }.try_into().unwrap()).await.unwrap().0;
+    }.try_into().unwrap()).await.unwrap().0.split().0;
     assert_eq!(resumed.from_feed_position, position.feed_position);
     assert_eq!(source.replays.lock().unwrap().len(), 1, "the repaired position needs no second repair");
     let [change] = resumed.changes.as_slice() else { panic!("expected the next live advance: {:?}", resumed.changes) };

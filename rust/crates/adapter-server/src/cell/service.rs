@@ -21,7 +21,7 @@ use rtdb_adapter_api::requirement::{REQUIRE_HEADER, Requirement, SERVED_REVISION
 use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_database::delivery::cleared::{Cleared, NoErasable, Unjudged};
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::{
@@ -501,7 +501,8 @@ pub(crate) fn watch_reply(
         WatchFrame::PoolRefusal(reason) => return Ok(wire(Outcome::PoolFeed(verbs::pool_watch_reply(Err(reason))))),
         WatchFrame::Event(event, release) => (Cleared::unerasable(Outcome::Event(event), NoErasable::Directory), release),
         WatchFrame::Page(page, release) => {
-            (Cleared::unjudged(Outcome::PoolFeed(verbs::pool_watch_reply(Ok(page))), Unjudged::PoolFeedRowDues), release)
+            let (page, closure) = page.split();
+            (closure.over(Outcome::PoolFeed(verbs::pool_watch_reply(Ok(page)))), release)
         }
     };
     let (outcome, closure) = outcome.split();
