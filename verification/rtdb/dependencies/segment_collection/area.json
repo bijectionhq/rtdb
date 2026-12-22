@@ -334,6 +334,7 @@
     "proof::register::RootRegister::keeps_newest": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::permits": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::admits_park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::register::RootRegister::supplies": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::pending_slot": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::protect": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -4850,6 +4851,57 @@
         }
       ]
     },
+    "replay_released": {
+      "defect": "Recovery replays from an upload the register released.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "self.winner(root.0, true).is_err()",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "supplies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_below_covered": {
+      "defect": "Recovery skips a root below the newest covered one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "self.winner(root.0, true).is_err()",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "supplies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_drops_pending": {
+      "defect": "Recovery skips a root the register still holds pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "if self.pending_slot(root).is_some() { return true; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "supplies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "park_keeps_roots": {
       "defect": "Retain the previous writer's coverage alongside the installed head.",
       "mutate": [
@@ -6446,6 +6498,23 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
           "find": "if !next.keeps_newest(held) { return Err(Refused::Regressed); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "edited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "edit_holds_released": {
+      "defect": "An open holds again a root the register released.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "if next.epoch != 0 && !next.supplies(root) { return Err(Refused::Released); }",
           "replace": ""
         }
       ],

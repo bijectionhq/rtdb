@@ -13,6 +13,10 @@
 -- A reader decodes the Cold head itself or the image selected by the authenticated Hot walk.
 -- Its masking frontier, material, inherited erase obligations and receipt directory come from that selection.
 -- Unreadable selected bytes or unavailable required pages refuse opening even if another root survives at the same position.
+-- A walk replays from the newest listed root that the root register holds pending, publishes, or has passed with a later published root (RootRegister::supplies).
+-- It skips a root the register released, since collection deletes that root's files before its object, and replays the log above an older root instead.
+-- A parked root the register lacks is opened by the checkpoint its successor's genesis names.
+-- An open whose unpublished root the register released since the walk is refused rtdb/root-released and leaves the register as it was.
 -- Before walking a failover tail, the log database and pool must match the writer and the supplied seal result must equal its exact installed head, including the annex.
 -- Later annex changes do not replace this seal result.
 -- At promotion a matching opening root covers its own cut only.

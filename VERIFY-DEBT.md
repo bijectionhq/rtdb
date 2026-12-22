@@ -2233,3 +2233,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   and `cargo test --locked -p rtdb-writer --test erasure_suite`, first `a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_owed`, which moves the fixture's keeper clock back once to stand for a leading member.
 - fix(writer): a rebuilt root keeps each table's latest erase, and a shard merge refuses a giver with live rows.
   Unbuilt. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_rebuilt_catalog_keeps_the_latest_erase_of_a_table_with_or_without_a_file`, `a_merge_refuses_a_giver_that_still_holds_a_live_row` and `a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_removed`, and the shell gate `inherited-restore`.
+- fix(recovery): replay only from a root the register still supplies, and refuse to hold a released one again.
+  Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-fold-persisted -p rtdb-writer`, first `a_failover_skips_a_released_root_whose_object_is_still_listed`,
+  `an_open_from_a_root_released_since_the_walk_is_refused_and_the_next_recovery_skips_it` and `an_open_cannot_hold_again_a_root_the_register_released`,
+  Verus `segment_collection` (baseline + replay_released, replay_below_covered, replay_drops_pending, edit_holds_released) and the `seal-evidence`, `retained-trust-predecessor` and
+  `registered-retained-roots` shell gates with their mutants. Regenerate `tools/crate-graph/persisted-names.json` for `rtdb/root-released`. Nothing was compiled or run.

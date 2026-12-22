@@ -1112,6 +1112,10 @@ impl<'a> CollectionRecords<'a> {
                     crate::errors::ROOT_REGRESSED,
                     format!("Epoch {epoch} would leave {database} no covered root at or past {:?}", current.newest_cut()),
                 ),
+                Refused::Released => Anomaly::from_code(
+                    crate::errors::ROOT_RELEASED,
+                    format!("The register of {database} released the root its writer opened from"),
+                ),
             })?;
             let answer = edited.answer();
             if edited.register() == current { return Ok(answer); }
@@ -1124,11 +1128,15 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
+    /// Projects one opened writer's roots. A withheld root the register no longer holds is refused `ROOT_RELEASED` and
+    /// the register stands: a delayed edit of the previous writer can release it after recovery chose it, and holding it
+    /// again would not bring back a file collection deleted in between.
     pub async fn register_writer_roots(
         &self, database: Uuid, authority: AppendAuthority, roots: &WriterRoots<'_>,
     ) -> Result<Option<RegisteredRoot>> {
         self.edit_roots(database, authority.epoch.0, RootEdit::Writer {
             history: roots.history, newest: roots.newest, staging: roots.staging, required: &roots.required,
+            withheld: roots.withheld(),
         }).await
     }
 
@@ -3716,6 +3724,31 @@ mod tests {
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.root_published().collect::<Vec<_>>(), [parked]);
         assert!(current.pending.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_open_cannot_hold_again_a_root_the_register_released() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
+        let (published, staged, rival) = ((3, [1; 32]), (7, [2; 32]), (7, [3; 32]));
+        let required = BTreeSet::new();
+        let history = logged(published);
+        let edit = async |epoch, history: &RootHistory, newest, staging| records.register_writer_roots(
+            db, AppendAuthority::fixture(epoch), &WriterRoots::fixture(history, Some(newest), staging, &required),
+        ).await;
+        edit(1, &history, published, Some(staged)).await.unwrap();
+        let held = records.read_root_register(db).await.unwrap().unwrap();
+        assert!([published, staged, (2, [9; 32])].into_iter().all(|root| held.supplies(root)));
+        assert!(!held.supplies(rival), "another catalog at a pending cut is not the held one");
+
+        edit(1, &history, published, None).await.unwrap();
+        let released = store.get_tagged(&key).await.unwrap().unwrap();
+        assert!(!records.read_root_register(db).await.unwrap().unwrap().supplies(staged));
+        assert_eq!(edit(2, &history, staged, None).await.unwrap_err().code, crate::errors::ROOT_RELEASED);
+        assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), released, "a refused open writes nothing");
+        edit(2, &history, published, None).await.unwrap();
     }
 
     #[tokio::test]

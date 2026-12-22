@@ -28,6 +28,8 @@ pub(super) enum RootEdit<'a> {
         newest: Option<RegisteredRoot>,
         staging: Option<RegisteredRoot>,
         required: &'a BTreeSet<u64>,
+        /// `newest`, when no replayed control covers it. Only this register keeps its files.
+        withheld: Option<RegisteredRoot>,
     },
     /// Withholds the files of a boundary root before its upload.
     Stage(RegisteredRoot),
@@ -45,6 +47,8 @@ pub(super) enum Refused {
     Fenced,
     /// No covered root would reach the newest covered cut.
     Regressed,
+    /// The register released the root the writer opened from, and collection may have deleted some of its files.
+    Released,
 }
 
 /// A register that an edit made, with the edit's answer.
@@ -101,6 +105,12 @@ impl<'a> RootEdit<'a> {
             _ => false,
         }
     }
+
+    // Holding a root again brings back no file that collection deleted since
+    // its release. Before any writer's edit nothing was staged or released.
+    pub(super) open spec fn released(self, prior: RootRegister) -> bool {
+        self matches RootEdit::Writer { withheld: Some(root), .. } && prior.epoch != 0 && !prior.supplied(root)
+    }
 }
 
 impl Edited {
@@ -149,9 +159,11 @@ impl RootRegister {
                 &&& forall|i: int| 0 <= i < edited.held().covered@.len() ==>
                     self.covered@.contains(#[trigger] edited.held().covered@[i])
                         || edit.brings(edited.held().covered@[i])
+                &&& !edit.released(self)
             },
             out matches Err(Refused::Fenced) ==> self.epoch > epoch,
             out matches Err(Refused::Regressed) ==> self.epoch <= epoch && edit.regresses(self, epoch),
+            out matches Err(Refused::Released) ==> self.epoch <= epoch && edit.released(self),
     ))]
     pub(super) fn edited(self, epoch: u64, edit: RootEdit<'_>) -> Result<Edited, Refused> {
         let mut next = self;
@@ -160,7 +172,10 @@ impl RootRegister {
         if !next.permits(epoch) { return Err(Refused::Fenced); }
         let held = next.newest_cut();
         let answer = match edit {
-            RootEdit::Writer { history, newest, staging, required } => {
+            RootEdit::Writer { history, newest, staging, required, withheld } => {
+                if let Some(root) = withheld {
+                    if next.epoch != 0 && !next.supplies(root) { return Err(Refused::Released); }
+                }
                 let (taken, answer) = next.for_writer(epoch, history, newest, staging, required);
                 #[cfg(verus_keep_ghost)]
                 proof! {

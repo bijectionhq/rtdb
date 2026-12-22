@@ -11,10 +11,10 @@ use rtdb_log::{
 };
 use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent};
 use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_object_through, object_at, publication::PublishedCheckpoint};
+use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
 
 /// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
 /// writer that appends to it.
@@ -38,8 +38,9 @@ impl Won {
 
     /// The `Won` of a failover, a move or a reseal onto new members, where the CAS that returned `won` and `writer`
     /// replaced a `Hot` head: walks the genesis predecessors from the genesis `won` carries down to the newest root
-    /// object, and takes every fenced segment above that root as the tail. Each step checks the predecessor's
-    /// final seal and quorum fence, and refuses `rtdb/predecessor-unsigned` otherwise.
+    /// object the register still supplies ([`newest_replay_base`]), and takes every fenced segment above that root as the
+    /// tail. Each step checks the predecessor's final seal and quorum fence, and refuses `rtdb/predecessor-unsigned`
+    /// otherwise.
     /// A walk that reaches the genesis of a woken root opens from that root's object. Refuses `rtdb/root-missing` when
     /// no root object covers the walk, and `rtdb/root-mismatch` when the object at the woken root's position is not
     /// the root its genesis names by digest. Before reading storage, require the exact seal result for this
@@ -97,7 +98,8 @@ pub async fn walk_through(
     walk_through_mode(log, store, current, through, WalkMode::WriterRecovery).await
 }
 
-/// An interrupted upload can supply a replay base. Only replayed coverage or an owned seal supplies
+/// An interrupted upload can supply a replay base while the root register holds it
+/// ([`rtdb_reclaim_ledger::collection::RootRegister::supplies`]). Only replayed coverage or an owned seal supplies
 /// publication authority. A filtered birth retains its own parent
 /// evidence even after the parent's files have left storage.
 pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<()> {
@@ -195,29 +197,34 @@ async fn walk_through_mode(
         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The replay segment disagrees with its genesis"));
     }
     let through = if mode == WalkMode::Recorded { Some(current.genesis.predecessor_end()) } else { through };
-    let newest = newest_object_through(store, log.database(), through).await?;
+    let newest = newest_replay_base(store, log.database(), through).await?;
     let mut tail = Vec::new();
     let mut segment = current.clone();
     let root = loop {
         let covering = newest.as_ref().filter(|image| image.through >= segment.genesis.predecessor_end());
+        let woken;
+        let covering = match &segment.genesis.predecessor {
+            // The register can lack a parked root whose writer stopped before its register edit. The genesis names it.
+            predecessor @ Predecessor::Checkpoint(cp) if through.is_none_or(|limit| cp.through <= limit)
+                && covering.is_none_or(|image| names(predecessor, image) == Some(false)) =>
+            {
+                match object_at(store, log.database(), cp.through, RootNamed::Checkpoint(&cp.reference())).await {
+                    Ok(image) => { woken = image; Some(&woken) }
+                    Err(error) if covering.is_none() && error.is(&Kind::NotFound(NotFoundKind::MissingObject)) => None,
+                    Err(error) => return Err(error),
+                }
+            }
+            _ => covering,
+        };
         match (&segment.genesis.predecessor, covering) {
             (predecessor, Some(image)) => {
-                let exact;
-                let image = if let Predecessor::Checkpoint(cp) = predecessor {
+                if let Predecessor::Checkpoint(cp) = predecessor {
                     if !matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. })
                         || cp.verify_evidence(verifier).is_err()
                     {
                         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The wake checkpoint failed verification"));
                     }
-                    if names(predecessor, image) == Some(false) {
-                        exact = object_at(store, log.database(), cp.through, RootNamed::Checkpoint(&cp.reference())).await?;
-                        &exact
-                    } else {
-                        image
-                    }
-                } else {
-                    image
-                };
+                }
                 check_replay_base(log, image)?;
                 let owner = image.basis.checkpoint().map(|cp| (cp.genesis().id(), cp.through));
                 if !admits_replay(segment.id, segment.genesis.base, segment.genesis.last_allowed, image.through, owner) {

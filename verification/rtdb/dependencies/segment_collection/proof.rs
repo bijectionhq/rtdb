@@ -702,7 +702,7 @@ fn trim_then_edit(
             &&& boundary::answers(edited.held().covered@, Some(given.end()))
         },
         out.is_none() ==> !evidence.selected_by(register) || register.epoch > epoch
-            || change.regresses(register, epoch),
+            || change.regresses(register, epoch) || change.released(register),
 {
     let ghost before = register.covered@;
     let ghost at = evidence.named().through.0;
@@ -717,22 +717,25 @@ fn trim_then_edit(
     }
 }
 
-/// A takeover whose replay carries the logged entries is never refused.
+/// A takeover whose replay carries the logged entries is never refused, when
+/// it opened from a published root or from one the register still supplies.
 fn carried_takeover(
     register: register::RootRegister, epoch: u64, history: &coverage::RootHistory,
     newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
-    required: &std::collections::BTreeSet<u64>,
+    required: &std::collections::BTreeSet<u64>, withheld: Option<RegisteredRoot>,
 ) -> (out: Option<edit::Edited>)
     requires
         register.consistent(), register.epoch <= epoch, coverage::ordered(history.covered@),
         vstd::std_specs::btree::btree_set_inv(required),
         winners::carried(register.covered@, register.epoch == epoch, history.covered@),
+        withheld matches Some(root) ==> register.supplied(root),
     ensures out matches Some(edited) && edited.held().consistent(),
 {
-    match register.edited(epoch, edit::RootEdit::Writer { history, newest, staging, required }) {
+    match register.edited(epoch, edit::RootEdit::Writer { history, newest, staging, required, withheld }) {
         Ok(edited) => Some(edited),
         Err(edit::Refused::Fenced) => { assert(false); None }
         Err(edit::Refused::Regressed) => { assert(false); None }
+        Err(edit::Refused::Released) => { assert(false); None }
     }
 }
 
@@ -753,6 +756,7 @@ fn admitted_park(
         Ok(edited) => Some(edited),
         Err(edit::Refused::Fenced) => { assert(false); None }
         Err(edit::Refused::Regressed) => { assert(false); None }
+        Err(edit::Refused::Released) => { assert(false); None }
     }
 }
 

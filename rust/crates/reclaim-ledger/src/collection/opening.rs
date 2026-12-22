@@ -53,6 +53,12 @@ impl<'a> WriterRoots<'a> {
         self.newest.is_some_and(|root| self.history.covers(root) && winner != Some(root))
     }
 
+    /// The newest root while no publication of it is covered: one this writer opened from or published, and which only
+    /// a register entry keeps from collection.
+    pub(super) fn withheld(&self) -> Option<RegisteredRoot> {
+        self.newest.filter(|root| !self.history.covers(*root))
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn fixture(
         history: &'a RootHistory, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,

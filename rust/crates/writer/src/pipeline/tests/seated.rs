@@ -5219,6 +5219,65 @@ async fn a_failover_never_publishes_the_unpublished_root_it_opened_from() {
     assert_eq!(super::visible_docs(&second).await, 0, "the erased row stays absent");
 }
 
+/// A writer stages a root, never publishes it, and its next register edit releases the root. Collection may then
+/// delete the root's files one by one while its object is still listed. The failover replays from the published root.
+#[tokio::test]
+async fn a_failover_skips_a_released_root_whose_object_is_still_listed() {
+    use rtdb_fold_persisted::durable_roots::{durable_point, newest_checkpoint};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "published")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let (published, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    first.apply_transaction(&put(2, 2, "above the published root")).await.unwrap();
+    let writer_epoch = first.authority().unwrap();
+    first.flush_writer().stage_root(writer_epoch, &flush::RootCut::Head).await.unwrap();
+    first.flush_read().register_roots(writer_epoch, None).await.unwrap();
+    drop(first);
+    let staged = newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().expect("the staged root's checkpoint");
+    assert!(staged.through > published.through(), "the released root is the newest listed object");
+
+    let (mut second, opened) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(opened.root.through, published.through(), "the walk opens from the root the register publishes");
+    assert_eq!(super::visible_docs(&second).await, 2, "the log above the published root returns every acknowledged write");
+    second.apply_transaction(&put(3, 3, "after the failover")).await.unwrap();
+}
+
+/// The previous writer's delayed register edit releases the staged root after the walk chose it. The open refuses
+/// without holding the root again, and the next recovery skips it.
+#[tokio::test]
+async fn an_open_from_a_root_released_since_the_walk_is_refused_and_the_next_recovery_skips_it() {
+    use rtdb_fold_persisted::durable_roots::durable_point;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "published")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let (published, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    first.apply_transaction(&put(2, 2, "above the published root")).await.unwrap();
+    let writer_epoch = first.authority().unwrap();
+    first.flush_writer().stage_root(writer_epoch, &flush::RootCut::Head).await.unwrap();
+
+    log.silence(KEY);
+    let next = log.log(&cell, [2; 32], DATABASE);
+    let (won, writer) = seal_hot(&next, next.head().await.unwrap().version).await;
+    let won = Won::failover(next, writer, cell.store.as_ref(), won).await.unwrap();
+    assert!(won.root.through > published.through(), "the register still held the staged root");
+    first.flush_read().register_roots(writer_epoch, None).await.unwrap();
+    drop(first);
+    let refused = writer_database(&cell).await.seat_lifecycle().open_writer(won).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_reclaim_ledger::errors::ROOT_RELEASED);
+
+    let (third, opened) = fail_over(&cell, &log, [3; 32]).await;
+    assert_eq!(opened.root.through, published.through());
+    assert_eq!(super::visible_docs(&third).await, 2);
+}
+
 /// The control for F5-4: a failover that opens from a published root publishes it at once, and owes it no erase job.
 #[tokio::test]
 async fn a_failover_keeps_publishing_the_published_root_it_opened_from() {

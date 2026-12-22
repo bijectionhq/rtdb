@@ -40,6 +40,7 @@ use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, root_digest,
 };
 use rtdb_log::{Witnessed, fork_child};
+use rtdb_reclaim_ledger::collection::RootRegister;
 use rtdb_value::schema::Schema as _;
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
@@ -1188,7 +1189,7 @@ struct OwnedRoot {
 /// ([`retained::RegisteredRetainedRoot::pin_fork`]); only a publisher under `db`'s writer epoch, which the register fences, adds to the register.
 async fn owned_roots(
     store: &UnitStore, db: Uuid,
-) -> Result<(BTreeSet<OwnedRoot>, Option<rtdb_reclaim_ledger::collection::RootRegister>)> {
+) -> Result<(BTreeSet<OwnedRoot>, Option<RootRegister>)> {
     let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db).await?;
     let published: BTreeSet<_> = register.iter().flat_map(|register| register.root_published()).collect();
     let edges = rtdb_lineage::lineage::lineage(store, db).await?.edges;
@@ -1215,7 +1216,7 @@ async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(
         let selector = register.as_ref().and_then(|r| r.publication((through, digest))).and_then(|entry| entry.object())
             .map_or(catalog, RootNamed::Object);
         let keys = object_keys_at(store, db, Lsn(through)).await?;
-        let Some(image) = select_image(store, db, keys, Some(selector)).await? else {
+        let Some(image) = select_image(store, db, keys, Some(selector), None).await? else {
             if owned_roots(store, db).await?.0.iter().any(|root| (root.through, root.digest) == (through, digest)) {
                 return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, format!(
                     "{db} owns the root at {through} that a fork may be born from, but its root object cannot be read; \
@@ -1256,18 +1257,45 @@ pub async fn newest_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdIma
 /// The newest root object of `db` at or below the log position `through`, or the newest of all without one: the
 /// highest position, and at it the newest publisher's.
 pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
+    let keys = root_keys_through(store, db, through).await?;
+    select_image(store, db, keys, None, None).await
+}
+
+/// The newest root object of `db` at or below `through` that recovery may replay from: a root the register still
+/// supplies ([`RootRegister::supplies`]), or a birth root. An upload the register released can lack files collection
+/// already deleted while its own object is still listed, and a root below it holds the log tail it needs. Without a
+/// register nothing was staged or released, and every object qualifies.
+///
+/// The listing precedes the register read. A writer registers a root before it writes the object, so a listed root
+/// the register lacks was released.
+pub async fn newest_replay_base(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
+    let keys = root_keys_through(store, db, through).await?;
+    let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db).await?;
+    select_image(store, db, keys, None, register.as_ref()).await
+}
+
+/// The listed root keys of `db` at or below `through`, newest position first and at one position the newest publisher's.
+async fn root_keys_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Vec<ObjectKey>> {
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
     let mut keys: Vec<_> = listed.into_iter().map(|object| object.key)
         .filter(|key| root_key_position(db, key).is_some_and(|position| through.is_none_or(|limit| position <= limit)))
         .collect();
     keys.sort_by(|a, b| b.as_str().cmp(a.as_str()));
-    select_image(store, db, keys, None).await
+    Ok(keys)
+}
+
+/// Whether `register` still supplies the root `image` holds. A birth image has no root of this database to release.
+fn supplied(register: &RootRegister, image: &ColdImage) -> Result<bool> {
+    Ok(match image.decode()? {
+        ColdRoot::Root(root) => register.supplies((root.root_publish.through.0, root.root_publish.root)),
+        ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => true,
+    })
 }
 
 /// The root object of `db` at `through` that `named` names, with its basis.
 pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed<'_>) -> Result<ColdImage> {
     let keys = object_keys_at(store, db, through).await?;
-    if let Some(image) = select_image(store, db, keys, Some(named)).await? {
+    if let Some(image) = select_image(store, db, keys, Some(named), None).await? {
         return Ok(image);
     }
     Err(rtdb_blob::error::Error::MissingObject(position_prefix(db, through)?.as_str().to_owned()).into())
@@ -1282,7 +1310,10 @@ fn sealed(image: &ColdImage) -> bool {
 }
 
 /// Keys arrive newest first. Only the matching publisher's siblings can supersede its committed checkpoint.
-async fn select_image(store: &UnitStore, db: Uuid, keys: Vec<ObjectKey>, named: Option<RootNamed<'_>>) -> Result<Option<ColdImage>> {
+/// `held` skips every root it no longer supplies.
+async fn select_image(
+    store: &UnitStore, db: Uuid, keys: Vec<ObjectKey>, named: Option<RootNamed<'_>>, held: Option<&RootRegister>,
+) -> Result<Option<ColdImage>> {
     let mut selected: Option<(ObjectKey, ColdImage)> = None;
     for key in keys {
         if selected.as_ref().is_some_and(|(best, _)| publication_prefix(best) != publication_prefix(&key)) {
@@ -1293,6 +1324,9 @@ async fn select_image(store: &UnitStore, db: Uuid, keys: Vec<ObjectKey>, named: 
             Err(rtdb_blob::error::Error::MissingObject(_)) if named.is_some() => continue,
             Err(error) => return Err(error.into()),
         };
+        if let Some(held) = held && !supplied(held, &image)? {
+            continue;
+        }
         if let Some(named) = named && !named.names(&image)? {
             continue;
         }

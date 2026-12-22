@@ -62,7 +62,7 @@ impl PublishedCheckpoint {
         let through = Lsn(root.0);
         let keys = object_keys_at(store, db, through).await?;
         let selector = entry.object().map_or(named, RootNamed::Object);
-        let Some(image) = select_image(store, db, keys, Some(selector)).await? else { return Ok(None) };
+        let Some(image) = select_image(store, db, keys, Some(selector), None).await? else { return Ok(None) };
         // Only a seal displaced the publication predicate during selection.
         if entry.object().is_some() && !named.names(&image)? { return Ok(None); }
         let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };
