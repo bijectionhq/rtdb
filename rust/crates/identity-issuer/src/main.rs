@@ -59,6 +59,7 @@ fn runtime_client() -> reqwest::Result<reqwest::Client> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
+    rtdb_effects::panics::withhold_panic_values();
     let Ok(api) = std::env::var("AWS_LAMBDA_RUNTIME_API") else {
         eprintln!("AWS_LAMBDA_RUNTIME_API is not set: this binary runs only inside AWS Lambda");
         return ExitCode::FAILURE;

@@ -98,18 +98,32 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/process_runtime.rs"
+        "rust/crates/effects/src/panics.rs"
       ],
       "require": {
-        "a panic prints only text that the program holds as a constant": "(?s)std::panic::set_hook\\((?:(?!\\n\\}\\n).)*?Some\\(at\\) => (?:(?!=>).)*?constant_panic_text\\(panic\\.payload\\(\\)\\), std::backtrace(?:(?!\\n\\}\\n).)*?None => (?:(?!=>).)*?constant_panic_text\\(panic\\.payload\\(\\)\\)\\).*?fn constant_panic_text\\(payload: &dyn std::any::Any\\) -> &'static str \\{\\s*payload\\.downcast_ref::<&'static str>\\(\\)\\.copied\\(\\)\\.unwrap_or\\(\"[^\"{]*\"\\)\\s*\\}"
+        "a panic prints only text that the program holds as a constant": "(?s)std::panic::set_hook\\((?:(?!\\n\\}\\n).)*?panic\\.location\\(\\)\\.map_or_else\\([^;]*?ToString::to_string\\),\\s*constant_panic_text\\(panic\\.payload\\(\\)\\), std::backtrace::Backtrace::force_capture\\(\\),\\s*\\);\\s*\\}\\)\\);\\s*\\}.*?fn constant_panic_text\\(payload: &dyn std::any::Any\\) -> &'static str \\{\\s*payload\\.downcast_ref::<&'static str>\\(\\)\\.copied\\(\\)\\.unwrap_or\\(\"[^\"{]*\"\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/cli/src/main.rs"
+        "rust/crates/*/src/main.rs"
       ],
-      "require": {
-        "a serving process withholds panic text before it reads its configuration": "harden_process_memory\\(\\)[\\s\\S]{0,200}?withhold_panic_values\\(\\);\\s*let config = arguments\\.config\\(\\)\\?;"
+      "exclude": [
+        "rust/crates/acceptance/src/main.rs"
+      ],
+      "forbid": {
+        "every binary withholds panic text in the first statement of its main": "fn main\\(\\)[^{]*\\{(?!\\s*rtdb_effects::panics::withhold_panic_values\\(\\);)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/effects/src/panics.rs"
+      ],
+      "forbid": {
+        "no other code replaces the panic hook": "panic::(?:set_hook|take_hook|update_hook)\\("
       }
     },
     {

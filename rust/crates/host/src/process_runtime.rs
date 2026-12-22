@@ -13,25 +13,6 @@ pub fn remove_abandoned_files() {
     }
 }
 
-/// Prints where a panic happened and its text only if the program holds that text as a constant. Every other panic is
-/// formatted from what the process held: an unwrapped refusal quotes a statement and a slice error quotes a cell, and
-/// the process's log outlives their erasure.
-pub fn withhold_panic_values() {
-    std::panic::set_hook(Box::new(|panic| {
-        use std::io::Write;
-        let thread = std::thread::current();
-        let _ = match panic.location() {
-            Some(at) => writeln!(io::stderr(), "thread '{}' panicked at {at}: {}\n{}", thread.name().unwrap_or("unnamed"),
-                constant_panic_text(panic.payload()), std::backtrace::Backtrace::capture()),
-            None => writeln!(io::stderr(), "thread '{}' panicked: {}", thread.name().unwrap_or("unnamed"), constant_panic_text(panic.payload())),
-        };
-    }));
-}
-
-fn constant_panic_text(payload: &dyn std::any::Any) -> &'static str {
-    payload.downcast_ref::<&'static str>().copied().unwrap_or("the text is withheld because it can quote data")
-}
-
 /// What OS memory-hardening protections were enforced for a key-bearing RTDB process (X-6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MemoryHardening {
@@ -99,17 +80,6 @@ pub fn harden_process_memory() -> io::Result<MemoryHardening> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_panic_prints_no_text_that_was_formatted_from_a_value() {
-        let secret = std::hint::black_box("4111 1111");
-        let formatted = std::panic::catch_unwind(|| panic!("cell {secret}")).unwrap_err();
-        assert!(!constant_panic_text(formatted.as_ref()).contains("4111"));
-        let refused = std::panic::catch_unwind(|| Err::<(), _>(secret).unwrap()).unwrap_err();
-        assert!(!constant_panic_text(refused.as_ref()).contains("4111"));
-        let constant = std::panic::catch_unwind(|| panic!("a closed queue")).unwrap_err();
-        assert_eq!(constant_panic_text(constant.as_ref()), "a closed queue");
-    }
 
     #[test]
     fn process_memory_hardening_disables_core_dumps_and_linux_dumpable() {

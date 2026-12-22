@@ -35,6 +35,7 @@ const LOCAL_PROCESS_PROTOCOL: u32 = 3;
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> std::process::ExitCode {
+    rtdb_effects::panics::withhold_panic_values();
     use std::process::ExitCode;
     let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build() {
         Ok(runtime) => runtime,
@@ -137,7 +138,6 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     rtdb_host::process_runtime::harden_process_memory().map_err(|error| {
         Anomaly::from_code(errors::DRIVER, format!("Could not harden process memory: {error}"))
     })?;
-    rtdb_host::process_runtime::withhold_panic_values();
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
     install_process_logging(&config)?;

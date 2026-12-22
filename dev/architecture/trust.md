@@ -336,3 +336,17 @@ The pool node rechecks the principal's tenant admission and write authority agai
 A fresh quorum round must cover the first claim in that log.
 The recorded slot fixes the lookup coordinates while current visibility governs projection.
 Control reclaims the actor's binding and the node rechecks disclosure before returning the result.
+
+## Text in logs
+
+A process's log outlives the erasure of a row, so no log line can quote one.
+The shell rule `plaintext-egress` refuses a log line that prints an error's text, and any `main` that does not first install the panic hook of `rtdb_effects::panics`.
+The rule reads names in the source.
+An error held under a name that it does not list passes it, and so does an enum whose text quotes a value.
+A proposal, not built: split `Anomaly` into a code that can be printed and a message type without `Display` or `Debug`, so that only the code that answers a caller can read the text and the compiler replaces the rule.
+
+Some ends of a process never reach the hook, and print this:
+- A failed allocation prints its size, and a stack overflow prints the name of the thread.
+- A second panic during an unwind reaches the hook and then aborts. A panic inside the hook itself prints its own text, and the hook formats only the place, the thread and the stack.
+- The C code of `aws-lc`, `ring`, `zstd` and `mimalloc`, and the C library, can abort with a message of their own. A C assertion prints its source text, file and line, and an allocator an address or a size. Their sources were not read for this.
+- A core dump would hold everything. `rtdb run` disables it before it loads a key, and the other commands do not.

@@ -592,6 +592,8 @@ rule LeafLivesAtMostFiveMinutes {
 -- A panic in one pgwire connection ends that connection and no other.
 -- A log line of a crate that reads rows tells a refusal by its code and a stopped task by its kind, never by the text of either, which can quote a row, a key or a statement.
 -- The text of a refusal goes to the caller it answers. A serving process that fails prints the code and withholds the text.
+-- Each binary that serves a cell installs one panic hook before anything else. It prints the thread, the place and the stack, and the panic's text only if the program holds it as a constant.
+-- The embedded library installs none, since the hook belongs to the program that loads it, and returns a panic to its caller without the text.
 -- An owed erase in an incident's text counts the rows and units it removed. Only its record names them.
 -- Development Flight TLS binds only to loopback addresses.
 

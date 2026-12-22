@@ -9,6 +9,7 @@ pub mod cpu;
 pub mod deterministic;
 pub mod entropy;
 pub mod manual;
+pub mod panics;
 pub mod plaintext_hold;
 pub mod recent_counts;
 pub mod system;
