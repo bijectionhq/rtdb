@@ -2788,6 +2788,8 @@ rust/crates/tx/src/replay/checkpoint.rs	checkpoint_readback	verus	merge	r-w2-fol
 rust/crates/tx/src/replay/frame_index.rs	fold	verus	keep	r-w2-fold	Physical digest index initialization, ordered insertion, signed packet backfill, complete range read and exact trim (Recovery.FrameIndex, takeover_packet, backfilled_tail, resident_after_trim)	design	active
 rust/crates/writer/src/pipeline/flush/resident.rs	fold	verus	keep	r-w2-fold	Each complete resident digest links once in physical order from the supplied checkpoint chain (link_resident_suffix)	design	active
 rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	fold	verus	keep	r-w2-fold	Exact physical successor of the mapped head and durable decisions, preserving exhaustion (after, resume_cursor)	design	active
+rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	segment_boundary	verus	keep	r-w2-fold	Recovery guards on the fresh head and the resumed cursor at writer succession (lost, serves, after; succession)	design	active
+rust/crates/writer/src/pipeline/writer/recovery.rs	segment_boundary	verus	keep	r-w2-fold	Caller recover_prefix withdraws on cursor::lost before catch_up and on !cursor::serves before serving	design	active
 rust/crates/history/src/frame_header/placement.rs	fold	verus	keep	r-w2-fold	Physical path bijection, singleton birth at base, matching child and valid fresh creation (signed_member, birth_identity)	design	active
 rust/crates/history/src/frame_header/version_line.rs	fold	verus	keep	r-w2-fold	Signed frame version and position are partial inverses, and a publication must name its earlier image cut at that offset	design	active
 rust/crates/fold-persisted/src/catalog/readback.rs	fold	verus	keep	r-w2-fold	Physical top-page sequence and publication cut, object and fold digest equality, restored version and time (physical_checkpoint_readback)	design	active
@@ -2809,8 +2811,8 @@ rust/crates/session/src/txn/standing.rs	segment_boundary	verus	keep	r-w2-fold	An
 rust/crates/cell/src/lifecycle/seats/physical.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the observed seat and receipt identity around the same status rule	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
-verification/verus/segment_boundary/laws.rs	-	verus	keep	r-w2-fold	Shared page, frame and fence selection, repeated bases, exact retained roll path, sharp position budget, committed own batch, exact boundary version and local key	design	active
-verification/verus/segment_boundary/laws.rs	segment_boundary	verus	keep	r-w2-fold	Shared page, frame and fence selection, repeated bases, exact retained roll path, sharp position budget, committed own batch, exact boundary version and local key	design	active
+verification/verus/segment_boundary/laws.rs	-	verus	keep	r-w2-fold	Shared page, frame and fence selection, repeated bases, exact retained roll path, sharp position budget, committed own batch, exact boundary version and local key, writer succession at the fresh head (succession)	design	active
+verification/verus/segment_boundary/laws.rs	segment_boundary	verus	keep	r-w2-fold	Shared page, frame and fence selection, repeated bases, exact retained roll path, sharp position budget, committed own batch, exact boundary version and local key, writer succession at the fresh head (succession)	design	active
 verification/verus/segment_boundary/proof.rs	-	verus	keep	r-w2-fold	Live boundary proof harness	design	active
 verification/verus/segment_boundary/proof.rs	segment_boundary	verus	keep	r-w2-fold	Live boundary proof harness	design	active
 verification/verus/section_status/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active

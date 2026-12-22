@@ -1641,3 +1641,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   "the sending seat admits the verified head before acknowledgement" now names `bind_settled` and
   `install_committed(state, observed)` (stale since `da7ebe1f22`). Its regex matches the source and
   rejects the `through` mutation under a direct `re.search`. The shell gate itself was not run.
+
+- refactor(writer): decide writer succession guards in Verus.
+  `recovery/cursor.rs` `lost` and `serves` and their calls in `recover_prefix` are unbuilt; the writer recovery tests remain unexecuted.
+  The two `funded-clock-range` recovery rules now bind the calls; their regexes match the source and reject the five call-site mutants under a direct `re.search`, but the shell gate itself was not run.

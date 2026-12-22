@@ -843,4 +843,43 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
     let replayed = selected.replay(section.through_tx());
     assert(replayed == Some(Some(key)));
 }
+
+// Writer succession. A successor recovering at the fresh head h, after a predecessor acknowledged through a and a
+// settlement installed i, serves exactly when h loses neither end and the replayed prefix is its own and retains
+// every position above a. It then loses no acknowledged or installed position, replays only retained positions, and
+// resumes on the cursor of h alone. The uninterrupted writer, which acknowledged through h itself, serves under the
+// same prefix whenever the successor does, so both begin at the same state on the same cut. When the seat's fresh
+// segment continues at h + 1, the boundary cut it owes is placed at h and is the successor's first record exactly
+// when no durable decision lies beyond the head.
+pub fn succession(
+    acknowledged: u64, installed: Option<u64>, head: u64, writer_epoch: u64, prefix_epoch: u64, floor: u64,
+    current: u64, through: u64, base: Lsn, live: crate::live::Boundary,
+) {
+    let lost = crate::cursor::lost(acknowledged, installed, head);
+    let serves = crate::cursor::serves(writer_epoch, prefix_epoch, acknowledged, floor);
+    let resumed = crate::cursor::after(head, current, through);
+    let kept = crate::cursor::lost(head, None, head);
+    assert(kept is None);
+    if matches!(lost, None) && serves {
+        let own = crate::cursor::serves(writer_epoch, prefix_epoch, head, floor);
+        assert(own);
+        assert(installed matches Some(end) ==> end <= head);
+        assert(acknowledged <= head && floor <= acknowledged + 1);
+        assert(prefix_epoch <= writer_epoch);
+    }
+    if matches!(lost, None) && !serves {
+        // Refused for a newer authority, or for a trimmed position just above the acknowledged end.
+        assert(prefix_epoch > writer_epoch || acknowledged + 1 < floor);
+    }
+    if head < u64::MAX && base.0 == head + 1 {
+        let start = crate::cut::segment_start(base, true);
+        let opening = start.opening(Lsn(head));
+        assert(opening == Some(SegmentOpening::Boundary(Lsn(head))));
+        let cut = start.boundary(Lsn(head), Lsn(head), live);
+        assert(cut matches Ok(FlushCut::Boundary { end, .. }) && end == Lsn(head));
+        if let Some((decided, next)) = resumed {
+            assert((next == base.0) == (through <= current));
+        }
+    }
+}
 }

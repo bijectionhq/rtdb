@@ -1,5 +1,5 @@
 {
-  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock.",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. When the seat's fresh segment continues at the next position, the owed boundary cut is placed at the head and is the successor's first record exactly when no durable decision lies beyond the head.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -25,7 +25,8 @@
     "rust/crates/writer/src/flush_cut.rs",
     "rust/crates/log/src/seat.rs",
     "rust/crates/log/src/segment_log/scan.rs",
-    "rust/crates/log/src/segment_log.rs"
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/writer/src/pipeline/writer/recovery.rs"
   ],
   "required_functions": {
     "proof::coord::Version::tx_id": "rust/crates/value/src/position/key.rs",
@@ -104,7 +105,11 @@
     "proof::cut::OwnTip::section": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::FrameSegment::sealed": "rust/crates/tx/src/replay/cut.rs",
     "proof::laws::emitted_own": "verification/verus/segment_boundary/laws.rs",
-    "proof::laws::own_evidence": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::own_evidence": "verification/verus/segment_boundary/laws.rs",
+    "proof::cursor::lost": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::laws::succession": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "reject_last_id": {
@@ -1572,6 +1577,142 @@
         {
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "locate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_drops_installed": {
+      "defect": "A head below a settled installation keeps the writer serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Some(end) => end.max(acknowledged),",
+          "replace": "Some(_) => acknowledged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_drops_acknowledged": {
+      "defect": "An installation below the acknowledged end hides a lost acknowledged position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Some(end) => end.max(acknowledged),",
+          "replace": "Some(end) => end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_refuses_equal_head": {
+      "defect": "A head at exactly the protected end is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if head < protected { Some(protected) }",
+          "replace": "if head <= protected { Some(protected) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_newer_authority": {
+      "defect": "A prefix written under a newer authority serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "prefix_epoch <= writer_epoch && floor <= acknowledged.saturating_add(1)",
+          "replace": "floor <= acknowledged.saturating_add(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_trimmed_floor": {
+      "defect": "A prefix trimmed one position past the acknowledged end serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "floor <= acknowledged.saturating_add(1)",
+          "replace": "floor <= acknowledged.saturating_add(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_contract_without_floor": {
+      "defect": "The serving contract forgets the floor, so a successor may replay a trimmed position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 1),",
+          "replace": "ensures out ==> prefix_epoch <= writer_epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "succession",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "succession_contract_without_installed": {
+      "defect": "The loss contract forgets the installation, so a successor may lose a settled end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "(out is None) == (acknowledged <= head && (installed matches Some(end) ==> end <= head)),",
+          "replace": "(out is None) ==> acknowledged <= head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "succession",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "succession_cursor_unreserved": {
+      "defect": "A decision beyond the head is ignored, so the boundary cut is not the successor's first record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "let decided = through.max(current);",
+          "replace": "let decided = current;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]

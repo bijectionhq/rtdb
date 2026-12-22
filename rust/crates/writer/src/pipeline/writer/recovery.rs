@@ -503,10 +503,9 @@ impl Writes<'_> {
                 }
             }
         };
-        let protected = installed.map_or(acknowledged, |end| end.max(acknowledged));
-        if head < protected {
+        if let Some(protected) = cursor::lost(acknowledged.0, installed.map(|end| end.0), head.0) {
             self.withdraw_writer();
-            return Err(rtdb_log::segment_log::log_head_regressed(head, protected));
+            return Err(rtdb_log::segment_log::log_head_regressed(head, Lsn(protected)));
         }
         self.database.catch_up(head).await?;
         self.database.require_authority(writer_epoch)?;
@@ -519,7 +518,7 @@ impl Writes<'_> {
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
         let state = self.database.seat.phase.prefix().ok_or_else(no_writer)?;
-        if state.epoch > writer_epoch.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
+        if !cursor::serves(writer_epoch.epoch.0, state.epoch.0, acknowledged.0, state.floor.0) {
             self.withdraw_writer();
             return Err(no_writer());
         }

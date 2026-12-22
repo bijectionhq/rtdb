@@ -17,6 +17,8 @@ mod cut;
 pub mod replay {
     pub use crate::cut::{SegmentOpening, SegmentStart};
 }
+#[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
+mod cursor;
 #[path = "../../../rust/crates/writer/src/pipeline/refresh.rs"]
 mod refresh;
 #[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
