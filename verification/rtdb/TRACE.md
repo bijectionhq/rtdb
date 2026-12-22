@@ -1480,6 +1480,9 @@ The write-set and journal facts in `Receipt.issued` and `Receipt.observed` are d
 `Acknowledges.iff` requires the matching writable epoch and a positive position at or below the cursor.
 `Next.readback_iff` proves that every permitted readback leaves the deployment state unchanged.
 `Acknowledges.schedules` constructs arbitrary patterns of repeated acknowledgments and idle turns over the same state trace after an acknowledgment becomes possible.
+For any fixed list of distinct turn offsets, [`Acknowledges.capacity_iff`](RTDB/System/Compose/AcknowledgmentCost.lean) counts exactly two choices per offset, even with the whole deployment state trace known.
+The executable observer and `Encoding.Subset` supply the matching upper bound.
+`Encoding.Ranking.image_iff` also gives the exact residual cost for [catalog sweeps](RTDB/Reclaim/CatalogSweep.lean).
 Receipt by the external caller is a separate observation.
 
 The [ordinary page selector](../../rust/crates/log/src/segment_log/replay_order.rs) also handles the one-record unchanged-tip read.

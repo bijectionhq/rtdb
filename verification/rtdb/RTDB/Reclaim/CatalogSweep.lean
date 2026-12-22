@@ -113,15 +113,10 @@ code and an arbitrary later list of page visits. -/
 theorem exact_codes {names : List α} (unique : names.Nodup) (width : Nat) :
     Encoding.Fits (fun _ => True) (fun seen => exhausted (residual names seen)) width ↔
       2 ^ names.length ≤ width := by
-  rw [← (Encoding.Subset.subsets unique).exact exhausted
-    (fun _ _ left right => distinguish left right)]
-  constructor
-  · rintro ⟨store, read, correct⟩
-    refine ⟨fun chosen => store ((visit names chosen).map some), read, ?_⟩
-    intro chosen allowed
-    exact (correct _ trivial).trans (congrArg exhausted (reached allowed))
-  · rintro ⟨store, read, correct⟩
-    exact ⟨fun seen => store (residual names seen), read, fun seen _ => correct _ (stable _ _)⟩
+  exact (Encoding.Subset.subsets unique).image_iff (residual names) exhausted
+    (fun _ _ => stable _ _)
+    (fun chosen allowed => ⟨(visit names chosen).map some, trivial, reached allowed⟩)
+    (fun _ _ left right => distinguish left right)
 
 theorem bit_capacity {names : List α} (unique : names.Nodup) (bits : Nat) :
     Encoding.Fits (fun _ => True) (fun seen => exhausted (residual names seen)) (2 ^ bits) ↔

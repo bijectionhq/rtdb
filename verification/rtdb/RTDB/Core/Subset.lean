@@ -109,4 +109,17 @@ def subsets {names : List α} (unique : names.Nodup) :
     refine ⟨?_, back⟩
     exact (packed names (unpack names i)).2.symm.trans (congrArg (unpack names) back)
 
+/-- Each named yes/no question costs one bit if every joint pattern
+    occurs. The code recovers the complete subset on these fixed names. -/
+theorem capacity_iff {X : Type} {allowed : X → Prop} {names : List α} {query : X → α → Bool}
+    (unique : names.Nodup)
+    (realise : ∀ p : α → Bool, ∃ x, allowed x ∧ ∀ a ∈ names, query x a = p a)
+    (width : Nat) :
+    Fits allowed (fun x => names.filter (query x)) width ↔ 2 ^ names.length ≤ width := by
+  refine (subsets unique).image_iff (fun x => names.filter (query x)) id
+    (fun _ _ => filtered ..) ?_ (fun _ _ _ _ eq => eq)
+  intro chosen stable
+  obtain ⟨x, ok, answer⟩ := realise (fun a => decide (a ∈ chosen))
+  exact ⟨x, ok, (List.filter_congr answer).trans stable⟩
+
 end RTDB.Core.Encoding.Subset

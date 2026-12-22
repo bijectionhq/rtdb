@@ -90,20 +90,36 @@ theorem fits (observe : X → A) (room : n ≤ width) : Fits legal observe width
   obtain ⟨bound, back⟩ := book.packed x ok
   simp [store, Nat.lt_of_lt_of_le bound room, back]
 
+/-- Count a many-to-one observation directly from a ranking of its
+    image. The domain may contain infinitely many distinct histories
+    with the same answer and need not admit a ranking of its own. -/
+theorem image_iff {allowed : Y → Prop} (project : Y → X) (observe : X → A)
+    (into : ∀ y, allowed y → legal (project y))
+    (onto : ∀ x, legal x → ∃ y, allowed y ∧ project y = x)
+    (separate : ∀ x y, legal x → legal y → observe x = observe y → x = y) :
+    Fits allowed (fun y => observe (project y)) width ↔ n ≤ width := by
+  constructor
+  · rintro ⟨store, read, correct⟩
+    have sample (i : Fin n) := onto (book.decode i.val) (book.unpacked _ i.isLt).1
+    refine fit_codes (fun i : Fin n => store (sample i).choose) ?_
+    intro i j equal
+    have answer (k : Fin n) : read (store (sample k).choose) = observe (book.decode k.val) :=
+      (correct _ (sample k).choose_spec.1).trans (congrArg observe (sample k).choose_spec.2)
+    obtain ⟨left, ri⟩ := book.unpacked i i.isLt
+    obtain ⟨right, rj⟩ := book.unpacked j j.isLt
+    have same := separate _ _ left right
+      ((answer i).symm.trans ((congrArg read equal).trans (answer j)))
+    exact Fin.ext (ri.symm.trans ((congrArg book.rank same).trans rj))
+  · intro room
+    obtain ⟨store, read, correct⟩ := book.fits observe room
+    exact ⟨store ∘ project, read, fun y ok => correct _ (into y ok)⟩
+
 /-- Every legal index needs a different code if observations separate
 the domain. The representation need not use the exhibited ranking. -/
 theorem exact (observe : X → A)
     (separate : ∀ x y, legal x → legal y → observe x = observe y → x = y) :
-    Fits legal observe width ↔ n ≤ width := by
-  refine ⟨?_, book.fits observe⟩
-  rintro ⟨store, read, correct⟩
-  refine fit_codes (fun i : Fin n => store (book.decode i.val)) ?_
-  intro i j same
-  obtain ⟨left, ri⟩ := book.unpacked i i.isLt
-  obtain ⟨right, rj⟩ := book.unpacked j j.isLt
-  have equal := separate _ _ left right
-    ((correct _ left).symm.trans ((congrArg read same).trans (correct _ right)))
-  exact Fin.ext (ri.symm.trans ((congrArg book.rank equal).trans rj))
+    Fits legal observe width ↔ n ≤ width :=
+  book.image_iff id observe (fun _ ok => ok) (fun x ok => ⟨x, ok, rfl⟩) separate
 
 /-- Transport a ranking along inverse constructions on legal inputs. -/
 def transport (allowed : Y → Prop) (project : Y → X) (expand : X → Y)
