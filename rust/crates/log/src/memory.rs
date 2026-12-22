@@ -59,7 +59,9 @@ impl KeeperPort for BytelessKeepers {
     }
 
     fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        let SegRequest::Drop { segment } = request else { return self.call(member.keeper, request) };
+        let (SegRequest::Drop { segment } | SegRequest::Absence { segment }) = request else {
+            return self.call(member.keeper, request);
+        };
         let signed = SignedDrop::sign(&*(self.0)(member), member.store, segment, DropState::Dropped, 0, ClockBounds::DEFAULT);
         Box::pin(async move { signed.map(SegReply::Dropped).map_err(|_| PortError::Unreachable) })
     }

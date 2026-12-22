@@ -6,9 +6,9 @@
 //! that both copies of the key are retired before it drops a record, and only its own signed answer says that the bytes
 //! are gone. A successful `drop_segment` says nothing about them: from another pool it sends the keepers nothing.
 //!
-//! RTDB sends one request to a keeper itself: [`OwnKeepers::ask_empty`], a `Drop` that asks whether a segment whose key
-//! may still live is stored anywhere. `Maintenance::release` sends nothing for such a segment. Lean
-//! `System.LogCalls.Call.askEmpty`.
+//! RTDB sends one request to a keeper itself: [`OwnKeepers::ask_empty`], which asks whether a segment whose key may still
+//! live is stored anywhere. `Maintenance::release` sends nothing for such a segment. The request is `Absence`, a read: the
+//! keeper changes nothing to answer it (`law::absence_answer`). Lean `System.LogCalls.Call.askEmpty`.
 
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -101,11 +101,11 @@ impl Link {
 pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);
 
 impl OwnKeepers {
-    /// Asks `member` whether it stores nothing of `segment`. The question is a drop, because only its answer is signed by
-    /// the store that gives it. A keeper that holds a record of the segment refuses it while the segment's key lives.
+    /// Asks `member` whether it stores nothing of `segment`. A store that does signs the answer. One that still holds the
+    /// segment refuses with `Holds`, whatever became of the segment's key, and keeps its records.
     async fn ask_empty(&self, monotonic: &dyn Monotonic, member: &Member, segment: SegmentId) -> Option<SegReply> {
         match select(
-            self.0.call_member(member, SegRequest::Drop { segment }), monotonic.sleep(RELEASE_CALL_TIMEOUT),
+            self.0.call_member(member, SegRequest::Absence { segment }), monotonic.sleep(RELEASE_CALL_TIMEOUT),
         ).await {
             Either::Left((reply, _)) => reply.ok(),
             Either::Right(_) => None,
@@ -113,11 +113,11 @@ impl OwnKeepers {
     }
 }
 
-/// The one place that decides whether a member's answer to `Drop` says that it stores nothing of the segment: the signed
+/// The one place that decides whether a member's answer to `Absence` says that it stores nothing of the segment: the signed
 /// statement of the exact store that the genesis named, which leaves only once no file of that store holds a record of the
 /// segment. A store that replaced it under the same keeper says nothing about it. Silence and every refusal leave the
-/// member owing: `KeyNotRetired` of a keeper that has not read both retired copies of the key, and `Erasing` of one that
-/// dropped the segment and still has its records in a file.
+/// member owing: `Holds` of a keeper that has the segment, and `Erasing` of one that dropped it and still has its records
+/// in a file.
 fn gave_up(
     answer: Option<&SegReply>, member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier,
 ) -> bool {

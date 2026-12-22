@@ -24,11 +24,12 @@ Each handle is private to one Rust type, so a new call needs a change there. The
 | `SegmentKeys::delete` | `DatabaseLog::delete_segment_key` (`dead_keys.rs`) | the delete of a `DeadKey`, which only Logkeeper makes |
 | `Maintenance` | `DatabaseLog` | `fence`, `drop_segment`, `release` |
 | `HeadReads`, `SegmentReads` | `DatabaseLog` | reads |
-| `KeeperPort` | `OwnKeepers` (`keeper_release.rs`); `SegmentShipper` (`recovery_history/segments.rs`) | `ask_empty`, a `Drop`; reads |
+| `KeeperPort` | `OwnKeepers` (`keeper_release.rs`); `SegmentShipper` (`recovery_history/segments.rs`) | `ask_empty`, an `Absence`; reads |
 
 `OwnKeepers::ask_empty` is the one request that RTDB sends beside Logkeeper. It asks whether a member stores
-nothing of a segment whose key may still live. The keeper refuses it while it holds a record and the key
-lives. If the key was retired meanwhile, it drops the records (`EmptyAsked`).
+nothing of a segment whose key may still live. It is a read (`law::absence_answer`): the store after the
+answer is the store before it. So it makes no event, and every event that a call of RTDB makes is made by an
+operation of Logkeeper.
 
 ## The premises
 
@@ -120,20 +121,14 @@ def Call.operation : Call → Option Operation
   | .read => some .read
   | .askEmpty _ _ => none
 
-/-- The question to a keeper is the only call that goes past Logkeeper's client. -/
+/-- The question to a keeper is the only call that goes past Logkeeper's client. It is a read, so `Made` has no
+case for it. -/
 theorem direct_is_ask {call : Call} (direct : call.operation = none) : ∃ k S, call = .askEmpty k S := by
   cases call with
   | askEmpty k S => exact ⟨k, S, rfl⟩
   | _ => cases direct
 
 /-! ## Who made an event -/
-
-/-- What `askEmpty` can change: a fenced slot with records whose key the keeper read as destroyed. A drop of
-an empty slot changes nothing, and the keeper refuses every other one. -/
-def EmptyAsked (c : CallsAt Nat Nat W R D X) (n k S : Nat) (s u : Sys Nat W R X) : Prop :=
-  ∃ g : Genesis Nat W, s.created k S = true ∧ c.runs n k S ∧ c.named n S g ∧ s.fenced k S = true ∧
-    g.base ≤ s.acc k S ∧ c.keyGone n S ∧ u ≠ s ∧
-    u = { s with dropped := upd s.dropped S true, now := s.now + 1 }
 
 /-- A device lost the whole store of one keeper. -/
 def StoreLost (s u : Sys Nat W R X) : Prop :=
@@ -145,8 +140,6 @@ def StoreLost (s u : Sys Nat W R X) : Prop :=
 inductive Made (t : Execution W R X) (c : CallsAt Nat Nat W R D X) (Produces : Operation → Nat → Prop)
     (n : Nat) : Prop
   | operation (call : Call) (op : Operation) (sent : call.operation = some op) (event : Produces op n)
-  | asked (k S : Nat) (event : t.event n = .move) (still : (t.state (n + 1)).sealed = (t.state n).sealed)
-      (change : EmptyAsked c n k S (t.state n) (t.state (n + 1)))
   /-- A keeper that restarts, with nobody asking. -/
   | keeper (event : t.event n = .move) (still : (t.state (n + 1)).sealed = (t.state n).sealed)
       (change : KeeperMovesAt c n (t.state n) (t.state (n + 1)))
@@ -168,12 +161,6 @@ structure Performed (policy : _root_.Logkeeper.QuorumMeet.Policy) (H : ChainHash
 section
 variable {policy : _root_.Logkeeper.QuorumMeet.Policy} {t : Execution W R X}
   {c : CallsAt Nat Nat W R D X} {Produces : Operation → Nat → Prop} {n : Nat}
-
-theorem EmptyAsked.moved {k S : Nat} {s u : Sys Nat W R X} (asked : EmptyAsked c n k S s u) :
-    Moved policy H d0 c n s u := by
-  obtain ⟨g, slot, store, body, shut, holds, key, changed, after⟩ := asked
-  subst after
-  exact .outside (.dropped k S g slot store body shut holds key) changed
 
 theorem StoreLost.moved {s u : Sys Nat W R X} (lost : StoreLost s u) : Moved policy H d0 c n s u := by
   obtain ⟨k, S, g, body, after⟩ := lost
@@ -197,7 +184,6 @@ theorem Performed.performs (performed : Performed policy H d0 t c Produces) :
     intro n inside
     cases performed.hands n inside with
     | operation call op sent event => exact performed.events op n event
-    | asked k S event still change => exact act_of_move event still change.moved
     | keeper event still change => exact act_of_move event still (.keeper change)
     | device event still change => exact act_of_move event still change.moved
 

@@ -174,7 +174,8 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the handle on the keepers sends one question and nothing else",
-            "self.0.call_member(member, SegRequest::Drop { segment })", ("self.0.call_member(member, SegRequest::Fence { segment })",),
+            "self.0.call_member(member, SegRequest::Absence { segment })",
+            ("self.0.call_member(member, SegRequest::Fence { segment })", "self.0.call_member(member, SegRequest::Drop { segment })"),
         )
         self.check_forbidden_replacements(
             shell, "no other module builds a request that changes a keeper",

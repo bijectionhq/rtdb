@@ -5,7 +5,7 @@
         "rust/crates/log/src/database_scope/keeper_release.rs"
       ],
       "require": {
-        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers\\(Arc<dyn KeeperPort>\\);\\s*impl OwnKeepers \\{\\s*(?:///[^\\n]*\\s*)*async fn ask_empty\\((?:(?!\\n    (?:pub|async|fn)\\b)[\\s\\S])*?SegRequest::Drop \\{ segment \\}(?:(?!\\n    (?:pub|async|fn)\\b)[\\s\\S])*?\\n    \\}\\n\\}"
+        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers\\(Arc<dyn KeeperPort>\\);\\s*impl OwnKeepers \\{\\s*(?:///[^\\n]*\\s*)*async fn ask_empty\\((?:(?!\\n    (?:pub|async|fn)\\b)[\\s\\S])*?SegRequest::Absence \\{ segment \\}(?:(?!\\n    (?:pub|async|fn)\\b)[\\s\\S])*?\\n    \\}\\n\\}"
       }
     },
     {

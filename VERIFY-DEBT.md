@@ -3220,3 +3220,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(cell-due, writer, log)!: a fired entry is forgotten only at the writes it was listed at, and a restore or a birth records the fires it brings back before anyone relies on them. Nothing was compiled, elaborated or run.
   Owes the builds of `rtdb-log`, `rtdb-row-deadlines`, `rtdb-writer`, `rtdb-cell-due` and `rtdb-cell`, their row deadline and fired index tests, Lean `RTDB.Erase.DeadlineTimers`, and shells `deadline-copies` (four more mutants) and `fired-row-dues`.
   No test drives a restore that undoes a claim, a fork that inherits a pending fire, or the refusal of a parked restore over a log without scoped heads.
+- fix(log): the question whether a member stores nothing is Logkeeper's read-only `Absence`. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-log` and `rtdb-host` (`--test cell`), shell `disposal-tombstone` with its changed mutants, and the Lean build of `RTDB.System.LogCalls`.
