@@ -183,6 +183,53 @@ fn publication_restart(
     publication::refers_to(&restored, wanted)
 }
 
+/// The same winner list, epoch and requests after an unknown write must
+/// give the original answer and must leave every serialized field alone.
+fn writer_retry(
+    prior: &register::RootRegister, covered: Vec<CoveredRoot>, epoch: u64,
+    newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    required: &std::collections::BTreeSet<u64>,
+) -> (out: Option<(register::RootRegister, Option<RegisteredRoot>)>)
+    requires vstd::std_specs::btree::btree_set_inv(required),
+    ensures
+        out.is_some() == (prior.consistent() && prior.epoch <= epoch && boundary::positioned(covered@)),
+        out matches Some((book, reply)) ==> {
+            &&& book.consistent() && book.epoch == epoch && book.covered@ == covered@
+            &&& book.first_split_scan == if prior.epoch == epoch { prior.first_split_scan } else { None }
+            &&& reply == match newest { Some(root) => book.occupant(root.0), None => None }
+            &&& forall|r: RegisteredRoot| #[trigger] book.withheld(r) ==
+                (((prior.epoch == epoch && prior.withheld(r) && required@.contains(r.0))
+                    || newest == Some(r) || staging == Some(r)) && book.lookup(r).is_none())
+        },
+{
+    let mut payload = Ghost(0nat);
+    if !prior.valid_entries(&mut payload) || !prior.permits(epoch) { return None; }
+    let input = register::RootRegister::successor(prior, epoch, covered, Vec::new());
+    if !input.valid_entries(&mut payload) { return None; }
+    let (book, reply) = prior.writer_roots(epoch, input.covered, newest, staging, required);
+    let valid = book.valid_entries(&mut payload);
+    assert(valid);
+    let again = book.covered.clone();
+    assert(again@ == book.covered@);
+    let (retry, answer) = book.writer_roots(epoch, again, newest, staging, required);
+    proof {
+        assert(retry.epoch == book.epoch);
+        assert(retry.first_split_scan == book.first_split_scan);
+        assert(retry.covered@ == book.covered@);
+        assert(retry.pending@ == book.pending@);
+        if let Some(root) = newest { book.same_winner(&retry, root.0); }
+        assert(answer == reply);
+        assert forall|r: RegisteredRoot| #[trigger] retry.withheld(r) ==
+            (((prior.epoch == epoch && prior.withheld(r) && required@.contains(r.0))
+                || newest == Some(r) || staging == Some(r)) && retry.lookup(r).is_none()) by {
+            book.same_publications(&retry, r);
+            assert(book.withheld(r) == (((prior.epoch == epoch && prior.withheld(r) && required@.contains(r.0))
+                || newest == Some(r) || staging == Some(r)) && book.lookup(r).is_none()));
+        }
+    }
+    Some((retry, answer))
+}
+
 /// A refused checkpoint can leave a staged hold but cannot publish.
 /// A retry on the same installed register must select the very same
 /// root without changing any hold or publication. An incumbent retains

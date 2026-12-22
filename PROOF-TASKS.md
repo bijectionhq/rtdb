@@ -3172,6 +3172,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   For any register, some digest is admissible for an identity exactly when that identity occurs in coverage.
   Under all image queries the distinguishable answers are absence, unrestricted publication and each particular sealed digest.
   Native object selection, I/O, publication ordering and retirement calls still require refinement.
+- [Writer holds](rust/crates/reclaim-ledger/src/collection/boundary.rs) preserve exact pending rivals and discard stale epoch holds.
+  The `writer_retry` composition verifies validation, winner replies and the ordered register fields on repeated application to a fixed winner list.
+  A newest upload outside the floor set and a staged one inside it used to trade places on retry, causing a second tagged write.
+  The projection now keeps both identities in order and uses the input uniqueness proof to avoid rescanning pending identities on carry.
+  Selection of the covered sequence and tagged persistence still require refinement.
 - files: `rust/crates/fold-persisted/src/durable_roots/publication.rs` (`PublishedCheckpoint::{of, newest_in, carried}`, `put_root`), `rust/crates/fold-persisted/src/durable_roots.rs` (`RootNamed::Publication`, `select_image`, `carried_checkpoint`), `rust/crates/writer/src/pipeline/flush.rs` (`SegmentScan::prepare`, `drop_prepared_segments`, `complete_cut`, `publish_catalog`), `rust/crates/writer/src/pipeline/fork.rs` (`local_retained_root_covering`), `rust/crates/writer/src/pipeline/seat.rs` (`SeatLifecycle::roll`), `rust/crates/writer/src/pipeline/writer/recovery.rs` (`RollSegment`), `rust/crates/writer/src/recovery.rs` (`Withdrawn::reseal`), `rust/crates/reclaim-ledger/src/collection.rs` (`RootRegister::root_published`, `root_register_at`).
 - A root is `(db, through, chain, publication, rootBytes)`.
   `Written r`, `Certified r` and `Published db r` are separate predicates.

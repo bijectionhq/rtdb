@@ -727,6 +727,10 @@ rule CollectUnreachableObjects {
     -- The initial write and every join exclude added keys from retired candidates.
     -- A repeated contribution leaves the tagged revision unchanged.
     -- Staging protects that exact identity and coverage promotes it once, retaining competing pending identities while their boundary is required.
+    -- In one writer epoch, retain pending identities in order when their position is required or their exact upload is requested again.
+    -- Append missing requests in newest then staging order, excluding the exact published winner.
+    -- Repeating the same epoch, winner list and requests preserves the register value and therefore its tagged write identity.
+    -- A replacement writer starts without the predecessor's pending holds or first split scan.
     -- Check unique covered positions, distinct pending identities and exclusion of every pending identity from coverage.
     -- At a valid register the temporary indexes hold one eight-byte position per covered root and one forty-byte identity per pending root, excluding tree overhead.
     -- A delayed same-epoch projection cannot demote a retained winner.

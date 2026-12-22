@@ -422,15 +422,7 @@ impl RootRegister {
         let hot = history.projection(u64::MAX, &bases);
         let retained = self.covered.iter().filter(|record| same_epoch || matches!(record.evidence, Coverage::Seal { .. }))
             .chain(&hot);
-        let mut next = Self::successor(self, epoch, RootHistory::retained(retained, &bases), Vec::new());
-        if same_epoch {
-            for &root in &self.pending {
-                if required.contains(&root.0) { let _ = next.protect(root); }
-            }
-        }
-        let winner = newest.and_then(|root| next.protect(root));
-        if let Some(root) = staging { let _ = next.protect(root); }
-        (next, winner)
+        self.writer_roots(epoch, RootHistory::retained(retained, &bases), newest, staging, required)
     }
 
     fn validate(&self) -> Result<()> {
@@ -3450,6 +3442,34 @@ mod tests {
         after.resume_seals(&mut withheld);
         assert!(!withheld.covers(pending));
         assert_eq!(after.for_writer(4, &withheld, Some(pending), None, &remaining).1, None);
+    }
+
+    #[tokio::test]
+    async fn repeated_writer_requests_preserve_the_pending_order_and_write_tag() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
+        let (newest, staged, rival) = ((7, [1; 32]), (9, [2; 32]), (9, [3; 32]));
+        let required = BTreeSet::from([9]);
+        let history = RootHistory::default();
+        let project = async || records.register_writer_roots(
+            db, 2, &history, Some(newest), Some(staged), &required,
+        ).await.unwrap();
+        assert_eq!(project().await, None);
+        let (bytes, tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        assert_eq!(RootRegister::decode(&bytes).unwrap().0.pending(), &[newest, staged]);
+        assert_eq!(project().await, None);
+        assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
+
+        assert_eq!(records.stage_boundary(db, 2, rival).await.unwrap(), Some(rival));
+        assert_eq!(records.observe_boundary(db, 2, test_seal(staged), true).await.unwrap(), Some(staged));
+        assert_eq!(project().await, None);
+        let current = records.read_root_register(db).await.unwrap().unwrap();
+        assert_eq!(current.pending(), &[newest, rival]);
+        let (successor, answer) = current.for_writer(3, &history, Some(rival), None, &required);
+        assert_eq!(answer, Some(staged));
+        assert_eq!(successor.pending(), &[rival]);
     }
 
     #[tokio::test]

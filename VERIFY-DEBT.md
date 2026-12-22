@@ -1575,3 +1575,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Direct Verus coverage replaces the old checkpoint selection patterns. The proof uses the pinned standard library specifications for ordered sets and their iterators.
   The caller still owes the selection of required segment boundaries, clock and physical cut. The size result counts ordered entries, excluding encoding costs.
+
+- `fix(recovery): preserve writer holds in place on identical retries`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger repeated_writer_requests_preserve_the_pending_order_and_write_tag`
+  and `cargo test --locked -p rtdb-reclaim-ledger hot_replacement_reselects_the_boundary_winner_and_pending_files_after_a_tag_conflict`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Verus checks the writer holds against a validated sequence of winners. The exact tagged persistence decision and the construction of that sequence remain external.

@@ -148,6 +148,13 @@ impl RootRegister {
         }
     }
 
+    pub(super) proof fn occurrence(&self, root: RegisteredRoot)
+        ensures self.lookup(root).is_some() ==
+            (exists|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root),
+    {
+        self.membership(root);
+    }
+
     // No ordering, position uniqueness or freshness assumption is needed
     // to show that a hold alone confers no authority.
     pub proof fn publication_iff(&self, root: RegisteredRoot)
