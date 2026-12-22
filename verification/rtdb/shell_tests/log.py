@@ -1535,6 +1535,9 @@ class LogShellTests(ShellCase):
             ("a successor or split End never rebases the exact evidence predecessor",
              "let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(held.last), evidence).await?;",
              ("let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(crate::Lsn(0)), evidence).await?;",)),
+            ("a successor or split End never rebases the exact evidence predecessor",
+             "let _asker = self.scoped_heads.as_ref().map(|registers| registers.bind_loss_asker(self.clone()));",
+             ("", "let _ = self.scoped_heads.as_ref().map(|registers| registers.bind_loss_asker(self.clone()));")),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, mutants)
 
