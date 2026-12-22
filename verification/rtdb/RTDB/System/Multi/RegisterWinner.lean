@@ -1,4 +1,5 @@
 import RTDB.System.Multi.RegisterObservation
+import Logkeeper.Seat
 
 set_option autoImplicit false
 
@@ -13,6 +14,10 @@ reply: it is the observed slot winner, resolved through the object that
 carries that catalog (`RegisterObservation.carried`, the Lean image of
 `PublishedCheckpoint::published_reference` in
 fold-persisted/src/durable_roots/publication.rs).
+
+The register is an instance of the seat (`Logkeeper.Seat`): `register` gives
+its one conditional write, and `fence` says that its epoch only rises. The run
+of attempts, exclusion, delayed attempts and stale epochs are laws of the seat.
 
 Results:
 * `Admitted.fields`, `admit`: the applied CAS fact and its construction.
@@ -49,11 +54,6 @@ structure Attempt (D : Type) where
 def Attempt.step (a : Attempt D) (s : Tagged D) : Tagged D :=
   (cas s a.sampled a.epoch a.op).2
 
-/-- Attempts in arrival order at the register, from any number of writers. -/
-def arrive (s : Tagged D) : List (Attempt D) → Tagged D
-  | [] => s
-  | a :: as => arrive (a.step s) as
-
 /-- The single CAS fact. Callers never carry a second success flag. -/
 def Admitted (s : Tagged D) (a : Attempt D) (t : Tagged D) : Prop :=
   cas s a.sampled a.epoch a.op = (.applied, t)
@@ -78,13 +78,40 @@ theorem admit (s : Tagged D) (a : Attempt D) (tag : a.sampled = s.tag)
   unfold Admitted cas
   rw [ite_eq_right (fun ne => ne tag), ite_eq_right (Nat.not_lt.mpr fresh)]
 
+/-- The root register as a seat: the tag is its version. -/
+def register (D : Type) : _root_.Logkeeper.Seat.Register (Tagged D) (Attempt D) where
+  version s := s.tag
+  expected a := a.sampled
+  admits s a := s.value.epoch ≤ a.epoch
+  step s a := a.step s
+  advances s a tag fresh :=
+    congrArg (fun r : Reply × Tagged D => r.2.tag) (admit s a tag fresh)
+  refuses s a no := by
+    show (cas s a.sampled a.epoch a.op).2 = s
+    unfold cas
+    by_cases tag : a.sampled = s.tag
+    · have old : a.epoch < s.value.epoch := Nat.lt_of_not_le fun fresh => no ⟨tag, fresh⟩
+      rw [ite_eq_right (fun ne => ne tag), ite_eq_left old]
+    · rw [ite_eq_left tag]
+
+/-- Every applied write installs its writer's epoch, and none goes back. -/
+def fence (D : Type) : _root_.Logkeeper.Seat.Fence (register D) where
+  epoch s := s.value.epoch
+  carries a := some a.epoch
+  admitted s a e took same := by
+    have fresh : s.value.epoch ≤ a.epoch := took.2
+    exact Nat.le_trans fresh (Nat.le_of_eq (Option.some.inj same))
+  installs s a took :=
+    congrArg (fun r : Reply × Tagged D => r.2.value.epoch) (admit s a took.1 took.2)
+
+/-- Attempts in arrival order at the register, from any number of writers. -/
+def arrive (s : Tagged D) (as : List (Attempt D)) : Tagged D := (register D).run s as
+
 /-- A refused attempt returns the durable value it found. -/
 theorem refused_unchanged (s : Tagged D) (a : Attempt D)
-    (refused : a.sampled ≠ s.tag ∨ a.epoch < s.value.epoch) : a.step s = s := by
-  unfold Attempt.step cas
-  by_cases tag : a.sampled ≠ s.tag
-  · rw [ite_eq_left tag]
-  · rw [ite_eq_right tag, ite_eq_left (refused.resolve_left tag)]
+    (refused : a.sampled ≠ s.tag ∨ a.epoch < s.value.epoch) : a.step s = s :=
+  (register D).refuses s a fun took =>
+    refused.elim (fun moved => moved took.1) (fun old => Nat.not_lt.mpr took.2 old)
 
 /-- A stale revision is refused and changes nothing, whatever it proposes. -/
 theorem stale_revision (s t : Tagged D) (a : Attempt D) (changed : a.sampled ≠ s.tag) :
@@ -94,6 +121,13 @@ theorem stale_revision (s t : Tagged D) (a : Attempt D) (changed : a.sampled ≠
 theorem fenced_epoch (s t : Tagged D) (a : Attempt D) (old : a.epoch < s.value.epoch) :
     ¬ Admitted s a t ∧ a.step s = s :=
   ⟨fun h => Nat.not_le.mpr old h.fields.2.1, refused_unchanged s a (.inr old)⟩
+
+/-- After an applied attempt, no attempt under an older epoch is ever applied,
+even one that sampled a fresh tag. -/
+theorem successor_fences (s : Tagged D) (a b : Attempt D) (tag : a.sampled = s.tag)
+    (fresh : s.value.epoch ≤ a.epoch) (old : b.epoch < a.epoch) (as : List (Attempt D)) :
+    b.step (arrive (a.step s) as) = arrive (a.step s) as :=
+  (fence D).fenced (s := s) (a := a) (b := b) ⟨tag, fresh⟩ rfl rfl old as
 
 /-- The points an edit can make a winner of: a published add, the covered
 newest proposal of a Hot edit, and the root of a park. Withheld proposals
@@ -205,14 +239,13 @@ theorem winner_source (s : Tagged D) (as : List (Attempt D)) {n : Nat} {c : D}
     (s.value.roots n).winner = some c ∨
       ∃ pre a post, as = pre ++ a :: post ∧
         (cas (arrive s pre) a.sampled a.epoch a.op).1 = .applied ∧ Publishes a.op n c := by
-  induction as generalizing s with
-  | nil => exact .inl won
-  | cons a as ih =>
-    rcases ih (a.step s) won with first | ⟨pre, b, post, split, applied, pub⟩
-    · rcases step_origin s a first with old | ⟨applied, pub⟩
-      · exact .inl old
-      · exact .inr ⟨[], a, as, rfl, applied, pub⟩
-    · exact .inr ⟨a :: pre, b, post, by simp [split], applied, pub⟩
+  rcases Classical.em ((s.value.roots n).winner = some c) with old | absent
+  · exact .inl old
+  · obtain ⟨pre, a, post, split, _, before, now⟩ :=
+      (register D).source (fun t => (t.value.roots n).winner = some c) as s absent won
+    rcases step_origin (arrive s pre) a now with kept | ⟨applied, pub⟩
+    · exact (before kept).elim
+    · exact .inr ⟨pre, a, post, split, applied, pub⟩
 
 /-- A slot that never had a winner and to which no attempt publishes stays empty. -/
 theorem unpublished (s : Tagged D) (as : List (Attempt D)) {n : Nat} {c : D}

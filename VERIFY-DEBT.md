@@ -1952,3 +1952,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unbuilt.
   Owes: Lean `RTDB.Reclaim.ReleaseBeforeDeletion` (`Closed.licence`, `sent`, `late_session_loses`), `RTDB.System.Multi.RegisteredDrop` (`reachingStable`, `Trim.licence`, `unregisteredLoses`) and `check_inventory.py`.
   Open: no contract shows that `RootRegister::for_writer` at a new epoch, or `RootRegister::park`, releases a covered entry only behind one at or beyond its cut.
+
+- verify(lean): make the root register an instance of `Logkeeper.Seat`.
+  Unbuilt.
+  Owes: Lean `RTDB.System.Multi.RegisterWinner` (`register`, `fence`, `refused_unchanged`, `successor_fences`, `winner_source`) and `check_inventory.py`.
