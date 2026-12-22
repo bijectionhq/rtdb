@@ -6,7 +6,7 @@
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
     GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowViolation,
-    agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, follows, immediate, judge_within, next_position,
+    agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
 use crate::instants::{held_versions_meet, moved, overlaps, shown, through};

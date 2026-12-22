@@ -47,7 +47,6 @@
     "proof::production::fold_guards": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::retired_basis": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::explained": "rust/crates/typed/src/judge/judge_step.rs",
-    "proof::production::follows": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::laws::a_condition_is_the_fold_of_its_guards": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::Walk::begin": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::Walk::keep": "rust/crates/typed/src/judge/judge_step.rs",
@@ -163,10 +162,6 @@
     "proof::laws::one_timeline": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::timeline_refusal": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::any_matches": "rust/crates/typed/src/judge/judge_step.rs",
-    "proof::production::first_change": "rust/crates/typed/src/judge/judge_step.rs",
-    "proof::production::earlier": "rust/crates/typed/src/judge/judge_step.rs",
-    "proof::production::Observed::first_conflict": "rust/crates/typed/src/judge/judge_step.rs",
-    "proof::production::unchanged_conflict": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::instants::held_versions_meet": "rust/crates/typed/src/filter/instants.rs",
     "proof::instants::contains": "rust/crates/typed/src/filter/instants.rs",
     "proof::instants::overlaps": "rust/crates/typed/src/filter/instants.rs",
@@ -174,7 +169,12 @@
     "proof::instants::moved": "rust/crates/typed/src/filter/instants.rs",
     "proof::laws::a_version_the_judge_passed_answers_the_same": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::an_admitted_batch_left_no_guard_in_conflict": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::production::newer_basis": "rust/crates/typed/src/judge/judge_step.rs"
+    "proof::production::newer_basis": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::unchanged::Question::at": "rust/crates/typed/src/judge/unchanged.rs",
+    "proof::unchanged::Question::asks": "rust/crates/typed/src/judge/unchanged.rs",
+    "proof::unchanged::earlier": "rust/crates/typed/src/judge/unchanged.rs",
+    "proof::unchanged::Observed::first_conflict": "rust/crates/typed/src/judge/unchanged.rs",
+    "proof::unchanged::unchanged_conflict": "rust/crates/typed/src/judge/unchanged.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -1917,14 +1917,14 @@
       "defect": "An erase of a selected image after the basis passes an unchanged guard.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
           "find": "earlier(self.registry, redacted)",
           "replace": "earlier(self.registry, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
           "function": "first_conflict",
           "category": "postcondition not satisfied"
         }
@@ -1934,14 +1934,14 @@
       "defect": "A row that expired since the basis passes an unchanged guard.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
           "find": "if self.expired || self.moved {",
           "replace": "if self.moved {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
           "function": "first_conflict",
           "category": "postcondition not satisfied"
         }
@@ -1951,14 +1951,14 @@
       "defect": "A dropped table passes an unchanged guard.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
           "find": "earlier(self.image, wholesale)",
           "replace": "earlier(self.image, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
           "function": "first_conflict",
           "category": "postcondition not satisfied"
         }
@@ -1968,14 +1968,14 @@
       "defect": "The judge finds an expired row of the basis and leaves it out of its verdict.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
-          "find": "image, expired: some_expired, moved: some_moved,",
-          "replace": "image, expired: false, moved: some_moved,"
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "find": "redacted: shown.redacted, image, expired, moved,",
+          "replace": "redacted: shown.redacted, image, expired: false, moved,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
           "function": "unchanged_conflict",
           "category": "postcondition not satisfied"
         }
@@ -1985,14 +1985,14 @@
       "defect": "A version that entered the present after the read is left out of the verdict.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
-          "find": "image, expired: some_expired, moved: some_moved,",
-          "replace": "image, expired: some_expired, moved: false,"
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "find": "redacted: shown.redacted, image, expired, moved,",
+          "replace": "redacted: shown.redacted, image, expired, moved: false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
           "function": "unchanged_conflict",
           "category": "postcondition not satisfied"
         }
@@ -2046,6 +2046,74 @@
           "file": "rust/crates/typed/src/judge/judge_step.rs",
           "function": "newer_basis",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_asks_no_expired_row": {
+      "defect": "A selected version that expired by the commit is not what the judge asks for.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "find": "            Ask::Expired => expired,",
+          "replace": "            Ask::Expired => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_counts_a_dead_row_as_moved": {
+      "defect": "A version that is dead at the commit moves the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "find": "Some(instant) => !expired && instants::moved",
+          "replace": "Some(instant) => instants::moved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_question_runs_backwards": {
+      "defect": "A commit ordered before the read's present is judged from versions that cannot tell its answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "find": "                if commit < instant { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_found_image_is_dropped": {
+      "defect": "The judge finds a selected change and passes the guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "find": "Ok(true) => image = earlier(image, Some(position)),",
+          "replace": "Ok(true) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "function": "unchanged_conflict",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

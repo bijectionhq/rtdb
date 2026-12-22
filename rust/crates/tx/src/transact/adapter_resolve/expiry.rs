@@ -52,14 +52,19 @@ pub(super) fn expiry_group(defined: &Defined, projection: [u8; 32], at: Timestam
     rtdb_typed::index_projection::expiry_group(defined, projection, at.0, &image)
 }
 
+/// The storage keys of the rows the expiry index names at a predicate's places.
+pub(super) fn expiring_keys(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<BTreeSet<Vec<u8>>> {
+    seeks(view, &Index::Expires.of(table), PlaceSeeks::of(predicate).expiry_ranges())?.into_iter().flatten()
+        .map(|(key, _)| super::rows::expiry_address(key)).collect()
+}
+
 /// Versions visible at a predicate's places at `basis` with an expiration after the read's evaluation time.
 pub(super) fn expiring_rows(
     view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,
 ) -> Result<Vec<(rtdb_index::projection::VersionId, typed::Row)>> {
     let def = &defined.def;
     let table = def.table.table_ref();
-    let keys = seeks(view, &Index::Expires.of(&def.table), PlaceSeeks::of(predicate).expiry_ranges())?.into_iter().flatten()
-        .map(|(key, _)| super::rows::expiry_address(key)).collect::<Result<_>>()?;
+    let keys = expiring_keys(view, &def.table, predicate)?;
     let mut rows = Vec::new();
     for (id, events) in points(view, &table, keys)? {
         let history = unmasked(view, &table, events);

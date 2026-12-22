@@ -8,14 +8,14 @@
   },
   {
     "name": "an_expired_row_is_no_change",
-    "file": "rust/crates/typed/src/judge/judge_step.rs",
+    "file": "rust/crates/typed/src/judge/unchanged.rs",
     "find": "    &&& !expired\n    &&& !moved\n",
     "replace": "    &&& !moved\n",
     "theorem": "link_saw_nothing"
   },
   {
     "name": "a_change_at_the_next_version_is_passed",
-    "file": "rust/crates/typed/src/judge/judge_step.rs",
+    "file": "rust/crates/typed/src/judge/unchanged.rs",
     "find": "at matches Some(change) ==> change <= since",
     "replace": "at matches Some(change) ==> change <= since + 1",
     "theorem": "link_none_after"
@@ -40,5 +40,33 @@
     "find": "||| !shown(from, to, present) && shown(from, to, commit)",
     "replace": "||| shown(from, to, present) && !shown(from, to, commit)",
     "theorem": "link_crossed"
+  },
+  {
+    "name": "a_dead_version_moves_the_answer",
+    "file": "rust/crates/typed/src/judge/unchanged.rs",
+    "find": "Some(instant) => !dead(expires, commit) && crossed(from, to, instant, commit)",
+    "replace": "Some(instant) => crossed(from, to, instant, commit)",
+    "theorem": "link_moves"
+  },
+  {
+    "name": "a_version_outlives_its_expiry",
+    "file": "rust/crates/typed/src/judge/unchanged.rs",
+    "find": "Some(end) => end <= at, None => false",
+    "replace": "Some(end) => end < at, None => false",
+    "theorem": "link_dead"
+  },
+  {
+    "name": "an_erased_version_stands",
+    "file": "rust/crates/index/src/derive/row_changes.rs",
+    "find": "    &&& history[version].left == Left::Whole\n",
+    "replace": "    &&& history[version].left != Left::Nothing\n",
+    "theorem": "link_stands"
+  },
+  {
+    "name": "a_slice_may_stop_short",
+    "file": "rust/crates/index/src/derive/row_changes.rs",
+    "find": "    &&& !on_top(history, basis, slice.version as int, slice.hi as int)\n",
+    "replace": "    &&& !on_top(history, basis, slice.version as int, slice.lo - 1)\n",
+    "theorem": "link_at_basis"
   }
 ]

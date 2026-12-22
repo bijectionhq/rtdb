@@ -140,10 +140,30 @@
     "verification/verus/change_images/statement.rs": {
       "only_images_moved": "RTDB.Transaction.UnchangedAnswer.OnlyImagesMoved"
     },
-    "rust/crates/typed/src/judge/judge_step.rs": {
+    "rust/crates/typed/src/judge/unchanged.rs": {
       "none_after": "RTDB.Transaction.UnchangedAnswer.NoneAfter",
       "saw_nothing": "RTDB.Transaction.UnchangedAnswer.SawNothing",
-      "none_picked": "RTDB.Transaction.GuardAnswers.NonePicked"
+      "none_picked": "RTDB.Transaction.GuardAnswers.NonePicked",
+      "dead": "RTDB.Transaction.GuardAnswers.ended",
+      "asked": "RTDB.Transaction.GuardAnswers.wanted",
+      "moves": "RTDB.Transaction.GuardAnswers.crosses"
+    },
+    "rust/crates/index/src/derive/row_changes.rs": {
+      "defines": "RTDB.Transaction.RowHistory.Defines",
+      "puts": "RTDB.Transaction.RowHistory.Puts",
+      "on_top": "RTDB.Transaction.RowHistory.OnTop",
+      "stands": "RTDB.Transaction.RowHistory.Stands",
+      "at_basis": "RTDB.Transaction.RowHistory.AtBasis",
+      "at_head": "RTDB.Transaction.RowHistory.AtHead",
+      "pictured": null
+    },
+    "types": {
+      "rust/crates/index/src/derive/row_changes.rs": [
+        "Left",
+        "Past",
+        "Span",
+        "Image"
+      ]
     },
     "rust/crates/typed/src/filter/instants.rs": {
       "shown": "RTDB.Transaction.GuardAnswers.shown",

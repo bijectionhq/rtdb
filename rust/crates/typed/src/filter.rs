@@ -558,7 +558,15 @@ impl ValidSelect {
         }
     }
 
-    pub fn is_present(&self) -> bool { matches!(self, Self::Present(_)) }
+    pub fn is_present(&self) -> bool { self.present().is_some() }
+
+    /// The read's instant, where the selection is the present.
+    pub fn present(&self) -> Option<i64> {
+        match self {
+            Self::Present(instant) => Some(*instant),
+            Self::All | Self::At(_) | Self::Overlaps(_) => None,
+        }
+    }
 
     /// The selection an `absent` guard is judged with at a commit of time `commit`.
     pub fn at_commit(self, commit: i64) -> Self {
@@ -568,28 +576,10 @@ impl ValidSelect {
         }
     }
 
-    /// The selection whose changes an `unchanged` guard is judged with at a commit of time `commit`: every instant
-    /// from the read's present through the commit's.
-    pub fn through_commit(self, commit: i64) -> Self {
-        match self {
-            Self::Present(instant) => Self::Overlaps(ValidTime { from: instant, to: instants::through(instant, commit) }),
-            other => other,
-        }
-    }
-
     /// Whether a commit of time `commit` is ordered before a present selection's instant, where the versions it
     /// selects cannot judge it.
     pub fn before_present(&self, commit: i64) -> bool {
         matches!(self, Self::Present(instant) if commit < *instant)
-    }
-
-    /// Whether a stored version selected at the read's present and at the commit's instant `commit` differ: the
-    /// answer changed without a write. Only a present selection moves.
-    pub fn moved(&self, valid: &ValidTime, commit: i64) -> bool {
-        match self {
-            Self::Present(instant) => instants::moved(valid.from, valid.to, *instant, commit),
-            _ => false,
-        }
     }
 }
 

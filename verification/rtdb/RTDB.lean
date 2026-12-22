@@ -199,6 +199,7 @@ import RTDB.Transaction.SeriesInstant
 import RTDB.Transaction.StagedPresent
 import RTDB.Transaction.GuardCorrespondence
 import RTDB.Transaction.UnchangedAnswer
+import RTDB.Transaction.RowHistory
 import RTDB.Transaction.GuardAnswers
 import RTDB.Transaction.Retry
 import RTDB.Transaction.AppendedNothing

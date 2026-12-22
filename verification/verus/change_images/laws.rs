@@ -1,37 +1,11 @@
 //! An unchanged guard is judged from the images of the slices a row's edits moved.
 
-use super::moves::{basis_slice, disjoint, met, meets, moved, recorded, shows, whole_run, unmet_shows, Change, Moved, Slice, Source};
+use super::moves::{an_unmet_slice_stays, basis_slice, disjoint, met, moved, recorded, whole_run, Change, Moved, Slice};
+use super::row_changes::{at_basis, at_head, pictured, row_changes, Image, Past, Span};
 use super::statement::only_images_moved;
 use vstd::prelude::*;
 
 verus! {
-
-/// A slice of the basis shows nowhere outside its own bounds.
-proof fn shows_inside(basis: Seq<(i64, i64)>, edits: Seq<Change>, count: int, at: int, i: usize)
-    requires shows(basis, edits, count, at, Source::Basis(i)),
-    ensures i < basis.len(), basis[i as int].0 <= at < basis[i as int].1,
-    decreases count,
-{
-    if count > 0 { shows_inside(basis, edits, count - 1, at, i); }
-}
-
-/// A slice of the basis that no edit met is a whole run after the edits, as it was before them.
-proof fn an_unmet_slice_stays(basis: Seq<(i64, i64)>, edits: Seq<Change>, i: int)
-    requires
-        disjoint(basis),
-        0 <= i < basis.len() <= usize::MAX,
-        !met(basis[i], edits, edits.len() as int),
-    ensures whole_run(basis, edits, basis_slice(basis, i)),
-{
-    let slice = basis_slice(basis, i);
-    let count = edits.len() as int;
-    assert(basis[i].0 < basis[i].1);
-    assert forall|at: int| slice.lo <= at < slice.hi implies #[trigger] shows(basis, edits, count, at, slice.source) by {
-        unmet_shows(basis, edits, count, i, at);
-    }
-    if shows(basis, edits, count, slice.lo - 1, slice.source) { shows_inside(basis, edits, count, slice.lo - 1, i as usize); }
-    if shows(basis, edits, count, slice.hi as int, slice.source) { shows_inside(basis, edits, count, slice.hi as int, i as usize); }
-}
 
 /// CHANGE-IMAGES-1: where a filter selects no image, it selects the same slices at the basis and at the head. A row's
 /// payload and its slice's exact bounds are all a filter reads, so its answer over this row did not change.
@@ -132,6 +106,20 @@ fn an_image_has_its_edits_position(basis: &[(i64, i64)], edits: &[Change], posit
         j += 1;
     }
     out
+}
+
+/// CHANGE-IMAGES-4: of one row's whole history, a slice shown at only one of the basis and the head is an image of a
+/// change after the basis. What an erase after the basis took is among them.
+fn a_rows_images_are_all_that_its_history_changed(
+    history: &[Past], basis: usize, positions: &[u64], erased: Option<u64>, since: u64,
+) -> (out: Option<Vec<Image>>)
+    ensures out matches Some(images) ==> only_images_moved(
+        |slice: Span| at_basis(history@, basis as int, slice),
+        |slice: Span| at_head(history@, slice),
+        |slice: Span| pictured(images@, since, slice),
+    ),
+{
+    row_changes(history, basis, positions, erased, since)
 }
 
 }

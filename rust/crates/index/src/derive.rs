@@ -11,6 +11,7 @@ use crate::{
 mod coverage;
 pub mod ended;
 pub mod moves;
+pub mod row_changes;
 mod timeline;
 
 pub use coverage::ValidCoverage;

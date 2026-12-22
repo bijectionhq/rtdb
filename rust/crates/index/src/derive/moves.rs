@@ -209,6 +209,33 @@ pub proof fn unmet_shows(basis: Seq<(i64, i64)>, edits: Seq<Change>, count: int,
     }
 }
 
+/// A slice of the basis shows nowhere outside its own bounds.
+pub proof fn shows_inside(basis: Seq<(i64, i64)>, edits: Seq<Change>, count: int, at: int, i: usize)
+    requires shows(basis, edits, count, at, Source::Basis(i)),
+    ensures i < basis.len(), basis[i as int].0 <= at < basis[i as int].1,
+    decreases count,
+{
+    if count > 0 { shows_inside(basis, edits, count - 1, at, i); }
+}
+
+/// A slice of the basis that no edit met is a whole run after the edits, as it was before them.
+pub proof fn an_unmet_slice_stays(basis: Seq<(i64, i64)>, edits: Seq<Change>, i: int)
+    requires
+        disjoint(basis),
+        0 <= i < basis.len() <= usize::MAX,
+        !met(basis[i], edits, edits.len() as int),
+    ensures whole_run(basis, edits, basis_slice(basis, i)),
+{
+    let slice = basis_slice(basis, i);
+    let count = edits.len() as int;
+    assert(basis[i].0 < basis[i].1);
+    assert forall|at: int| slice.lo <= at < slice.hi implies #[trigger] shows(basis, edits, count, at, slice.source) by {
+        unmet_shows(basis, edits, count, i, at);
+    }
+    if shows(basis, edits, count, slice.lo - 1, slice.source) { shows_inside(basis, edits, count, slice.lo - 1, i as usize); }
+    if shows(basis, edits, count, slice.hi as int, slice.source) { shows_inside(basis, edits, count, slice.hi as int, i as usize); }
+}
+
 /// A whole run of the final view is one of its slices.
 proof fn run_is_held(view: Seq<Held>, basis: Seq<(i64, i64)>, edits: Seq<Change>, slice: Slice) -> (i: int)
     requires

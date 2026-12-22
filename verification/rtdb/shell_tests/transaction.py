@@ -18,21 +18,23 @@ class TransactionShellTests(ShellCase):
 
     def test_temporal_change_summary_mutants(self):
         posting = "indexed puts, deletes and erases lower mandatory entries independently of guard seeks"
-        edges = "a guard's images hold both new edges of an edited slice and only its recorded slices"
+        edges = "a guard's images are the slices of one history that its two ends do not share, at the change that moved each"
+        told = "a guard's history is told only where the erases before and after its basis explain every mask"
         condition = "a condition holds or fails as its guards do together"
         basis = "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit"
         for law, original, mutant in (
             (posting, "index::put_entries(table, row, position)", "index::put_entries(table, row, 0)"),
             (posting, "index::removal_entries(table, key, position, false, units)", "None"),
             (posting, "index::removal_entries(table, key, position, true, units)", "None"),
-            (edges, "Source::Basis(index) => basis[index],", "Source::Basis(_) => return None,"),
-            (edges, "puts: put.is_some()", "puts: true"),
+            (edges, "changes.images.push((Version(image.at),", "changes.images.push((since,"),
+            (edges, "else { return Ok(false); };\n    for image in images", "else { return Ok(true); };\n    for image in images"),
+            (told, "!told(left(slot), left(hidden), left(now))", "false"),
+            (told, "hidden = stronger(hidden, replacement);", ""),
             (basis, "None if event.system_from < basis.system_time", "None if event.system_from <= basis.system_time"),
-            (basis, "if !walk.keep(event) { return Ok(Err(untold)); }", "let _ = walk.keep(event);"),
-            (basis, "if !walk.edit(at.0, (edit, put)) { return Ok(Err(untold)); }", "let _ = walk.edit(at.0, (edit, put));"),
-            (basis, "if let Some(erased) = erased_since", "if let Some(erased) = None"),
+            (basis, "if !taken { return Ok(Err(untold)); }", ""),
+            (basis, "if !row_images(&mut changes, defined, id, since, earlier, edits, erased_since)? { return Ok(Err(untold)); }",
+             "let _ = row_images(&mut changes, defined, id, since, earlier, edits, erased_since)?;"),
             (condition, "Err(Refusal::AssertFailed { .. }) => Ok(None)", "Err(_) => Ok(None)"),
-            (basis, "before.retain(|row| row.live_at(after.0));", ""),
             (basis, "erased_since.is_some(), superseded)", "erased_since.is_some(), true)"),
         ):
             self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
@@ -3165,14 +3167,16 @@ class TransactionShellTests(ShellCase):
               "        self.view.live_row(self.label_column(table), stored)"), ("let stored = self.stored(table, key)?;\n"
                                                                                     "        Ok(stored)")),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
-             "expiring: &changes.expiring,", "expiring: &[],"),
+             "expiring: &expiring,", "expiring: &[],"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
              "redacted: changes.redacted.map(|at| at.0),", "redacted: None,"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
              "Ok(conflict.map(Version))",
              "Ok(None)"),
-            ("a row the predicate matches that has expired by the commit went absent since the basis",
-             "Ok(!row.live_at(self.time) && selected(row)?)", "Ok(row.live_at(self.time) && selected(row)?)"),
+            ("an unchanged guard's question is asked at the read's present and the commit's time",
+             "unchanged::Question::at(predicate.valid.present(), view.time)", "unchanged::Question::at(None, view.time)"),
+            ("an unchanged guard conflicts at the head with a matching row expired since its basis",
+             "expires: row.expires, admitted:", "expires: None, admitted:"),
             ("the mounted counter step distinguishes absence from a live row without a deadline",
              "judge_step::counter_expiry(live.map(|row| row.expires), requested)", "judge_step::counter_expiry(live.and_then(|row| row.expires.map(Some)), requested)"),
             ("an add writes its row expiring at its resulting expiry", "    row.expires = expires;\n", ""),
@@ -3184,8 +3188,8 @@ class TransactionShellTests(ShellCase):
              "if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
             ("an add whose row would be expired at the commit refuses Expired",
              "if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
-            ("an unchanged guard's changes carry the rows live with an expiry at its basis",
-             "changes.expiring = expiring_rows(view, defined, predicate, basis, after)?.into_iter().map(|(_, row)| row).collect();", ""),
+            ("an unchanged guard's changes carry the shown rows that were live at its basis and can expire",
+             "changes.expiring = rows_that_can_expire(view, defined, predicate, after)?;", ""),
             ("an unchanged guard's expiring inputs are live at its basis",
              "row.expires.is_some() && row.live_at(live_at.0)", "row.expires.is_some()"),
             ("an unchanged guard's expiring inputs are live at its basis",
@@ -4501,7 +4505,7 @@ class TransactionShellTests(ShellCase):
             ("indexed absence checks only the resolved data destinations",
              "if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }", ""),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
-             "if predicate.valid.before_present(view.time) { return Ok(Some(predecessor)); }", ""),
+             "else { return Ok(Some(predecessor)); };\n            let Some(read)", "else { return Ok(None); };\n            let Some(read)"),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
              "let selection = indexed(predicate, Some(since))?;", "let selection = indexed(predicate, None)?;"),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",

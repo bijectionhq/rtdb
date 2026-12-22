@@ -11,27 +11,29 @@ and new images the filter does not select, and it refuses when a selected row ex
 write. What a caller relies on is this law about the answer.
 
 `R` is a row over its exact valid slice. `before` holds the slices shown at the guard's basis and `after` those at the
-predecessor of the commit. `holds t` says that the predicate selects the slice at `t`, and `dead t` that it expired.
+predecessor of the commit. `holds t` says that the predicate selects the slice at `t`, and `dead t` that it expired by `t`.
+A read has two times. It selects the present of its instant, and it hides the rows that expired by the time of its cut
+(`clock`). A commit has one.
 
 `Unchanged` is what the judge finds:
 
 * `leaves` and `enters`: a slice shown at only one of the two cuts is among the changed images. Verus `change_images`
-  proves this of `rtdb_index::derive::moves::moved`, with the image before an edit as well as the one after it.
-* `quiet`: no changed image is selected at the read's present or at the commit (`first_change` with
-  `ValidSelect::through_commit`).
-* `lasting`: no selected slice of the basis expired since (`AtCommit::expires`).
-* `still`: no live stored slice is selected at only one of the two instants (`AtCommit::moves`).
+  proves this of `rtdb_index::derive::row_changes::row_changes`, with the image before a change as well as the one after it.
+* `quiet`: no changed image is selected at the read's present or at the commit (`Ask::Changed`).
+* `lasting`: no selected slice that both cuts show expired between them (`Ask::Expired`). One that only the basis shows
+  is a changed image.
+* `still`: no live stored slice is selected at only one of the two instants (`Ask::Moved`).
 
 `GuardAnswers.Judged.asked` derives them from the contract of `unchanged_conflict`, the one function that gives the verdict,
-and from what the predecessor shows it (`GuardAnswers.Evidence`, open).
+and from what the predecessor shows it (`GuardAnswers.Evidence`, which `RowHistory.evidence` builds).
 -/
 
 namespace RTDB.Transaction.UnchangedAnswer
 
 variable {R : Type}
 
-def answer (shown : R → Prop) (holds dead : Int → R → Prop) (t : Int) (row : R) : Prop :=
-  shown row ∧ holds t row ∧ ¬ dead t row
+def answer (shown : R → Prop) (holds dead : Int → R → Prop) (t clock : Int) (row : R) : Prop :=
+  shown row ∧ holds t row ∧ ¬ dead clock row
 
 /-- A slice shown at only one of two cuts is among the images. Verus `every_moved_slice_is_an_image` concludes it
 (link `link_only_images_moved`). -/
@@ -44,22 +46,22 @@ def NoneAfter (at_ : Option Nat) (since : Nat) : Prop := ∀ change, at_ = some 
 def SawNothing (registry wholesale redacted image : Option Nat) (expired moved : Bool) (since : Nat) : Prop :=
   registry = none ∧ image = none ∧ NoneAfter wholesale since ∧ NoneAfter redacted since ∧ expired = false ∧ moved = false
 
-structure Unchanged (before after changed : R → Prop) (holds dead : Int → R → Prop) (read commit : Int) : Prop where
+structure Unchanged (before after changed : R → Prop) (holds dead : Int → R → Prop) (read clock commit : Int) : Prop where
   leaves : ∀ row, before row → ¬ after row → changed row
   enters : ∀ row, after row → ¬ before row → changed row
   quiet : ∀ row, changed row → ¬ holds read row ∧ ¬ holds commit row
-  lasting : ∀ row, before row → holds read row → ¬ dead read row → ¬ dead commit row
+  lasting : ∀ row, before row → after row → holds read row → ¬ dead clock row → ¬ dead commit row
   still : ∀ row, after row → ¬ dead commit row → (holds read row ↔ holds commit row)
 
 theorem an_unchanged_guard_keeps_its_answer {before after changed : R → Prop} {holds dead : Int → R → Prop}
-    {read commit : Int} (found : Unchanged before after changed holds dead read commit)
-    (expiry : ∀ row, dead read row → dead commit row) (row : R) :
-    answer before holds dead read row ↔ answer after holds dead commit row := by
+    {read clock commit : Int} (found : Unchanged before after changed holds dead read clock commit)
+    (expiry : ∀ row, dead clock row → dead commit row) (row : R) :
+    answer before holds dead read clock row ↔ answer after holds dead commit commit row := by
   constructor
   · intro ⟨shown, selected, live⟩
-    have lasts := found.lasting row shown selected live
     have stays : after row := Classical.byContradiction fun gone =>
       (found.quiet row (found.leaves row shown gone)).1 selected
+    have lasts := found.lasting row shown stays selected live
     exact ⟨stays, (found.still row stays lasts).mp selected, lasts⟩
   · intro ⟨shown, selected, live⟩
     have was : before row := Classical.byContradiction fun fresh =>
@@ -73,7 +75,7 @@ theorem without_the_image_before_an_edit_a_change_is_missed :
     let after := fun row : Nat => row = 2
     let holds := fun (_ : Int) (row : Nat) => row = 1
     let dead := fun (_ : Int) (_ : Nat) => False
-    (∀ row, after row → ¬ holds 0 row) ∧ answer before holds dead 0 1 ∧ ¬ answer after holds dead 0 1 := by
+    (∀ row, after row → ¬ holds 0 row) ∧ answer before holds dead 0 0 1 ∧ ¬ answer after holds dead 0 0 1 := by
   refine ⟨?_, ⟨rfl, rfl, id⟩, ?_⟩
   · intro row put selected
     exact absurd (put.symm.trans selected) (by decide)

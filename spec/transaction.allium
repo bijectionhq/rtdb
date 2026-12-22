@@ -1655,6 +1655,7 @@ rule JudgeTypedGuards {
     -- The first immediate error overrides earlier conflicts, otherwise minimize (competitor position, guard ordinal).
     -- Conditional assertions select a branch separately and only the selected arm contributes its observations.
     -- A row the change index names is judged from its images or retires the guard's basis, never passed over.
+    -- A version of that row under a mask that no known erase explains retires the basis too: what it showed at the basis cannot be told.
     -- A refusal for history that is gone names a newer basis, the predecessor judged, so no unchanged request is retried for ever.
     -- Unavailable evidence is for what could not be gathered and may be answered later.
     -- Unchanged judges only the rows the change index names at its places after since, or anywhere in the table where

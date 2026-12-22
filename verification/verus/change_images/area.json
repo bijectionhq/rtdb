@@ -1,5 +1,5 @@
 {
-  "summary": "The images an unchanged guard is judged from: every slice of a row that is shown at only one of the basis and the head, with its exact bounds, at the position of an edit after the basis.",
+  "summary": "The images an unchanged guard is judged from: every slice of a row that is shown at only one of the basis and the head, with its exact bounds, at the position of a change after the basis, over the row's whole history and what each erase left of it.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
   ],
@@ -14,11 +14,25 @@
     "proof::moves::moved": "rust/crates/index/src/derive/moves.rs",
     "proof::moves::run_is_held": "rust/crates/index/src/derive/moves.rs",
     "proof::moves::unmet_shows": "rust/crates/index/src/derive/moves.rs",
-    "proof::laws::shows_inside": "verification/verus/change_images/laws.rs",
-    "proof::laws::an_unmet_slice_stays": "verification/verus/change_images/laws.rs",
     "proof::laws::a_filter_that_selects_no_image_did_not_change": "verification/verus/change_images/laws.rs",
     "proof::laws::every_moved_slice_is_an_image": "verification/verus/change_images/laws.rs",
-    "proof::laws::an_image_has_its_edits_position": "verification/verus/change_images/laws.rs"
+    "proof::laws::an_image_has_its_edits_position": "verification/verus/change_images/laws.rs",
+    "proof::moves::shows_inside": "rust/crates/index/src/derive/moves.rs",
+    "proof::moves::an_unmet_slice_stays": "rust/crates/index/src/derive/moves.rs",
+    "proof::row_changes::a_put_shows_where_it_is_on_top": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::a_slice_shows_where_its_version_is_on_top": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::a_whole_version_stands_on_top": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::a_run_is_a_slice": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::a_slice_of_the_head_is_a_run": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::an_untouched_slice_is_at_the_head": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::told": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::place": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::slices_at": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::changes_after": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::is_layered": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::lost_one": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::row_changes::row_changes": "rust/crates/index/src/derive/row_changes.rs",
+    "proof::laws::a_rows_images_are_all_that_its_history_changed": "verification/verus/change_images/laws.rs"
   },
   "controls": {
     "a_removed_slice_is_forgotten": {
@@ -69,6 +83,74 @@
           "file": "rust/crates/index/src/derive/moves.rs",
           "function": "apply",
           "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_erased_version_leaves_no_image": {
+      "defect": "An erase after the basis takes a version that the guard read, and leaves no image.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "                Left::Empty | Left::Nothing => return true,",
+          "replace": "                Left::Empty | Left::Nothing => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "function": "lost_one",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_older_version_outlives_a_gone_one": {
+      "defect": "A history is judged although its erase left an older version that a read shows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "if gone && past.shows && !past.erases { return false; }",
+          "replace": "if gone && past.shows && !past.erases { gone = true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "function": "is_layered",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unexplained_mask_is_told": {
+      "defect": "A version that nothing known hides passes as told.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "        (Left::Whole, Left::Whole) => matches!(now, Left::Whole),",
+          "replace": "        (Left::Whole, Left::Whole) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edit_at_the_basis_makes_an_image": {
+      "defect": "A change at the basis itself is an image, and the judge passes it over as already read.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "        if at <= since { return None; }",
+          "replace": "        if at < since { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "function": "row_changes",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

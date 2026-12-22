@@ -1,6 +1,6 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
-use rtdb_index::derive::moves::{Change, Moved, Source, moved};
+use rtdb_index::derive::row_changes::{Left, Past, row_changes, told};
 use rtdb_typed::judge::judge_step;
 
 use super::*;
@@ -263,79 +263,48 @@ fn change_position(event: &StoredEvent, basis: Cut, latest: Version) -> std::res
     }
 }
 
-/// The images of one storage key's slices that its edits after the basis moved out of view or into it. Every slice shown
-/// at only one of the two cuts is among them ([`moved`]), a newly exposed edge included, even when its payload did not
-/// change. `before` holds the slices visible at the basis, in any order.
-fn moved_images(
-    changes: &mut TableChanges, before: &[typed::Row], edits: &[(Version, typed::ValidTime, Option<typed::Row>)],
-) {
-    let span = |valid: typed::ValidTime| (valid.from, valid.to.unwrap_or(i64::MAX));
-    let mut basis: Vec<&typed::Row> = before.iter().collect();
-    basis.sort_unstable_by_key(|row| row.valid.from);
-    let spans: Vec<_> = basis.iter().map(|row| span(row.valid)).collect();
-    let steps: Vec<_> = edits.iter().map(|(_, valid, put)| {
-        let (lo, hi) = span(*valid);
-        Change { lo, hi, puts: put.is_some() }
-    }).collect();
-    changes.images.extend(moved(&spans, &steps).into_iter().filter_map(|Moved { slice, edit }| {
-        let row = match slice.source {
-            Source::Basis(index) => basis[index],
-            Source::Put(index) => edits[index].2.as_ref()?,
-        };
-        let valid = typed::ValidTime { from: slice.lo, to: (slice.hi < i64::MAX).then_some(slice.hi) };
-        Some((edits[edit].0, typed::Row { valid, ..row.clone() }))
-    }));
+/// What an erase left of a version.
+fn left(slot: Option<Slot>) -> Left {
+    match slot {
+        None => Left::Whole,
+        Some(Slot::Tombstone) => Left::Empty,
+        Some(Slot::Erased) => Left::Nothing,
+    }
 }
 
-#[test]
-fn a_temporal_summary_preserves_first_matches_and_restarts_at_each_basis() {
-    use typed::{Row, ValidTime};
-    let slice = |from, to| ValidTime { from, to: Some(to) };
-    let row = |valid| Row {
-        id: b"a".to_vec(), place: b"tenant\0one".to_vec(), units: BTreeSet::new(),
-        valid, expires: None, columns: BTreeMap::new(),
-    };
-    let original = row(slice(0, 10));
-    let middle = row(slice(2, 8));
-    let right = row(slice(8, 10));
-    let left = row(slice(0, 2));
-    let mut full = TableChanges::default();
-    full.overwrite(Version(4), original.clone(), middle.valid);
-    full.images.push((Version(4), middle.clone()));
-    full.overwrite(Version(5), middle.clone(), middle.valid);
-    full.images.push((Version(5), middle.clone()));
-    for prior in [&left, &middle, &right] {
-        full.overwrite(Version(6), prior.clone(), ValidTime::ALWAYS);
-    }
-    let mut compact = TableChanges::default();
-    moved_images(&mut compact, std::slice::from_ref(&original), &[
-        (Version(3), slice(10, 12), None),
-        (Version(4), middle.valid, Some(middle.clone())),
-        (Version(5), middle.valid, Some(middle.clone())),
-        (Version(6), ValidTime::ALWAYS, None),
-    ]);
-    let first = |changes: &TableChanges, selected: &Row| changes.images.iter()
-        .filter_map(|(at, row)| (row == selected).then_some(*at)).min();
-    assert!(compact.images.len() < full.images.len());
-    for image in [&left, &middle, &right, &original] {
-        assert_eq!(first(&compact, image), first(&full, image));
-        assert_eq!(first(&compact, image), Some(Version(4)));
-    }
-    let mut fresh = TableChanges::default();
-    moved_images(&mut fresh, &[left, middle.clone(), right.clone()], &[
-        (Version(5), middle.valid, Some(middle.clone())),
-        (Version(6), ValidTime::ALWAYS, None),
-    ]);
-    assert_eq!(first(&fresh, &middle), Some(Version(5)));
-    assert_eq!(first(&fresh, &right), Some(Version(6)));
-    assert_eq!(first(&fresh, &original), None);
+/// What two erases of one version hide together.
+fn stronger(first: Option<Slot>, second: Slot) -> Option<Slot> {
+    if first == Some(Slot::Erased) { first } else { Some(second) }
+}
 
-    let mut absent = TableChanges::default();
-    moved_images(&mut absent, &[], &[
-        (Version(7), middle.valid, Some(middle.clone())),
-        (Version(7), ValidTime::ALWAYS, None),
-    ]);
-    assert_eq!(absent.images, [(Version(7), middle)]);
+/// The stored cells of a version that held a row at the basis, or that an edit after it put.
+type Written<'e> = Option<&'e StructFields<Value>>;
+
+/// Adds the images of one row to `changes`: each slice that is shown at only one of the basis and the predecessor, at the
+/// position of the edit that changed it, or of the first erase after the basis. `false` where the history cannot tell them.
+fn row_images(
+    changes: &mut TableChanges, defined: &Defined, id: &[u8], since: Version,
+    earlier: Vec<(Past, Written<'_>)>, edits: Vec<(u64, (Past, Written<'_>))>, erased_since: Option<Version>,
+) -> Result<bool> {
+    let basis = earlier.len();
+    let positions: Vec<u64> = edits.iter().map(|(at, _)| *at).collect();
+    let (history, written): (Vec<Past>, Vec<Written<'_>>) = earlier.into_iter().chain(edits.into_iter().map(|(_, edit)| edit)).unzip();
+    let Some(images) = row_changes(&history, basis, &positions, erased_since.map(|at| at.0), since.0) else { return Ok(false); };
+    for image in images {
+        let Some(Some(stored)) = written.get(image.slice.version) else { return Ok(false); };
+        let valid = Interval::from_micros(image.slice.lo, image.slice.hi)?;
+        changes.images.push((Version(image.at), cells::row(defined, id, valid, stored)?));
+    }
+    Ok(true)
+}
+
+/// The rows at a predicate's places that the predecessor shows, that were live at `clock` and can expire. A row of the
+/// basis that is no longer shown is an image of its change.
+fn rows_that_can_expire(view: &View<'_>, defined: &Defined, predicate: &Predicate, clock: Timestamp) -> Result<Vec<typed::Row>> {
+    let keys = super::expiry::expiring_keys(view, &defined.def.table, predicate)?;
+    let mut rows = visible_points(view, defined, &defined.def.table.table_ref(), keys)?;
+    rows.retain(|row| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(clock.0));
+    Ok(rows)
 }
 
 #[test]
@@ -390,33 +359,32 @@ fn place_changes_after(
             };
             let mut slot = None;
             let mut later = None;
+            let mut hidden = None;
             if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&event.iid)) {
                 for boundary in boundaries {
                     let Some(replacement) = meta.ledger_erase_slot(boundary, source) else { continue; };
                     let at = meta.erase_on_history(boundary.issuer, boundary.version.0)?;
                     match judge_step::image_in_window(since.0, latest.0, at.0)? {
-                        false => if slot != Some(Slot::Erased) { slot = Some(replacement); },
-                        true => later = later.into_iter().chain([at]).min(),
+                        false => slot = stronger(slot, replacement),
+                        true => { later = later.into_iter().chain([at]).min(); hidden = stronger(hidden, replacement); }
                     }
-                }
-                // A mask that no ledger entry of this row explains is in flight, and its place in this history is unknown.
-                if slot.is_none() && later.is_none()
-                    && erased.is_some_and(|erased| erased.erases(event.iid, source.time, source.version, source.ordinal))
-                {
-                    return None;
                 }
             } else if let Some(erased) = erased {
                 // In-flight, unledgered masks were authored on this decision's own version line.
                 if let Some(mark) = erased.mark(event.iid).filter(|mark| mark.covers(source.time, source.version, source.ordinal)) {
                     if mark.version <= since.0 { slot = Some(Slot::Erased); }
-                    else { later = Some(Version(mark.version)); }
+                    else { later = Some(Version(mark.version)); hidden = Some(Slot::Erased); }
                 }
                 if let Some((_, at)) = erased.tombstoned_at(event.iid, source.time, source.version, source.ordinal) {
-                    if at <= since.0 && slot != Some(Slot::Erased) { slot = Some(Slot::Tombstone); }
-                    else if at > since.0 { later = later.into_iter().chain([Version(at)]).min(); }
+                    if at <= since.0 { slot = stronger(slot, Slot::Tombstone); }
+                    else { later = later.into_iter().chain([Version(at)]).min(); hidden = stronger(hidden, Slot::Tombstone); }
                 }
             }
-            Some((slot, later))
+            let now = erasures.slot(&table, event.iid, source.time, source.version, source.ordinal);
+            // A mask that these erases do not explain has no known place in this history, and a row that they hide must be
+            // hidden. A version without a row shows nothing under any mask.
+            if matches!(event.operation, StoredOperation::Put(_)) && !told(left(slot), left(hidden), left(now)) { return None; }
+            Some((slot, later, left(now)))
         };
         let mut erased_since = None;
         let mut superseded = false;
@@ -426,12 +394,12 @@ fn place_changes_after(
                 let Some(written) = cells::written_position(stored) else { return Ok(Err(untold)); };
                 if written < generation { superseded = true; continue; }
             }
-            let (slot, later) = if matches!(event.operation, StoredOperation::Erase) { (None, None) }
+            let (slot, later, now) = if matches!(event.operation, StoredOperation::Erase) { (None, None, Left::Whole) }
                 else if let Some(masked) = mask(event) { masked }
                 else { return Ok(Err(untold)); };
             if later.is_some_and(|at| at > latest) { return Ok(Err(ChangeError::Unavailable)); }
             erased_since = erased_since.into_iter().chain(later).min();
-            if slot == Some(Slot::Erased) { continue; }
+            if slot == Some(Slot::Erased) && matches!(now, Left::Nothing) { continue; }
             let at = match change_position(event, basis, latest) {
                 Ok(position) => position,
                 Err(error) => return Ok(Err(error)),
@@ -442,34 +410,35 @@ fn place_changes_after(
             if slot.is_none() && matches!(event.operation, StoredOperation::Redacted) && erased_addresses.admits(&key, &edit) {
                 changes.redacted = changes.redacted.into_iter().chain(later.or(at)).min();
             }
-            let event = if slot == Some(Slot::Tombstone) { Cow::Owned(tombstone(event)) } else { Cow::Borrowed(event) };
-            let Some(at) = at else {
-                if !walk.keep(event) { return Ok(Err(untold)); }
-                continue;
+            let written = match &event.operation {
+                StoredOperation::Put(stored) if slot.is_none() => Some(stored),
+                StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
             };
-            let put = match &event.operation {
-                StoredOperation::Put(stored) => Some(cells::row(defined, id, event.valid_time, stored)?),
-                StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
+            // A row that is dead at the basis stays dead, so neither end shows it.
+            let shows = match written {
+                Some(stored) => typed::expiry_live_at(cells::expiry(stored)?, after.0),
+                None => false,
             };
-            if !walk.edit(at.0, (edit, put)) { return Ok(Err(untold)); }
+            let past = Past {
+                lo: event.valid_time.lower().0, hi: upper, shows, erases: matches!(event.operation, StoredOperation::Erase), left: now,
+            };
+            let taken = match at {
+                None => walk.keep((past, written)),
+                Some(at) => walk.edit(at.0, (past, written)),
+            };
+            if !taken { return Ok(Err(untold)); }
         }
         let (earlier, edits) = walk.split();
-        let edits: Vec<_> = edits.into_iter().map(|(at, (valid, put))| (Version(at), valid, put)).collect();
         match judge_step::explained(!edits.is_empty(), erased_since.is_some(), superseded) {
             Some(true) => {}
             Some(false) => continue,
             None => return Ok(Err(untold)),
         }
-        let mut before = cells::visible_rows(defined, id, earlier.iter().rev().map(Cow::as_ref))?;
-        before.retain(|row| row.live_at(after.0));
         // The rows of a table without valid time hold at every instant, so each edit there meets the whole slice.
-        moved_images(&mut changes, &before, &edits);
-        if let Some(erased) = erased_since {
-            changes.images.extend(before.into_iter().map(|row| (erased, row)));
-        }
+        if !row_images(&mut changes, defined, id, since, earlier, edits, erased_since)? { return Ok(Err(untold)); }
     }
     if def.expires {
-        changes.expiring = expiring_rows(view, defined, predicate, basis, after)?.into_iter().map(|(_, row)| row).collect();
+        changes.expiring = rows_that_can_expire(view, defined, predicate, after)?;
     }
     let restored = view.meta().restores().iter()
         .filter(|restore| restore.at > since.0)
