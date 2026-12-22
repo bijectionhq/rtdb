@@ -255,6 +255,11 @@ impl Seats {
         if phase != MoveStep::Adopted { return Err(log_error(Refusal::Busy)); }
         self.registers.timers().retire_database_move(guard, db).await?;
         self.registers.fired_dues().retire_database_move(guard, db).await?;
+        // The destination holds its own copy of the deadline index, and nothing in the source pool names this one again.
+        guard.check().await?;
+        rtdb_cell_due::due_runner::row_deadlines::forget_index(
+            &self.registers, guard.source(), db, &self.databases.opener().settings().memory,
+        ).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
             .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;

@@ -103,14 +103,15 @@ pub struct FiredDues<'a> {
 
 impl FiredDues<'_> {
     /// Records every projection before the fire is published, creating each key only if absent.
+    /// The database's own key goes first and [`Self::forget`] deletes it last, so an interrupted call never leaves a
+    /// projection that [`Self::of_database`] cannot find: the others are named by the row's key.
     pub async fn record(&self, pool: &Pool, due: &FiredDue) -> Result<()> {
         let body = encode_envelope(FIRED_FORMAT, due)?;
+        self.store.create(&db_key(pool, due.db, due.timer.event_id)?, body.clone()).await?;
         if let Some(key) = family_key(pool, due)? {
             self.store.create(&key, body.clone()).await?;
         }
-        for key in [row_key(pool, due)?, db_key(pool, due.db, due.timer.event_id)?] {
-            self.store.create(&key, body.clone()).await?;
-        }
+        self.store.create(&row_key(pool, due)?, body).await?;
         Ok(())
     }
 

@@ -12,7 +12,7 @@ pub use passes::collector::{Collector, DropOrder};
 pub use rtdb_reclaim::OrderedHolds;
 pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{FrameStanding, FramesHeld, Standing}, images::{ImageStanding, ImagesHeld}};
 pub use settlement::ProgressCoverage;
-pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
+pub use storage::{DeadlineCopies, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 
 #[cfg(feature = "test-support")]
 #[doc(hidden)]

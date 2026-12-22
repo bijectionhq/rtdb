@@ -18,7 +18,7 @@ use rtdb_keys::{KeyService, StorageDomain};
 use rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// What one disposal step reported to the cell's due runner.
@@ -73,6 +73,18 @@ pub struct ErasureStorage {
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
+    deadline_copies: Option<Arc<dyn DeadlineCopies>>,
+}
+
+/// The stored copies of a database's row deadlines outside its pages: timer payloads, fired entries and superseded index
+/// pages. Each holds its row's key.
+#[async_trait::async_trait]
+pub trait DeadlineCopies: Send + Sync {
+    /// Clears every copy whose deadline ended and answers whether none is left. `kept` is the oldest root `database` still
+    /// answers from, `None` once nothing reads it again.
+    async fn clear_ended(
+        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<Version>,
+    ) -> Result<bool>;
 }
 
 impl ErasureStorage {
@@ -104,6 +116,7 @@ impl ErasureStorage {
             incidents,
             parked_floor,
             object_retirement,
+            deadline_copies: None,
         }
     }
 
@@ -125,6 +138,23 @@ impl ErasureStorage {
 
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.frame_facts
+    }
+
+    /// The deployment's row-deadline copies. Without them no erase or disposal waits for one, so a deployment that keeps
+    /// timers names them.
+    pub fn with_deadline_copies(mut self, copies: Option<Arc<dyn DeadlineCopies>>) -> Self {
+        self.deadline_copies = copies;
+        self
+    }
+
+    /// Clears the row keys `database`'s ended deadlines left outside its pages ([`DeadlineCopies`]).
+    pub(crate) async fn clear_ended_deadlines(
+        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<Version>,
+    ) -> Result<bool> {
+        match &self.deadline_copies {
+            Some(copies) => copies.clear_ended(database, log, kept).await,
+            None => Ok(true),
+        }
     }
 
     pub fn with_masking_marks(mut self, marks: Option<MaskingMarks>) -> Self {

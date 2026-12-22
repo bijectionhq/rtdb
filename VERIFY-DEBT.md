@@ -2772,3 +2772,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(erase): `RTDB.Erase.PlaintextPlaces` is unelaborated. Run `lake build RTDB.Erase.PlaintextPlaces`.
 - fix(fork): a valid-time fork keeps each inherited receipt whole, and no erase excuses a receipt a rewrite lost. Nothing was compiled, proved or run.
   Owes Verus `decided_once` (`fork_cap.rs` mounted; new controls `a_valid_time_cuts_a_receipt`, `the_loosest_birth_wins`, `the_cut_excludes_its_own_receipt`) and `compaction_step` (`mask_drops_a_receipt`), the shell gates `fold-subfolds` and `version-time` with their mutants, and `cargo test --locked -p rtdb-catalog -p rtdb-fold-persisted -p rtdb-maintenance -p rtdb-writer` (`bitemporal_fork_isolates_parent_events_on_both_axes_while_child_writes_succeed_uncapped`, `a_restore_caps_no_receipt_file_and_a_fork_still_does`, `an_erase_excuses_no_missing_receipt`).
+
+- fix(erasure, cell-due)!: an erase is purged only once the row keys its ended deadlines left are gone: timer payloads, fired entries, reaction checkpoints and superseded index pages, of every member and of a disposed one.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-row-deadlines ended_copies`, `-p rtdb-cell row_deadline`, `-p rtdb-cell-due`, `-p rtdb-erasure`, `-p rtdb-writer row_deadline`,
+  `lake build RTDB.Erase` and the shell gate `deadline-copies`, which has no mutant yet.
+  No test drives the clearance from a hosted erase, a busy writer that moves the head on every round, or a pool move. A reader of roots two transitions old can now find a page missing and has to read the head again.
+  A process that read a slot before the erase, stopped, and then ended between its write and its own withdrawal leaves one timer or fired entry.

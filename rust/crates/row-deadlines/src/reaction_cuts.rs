@@ -173,6 +173,9 @@ pub(super) fn encode_cut(root: Option<[u8; 32]>) -> Result<Vec<u8>> {
     encode_value(FORMAT, &root)
 }
 
+/// The slot root one checkpoint entry names, `None` where the slots were empty.
+pub(super) fn stored_cut(value: &[u8]) -> Result<Option<[u8; 32]>> { decode_value(FORMAT, value) }
+
 /// A rewind binds its checkpoint to the new slot root in the authenticated root descriptor.
 /// The next slot mutation freezes that checkpoint as a regular cut entry.
 pub(super) fn inline_cut(root: &RootRef) -> Result<Option<Version>> {

@@ -82,6 +82,7 @@ impl DeadlineEdits {
                 if has_index && restores != rewind.is_some() { return Err(invalid_frame()); }
                 return Ok((rewind.is_some() || !write.head_removals.is_empty()).then(|| Self {
                     removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
+                    automatic: AutomaticExpiryEdits { removals: write.head_removals.clone(), ..Default::default() },
                     ..Self::transaction(RowRemovals::default(), Vec::new())
                 }));
             };
@@ -760,6 +761,7 @@ impl DeadlineWriter {
                 Ok(observed) => {
                     let reserved = ReservedRowDeadlines {
                         log: log.clone(), observed, append, reported: self.reported, ended, reporter: self.reporter.clone(),
+                        armed: timers.values().cloned().collect(), objects: self.objects.clone(), memory: Arc::clone(&self.memory),
                     };
                     if let Some(reporter) = &self.reporter {
                         for &(id, generation) in &conversions {
@@ -975,14 +977,42 @@ pub(super) struct ReservedRowDeadlines {
     /// The database the pool knows the deadlines under (home's), not the one whose head holds the roots.
     reported: Db,
     ended: Vec<RowDeadlineDue>,
+    /// The timers armed for this append before it was sent.
+    armed: Vec<RowDeadlineDue>,
+    objects: RegisterStore,
+    memory: Arc<MemoryBudget>,
     reporter: Option<Arc<dyn DueReporter>>,
 }
 
 impl ReservedRowDeadlines {
     async fn cancel(self) -> std::result::Result<(), DeadlineAppendFailure> {
-        self.log.cancel_unwritten_row_deadline_append(self.observed, self.append).await
-            .map(|_| ())
+        let cancelled = self.log.cancel_unwritten_row_deadline_append(self.observed.clone(), self.append).await;
+        if let Err(error) = self.withdraw_armed().await {
+            tracing::warn!(code = %error.code, database = %self.reported.0,
+                "The pool kept the timers of an append that was not written; their fires end them");
+        }
+        cancelled.map(|_| ())
             .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(rtdb_log::write_error(error))))
+    }
+
+    /// Takes back the timers of an append that was not written. Each holds its row's key, and its row can be erased long
+    /// before the timer fires. A deadline the committed slots hold keeps its timer.
+    async fn withdraw_armed(&self) -> Result<()> {
+        let Some(reporter) = self.reporter.as_ref().filter(|_| !self.armed.is_empty()) else { return Ok(()) };
+        let head = self.log.head().await.map_err(rtdb_log::log_error)?;
+        let roots = match self.log.read_row_deadline_head(&head).await.map_err(rtdb_log::log_error)? {
+            RowDeadlineHead::Open(roots) => roots,
+            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => RowDeadlineRoots::default(),
+        };
+        let pool = Pool::new(self.log.db.pool.name.as_str());
+        let index = RowDeadlineIndex::new(&self.objects, &self.memory, &pool, Db(self.log.database()));
+        let mut unwritten = Vec::new();
+        for due in &self.armed {
+            let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
+            let held = matches!(index.slots(roots, &row).await?.get(&due.role), Some(Slot::Armed(armed)) if armed.event_id == due.event_id);
+            if !held { unwritten.push(due.clone()); }
+        }
+        reporter.row_deadlines_ended(self.reported.0, &unwritten).await
     }
 
     /// The pool forgets a fired deadline only after the head confirms that the append ended its pending slot.

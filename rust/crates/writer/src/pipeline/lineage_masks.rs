@@ -141,7 +141,9 @@ impl WriterCore {
         let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
         for table in tables {
-            for row in index.table_rows(roots, table).await? {
+            let mut rows = index.table_rows(roots, table).await?;
+            rows.extend(index.automatic_expiry_rows(roots, table).await?);
+            for row in rows {
                 if head.deadline_row_removed_by_mask(&row, &masks)? {
                     removals.rows.insert(row);
                 }

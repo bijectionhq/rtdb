@@ -824,6 +824,13 @@ fn millis(duration: Duration) -> Millis {
 }
 
 impl DueReporter for DueRunner {
+    fn clear_ended_row_deadlines<'a>(
+        &'a self, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, kept: Option<rtdb_value::coord::Version>,
+        memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+        Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, Db(database), log, kept, memory))
+    }
+
     fn report<'a>(
         &'a self,
         database: Uuid,
@@ -863,6 +870,13 @@ impl std::fmt::Debug for CellDueReporter {
 }
 
 impl DueReporter for CellDueReporter {
+    fn clear_ended_row_deadlines<'a>(
+        &'a self, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, kept: Option<rtdb_value::coord::Version>,
+        memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+        Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, Db(database), log, kept, memory))
+    }
+
     fn arm_reaction_conversion(
         &self, database: Uuid, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {

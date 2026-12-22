@@ -1,0 +1,201 @@
+//! Removes the row keys that ended deadlines leave in the stored index.
+//!
+//! A deadline transition copies the pages it changes and leaves the old ones, and a reaction checkpoint keeps the whole
+//! slot tree of its version. Both still name every row that had a deadline then, an erased one included.
+//! The slot tree at the head never does: the append that erases a row ends its deadlines
+//! ([`RowDeadlineIndex::removed`]).
+//!
+//! A sweep needs no clock. Every publisher stages over the roots of one head version and publishes by a compare and swap
+//! of that version. So an object that was listed before the head moved, and that the moved head does not reach, was
+//! staged for a version that can no longer be published (Lean `RTDB.Erase.DeadlineSweep`).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_format::cow_page::{PageDigest, RootRef};
+use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
+use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_store::value_envelope::decode_value;
+use rtdb_typed::submit::reaction::ReactionAddress;
+use rtdb_value::{coord::Version, error::Result};
+
+use super::{
+    ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, prefix_keys,
+    reaction_cuts::{cut_key, encode_cut, inline_cut, stored_cut},
+};
+
+/// The stored objects of one database's index, listed before its head was moved.
+pub struct StoredIndex(Vec<String>);
+
+/// Whether a head that moved from `before` to `after` closes every publication staged at or below `before`.
+pub fn fences_publication(before: u64, after: u64) -> bool { before < after }
+
+impl RowDeadlineIndex<'_> {
+    /// Lists every page and root, before the caller moves the head.
+    pub async fn list_stored(&self) -> Result<StoredIndex> {
+        Ok(StoredIndex(self.pages.objects.list_all(&format!("{}/", self.pages.prefix)).await?))
+    }
+
+    /// Takes the application rows out of every reaction checkpoint at or below `through`. Only reaction state is read
+    /// from a checkpoint, and no restore selects a version below the oldest kept root, so nothing readable is lost.
+    pub async fn scrub_reaction_cuts(&self, roots: RowDeadlineRoots, through: Version) -> Result<RowDeadlineRoots> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots) };
+        let mut edits = TreeEdits::new();
+        for (key, checkpoint) in self.cuts_through(&root, through).await? {
+            let Some((base, rows)) = self.checkpoint_rows(checkpoint).await? else { continue };
+            let scrubbed = self.apply(Some(checkpoint), Some(&base), rows, None).await?;
+            edits.insert(key, Some(encode_cut(scrubbed)?));
+        }
+        if edits.is_empty() { return Ok(roots); }
+        // Only the checkpoint directory changes. The inline checkpoint still names the same state.
+        let slots = self.apply(roots.slots, Some(&root), edits, inline_cut(&root)?).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
+    }
+
+    /// Whether [`Self::scrub_reaction_cuts`] has work, for a head that can take no further change.
+    pub async fn owes_scrub(&self, roots: RowDeadlineRoots, through: Version) -> Result<bool> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(false) };
+        for (_, checkpoint) in self.cuts_through(&root, through).await? {
+            if self.checkpoint_rows(checkpoint).await?.is_some() { return Ok(true); }
+        }
+        Ok(false)
+    }
+
+    async fn cuts_through(&self, root: &RootRef, through: Version) -> Result<Vec<(Vec<u8>, [u8; 32])>> {
+        let mut cuts = Vec::new();
+        rtdb_cow_tree::visit(&self.pages, root, cut_key(through)..KeyNamespace::ReactionCut.end(), self.memory, |row| {
+            if let Some(slots) = stored_cut(&row.value)? { cuts.push((row.key, slots)); }
+            Ok(true)
+        }).await?;
+        Ok(cuts)
+    }
+
+    /// The deletions of `checkpoint`'s application rows and automatic expiries, `None` where it holds none.
+    async fn checkpoint_rows(&self, checkpoint: [u8; 32]) -> Result<Option<(RootRef, TreeEdits)>> {
+        let (base, _) = self.pages.root_at(PageDigest(checkpoint)).await?;
+        let mut edits = TreeEdits::new();
+        let rows = RowRange { table: None, start: &[], end: None }.fired_keys();
+        rtdb_cow_tree::visit(&self.pages, &base, rows, self.memory, |row| {
+            let (address, _): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            if ReactionAddress::parts(&address.row_key).is_none() { edits.insert(row.key, None); }
+            Ok(true)
+        }).await?;
+        for namespace in [KeyNamespace::AutomaticByTime, KeyNamespace::AutomaticByRow] {
+            rtdb_cow_tree::visit(&self.pages, &base, prefix_keys(namespace.key()), self.memory, |row| {
+                edits.insert(row.key, None);
+                Ok(true)
+            }).await?;
+        }
+        Ok((!edits.is_empty()).then_some((base, edits)))
+    }
+
+    /// Deletes every listed object that `live` and `retained` do not reach, once the head moved after the listing.
+    ///
+    /// A root is kept while its page is reached: a later transition can shrink a tree back to exactly that root, and
+    /// then finds it stored.
+    pub async fn delete_unreached(
+        &self, stored: StoredIndex, live: RowDeadlineRoots, retained: Option<[u8; 32]>,
+    ) -> Result<usize> {
+        let mut roots = self.reaction_cut_roots(live).await?;
+        roots.extend(self.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
+        roots.extend([live.slots, live.fired, retained].into_iter().flatten());
+        let mut references = Vec::with_capacity(roots.len());
+        let mut kept = BTreeSet::new();
+        for root in roots.into_iter().map(PageDigest) {
+            references.push(self.pages.root_at(root).await?.0);
+            kept.insert(self.pages.key(root, "roots"));
+        }
+        kept.extend(rtdb_cow_tree::reachable_many(&self.pages, references).await?.iter().map(|page| self.pages.page_key(page.address)));
+        let pages = format!("{}/pages/", self.pages.prefix);
+        let mut deleted = 0;
+        for key in stored.0.iter().filter(|key| !kept.contains(*key)) {
+            if !key.starts_with(&pages) {
+                let Some((bytes, _)) = self.pages.objects.get_tagged(key).await? else { continue };
+                if kept.contains(&self.pages.page_key(RootRef::decode(&bytes)?.address)) { continue; }
+            }
+            self.pages.objects.delete(key).await?;
+            deleted += 1;
+        }
+        Ok(deleted)
+    }
+
+    /// Deletes the whole index, once no head names it: its database is disposed, or its pool gave it away.
+    pub async fn delete_all(&self) -> Result<()> {
+        for key in self.list_stored().await?.0 { self.pages.objects.delete(&key).await?; }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_history::row_deadline::Edit;
+    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_value::id::TableRef;
+    use uuid::Uuid;
+
+    fn row(key: &[u8]) -> RowAddress { RowAddress { table: TableRef::new("public", "holds"), row_key: key.to_vec() } }
+
+    fn armed(event: u128) -> Slots {
+        let mut slots = Slots::default();
+        slots.edit("expire", Edit::Set { at_micros: 5_000 }, || Uuid::from_u128(event)).unwrap();
+        slots
+    }
+
+    async fn stores(objects: &RegisterStore, key: &[u8]) -> bool {
+        for name in objects.list_all("due/").await.unwrap() {
+            let (bytes, _) = objects.get_tagged(&name).await.unwrap().unwrap();
+            if bytes.windows(key.len()).any(|part| part == key) { return true; }
+        }
+        false
+    }
+
+    /// The erased row's key leaves the store with the superseded pages and the scrubbed checkpoint, and the rows the head
+    /// still names stay readable.
+    #[tokio::test]
+    async fn no_stored_object_names_an_ended_row_after_the_sweep() {
+        let objects = RegisterStore::in_memory();
+        let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let (gone, kept) = (row(b"erased-row-key"), row(b"kept-row-key"));
+        let armed_roots = index.stage_rows(
+            RowDeadlineRoots::default(), BTreeMap::from([(gone.clone(), armed(1)), (kept.clone(), armed(2))]),
+        ).await.unwrap();
+        let checkpointed = index.record_reaction_cut(armed_roots, Version(3)).await.unwrap();
+        let ended = index.stage_rows(checkpointed, BTreeMap::from([(gone.clone(), Slots::default())])).await.unwrap();
+        assert!(stores(&objects, b"erased-row-key").await);
+
+        let live = index.scrub_reaction_cuts(ended, Version(9)).await.unwrap();
+        assert!(!index.owes_scrub(live, Version(9)).await.unwrap());
+        let stored = index.list_stored().await.unwrap();
+        assert!(index.delete_unreached(stored, live, None).await.unwrap() > 0);
+
+        assert!(!stores(&objects, b"erased-row-key").await);
+        assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
+        assert_eq!(index.reaction_cut(live, Version(9)).await.unwrap().unwrap().0, Version(3));
+        index.delete_all().await.unwrap();
+        assert!(!stores(&objects, b"kept-row-key").await);
+    }
+
+    /// An object staged after the listing belongs to a publication the moved head can still accept, so it stays.
+    #[tokio::test]
+    async fn a_transition_staged_after_the_listing_survives_the_sweep() {
+        let objects = RegisterStore::in_memory();
+        let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let live = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"a"), armed(1))])).await.unwrap();
+        let stored = index.list_stored().await.unwrap();
+        let staged = index.stage_rows(live, BTreeMap::from([(row(b"b"), armed(2))])).await.unwrap();
+        index.delete_unreached(stored, live, None).await.unwrap();
+        assert_eq!(index.slots(staged, &row(b"b")).await.unwrap(), armed(2));
+        assert_eq!(index.slots(staged, &row(b"a")).await.unwrap(), armed(1));
+    }
+
+    #[test]
+    fn only_a_moved_head_fences_a_publication() {
+        assert!(fences_publication(4, 5));
+        assert!(!fences_publication(5, 5));
+    }
+}

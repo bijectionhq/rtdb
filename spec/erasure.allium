@@ -890,6 +890,19 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
         address.holds_erasable_material = false
 }
 
+rule PurgeWaitsForDeadlineCopies {
+    -- A row deadline is stored in more places than its slot: the timer's payload, the fired entries, and every index page and reaction checkpoint superseded since.
+    -- The commit that erases the row, or that applies an ancestor's mask, ends the slot. The copies outlive it.
+    -- So a member retires its images only after its copies are cleared: the timers and fired entries its committed slots do not name, the application rows of every reaction checkpoint at or below its oldest kept root, and every index object its head does not reach.
+    -- The index is swept behind a head move: an object listed before the move that the moved head does not reach was staged for a version that can no longer be published.
+    -- A disposal clears every copy before it destroys anything, and a pool move removes the source pool's index with its timers.
+    -- Copies still held near the deadline page like any other stored state (ImagesHeldLate).
+    when: MemberImagesRetired(member, erase)
+    requires: member.oldest_kept_root_reflects(erase)
+    ensures:
+        (for copy in member.row_deadline_copies: not copy.names_row_erased_by(erase))
+}
+
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
 -- Collection retires older held answers through its object retirement authority.
 -- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.

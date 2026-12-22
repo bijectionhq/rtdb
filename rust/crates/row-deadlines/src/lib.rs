@@ -10,6 +10,8 @@ mod member;
 pub use member::GatedLane;
 mod reaction_cuts;
 mod reaction_debt;
+mod ended_copies;
+pub use ended_copies::{StoredIndex, fences_publication};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
@@ -429,6 +431,18 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn table_rows(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<RowAddress>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         self.read_table_rows(&root, table).await
+    }
+
+    /// The rows of `table` that hold an automatic expiry, which a slot does not imply.
+    pub async fn automatic_expiry_rows(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<RowAddress>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
+        let mut rows = Vec::new();
+        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(automatic_prefix(table_prefix(table))), self.memory, |row| {
+            let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+            rows.push(deadline.row);
+            Ok(true)
+        }).await?;
+        Ok(rows)
     }
 
     async fn read_table_rows(&self, root: &RootRef, table: &TableRef) -> Result<Vec<RowAddress>> {

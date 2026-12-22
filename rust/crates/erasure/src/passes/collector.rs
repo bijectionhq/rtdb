@@ -124,6 +124,13 @@ impl Collector {
             // Destroying anything takes a second look at everything, with the incident read back from the store.
             (verdict, finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
         }
+        // From these verdicts on nothing reads the database again. Its deadline copies name its rows, so they go before a
+        // settled disposal can discharge an erase.
+        if matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep)
+            && !self.storage.clear_ended_deadlines(database, Some(log), None).await?
+        {
+            return reclamation.disposal_progress(database).await;
+        }
         match verdict {
             DisposalVerdict::Gone(_) => reclamation.collect_disposed(log).await,
             DisposalVerdict::Await(AwaitReason::RetentionHeld { .. }) => {

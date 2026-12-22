@@ -1224,6 +1224,7 @@ impl Collector {
         let mut receipts = Vec::new();
         for &database in retired {
             let Some(receipt) = records.disposal_settled(database).await? else { return Ok(None) };
+            if !self.storage.clear_ended_deadlines(database, None, None).await? { return Ok(None); }
             receipts.push((database, receipt));
         }
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
@@ -1294,7 +1295,7 @@ impl Collector {
                     result?;
                 }
             } else if let Some(&member) = missing.first() {
-                self.review_member_images(member, issuer, position).await?;
+                self.review_member_images(member, None, issuer, position).await?;
             }
             Ok::<_, Anomaly>((lost, members))
         };

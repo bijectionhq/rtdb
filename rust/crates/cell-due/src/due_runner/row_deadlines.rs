@@ -101,6 +101,133 @@ pub async fn stage_move(
     registers.fired_dues().reconcile_move(guard, &pending).await
 }
 
+/// Clears the stored copies of `db`'s ended deadlines, whose payloads and names hold row keys, and answers whether none
+/// is left. The database has resolved every erase the caller asks for, so its committed slots name no erased row.
+///
+/// `kept` is the oldest root the database still answers from. Without one nothing reads the database again, and all its
+/// copies go. A copy written after this read names a row the resolved slots name, except by a process that read the slots
+/// before the erase and then stopped: [`fire_timer`] and the writer's reservation withdraw what such a read recorded.
+///
+/// `false` leaves the review owed, so the erase stays pending and its deadline pages.
+pub async fn clear_ended_copies(
+    registers: &DueStore, local: &Pool, db: Db, log: Option<&DatabaseLog>, kept: Option<rtdb_value::coord::Version>,
+    memory: &Arc<MemoryBudget>,
+) -> Result<bool> {
+    let head = match log {
+        Some(log) => match log.head().await {
+            Ok(head) => Some(head),
+            Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => None,
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        },
+        None => None,
+    };
+    let Some(kept) = kept else {
+        if head.as_ref().is_some_and(|head| !matches!(head.value, Head::End { .. })) { return Ok(false); }
+        let pool = head.map_or_else(|| local.clone(), |head| Pool::new(head.pool.name.as_str()));
+        forget_copies(registers, &pool, db, memory).await?;
+        return Ok(true);
+    };
+    let (Some(log), Some(mut head)) = (log, head) else { return Ok(false) };
+    let timers = registers.timers();
+    let fired = registers.fired_dues();
+    let cell = Cell::new(log.db.cell.as_str());
+    let mut cleared = std::collections::BTreeSet::new();
+    for _ in 0..8 {
+        let pool = Pool::new(head.pool.name.as_str());
+        if registers.control_records().holds_incoming_dues(&cell, &pool, db).await? { return Ok(false); }
+        let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, &pool, db);
+        // Every copy is listed before the head is read, so a copy the head does not name had ended by then.
+        let stored = index.list_stored().await?;
+        let listed = timers.row_deadline_markers_of(&pool, db).await?;
+        let recorded = fired.of_database(&pool, db, usize::MAX).await?;
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
+        if observed.pool.name != head.pool.name { head = observed; continue; }
+        let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
+        let ended = matches!(observed.value, Head::End { .. });
+        if annex.has_pending_row_deadline_append() {
+            if ended { return Ok(false); }
+            match log.settle_row_deadline_append(observed).await {
+                Ok(settled) => head = settled,
+                Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+            continue;
+        }
+        let roots = annex.row_deadlines;
+        let slots = index.all_slots(roots).await?;
+        let armed = if ended { Vec::new() } else { rtdb_row_deadlines::armed_timers(&slots) };
+        let name = |timer: &RowDeadlineTimer| {
+            let marker = DueMarker::of_row_deadline(pool.clone(), db, timer);
+            (marker.id, marker.at)
+        };
+        let live: std::collections::BTreeSet<_> = armed.iter().map(name).collect();
+        // A restore can arm an event again that an earlier round cleared.
+        for timer in armed.iter().filter(|timer| cleared.contains(&name(timer))) {
+            arm(registers, &pool, db, timer, "ended-deadline-review").await?;
+        }
+        for (marker, deadline) in listed {
+            if live.contains(&(marker.id.clone(), deadline)) { continue; }
+            timers.clear(&marker).await?;
+            cleared.insert((marker.id, deadline));
+        }
+        let mut pending = std::collections::BTreeSet::new();
+        index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |slot| {
+            pending.insert(slot.slot.armed.event_id);
+            Ok(true)
+        }).await?;
+        for due in recorded.iter().filter(|due| !pending.contains(&due.timer.event_id)) {
+            fired.forget(&pool, due).await?;
+        }
+        if ended {
+            // An end takes no further publication, so it fences the listing by itself.
+            let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
+            if index.owes_scrub(roots, kept).await? || index.owes_scrub(retained, kept).await? { return Ok(false); }
+            index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
+            return Ok(true);
+        }
+        let scrubbed = index.scrub_reaction_cuts(roots, kept).await?;
+        let before = observed.version;
+        match log.compare_row_deadline_roots(observed, scrubbed).await {
+            // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
+            Ok(_) if scrubbed != roots => return Ok(false),
+            Ok(moved) => {
+                if !rtdb_row_deadlines::fences_publication(before.0, moved.version.0) { return Ok(false); }
+                index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
+                return Ok(true);
+            }
+            Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
+            Err(error) => return Err(rtdb_log::write_error(error)),
+        }
+    }
+    Ok(false)
+}
+
+/// Removes every deadline copy of a database that nothing reads in `pool` any more. A repeat finds the rest.
+pub async fn forget_copies(registers: &DueStore, pool: &Pool, db: Db, memory: &Arc<MemoryBudget>) -> Result<()> {
+    let timers = registers.timers();
+    for (marker, _) in timers.row_deadline_markers_of(pool, db).await? { timers.clear_disposed(&marker).await?; }
+    registers.fired_dues().forget_database(pool, db).await?;
+    forget_index(registers, pool, db, memory).await
+}
+
+/// Removes `db`'s deadline index from `pool`, once the head that named it there ended or moved to another pool.
+pub async fn forget_index(registers: &DueStore, pool: &Pool, db: Db, memory: &Arc<MemoryBudget>) -> Result<()> {
+    RowDeadlineIndex::new(registers.directory().shared().objects(), memory, pool, db).delete_all().await
+}
+
+/// Forgets a fired entry recorded for a fire that `roots` does not hold: the publication lost its head, and then the
+/// row's deadline ended.
+async fn forget_unpublished_fire(
+    registers: &DueStore, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, pool: &Pool, db: Db, due: &RowDeadlineTimer,
+) -> Result<()> {
+    let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
+    let held = index.slots(roots, &row).await?.pending()
+        .any(|(role, fired)| role == due.role.as_str() && fired.armed.event_id == due.event_id);
+    if held { return Ok(()); }
+    registers.fired_dues().forget(pool, &FiredDue { db, timer: due.clone() }).await
+}
+
 pub fn require_home_target(target: crate::due::DueTarget) -> Result<()> {
     if !target.is_unsharded() {
         return Err(super::firing::extension_required());
@@ -175,10 +302,11 @@ async fn fire_timer(
         }
         let Some((next, _fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
             // The event was re-armed, cancelled, already fired, or ended with its row.
+            forget_unpublished_fire(registers, &index, roots, pool, db, due).await?;
             return Ok(true);
         };
         // The pool's fired-unclaimed index names the fire before the head CAS publishes it, so a published fire is
-        // never missing from it; an entry whose CAS is lost is spurious, and its readers forget it.
+        // never missing from it. An entry whose CAS is lost is spurious: the next round, or the timer's next fire, forgets it.
         registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;
         match log.publish_row_deadline_fire(observed, next).await {
             Ok(_) => return Ok(true),

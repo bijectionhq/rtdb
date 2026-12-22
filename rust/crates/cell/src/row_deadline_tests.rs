@@ -620,6 +620,60 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
     assert_eq!(log.head().await.unwrap(), parked);
 }
 
+/// The copies an ended deadline leaves hold its row's key: a timer armed late, a fired entry whose publication was lost, and
+/// the index pages the head no longer names. A live deadline keeps its own.
+#[tokio::test]
+async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_own() {
+    let pool = Pool::new("pool");
+    let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let db = Db(Uuid::from_u128(19));
+    let registers = DueStore::in_memory();
+    let raw = Arc::new(logkeeper::MemoryRegisters::new());
+    let tier = LogTier::new(
+        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
+        raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+        keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
+    ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
+    let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
+        .with_scoped_heads(tier.scoped_heads());
+    let log = logs.database(db.0);
+    let created = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let timer = |key: &[u8], event: u128| RowDeadlineTimer {
+        target: rtdb_row_deadlines::DueTarget::Unsharded, table: TableRef::new("public", "seats"), row_key: key.to_vec(),
+        role: "ready".into(), at_micros: 5_000_000, event_id: Uuid::from_u128(event),
+    };
+    let (erased, live) = (timer(b"erased", 1), timer(b"live", 2));
+    let address = |timer: &RowDeadlineTimer| RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+    let slots = |timer: &RowDeadlineTimer| {
+        let mut slots = Slots::default();
+        slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
+        slots
+    };
+    let memory = MemoryBudget::new(1 << 20);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
+    let armed = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([
+        (address(&erased), slots(&erased)), (address(&live), slots(&live)),
+    ])).await.unwrap();
+    let head = log.compare_row_deadline_roots(created, armed).await.unwrap();
+    let ended = index.stage_rows(armed, BTreeMap::from([(address(&erased), Slots::default())])).await.unwrap();
+    log.compare_row_deadline_roots(head, ended).await.unwrap();
+    for timer in [&erased, &live] { arm(&registers, &pool, db, timer, "test").await.unwrap(); }
+    registers.fired_dues().record(&pool, &FiredDue { db, timer: erased.clone() }).await.unwrap();
+
+    let kept = Some(rtdb_value::coord::Version(1));
+    assert!(!clear_ended_copies(&registers, &pool, db, Some(&log), None, &memory).await.unwrap(), "a live head is never forgotten");
+    assert!(clear_ended_copies(&registers, &pool, db, Some(&log), kept, &memory).await.unwrap());
+
+    let timers = registers.timers();
+    let left: Vec<_> = timers.row_deadline_markers_of(&pool, db).await.unwrap().into_iter().map(|(marker, _)| marker.id).collect();
+    assert_eq!(left, [DueMarker::of_row_deadline(pool.clone(), db, &live).id]);
+    assert!(registers.fired_dues().of_database(&pool, db, usize::MAX).await.unwrap().is_empty());
+    assert!(index.slots(armed, &address(&erased)).await.is_err(), "the superseded root is gone");
+    assert_eq!(index.slots(ended, &address(&live)).await.unwrap(), slots(&live));
+}
+
 #[test]
 fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_and_fires_once_after_resume() {
     let det = rtdb_effects::deterministic::DeterministicEffects::new(

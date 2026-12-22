@@ -37,6 +37,8 @@ pub enum ImagesHeld {
     Unregistered,
     /// The member's disposal finished and a lease on one of its keys is not yet past by keeper time.
     KeyLease,
+    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline.
+    Deadlines,
 }
 
 pub type ImageStanding = Standing<ImagesHeld>;
@@ -104,10 +106,12 @@ impl Collector {
     /// Records that `log`'s database stores no catalog image, census page or unrooted upload the erase at `position` of
     /// `issuer` covers once its collection records prove it, and otherwise says what holds one. Wakes no database.
     pub async fn review_images(&self, log: &DatabaseLog, issuer: Uuid, position: u64) -> Result<ImageStanding> {
-        self.review_member_images(log.database(), issuer, position).await
+        self.review_member_images(log.database(), Some(log), issuer, position).await
     }
 
-    pub(super) async fn review_member_images(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<ImageStanding> {
+    pub(super) async fn review_member_images(
+        &self, member: Uuid, log: Option<&DatabaseLog>, issuer: Uuid, position: u64,
+    ) -> Result<ImageStanding> {
         let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(Standing::Settled) };
         if evidence.images_retired(member) {
             return Ok(Standing::Settled);
@@ -121,6 +125,13 @@ impl Collector {
         }
         match self.images_through(member, issuer, position, now, &entry.units).await? {
             Ok((through, inventory)) => {
+                // Every kept root reflects the erase, so the committed deadlines name no erased row, and what they left
+                // behind can go. The record below covers both, so it waits for both.
+                let disposed = CollectionRecords::new(self.storage.store().as_ref()).disposal_settled(member).await?.is_some();
+                let kept = (!disposed && through > 0).then_some(rtdb_value::coord::Version(through));
+                if !self.storage.clear_ended_deadlines(member, log, kept).await? {
+                    return Ok(Standing::owed(ImagesHeld::Deadlines, entry.erase_by, now));
+                }
                 self.record(issuer, position, &EraseProgress::ImagesRetired {
                     db: *member.as_bytes(), through, inventory, keyrings: evidence.keyrings_digest(), lower: now.lower().0, at_micros: now.upper().0,
                 }).await?;

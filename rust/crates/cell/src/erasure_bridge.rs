@@ -116,7 +116,9 @@ impl DomainCollection {
             Arc::clone(&self.incidents),
             Arc::new(OpenedParkedFloor { floor: floor.clone(), terminals: self.terminals.clone() }),
             self.objects.clone(),
-        ).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
+        ).with_deadline_copies(floor.due_reporter().map(|reporter| -> Arc<dyn rtdb_erasure::DeadlineCopies> {
+            Arc::new(PoolDeadlineCopies { reporter: Arc::clone(reporter), memory: Arc::clone(&self.options.memory) })
+        })).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
             .with_frame_facts(floor.frame_facts())
             .with_head_codec(floor.head_codec())
     }
@@ -216,6 +218,21 @@ impl DomainReclaim for DomainCollection {
             DisposalStep::Gone => DisposalProgress::Gone,
             DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,
         })
+    }
+}
+
+/// The row-deadline copies the pool's timers keep, cleared through the reporter that arms them.
+struct PoolDeadlineCopies {
+    reporter: Arc<dyn rtdb_writer::due::DueReporter>,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
+}
+
+#[async_trait::async_trait]
+impl rtdb_erasure::DeadlineCopies for PoolDeadlineCopies {
+    async fn clear_ended(
+        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<rtdb_value::coord::Version>,
+    ) -> Result<bool> {
+        self.reporter.clear_ended_row_deadlines(database, log, kept, &self.memory).await
     }
 }
 
