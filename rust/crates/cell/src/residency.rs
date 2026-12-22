@@ -1,5 +1,7 @@
 //! Node residency monitor for lifecycle turns and serving attachments.
 
+mod entry_step;
+
 use std::{collections::BTreeMap, ops::Bound::{Excluded, Unbounded}, time::Duration};
 use std::sync::{Arc, Weak};
 
@@ -307,10 +309,13 @@ impl Holdings {
 
     pub(crate) fn enter(&mut self, id: DatabaseId, erasure: bool) -> Option<Result<Weak<Seat>>> {
         let (seated, attachment) = self.get_mut(&id)?;
-        if let Some(suspended) = &attachment.erase_only && !erasure {
-            return Some(Err(suspended.clone()));
+        let handed_off = occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff;
+        let serving = matches!(attachment.usage, Usage::Serving(_));
+        match entry_step::judge_entry(attachment.erase_only.is_some(), erasure, handed_off, serving) {
+            entry_step::Entry::NotHeld => return None,
+            entry_step::Entry::Suspended => return attachment.erase_only.clone().map(Err),
+            entry_step::Entry::Entered => {}
         }
-        if occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff { return None; }
         let Usage::Serving(requests) = &mut attachment.usage else { return None };
         *requests += 1;
         attachment.idle_since = None;

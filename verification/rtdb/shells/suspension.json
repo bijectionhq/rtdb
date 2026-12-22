@@ -115,7 +115,7 @@
       ],
       "require": {
         "a suspended database held for erase answers suspended, never NotHere": "(?s)let Some\\(entered\\) = self\\.residency\\.holdings\\.lock\\(\\)\\.enter\\(db_id, matches!\\(kind, WakeKind::Erasure\\)\\) else \\{ return Ok\\(None\\) \\};\\s*Ok\\(Some\\(InUse \\{ residency: self\\.me\\.clone\\(\\), db_id, attachment: entered\\? \\}\\)\\).*?let erase_only = if seated\\.transient_erase\\(\\) \\{\\s*erase_only_refusal\\(seated\\.grant, &self\\.log\\(\\)\\.database\\(db\\.0\\)\\.db\\)",
-        "request admission preserves the suspended refusal for every use except erasure": "(?s)fn enter\\([^\\n]*\\).*?if let Some\\(suspended\\) = &attachment\\.erase_only && !erasure \\{\\s*return Some\\(Err\\(suspended\\.clone\\(\\)\\)\\);\\s*\\}"
+        "request admission preserves the suspended refusal for every use except erasure": "(?s)fn enter\\([^\\n]*\\).*?match entry_step::judge_entry\\(attachment\\.erase_only\\.is_some\\(\\), erasure, handed_off, serving\\) \\{\\s*entry_step::Entry::NotHeld => return None,\\s*entry_step::Entry::Suspended => return attachment\\.erase_only\\.clone\\(\\)\\.map\\(Err\\),\\s*entry_step::Entry::Entered => \\{\\}\\s*\\}"
       }
     },
     {

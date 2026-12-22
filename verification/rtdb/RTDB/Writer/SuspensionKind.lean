@@ -55,7 +55,7 @@ Production correspondence (`shells/suspension.json`):
   (`submitFrameErasesOnly`, `lowerSubmitBranches`): `the wake and the writer classify erasure by one function`;
   `adapter-server` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers
   them`.
-- `cell/src/agent/residency.rs` `Tenancies::enter` and `cell/src/agent/mover.rs` `Mover::adapter_writer`
+- `cell/src/residency.rs` `Tenancies::enter` (link area `entry_step` over `residency/entry_step.rs`) and `cell/src/agent/mover.rs` `Mover::adapter_writer`
   (`enter`): `a suspended database held for erase answers suspended, never NotHere`, `ingress answers a held
   erase-only seat's suspended refusal, never NotHere`.
 

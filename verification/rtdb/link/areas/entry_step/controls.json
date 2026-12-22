@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_handed_off_erase_seat_is_not_held",
+    "file": "rust/crates/cell/src/residency/entry_step.rs",
+    "find": "    if erase_only && !erasure {\n        Entry::Suspended",
+    "replace": "    if erase_only && !erasure && !handed_off {\n        Entry::Suspended",
+    "theorem": "link_entry"
+  }
+]

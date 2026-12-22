@@ -3531,7 +3531,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "suspension", "request admission preserves the suspended refusal for every use except erasure",
-            "return Some(Err(suspended.clone()));", ("return None;",),
+            "return attachment.erase_only.clone().map(Err),", ("return None,",),
         )
         law = "ingress answers a held erase-only seat's suspended refusal, never NotHere"
         for original, replacement in (

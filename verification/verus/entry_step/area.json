@@ -1,0 +1,50 @@
+{
+  "summary": "A held seat takes a use while it serves and is not handed off. One held only to erase answers any other use that the database is suspended, before it could say that it is not held. Link area entry_step proves the rule equal to Lean RTDB.Writer.SuspensionKind.enter.",
+  "caller_sources": [
+    "rust/crates/cell/src/residency.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::entry_step::judge_entry": "rust/crates/cell/src/residency/entry_step.rs",
+    "proof::laws::a_held_erase_seat_never_answers_not_held": "verification/verus/entry_step/laws.rs",
+    "proof::laws::an_erasure_enters_a_serving_erase_seat": "verification/verus/entry_step/laws.rs"
+  },
+  "controls": {
+    "a_write_enters_an_erase_seat": {
+      "defect": "A write enters a seat held only to erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/entry_step.rs",
+          "find": "    if erase_only && !erasure { return Entry::Suspended; }",
+          "replace": "    if false { return Entry::Suspended; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/entry_step.rs",
+          "function": "judge_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_handed_off_seat_is_entered": {
+      "defect": "A use enters a seat that passed to another node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/entry_step.rs",
+          "find": "if serving && !handed_off {",
+          "replace": "if serving {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/entry_step.rs",
+          "function": "judge_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
