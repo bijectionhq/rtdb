@@ -2535,7 +2535,7 @@ class ProtocolsShellTests(ShellCase):
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
              "self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;", "let _ = fence;"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
-             "Ok(rtdb_grpc::egress::fenced(response, fence))", "Ok(rtdb_grpc::egress::fenced(response, Arc::default()))"),
+             "Ok(rtdb_grpc::egress::fenced(response, fence, connection))", "Ok(rtdb_grpc::egress::fenced(response, Arc::default(), connection))"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
              "ingress.forward(request, client, hint, remote, Arc::clone(&fence)).await;",
              "ingress.forward(request, client, hint, remote, Arc::default()).await;"),

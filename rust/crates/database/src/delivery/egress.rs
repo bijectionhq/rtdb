@@ -98,15 +98,19 @@ impl StreamEgress {
     fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryCutoff>> {
         self.body.register(cx.waker());
         let state = self.state.lock().expect("answer egress state");
-        let cutoff_live = state.cutoff.as_ref().is_none_or(|cutoff| cutoff.is_live());
-        let grants_live = state.grants.iter().all(|grant| grant.check().is_ok());
-        if !gate::admits_egress(state.closed, cutoff_live, grants_live) {
+        if !state.is_live() {
             return Err(expired());
         }
         Ok(state.cutoff.clone())
     }
 
-    fn close(&self) {
+    /// Whether no later frame may enter the stream: it was closed, or an answer it admitted has lapsed.
+    pub fn has_lapsed(&self) -> bool {
+        !self.state.lock().expect("answer egress state").is_live()
+    }
+
+    /// Refuses every later frame and releases the grants the stream admitted.
+    pub fn close(&self) {
         let mut state = self.state.lock().expect("answer egress state");
         state.closed = true;
         let grants = std::mem::take(&mut state.grants);
@@ -116,6 +120,12 @@ impl StreamEgress {
 }
 
 impl EgressState {
+    fn is_live(&self) -> bool {
+        let cutoff_live = self.cutoff.as_ref().is_none_or(|cutoff| cutoff.is_live());
+        let grants_live = self.grants.iter().all(|grant| grant.check().is_ok());
+        gate::admits_egress(self.closed, cutoff_live, grants_live)
+    }
+
     fn install(&mut self, cutoff: DeliveryCutoff) -> io::Result<DeliveryCutoff> {
         let prior_live = self.cutoff.as_ref().is_none_or(|prior| prior.is_live());
         if !gate::admits_cutoff(self.closed, cutoff.is_live(), prior_live) {

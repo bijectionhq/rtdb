@@ -3,7 +3,7 @@ use std::future::Future;
 use rtdb_tx::{resolution::ReturnedRows, values::TxOp};
 use rtdb_value::error::Result;
 
-use crate::{QueryCapture, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis};
+use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis};
 
 /// The staged write of a session and whether the client has read from it.
 pub struct OpenWrite {
@@ -13,6 +13,9 @@ pub struct OpenWrite {
 
 impl OpenWrite {
     pub fn new(staged: PlacedWrite) -> Self { Self { staged, read: false } }
+
+    /// The read the transaction keeps between its statements.
+    pub(crate) fn held_read(&self) -> &HeldTransactionRead<Database> { self.staged.held_read() }
 
     /// Whether this write opened against a quorum-confirmed linearizable read.
     pub fn is_confirmed(&self) -> bool { self.staged.is_confirmed() }

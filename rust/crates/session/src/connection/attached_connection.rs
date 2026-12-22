@@ -323,7 +323,7 @@ impl Node {
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
-        crate::connection::open_placed_write(&database, options, visibility, self.now(), mode, cancellation).await
+        crate::connection::open_placed_write(&database, options, visibility, self.now(), mode, self.monotonic(), cancellation).await
     }
 
     fn writable_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {

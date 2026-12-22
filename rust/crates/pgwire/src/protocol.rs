@@ -228,7 +228,26 @@ impl Portal {
             PortalState::Ready | PortalState::ReturningDone(_) => None,
         }
     }
+
+    /// When the read under the portal must be judged again.
+    fn judged_until(&self) -> Option<tokio::time::Instant> {
+        match &self.state {
+            PortalState::Query(query) => query.cursor.judged_until(),
+            PortalState::Returning(returning) => returning.read.judged_until(),
+            PortalState::Ready | PortalState::ReturningDone(_) => None,
+        }.map(instant)
+    }
+
+    fn held_read(&self) -> Option<StatementRead> {
+        match &self.state {
+            PortalState::Query(query) => Some(query.cursor.statement_read()),
+            PortalState::Returning(returning) => Some(returning.read.clone()),
+            PortalState::Ready | PortalState::ReturningDone(_) => None,
+        }
+    }
 }
+
+fn instant(tick: logkeeper_contract::effects::Tick) -> tokio::time::Instant { tokio::time::Instant::from_std(tick.into_std()) }
 
 #[derive(Clone, Copy)]
 struct PreparationSettings<'a> { search_path: &'a [String], timezone: &'a str }
@@ -397,11 +416,27 @@ impl ProtocolSession {
             parsed_sql: ParsedSqlCache::new(ParsedSqlCache::DEFAULT_CAPACITY) }
     }
     pub fn extended(&self) -> bool { self.extended }
-    pub fn portal_deadline(&self) -> Option<tokio::time::Instant> {
-        self.portals.values().filter_map(Portal::retention_deadline).min()
+    /// When something this session holds for a client that asks for nothing must be released or judged again
+    /// ([`Self::release_held`]).
+    pub fn held_until(&self) -> Option<tokio::time::Instant> {
+        self.portals.values()
+            .flat_map(|portal| [portal.retention_deadline(), portal.judged_until()])
+            .chain([self.session.state().held_read_judged_until().map(instant)])
+            .flatten().min()
     }
-    pub fn expire_portals(&mut self, now: tokio::time::Instant) {
+    /// Drops each portal whose catalog lease has run out or whose read misses an erase that has, and fails the open
+    /// transaction whose read does.
+    pub async fn release_held(&mut self, now: tokio::time::Instant) {
         self.portals.retain(|_, portal| portal.retention_deadline().is_none_or(|deadline| deadline > now));
+        let due: Vec<(String, StatementRead)> = self.portals.iter()
+            .filter(|(_, portal)| portal.judged_until().is_some_and(|due| due <= now))
+            .filter_map(|(name, portal)| Some((name.clone(), portal.held_read()?))).collect();
+        for (name, read) in due {
+            if read.judge_held().await.is_err() { self.portals.remove(&name); }
+        }
+        if self.session.state().held_read_judged_until().is_some_and(|due| instant(due) <= now) {
+            self.session.state_mut().judge_held_read().await;
+        }
     }
     pub fn close(self) { self.session.close(); }
     fn environment(&mut self) -> Result<Arc<SessionEnvironment>> {

@@ -151,17 +151,18 @@ impl ConnectionDriver {
         });
         let outcome = loop {
             if self.draining.is_cancelled() && !protocol.extended() { break Ok(()); }
-            let expire = protocol.portal_deadline();
+            let held_until = protocol.held_until();
             let frame = tokio::select! {
                 biased;
                 _ = self.cancellation.cancelled() => break Ok(()),
                 _ = async {
-                    match expire {
+                    match held_until {
                         Some(deadline) => tokio::time::sleep_until(deadline).await,
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    protocol.expire_portals(tokio::time::Instant::from_std(monotonic.now().into_std()));
+                    let release = protocol.release_held(tokio::time::Instant::from_std(monotonic.now().into_std()));
+                    if self.cancellation.run_until_cancelled(release).await.is_none() { break Ok(()); }
                     continue;
                 },
                 _ = self.draining.cancelled(), if !protocol.extended() => break Ok(()),

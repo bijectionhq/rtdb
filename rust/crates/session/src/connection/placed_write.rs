@@ -3,7 +3,8 @@
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_database::read_capture::DatabaseCapture;
+use rtdb_database::{read_capture::DatabaseCapture, read_progress::InflightBasis};
+use rtdb_query::HeldJudgement;
 use rtdb_database::transaction::ResolvedEffects;
 use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
@@ -17,7 +18,7 @@ use crate::txn::Submitting;
 use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
-use crate::{QueryCapture, TransactionCapture};
+use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead};
 
 /// How a session write opens its resolution read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,31 +35,37 @@ pub enum WriteReadMode {
 pub struct PlacedWrite {
     attachment: Weak<Database>,
     staged: Staged,
+    held: HeldTransactionRead<Database>,
 }
 
 struct Staged {
     batch: Box<dyn ResolutionBatch>,
+    /// What the batch's read is judged under while the transaction holds it.
+    inflight: InflightBasis,
     visibility: DecisionVisibility,
     confirmed: bool,
 }
 
 pub async fn open_placed_write(
     database: &Arc<Database>, options: SubmitOptions, visibility: DecisionVisibility,
-    now: Timestamp, mode: WriteReadMode, cancellation: &CancellationToken,
+    now: Timestamp, mode: WriteReadMode, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>, cancellation: &CancellationToken,
 ) -> Result<OpenWrite> {
+    let judgement = HeldJudgement::new(monotonic);
     let driver = database.serving();
     let options = SubmitOptions { user_metadata: None, ..options };
     let staged = match mode {
         WriteReadMode::Optimistic => open_batch_optimistic(database.as_ref(), driver, options, visibility, now, cancellation).await?,
         WriteReadMode::Linearizable => open_batch(database.as_ref(), driver, options, visibility, now, cancellation).await?,
     };
-    Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), staged }))
+    let held = HeldTransactionRead::new(Arc::downgrade(database), staged.inflight.clone(), judgement);
+    Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), staged, held }))
 }
 
 impl PlacedWrite {
     pub(crate) fn is_confirmed(&self) -> bool {
         self.staged.confirmed
     }
+    pub(crate) fn held_read(&self) -> &HeldTransactionRead<Database> { &self.held }
     pub(crate) async fn apply(&mut self, operation: TxOp) -> Result<()> {
         self.staged.batch.apply(operation).await
     }
@@ -231,8 +238,9 @@ async fn open_batch(
     database: &Database, driver: &Attachment, options: SubmitOptions, visibility: DecisionVisibility, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<Staged> {
     let read = driver.query().write_read(cancellation).await?;
+    let inflight = InflightBasis::of(&read);
     let batch = database.open_batch(read, now, options, visibility.clone())?;
-    Ok(Staged { batch, visibility, confirmed: true })
+    Ok(Staged { batch, inflight, visibility, confirmed: true })
 }
 
 /// Opens the write's batch optimistically at the local seated writer's committed head,
@@ -241,8 +249,9 @@ async fn open_batch_optimistic(
     database: &Database, driver: &Attachment, options: SubmitOptions, visibility: DecisionVisibility, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<Staged> {
     let (resolved_read, confirmed) = driver.query().write_read_optimistic(cancellation).await?.into_read();
+    let inflight = InflightBasis::of(&resolved_read);
     let batch = database.open_batch(resolved_read, now, options, visibility.clone())?;
-    Ok(Staged { batch, visibility, confirmed })
+    Ok(Staged { batch, inflight, visibility, confirmed })
 }
 
 /// Resolves the writes and seals their footprint at the cut they read.

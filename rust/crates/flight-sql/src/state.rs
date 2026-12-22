@@ -36,6 +36,14 @@ impl ConnectionResource {
         }
         tokio::sync::MutexGuard::try_map(guard, Option::as_mut).map_err(|_| Status::not_found("connection closed"))
     }
+
+    /// Judges the read an open transaction keeps while no call uses it. A call in progress judges its own statements.
+    pub async fn judge_held_read(&self) {
+        let Ok(mut native) = self.native.try_lock() else { return };
+        if let Some(session) = native.as_mut() {
+            session.state_mut().judge_held_read().await;
+        }
+    }
 }
 
 impl Leased for ConnectionResource {

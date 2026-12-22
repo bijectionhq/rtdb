@@ -3,10 +3,12 @@ use std::sync::{Arc, Weak};
 use rtdb_database::read_files::DatabaseFiles;
 use rtdb_database::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
-use rtdb_query::DatabaseSnapshot;
+use rtdb_query::{DatabaseSnapshot, HeldJudgement};
 use rtdb_value::labels::ReaderScope;
 use rtdb_database::read_capture::{DatabaseCapture, ReadCut};
-use rtdb_value::error::Result;
+use rtdb_database::{read_progress::InflightBasis, serving::ServingAttachment};
+use rtdb_value::error::{Anomaly, Result};
+use tokio_util::sync::CancellationToken;
 
 /// A session's read of one database held across its statements: the cell's admitted read, from which each statement
 /// opens the stored tables it scans (Pass J §3.1).
@@ -57,6 +59,30 @@ pub struct TransactionCapture<A> {
 impl<A> std::fmt::Debug for TransactionCapture<A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TransactionCapture").field("cut", &self.capture.cut()).finish_non_exhaustive()
+    }
+}
+
+/// The read an open transaction keeps while its client asks for nothing. It holds rows an erase may have removed since,
+/// so its session judges it again whenever it is due and fails the transaction once it is refused.
+pub(crate) struct HeldTransactionRead<A> {
+    attachment: Weak<A>,
+    inflight: InflightBasis,
+    judgement: HeldJudgement,
+}
+
+impl<A: ServingAttachment> HeldTransactionRead<A> {
+    /// `judgement` began before the read was captured under `inflight`.
+    pub(crate) fn new(attachment: Weak<A>, inflight: InflightBasis, judgement: HeldJudgement) -> Self {
+        Self { attachment, inflight, judgement }
+    }
+
+    pub(crate) fn judged_until(&self) -> logkeeper_contract::effects::Tick { self.judgement.next() }
+
+    /// An error says that the transaction must let its read go now.
+    pub(crate) async fn judge(&self, cancellation: &CancellationToken) -> Result<()> {
+        let attachment = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(
+            crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
+        self.judgement.judge(attachment.placed().check_erased_since(&self.inflight, cancellation)).await
     }
 }
 

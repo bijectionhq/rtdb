@@ -13,7 +13,7 @@ use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
-    Admitted, AdmittedQuery, ResultCursor,
+    Admitted, AdmittedQuery, HeldJudgement, ResultCursor,
     node_runtime::Database,
     restart::{ReadRestarts, after_delivery},
 };
@@ -24,6 +24,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status};
 
 use rtdb_wire::v1::{self as proto, at::Selection};
@@ -80,6 +81,16 @@ enum QueryTarget {
     ExactReplica(ExactReplicaAttachment),
 }
 
+impl QueryTarget {
+    /// Whether an execution that has no page to hand on may still hold the rows it read under `inflight`.
+    async fn check_erased_since(&self, inflight: &InflightBasis, cancellation: &CancellationToken) -> ValueResult<()> {
+        match self {
+            Self::Catalog(database) => database.serving().placed().check_erased_since(inflight, cancellation).await,
+            Self::ExactReplica(replica) => replica.read.clear_erased_since(inflight, cancellation).await.map(drop),
+        }
+    }
+}
+
 struct OpenedQuery {
     cursor: ResultCursor,
     target: QueryTarget,
@@ -90,6 +101,7 @@ struct OpenedQuery {
     trailer: proto::QueryTrailer,
     key_generation: Option<u64>,
     inflight: InflightBasis,
+    held: HeldJudgement,
 }
 
 impl NativeService {
@@ -109,7 +121,7 @@ impl NativeService {
         request: proto::QueryRequest,
     ) -> Result<Response<Output<proto::QueryFrame>>, Status> {
         let (opened, first) = self.open_first_batch(&call, request).await?;
-        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, key_generation, inflight } = opened;
+        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, key_generation, inflight, held } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
@@ -159,7 +171,8 @@ impl NativeService {
                         drop(cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?);
                         encoded
                     }
-                    None => cursor.encode_next_batch(encode).await.map_err(|lost| rtdb_wire::grpc::anomaly(after_delivery(lost)))?.transpose()?,
+                    None => held.while_served(cursor.encode_next_batch(encode), || target.check_erased_since(&inflight, &call.cancellation))
+                        .await.map_err(|lost| rtdb_wire::grpc::anomaly(after_delivery(lost)))?.transpose()?,
                 };
                 let Some((data, more)) = encoded else { break; };
                 for item in data {
@@ -199,7 +212,10 @@ impl NativeService {
         loop {
             let attempt = async {
                 let mut opened = self.open_v1_query(call, request.clone()).await?;
-                let first = opened.cursor.next_batch().await.map_err(rtdb_wire::grpc::anomaly)?;
+                let OpenedQuery { cursor, target, inflight, held, .. } = &mut opened;
+                let (target, inflight) = (&*target, &*inflight);
+                let first = held.while_served(cursor.next_batch(), || target.check_erased_since(inflight, &call.cancellation))
+                    .await.map_err(rtdb_wire::grpc::anomaly)?;
                 Ok::<_, Status>((opened, first))
             }.await;
             match attempt {
@@ -344,6 +360,7 @@ impl NativeService {
         let clock = if exact { cut } else { clock };
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);
+        let held = HeldJudgement::new(self.node().monotonic());
         let context = self.node().admit_cell_statement(
             &call.database,
             &replica.storage,
@@ -394,6 +411,7 @@ impl NativeService {
             trailer,
             key_generation,
             inflight,
+            held,
         })
     }
 
@@ -488,6 +506,7 @@ impl NativeService {
         let cut = view_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);
+        let held = HeldJudgement::new(self.node().monotonic());
         let mut shared_plans = None;
         let (context, clock) = if admitted.scope().is_some() {
             let clock = continuation.map_or(now, |page| page.clock);
@@ -581,6 +600,7 @@ impl NativeService {
             trailer,
             key_generation,
             inflight,
+            held,
         })
     }
 }

@@ -15,7 +15,9 @@ use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
-use crate::{QueryCapture, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
+use rtdb_database::read_progress::InflightBasis;
+use rtdb_query::HeldJudgement;
+use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,9 +210,15 @@ impl TxnState {
     }
 }
 
-struct RetainedBasis { basis: QueryBasis<QueryCapture<Database>>, _reservation: Arc<MemoryReservation> }
+struct RetainedBasis {
+    basis: QueryBasis<QueryCapture<Database>>,
+    /// The captured read, judged while the transaction keeps it; a basis that captured none holds no rows.
+    held: Option<HeldTransactionRead<Database>>,
+    _reservation: Arc<MemoryReservation>,
+}
 impl RetainedBasis {
-    fn copy(basis: &QueryBasis<QueryCapture<Database>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    /// `judgement` began before `basis` was captured.
+    fn copy(basis: &QueryBasis<QueryCapture<Database>>, judgement: HeldJudgement, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut bytes = basis.timezone.capacity().checked_add(256)
             .and_then(|bytes| bytes.checked_add(basis.resume_token.as_ref().map_or(0, String::capacity)))
             .ok_or_else(allocation_overflow)?;
@@ -218,7 +226,12 @@ impl RetainedBasis {
             bytes = bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(values.capacity().checked_mul(std::mem::size_of::<Option<rtdb_value::instant_text::Instant>>())?)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?;
         }
         let reservation = memory.reserve(bytes)?;
-        Ok(Self { basis: basis.clone(), _reservation: reservation })
+        let held = match &basis.capture {
+            Some(QueryCapture::Log(log)) => Some(HeldTransactionRead::new(log.attachment.clone(), InflightBasis::of(&log.read), judgement)),
+            // A write transaction's own capture is judged by the write that made it.
+            Some(QueryCapture::Transaction(_)) | None => None,
+        };
+        Ok(Self { basis: basis.clone(), held, _reservation: reservation })
     }
 }
 
@@ -546,6 +559,26 @@ impl SessionState {
     }
     /// Fails the open transaction, releasing its reads and buffered writes; it refuses work until it is rolled back.
     pub fn fail_transaction(&mut self) { self.txn.fail(); }
+    fn held_read(&self) -> Option<&HeldTransactionRead<Database>> {
+        match &self.txn {
+            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => basis.held.as_ref(),
+            TxnState::Writing(WriteTxn { open: Some(open), .. }) => Some(open.held_read()),
+            _ => None,
+        }
+    }
+    /// When the read the open transaction keeps between statements must be judged again ([`Self::judge_held_read`]).
+    pub fn held_read_judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
+        self.held_read().map(HeldTransactionRead::judged_until)
+    }
+    /// Judges the read the open transaction keeps against the erases that followed it, and fails the transaction, with
+    /// its snapshot and its writes, once an erase it misses has run out or no judgement answers.
+    pub async fn judge_held_read(&mut self) {
+        let refused = match self.held_read() {
+            Some(held) => held.judge(&self.cancellation).await.is_err(),
+            None => false,
+        };
+        if refused { self.txn.fail(); }
+    }
     pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.txn = TxnState::Idle; Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
         if self.auto_commit { return Err(Anomaly::from_code(crate::errors::ROLLBACK_IN_AUTOCOMMIT, "Cannot rollback when autoCommit is enabled")); }
@@ -619,9 +652,10 @@ impl SessionState {
             let mut basis = basis.basis.clone(); basis.timezone = zones.timezone.to_string(); return Ok(basis);
         }
         let options = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
+        let judgement = HeldJudgement::new(self.service.monotonic());
         let basis = self.pin(&options).await?;
         if self.txn.is_open() || !self.auto_commit {
-            let retained = RetainedBasis::copy(&basis, self.service.memory())?;
+            let retained = RetainedBasis::copy(&basis, judgement, self.service.memory())?;
             if !self.txn.is_open() {
                 self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_floor: None }, self.session_zones()?);
             } else if let TxnState::Reading(tx) = &mut self.txn {

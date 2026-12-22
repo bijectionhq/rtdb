@@ -1,34 +1,103 @@
 //! The answer egress of each call the listener serves: a fence of its own, admitted by the call's handler and polled by
 //! its response body, so one call's lapsed answer ends only its own stream.
+//!
+//! HTTP/2 polls a response body only while the client's flow-control window has room. A client that stops reading
+//! therefore stops the body that would refuse its next frame, and the cursor, snapshot and buffers behind it would stay
+//! as long as the client keeps the connection. So each body that has handed a frame on is also watched from outside: it
+//! is dropped once no later frame of it may be sent, or once its client has pulled nothing for [`UNPULLED`]. The frames
+//! HTTP/2 had already taken leave with the connection, which ends [`UNSENT`] later if the stream is still there.
 
 use std::{
     pin::Pin,
-    sync::Arc,
+    sync::{Arc, Mutex},
     task::{Context, Poll, ready},
+    time::Duration,
 };
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
 use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
 use rtdb_value::error::Anomaly;
+use tokio::time::Instant;
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tonic::{Status, body::Body};
 
+/// How long a body keeps what it holds after a frame its client has not made room behind.
+pub const UNPULLED: Duration = Duration::from_secs(30);
+/// How often a body is asked whether its client still reads.
+const WATCHED_EVERY: Duration = Duration::from_secs(5);
+/// How long the frames HTTP/2 took from a dropped body may wait for the client before its connection ends.
+pub const UNSENT: Duration = Duration::from_secs(10);
+
+/// The end of one HTTP/2 connection, which takes every frame still queued on it. Every request of the connection carries
+/// it.
+#[derive(Clone, Default)]
+pub struct AnswerConnection(CancellationToken);
+
+impl AnswerConnection {
+    /// The connection's end, which also comes when `listener` stops.
+    pub fn under(listener: &CancellationToken) -> Self {
+        Self(listener.child_token())
+    }
+
+    pub fn ended(&self) -> &CancellationToken {
+        &self.0
+    }
+}
+
 /// `response` with its body fenced by `egress`: each frame enters its HTTP/2 stream only while every answer the call
-/// admitted is still live, and the body ends the stream with an error once one lapses.
-pub fn fenced(response: http::Response<Body>, egress: Arc<StreamEgress>) -> http::Response<Body> {
-    response.map(|body| Body::new(EgressBody { body, gate: EgressGate::new(egress), ended: false }))
+/// admitted is still live, and the body ends the stream with an error once one lapses. A client that stops reading
+/// loses the body, and then `connection`.
+pub fn fenced(response: http::Response<Body>, egress: Arc<StreamEgress>, connection: AnswerConnection) -> http::Response<Body> {
+    response.map(|body| Body::new(EgressBody {
+        answer: Arc::new(Mutex::new(Answer { body: Some(body), unpulled: None })),
+        gate: EgressGate::new(Arc::clone(&egress)), egress, connection, watch: None, ended: false,
+    }))
+}
+
+/// What a call's stream still has to send, which holds its cursor and the snapshot under it.
+struct Answer {
+    body: Option<Body>,
+    /// When the last frame was handed on, until the client's window asks for the next.
+    unpulled: Option<Instant>,
 }
 
 /// A call's response body under its stream's answer egress; it holds the answers the call admitted until it is dropped.
 struct EgressBody {
-    body: Body,
+    answer: Arc<Mutex<Answer>>,
     gate: EgressGate,
+    egress: Arc<StreamEgress>,
+    connection: AnswerConnection,
+    /// Drops the answer of a client that stopped reading. Started by the first frame.
+    watch: Option<AbortOnDropHandle<()>>,
     ended: bool,
+}
+
+/// Drops `answer` once its client has stopped reading, and ends `connection` if the stream outlives it.
+async fn drop_unread(answer: Arc<Mutex<Answer>>, egress: Arc<StreamEgress>, connection: AnswerConnection) {
+    loop {
+        tokio::time::sleep(WATCHED_EVERY).await;
+        // A body that is being polled has a client that reads.
+        let Ok(mut held) = answer.try_lock() else { continue };
+        let Some(since) = held.unpulled else { continue };
+        if since.elapsed() < UNPULLED && !egress.has_lapsed() {
+            continue;
+        }
+        egress.close();
+        let unread = held.body.take();
+        drop(held);
+        drop(unread);
+        break;
+    }
+    tokio::time::sleep(UNSENT).await;
+    connection.0.cancel();
 }
 
 impl EgressBody {
     fn lapse(&mut self, error: std::io::Error) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
         self.ended = true;
+        let unsent = self.answer.lock().expect("answer body").body.take();
+        drop(unsent);
         Poll::Ready(Some(Err(rtdb_wire::grpc::anomaly(Anomaly::from_code(
             rtdb_database::errors::ANSWER_EGRESS, error.to_string(),
         )))))
@@ -47,19 +116,37 @@ impl http_body::Body for EgressBody {
         if let Err(error) = this.gate.check(cx) {
             return this.lapse(error);
         }
-        let frame = ready!(Pin::new(&mut this.body).poll_frame(cx));
+        let polled = {
+            let mut answer = this.answer.lock().expect("answer body");
+            answer.unpulled = None;
+            let Some(body) = answer.body.as_mut() else {
+                drop(answer);
+                return this.lapse(std::io::Error::new(std::io::ErrorKind::TimedOut, "The client stopped reading its answer"));
+            };
+            let polled = Pin::new(body).poll_frame(cx);
+            if matches!(polled, Poll::Ready(Some(_))) {
+                answer.unpulled = Some(Instant::now());
+            }
+            polled
+        };
+        let frame = ready!(polled);
         if frame.is_some() && let Err(error) = this.gate.check(cx) {
             return this.lapse(error);
+        }
+        if frame.is_some() {
+            this.watch.get_or_insert_with(|| AbortOnDropHandle::new(tokio::spawn(
+                drop_unread(Arc::clone(&this.answer), Arc::clone(&this.egress), this.connection.clone()),
+            )));
         }
         Poll::Ready(frame)
     }
 
     fn is_end_stream(&self) -> bool {
-        self.ended || self.body.is_end_stream()
+        self.ended || self.answer.lock().expect("answer body").body.as_ref().is_none_or(Body::is_end_stream)
     }
 
     fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
+        self.answer.lock().expect("answer body").body.as_ref().map_or_else(SizeHint::default, Body::size_hint)
     }
 }
 
@@ -88,7 +175,7 @@ mod tests {
             );
             let cutoff = DeliveryCutoff::answer_window(Arc::clone(effects.monotonic()), Arc::clone(effects.wall()));
             answered.admit(view.grant().await.unwrap(), rtdb_auth::AnswerRelease::for_configured_read(), Some(cutoff)).unwrap();
-            let fenced_body = |egress| fenced(http::Response::new(Body::new(String::from("page"))), egress).into_body();
+            let fenced_body = |egress| fenced(http::Response::new(Body::new(String::from("page"))), egress, AnswerConnection::default()).into_body();
             let (mut lapsing, mut other) = (fenced_body(answered), fenced_body(Arc::new(StreamEgress::default())));
 
             tokio::time::sleep(Duration::from_secs(3600)).await;
@@ -96,6 +183,44 @@ mod tests {
             assert!(first_frame(&mut lapsing).await.is_none(), "a lapsed stream ends");
             let frame = first_frame(&mut other).await.unwrap().unwrap();
             assert_eq!(frame.into_data().unwrap(), Bytes::from_static(b"page"));
+        });
+    }
+
+    /// An answer without an end, over the cursor it holds.
+    struct Rows(Arc<()>);
+
+    impl http_body::Body for Rows {
+        type Data = Bytes;
+        type Error = Status;
+
+        fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+            assert_eq!(Arc::strong_count(&self.0), 1);
+            Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"row")))))
+        }
+    }
+
+    #[test]
+    fn a_client_that_stops_reading_loses_the_answer_and_then_its_connection() {
+        let det = DeterministicEffects::new(Seed(11), FaultPlan::empty()).unwrap();
+        det.block_on(async {
+            let held = Arc::new(());
+            let cursor = Arc::downgrade(&held);
+            let connection = AnswerConnection::default();
+            let mut body = fenced(
+                http::Response::new(Body::new(Rows(held))), Arc::new(StreamEgress::default()), connection.clone(),
+            ).into_body();
+            for _ in 0..3 {
+                assert!(first_frame(&mut body).await.unwrap().is_ok());
+                tokio::time::sleep(UNPULLED - WATCHED_EVERY).await;
+            }
+            assert!(cursor.upgrade().is_some(), "a slow client keeps its answer");
+
+            tokio::time::sleep(2 * WATCHED_EVERY + Duration::from_secs(1)).await;
+            assert!(cursor.upgrade().is_none(), "the answer left while its client pulled nothing");
+            assert!(!connection.ended().is_cancelled());
+            tokio::time::sleep(UNSENT + WATCHED_EVERY).await;
+            assert!(connection.ended().is_cancelled(), "what HTTP/2 had taken left with the connection");
+            assert!(first_frame(&mut body).await.unwrap().is_err());
         });
     }
 }

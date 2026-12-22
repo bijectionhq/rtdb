@@ -175,12 +175,33 @@
     },
     {
       "paths": [
+        "rust/crates/query/src/context.rs",
+        "rust/crates/query/src/context/held_judgement.rs"
+      ],
+      "require": {
+        "an execution that holds rows runs only while its guard keeps serving them": "async fn read_before_cutoff[\\s\\S]*?let work = self\\.delivery\\.while_served\\(&self\\.cancellation, work\\);\\s*let work = self\\.owner_cancellation",
+        "a held read is dropped once no judgement has served it for a delivery window": "pub const UNJUDGED: Duration = Duration::from_secs\\(30\\);[\\s\\S]*?let Some\\(end\\) = last\\.until\\(Self::UNJUDGED, self\\.monotonic\\.as_ref\\(\\)\\) else \\{ return Err\\(unjudged\\(\\)\\) \\};\\s*let outcome = match select\\(pin!\\(check\\), self\\.monotonic\\.sleep_until\\(end\\)\\)\\.await \\{[\\s\\S]*?Err\\(error\\) if erased\\(&error\\) => Err\\(error\\),[\\s\\S]*?const _: \\(\\) = assert!\\(HeldJudgement::UNJUDGED\\.as_micros\\(\\) \\* 3 <= EraseInflight::DELIVERY_MARGIN\\.as_micros\\(\\) \\* 2\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/pgwire/src/connection.rs",
+        "rust/crates/pgwire/src/protocol.rs"
+      ],
+      "require": {
+        "a connection that waits for its client judges what it holds for it": "let held_until = protocol\\.held_until\\(\\);[\\s\\S]*?let release = protocol\\.release_held\\(",
+        "a held portal and an open transaction's read both go once their judgement refuses": "if read\\.judge_held\\(\\)\\.await\\.is_err\\(\\) \\{ self\\.portals\\.remove\\(&name\\); \\}\\s*\\}\\s*if self\\.session\\.state\\(\\)\\.held_read_judged_until\\(\\)[\\s\\S]*?self\\.session\\.state_mut\\(\\)\\.judge_held_read\\(\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/grpc/src/egress.rs",
         "rust/crates/grpc/src/router.rs"
       ],
       "require": {
-        "every frame of a call's body is checked against its stream's egress before and after it is produced": "if let Err\\(error\\) = this\\.gate\\.check\\(cx\\) \\{\\s*return this\\.lapse\\(error\\);\\s*\\}\\s*let frame = ready!\\(Pin::new\\(&mut this\\.body\\)\\.poll_frame\\(cx\\)\\);\\s*if frame\\.is_some\\(\\) && let Err\\(error\\) = this\\.gate\\.check\\(cx\\) \\{\\s*return this\\.lapse\\(error\\);\\s*\\}",
-        "the router serves every call under an answer egress of its own and fences its body": "let egress = Arc::new\\(StreamEgress::default\\(\\)\\);\\s*request\\.extensions_mut\\(\\)\\.insert\\(Arc::clone\\(&egress\\)\\);\\s*let call = service\\.call\\(request\\.map\\(Body::new\\)\\);\\s*Box::pin\\(async move \\{ call\\.await\\.map\\(\\|response\\| crate::egress::fenced\\(response, egress\\)\\) \\}\\)"
+        "every frame of a call's body is checked against its stream's egress before and after it is produced": "if let Err\\(error\\) = this\\.gate\\.check\\(cx\\) \\{\\s*return this\\.lapse\\(error\\);\\s*\\}\\s*[\\s\\S]*?let polled = Pin::new\\(body\\)\\.poll_frame\\(cx\\);[\\s\\S]*?let frame = ready!\\(polled\\);\\s*if frame\\.is_some\\(\\) && let Err\\(error\\) = this\\.gate\\.check\\(cx\\) \\{\\s*return this\\.lapse\\(error\\);\\s*\\}",
+        "the router serves every call under an answer egress of its own and fences its body": "let egress = Arc::new\\(StreamEgress::default\\(\\)\\);\\s*request\\.extensions_mut\\(\\)\\.insert\\(Arc::clone\\(&egress\\)\\);\\s*let call = service\\.call\\(request\\.map\\(Body::new\\)\\);\\s*Box::pin\\(async move \\{ call\\.await\\.map\\(\\|response\\| crate::egress::fenced\\(response, egress, connection\\)\\) \\}\\)",
+        "an answer its client stopped reading leaves without being polled, and its connection after it": "let Ok\\(mut held\\) = answer\\.try_lock\\(\\) else \\{ continue \\};\\s*let Some\\(since\\) = held\\.unpulled else \\{ continue \\};\\s*if since\\.elapsed\\(\\) < UNPULLED && !egress\\.has_lapsed\\(\\) \\{\\s*continue;\\s*\\}\\s*egress\\.close\\(\\);\\s*let unread = held\\.body\\.take\\(\\);[\\s\\S]*?tokio::time::sleep\\(UNSENT\\)\\.await;\\s*connection\\.0\\.cancel\\(\\);[\\s\\S]*?if frame\\.is_some\\(\\) \\{\\s*this\\.watch\\.get_or_insert_with\\(\\|\\| AbortOnDropHandle::new\\(tokio::spawn\\(\\s*drop_unread\\("
       }
     },
     {

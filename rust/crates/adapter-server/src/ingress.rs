@@ -102,9 +102,12 @@ impl RoutedIngress {
         let remote = stream.peer_addr().as_tcp();
         let hint: Arc<str> = format!("{}:{}", stream.server_name().unwrap_or_default(), stream.peer_addr()).into();
         let socket = TokioIo::new(stream);
+        let connection = rtdb_grpc::egress::AnswerConnection::default();
+        let ended = connection.ended().clone();
         // HTTP/2 can poll each forwarding path on a separate task; each forwarded call is fenced by its own egress.
         let service = service_fn(move |request| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
             let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), Arc::new(StreamEgress::default()));
+            let connection = connection.clone();
             Box::pin(async move {
                 let verb = Verb::from_path(request.uri().path());
                 let sent = Arc::new(AtomicBool::new(false));
@@ -112,11 +115,13 @@ impl RoutedIngress {
                 let response = response.unwrap_or_else(|status| {
                     rtdb_grpc::status::map_status(ingress_refusal(verb, status, sent.load(Ordering::SeqCst))).into_http()
                 });
-                Ok(rtdb_grpc::egress::fenced(response, fence))
+                Ok(rtdb_grpc::egress::fenced(response, fence, connection))
             })
         });
-        http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
-            .max_header_list_size(8192).serve_connection(socket, service).await
+        let serving = http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
+            .max_header_list_size(8192).serve_connection(socket, service);
+        // Dropping the connection drops every frame still queued on it.
+        ended.run_until_cancelled(serving).await.unwrap_or(Ok(()))
             .map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))
     }
 

@@ -1,7 +1,9 @@
 mod admission;
+mod held_judgement;
 mod snapshot;
 
 pub use admission::{QueryAdmission, QueryBinding, QueryHost};
+pub use held_judgement::HeldJudgement;
 pub use snapshot::{CatalogSnapshot, DatabaseSnapshot};
 pub(crate) use snapshot::authorization_catalog_unavailable;
 
@@ -236,6 +238,7 @@ pub enum Unguarded {
 struct QueryDelivery {
     plaintext: Arc<PlaintextView>,
     guard: DeliveryGuard,
+    held: Arc<HeldJudgement>,
 }
 
 impl QueryDelivery {
@@ -246,16 +249,26 @@ impl QueryDelivery {
         check_cancellation(cancellation, owner)?;
         let mut grant = owner.run_until_cancelled(cancellation.run_until_cancelled(self.plaintext.grant()))
             .await.flatten().ok_or_else(cancelled)??;
-        if let DeliveryGuard::Judged(guard) = &self.guard
-            && let Some(permit) = owner.run_until_cancelled(guard.release_hold(cancellation))
-                .await.ok_or_else(cancelled)??
-        {
-            grant = grant.with_release_hold(permit);
+        if let DeliveryGuard::Judged(guard) = &self.guard {
+            let began = self.held.begins();
+            let permit = owner.run_until_cancelled(guard.release_hold(cancellation)).await.ok_or_else(cancelled)??;
+            self.held.served(began);
+            if let Some(permit) = permit { grant = grant.with_release_hold(permit); }
         }
         if let Some(lease) = lease { lease.check()?; }
         check_cancellation(cancellation, owner)?;
         grant.check()?;
         Ok(grant)
+    }
+
+    /// Runs `work`, which holds rows of the read, while the guard keeps serving the read.
+    async fn while_served<T>(
+        &self, cancellation: &CancellationToken, work: impl std::future::Future<Output = Result<T>>,
+    ) -> Result<T> {
+        match &self.guard {
+            DeliveryGuard::Judged(guard) => self.held.while_served(work, || guard.check(cancellation)).await,
+            DeliveryGuard::Unguarded(_) => work.await,
+        }
     }
 }
 
@@ -321,8 +334,9 @@ impl QueryContext {
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = statement_instant(current_time, pinned);
         let monotonic = host.monotonic.clone().unwrap_or_else(|| Arc::clone(catalog.monotonic()));
+        let held = Arc::new(HeldJudgement::new(Arc::clone(&monotonic)));
         let plaintext = PlaintextView::new(Arc::clone(&memory), monotonic, host.wall.clone());
-        let delivery = QueryDelivery { plaintext, guard: delivery_guard };
+        let delivery = QueryDelivery { plaintext, guard: delivery_guard, held };
         let Observation { observer, tracer, parent, application_name, cpu } = observation;
         let mut tracing = QueryTracing { observer, tracer, parent, application_name: None };
         if tracing.query_tracer().is_some() {
@@ -446,6 +460,7 @@ impl QueryContext {
     }
 
     async fn read_before_cutoff<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+        let work = self.delivery.while_served(&self.cancellation, work);
         let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
         let completed = if let Some(lease) = self.catalog.read_lease() {
             lease.run_before_cutoff(self.effective_monotonic().as_ref(), work).await?
@@ -512,6 +527,19 @@ impl QueryContext {
     /// An idle transport must release buffered results and their ordered catalog hold by this cutoff.
     pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
         self.catalog.read_lease().and_then(|lease| lease.provider_cutoff())
+    }
+
+    /// When an idle transport must judge the read it holds again ([`Self::judge_held`]).
+    pub fn judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
+        matches!(self.delivery.guard, DeliveryGuard::Judged(_)).then(|| self.delivery.held.next())
+    }
+
+    /// Whether the read may still be held; an error says that its rows must go now.
+    pub async fn judge_held(&self) -> Result<()> {
+        match &self.delivery.guard {
+            DeliveryGuard::Judged(guard) => self.delivery.held.judge(guard.check(&self.cancellation)).await,
+            DeliveryGuard::Unguarded(_) => Ok(()),
+        }
     }
 
     pub async fn retain_wire_scope(&self, until: logkeeper_contract::effects::Tick) -> Result<()> {

@@ -79,6 +79,13 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         }
         self.live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
     }
+    /// Every value whose lease is live, without renewing any.
+    pub fn live(&self) -> Vec<Arc<V>> {
+        self.entries.lock().expect("lease lock").values().filter_map(|entry| match entry {
+            Entry::Live(live) => Some(Arc::clone(&live.value)),
+            Entry::Expired { .. } => None,
+        }).collect()
+    }
     pub fn sweep(&self) {
         let now = (self.clock)();
         self.entries.lock().expect("lease lock").retain(|_, entry| {

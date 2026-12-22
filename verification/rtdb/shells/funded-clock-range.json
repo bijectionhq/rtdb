@@ -60,7 +60,7 @@
         "rust/crates/session/src/connection/placed_write.rs"
       ],
       "require": {
-        "the attachment seals its recorded reads at the original linearizable cut": "(?s)let read = driver\\.query\\(\\).write_read\\(cancellation\\)\\.await\\?;\\s*let batch = database\\.open_batch\\(read, now, options, visibility\\.clone\\(\\)\\)\\?;.*?let \\(catalog_effects, row_effects, evidence\\) = database\\.finish_batch\\(batch\\)\\.await\\?\\.into_parts\\(\\);.*?authority\\.seal_claim\\(&evidence\\)",
+        "the attachment seals its recorded reads at the original linearizable cut": "(?s)let read = driver\\.query\\(\\).write_read\\(cancellation\\)\\.await\\?;\\s*let inflight = InflightBasis::of\\(&read\\);\\s*let batch = database\\.open_batch\\(read, now, options, visibility\\.clone\\(\\)\\)\\?;.*?let \\(catalog_effects, row_effects, evidence\\) = database\\.finish_batch\\(batch\\)\\.await\\?\\.into_parts\\(\\);.*?authority\\.seal_claim\\(&evidence\\)",
         "the claim is sealed from the recorded evidence": "let \\(catalog_effects, row_effects, evidence\\) = database\\.finish_batch\\(batch\\)\\.await\\?\\.into_parts\\(\\);\\s*let ops = ResolvedEffects::from\\(\\(catalog_effects, row_effects\\)\\);\\s*let authority = database\\.serving\\(\\).placed\\(\\).read_tokens\\(\\);\\s*let claim = cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(&evidence\\)\\)"
       }
     },

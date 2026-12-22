@@ -411,6 +411,16 @@ impl StatementRead {
         self.0.retention_deadline()
     }
 
+    /// When a transport that holds an answer of this read must judge it again ([`Self::judge_held`]).
+    pub fn judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
+        self.0.judged_until()
+    }
+
+    /// Whether a transport may still hold an answer of this read; an error says that its rows must go now.
+    pub async fn judge_held(&self) -> Result<()> {
+        self.0.judge_held().await
+    }
+
     pub fn timezone(&self) -> &str {
         &self.0.timezone
     }
@@ -939,6 +949,11 @@ impl ResultCursor {
 
     pub fn retention_deadline(&self) -> Option<logkeeper_contract::effects::Tick> {
         self.0.context().retention_deadline()
+    }
+
+    /// When a transport that holds this cursor must judge its read again ([`StatementRead::judge_held`]).
+    pub fn judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
+        self.0.context().judged_until()
     }
 
     pub async fn next_batch(&mut self) -> Result<Option<FundedBatch>> {

@@ -234,6 +234,12 @@ impl Service {
         self.0.sessions.sweep(); self.0.transactions.sweep(); self.0.prepared.sweep();
         self.publish();
     }
+    /// Lets go of the snapshot of every transaction whose read misses an erase that has run out, whether or not its
+    /// client ever calls again.
+    pub async fn judge_held_reads(&self) {
+        let transactions = self.0.transactions.live();
+        futures::future::join_all(transactions.iter().map(|transaction| transaction.connection.judge_held_read())).await;
+    }
     pub fn close(&self) {
         self.0.cancellation.cancel();
         self.0.prepared.close(); self.0.transactions.close(); self.0.sessions.close();

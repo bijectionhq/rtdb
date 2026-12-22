@@ -18,7 +18,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
 use tonic::{service::Routes, transport::server::Connected};
 
-use crate::{origin::{CellIngressConnection, RequestOrigin}, router::GrpcPathRouter};
+use crate::{egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, router::GrpcPathRouter};
 
 #[derive(Clone)]
 pub(crate) struct ConnectionExtensions(pub http::Extensions);
@@ -119,10 +119,13 @@ impl<S> Clone for ConnectionIngress<S> {
 
 impl<S> ConnectionIngress<S> {
     fn serve(&self, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+        let connection = AnswerConnection::under(&self.cancellation);
+        let ended = connection.ended().clone();
         extensions.insert(origin);
+        extensions.insert(connection);
         self.connections.try_send(ConnectionIo {
             stream,
-            cancellation: Box::pin(self.cancellation.clone().cancelled_owned()),
+            ended: Box::pin(ended.cancelled_owned()),
             extensions: ConnectionExtensions(extensions),
             opening: Some((Box::pin(tokio::time::sleep(OPENING)), PREFACE)),
         }).map_err(|_| network("The gRPC listener cannot accept this connection"))
@@ -162,7 +165,8 @@ where
 
 struct ConnectionIo<S> {
     stream: S,
-    cancellation: Pin<Box<dyn Future<Output = ()> + Send>>,
+    /// The listener stopped, or an answer of the connection was dropped before its client read it.
+    ended: Pin<Box<dyn Future<Output = ()> + Send>>,
     extensions: ConnectionExtensions,
     /// The deadline of the connection preface and the bytes of it still to come, until it has arrived.
     opening: Option<(Pin<Box<tokio::time::Sleep>>, usize)>,
@@ -178,8 +182,8 @@ impl<S> Connected for ConnectionIo<S> {
 
 impl<S> ConnectionIo<S> {
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
-        if self.cancellation.as_mut().poll(cx).is_ready() {
-            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "gRPC listener stopped"));
+        if self.ended.as_mut().poll(cx).is_ready() {
+            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "The gRPC connection ended"));
         }
         Ok(())
     }

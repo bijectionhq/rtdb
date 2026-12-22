@@ -13,7 +13,7 @@ use rtdb_adapter_api::pool_relay::{authorized_pool_feature, ingress_only_path};
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
-use crate::{admission::AdmittedService, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::ConnectionExtensions};
+use crate::{admission::AdmittedService, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::ConnectionExtensions};
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
@@ -79,10 +79,11 @@ where
             .and_then(|(name, _)| self.services.get(name));
         match service.cloned() {
             Some(mut service) => {
+                let connection = request.extensions_mut().remove::<AnswerConnection>().unwrap_or_default();
                 let egress = Arc::new(StreamEgress::default());
                 request.extensions_mut().insert(Arc::clone(&egress));
                 let call = service.call(request.map(Body::new));
-                Box::pin(async move { call.await.map(|response| crate::egress::fenced(response, egress)) })
+                Box::pin(async move { call.await.map(|response| crate::egress::fenced(response, egress, connection)) })
             }
             None => Box::pin(async {
                 let status = rtdb_wire::grpc::anomaly(Anomaly::from_code(
