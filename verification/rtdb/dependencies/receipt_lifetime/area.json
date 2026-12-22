@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images.",
   "flags": [
     "--edition",
     "2024",
@@ -250,8 +250,28 @@
     "proof::storage::finish": "verification/verus/receipt_visibility/storage.rs",
     "proof::storage::logged": "verification/verus/receipt_visibility/storage.rs",
     "proof::storage::empty_writers": "verification/verus/receipt_visibility/storage.rs",
-    "proof::recorded::Origin::write": "rust/crates/tx/src/transact/recorded.rs",
-    "proof::recorded::Origin::read_time": "rust/crates/tx/src/transact/recorded.rs"
+    "proof::recorded::Origin::read_time": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::answer::Decision::append_decision": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer::Decision::decision_size": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::size": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::header": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::adapter_size": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::evidence": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::append_adapter": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::deadlines_size": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::append_deadlines": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::Writer::receipt_len": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::Writer::append": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::Writer::write": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::failed_guards::Packed::len": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::failed_guards::Packed::append": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::answer::parts": "rust/crates/tx/src/transact/answer.rs",
+    "proof::submessage::next_row": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::prefix_bound": "rust/crates/value/src/submessage.rs",
+    "proof::storage::stored": "verification/verus/receipt_visibility/storage.rs",
+    "alloc::vec::Vec::length": "verification/verus/receipt_visibility/storage.rs",
+    "alloc::vec::Vec::emit": "verification/verus/receipt_visibility/storage.rs",
+    "proof::answer::open_decision": "rust/crates/tx/src/transact/answer.rs"
   },
   "controls": {
     "truncate": {
@@ -1863,7 +1883,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/answer.rs",
-          "function": "split",
+          "function": "open_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1954,7 +1974,7 @@
       ]
     },
     "declare_repeat": {
-      "defect": "A repeated guard reaches the generated writer.",
+      "defect": "A repeated guard reaches the answer writer.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/failed_guards.rs",
@@ -1975,15 +1995,15 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/failed_guards.rs",
-          "find": "encoded.push(next as u64);",
-          "replace": "encoded.push(0);"
+          "find": "varint::append(out, next as u64);",
+          "replace": "varint::append(out, 0);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/failed_guards.rs",
-          "function": "declare",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "append",
+          "category": "assertion failed"
         }
       ]
     },
@@ -2149,26 +2169,16 @@
       "defect": "Start the answer at the outer prefix without appending the origin.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "find": "self.append(&mut started);",
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "origin.append(&mut started);",
           "replace": "started.push(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "function": "write",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
           "function": "write",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "function": "write",
-          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         }
       ]
     },
@@ -2176,19 +2186,14 @@
       "defect": "Preserve the origin while dropping the complete answer.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "find": "let complete = write(started)?;",
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "let complete = self.append(started)?;",
           "replace": "let complete = started;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "function": "write",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
           "function": "write",
           "category": "assertion failed"
         }
@@ -2208,6 +2213,232 @@
           "file": "rust/crates/tx/src/transact/recorded.rs",
           "function": "encode_record",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "uncharged_header": {
+      "defect": "Omit the field tag from every size.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "len.checked_add(1 + varint::encoded_len(len as u64))",
+          "replace": "len.checked_add(varint::encoded_len(len as u64))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_outcome_tag": {
+      "defect": "Publish the decision at the adapter tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "header(out, 34, self.decision_size()?);",
+          "replace": "header(out, 66, self.decision_size()?);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append_decision",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "otherwise_as_then": {
+      "defect": "Use the success tag for a failed guard list.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "header(out, 18, size(failed.len())?);",
+          "replace": "header(out, 10, size(failed.len())?);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append_decision",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "no_refusal_details": {
+      "defect": "Drop the refusal detail bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "submessage::append(out, 18, details.as_slice());",
+          "replace": "submessage::append(out, 18, &[]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append_decision",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "zero_refusal": {
+      "defect": "Accept a refusal with an unspecified code.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "if *code <= 0 { return None; }",
+          "replace": "if *code < 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "decision_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_adapter": {
+      "defect": "Forget the length of the adapter envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "    size(size(n)?)",
+          "replace": "    size(n)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "adapter_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_adapter_tag": {
+      "defect": "Write a recorded refusal under the applied tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "Some(Adapter::Refused(body)) => evidence(out, 18, body)",
+          "replace": "Some(Adapter::Refused(body)) => evidence(out, 10, body)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append_adapter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_deadline_header": {
+      "defect": "Count only the body of a cancelled deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "total.checked_add(size(rows[i].length())?)?",
+          "replace": "total.checked_add(rows[i].length())?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "deadlines_size",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "deadline_tag": {
+      "defect": "Write an adapter field for a cancelled deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "header(out, 74, row.length());",
+          "replace": "header(out, 66, row.length());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append_deadlines",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "forget_replay_charge": {
+      "defect": "Omit the replay value from the declared size.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "size(self.outcome.decision_size()?)?.checked_add(2)?",
+          "replace": "size(self.outcome.decision_size()?)?.checked_add(1)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "receipt_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_replay_bit": {
+      "defect": "Erase the recorded replay bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "out.push(self.replayed as u8);",
+          "replace": "out.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unsigned_erasure": {
+      "defect": "Treat a signed erasure timestamp as an unsigned word.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "varint::append(&mut out, varint::zigzag(time));",
+          "replace": "varint::append(&mut out, time as u64);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "small_guards": {
+      "defect": "Reserve one byte for every ordinal even when it needs multiple.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "encoded += varint::encoded_len(next as u64) as u128;",
+          "replace": "encoded += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "declare",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

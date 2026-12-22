@@ -912,6 +912,7 @@ rust/crates/tx/src/transact/answer.rs	receipt_visibility	verus	keep	r-w1-core	Bi
 rust/crates/tx/src/transact/decide.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/failed_guards.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transaction_api/settlement.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/tx/src/transact/answer_writer.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/typed/src/judge/judge_step.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/history/src/basis/interval.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
@@ -1840,6 +1841,7 @@ rust/crates/tx/src/transact/answer.rs	receipt_lifetime	verus	keep	r-w1-log-link	
 rust/crates/tx/src/transact/decide.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/failed_guards.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transaction_api/settlement.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/tx/src/transact/answer_writer.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/verus/restore_spans/lookup.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/history/src/basis/interval.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

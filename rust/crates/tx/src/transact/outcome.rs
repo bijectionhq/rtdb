@@ -205,8 +205,15 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
     with_extension(&tx.receipt, encoded)
 }
 
-/// Lay out the identity once for both owners, borrowing the original retry key.
-/// The generated encoder receives only fields after the authenticated origin.
+// The nested adapter and deadline messages remain generated. Their
+// byte counts and writes are the leaf contracts of the answer proof.
+impl<M: Message> answer_writer::Nested for M {
+    fn length(&self) -> usize { self.encoded_len() }
+    fn emit(&self, out: &mut Vec<u8>) { self.encode_raw(out); }
+}
+
+/// Both durable owners borrow the key and any failed guard ordinals.
+/// Only the retained row carries adapter evidence alongside the outcome.
 pub(super) fn receipt_writer(
     receipt: &Receipt, include_adapter: bool,
 ) -> Result<(usize, impl FnOnce(Vec<u8>) -> Option<Vec<u8>> + '_)> {
@@ -216,24 +223,33 @@ pub(super) fn receipt_writer(
         position: receipt.basis.position(),
         time: receipt.system_time.0,
     };
-    let answer = answer_message(receipt, include_adapter)?;
-    let length = origin.len(answer.encoded_len()).ok_or_else(|| {
+    check_adapter_receipt(receipt)?;
+    let answer = answer_writer::Writer {
+        outcome: decision(&receipt.outcome)?,
+        replayed: receipt.replayed,
+        erasure: receipt.erasure.map(|time| time.0),
+        adapter: if include_adapter { receipt.adapter.as_ref().map(adapter_message).transpose()? } else { None },
+        cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
+    };
+    let length = answer.receipt_len(origin).ok_or_else(|| {
         Anomaly::from_code(crate::errors::RECORD_ENCODING, "The receipt exceeds this platform's size limit")
     })?;
-    Ok((length, move |bytes| origin.write(bytes, |mut bytes| {
-        answer.encode(&mut bytes).ok()?;
-        Some(bytes)
-    })))
+    Ok((length, move |bytes| answer.write(origin, bytes)))
 }
 
 /// Independent schema encoding for byte comparisons in the regression suite.
 #[cfg(test)]
 pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
+    check_adapter_receipt(receipt)?;
     Ok(proto::Receipt {
         key: Some(receipt.key.as_bytes().to_vec()),
         basis: Some(family::cut(receipt.basis)),
         system_time: Some(receipt.system_time.0),
-        ..answer_message(receipt, true)?
+        outcome: Some(outcome(&receipt.outcome)?),
+        replayed: Some(receipt.replayed),
+        erasure: receipt.erasure.map(|time| time.0),
+        adapter: receipt.adapter.as_ref().map(evidence).transpose()?,
+        cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
     })
 }
 
@@ -251,18 +267,6 @@ pub(super) fn check_adapter_receipt(receipt: &Receipt) -> Result<()> {
             if !error.prior_use_unknown() && error.code == adapter_resolve::recorded_refusal(cause).code => Ok(()),
         _ => Err(invalid_record().with_prior_use_unknown()),
     }
-}
-
-fn answer_message(receipt: &Receipt, include_adapter: bool) -> Result<proto::Receipt> {
-    check_adapter_receipt(receipt)?;
-    Ok(proto::Receipt {
-        key: None, basis: None, system_time: None,
-        outcome: Some(outcome(&receipt.outcome)?),
-        replayed: Some(receipt.replayed),
-        erasure: receipt.erasure.map(|time| time.0),
-        adapter: if include_adapter { receipt.adapter.as_ref().map(evidence).transpose()? } else { None },
-        cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
-    })
 }
 
 /// Open the exact origin once. A second key, basis or timestamp cannot replace it.
@@ -375,14 +379,27 @@ pub(super) fn record_plain_refusal(error: &Anomaly) -> Result<Outcome> {
     Ok(Outcome::Refused { error: decode_refusal(code, &details)? })
 }
 
+fn decision(outcome: &Outcome) -> Result<answer::Decision<Vec<u8>, failed_guards::Packed<'_>>> {
+    use answer::Decision;
+    Ok(match outcome {
+        Outcome::Then => Decision::Then,
+        Outcome::Otherwise { failed } => Decision::Otherwise(failed_guards::declare(failed).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::RECORD_ENCODING, "Otherwise requires encodable failed guards in strictly increasing order")
+        })?),
+        Outcome::Refused { error } => {
+            let (code, details) = encode_refusal(error)?;
+            Decision::Refused { code, details }
+        }
+    })
+}
+
+#[cfg(test)]
 fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
     use proto::outcome::Kind;
     let kind = match outcome {
         Outcome::Then => Kind::Then(proto::Empty {}),
         Outcome::Otherwise { failed } => Kind::Otherwise(proto::outcome::Otherwise {
-            failed: failed_guards::declare(failed).ok_or_else(|| Anomaly::from_code(
-                crate::errors::RECORD_ENCODING, "Otherwise requires failed guards in strictly increasing order",
-            ))?,
+            failed: failed.iter().map(|&i| i as u64).collect(),
         }),
         Outcome::Refused { error } => {
             let (code, details) = encode_refusal(error)?;
@@ -403,8 +420,8 @@ fn outcome_of(outcome: answer::Decision<&[u8], Vec<usize>>) -> Result<Outcome> {
 
 /// Recorded adapter evidence. A validation and an unrecorded refusal answer at the head and are never stored, and a
 /// regressed history is never recorded: each is refused.
-fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
-    use proto::adapter_evidence::Kind;
+fn adapter_message(evidence: &Evidence) -> Result<answer::Adapter<proto::adapter_evidence::Applied, proto::AdapterRefusal>> {
+    use answer::Adapter as Kind;
     let kind = match evidence {
         Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
@@ -421,6 +438,16 @@ fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
         Evidence::Validated { .. } | Evidence::Unrecorded(_) => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "Only a recorded adapter outcome is stored"));
         }
+    };
+    Ok(kind)
+}
+
+#[cfg(test)]
+fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
+    use proto::adapter_evidence::Kind;
+    let kind = match adapter_message(evidence)? {
+        answer::Adapter::Applied(body) => Kind::Applied(body),
+        answer::Adapter::Refused(body) => Kind::Refused(body),
     };
     Ok(proto::AdapterEvidence { kind: Some(kind) })
 }
@@ -692,6 +719,18 @@ mod tests {
     use super::*;
     use rtdb_typed::submit::{AddResult, Branch, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited, SubmitSite};
 
+    fn check_owner_writers(stored: &Receipt) {
+        for include_adapter in [false, true] {
+            let mut reference = receipt(stored).unwrap();
+            if !include_adapter { reference.adapter = None; }
+            let expected = reference.encode_to_vec();
+            let prefix = vec![0xfe, 0x01, 0x80];
+            let (n, write) = receipt_writer(stored, include_adapter).unwrap();
+            assert_eq!(n, expected.len());
+            assert_eq!(write(prefix.clone()).unwrap(), [prefix, expected].concat());
+        }
+    }
+
     #[test]
     fn every_declared_receipted_refusal_preserves_its_code_and_context() {
         let codes = REFUSAL_CODES.iter().map(|(_, code)| code.clone())
@@ -700,6 +739,7 @@ mod tests {
         for code in codes {
             let error = Anomaly::from_code(code, "a definite refusal").with_context("before", 12.into());
             let original = Outcome::Refused { error: error.clone() };
+            check_owner_writers(&Receipt { outcome: original.clone(), ..record(Vec::new(), Metadata::default()).receipt });
             let stored = outcome(&original).unwrap();
             assert!(matches!(stored.kind, Some(proto::outcome::Kind::RecordedRefusal(_))));
             assert_eq!(outcome_of(answer::outcome(&stored.encode_to_vec()).unwrap()).unwrap(), original);
@@ -709,8 +749,9 @@ mod tests {
 
     #[test]
     fn only_a_single_packed_list_of_ordered_failures_selects_otherwise() {
-        for failed in [vec![0], vec![1, 127, 128, 16_383, 16_384, usize::MAX]] {
+        for failed in [vec![0], vec![1, 127, 128, 16_383, 16_384, usize::MAX], (0..256).collect()] {
             let original = Outcome::Otherwise { failed };
+            check_owner_writers(&Receipt { outcome: original.clone(), ..record(Vec::new(), Metadata::default()).receipt });
             let stored = outcome(&original).unwrap().encode_to_vec();
             assert_eq!(outcome_of(answer::outcome(&stored).unwrap()).unwrap(), original);
         }
@@ -720,7 +761,7 @@ mod tests {
                     failed: failed.iter().map(|&i| i as u64).collect(),
                 })),
             };
-            assert!(outcome(&Outcome::Otherwise { failed }).is_err());
+            assert!(super::decision(&Outcome::Otherwise { failed }).is_err());
             assert!(answer::outcome(&wire.encode_to_vec()).is_none());
         }
         for invalid in [
@@ -1185,6 +1226,12 @@ mod tests {
             address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
             armed: rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
         });
+        check_owner_writers(&stored);
+        stored.cancelled_deadlines.push(rtdb_typed::submit::CancelledDeadline {
+            address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"also-gone") }, role: "owner".into() },
+            armed: rtdb_history::row_deadline::Armed { at_micros: 8, event_id: uuid::Uuid::from_u128(7) },
+        });
+        check_owner_writers(&stored);
         assert_eq!(receipt_of(&receipt(&stored).unwrap().encode_to_vec(), None, &rtdb_format::log_record::AlignedRecordFacts).unwrap(), stored);
     }
 
@@ -1245,6 +1292,7 @@ mod tests {
                 _ => Outcome::Then,
             };
             let stored = Receipt { outcome, adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
+            check_owner_writers(&stored);
             let mut contradictory = receipt(&stored).unwrap();
             contradictory.outcome = Some(super::outcome(&Outcome::Otherwise { failed: vec![0] }).unwrap());
             assert!(receipt_of(&contradictory.encode_to_vec(), None, &rtdb_format::log_record::AlignedRecordFacts).is_err());

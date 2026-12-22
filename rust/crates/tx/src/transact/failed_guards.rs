@@ -62,19 +62,11 @@ pub(super) proof fn valid_iff(indices: Seq<usize>)
     }
 }
 
-pub(super) open spec fn words(indices: Seq<usize>) -> Seq<u64> {
-    indices.map_values(|i: usize| i as u64)
-}
-
-pub(super) open spec fn packed(values: Seq<u64>) -> Seq<u8>
-    decreases values.len(),
+pub(super) open spec fn bytes(indices: Seq<usize>) -> Seq<u8>
+    decreases indices.len(),
 {
-    if values.len() == 0 { Seq::empty() }
-    else { packed(values.drop_last()) + varint::bytes(values.last()) }
-}
-
-pub(super) open spec fn bytes(indices: Seq<usize>) -> Seq<u8> {
-    packed(words(indices))
+    if indices.len() == 0 { Seq::empty() }
+    else { bytes(indices.drop_last()) + varint::bytes(indices.last() as u64) }
 }
 
 proof fn extend(seen: Seq<usize>, next: usize)
@@ -83,8 +75,7 @@ proof fn extend(seen: Seq<usize>, next: usize)
         bytes(seen.push(next)) == bytes(seen) + varint::bytes(next as u64),
 {
     assert(seen.push(next).drop_last() =~= seen);
-    assert(words(seen.push(next)).drop_last() =~= words(seen));
-    assert(words(seen.push(next)).last() == next as u64);
+    assert(seen.push(next).last() == next);
 }
 
 spec fn scan(input: Seq<u8>, seen: Seq<usize>) -> Option<Seq<usize>>
@@ -138,21 +129,38 @@ pub(super) proof fn recover(indices: Seq<usize>)
 }
 }
 
-/// Check the resolver's ordering invariant while preparing the generated writer.
+/// The checked original ordinals and the exact size of their packed
+/// representation. No second vector of widened indices is needed.
+#[derive(Clone, Copy)]
+pub(super) struct Packed<'a> {
+    failed: &'a [usize],
+    len: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<'a> Packed<'a> {
+    pub(super) closed spec fn indices(self) -> Seq<usize> { self.failed@ }
+
+    pub(super) closed spec fn admitted(self) -> bool {
+        valid(self.indices()) && bytes(self.indices()).len() == self.len
+    }
+}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.is_some() == valid(failed@),
-    out matches Some(encoded) ==> encoded@ == words(failed@) &&
-        parse(packed(encoded@)) == Some(failed@),
+    out.is_some() == (valid(failed@) && bytes(failed@).len() <= usize::MAX),
+    out matches Some(p) ==> p.admitted() && p.indices() == failed@,
 ))]
-pub(super) fn declare(failed: &[usize]) -> Option<Vec<u64>> {
+pub(super) fn declare(failed: &[usize]) -> Option<Packed<'_>> {
     if failed.is_empty() { return None; }
-    let mut encoded = Vec::with_capacity(failed.len());
+    let mut encoded = 0u128;
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= failed.len(), !failed.is_empty(),
             ordered(failed@.take(i as int)),
-            encoded@ == words(failed@.take(i as int)),
+            encoded == bytes(failed@.take(i as int)).len(), encoded <= 10 * i,
         decreases failed.len() - i,
     ))]
     while i < failed.len() {
@@ -168,17 +176,57 @@ pub(super) fn declare(failed: &[usize]) -> Option<Vec<u64>> {
             if i > 0 { assert(start.last() == failed@[i - 1]); }
             extend(start, next);
             assert(start.push(next) =~= failed@.take(i + 1));
-            assert(words(start).push(next as u64) =~= words(start.push(next)));
         }
-        encoded.push(next as u64);
+        encoded += varint::encoded_len(next as u64) as u128;
         i += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(failed@.take(i as int) =~= failed@);
-        recover(failed@);
+    proof! { assert(failed@.take(i as int) =~= failed@); }
+    if encoded > usize::MAX as u128 { return None; }
+    Some(Packed { failed, len: encoded as usize })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> Packed<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.admitted(),
+        ensures out == bytes(self.indices()).len(), valid(self.indices()),
+    ))]
+    pub(super) fn len(self) -> usize { self.len }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires self.admitted(),
+        ensures final(out)@ == old(out)@ + bytes(self.indices()) &&
+            parse(bytes(self.indices())) == Some(self.indices()),
+    ))]
+    pub(super) fn append(self, out: &mut Vec<u8>) {
+        let mut i = 0;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            recover(self.indices());
+            assert(out@ =~= old(out)@ + bytes(self.indices().take(0)));
+        }
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= self.failed.len(),
+                out@ == old(out)@ + bytes(self.indices().take(i as int)),
+            decreases self.failed.len() - i,
+        ))]
+        while i < self.failed.len() {
+            let next = self.failed[i];
+            varint::append(out, next as u64);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let start = self.indices().take(i as int);
+                extend(start, next);
+                assert(start.push(next) =~= self.indices().take(i + 1));
+                assert(out@ =~= old(out)@ + bytes(self.indices().take(i + 1)));
+            }
+            i += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(self.indices().take(i as int) =~= self.indices()); }
     }
-    Some(encoded)
 }
 
 /// The entire packed field must decode. Do not truncate ordinals on a

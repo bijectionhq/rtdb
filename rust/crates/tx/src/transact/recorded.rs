@@ -221,24 +221,6 @@ impl<'a> Origin<'a> {
         }
     }
 
-    /// The answer writer sees the exact owner prefix followed by the
-    /// receipt's canonical origin. Its failure aborts the whole write.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(answer): Ghost<Option<Seq<u8>>>
-        requires submessage::writer(write, bytes@ + prefix(self.stamp()), answer),
-        ensures
-            out.is_some() == answer.is_some(),
-            out matches Some(b) ==> b@ == bytes@ + (prefix(self.stamp()) + answer.unwrap()),
-    ))]
-    pub(super) fn write<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>>(self, bytes: Vec<u8>, write: F) -> Option<Vec<u8>> {
-        let mut started = bytes;
-        self.append(&mut started);
-        let complete = write(started)?;
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(complete@ =~= bytes@ + (prefix(self.stamp()) + answer.unwrap())); }
-        Some(complete)
-    }
-
     /// Once the key and cut have been read, the following field can
     /// supply only the signed time and the bytes left for the answer.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

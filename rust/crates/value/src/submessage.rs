@@ -133,6 +133,28 @@ verus! {
         else { rows(tag, values.drop_last()) + bytes(tag, values.last()) }
     }
 
+    pub proof fn next_row(tag: u8, values: Seq<Seq<u8>>, i: int)
+        requires 0 <= i < values.len(),
+        ensures rows(tag, values.take(i + 1)) == rows(tag, values.take(i)) + bytes(tag, values[i]),
+    {
+        let next = values.take(i + 1);
+        assert(next.drop_last() =~= values.take(i));
+        assert(next.last() == values[i]);
+    }
+
+    pub proof fn prefix_bound(tag: u8, values: Seq<Seq<u8>>, i: int)
+        requires 0 <= i <= values.len(),
+        ensures rows(tag, values.take(i)).len() <= rows(tag, values).len(),
+        decreases values.len() - i,
+    {
+        if i == values.len() {
+            assert(values.take(i) =~= values);
+        } else {
+            next_row(tag, values, i);
+            prefix_bound(tag, values, i + 1);
+        }
+    }
+
     pub open spec fn scan(tag: u8, input: Seq<u8>, seen: Seq<Seq<u8>>) ->
         Option<(Seq<Seq<u8>>, Seq<u8>)>
         decreases input.len(),

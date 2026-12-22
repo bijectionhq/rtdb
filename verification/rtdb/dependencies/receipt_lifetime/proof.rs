@@ -21,6 +21,9 @@ mod failed_guards;
 #[path = "../../../../rust/crates/tx/src/transact/answer.rs"]
 mod answer;
 
+#[path = "../../../../rust/crates/tx/src/transact/answer_writer.rs"]
+mod answer_writer;
+
 #[path = "../../../../rust/crates/tx/src/transact/extension.rs"]
 mod extension;
 

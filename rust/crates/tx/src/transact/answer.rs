@@ -16,9 +16,9 @@ pub(super) enum Decision<B, G> {
     Refused { code: i32, details: B },
 }
 
-pub(super) enum Adapter<B> {
-    Applied(B),
-    Refused(B),
+pub(super) enum Adapter<A, R = A> {
+    Applied(A),
+    Refused(R),
 }
 
 #[cfg(verus_keep_ghost)]
@@ -255,21 +255,21 @@ impl<'a> Answer<'a> {
     }
 }
 
-spec fn erased(value: Option<i64>) -> Seq<u8> {
+pub(super) open spec fn erased(value: Option<i64>) -> Seq<u8> {
     match value {
         Some(time) => recorded::number(48, varint::encoded_signed(time)),
         None => Seq::empty(),
     }
 }
 
-spec fn carried(value: Option<Adapter<Seq<u8>>>) -> Seq<u8> {
+pub(super) open spec fn carried(value: Option<Adapter<Seq<u8>>>) -> Seq<u8> {
     match value {
         Some(a) => submessage::bytes(66, adapter_bytes(a)),
         None => Seq::empty(),
     }
 }
 
-spec fn bit(replayed: bool) -> Seq<u8> {
+pub(super) open spec fn bit(replayed: bool) -> Seq<u8> {
     seq![40u8, if replayed { 1u8 } else { 0u8 }]
 }
 
@@ -278,6 +278,12 @@ pub(super) closed spec fn bytes(f: Fields) -> Seq<u8> {
         (bit(f.replayed) +
             (erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines))))
 }
+
+pub(super) proof fn parts(f: Fields)
+    ensures bytes(f) == submessage::bytes(34, decision_bytes(f.outcome)) +
+        (bit(f.replayed) +
+            (erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines)))),
+{}
 
 spec fn flag(input: Seq<u8>) -> Option<(bool, Seq<u8>)> {
     if input.len() >= 2 && input[0] == 40 && input[1] <= 1 {
@@ -315,10 +321,20 @@ spec fn deadlines(input: Seq<u8>) -> Option<Seq<Seq<u8>>> {
     }
 }
 
-pub(super) closed spec fn parse(input: Seq<u8>) -> Option<Fields> {
+spec fn first(input: Seq<u8>) -> Option<(Decision<Seq<u8>, Seq<usize>>, Seq<u8>)> {
     match submessage::parse(input, 34) {
-        Some((branch, next)) => match (decision(branch), flag(next)) {
-            (Some(outcome), Some((replayed, after))) => match time(after) {
+        Some((branch, rest)) => match decision(branch) {
+            Some(outcome) => Some((outcome, rest)),
+            None => None,
+        },
+        None => None,
+    }
+}
+
+pub(super) closed spec fn parse(input: Seq<u8>) -> Option<Fields> {
+    match first(input) {
+        Some((outcome, next)) => match flag(next) {
+            Some((replayed, after)) => match time(after) {
                 Some((erasure, rest)) => match attachment(rest) {
                     Some((adapter, tail)) => match deadlines(tail) {
                         Some(cancelled_deadlines) => Some(Fields {
@@ -330,11 +346,21 @@ pub(super) closed spec fn parse(input: Seq<u8>) -> Option<Fields> {
                 },
                 None => None,
             },
-            _ => None,
+            None => None,
         },
         None => None,
     }
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.is_none() == first(input@).is_none(),
+    out matches Some((d, rest)) ==> first(input@) == Some((d.fields(), rest@)) &&
+        input@ == submessage::bytes(34, decision_bytes(d.fields())) + rest@ && declared(d.fields()),
+))]
+fn open_decision(input: &[u8]) -> Option<(Decision<&[u8], Vec<usize>>, &[u8])> {
+    let (branch, next) = submessage::split(input, 34)?;
+    Some((outcome(branch)?, next))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -401,8 +427,7 @@ fn cancelled(input: &[u8]) -> Option<Vec<&[u8]>> {
         declared(a.fields().outcome),
 ))]
 pub(super) fn split(input: &[u8]) -> Option<Answer<'_>> {
-    let (branch, next) = submessage::split(input, 34)?;
-    let outcome = outcome(branch)?;
+    let (outcome, next) = open_decision(input)?;
     let (replayed, after) = replay(next)?;
     let (erasure, rest) = erasure(after)?;
     let (adapter, tail) = attached(rest)?;
@@ -471,8 +496,6 @@ pub(super) proof fn recover(f: Fields)
     requires
         bytes(f).len() <= u64::MAX,
         declared(f.outcome),
-        forall|i: int| 0 <= i < f.cancelled_deadlines.len() ==>
-            #[trigger] f.cancelled_deadlines[i].len() <= u64::MAX,
     ensures parse(bytes(f)) == Some(f),
 {
     let rows = f.cancelled_deadlines;
@@ -483,6 +506,10 @@ pub(super) proof fn recover(f: Fields)
     submessage::appended(34, decision_bytes(f.outcome), replay);
     recover_decision(f.outcome);
     recover_replay(f.replayed, next);
+    assert forall|i: int| 0 <= i < rows.len() implies #[trigger] rows[i].len() <= u64::MAX by {
+        submessage::next_row(74, rows, i);
+        submessage::prefix_bound(74, rows, i + 1);
+    }
     recover_deadlines(rows);
     recover_attachment(f.adapter, tail);
     recover_erasure(f.erasure, rest);
@@ -495,10 +522,6 @@ pub(super) proof fn receipt_injective(x: recorded::Stamp, left: Fields, y: recor
         (recorded::prefix(x) + bytes(left)).len() <= u64::MAX,
         declared(left.outcome),
         declared(right.outcome),
-        forall|i: int| 0 <= i < left.cancelled_deadlines.len() ==>
-            #[trigger] left.cancelled_deadlines[i].len() <= u64::MAX,
-        forall|i: int| 0 <= i < right.cancelled_deadlines.len() ==>
-            #[trigger] right.cancelled_deadlines[i].len() <= u64::MAX,
     ensures x == y && left == right,
 {
     recorded::recover(x, bytes(left));

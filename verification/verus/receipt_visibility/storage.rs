@@ -1,8 +1,10 @@
-//! Only the answer after the canonical receipt origin remains opaque.
-//! Vary its bytes, declared size and all stored outer fields independently.
+//! Compose both durable owners with the typed answer writer. Also vary
+//! raw field bytes and declarations independently to cover damaged input.
 
 use super::*;
 use body::Fields;
+use answer::{Adapter, Decision};
+use answer_writer::{Nested, Writer};
 
 verus! {
 
@@ -21,18 +23,12 @@ fn finish(origin: recorded::Origin<'_>, prefix: Vec<u8>, answer: &[u8]) -> (out:
     requires prefix@.len() + payload(origin.stamp(), answer@).len() <= isize::MAX,
     ensures out matches Some(bytes) && bytes@ == prefix@ + payload(origin.stamp(), answer@),
 {
-    let write = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
-        requires
-            v@ == prefix@ + recorded::prefix(origin.stamp()),
-            v@.len() + answer@.len() <= isize::MAX,
-        ensures out matches Some(bytes) && bytes@ == v@ + answer@,
-    {
-        let mut bytes = v;
-        bytes.extend_from_slice(answer);
-        assert(bytes@ =~= v@ + answer@);
-        Some(bytes)
-    };
-    #[verus_spec(with Ghost(Some(answer@)))] origin.write(prefix, write)
+    let mut bytes = prefix;
+    origin.append(&mut bytes);
+    assert(bytes@.len() + answer@.len() <= isize::MAX);
+    bytes.extend_from_slice(answer);
+    assert(bytes@ =~= prefix@ + payload(origin.stamp(), answer@));
+    Some(bytes)
 }
 
 pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) -> (out: Option<Vec<u8>>)
@@ -60,30 +56,76 @@ pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) 
     #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)
 }
 
-fn logged(
-    origin: recorded::Origin<'_>, fields: Fields, log_answer: &[u8], suffix: &[u8],
+/// A concrete implementation witnesses the nested contract independently
+/// of the generated interpreter. The two owners below work for every
+/// implementation of the same contract.
+impl answer_writer::Image for Vec<u8> {
+    open spec fn contents(&self) -> Seq<u8> { self@ }
+}
+impl answer_writer::Nested for Vec<u8> {
+    fn length(&self) -> usize { self.len() }
+    fn emit(&self, out: &mut Vec<u8>) { out.extend_from_slice(self.as_slice()); }
+}
+
+fn stored<A: Nested, R: Nested, C: Nested>(
+    origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R, C>,
 ) -> (out: Option<Vec<u8>>)
+    requires value.outcome.measured(),
     ensures
-        out.is_some() == (payload(origin.stamp(), log_answer@).len() <= usize::MAX &&
-            recorded::charge(payload(origin.stamp(), log_answer@).len() as u64, suffix@.len() as u64) <= isize::MAX),
+        out.is_some() == ((fields.intent is Some ==> value.adapter is Some) &&
+            answer::declared(value.fields().outcome) && fits(origin.stamp(), answer::bytes(value.fields()), fields)),
         out matches Some(wire) ==> {
-            let p = payload(origin.stamp(), log_answer@);
-            &&& wire@ == recorded::record(fields.fingerprint, p, suffix@)
-            &&& recorded::envelope(wire@) == Some((Some(fields.fingerprint@), Some(p), suffix@))
-            &&& recorded::parse(p) == Some((origin.stamp(), log_answer@))
+            let p = value.payload(origin.stamp());
+            &&& wire@ == body::frame(p, fields)
+            &&& body::parse(wire@) == Some((p, fields))
+            &&& recorded::parse(p) == Some((origin.stamp(), answer::bytes(value.fields())))
+            &&& answer::parse(answer::bytes(value.fields())) == Some(value.fields())
         },
 {
-    let ghost p = payload(origin.stamp(), log_answer@);
-    let length = origin.len(log_answer.len())?;
+    if !fields.admits(value.adapter.is_some()) { return None; }
+    let n = value.receipt_len(origin)?;
+    let ghost p = value.payload(origin.stamp());
+    let write = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
+        requires v@ == body::prefix(n as u64), v@.len() + n <= isize::MAX,
+        ensures out matches Some(bytes) && bytes@ == v@ + value.payload(origin.stamp()),
+    {
+        value.write(origin, v)
+    };
+    proof {
+        answer::recover(value.fields());
+        recorded::recover(origin.stamp(), answer::bytes(value.fields()));
+        body::recover(p, fields);
+    }
+    #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)
+}
+
+fn logged<A: Nested, R: Nested, C: Nested>(
+    origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R, C>, suffix: &[u8],
+) -> (out: Option<Vec<u8>>)
+    requires value.outcome.measured(),
+    ensures
+        out.is_some() == (answer::declared(value.fields().outcome) &&
+            value.payload(origin.stamp()).len() <= usize::MAX &&
+            recorded::charge(value.payload(origin.stamp()).len() as u64, suffix@.len() as u64) <= isize::MAX),
+        out matches Some(wire) ==> {
+            let p = value.payload(origin.stamp());
+            &&& wire@ == recorded::record(fields.fingerprint, p, suffix@)
+            &&& recorded::envelope(wire@) == Some((Some(fields.fingerprint@), Some(p), suffix@))
+            &&& recorded::parse(p) == Some((origin.stamp(), answer::bytes(value.fields())))
+            &&& answer::parse(answer::bytes(value.fields())) == Some(value.fields())
+        },
+{
+    let ghost p = value.payload(origin.stamp());
+    let length = value.receipt_len(origin)?;
     let receipt = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
         requires v@ == recorded::lead(fields.fingerprint, length as u64), v@.len() + length <= isize::MAX,
-        ensures out matches Some(bytes) && bytes@ == v@ + payload(origin.stamp(), log_answer@),
+        ensures out matches Some(bytes) && bytes@ == v@ + value.payload(origin.stamp()),
     {
-        finish(origin, v, log_answer)
+        value.write(origin, v)
     };
     let tail = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
         requires
-            v@ == recorded::lead(fields.fingerprint, length as u64) + payload(origin.stamp(), log_answer@),
+            v@ == recorded::lead(fields.fingerprint, length as u64) + value.payload(origin.stamp()),
             v@.len() + suffix@.len() <= isize::MAX,
         ensures out matches Some(bytes) && bytes@ == v@ + suffix@,
     {
@@ -92,34 +134,67 @@ fn logged(
         assert(bytes@ =~= v@ + suffix@);
         Some(bytes)
     };
-    let tx = #[verus_spec(with Ghost(Some(p)), Ghost(Some(suffix@)))]
-        recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail);
     proof {
+        answer::recover(value.fields());
         recorded::recover_record(fields.fingerprint, p, suffix@);
-        recorded::recover(origin.stamp(), log_answer@);
+        recorded::recover(origin.stamp(), answer::bytes(value.fields()));
     }
-    tx
+    #[verus_spec(with Ghost(Some(p)), Ghost(Some(suffix@)))]
+        recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail)
 }
 
-/// A stored row includes the adapter evidence. A log record can omit
-/// that evidence and reconstruct it from the request. The two opaque
-/// answers may therefore differ. Their origins and fingerprints cannot.
-fn two_owners(
-    origin: recorded::Origin<'_>, fields: Fields, row_answer: &[u8], log_answer: &[u8], suffix: &[u8],
+/// Both native projections use the same answer except that the record
+/// restores adapter evidence from its frame. Neither owner can change a
+/// failed guard, refusal code, cancellation payload or origin field.
+fn two_owners<A: Nested, R: Nested, C: Nested>(
+    origin: recorded::Origin<'_>, fields: Fields, decision: Decision<Vec<u8>, &[usize]>,
+    replayed: bool, erasure: Option<i64>, adapter: Option<Adapter<A, R>>, deadlines: Vec<C>, suffix: &[u8],
 ) {
-    let row = kept(origin, row_answer, fields);
-    let tx = logged(origin, fields, log_answer, suffix);
-    let ghost n = payload(origin.stamp(), log_answer@).len();
-    assert(row.is_some() && tx.is_some() <==> fits(origin.stamp(), row_answer@, fields) &&
+    let ghost requested = decision;
+    let outcome = match decision {
+        Decision::Then => Decision::Then,
+        Decision::Otherwise(failed) => {
+            let Some(p) = failed_guards::declare(failed) else {
+                assert(!failed_guards::valid(failed@) || failed_guards::bytes(failed@).len() > usize::MAX);
+                return;
+            };
+            assert(p.indices() == failed@);
+            Decision::Otherwise(p)
+        },
+        Decision::Refused { code, details } => Decision::Refused { code, details },
+    };
+    let value = Writer { outcome, replayed, erasure, adapter, cancelled_deadlines: deadlines };
+    let ghost f = value.fields();
+    let row = stored(origin, fields, &value);
+    let bare = Writer::<A, R, C> { adapter: None, ..value };
+    let tx = logged(origin, fields, &bare, suffix);
+    let ghost n = bare.payload(origin.stamp()).len();
+    assert(row.is_some() && tx.is_some() <==>
+        (fields.intent is Some ==> f.adapter is Some) && answer::declared(f.outcome) &&
+        fits(origin.stamp(), answer::bytes(f), fields) &&
         n <= usize::MAX && recorded::charge(n as u64, suffix@.len() as u64) <= isize::MAX);
     let (Some(row), Some(tx)) = (row, tx) else { return; };
     let Some((a, outer)) = body::decode(row.as_slice()) else { assert(false); return; };
     let Some((Some(fp), Some(b), rest)) = recorded::split_record(tx.as_slice()) else { assert(false); return; };
     let Some((x, left)) = recorded::Origin::split(a) else { assert(false); return; };
     let Some((y, right)) = recorded::Origin::split(b) else { assert(false); return; };
+    let Some(stored_answer) = answer::split(left) else { assert(false); return; };
+    let Some(log_answer) = answer::split(right) else { assert(false); return; };
     assert(x.stamp() == origin.stamp() && x.stamp() == y.stamp());
-    assert(fp@ == outer.fingerprint@ && outer == fields);
-    assert(left@ == row_answer@ && right@ == log_answer@ && rest@ == suffix@);
+    assert(fp@ == outer.fingerprint@ && outer == fields && rest@ == suffix@);
+    assert(stored_answer.fields() == f);
+    assert(log_answer.fields() == answer::Fields { adapter: None, ..f });
+    assert(f.replayed == replayed && f.erasure == erasure);
+    assert(f.adapter == answer_writer::attached(adapter));
+    assert(f.cancelled_deadlines == answer_writer::images(deadlines@));
+    proof {
+        match requested {
+            Decision::Then => assert(f.outcome is Then),
+            Decision::Otherwise(failed) => assert(f.outcome == Decision::Otherwise(failed@)),
+            Decision::Refused { code, details } =>
+                assert(f.outcome == Decision::Refused { code, details: details@ }),
+        }
+    }
 }
 
 proof fn origin_is_unique(a: recorded::Stamp, b: recorded::Stamp, x: Seq<u8>, y: Seq<u8>)
@@ -215,13 +290,10 @@ fn failed_write(origin: recorded::Origin<'_>, answer_size: usize, fields: Fields
         requires v@ == body::prefix(declared as u64), v@.len() + declared <= isize::MAX,
         ensures out is None,
     {
-        let refuse = |w: Vec<u8>| -> (out: Option<Vec<u8>>)
-            requires w@ == v@ + recorded::prefix(origin.stamp()), w@.len() + answer_size <= isize::MAX,
-            ensures out is None,
-        {
-            None
-        };
-        #[verus_spec(with Ghost(None))] origin.write(v, refuse)
+        let mut bytes = v;
+        origin.append(&mut bytes);
+        assert(bytes@.len() + answer_size <= isize::MAX);
+        None
     };
     let out = #[verus_spec(with Ghost(None))] fields.encode(declared, fail);
     assert(out is None);

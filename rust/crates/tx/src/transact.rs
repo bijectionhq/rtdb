@@ -51,6 +51,7 @@ mod fences;
 mod extension;
 mod failed_guards;
 mod answer;
+mod answer_writer;
 mod outcome;
 mod recorded;
 pub(crate) mod decide;
