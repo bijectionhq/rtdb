@@ -1668,6 +1668,33 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn a_withdrawn_writer_replays_a_receipt_only_until_the_register_names_a_successor() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut displaced = cell.writer(DATABASE, 1).await;
+        let request = put(1, 1, "original");
+        let original = displaced.apply_transaction(&request).await.unwrap();
+
+        let log = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
+        let segment = log.head().await.unwrap().value.segment().unwrap();
+        log.maintenance.fence(&segment).await.unwrap();
+        let retained = displaced.apply_transaction(&request).await.unwrap();
+        assert!(retained.replayed);
+        assert_eq!(retained.basis, original.basis);
+        assert!(displaced.seat.phase.writer().is_none());
+
+        let mut successor = cell.writer(DATABASE, 2).await;
+        let mut changed = put(1, 1, "changed");
+        changed.key = request.key.clone();
+        for retry in [&request, &changed] {
+            let refused = displaced.apply_transaction(retry).await.unwrap_err();
+            assert_eq!(refused.code.name, "rtdb/no-writer");
+            assert!(refused.prior_use_unknown());
+        }
+        assert_eq!(successor.apply_transaction(&request).await.unwrap().basis, original.basis);
+    }
+
+    #[tokio::test]
     async fn a_non_adapter_row_cannot_settle_a_prepared_or_cold_adapter_inquiry() {
         let cell = Cell::new();
         cell.create(DATABASE).await;

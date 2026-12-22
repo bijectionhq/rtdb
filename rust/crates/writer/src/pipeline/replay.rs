@@ -74,6 +74,18 @@ impl WriterCore {
         }).await
     }
 
+    /// A withdrawn seat keeps the prefix its fence left behind, and a write retry may still read a retained receipt there.
+    /// Once the register names another segment, a successor can have undone, redacted or lapsed that receipt unseen.
+    pub(super) async fn require_unsucceeded_prefix(&self) -> Result<()> {
+        if self.seat.phase.writer().is_some() { return Ok(()); }
+        let Some(seat) = self.db_log.seat() else { return Ok(()) };
+        let head = seat.log.head().await.map_err(rtdb_log::log_anomaly)?;
+        match head.value {
+            Head::Hot { segment, .. } if segment == seat.stand().segment.id => Ok(()),
+            _ => Err(rtdb_log::no_writer()),
+        }
+    }
+
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {
         self.replay(Some(end)).await
     }

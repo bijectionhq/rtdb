@@ -2731,6 +2731,10 @@ impl WriteView<'_> {
         if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer().with_prior_use_unknown());
         }
+        // A guard-only request records nothing, so it keeps the ordinary read of a withdrawn prefix.
+        if !request.validates_only() {
+            self.database.require_unsucceeded_prefix().await.map_err(Anomaly::with_prior_use_unknown)?;
+        }
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let state = self.database.durable_transactions();
         let lookup_error = |error: Anomaly| {

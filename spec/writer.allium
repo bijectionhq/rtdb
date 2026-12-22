@@ -722,6 +722,8 @@ rule GroupCommitQueuedWrites {
     -- Recovery in progress or a fenced refresh prevents receipt status from using the old prefix as a current answer.
     -- A fenced refresh with a local prefix withdraws the writer before returning the original error to a current lookup.
     -- Ordinary reads may keep that prefix after withdrawal.
+    -- A write retry reads a retained receipt from that prefix only while the register still names the withdrawn seat's segment.
+    -- Afterwards a successor can have undone, redacted or lapsed the receipt, so the retry is refused with prior use unknown and follows the successor.
     -- Only a mutating refresh serving both before and after replay may defer withdrawal to distinguish expiry from a fence at append.
     -- It requires the applied position immediately before the segment base and a Hot head naming that same segment.
     -- Only a selected-history UnknownTransaction without prior uncertainty projects to an empty lookup.
