@@ -2163,7 +2163,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The Lean model is not linked to the Rust: that `unpublished` in `writer/src/speculation.rs` is the only source of an append candidate is a source rule.
   Nothing was compiled or run.
 
-
 - fix(writer): let a successor open over a deferred parked segment whose seal the root register has moved past.
   Unbuilt, found by reading. Owes `cargo test --locked -p rtdb-writer`, first `a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_register_no_longer_selects` and
   `a_write_a_deposed_writer_could_not_append_is_applied_once_by_the_successor`. Neither was run, and the first writes the register directly to reach the state.
@@ -2181,3 +2180,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(cell): refuse to fork, restore or succeed a database whose class is unrecorded.
   Owes `cargo test --locked -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-server -p rtdb-host` and the `suspension` shell gate.
   Fixtures that rebuild a database without a birth record now fail; those found by reading were given one.
+
+- verify(evidence): contracts on the commit a reply shows. `shown` and `settle` in `history/src/writer_evidence/commit.rs` decide `CommitProof::commits` and the `Commitment` of `ReplyVerifier`.
+  Nothing was compiled or proved. Owes `python3 verification/rtdb/run_area.py packet_cover --logkeeper-objects <objects>` with its eight new controls, `lake build RTDB.Log.CommitEvidence`,
+  and `a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it` in `rtdb-adapter-server`.

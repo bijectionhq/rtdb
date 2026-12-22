@@ -8,6 +8,7 @@
 use rtdb_history::certificate::{IdentityVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, DatabaseClass};
+use rtdb_history::writer_evidence::{Standing, Unsettled, settle};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity::RetryIdentity};
 
@@ -147,13 +148,14 @@ impl<'a> ReplyVerifier<'a> {
         let salt = <[u8; 32]>::try_from(required(opening)?.salt.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
         let key = rtdb_typed::submit::receipt_key(principal, retry_key);
         let stated = commitment(&Binding { salt, request: *request }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())?;
-        if opened.decision != Some(stated) { return Err(Invalid::Ack.anomaly()); }
         let proof = super::commit::from_wire(commit).map_err(Invalid::anomaly)?;
-        if frame.committed(&proof, self.writers).map_err(Invalid::anomaly)? {
-            return Ok(Commitment::Committed(opened));
+        let shown = frame.committed(&proof, self.writers).map_err(Invalid::anomaly)?;
+        match settle(opened.decision, &stated, shown, replayed) {
+            Ok(Standing::Committed) => Ok(Commitment::Committed(opened)),
+            Ok(Standing::SignedOnly) => Ok(Commitment::SignedOnly(opened)),
+            Err(Unsettled::Other) => Err(Invalid::Ack.anomaly()),
+            Err(Unsettled::Unshown) => Err(Invalid::Downgrade.anomaly()),
         }
-        if !replayed { return Err(Invalid::Downgrade.anomaly()); }
-        Ok(Commitment::SignedOnly(opened))
     }
 
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.

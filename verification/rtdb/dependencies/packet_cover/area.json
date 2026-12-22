@@ -43,6 +43,8 @@
     "rust/crates/log/src/signed_time.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
     "rust/crates/history/src/writer_evidence.rs",
+    "rust/crates/history/src/commit_proof.rs",
+    "rust/crates/adapter-api/src/evidence/reply.rs",
     "rust/crates/log/src/segment_continuity.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
@@ -216,7 +218,10 @@
     "proof::path::boundary_residual": "rust/crates/history/src/writer_evidence/path.rs",
     "proof::path::VerifiedSeal::checked_for_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
     "proof::path::admits_replay": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::span_residual": "rust/crates/history/src/writer_evidence/path.rs"
+    "proof::path::span_residual": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::commit::advances": "rust/crates/history/src/writer_evidence/commit.rs",
+    "proof::commit::shown": "rust/crates/history/src/writer_evidence/commit.rs",
+    "proof::commit::settle": "rust/crates/history/src/writer_evidence/commit.rs"
   },
   "controls": {
     "skip_older_path": {
@@ -2528,6 +2533,142 @@
         {
           "file": "rust/crates/history/src/writer_evidence/path.rs",
           "function": "admits_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_signed_only": {
+      "defect": "A signed batch counts as committed without a signed commit that reaches it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "let mut committed = seal.commit.0 >= at.0;",
+          "replace": "let mut committed = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "shown",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "commit_other_segment": {
+      "defect": "A seal of another segment extends the links.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "if link.segment_id().0 != segment.0 || !link.seal()",
+          "replace": "if !link.seal()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "commit_unlinked": {
+      "defect": "A later seal need not extend the batch before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "if link.segment_id().0 != segment.0 || !link.seal().links_after(end.last, &end.chain) {",
+          "replace": "if link.segment_id().0 != segment.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "commit_other_end": {
+      "defect": "A successor of another end shows this segment's commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "if !exact || next.base.0 == 0",
+          "replace": "if next.base.0 == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_idle_successor": {
+      "defect": "A successor that committed nothing of its own shows its predecessor's end.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "|| next.seal.seal().commit.0 < next.base.0 {",
+          "replace": "{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_other_decision": {
+      "defect": "A reply is admitted over a frame that signs another decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "if !same { return Err(Unsettled::Other); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_unshown_original": {
+      "defect": "A new decision without a signed commit is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "if replayed { Ok(Standing::SignedOnly) } else { Err(Unsettled::Unshown) }",
+          "replace": "Ok(Standing::SignedOnly)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_overstated": {
+      "defect": "A signed decision is reported as committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "if shown { return Ok(Standing::Committed); }",
+          "replace": "if shown || replayed { return Ok(Standing::Committed); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "settle",
           "category": "postcondition not satisfied"
         }
       ]

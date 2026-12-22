@@ -1,0 +1,166 @@
+//! What signatures say about a batch's commit, and what a reply that states a decision may claim from it.
+//!
+//! The seals passed here already verified under their segment's writer key. That the key belongs to a certified writer is
+//! the caller's check, and that such a writer signs only commits it observed is the premise of
+//! `RTDB.Log.CommitEvidence.shown_in_journal`.
+
+#![allow(unexpected_cfgs)]
+
+use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId};
+use crate::writer_evidence::{BatchEnd, VerifiedSeal};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The segment that continues another from exactly `after`, with a seal of its own writer.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub struct Continuation {
+    pub after: BatchEnd,
+    pub base: Lsn,
+    pub seal: VerifiedSeal,
+}
+
+/// Whether signatures show a signed decision's batch committed.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Standing {
+    Committed,
+    SignedOnly,
+}
+
+/// Why a reply proves no decision.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Unsettled {
+    /// The writer signed another decision at the cut, or none.
+    Other,
+    /// The reply claims a new decision and shows no commit of it.
+    Unshown,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn end_of(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, n: int) -> BatchEnd {
+    if n == 0 { BatchEnd { segment, last: seal.last, chain: seal.chain } } else { links[n - 1].tip() }
+}
+
+pub open spec fn extends(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, i: int) -> bool {
+    let end = end_of(segment, seal, links, i);
+    let next = links[i].value();
+    &&& links[i].tip().segment == segment
+    &&& next.previous_last == end.last && next.previous == end.chain && end.last.0 < next.last.0
+}
+
+pub open spec fn linked(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>) -> bool {
+    forall|i: int| 0 <= i < links.len() ==> #[trigger] extends(segment, seal, links, i)
+}
+
+pub open spec fn claimed(seal: BatchSeal, links: Seq<VerifiedSeal>, n: int, at: Lsn) -> bool {
+    seal.commit.0 >= at.0 || exists|i: int| 0 <= i < n && #[trigger] links[i].value().commit.0 >= at.0
+}
+
+// The successor's writer committed a record of its own segment, which
+// begins immediately after the end the links reach.
+pub open spec fn continued(end: BatchEnd, next: Continuation) -> bool {
+    next.after == end && next.base.0 == end.last.0 + 1 && next.seal.value().commit.0 >= next.base.0
+}
+
+pub open spec fn connected(
+    segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, next: Option<Continuation>,
+) -> bool {
+    linked(segment, seal, links) && match next {
+        None => true,
+        Some(next) => continued(end_of(segment, seal, links, links.len() as int), next),
+    }
+}
+
+pub proof fn advances(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, n: int)
+    requires linked(segment, seal, links), 0 <= n <= links.len(),
+    ensures seal.last.0 <= end_of(segment, seal, links, n).last.0,
+    decreases n,
+{
+    if n > 0 {
+        advances(segment, seal, links, n - 1);
+        assert(extends(segment, seal, links, n - 1));
+        links[n - 1].endpoint();
+    }
+}
+}
+
+/// Whether signatures show `at` committed, for a batch that `seal` seals in `segment`. `None` when the links do not each
+/// extend the one before, or `next` does not continue the last: such a proof is refused, never read as a weaker one.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.is_some() == connected(segment, *seal, links@, next),
+    out matches Some(shown) ==> shown == (claimed(*seal, links@, links@.len() as int, at) || next.is_some()),
+    // What a caller relies on: a signed commit at or above `at`, or a
+    // successor whose own first record lies past `at`.
+    out == Some(true) && at.0 <= seal.last.0 ==>
+        claimed(*seal, links@, links@.len() as int, at)
+        || (next matches Some(next) && at.0 < next.base.0 <= next.seal.value().commit.0),
+))]
+pub fn shown(
+    segment: SegmentId, seal: &BatchSeal, links: &[VerifiedSeal], next: Option<Continuation>, at: Lsn,
+) -> Option<bool> {
+    let mut end = BatchEnd { segment, last: seal.last, chain: seal.chain };
+    let mut committed = seal.commit.0 >= at.0;
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= links@.len(),
+            end == end_of(segment, *seal, links@, i as int),
+            end.segment == segment,
+            committed == claimed(*seal, links@, i as int, at),
+            forall|j: int| 0 <= j < i ==> #[trigger] extends(segment, *seal, links@, j),
+        decreases links@.len() - i,
+    ))]
+    while i < links.len() {
+        let link = &links[i];
+        if link.segment_id().0 != segment.0 || !link.seal().links_after(end.last, &end.chain) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!extends(segment, *seal, links@, i as int)); }
+            return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(extends(segment, *seal, links@, i as int));
+            if link.value().commit.0 >= at.0 { assert(links@[i as int].value().commit.0 >= at.0); }
+        }
+        committed = committed || link.seal().commit.0 >= at.0;
+        end = link.end();
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { advances(segment, *seal, links@, links@.len() as int); }
+    let Some(next) = next else { return Some(committed); };
+    let exact = next.after.segment.0 == end.segment.0 && next.after.last.0 == end.last.0 && next.after.chain == end.chain;
+    #[cfg(verus_keep_ghost)]
+    proof! { if exact { assert(next.after.chain =~= end.chain); } }
+    if !exact || next.base.0 == 0 || next.base.0 - 1 != end.last.0 || next.seal.seal().commit.0 < next.base.0 {
+        return None;
+    }
+    Some(true)
+}
+
+/// What a reply's decision may claim. `signed` is the decision commitment in the authenticated frame at the reply's cut,
+/// `stated` the commitment of what the reply says and the caller sent, and `shown` what [`shown`] answered for that frame.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok ==> signed == Some(*stated),
+    (out matches Ok(Standing::Committed)) == (signed == Some(*stated) && shown),
+    (out matches Ok(Standing::SignedOnly)) == (signed == Some(*stated) && !shown && replayed),
+    (out matches Err(Unsettled::Other)) == (signed != Some(*stated)),
+))]
+pub fn settle(signed: Option<Digest32>, stated: &Digest32, shown: bool, replayed: bool) -> Result<Standing, Unsettled> {
+    let same = match &signed {
+        None => false,
+        Some(signed) => {
+            let same = *signed == *stated;
+            #[cfg(verus_keep_ghost)]
+            proof! { if same { assert(*signed =~= *stated); } }
+            same
+        }
+    };
+    if !same { return Err(Unsettled::Other); }
+    if shown { return Ok(Standing::Committed); }
+    if replayed { Ok(Standing::SignedOnly) } else { Err(Unsettled::Unshown) }
+}

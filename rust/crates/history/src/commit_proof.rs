@@ -7,9 +7,10 @@
 //!
 //! Every way rests on the word of a writer the cell certified. No keeper signature is read here.
 
-use logkeeper_contract::{BatchSeal, Digest32, IdentityVerifier, Lsn, Predecessor, SegmentGenesis, SegmentId};
+use logkeeper_contract::{BatchSeal, IdentityVerifier, Lsn, Predecessor, SegmentGenesis};
 
-use crate::{certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer}, writer_evidence::VerifiedSeal};
+use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
+use crate::writer_evidence::{BatchEnd, Continuation, VerifiedSeal, shown};
 
 /// The most later seals one proof carries. A writer's unacknowledged batches are far fewer.
 pub const MAX_LINKS: usize = 64;
@@ -54,33 +55,30 @@ impl CommitProof {
         &self, segment: &SegmentGenesis, seal: &BatchSeal, at: Lsn, trust: &dyn IdentityVerifier,
     ) -> Result<bool, Invalid> {
         if self.links.len() > MAX_LINKS { return Err(Invalid::Malformed); }
-        let mut end = *seal;
-        let mut committed = seal.commit >= at;
-        for link in &self.links {
-            if VerifiedSeal::verify(segment, link).is_err() || !link.links_onto(&end) { return Err(Invalid::Seal); }
-            end = *link;
-            committed |= link.commit >= at;
-        }
-        if let Some(successor) = &self.successor {
-            let (next, sealed) = successor.as_ref();
-            verify_writer(next, trust)?;
-            if !next.db.same_database(&segment.db) || !continues(next, segment.id(), end.last, &end.chain)
-                || VerifiedSeal::verify(next, sealed).is_err() || sealed.commit < next.base
-            {
-                return Err(Invalid::Seal);
+        let links = self.links.iter().map(|link| VerifiedSeal::verify(segment, link)).collect::<Result<Vec<_>, _>>()
+            .map_err(|_| Invalid::Seal)?;
+        let next = match self.successor.as_deref() {
+            None => None,
+            Some((next, sealed)) => {
+                verify_writer(next, trust)?;
+                if !next.db.same_database(&segment.db) { return Err(Invalid::Seal); }
+                Some(Continuation {
+                    after: predecessor_end(next).ok_or(Invalid::Seal)?,
+                    base: next.base,
+                    seal: VerifiedSeal::verify(next, sealed).map_err(|_| Invalid::Seal)?,
+                })
             }
-            committed = true;
-        }
-        Ok(committed)
+        };
+        shown(segment.id(), seal, &links, next, at).ok_or(Invalid::Seal)
     }
 }
 
-/// Whether `next` continues the segment `id` from exactly its end `last` on `chain`.
-pub fn continues(next: &SegmentGenesis, id: SegmentId, last: Lsn, chain: &Digest32) -> bool {
+/// The end of the segment `next` continues, or `None` when it continues no segment.
+pub fn predecessor_end(next: &SegmentGenesis) -> Option<BatchEnd> {
     match &next.predecessor {
-        Predecessor::Segment { id: before, end, chain: ended, .. } => *before == id && *end == last && ended == chain,
+        Predecessor::Segment { id, end, chain, .. } => Some(BatchEnd { segment: *id, last: *end, chain: *chain }),
         Predecessor::Checkpoint(checkpoint) =>
-            checkpoint.genesis().id() == id && checkpoint.through == last && checkpoint.chain == *chain,
-        Predecessor::Empty | Predecessor::Root { .. } => false,
+            Some(BatchEnd { segment: checkpoint.genesis().id(), last: checkpoint.through, chain: checkpoint.chain }),
+        Predecessor::Empty | Predecessor::Root { .. } => None,
     }
 }

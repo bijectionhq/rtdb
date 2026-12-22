@@ -171,7 +171,7 @@ impl WriteView<'_> {
     /// the segment's key, later seals that link onto it, or the writer of the segment that continues it.
     /// The frame comes back as it was when no signature here reaches it.
     pub(super) async fn commit_shown(&self, mut frame: SealedFrame) -> Result<SealedFrame> {
-        use rtdb_history::commit_proof::{CommitProof, MAX_LINKS, continues};
+        use rtdb_history::{commit_proof::{CommitProof, MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
 
         let at = frame.position()?;
         let sealed = frame.witness.seal.ok_or_else(invalid_evidence)?;
@@ -209,9 +209,10 @@ impl WriteView<'_> {
             Some(live) => vec![live],
             None => self.seals_past(end.last, MAX_LINKS).await?,
         };
+        let end = BatchEnd { segment: frame.witness.genesis.id(), last: end.last, chain: end.chain };
         proof.successor = later.into_iter().find_map(|later| {
             let seal = later.seal?;
-            (seal.commit >= later.genesis.base && continues(&later.genesis, frame.witness.genesis.id(), end.last, &end.chain))
+            (seal.commit >= later.genesis.base && predecessor_end(&later.genesis) == Some(end))
                 .then(|| Box::new((later.genesis, seal)))
         });
         if proof.successor.is_some() { frame.commit = proof; }

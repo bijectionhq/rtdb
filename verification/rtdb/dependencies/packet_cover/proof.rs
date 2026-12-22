@@ -64,6 +64,8 @@ mod selection;
 #[path = "../../../../rust/crates/history/src/writer_evidence/path.rs"]
 mod path;
 use path as writer_evidence;
+#[path = "../../../../rust/crates/history/src/writer_evidence/commit.rs"]
+mod commit;
 #[path = "../../../../rust/crates/pool-feed/src/advance.rs"]
 mod advance;
 #[path = "../../../../rust/crates/log/src/writer_seal/codec.rs"]

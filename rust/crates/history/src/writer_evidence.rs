@@ -29,7 +29,9 @@ pub(crate) fn authenticate_frame(
     Ok(())
 }
 
+mod commit;
 mod path;
+pub use commit::{Continuation, Standing, Unsettled, settle, shown};
 pub use path::{BatchEnd, SealVerificationError, VerifiedSeal, admits_replay};
 
 impl BatchEnd {

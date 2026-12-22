@@ -1,0 +1,87 @@
+import RTDB.Log.Logkeeper
+
+set_option autoImplicit false
+set_option warningAsError true
+
+/-!
+# A commit shown by signatures is in the journal
+
+`shown` (rust/crates/history/src/writer_evidence/commit.rs) reads the commit fields that certified writers signed. It
+answers true for a position when a seal of the segment `S`, linked from the batch that holds the position, states a
+commit at or above it, or when the writer of the segment that continues `S` from past the position states a commit of its
+own first record. `Claims.shown` is that answer as the function's Verus contract gives it.
+
+`Faithful` is the whole trusted statement: a certified writer signs no commit above what it observed, and a segment that
+is installed under a genesis naming the end of `S` was installed over that sealed end. No keeper signature is read, so a
+certified writer that signs a false commit is outside this law.
+
+The law places the position in the journal. That the record there is the one the seal signs is the frame evidence's
+(`RTDB.Log.FrameCommitment`).
+-/
+
+namespace RTDB.Log.CommitEvidence
+
+open _root_.Logkeeper _root_.Logkeeper.Ideal RTDB.Log.Logkeeper
+
+/-- The signed commit fields a proof carries: the batch's own seal and the linked ones, then the successor segment, the
+base of its genesis and the commit its writer signed. -/
+structure Claims where
+  commits : List Nat
+  next : Option (Nat × Nat × Nat)
+
+/-- What the production decision answers for a proof it admits. -/
+def Claims.shown (claims : Claims) (position : Nat) : Prop :=
+  (∃ c, c ∈ claims.commits ∧ position ≤ c) ∨
+    ∃ T base commit, claims.next = some (T, base, commit) ∧ position < base ∧ base ≤ commit
+
+variable {W R D X : Type} {H : D → R → D} {d0 : D} {a : Sys Nat W R X}
+
+/-- What certified writers owe the statements they sign. -/
+structure Faithful (a : Sys Nat W R X) (S : Nat) (claims : Claims) : Prop where
+  own : ∀ c, c ∈ claims.commits → c ≤ a.wcommit S
+  next : ∀ T base commit, claims.next = some (T, base, commit) →
+    commit ≤ a.wcommit T ∧ ((∃ t, a.installed T = some t) → ∃ sr, a.sealed S = some sr ∧ base = sr.E + 1)
+
+private theorem observed (inv : Inv a) {S p : Nat} (positive : 0 < p) (claim : p ≤ a.wcommit S) :
+    (∃ t, a.installed S = some t) ∧ Committed a S p := by
+  rcases inv.wcommit_src S with none | ⟨f, member, segment, position⟩
+  · omega
+  · subst segment
+    obtain ⟨_, t, _, installed, _⟩ := inv.facts_ok f member
+    obtain ⟨g, gen, votes, quorum, accepted⟩ := inv.fact_committed member
+    exact ⟨⟨t, installed⟩, g, gen, votes, quorum, fun k present vote =>
+      Nat.le_trans claim (Nat.le_trans (Nat.le_of_eq position.symm) (accepted k present vote))⟩
+
+/-- A position that signatures show committed is in the journal, unless its segment ended in a declared loss below it. -/
+theorem shown_in_journal (inj : ChainInjective H) (reach : Reachable H d0 a) {S p : Nat} {claims : Claims}
+    (faithful : Faithful a S claims) (positive : 0 < p) (shown : claims.shown p) :
+    p ≤ (journal a).head ∨
+      ∃ loss, a.lost S = some loss ∧ (journal a).head = loss.through ∧ loss.through < p := by
+  have inv := reachable_inv inj reach
+  rcases shown with ⟨c, member, reaches⟩ | ⟨T, base, commit, next, past, reaches⟩
+  · obtain ⟨⟨t, installed⟩, committed⟩ := observed inv positive (Nat.le_trans reaches (faithful.own c member))
+    exact journal_committed inj reach installed committed
+  · obtain ⟨claimed, names⟩ := faithful.next T base commit next
+    have ready : 0 < base := Nat.lt_of_le_of_lt (Nat.zero_le p) past
+    obtain ⟨sr, sealedAt, ends⟩ := names (observed inv ready (Nat.le_trans reaches claimed)).1
+    have within : p ≤ sr.E := by omega
+    exact .inl ((journal_head_iff inv p).mpr (.inl (Nat.le_trans within (inv.history_agree sealedAt).2)))
+
+/-- Control: a batch whose only signed commit lies below it is not shown, however faithful its writer is. -/
+theorem signed_only_shows_nothing {p c : Nat} (below : c < p) : ¬ (Claims.mk [c] none).shown p := by
+  intro shown
+  rcases shown with ⟨other, member, reaches⟩ | ⟨_, _, _, next, _⟩
+  · have same : other = c := by simpa using member
+    omega
+  · simp at next
+
+/-- Control: a successor that states no commit of its own first record shows nothing of its predecessor. -/
+theorem idle_successor_shows_nothing {T p base commit : Nat} (idle : commit < base) :
+    ¬ (Claims.mk [] (some (T, base, commit))).shown p := by
+  intro shown
+  rcases shown with ⟨_, member, _⟩ | ⟨_, _, _, next, _, reaches⟩
+  · simp at member
+  · simp only [Option.some.injEq, Prod.mk.injEq] at next
+    omega
+
+end RTDB.Log.CommitEvidence
