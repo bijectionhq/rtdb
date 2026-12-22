@@ -98,14 +98,8 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The append must follow the applied prefix"));
         }
         // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
-        let system_time = match time {
-            Some(granted) => granted.assigned(),
-            None => crate::system_time::assign(
-                None,
-                (head.basis.position() > 0).then_some(head.system_time.0),
-                crate::system_time::TimeReq::Observed(now.0),
-            ).map(Timestamp),
-        }.map_err(crate::system_time::time_refusal)?;
+        let grant = GrantedTime::for_cut(head, now, time).ok_or_else(invalid_record)?;
+        let system_time = grant.assigned().map_err(crate::system_time::time_refusal)?;
         Cut { basis: Basis::new(head.basis.database_id(), position), system_time }
     };
     let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };

@@ -1398,6 +1398,8 @@ invariant SpeculativeReadObservesDecided {
 -- An anomaly dominates drift and Withhold, which dominate retirement.
 -- A firing commits its selected arm only when every source admits the fire.
 -- If a source is definitively revoked and the entire prefix is authenticated, the owner commits only the typed retirements of revoked sources and returns the definite re-evaluate refusal after that commit.
+-- Recording that refusal requires an assigned instant and a legal census, like every other decision.
+-- On clock exhaustion the response is unrecorded ClockExhausted and the prefix remains pending.
 -- ReactionSourcesRetired is definite for the original mutation arm and does not request automatic retransmission.
 -- An exact replay preserves its ReactionSourcesRetired outcome.
 -- The stored receipt of that frameless refusal carries no adapter evidence; the fresh answer, an exact retry and every TxStatus project the recorded re-evaluate refusal from the receipt alone, and never store it.

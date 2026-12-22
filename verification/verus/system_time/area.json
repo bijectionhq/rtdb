@@ -13,6 +13,8 @@
     "rust/crates/tx/proto/outcome.proto",
     "rust/crates/tx/src/model.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+    "rust/crates/tx/src/adapter.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/value/src/coord.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
@@ -61,6 +63,9 @@
     "proof::laws::before_bound": "verification/verus/system_time/laws.rs",
     "proof::transact::GrantedTime::assigned": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::GrantedTime::follows": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::GrantedTime::for_cut": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::GrantedTime::retirement": "rust/crates/tx/src/model/granted.rs",
+    "proof::laws::retirement_replay": "verification/verus/system_time/laws.rs",
     "proof::transact::GrantedTime::rebound": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::FrameOrder::fields": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::OrderFields::open": "rust/crates/tx/src/model/granted.rs",
@@ -93,6 +98,147 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "for_cut_misses_prior": {
+      "defect": "A grant below the applied decision survives selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "Some(g) if g.follows(prior) => Some(g)",
+          "replace": "Some(g) if true => Some(g)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "for_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "for_cut_loses_observation": {
+      "defect": "The ungranted path ignores the observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "None => Some(Self { predecessor: prior, request: TimeReq::Observed(now.0), lead: None }),\n        }",
+          "replace": "None => Some(Self { predecessor: prior, request: TimeReq::Observed(0), lead: None }),\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "for_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_after_exhaustion": {
+      "defect": "The writer replaces a clock refusal with the last decision time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "let time = self.assigned()?;\n        let cut",
+          "replace": "let time = match self.assigned() { Ok(t) => t, Err(_) => head.system_time };\n        let cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_loss_of_refusal": {
+      "defect": "An invalid record masks clock exhaustion under a weakened contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "let time = self.assigned()?;\n        let cut",
+          "replace": "let time = match self.assigned() { Ok(t) => t, Err(_) => return Ok(None) };\n        let cut"
+        },
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "ensures out == match self.result() {\n            Err(e) => Err(e),",
+          "replace": "ensures out == match self.result() {\n            Err(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "retirement_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "retirement_backdates_census": {
+      "defect": "A missing census is filled from the grant despite a higher census floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "None => Timestamp(time.0.max(floor.0)),",
+          "replace": "None => time,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_ignores_census": {
+      "defect": "A supplied census loses its exact position in the history.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "let moment = match census {\n            Some(t) => t,",
+          "replace": "let moment = match census {\n            Some(_) => floor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_skips_replay": {
+      "defect": "The writer records a refusal without checking replay order.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if RecordOrder::check(head, position, cut, false, floor, moment).is_none() {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_ignores_database": {
+      "defect": "The receipt belongs to a different database on replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "basis: rtdb_value::coord::Cut::new(head.basis.database_id(), position),",
+          "replace": "basis: rtdb_value::coord::Cut::new([0; 16], position),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "frontier_ignores_controls": {
       "defect": "Trailing controls disappear before the next write.",
       "mutate": [
@@ -334,7 +480,7 @@
       "mutate": [
         {
           "file": "verification/verus/system_time/laws.rs",
-          "find": "let assigned = grant.time.assigned();\n    let bare",
+          "find": "let assigned = selected.assigned();\n    let bare",
           "replace": "let assigned = GrantedTime { predecessor: decision, request: TimeReq::Observed(floor.0), lead: None }.assigned();\n    let bare"
         }
       ],
@@ -793,8 +939,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "let prior = head.predecessor_time();",
-          "replace": "let prior = Some(head.system_time);"
+          "find": "let previous = head.basis.version();\n        let prior = head.predecessor_time();",
+          "replace": "let previous = head.basis.version();\n        let prior = Some(head.system_time);"
         }
       ],
       "expect": [
@@ -1492,6 +1638,11 @@
         {
           "file": "verification/verus/system_time/link_projection.rs",
           "function": "time_assignment_projects_to_the_link",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "retirement_replay",
           "category": "assertion failed"
         }
       ]

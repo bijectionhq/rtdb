@@ -241,7 +241,7 @@ impl Branch {
         let pos = self.state.cut().basis.position() + 1;
         let now = Timestamp(100 + step as i64);
         let frame = Frame::at(Version(pos))
-            .granted(GrantedTime { predecessor: None, request: TimeReq::Observed(now.0), lead: None })
+            .granted(GrantedTime { predecessor: self.state.cut().predecessor_time(), request: TimeReq::Observed(now.0), lead: None })
             .with_census_moment(now)
             .with_witnessed_upper(now);
         let mut ctx = DecisionContext::for_write(frame, now, WriteContext::new(&[], &NoClaims, None));

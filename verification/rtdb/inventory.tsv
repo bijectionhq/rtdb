@@ -1242,7 +1242,7 @@ verification/verus/store_append_judge/proof.rs	store_append_judge	verus	retire	r
 verification/verus/system_time/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/area.json	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/system_time/laws.rs	system_time	verus	keep	r-w4-temporal	Clock code sufficiency, separation and lossless successful grants (clock_quotient, predecessor_roundtrip, paired, mapped_batch, order_inverse, rebound_order, record_replay, granted_cut_iff, resumed_batch)	design	active
+verification/verus/system_time/laws.rs	system_time	verus	keep	r-w4-temporal	Clock code sufficiency, separation and lossless successful grants (clock_quotient, predecessor_roundtrip, paired, mapped_batch, order_inverse, rebound_order, record_replay, retirement_replay, granted_cut_iff, resumed_batch)	design	active
 verification/verus/system_time/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
 verification/verus/system_time/link_projection.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
 verification/verus/system_time/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active

@@ -66,7 +66,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     }
     request.require_reaction_admission()?;
     if let Some(firing) = firing {
-        return Ok(sources_retired(view, request, adapter, position, time, census_moment, now, input.canonical_request, firing));
+        return sources_retired(view, request, adapter, position, time, census_moment, now, input.canonical_request, firing);
     }
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
@@ -109,15 +109,10 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             "Owner counter settlement requires unrestricted authority and the current incarnation",
         ));
     }
-    let time = time.unwrap_or(GrantedTime {
-        predecessor: head(view).time,
-        request: crate::system_time::TimeReq::Observed(now.0),
-        lead: None,
-    });
-    let assign = |_| {
-        time.assigned().map_err(Refusal::from)
-    };
-    let assigned = assign(head(view).time.map(|time| time.0)).ok();
+    let time = GrantedTime::for_cut(view.cut, now, time).ok_or_else(invalid_record)?;
+    let assignment = time.assigned();
+    let assigned = assignment.ok();
+    let assign = |_| assignment.map_err(Refusal::from);
     let predecessor_through = (!request.validates_only()).then_some(Version(position.saturating_sub(1)));
     let mut predecessor = ViewPredecessor::read(
         view, request.key.clone(), adapter, assigned, typed_places, answer_replays, predecessor_through,
@@ -347,35 +342,38 @@ fn sources_retired(
     view: &View<'_>, request: &GuardedWrite, adapter: &super::super::AdapterSubmission, position: u64,
     time: Option<GrantedTime>, census_moment: Option<Timestamp>, now: Timestamp, canonical_request: CanonicalRequest,
     firing: &super::super::FiringRefusal,
-) -> Decision {
+) -> Result<Decision> {
     let fingerprint = match crate::adapter::ordered_fingerprint(adapter, &adapter.submit, request.client_admission_digest()) {
         Ok(fingerprint) => fingerprint,
-        Err(refusal) => return Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))),
+        Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
     };
-    let time = time.unwrap_or(GrantedTime {
-        predecessor: head(view).time,
-        request: crate::system_time::TimeReq::Observed(now.0),
-        lead: None,
-    });
-    let system_time = time.assigned().unwrap_or(view.cut.system_time.max(now));
+    let time = GrantedTime::for_cut(view.cut, now, time).ok_or_else(invalid_record)?;
+    let floor = view.meta().census_fold().moment_time();
+    let (cut, census_moment) = match time.retirement(view.cut, position, floor, census_moment) {
+        Ok(Some(pair)) => pair,
+        Ok(None) => return Err(invalid_record()),
+        Err(refusal) => return Ok(Decision::Answer(answer(
+            &request.key, view.cut, Evidence::Unrecorded(Refusal::from(refusal)),
+        ))),
+    };
     let receipt = Receipt {
-        key: request.key.clone(), basis: Basis::new(view.cut.basis.database_id(), position), system_time, replayed: false,
+        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, replayed: false,
         outcome: Outcome::Refused { error: crate::transact::firing_sources_retired() },
         erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None,
         cancelled_deadlines: Vec::new(),
     };
-    Decision::Append {
+    Ok(Decision::Append {
         typed_puts: BTreeMap::new(),
         tx: ResolvedTransact {
             fingerprint,
             receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,
-            census_moment: census_moment.unwrap_or_else(|| system_time.max(view.meta().census_fold().moment_time())),
+            census_moment,
             receipt_units: Default::default(), dated_units: Vec::new(), request: Some(canonical_request), adapter_frame: None, write_admission: None,
             reaction_retirements: firing.retirements.clone(),
             kept_owner: None, appended: None,
         },
         typed: None,
-    }
+    })
 }
 
 /// All principal-bearing arms use the same effective trust fold.

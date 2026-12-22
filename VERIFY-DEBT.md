@@ -1385,3 +1385,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   witness and first-write-after-restart tests, and `version-time`, `funded-clock-range`
   and `derived-read-footprint` shell controls when authorized. Verus proves the typed
   frontier, first order and rebind conditions. Native callers remain unexecuted.
+- fix(tx): preserve clock refusals before recording a reaction retirement.
+  Native regressions in `model/granted.rs`, the affected decision and sync fixtures and
+  the funded-clock-range, timed-global, adapter-judge-step, adapter-window, shard-expiry
+  and authz-firing-gate shell mutations were not run during the kernel proof work.

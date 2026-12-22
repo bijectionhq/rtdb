@@ -317,6 +317,47 @@ pub fn mapped_batch(db: [u8; 16], last: u64, next: u64, offset: i64, previous: O
     }
 }
 
+// The gate may decline the mutation after the prefix check. A clock
+// failure does not produce a durable decline. Every accepted timestamp
+// must pass the same ordering checks on follower replay.
+pub fn retirement_replay(head: TimedCut, position: u64, supplied: Option<GrantedTime>,
+    observed: Timestamp, floor: Timestamp, census: Option<Timestamp>,
+) {
+    let prior = head.predecessor_time();
+    let choice = GrantedTime::for_cut(head, observed, supplied);
+    assert((choice is None) == (supplied matches Some(g) && !g.covers(prior)));
+    let Some(grant) = choice else { return };
+    assert(grant.covers(prior));
+    if let Some(g) = supplied {
+        assert(grant == g);
+    } else {
+        assert(grant == (GrantedTime { predecessor: prior, request: TimeReq::Observed(observed.0), lead: None }));
+    }
+    let chosen = grant.assigned();
+    let outcome = grant.retirement(head, position, floor, census);
+    let Ok(time) = chosen else {
+        assert(chosen == Err(TimeRefusal::Exhausted));
+        assert(outcome == Err(TimeRefusal::Exhausted));
+        return;
+    };
+    assert(time.0 < i64::MAX);
+    assert(prior matches Some(t) ==> t.0 < time.0);
+    let moment = match census {
+        Some(t) => t,
+        None => Timestamp(time.0.max(floor.0)),
+    };
+    assert((outcome matches Ok(Some(_))) == (head.basis.version.0 < position
+        && floor.0 <= moment.0 < i64::MAX));
+    let Ok(Some((cut, at))) = outcome else {
+        assert(outcome == Ok(None));
+        return;
+    };
+    assert(cut.system_time == time && at == moment);
+    assert(cut.basis.version.0 == position && cut.basis.database == head.basis.database);
+    let replayed = RecordOrder::check(head, position, cut, false, floor, at);
+    assert(replayed matches Some(order) && order.pair() == (head, cut));
+}
+
 // Compare the scalar grant with a decision using only the applied cut.
 // MAX represents exhaustion, so the equality includes two refusals.
 pub fn granted_cut_iff(last: u64, first: u64, cut: TimedCut, witness: Option<Timestamp>,
@@ -329,8 +370,10 @@ pub fn granted_cut_iff(last: u64, first: u64, cut: TimedCut, witness: Option<Tim
         assert(first <= last);
         return;
     };
-    let assigned = grant.time.assigned();
-    let bare = GrantedTime { predecessor: decision, request: TimeReq::Observed(floor.0), lead: None };
+    let selected = GrantedTime::for_cut(cut, floor, Some(grant.time)).unwrap();
+    assert(selected == grant.time);
+    let assigned = selected.assigned();
+    let bare = GrantedTime::for_cut(cut, floor, None).unwrap();
     let ordinary = bare.assigned();
     let at = earliest(match decision { Some(t) => Some(t.0), None => None });
     let lo = earliest(match witness { Some(t) => Some(t.0), None => None });

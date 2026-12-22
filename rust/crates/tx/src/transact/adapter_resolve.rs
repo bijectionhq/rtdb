@@ -69,7 +69,7 @@ pub(super) use replay::check_record;
 use binding::{BindingUnitStatus, binding_unit_state, unit_binding_state};
 pub(super) use judgment::recorded_refusal;
 use lowering::reclaim_effects;
-use predecessor::{GuardSeek, ViewPredecessor, definitions_at, head};
+use predecessor::{GuardSeek, ViewPredecessor, definitions_at};
 
 #[cfg(test)]
 use {binding::check_binding_copy_vacancy, predecessor::change_keys, replay::check_bound_put};

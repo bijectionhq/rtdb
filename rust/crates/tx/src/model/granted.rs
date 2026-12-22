@@ -119,6 +119,7 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl GrantedTime {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.covers(prior)))]
     fn follows(self, prior: Option<Timestamp>) -> bool {
@@ -127,6 +128,67 @@ impl GrantedTime {
             (Some(_), None) => false,
             (None, _) => true,
         }
+    }
+
+    /// Ungranted decisions sample the clock at the last decision. A
+    /// supplied grant instead has to cover that decision exactly as a
+    /// replayed frame would, including any intervening clock bounds.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == {
+            let prior = if head.basis.version.0 == 0 { None } else { Some(head.system_time) };
+            match supplied {
+                Some(g) => if g.covers(prior) { Some(g) } else { None },
+                None => Some(Self { predecessor: prior, request: TimeReq::Observed(now.0), lead: None }),
+            }
+        },
+    ))]
+    pub(crate) fn for_cut(head: TimedCut, now: Timestamp, supplied: Option<Self>) -> Option<Self> {
+        let prior = head.predecessor_time();
+        match supplied {
+            Some(g) if g.follows(prior) => Some(g),
+            Some(_) => None,
+            None => Some(Self { predecessor: prior, request: TimeReq::Observed(now.0), lead: None }),
+        }
+    }
+
+    /// The retirement of a reaction source is a real decision even
+    /// without a Submit frame. Keep the clock refusal unrecorded and
+    /// subject every other candidate to the original replay order.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match self.result() {
+            Err(e) => Err(e),
+            Ok(time) => {
+                let moment = match census {
+                    Some(t) => t,
+                    None => if time.0 >= floor.0 { time } else { floor },
+                };
+                if head.basis.version.0 < position && time.0 < i64::MAX
+                    && (head.basis.version.0 == 0 || head.system_time.0 <= time.0)
+                    && floor.0 <= moment.0 < i64::MAX {
+                    Ok(Some((TimedCut {
+                        basis: rtdb_value::coord::Cut { database: head.basis.database, version: Version(position) },
+                        system_time: time,
+                    }, moment)))
+                } else { Ok(None) }
+            }
+        },
+    ))]
+    pub(crate) fn retirement(self, head: TimedCut, position: u64,
+        floor: Timestamp, census: Option<Timestamp>,
+    ) -> Result<Option<(TimedCut, Timestamp)>, TimeRefusal> {
+        let time = self.assigned()?;
+        let cut = TimedCut {
+            basis: rtdb_value::coord::Cut::new(head.basis.database_id(), position),
+            system_time: time,
+        };
+        let moment = match census {
+            Some(t) => t,
+            None => Timestamp(time.0.max(floor.0)),
+        };
+        if RecordOrder::check(head, position, cut, false, floor, moment).is_none() {
+            return Ok(None);
+        }
+        Ok(Some((cut, moment)))
     }
 
     /// The adapter can reuse its work only at an adjacent cut, at or
@@ -329,5 +391,44 @@ impl RecordOrder {
             (None, None) => true,
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::coord::Cut;
+
+    fn at(position: u64, time: i64) -> TimedCut {
+        TimedCut { basis: Cut::new([2; 16], position), system_time: Timestamp(time) }
+    }
+
+    #[test]
+    fn retirement_needs_a_real_assignment_even_for_an_earlier_observation() {
+        let head = at(4, 17);
+        let last = GrantedTime {
+            predecessor: Some(Timestamp(i64::MAX - 1)),
+            request: TimeReq::Observed(9), lead: None,
+        };
+        let grant = GrantedTime::for_cut(head, Timestamp(9), Some(last)).unwrap();
+        assert_eq!(grant.retirement(head, 6, Timestamp(18), None), Err(TimeRefusal::Exhausted));
+        let open = GrantedTime::for_cut(head, Timestamp::MAX, None).unwrap();
+        assert_eq!(open.retirement(head, 6, Timestamp(18), None), Err(TimeRefusal::Exhausted));
+        let stale = GrantedTime { predecessor: Some(Timestamp(16)), request: TimeReq::Observed(32), ..last };
+        assert!(GrantedTime::for_cut(head, Timestamp(32), Some(stale)).is_none());
+    }
+
+    #[test]
+    fn retirement_census_and_receipt_pass_the_same_check_on_replay() {
+        let head = at(4, 17);
+        let grant = GrantedTime::for_cut(head, Timestamp(9), None).unwrap();
+        let floor = Timestamp(19);
+        let (receipt, census) = grant.retirement(head, 6, floor, None).unwrap().unwrap();
+        assert_eq!((receipt, census), (at(6, 18), floor));
+        assert!(RecordOrder::check(head, 6, receipt, false, floor, census).is_some());
+        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp(22))), Ok(Some((receipt, Timestamp(22)))));
+        assert_eq!(grant.retirement(head, 4, floor, None), Ok(None));
+        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp(18))), Ok(None));
+        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp::MAX)), Ok(None));
     }
 }

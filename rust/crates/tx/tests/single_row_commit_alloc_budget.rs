@@ -134,7 +134,7 @@ async fn single_row_commit_stays_within_allocation_budgets() {
         let req = Request::Write(Box::new(put_doc(i, i as i64)));
         let now = Timestamp(100 + i as i64);
         let frame = Frame::at(Version(i))
-            .granted(GrantedTime { predecessor: None, request: TimeReq::Observed(now.0), lead: None })
+            .granted(GrantedTime { predecessor: state.cut().predecessor_time(), request: TimeReq::Observed(now.0), lead: None })
             .with_census_moment(now);
         let mut ctx = DecisionContext::for_write(frame, now, WriteContext::new(&[], &claims, None));
         ctx.write.adapter_receipt_retention = state.adapter_receipt_retention();
@@ -162,7 +162,7 @@ async fn single_row_commit_stays_within_allocation_budgets() {
         let req = Request::Write(Box::new(put_doc(seq, seq as i64)));
         let now = Timestamp(1000 + seq as i64);
         let frame = Frame::at(Version(seq))
-            .granted(GrantedTime { predecessor: None, request: TimeReq::Observed(now.0), lead: None })
+            .granted(GrantedTime { predecessor: state.cut().predecessor_time(), request: TimeReq::Observed(now.0), lead: None })
             .with_census_moment(now);
         let mut ctx = DecisionContext::for_write(frame, now, WriteContext::new(&[], &claims, None));
         ctx.write.adapter_receipt_retention = state.adapter_receipt_retention();

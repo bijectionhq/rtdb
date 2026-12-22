@@ -423,7 +423,7 @@ mod tests {
         .unwrap();
         let pub_req = Request::Publication(PublicationRequest::prepare(above_horizon, LedgerMark::empty()).unwrap());
         assert_eq!(pub_req.kind(), RequestKind::Publication);
-        let frame2 = Frame::at(Version(2)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(30), lead: None }).with_census_moment(Timestamp(30));
+        let frame2 = Frame::at(Version(2)).granted(crate::transact::GrantedTime { predecessor: state.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(30), lead: None }).with_census_moment(Timestamp(30));
         let Err(horizon_err) = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame2, Timestamp(30), Timestamp(50), &claims)).await
         else {
             panic!("publication above horizon should be refused");
@@ -477,7 +477,7 @@ mod tests {
 
         // Ledger lookup runs before the window check: a retry of the durable key with lo < not_before still replays,
         // and a different body under the same durable key conflicts.
-        let replay_frame = Frame::at(Version(2)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(1_400), lead: None }).with_census_moment(Timestamp(1_400));
+        let replay_frame = Frame::at(Version(2)).granted(crate::transact::GrantedTime { predecessor: state.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(1_400), lead: None }).with_census_moment(Timestamp(1_400));
         let Dispatched::Answered(replayed) = decide_all(
             &state,
             &buffers,
@@ -580,7 +580,7 @@ mod tests {
         state: &mut TransactState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, write: GuardedWrite, position: u64, time: i64,
     ) -> crate::transact::Receipt {
         let claims = NoClaims;
-        let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
+        let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: state.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
         let Dispatched::Decided(prepared, _) = decide_all(
             state, buffers, memory, &Request::Write(Box::new(write)),
             DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
@@ -635,7 +635,7 @@ mod tests {
         first.then.catalog.push(CatalogEffect::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable });
         let claims = NoClaims;
         for (position, time, write) in [(1u64, 10i64, first), (2, 20, erase_doc(33, 42))] {
-            let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
+            let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: leader.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
             let Dispatched::Decided(prepared, _) = decide_all(
                 &leader, &buffers, &memory, &Request::Write(Box::new(write)),
                 DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
