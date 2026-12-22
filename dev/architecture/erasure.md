@@ -463,14 +463,15 @@ It needs all of these:
   RTDB cannot check that the list was complete, and it does not read the holds again.
   A hold placed after the order does not stop the disposal of a certified database, so whoever orders a drop must keep such a hold from being promised over the dropped data.
 - No hold placed after that decision can cover the database (`kernel_step::later_holds_step`).
-  For an original the writer fence shows this.
-  Bijection freezes the writer before it reads the holds, a hold commits through that writer, and `drop_selected` refuses the drop if the writer epoch it names has moved.
-  That epoch is part of the receipt's fingerprint, so a retry cannot name another one.
-  Bijection's deletion fence is not the reason: it expires, and an abort lifts it.
-  This is a premise about the owner of the holds, which the proof assumes.
-  An order that names no writer epoch, from an operator or for a hosted installation, leaves the whole premise to whoever sends it.
-  A branch has no such fence, because a hold is placed on its original, whose writer goes on.
+  This rests on a premise about the owner of the holds.
+  The read saw every hold committed before it that covers the dropped database.
+  No hold that covers that database can be committed after the read, unless no attempt of this drop order is ever sent.
+  Bijection meets it in two ways: it freezes the writer when an installation retires, and it writes the closing record for the members of a lost ledger's lineage.
+  The proof assumes the premise, RTDB cannot check it, and nothing here depends on which of the two carries it.
+  `drop_selected` also refuses a drop if the writer epoch it names has moved, which says nothing about holds.
+  A branch needs more, because a hold placed on its original can cover it.
   Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
+  `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
   The order must name this branch, and as original the parent in the branch's own lineage.
   This is a premise too, which Bijection states as its law `BranchEnd.order`.
   A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.

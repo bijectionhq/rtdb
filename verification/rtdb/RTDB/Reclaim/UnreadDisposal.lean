@@ -138,12 +138,14 @@ structure Owner where
   standing : List Nat
   decision : Option Bool
 
-/-- `closed` says that the database takes no hold once its drop is ordered. It is a premise, and nothing here proves it.
-For an original the writer fence carries it: Bijection freezes the writer before it reads the holds, a hold commits
-through that writer, and RTDB refuses the drop if the writer epoch it names has moved. A branch has no such fence: a hold
-on the installation commits in the original, whose writer goes on during the drop. For a branch whose end the original
-recorded before the drop, read `order` as that record and `hold` as a hold that covers the branch. A hold placed after the
-record covers no ended branch. That is Bijection's law `BranchEnd.order`, a premise here too. -/
+/-- `order` is the read of the holds that an order carries, and `hold` is a hold that covers the dropped database.
+The premise about the owner: the read saw every hold committed before it that covers the dropped database, and no hold
+that covers that database can be committed after the read, unless no attempt of this drop order is ever sent. `closed` is
+its second half, for a run that sends an attempt. `no_hold_stands` takes the first. Nothing here proves either. Bijection
+meets it with a frozen writer when an installation retires, and with the closing record for the members of a lost ledger's
+lineage. A hold on the installation of a branch commits in the original, whose writer goes on during the drop. So a branch
+needs the end that its original recorded: a hold placed after the record covers no ended branch. That is Bijection's law
+`BranchEnd.order`, a premise here too. -/
 def act (closed : Bool) (o : Owner) : Event → Owner
   | .hold id =>
     match closed, o.decision with
@@ -179,12 +181,30 @@ theorem act_current {o : Owner} (now : Current o) (e : Event) : Current (act tru
         cases answer
 
 /-- `LaterHolds::ClosedBeforeOrder`: the decision of an original stays true, whatever is asked for later. The theorem
-assumes that no hold follows the order (`act true`) and does not prove it. The writer fence is the reason, see `act`. -/
+assumes that no hold follows the read (`act true`) and does not prove it, see `act`. -/
 theorem an_originals_decision_stays_current {o : Owner} (now : Current o) (later : List Event) :
     Current (later.foldl (act true) o) := by
   induction later generalizing o with
   | nil => exact now
   | cons e rest ih => exact ih (act_current now e)
+
+/-- The same with the premise in the open. The owner can commit any hold after its read, and then it sends no attempt of the
+order. `sent` says that some attempt was sent, and a decision that arrives with one is still true. `a_branch_is_held_after_its_order` is an order sent all the same. -/
+theorem a_sent_order_carries_a_current_decision {o : Owner} {answer : Bool} (read : o.decision = some answer)
+    (now : Current o) (later : List Event) {sent : Prop} (premise : sent → ∀ id, Event.hold id ∉ later) (arrived : sent) :
+    Current (later.foldl (act false) o) := by
+  have quiet := premise arrived
+  clear premise
+  induction later with
+  | nil => exact now
+  | cons e rest ih =>
+    cases e with
+    | hold id => exact absurd (List.mem_cons.mpr (Or.inl rfl)) (quiet id)
+    | order =>
+      have same : act false o .order = o := by simp only [act, read]
+      show Current (rest.foldl (act false) (act false o .order))
+      rw [same]
+      exact ih fun id there => quiet id (List.mem_cons.mpr (Or.inr there))
 
 /-- A decision is used only for an original, or for a branch whose order names exactly that branch and the parent it was
 forked from. -/

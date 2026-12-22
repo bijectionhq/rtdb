@@ -21,6 +21,8 @@ pub struct DropRecord {
 /// cannot check this answer. It stores the answer with the drop, and an order without one does not decode.
 /// The owner answers from its complete list of holds only. An empty list that may miss an entry is no answer, and then no
 /// order may be sent: RTDB cannot tell the two apart, and it destroys data on this answer.
+/// The answer must also still be true when the order arrives: no hold that covers the dropped database can be committed
+/// after the read, unless no attempt of this drop order is ever sent.
 /// Bijection meets this duty in `admit_drop` (887cdfb86b8): only `EveryHold::compare` forms the complete list, by comparing
 /// its ledger with the Original's own index of holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

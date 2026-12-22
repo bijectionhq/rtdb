@@ -1048,14 +1048,14 @@ pub struct UnreadFacts {
 pub enum LaterHolds {
     /// It can, or nothing is known.
     Possible,
-    /// The database is an original, and its order names the writer that was frozen before its holds were read. A hold is
-    /// committed by that writer, so none came later. The premise is about the owner of the holds, and nothing here checks it:
-    /// Bijection freezes the writer first, in `begin_rtdb_disposal`. RTDB's part is `drop_selected`, which refuses the drop if
-    /// another writer took over. Bijection's deletion fence does not carry this: it expires, and an abort lifts it.
+    /// The database is an original. The premise is about the owner of the holds, and nothing here checks it. The read saw
+    /// every hold committed before it that covers the dropped database. No hold that covers that database can be committed
+    /// after the read, unless no attempt of this drop order is ever sent. Bijection meets it with a frozen writer when an
+    /// installation retires, and with the closing record for the members of a lost ledger's lineage.
     ClosedBeforeOrder,
     /// The database is a branch, and its original recorded the end of the branch before the drop was ordered. A hold placed
-    /// after that record does not cover the branch, and one placed before it stops the record. The premise is again about the
-    /// owner of the holds: Bijection states it as its law `BranchEnd.order`.
+    /// after that record does not cover the branch, and one placed before it stops the record. This excuses the wait for
+    /// later holds, so the drop is safe only if Bijection's recorded end is: it states that as its law `BranchEnd.order`.
     BranchEndedFirst,
     /// The disposal was admitted under one of the two answers above, and is not judged again.
     SettledAtAdmission,
