@@ -2478,9 +2478,13 @@ impl FlushRead<'_> {
         Ok(true)
     }
 
+    /// Raises the restorable floor to what the window, the pins and the forks leave, and ends the held answers it passed.
     pub(super) async fn advance_history_floor(&self, writer_epoch: AppendAuthority) -> Result<Versioned<Head>> {
         let head = self.database.require_prefix()?.transactions.head();
-        self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.readable_window()).await
+        let raised = self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.readable_window()).await?;
+        let floor = RestorableFloor::from_head(&raised).map_err(rtdb_log::log_error)?;
+        self.database.end_passed_answers(floor.position).await?;
+        Ok(raised)
     }
 
     /// Reserve the floor before a publication can make an old cut

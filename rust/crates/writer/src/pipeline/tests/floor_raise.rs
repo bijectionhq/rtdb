@@ -707,6 +707,52 @@ async fn a_raise_advances_the_restorable_floor_once() {
     assert!(!floors.has_changed().unwrap(), "a repeat raise advances nothing more");
 }
 
+/// The window ends an answer at the first collection after the head stopped reading its cut, and never before that.
+#[tokio::test]
+async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {
+    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_reclaim_ledger::held_answers::HeldAnswers;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let names = cell.passes.object_names(DATABASE).await.unwrap();
+    let held = HeldAnswers::new(cell.store.ephemeral_custody(), DATABASE, names.clone());
+    let mut handles = Vec::new();
+    for receipt in &receipts {
+        let body = b"an answer of this cut".to_vec();
+        let handle = AnswerHandle::from_body(receipt.basis.position(), &body);
+        let mut batch = held.reserve(held.admit().await.unwrap(), [handle].into()).await.unwrap();
+        held.hold(&mut batch, handle, body).await.unwrap();
+        held.confirm(&batch).await.unwrap();
+        handles.push(handle);
+    }
+    writer.flush_read().collect().await.unwrap();
+    for handle in &handles { assert!(held.get(*handle).await.is_ok(), "the default window still reads every cut"); }
+
+    // The floor in force passes the older cuts before a root moves the head's read floor.
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    writer.flush_read().collect().await.unwrap();
+    let in_force = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
+    assert!(in_force > receipts[0].basis.position());
+    assert!(!refused_below_the_floor(&writer, &receipts[0]));
+    assert!(held.get(handles[0]).await.is_ok(), "the judge still admits this cut, so its answer stays");
+
+    cell.at(5_000_000);
+    let last = writer.apply_transaction(&put(5, 5, "past the window")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    writer.flush_read().collect().await.unwrap();
+    assert!(!refused_below_the_floor(&writer, &last));
+    let home = rtdb_unit_store::ephemeral::AnswerHome::new(DATABASE, names);
+    for (receipt, handle) in receipts.iter().zip(&handles) {
+        assert!(refused_below_the_floor(&writer, receipt), "no guard at this cut can be judged any more");
+        assert!(held.get(*handle).await.is_err());
+        let left = cell.store.head_fresh(&home.key(*handle).unwrap()).await;
+        assert!(matches!(left, Err(rtdb_blob::error::Error::MissingObject(_))), "the collection deleted its object");
+    }
+}
+
 /// The keepers' floor is raised and its writer stops before the answers held below it end.
 #[tokio::test]
 async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_finish() {

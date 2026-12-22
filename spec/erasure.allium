@@ -1194,7 +1194,8 @@ rule PurgeWaitsForTurns {
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
 -- Collection retires older held answers through its object retirement authority.
 -- The name of a held answer is keyed by the lineage secret over the digest of its body, so whoever only lists the bucket cannot test a guess of an answer against it. The cut in the name is plain, because a floor retires by cut.
--- The name goes with the object: at the purge of an erase that reaches it, or at the first collection after a restore or an explicit raise passes its cut. The history window alone ends no held answer.
+-- The name goes with the object: at the purge of an erase that reaches it, or at the first collection after a restore, an explicit raise or the history window passes its cut.
+-- The window ends an answer only where the head already refuses its cut to every read and guard. The floor in force can lead that read floor, and an answer that ended between the two could refuse a repeat while an earlier send of the same request still applies.
 -- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.
 -- Malformed recognized evidence aborts purge.
 -- The held body authenticates its source cut, and purge compares its exact version dependencies only within the prefix shared with the issuer.

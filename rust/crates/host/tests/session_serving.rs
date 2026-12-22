@@ -5681,6 +5681,53 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
     assert!(whole.contains(rtdb_value::errors::ROW_PAGE_UNBOUNDED.name), "{whole}");
 }
 
+/// A request whose guard presented an answer is told that it was applied also after that answer ended. The same guard under
+/// a new key is refused, and nothing runs in either case.
+#[tokio::test]
+async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_ended() {
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_typed::{query::{Answer, Shape}, submit::{Evidence, Guard, Refusal}};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let now = clock.clone();
+        Arc::new(move || Timestamp(now.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    submit_typed!(&writer, epoch, 1, vec![notes_definition(), note_write(b"k", Some("read"))]);
+    let driver = HostedDatabase::new(DatabaseHandle::open(writer.clone()), Arc::clone(&cell.memory));
+    let (cancel, scope) = (CancellationToken::new(), ReaderScope::Unrestricted);
+    let count = || driver.adapter_read(vec![notes_query(Shape::Count)], None, AdapterReadEvidence::None, &scope, &cancel, false);
+    let tokens = driver.read_tokens();
+    let (mut read, _) = count().await.unwrap();
+    let record = read.recorded_answers[0].clone().unwrap();
+    let held = read.hold_answer(&tokens, &record).await.unwrap();
+    read.confirm_answers(&tokens).await.unwrap();
+
+    let send = |retry| {
+        let mut submit = typed_submit(writer.database_id(), retry, vec![note_write(b"written once", Some("effect"))]);
+        submit.guards = vec![Guard::Answer { sealed: held.sealed.clone(), recipe: held.recipe.clone() }];
+        let writer = Arc::clone(&writer);
+        async move { writer.adapter_submit(epoch, [4; 32], submit, None, DecisionVisibility::unrestricted()).await.unwrap().0 }
+    };
+    clock.store(200, Ordering::SeqCst);
+    let first = send(2).await;
+    assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && !first.replayed);
+
+    clock.store(300, Ordering::SeqCst);
+    writer.raise_floor(first.basis.position()).await.unwrap();
+    let repeat = send(2).await;
+    assert!(repeat.replayed);
+    assert_eq!((repeat.basis, repeat.system_time), (first.basis, first.system_time));
+    assert!(matches!(repeat.adapter, Some(Evidence::Applied { .. })));
+    let fresh = send(3).await;
+    assert_eq!(fresh.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness)));
+    assert_eq!(count().await.unwrap().0.answers[0].answer, Answer::Count(2), "the write took effect once");
+}
+
 #[test]
 fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
     use logkeeper_contract::effects::WallTime;

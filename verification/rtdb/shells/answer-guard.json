@@ -563,6 +563,22 @@
       "require": {
         "a nearest join passes on a right list only when it is whole": "async fn nearest_answer<(?:(?!\\n\\}\\n)[\\s\\S])*?Some\\(Answer::Ranked\\(page\\)\\) => \\{(?:\\s*//[^\\n]*)*\\s*if !crate::request_limit::is_whole_list\\(page\\.rows\\.len\\(\\), page\\.resume\\.is_some\\(\\), \\*per as usize\\) \\{\\s*return Err\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "an answer ends at the history floor only where the head already refuses its cut": "async\\s+fn\\s+end_passed_answers\\(\\&self,\\s+in_force:\\s+u64\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?let\\s+readable\\s+=\\s+head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?first_surviving_version_at_or_after\\(\\&head,\\s+\\&self\\.buffers,\\s+readable\\)\\.await\\?\\s+\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\);(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?\\.raise_held_answer_floor\\(self\\.options\\.database,\\s+in_force\\.min\\(first\\.0\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "every raise of the history floor ends the answers that it passed": "async\\s+fn\\s+advance_history_floor\\(\\&self,\\s+writer_epoch:\\s+AppendAuthority\\)\\s+\\->\\s+Result<Versioned<Head>>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&raised\\)\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+self\\.database\\.end_passed_answers\\(floor\\.position\\)\\.await\\?;\\s+Ok\\(raised\\)"
+      }
     }
   ]
 }

@@ -673,6 +673,7 @@ rule CommitTransaction {
 -- Other comparable receipts keep the recorded outcome, fingerprint, units, folded table dependencies and erase epoch.
 -- Reopening numbers local erases in cut order, so only a later erase can reach a retained fold.
 -- The history floor filters held answers strictly below it and does not collect receipt slots.
+-- So a repeat after its guard's answer ended replays its receipt. When the receipt's own retention has lapsed, the occupied slot of an undated key still refuses as KeyExpired and never decides again.
 -- The reservation book resumes above the issued sequence even if every turn has left the queue.
 -- A recorded refusal returns its original head on replay, even after the response is lost and another submission advances the head.
 -- Stored rows and transaction records carry exactly one ordered outcome after the receipt origin.

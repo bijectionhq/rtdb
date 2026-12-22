@@ -2612,6 +2612,8 @@ entity ReadWithEpoch {
 -- A transactional read holds its answer as a read witness in ephemeral custody, without a durability barrier.
 -- The witness is a Lease fenced just past its cut: the held-answer floor ends it once it passes the cut, and so does its loss (a crash that drops or tears its unsynced body, or a purge that retired it).
 -- An ended witness is never usable, so its redemption is refused `InvalidReadWitness` and the transaction is retried from a fresh read.
+-- That refusal is unrecorded and says that this request applied nothing. A repeat of a recorded request never comes to it: its receipt is looked up first, holds no answer and needs none, and answers what was applied.
+-- An answer lives as long as the history window reads its cut, and no longer. A Guard::Answer below that floor was already refused before its body was read.
 -- Before opening the read masks, a recording read captures the database and provider scoped purge generation.
 -- During a purge a later admission must open masks including the purge closure, even when its address falls behind the listing cursor.
 -- A new capture at the same cut can outlive an unrelated purge only under its own checked dependencies.

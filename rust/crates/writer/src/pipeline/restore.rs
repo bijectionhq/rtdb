@@ -15,7 +15,7 @@ use rtdb_reclaim_ledger::receipt_seals;
 use rtdb_history::frame_header::RestoredRecordOpening;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_fold_persisted::persisted::{BasisHead, BasisRequest, open_basis, surviving_data_time};
+use rtdb_fold_persisted::persisted::{BasisHead, BasisRequest, first_surviving_version_at_or_after, open_basis, surviving_data_time};
 use rtdb_log::sealed_frame::{SealedBirth, SealedRestore};
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
@@ -512,6 +512,22 @@ impl super::WriterCore {
         if floor == 0 { return Ok(()); }
         rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.store)
             .raise_held_answer_floor(self.options.database, floor).await
+    }
+
+    /// Ends the answers held at a cut that the history floor `in_force` has passed and that this head refuses to read.
+    ///
+    /// The floor in force can lead the head's read floor, and a guard is judged at the read floor. An answer that ended
+    /// between the two could make a repeat refuse while an earlier send of the same request still applies. So an answer
+    /// ends only when the judge already refuses its cut, and the read floor never falls: once a repeat is refused, no
+    /// other send of that request applies either. A recorded request is answered from its receipt, which needs no answer.
+    pub(super) async fn end_passed_answers(&self, in_force: u64) -> Result<()> {
+        let head = self.require_prefix()?.transactions.head().clone();
+        let readable = head.catalog().fold().read_floor();
+        if in_force == 0 || readable == Timestamp::MIN { return Ok(()); }
+        let first = first_surviving_version_at_or_after(&head, &self.buffers, readable).await?
+            .unwrap_or(head.cut().basis.version());
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.store)
+            .raise_held_answer_floor(self.options.database, in_force.min(first.0)).await
     }
 
     /// Finishes a restore whose record this writer just made durable, through the steps a starting or recovering writer
