@@ -2579,7 +2579,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(reclaim)!: pin Logkeeper 2c26ad799a3ecc982450cf9513d8ee9e65a13b57 in Rust, and forget an ended database only after its keepers gave up every segment.
   Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-erasure -p rtdb-cell -p rtdb-writer -p rtdb-host -p rtdb-adapter-server -p rtdb-acceptance` (changed: `a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_reads`; new: `an_ended_database_is_forgotten_only_after_its_keys_and_its_keepers`), a locked resolve of `bench/Cargo.lock`, and the Verus area `reclaim_kernel` with the new control `database_forgotten_while_keepers_owe`.
   Owes `terraform fmt`, `validate` and `test` for `aws/terraform/rtdb-cell` and its `keeper-fleet`, and `keeper-fleet/tests/identity.sh`. No keeper has asked a live key bucket: a `HeadObject` with only `s3:GetObject` on `keys/<domain>/db/*/seg/*` and no KMS permission is to be observed in staging, in both regions.
-  `verification/rtdb` still pins Logkeeper c8d4b69c, so `dev/check-logkeeper-pin.py` fails until the Lean package moves too.
+  The Lean package moved to the same revision in the later commit "pin Logkeeper 2c26ad79 in Lean".
   `NotFound` settles a member and is unsigned, so a replacement store under the same keeper identity could give it; no proof covers that, nor the removal of the bytes on a disk.
   Owes the shell gates `floor-evidence`, `restorable-floor` and `shard-disposal` with their mutants, whose patterns follow the new code.
   This pin also changes every `keyhome::seal` envelope, segment keys to format 5: an existing key home cannot be opened, so each environment has to be reset with it.
@@ -2612,3 +2612,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `sql_ident` (second module `unquoted`, 4 new controls), `cargo test --locked -p rtdb-sql-ident`, `-p rtdb-sql` (callers of `parse_qualified`).
 - refactor(writer): a root's `chain` comes from `FrameChain::covering` at the root's own cut, so it is the seed linked over every frame below it.
   Owes Verus `fold` (10 new required functions, 3 new controls; risk: `linked_frames` and the length arithmetic of `extended`), Lean `RTDB.Multi.RootChain` (comment only), shell gate `root-chain` with its mutants, and `cargo test --locked -p rtdb-writer`. Nothing was compiled, proved or run.
+- proof(compose): the Logkeeper witness run holds for every chain digest and genesis value, and `checkpoint_covers` names injectivity as its premise. Nothing was compiled or proved.
+  Owes `lake build RTDB` in `verification/rtdb`.
+- fix(verification): pin Logkeeper 2c26ad79 in Lean, and restate the source laws whose Logkeeper text moved. Nothing was compiled, proved or run.
+  Owes `lake build RTDB` in `verification/rtdb`, `python3 dev/check-logkeeper-pin.py`, and the `logkeeper-frame-commitment`, `logkeeper-seat-roll` and `logkeeper-restorable-floor` dependency gates with their mutants against that Logkeeper source.
+  The patterns and mutants were only matched as text against that revision. No RTDB Lean law changed for the pin: by diff, the Logkeeper modules it imports gained theorems and comments, and one stronger constructor that RTDB does not use.
