@@ -78,7 +78,9 @@
       "require": {
         "both zeros and every spelling of a URI share a join hash": "ScalarKey::Float\\(value\\)\\ if\\ value\\ ==\\ 0\\.0\\ =>\\ ScalarKey::Float\\(0\\.0\\)\\.hash\\(\\),\\s*ScalarKey::Uri\\(text\\)\\ =>\\ UriParts::parse\\(text\\)\\.map_or\\(0,\\ \\|uri\\|\\ uri\\.java_hash_code\\(\\)\\ as\\ u32\\),",
         "a date-time hashes as the instant the session zone places it at": "Value::Date\\(_\\)\\ \\|\\ Value::DateDay\\(_\\)\\ \\|\\ Value::DateMilli\\(_\\)\\ \\|\\ Value::Timestamp\\ \\{\\ \\.\\.\\ \\}\\ =>\\s*self\\.placed\\(\\|zone\\|\\ OrderKey::from_value\\(value,\\ zone\\)\\),",
-        "every reading a transition skipped shares one hash": "ScalarKey::Signed\\(zone\\.gap_representative\\(seconds\\)\\)\\.hash\\(\\)"
+        "every reading a transition skipped shares one hash": "ScalarKey::Signed\\(zone\\.gap_representative\\(seconds\\)\\)\\.hash\\(\\)",
+        "a group hashes a date-time as a join does": "pub\\ fn\\ group\\(timezone:\\ \\&str\\)\\ \\->\\ Self\\ \\{\\ Self\\ \\{\\ grouped:\\ true,\\ \\.\\.Self::join\\(timezone\\)\\ \\}\\ \\}",
+        "every NaN shares a key hash": "ScalarKey::Float\\(value\\)\\ if\\ value\\.is_nan\\(\\)\\ =>\\ ScalarKey::Float\\(f64::NAN\\)\\.hash\\(\\),"
       }
     },
     {
@@ -87,13 +89,15 @@
       ],
       "require": {
         "a direct reader hashes a date-time as its value does": "Self::Timestamp\\(key\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ key\\.placed\\(zone\\)\\),\\s*Self::Date\\(days\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ OrderKey::from_day\\(days,\\ zone\\)\\),",
-        "a membership index keys by the join hash": "Self::with_hash\\(context,\\ KeyHash::Join\\(JoinHash::in_zone\\(context\\.timezone\\(\\)\\)\\)\\)",
+        "a membership index keys by the join hash": "Self::with_hash\\(context,\\ KeyHash::join\\(context\\.timezone\\(\\)\\),\\ false\\)",
         "two dates or two local timestamps are equal as stored": "\\(Self::Date\\(left\\),\\ Self::Date\\(right\\)\\)\\ =>\\ Some\\(Some\\(left\\ ==\\ right\\)\\),(?s:.*?)if\\ left\\.unit\\ ==\\ right\\.unit\\ \\&\\&\\ left\\.zoned\\ ==\\ right\\.zoned\\ =>\\s*Some\\(Some\\(left\\.value\\ ==\\ right\\.value\\)\\),",
-        "DISTINCT and set operations hash a date-time as a join does": "Self::Timestamp\\(_\\)\\ \\|\\ Self::Date\\(_\\)\\ =>\\ self\\.join_hash\\(JoinHash::in_zone\\(timezone\\)\\),",
         "a list equals a fixed-size list of the same elements": "if\\ self\\.rows\\.len\\(\\)\\ !=\\ right\\.len\\(\\)\\ \\{\\s*return\\ Some\\(Some\\(false\\)\\);",
         "two float lists compare only their elements": "\\(Self::FloatList\\(left\\),\\ Self::FloatList\\(right\\)\\)\\ =>\\ \\{\\s*if\\ left\\.range\\.len\\(\\)\\ !=\\ right\\.range\\.len\\(\\)\\ \\{",
         "a float list compares with a list value of either type": "Value::List\\(list\\)\\ \\|\\ Value::FixedSizeList\\(list\\)\\ =>\\ list,",
-        "a float list compares elements as SQL equality does": "OrderKey::Float\\(TotalF64::new\\(left\\?\\)\\)\\.sql_eq\\(\\&right\\)\\ !=\\ Some\\(true\\)"
+        "a float list compares elements as SQL equality does": "OrderKey::Float\\(TotalF64::new\\(left\\?\\)\\)\\.sql_eq\\(\\&right\\)\\ !=\\ Some\\(true\\)",
+        "DISTINCT, set operations and groups key by the group hash": "Self::with_hash\\(context,\\ KeyHash::group\\(context\\.timezone\\(\\)\\),\\ true\\)(?s:.*?)Self::with_hash\\(context,\\ KeyHash::group\\(context\\.timezone\\(\\)\\),\\ false\\)",
+        "an index compares by the equality its hash follows": "self\\.equal_at\\(\\&right,\\ index,\\ hashing\\.equality\\(\\),\\ context,\\ None\\)\\?\\ !=\\ Some\\(true\\)",
+        "a group keeps a zoned timestamp apart from a local one": "if\\ nulls\\ ==\\ NullEquality::Grouped\\ \\&\\&\\ left\\.zoned\\ !=\\ right\\.zoned\\ =>\\ Some\\(Some\\(false\\)\\),"
       }
     },
     {
@@ -101,7 +105,7 @@
         "rust/crates/query-operators/src/batch_join.rs"
       ],
       "require": {
-        "every join keys its table by the join hash": "let\\ hash\\ =\\ JoinHash::in_zone\\(work\\.timezone\\(\\)\\);"
+        "every join keys its table by the join hash": "let\\ hash\\ =\\ KeyHash::join\\(work\\.timezone\\(\\)\\);"
       }
     },
     {
@@ -109,7 +113,24 @@
         "rust/crates/query-operators/src/theta.rs"
       ],
       "require": {
-        "a join comparison of numbers is the exact one": "let\\ \\(left,\\ right\\)\\ =\\ \\(self\\.order_key\\(\\),\\ other\\.order_key\\(\\)\\);\\s*if\\ equality\\ \\&\\&\\ left\\.sql_eq\\(\\&right\\)\\ !=\\ Some\\(true\\)\\ \\{\\ return\\ None;\\ \\}\\s*Some\\(left\\.cmp\\(\\&right\\)\\)"
+        "a join comparison of numbers is the exact one": "self\\.order_key\\(\\)\\.cmp\\(\\&other\\.order_key\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-operators/src/vectorized_filter.rs"
+      ],
+      "require": {
+        "a vector filter compares floats as SQL equality does": "BinaryOp::Eq\\ =>\\ scan_chunks!\\(\\|v:\\ f64\\|\\ TotalF64::new\\(v\\)\\ ==\\ rhs_total\\),(?s:.*?)BinaryOp::Eq\\ =>\\ scan_pair!\\(\\|a:\\ f64,\\ b:\\ f64\\|\\ TotalF64::new\\(a\\)\\ ==\\ TotalF64::new\\(b\\)\\),",
+        "a vector IN list matches floats as SQL equality does": "fn\\ equality_bits\\(value:\\ f64\\)\\ \\->\\ u64\\ \\{\\ TotalF64::new\\(value\\)\\.get\\(\\)\\.to_bits\\(\\)\\ \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-operators/src/keys/mod.rs"
+      ],
+      "require": {
+        "a decoded key compares by the one group relation": "if\\ equality\\ ==\\ NullEquality::Grouped\\ \\{\\s*return\\ rtdb_lang::same_group_in_timezone\\(left,\\ right,\\ self\\.timezone\\(\\)\\)\\.map\\(Some\\);"
       }
     },
     {
@@ -134,7 +155,9 @@
       ],
       "require": {
         "two dates or local timestamps order by their stored readings": "\\(Self::Day\\(a\\),\\ Self::Day\\(b\\)\\)\\ =>\\ a\\.cmp\\(b\\),\\s*\\(Self::Local\\(a\\),\\ Self::Local\\(b\\)\\)\\ =>\\ a\\.reading\\.cmp\\(\\&b\\.reading\\),\\s*\\(Self::Day\\(day\\),\\ Self::Local\\(local\\)\\)\\ =>\\ compare_day_instant\\(\\*day,\\ local\\.reading\\),\\s*\\(Self::Local\\(local\\),\\ Self::Day\\(day\\)\\)\\ =>\\ compare_day_instant\\(\\*day,\\ local\\.reading\\)\\.reverse\\(\\),",
-        "only a zoned timestamp meets a local one at an instant": "\\(Self::Local\\(local\\),\\ Self::Instant\\(instant\\)\\)\\ \\|\\ \\(Self::Instant\\(instant\\),\\ Self::Local\\(local\\)\\)\\ =>\\s*Some\\(local\\.instant\\ ==\\ \\*instant\\),(?s:.*?)\\(Self::Local\\(local\\),\\ Self::Instant\\(instant\\)\\)\\ =>\\ Ok\\(local\\.instant\\.cmp\\(instant\\)\\),\\s*\\(Self::Instant\\(instant\\),\\ Self::Local\\(local\\)\\)\\ =>\\ Ok\\(instant\\.cmp\\(\\&local\\.instant\\)\\),"
+        "only a zoned timestamp meets a local one at an instant": "\\(Self::Local\\(local\\),\\ Self::Instant\\(instant\\)\\)\\ \\|\\ \\(Self::Instant\\(instant\\),\\ Self::Local\\(local\\)\\)\\ =>\\s*Some\\(local\\.instant\\ ==\\ \\*instant\\),(?s:.*?)\\(Self::Local\\(local\\),\\ Self::Instant\\(instant\\)\\)\\ =>\\ Ok\\(local\\.instant\\.cmp\\(instant\\)\\),\\s*\\(Self::Instant\\(instant\\),\\ Self::Local\\(local\\)\\)\\ =>\\ Ok\\(instant\\.cmp\\(\\&local\\.instant\\)\\),",
+        "SQL equality treats only NULL apart": "pub\\ fn\\ sql_eq\\(\\&self,\\ other:\\ \\&OrderKey<'a>\\)\\ \\->\\ Option<bool>\\ \\{\\s*if\\ self\\.is_null\\(\\)\\ \\|\\|\\ other\\.is_null\\(\\)\\ \\{\\s*return\\ None;\\s*\\}\\s*if\\ let\\ \\(Some\\(left\\),\\ Some\\(right\\)\\)\\ =\\ \\(self\\.byte_buffer\\(\\),\\ other\\.byte_buffer\\(\\)\\)\\ \\{",
+        "a group is SQL equality among values of one kind": "self\\.sql_eq\\(other\\)\\ ==\\ Some\\(true\\)\\ \\&\\&\\ self\\.same_kind\\(other\\)(?s:.*?)\\(Self::Day\\(_\\)\\ \\|\\ Self::Local\\(_\\),\\ Self::Instant\\(_\\)\\)\\ \\|\\ \\(Self::Instant\\(_\\),\\ Self::Day\\(_\\)\\ \\|\\ Self::Local\\(_\\)\\)\\ =>\\ false,"
       }
     },
     {

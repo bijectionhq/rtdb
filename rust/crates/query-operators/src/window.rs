@@ -293,7 +293,7 @@ impl WindowPartitions {
             field.id = ColumnId(index as u32);
             field
         }).collect())?;
-        Ok(Self { positions, keys, index: BatchKeyIndex::vector_hashing(context)? })
+        Ok(Self { positions, keys, index: BatchKeyIndex::groups(context)? })
     }
 
     fn validate(&self) -> Result<()> {

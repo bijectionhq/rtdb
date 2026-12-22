@@ -11,7 +11,7 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 use {
     crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{BlockingReader, BlockingWriter,SpillFile, SpillPosition, SpillReader, SpillWriter}},
-    rtdb_columnar::{Column, ColumnBatch, relayout_output}, crate::{keys::{JoinHash, KeyColumns}},
+    rtdb_columnar::{Column, ColumnBatch, relayout_output}, crate::{keys::{KeyHash, KeyColumns}},
 };
 use crate::join_storage::partition_count;
 
@@ -288,7 +288,7 @@ impl SpilledBlocks {
     }
 
     pub async fn shuffle_keys(
-        self, minimum: usize, context: &dyn JoinWork, positions: &[usize], shape: BatchShape, hashing: JoinHash,
+        self, minimum: usize, context: &dyn JoinWork, positions: &[usize], shape: BatchShape, hashing: KeyHash,
         total: Option<&mut u64>,
     ) -> Result<Partitions> {
         self.shuffle_with(minimum, context, total, |batch, partitions| {
@@ -297,7 +297,7 @@ impl SpilledBlocks {
             {
                 let _scratch = context.memory().reserve(batch.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
                 let mut hashes = vec![0; batch.len];
-                keys.hash_join_into(&mut hashes, context, hashing)?;
+                keys.hash_into(&mut hashes, context, hashing)?;
                 return partition_rows(batch.len, partitions, context, |row| Ok(hashes[row]));
             }
             partition_rows(batch.len, partitions, context, |row| {

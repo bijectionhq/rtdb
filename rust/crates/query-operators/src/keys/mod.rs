@@ -8,9 +8,9 @@ mod batch;
 mod equality;
 mod selection;
 
-pub(crate) use batch::{KeyHash, partition_hashes};
+pub(crate) use batch::partition_hashes;
 
-pub use equality::JoinHash;
+pub use equality::KeyHash;
 pub use selection::compact_group_key_columns;
 
 pub use batch::{
@@ -20,22 +20,38 @@ pub use batch::{
 #[cfg(test)]
 pub(crate) use batch::hash_failure;
 
+/// How two key cells compare. All three take the equality of values from `rtdb_value::order::OrderKey`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NullEquality {
+    /// SQL equality, with NULL equal to NULL.
     Equal,
+    /// SQL equality, unknown beside a NULL.
     Unknown,
+    /// Membership of one group: NULL equals NULL, and a zoned timestamp equals neither a date nor a local timestamp.
+    Grouped,
+}
+
+impl NullEquality {
+    fn nulls_equal(self) -> bool { self != Self::Unknown }
 }
 
 pub trait KeyWork: BatchWork {
     fn timezone(&self) -> &str;
-    fn compare_key_values(&self, left: &Value, right: &Value, scope: &AllocationScope) -> Result<Option<bool>>;
+
+    /// Compares two decoded cells that no direct reader decides.
+    fn compare_key_values(&self, left: &Value, right: &Value, equality: NullEquality, scope: &AllocationScope) -> Result<Option<bool>> {
+        if equality == NullEquality::Grouped {
+            return rtdb_lang::same_group_in_timezone(left, right, self.timezone()).map(Some);
+        }
+        rtdb_lang::sql_eq_in_timezone(left, right, self.timezone(), scope)
+    }
 }
 
 impl<T: KeyWork + Send> KeyWork for Arc<T> {
     fn timezone(&self) -> &str { (**self).timezone() }
 
-    fn compare_key_values(&self, left: &Value, right: &Value, scope: &AllocationScope) -> Result<Option<bool>> {
-        (**self).compare_key_values(left, right, scope)
+    fn compare_key_values(&self, left: &Value, right: &Value, equality: NullEquality, scope: &AllocationScope) -> Result<Option<bool>> {
+        (**self).compare_key_values(left, right, equality, scope)
     }
 }
 

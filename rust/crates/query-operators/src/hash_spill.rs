@@ -9,7 +9,7 @@ use rtdb_plan::Schema;
 use rtdb_value::error::Result;
 
 use crate::{
-    keys::{KeyHash, KeyWork, partition_hashes},
+    keys::{KeyWork, partition_hashes},
     spill::{SpillAccess, SpillFile, SpillPosition, SpillReader, SpillWriter},
 };
 
@@ -33,17 +33,16 @@ pub(crate) struct HashLayout {
     schema: Arc<Schema>,
     positions: Option<Arc<[usize]>>,
     shape: BatchShape,
-    hashing: KeyHash,
     row_cost: usize,
 }
 
 impl HashLayout {
     pub(crate) fn set(schema: Arc<Schema>, shape: BatchShape) -> Self {
-        Self { schema, positions: None, shape, hashing: KeyHash::Set, row_cost: 192 }
+        Self { schema, positions: None, shape, row_cost: 192 }
     }
 
     pub(crate) fn groups(schema: Arc<Schema>, positions: Arc<[usize]>, shape: BatchShape, aggregates: usize) -> Self {
-        Self { schema, positions: Some(positions), shape, hashing: KeyHash::Vector,
+        Self { schema, positions: Some(positions), shape,
             row_cost: 192usize.saturating_add(64usize.saturating_mul(aggregates)) }
     }
 
@@ -176,7 +175,7 @@ impl HashWriter {
             let scratch = count.saturating_mul(size_of::<u32>() + 4 * size_of::<(usize, usize)>());
             let _reservation = memory.reserve(scratch)?;
             let mut hashes = vec![0; count];
-            partition_hashes(&window, self.layout.positions.as_deref(), self.layout.shape, self.layout.hashing, &mut hashes, work)?;
+            partition_hashes(&window, self.layout.positions.as_deref(), self.layout.shape, &mut hashes, work)?;
             let mut picks: [Vec<(usize, usize)>; PARTITIONS] = Default::default();
             for (row, hash) in hashes.iter_mut().enumerate() {
                 // A bijective mix improves distribution of low-entropy keys without changing equality.

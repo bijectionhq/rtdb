@@ -467,17 +467,75 @@ async fn spill_quota_failure_releases_partial_runs() {
 #[tokio::test]
 async fn distinct_groups_top_level_nulls_and_keeps_nonreflexive_compound_keys() {
     let compound = Value::Struct(StructFields::from([("x".into(), Value::Null)]));
-    let rows = vec![Value::Null, Value::Null, compound.clone(), compound.clone(), Value::F64(f64::NAN), Value::F64(f64::NAN)];
+    let rows = vec![Value::Null, Value::Null, compound.clone(), compound.clone(), Value::F64(f64::NAN), Value::F64(f64::from_bits(0xfff8_0000_0000_0123))];
     let ty = LogicalType::join_all(&rows.iter().map(Value::logical_type).collect::<Vec<_>>());
     let input = values(0, "key", ty, rows);
     let distinct = Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input }).unwrap());
     let rows = collect(distinct, query_context(QueryOptions::default())).await.unwrap();
-    assert_eq!(rows.len(), 5);
+    assert_eq!(rows.len(), 4);
     assert_eq!(rows[0], vec![Value::Null]);
     assert_eq!(rows[1], vec![compound.clone()]);
     assert_eq!(rows[2], vec![compound]);
     assert!(matches!(rows[3][0], Value::F64(value) if value.is_nan()));
-    assert!(matches!(rows[4][0], Value::F64(value) if value.is_nan()));
+}
+
+/// The two NaN patterns are one value above every number, as in PostgreSQL.
+#[tokio::test]
+async fn nan_is_one_greatest_value_in_every_operator() {
+    let other = f64::from_bits(0xfff8_0000_0000_0123);
+    let nan = |value: &Value| matches!(value, Value::F64(value) if value.is_nan());
+    let double = scalar(ScalarType::F64);
+    let input = values(0, "v", double.clone(), [1.5, f64::NAN, f64::INFINITY, other].map(Value::F64).to_vec());
+    let schema = input.schema().clone();
+    let column = schema.fields()[0].expression();
+    let context = query_context(QueryOptions::default());
+
+    for literal in [f64::NAN, other] {
+        for (op, expected) in [(BinaryOp::Eq, 2), (BinaryOp::NotEq, 2), (BinaryOp::Lt, 2), (BinaryOp::LtEq, 4), (BinaryOp::Gt, 0), (BinaryOp::GtEq, 2)] {
+            let predicate = Expr::binary(op, column.clone(), Expr::Literal(Value::F64(literal)));
+            let filter = Arc::new(Relation::new(schema.clone(), RelationNode::Filter { input: Arc::clone(&input), predicate }).unwrap());
+            assert_eq!(collect(filter, Arc::clone(&context)).await.unwrap().len(), expected, "{op:?}");
+        }
+        for negated in [false, true] {
+            let predicate = Expr::In { expr: Box::new(column.clone()), values: vec![Expr::Literal(Value::F64(literal))], negated };
+            let filter = Arc::new(Relation::new(schema.clone(), RelationNode::Filter { input: Arc::clone(&input), predicate }).unwrap());
+            let rows = collect(filter, Arc::clone(&context)).await.unwrap();
+            assert_eq!((rows.len(), rows.iter().all(|row| nan(&row[0]) != negated)), (2, true), "negated {negated}");
+        }
+        let right = values(1, "w", double.clone(), vec![Value::F64(literal)]);
+        let condition = Expr::binary(BinaryOp::Eq, column.clone(), right.schema().fields()[0].expression());
+        for (kind, expected) in [(JoinKind::Inner, 2), (JoinKind::Semi, 2), (JoinKind::Anti, 2)] {
+            let rows = collect(join(Arc::clone(&input), Arc::clone(&right), kind, Some(condition.clone())), Arc::clone(&context)).await.unwrap();
+            assert_eq!(rows.len(), expected, "{kind:?}");
+        }
+        let right = values(0, "v", double.clone(), vec![Value::F64(literal)]);
+        for (operator, expected) in [(SetOperator::Intersect, 1), (SetOperator::Except, 2), (SetOperator::Union, 3)] {
+            let set = Arc::new(Relation::new(schema.clone(), RelationNode::Set { left: Arc::clone(&input), right: Arc::clone(&right), operator, all: false }).unwrap());
+            assert_eq!(collect(set, Arc::clone(&context)).await.unwrap().len(), expected, "{operator:?}");
+        }
+    }
+
+    let group = NamedExpr { field: field(1, "key", double.clone()), expr: column.clone() };
+    let count = agg(2, AggregateFunction::CountStar, None, scalar(ScalarType::I64));
+    let groups = collect(aggregate(Arc::clone(&input), vec![group], vec![count]), Arc::clone(&context)).await.unwrap();
+    assert_eq!(groups.len(), 3);
+    assert!(groups.iter().all(|row| row[1] == Value::I64(if nan(&row[0]) { 2 } else { 1 })));
+
+    let mut distinct = agg(1, AggregateFunction::Count, Some(column.clone()), scalar(ScalarType::I64));
+    distinct.distinct = true;
+    let extremes = [AggregateFunction::Min, AggregateFunction::Max].into_iter().enumerate()
+        .map(|(index, function)| agg(2 + index as u32, function, Some(column.clone()), double.clone().maybe()));
+    let rows = collect(aggregate(Arc::clone(&input), vec![], std::iter::once(distinct).chain(extremes).collect()), Arc::clone(&context)).await.unwrap();
+    assert_eq!(rows[0][..2], [Value::I64(3), Value::F64(1.5)]);
+    assert!(nan(&rows[0][2]));
+
+    for descending in [false, true] {
+        let sorted = Arc::new(Arc::clone(&input).sort(vec![SortExpr { expr: column.clone(), descending, nulls_first: false }]).unwrap());
+        let mut rows = collect(sorted, Arc::clone(&context)).await.unwrap();
+        if descending { rows.reverse(); }
+        assert_eq!(rows[..2], [vec![Value::F64(1.5)], vec![Value::F64(f64::INFINITY)]]);
+        assert!(nan(&rows[2][0]) && nan(&rows[3][0]));
+    }
 }
 
 #[tokio::test]

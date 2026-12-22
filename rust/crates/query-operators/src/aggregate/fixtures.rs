@@ -97,10 +97,6 @@ impl BatchWork for TestExecution {
 }
 impl KeyWork for TestExecution {
     fn timezone(&self) -> &str { &self.context.timezone }
-    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
-        -> Result<Option<bool>> {
-        rtdb_lang::sql_eq_in_timezone(left, right, self.timezone(), scope)
-    }
 }
 #[async_trait]
 impl AggregateWork for TestExecution {

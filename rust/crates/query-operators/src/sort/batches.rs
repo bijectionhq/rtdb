@@ -1316,14 +1316,6 @@ impl rtdb_columnar::BatchWork for TestWork {
 #[cfg(test)]
 impl crate::keys::KeyWork for TestWork {
     fn timezone(&self) -> &str { self.1 }
-    fn compare_key_values(
-        &self,
-        left: &rtdb_value::value::Value,
-        right: &rtdb_value::value::Value,
-        scope: &rtdb_budget::allocation::AllocationScope,
-    ) -> Result<Option<bool>> {
-        rtdb_lang::sql_eq_in_timezone(left, right, self.timezone(), scope)
-    }
 }
 
 #[cfg(test)]

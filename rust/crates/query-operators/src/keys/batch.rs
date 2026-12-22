@@ -15,7 +15,7 @@ use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
-use super::equality::{JoinHash, combine_equality_hash, equality_cell_hash, fold_member, has_uri};
+use super::equality::{KeyHash, fold_member, has_uri};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {
@@ -111,26 +111,8 @@ pub struct TypedKeys<'a> {
 }
 
 impl TypedKeys<'_> {
-    pub fn hash_vector_into(&self, hashes: &mut [u32], context: &dyn KeyWork) -> Result<()> {
-        self.hash_into(hashes, context, |key| key.hash(), |hash, cell| combine_cell_hash(hash, cell as i32))
-    }
-
-    pub fn hash_join_into(&self, hashes: &mut [u32], context: &dyn KeyWork, hashing: JoinHash) -> Result<()> {
-        self.hash_into(hashes, context, |key| hashing.scalar(key), |hash, cell| combine_cell_hash(hash, cell as i32))
-    }
-
-    fn hash_for_index(&self, hashes: &mut [u32], context: &dyn KeyWork, hashing: KeyHash) -> Result<()> {
-        match hashing {
-            KeyHash::Set => self.hash_into(hashes, context, |key| key.hash(), combine_equality_hash),
-            KeyHash::Vector => self.hash_vector_into(hashes, context),
-            KeyHash::Join(hashing) => self.hash_join_into(hashes, context, hashing),
-        }
-    }
-
-    fn hash_into(
-        &self, hashes: &mut [u32], context: &dyn KeyWork, hash_cell: impl Fn(ScalarKey<'_>) -> u32,
-        combine: impl Fn(u32, u32) -> u32,
-    ) -> Result<()> {
+    /// [`Key::hash`] of every row.
+    pub fn hash_into(&self, hashes: &mut [u32], context: &dyn KeyWork, hashing: KeyHash) -> Result<()> {
         let len = self.source.batch.len;
         assert_eq!(len, hashes.len());
         hashes.fill(0);
@@ -139,7 +121,7 @@ impl TypedKeys<'_> {
             column.visit(len, |key| {
                 let (row, hash) = output.next().expect("The column emits one key per row");
                 context.check_cancelled_at(row)?;
-                *hash = combine(*hash, hash_cell(key));
+                *hash = combine_cell_hash(*hash, hashing.scalar(key) as i32);
                 Ok(())
             })?;
         }
@@ -171,13 +153,6 @@ pub struct Key<'a> {
     has_uri: bool,
     index_temporals: bool,
     _reservation: Option<Arc<MemoryReservation>>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum KeyHash {
-    Set,
-    Vector,
-    Join(JoinHash),
 }
 
 #[derive(Clone)]
@@ -345,9 +320,9 @@ impl<'a> DirectKey<'a> {
     fn equal(self, right: Self, nulls: NullEquality) -> Option<Option<bool>> {
         match (self, right) {
             (Self::Scalar(ScalarKey::Null), Self::Scalar(ScalarKey::Null)) =>
-                Some((nulls == NullEquality::Equal).then_some(true)),
+                Some(nulls.nulls_equal().then_some(true)),
             (Self::Scalar(ScalarKey::Null), _) | (_, Self::Scalar(ScalarKey::Null)) =>
-                Some((nulls == NullEquality::Equal).then_some(false)),
+                Some(nulls.nulls_equal().then_some(false)),
             (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
             (Self::ScalarList(left), Self::ScalarList(right)) => left.equal(&right),
             (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
@@ -359,6 +334,7 @@ impl<'a> DirectKey<'a> {
             (Self::Date(_), _) | (_, Self::Date(_)) => None,
             (Self::Timestamp(left), Self::Timestamp(right)) if left.unit == right.unit && left.zoned == right.zoned =>
                 Some(Some(left.value == right.value)),
+            (Self::Timestamp(left), Self::Timestamp(right)) if nulls == NullEquality::Grouped && left.zoned != right.zoned => Some(Some(false)),
             (Self::Timestamp(_), Self::FloatList(_)) | (Self::FloatList(_), Self::Timestamp(_)) => Some(Some(false)),
             (Self::Timestamp(_), _) | (_, Self::Timestamp(_)) => None,
             (Self::FloatList(left), Self::FloatList(right)) => {
@@ -368,7 +344,7 @@ impl<'a> DirectKey<'a> {
                 let mut unknown = false;
                 for (l, r) in left.range.clone().zip(right.range.clone()) {
                     match (left.float_component(l), right.float_component(r)) {
-                        (Some(l), Some(r)) if l == r => {}
+                        (Some(l), Some(r)) if TotalF64::new(l) == TotalF64::new(r) => {}
                         (Some(_), Some(_)) => return Some(Some(false)),
                         _ => unknown = true,
                     }
@@ -383,7 +359,7 @@ impl<'a> DirectKey<'a> {
         let Self::FloatList(vector) = self else { return None; };
         let list = match value {
             Value::List(list) | Value::FixedSizeList(list) => list,
-            Value::Null | Value::Undefined => return Some((nulls == NullEquality::Equal).then_some(false)),
+            Value::Null | Value::Undefined => return Some(nulls.nulls_equal().then_some(false)),
             _ => return Some(Some(false)),
         };
         if vector.range.len() != list.len() { return Some(Some(false)); }
@@ -401,19 +377,8 @@ impl<'a> DirectKey<'a> {
         Some((!unknown).then_some(true))
     }
 
-    fn hash(self) -> i32 {
-        self.hash_with(rtdb_columnar::xxhash32, 0)
-    }
-
-    fn set_hash(self, timezone: &str) -> u32 {
-        match self {
-            Self::Timestamp(_) | Self::Date(_) => self.join_hash(JoinHash::in_zone(timezone)),
-            _ => self.hash() as u32,
-        }
-    }
-
-    /// [`JoinHash::value`] of the cell, read without decoding it.
-    fn join_hash(self, hashing: JoinHash) -> u32 {
+    /// [`KeyHash::value`] of the cell, read without decoding it.
+    fn key_hash(self, hashing: KeyHash) -> u32 {
         match self {
             Self::Scalar(key) => hashing.scalar(key),
             Self::Timestamp(key) => hashing.placed(|zone| key.placed(zone)),
@@ -521,21 +486,15 @@ impl<'a> Key<'a> {
     ) -> Result<(u32, Self)> {
         let KeyColumns { batch, positions } = columns.into();
         let key = Self::read(ArrowKey { columns: &batch.columns, row, shape }, positions, index_temporals, context)?;
-        let hash = key.hash_as(hashing, context)?;
+        let hash = key.hash(hashing)?;
         Ok((hash, key))
     }
 
-    fn hash_as(&self, hashing: KeyHash, context: &dyn KeyWork) -> Result<u32> {
-        match hashing {
-            KeyHash::Set => Ok((0..self.len()).fold(0, |hash, index| {
-                let cell = match self.cached(index) {
-                    Some(value) => equality_cell_hash(value, context.timezone()),
-                    None => self.direct(index).expect("An unread key has a direct reader").set_hash(context.timezone()),
-                };
-                combine_equality_hash(hash, cell)
-            })),
-            KeyHash::Vector => self.vector_hash(),
-            KeyHash::Join(hashing) => self.join_hash(hashing),
+    /// Whether the cell is NULL, at any type.
+    fn is_null(&self, index: usize) -> bool {
+        match self.cached(index) {
+            Some(value) => matches!(value, Value::Null | Value::Undefined),
+            None => matches!(self.direct(index), Some(DirectKey::Scalar(ScalarKey::Null))),
         }
     }
 
@@ -546,36 +505,28 @@ impl<'a> Key<'a> {
         (0..self.len()).map(|index| self.direct(index))
     }
 
-    pub fn vector_hash(&self) -> Result<u32> {
-        self.fold_cells(|value| rtdb_columnar::hash_value(value, 0), |key| key.hash())
-    }
-
-    pub fn join_hash(&self, hashing: JoinHash) -> Result<u32> {
-        self.fold_cells(|value| hashing.value(value).map(|cell| cell as i32), |key| key.join_hash(hashing) as i32)
-    }
-
-    fn fold_cells(&self, value: impl Fn(&Value) -> Result<i32>, direct: impl Fn(DirectKey<'_>) -> i32) -> Result<u32> {
+    /// The hash of the row in a table that `hashing` keys.
+    pub fn hash(&self, hashing: KeyHash) -> Result<u32> {
         (0..self.len()).try_fold(0, |hash, index| {
             #[cfg(test)]
             hash_failure::check()?;
             Ok(combine_cell_hash(hash, match self.cached(index) {
-                Some(cell) => value(cell)?,
-                None => direct(self.direct(index).expect("An unread key has a direct reader")),
-            }))
+                Some(value) => hashing.value(value)?,
+                None => self.direct(index).expect("An unread key has a direct reader").key_hash(hashing),
+            } as i32))
         })
     }
 
     fn equals(&self, other: ArrowKey<'_>, positions: Option<&[usize]>, hashing: KeyHash, context: &dyn KeyWork) -> Result<bool> {
         if self.len() != positions.map_or(other.columns.len(), <[usize]>::len) { return Ok(false); }
         let right = Key::read(other, positions, self.index_temporals, context)?;
-        // URI preflight can raise a hash error in a later cell even if an earlier cell compares unequal.
-        // Sets and groups keep the spellings of a URI apart. A membership test compares them as SQL equality does.
-        if (self.has_uri || right.has_uri) && !matches!(hashing, KeyHash::Join(_)) {
+        // Sets and groups keep the spellings of a URI apart by their hashes. A membership test compares them as SQL equality does.
+        if (self.has_uri || right.has_uri) && hashing.is_grouped() {
             let _scratch = context.memory().reserve(4096)?;
-            if self.vector_hash()? != right.vector_hash()? { return Ok(false); }
+            if self.hash(hashing)? != right.hash(hashing)? { return Ok(false); }
         }
         for index in 0..self.len() {
-            if self.equal_at(&right, index, NullEquality::Equal, context, None)? != Some(true) { return Ok(false); }
+            if self.equal_at(&right, index, hashing.equality(), context, None)? != Some(true) { return Ok(false); }
         }
         Ok(true)
     }
@@ -601,12 +552,12 @@ impl<'a> Key<'a> {
             Some(scope) => scope,
             None => { local = AllocationScope::new(context.memory())?; &local }
         };
-        if nulls == NullEquality::Equal {
+        if nulls.nulls_equal() {
             if matches!(l.as_ref(), Value::Null | Value::Undefined) || matches!(r.as_ref(), Value::Null | Value::Undefined) {
                 return Ok(Some(matches!(l.as_ref(), Value::Null | Value::Undefined) && matches!(r.as_ref(), Value::Null | Value::Undefined)));
             }
         }
-        let equal = context.compare_key_values(&l, &r, scope)?;
+        let equal = context.compare_key_values(&l, &r, nulls, scope)?;
         scope.reset()?;
         Ok(equal)
     }
@@ -720,6 +671,8 @@ pub struct BatchKeyIndex {
     positions: Positions,
     reservation: Arc<MemoryReservation>,
     hashing: KeyHash,
+    /// Whether the new keys of a page are gathered compactly, and share the page only under memory pressure.
+    compact: bool,
     /// Stored keys already decoded for comparison, by position.
     decoded: DecodedKeys,
 }
@@ -830,36 +783,39 @@ impl DecodedKeys {
 }
 
 /// Whether a key equals a decoded one, as `Key::equals` decides it; `None` where only the general comparison can decide.
-fn decoded_equal<'a>(probe: impl ExactSizeIterator<Item = Option<DirectKey<'a>>>, stored: &[OwnedScalar]) -> Option<bool> {
+fn decoded_equal<'a>(probe: impl ExactSizeIterator<Item = Option<DirectKey<'a>>>, stored: &[OwnedScalar], equality: NullEquality) -> Option<bool> {
     if probe.len() != stored.len() { return None; }
     for (left, right) in probe.zip(stored) {
         let left = left?;
         if matches!(left, DirectKey::Scalar(ScalarKey::Uri(_)) | DirectKey::ScalarList(_) | DirectKey::FloatList(_)) { return None; }
-        if left.equal(right.key(), NullEquality::Equal)? != Some(true) { return Some(false); }
+        if left.equal(right.key(), equality)? != Some(true) { return Some(false); }
     }
     Some(true)
 }
 
 impl BatchKeyIndex {
+    /// The rows of a DISTINCT or a set operation.
     pub fn new(context: &dyn KeyWork) -> Result<Self> {
-        Self::with_hash(context, KeyHash::Set)
+        Self::with_hash(context, KeyHash::group(context.timezone()), true)
     }
 
-    pub fn vector_hashing(context: &dyn KeyWork) -> Result<Self> {
-        Self::with_hash(context, KeyHash::Vector)
+    /// The keys of GROUP BY, of window partitions and of distinct aggregates.
+    pub fn groups(context: &dyn KeyWork) -> Result<Self> {
+        Self::with_hash(context, KeyHash::group(context.timezone()), false)
     }
 
     /// An index that answers whether SQL equality matches a key.
     pub fn membership(context: &dyn KeyWork) -> Result<Self> {
-        Self::with_hash(context, KeyHash::Join(JoinHash::in_zone(context.timezone())))
+        Self::with_hash(context, KeyHash::join(context.timezone()), false)
     }
 
-    fn with_hash(context: &dyn KeyWork, hashing: KeyHash) -> Result<Self> {
+    fn with_hash(context: &dyn KeyWork, hashing: KeyHash, compact: bool) -> Result<Self> {
         Ok(Self {
             batches: Vec::new(),
             positions: Positions::default(),
             reservation: context.memory().reserve(0)?,
             hashing,
+            compact,
             decoded: DecodedKeys::default(),
         })
     }
@@ -1002,13 +958,8 @@ impl BatchKeyIndex {
         if null == Some(true) { return Ok(None); }
         let positions = [position];
         let key = Key::for_columns(batch, row, shape, &positions, context)?;
-        if null.is_none() && match key.cached(0) {
-            Some(value) => matches!(value, Value::Null | Value::Undefined),
-            None => matches!(key.direct(0), Some(DirectKey::Scalar(ScalarKey::Null))),
-        } {
-            return Ok(None);
-        }
-        self.matches_key(key.hash_as(self.hashing, context)?, &key, false, context).map(Some)
+        if null.is_none() && key.is_null(0) { return Ok(None); }
+        self.matches_key(key.hash(self.hashing)?, &key, false, context).map(Some)
     }
 
     fn find(
@@ -1026,7 +977,7 @@ impl BatchKeyIndex {
             let (batch, shape) = &batches[position.batch];
             if direct
                 && let Some(Decoded::Scalars(stored)) = decoded.get(index, batch.columns.iter(), position.row, key.index_temporals, context.memory())?
-                && let Some(equal) = decoded_equal(key.direct_parts(), stored)
+                && let Some(equal) = decoded_equal(key.direct_parts(), stored, hashing.equality())
             {
                 return Ok(equal);
             }
@@ -1034,6 +985,7 @@ impl BatchKeyIndex {
         })
     }
 
+    /// Whether the argument is the first of its group's equal values. A NULL equals no other.
     pub fn insert_distinct_argument(
         &mut self, batch: &ColumnBatch, column: usize, row: usize, group: usize, shape: BatchShape,
         typed: Option<&TypedKeys<'_>>, retained_source: &mut Option<(usize, usize)>, context: &dyn KeyWork,
@@ -1043,14 +995,16 @@ impl BatchKeyIndex {
             Some(typed) => typed.key(row, shape),
             None => Key::read(ArrowKey { columns, row, shape }, None, false, context)?,
         };
-        let hash = key.vector_hash()?;
+        let hash = key.hash(self.hashing)?;
+        let equality = self.hashing.equality();
+        let null = key.is_null(0);
         let source = &self.batches;
         let group = u32::try_from(group).map_err(|_| size_error())?;
         let bucket = (u64::from(group) << 32) | u64::from(hash);
-        if self.positions.find(bucket, false, context, |_, position| {
+        if !null && self.positions.find(bucket, false, context, |_, position| {
             let (batch, shape) = &source[position.batch];
             let other = Key::read(ArrowKey { columns: &batch.columns, row: position.row, shape: *shape }, None, false, context)?;
-            Ok(key.equal_at(&other, 0, NullEquality::Unknown, context, None)? == Some(true))
+            Ok(key.equal_at(&other, 0, equality, context, None)? == Some(true))
         })?.is_some() {
             return Ok(false);
         }
@@ -1166,7 +1120,7 @@ impl BatchKeyIndex {
             context.check_cancelled()?;
             validate_distinct_types(schema)?;
             hashes.resize(batch.len, 0);
-            typed.hash_for_index(&mut hashes, context, self.hashing)?;
+            typed.hash_into(&mut hashes, context, self.hashing)?;
         }
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
@@ -1190,7 +1144,7 @@ impl BatchKeyIndex {
                 if direct {
                     let columns = (0..key.len()).map(|index| key.column(index));
                     if let Some(Decoded::Scalars(stored)) = current_decoded.get(index, columns, position.row, true, context.memory())?
-                        && let Some(equal) = decoded_equal(key.direct_parts(), stored)
+                        && let Some(equal) = decoded_equal(key.direct_parts(), stored, self.hashing.equality())
                     {
                         return Ok(equal);
                     }
@@ -1228,8 +1182,8 @@ impl BatchKeyIndex {
         let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
         Arc::get_mut(&mut scratch).expect("The grouping page owns its scratch").shrink_to(remaining)?;
-        let compact = match (positions, self.hashing) {
-            (None, KeyHash::Set) => select_keys(&batch, &picks, context.memory())?,
+        let compact = match positions {
+            None if self.compact => select_keys(&batch, &picks, context.memory())?,
             _ => compact_group_key_columns(&batch, &picks, positions, context.memory())?,
         };
         hashes.truncate(picks.len());
@@ -1318,11 +1272,23 @@ mod tests {
         fn check_cancelled(&self) -> Result<()> { Ok(()) }
     }
 
+    /// The comparison every production caller uses, without the count.
+    struct Reference<'a>(&'a Arc<MemoryBudget>, &'a str);
+
+    impl rtdb_columnar::BatchWork for Reference<'_> {
+        fn memory(&self) -> &Arc<MemoryBudget> { self.0 }
+        fn check_cancelled(&self) -> Result<()> { Ok(()) }
+    }
+
+    impl KeyWork for Reference<'_> {
+        fn timezone(&self) -> &str { self.1 }
+    }
+
     impl KeyWork for TestContext {
         fn timezone(&self) -> &str { self.timezone }
-        fn compare_key_values(&self, left: &Value, right: &Value, scope: &AllocationScope) -> Result<Option<bool>> {
+        fn compare_key_values(&self, left: &Value, right: &Value, equality: NullEquality, scope: &AllocationScope) -> Result<Option<bool>> {
             self.comparisons.fetch_add(1, Ordering::Relaxed);
-            rtdb_lang::sql_eq_in_timezone(left, right, self.timezone, scope)
+            Reference(&self.memory, self.timezone).compare_key_values(left, right, equality, scope)
         }
     }
 
@@ -1376,10 +1342,8 @@ mod tests {
         }).collect();
         let selected = ColumnBatch::settled(columns, positions.len(), context.memory.reserve(4096).unwrap()).unwrap();
         let typed = KeyColumns::projection(&selected, &[1, 0, 1]).bind_typed(&context).unwrap().unwrap();
-        let mut vector = vec![u32::MAX; selected.len];
-        let mut set = vector.clone();
-        typed.hash_vector_into(&mut vector, &context).unwrap();
-        typed.hash_for_index(&mut set, &context, KeyHash::Set).unwrap();
+        let mut hashes = vec![u32::MAX; selected.len];
+        typed.hash_into(&mut hashes, &context, KeyHash::group(context.timezone)).unwrap();
 
         for (row, (number, text)) in [
             (Some(13.0), Some("number")), (Some(nan), Some("nan")), (None, None),
@@ -1388,16 +1352,14 @@ mod tests {
             let number = number.map_or(Value::Null, Value::F64);
             let text = text.map_or(Value::Null, |value| Value::Utf8(value.into()));
             let values = [text.clone(), number, text];
-            assert_eq!(vector[row], crate::keys::hash_values(&values).unwrap());
-            assert_eq!(set[row], super::super::equality::equality_hash(&values, context.timezone));
-            assert_eq!(typed.key(row, BatchShape::Native).vector_hash().unwrap(), vector[row]);
+            assert_eq!(hashes[row], super::super::equality::group_hash(&values, context.timezone));
         }
 
         let nulls = typed.key(2, BatchShape::Native);
         let nan = typed.key(1, BatchShape::Native);
         assert_eq!(nulls.equal_at(&nulls, 1, NullEquality::Equal, &context, None).unwrap(), Some(true));
         assert_eq!(nulls.equal_at(&nulls, 1, NullEquality::Unknown, &context, None).unwrap(), None);
-        assert_eq!(nan.equal_at(&nan, 1, NullEquality::Equal, &context, None).unwrap(), Some(false));
+        assert_eq!(nan.equal_at(&nan, 1, NullEquality::Equal, &context, None).unwrap(), Some(true));
         assert!(typed.equal_rows(0, 5));
     }
 
@@ -1418,14 +1380,14 @@ mod tests {
         for left in &pages {
             let typed_left = KeyColumns::projection(left, &projection).bind_typed(&context).unwrap().unwrap();
             let mut left_hashes = vec![0; left.len];
-            typed_left.hash_join_into(&mut left_hashes, &context, JoinHash::in_zone("UTC")).unwrap();
+            typed_left.hash_into(&mut left_hashes, &context, KeyHash::join("UTC")).unwrap();
             for right in &pages {
                 let typed_right = KeyColumns::projection(right, &projection).bind_typed(&context).unwrap().unwrap();
                 let mut right_hashes = vec![0; right.len];
-                typed_right.hash_join_into(&mut right_hashes, &context, JoinHash::in_zone("UTC")).unwrap();
+                typed_right.hash_into(&mut right_hashes, &context, KeyHash::join("UTC")).unwrap();
                 for (l, &hash) in left_hashes.iter().enumerate() {
                     let row = Key::for_columns(left, l, BatchShape::Native, &projection, &context).unwrap();
-                    assert_eq!(row.join_hash(JoinHash::in_zone("UTC")).unwrap(), hash);
+                    assert_eq!(row.hash(KeyHash::join("UTC")).unwrap(), hash);
                     for (r, &right_hash) in right_hashes.iter().enumerate() {
                         let lvalue = left.columns[0].value(l).unwrap();
                         let rvalue = right.columns[0].value(r).unwrap();
@@ -1445,15 +1407,15 @@ mod tests {
 
         let positive = Key::for_columns(&pages[2], 0, BatchShape::Native, &[0], &context).unwrap();
         let negative = Key::for_columns(&pages[1], 0, BatchShape::Native, &[0], &context).unwrap();
-        assert_ne!(positive.vector_hash().unwrap() & 3, negative.vector_hash().unwrap() & 3);
-        assert_eq!(positive.join_hash(JoinHash::in_zone("UTC")).unwrap(), negative.join_hash(JoinHash::in_zone("UTC")).unwrap());
+        assert_ne!(positive.hash(KeyHash::group("UTC")).unwrap() & 3, negative.hash(KeyHash::group("UTC")).unwrap() & 3);
+        assert_eq!(positive.hash(KeyHash::join("UTC")).unwrap(), negative.hash(KeyHash::join("UTC")).unwrap());
     }
 
     #[test]
     fn a_direct_join_hash_is_the_hash_of_the_value_it_reads() {
         let mut context = context();
         context.timezone = "America/New_York";
-        let hashing = JoinHash::in_zone(context.timezone);
+        let hashing = KeyHash::join(context.timezone);
         let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
         for value in [
             Value::Null, Value::F32(-0.0), Value::I64((1 << 53) + 1), Value::Uri("HTTP://EXAMPLE.test/%ab".into()),
@@ -1465,7 +1427,7 @@ mod tests {
             let (column, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(&value), &context.memory).unwrap();
             let batch = ColumnBatch::settled(vec![column], 1, lease).unwrap();
             let key = Key::for_columns(&batch, 0, BatchShape::Native, &[0], &context).unwrap();
-            assert_eq!(key.join_hash(hashing).unwrap(), combine_cell_hash(0, hashing.value(&value).unwrap() as i32), "{value:?}");
+            assert_eq!(key.hash(hashing).unwrap(), combine_cell_hash(0, hashing.value(&value).unwrap() as i32), "{value:?}");
         }
     }
 
@@ -1507,7 +1469,7 @@ mod tests {
             batch(Arc::new(Float64Array::from(vec![-0.0, 0.0, f64::NAN])),
                 vec![Some("key"); 3], &context),
         ];
-        let mut index = BatchKeyIndex::vector_hashing(&context).unwrap();
+        let mut index = BatchKeyIndex::groups(&context).unwrap();
         let mut groups = Vec::new();
         for batch in &batches {
             index.identify(KeyColumns::projection(batch, &[1, 0]), BatchShape::Native, &context,
@@ -1518,15 +1480,72 @@ mod tests {
         }
         assert_eq!(groups, [
             (0, true), (1, true), (2, true), (3, true), (0, false),
-            (0, false), (2, false), (4, true), (5, true), (6, true),
-            (4, false), (3, false), (7, true),
+            (0, false), (2, false), (4, true), (5, true), (5, false),
+            (4, false), (3, false), (5, false),
         ]);
         let keys = index.into_group_keys(2, &context).unwrap().unwrap();
-        assert_eq!(keys.len, 8);
+        assert_eq!(keys.len, 6);
         for (row, expected) in [Value::I64(large), Value::I64(large + 1), Value::Null, Value::I64(0), Value::F32(-0.0)]
             .into_iter().enumerate()
         {
             assert_eq!(keys.columns[1].value(row).unwrap(), expected);
+        }
+    }
+
+    /// A date, a local time and their instant in two units: two groups in every row order, page split and spill partition.
+    #[test]
+    fn a_mixed_local_and_zoned_key_groups_alike_in_every_order() {
+        let mut context = context();
+        context.timezone = "America/New_York";
+        let at = |value, unit, zoned: bool| Value::Timestamp { value, unit, timezone: zoned.then(|| "UTC".into()) };
+        let (midnight, instant) = (20_520 * 86_400, 20_520 * 86_400 + 5 * 3_600);
+        let rows = [Value::DateDay(20_520), at(midnight, TimeUnit::Second, false), at(instant, TimeUnit::Second, true),
+            at(instant * 1_000_000, TimeUnit::Microsecond, true)];
+        let zoned = |value: &Value| matches!(value, Value::Timestamp { timezone: Some(_), .. });
+        let page = |values: &[Value]| {
+            let (column, lease) = rtdb_columnar::pack_evaluated_column(values, &context.memory).unwrap();
+            ColumnBatch::settled(vec![column], values.len(), lease).unwrap()
+        };
+        let mut partitions = [0; 4];
+        partition_hashes(&page(&rows), None, BatchShape::Native, &mut partitions, &context).unwrap();
+        assert_eq!((partitions[0], partitions[2]), (partitions[1], partitions[3]), "one partition holds each group");
+
+        for order in 0..256_usize {
+            let order = [order & 3, order >> 2 & 3, order >> 4 & 3, order >> 6];
+            let values = order.map(|index| rows[index].clone());
+            for split in 0..=values.len() {
+                let mut groups = Vec::new();
+                let mut index = BatchKeyIndex::groups(&context).unwrap();
+                let mut set = BatchKeyIndex::new(&context).unwrap();
+                let mut arguments = BatchKeyIndex::groups(&context).unwrap();
+                let mut admitted = 0;
+                for part in [&values[..split], &values[split..]] {
+                    if part.is_empty() { continue; }
+                    let batch = page(part);
+                    index.identify(&batch, BatchShape::Native, &context, &rtdb_plan::Schema::default(), |_, group, _| {
+                        groups.push(group);
+                        Ok(())
+                    }).unwrap();
+                    set.identify(&batch, BatchShape::Native, &context, &rtdb_plan::Schema::default(), |_, _, _| Ok(())).unwrap();
+                    let mut source = None;
+                    for row in 0..part.len() {
+                        admitted += usize::from(arguments.insert_distinct_argument(&batch, 0, row, 0, BatchShape::Native, None, &mut source, &context).unwrap());
+                    }
+                    arguments.finish_distinct_argument(source, &context).unwrap();
+                }
+                for (left, group) in values.iter().zip(&groups) {
+                    for (right, other) in values.iter().zip(&groups) {
+                        assert_eq!(group == other, zoned(left) == zoned(right), "{values:?} split at {split}");
+                    }
+                }
+                let kinds = usize::from(values.iter().any(zoned)) + usize::from(!values.iter().all(zoned));
+                assert_eq!((index.len(), set.len(), admitted), (kinds, kinds, kinds), "{values:?} split at {split}");
+            }
+        }
+        let mut joined = BatchKeyIndex::membership(&context).unwrap();
+        joined.build(page(&rows[2..3]), BatchShape::Native, &context).unwrap();
+        for row in 0..rows.len() {
+            assert_eq!(joined.mark_column(&page(&rows), 0, row, BatchShape::Native, &context).unwrap(), Some(true), "a membership test compares instants");
         }
     }
 
@@ -1546,8 +1565,8 @@ mod tests {
         }).collect();
         let selected = ColumnBatch::settled(columns, count + 1, context.memory.reserve(16_384).unwrap()).unwrap();
         let schema = rtdb_plan::Schema::default();
-        for vector in [false, true] {
-            let mut index = if vector { BatchKeyIndex::vector_hashing(&context) } else { BatchKeyIndex::new(&context) }.unwrap();
+        for groups in [false, true] {
+            let mut index = if groups { BatchKeyIndex::groups(&context) } else { BatchKeyIndex::new(&context) }.unwrap();
             index.identify(&input, BatchShape::Native, &context, &schema, |row, ordinal, first| {
                 assert_eq!((ordinal, first), (row, true));
                 Ok(())
@@ -1579,7 +1598,7 @@ mod tests {
         for grouped in [true, false] {
             let pressure = memory.reserve(memory.available_bytes() - (512 << 10)).unwrap();
             let mut index = if grouped {
-                BatchKeyIndex::vector_hashing(&context).unwrap()
+                BatchKeyIndex::groups(&context).unwrap()
             } else {
                 BatchKeyIndex::new(&context).unwrap()
             };
@@ -1625,7 +1644,7 @@ mod tests {
         let oversized = "x".repeat(1 << 16);
         let input = batch(Arc::new(Int64Array::from(vec![0; 4])),
             vec![Some(&oversized), Some("é"), None, Some(&oversized)], &context);
-        let mut index = BatchKeyIndex::vector_hashing(&context).unwrap();
+        let mut index = BatchKeyIndex::groups(&context).unwrap();
         let mut source = None;
         for row in [1, 2] {
             assert!(index.insert_distinct_argument(&input, 1, row, 2, BatchShape::Native, None, &mut source, &context).unwrap());
@@ -1641,8 +1660,7 @@ mod tests {
         assert!(index.insert_distinct_argument(&probe, 1, 1, 2, BatchShape::Native, None, &mut source, &context).unwrap());
     }
 
-    /// Each hashing mode reads a cell either directly from Arrow or as a decoded value; a cell must hash alike either way,
-    /// and the join spill partitions and Bloom probes hash it as the vector mode does.
+    /// Each hash reads a cell either directly from Arrow or as a decoded value; a cell must hash alike either way.
     #[test]
     fn every_key_hash_path_agrees_on_each_cell() {
         let context = context();
@@ -1661,15 +1679,12 @@ mod tests {
             let batch = ColumnBatch::from_funded(FundedBatch::admit_raw(record, &context.memory).unwrap(), &context.memory).unwrap();
             let cells = std::slice::from_ref(&value);
 
-            let (set, _) = Key::bind(&batch, 0, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
-            assert_eq!(set, super::super::equality::equality_hash(cells, context.timezone), "set hash of {value:?}");
-            let (vector, key) = Key::bind(&batch, 0, BatchShape::Native, &context, KeyHash::Vector, true).unwrap();
-            assert_eq!(vector, crate::keys::hash_values(cells).unwrap(), "vector hash of {value:?}");
-            assert_eq!(key.vector_hash().unwrap(), vector);
+            let (group, key) = Key::bind(&batch, 0, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
+            assert_eq!(group, super::super::equality::group_hash(cells, context.timezone), "group hash of {value:?}");
             if let Some(direct) = DirectKey::from_value(&value) {
-                let cell = direct.clone().hash();
-                assert_eq!(cell, rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
-                assert_eq!(cell as u32, equality_cell_hash(&value, context.timezone), "direct and set cell hash of {value:?}");
+                assert_eq!(direct.clone().hash_with(rtdb_columnar::xxhash32, 0), rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
+                let hashing = KeyHash::group(context.timezone);
+                assert_eq!(direct.clone().key_hash(hashing), hashing.value(&value).unwrap(), "direct and group cell hash of {value:?}");
                 let seed = rtdb_keys::memory::stats_seed();
                 assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).map(|key| key.hashes),
                     Some((rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap())),
@@ -1704,10 +1719,9 @@ mod tests {
             let decorated = batch(kind, true);
             for row in 0..decorated.len {
                 let value = decorated.columns[0].value(row).unwrap();
-                let (hash, key) = Key::bind(&decorated, row, BatchShape::Projected, &context, KeyHash::Set, true).unwrap();
+                let (hash, key) = Key::bind(&decorated, row, BatchShape::Projected, &context, KeyHash::group(context.timezone), true).unwrap();
                 assert!(key.cached(0).is_none());
-                assert_eq!(hash, super::super::equality::equality_hash(std::slice::from_ref(&value), context.timezone));
-                assert_eq!(key.vector_hash().unwrap(), crate::keys::hash_values([&value]).unwrap());
+                assert_eq!(hash, super::super::equality::group_hash(std::slice::from_ref(&value), context.timezone));
                 let seed = rtdb_keys::memory::stats_seed();
                 let bloom = direct_bloom_hashes(&decorated.columns[0], row, seed).unwrap();
                 assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
@@ -1774,7 +1788,7 @@ mod tests {
                         assert_eq!(direct, expected, "a vector and a value {left:?} = {right:?}");
                     }
                 }
-                let hashing = JoinHash::in_zone(context.timezone);
+                let hashing = KeyHash::join(context.timezone);
                 if expected == Some(true) { assert_eq!(hashing.value(&left).unwrap(), hashing.value(&right).unwrap()); }
                 let mut index = BatchKeyIndex::new(&context).unwrap();
                 index.build(build, BatchShape::Native, &context).unwrap();
@@ -1802,13 +1816,11 @@ mod tests {
         let build = page(&days);
         let probe = page(&millis);
         for row in 0..build.len {
-            let (hash, l) = Key::bind(&build, row, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
-            let (right_hash, r) = Key::bind(&probe, row, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
+            let (hash, l) = Key::bind(&build, row, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
+            let (right_hash, r) = Key::bind(&probe, row, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
             assert!(l.cached(0).is_none() && r.cached(0).is_none());
             assert_eq!(hash, right_hash);
-            assert_eq!(hash, super::super::equality::equality_hash(&days[row..=row], context.timezone));
-            assert_eq!(l.vector_hash().unwrap(), crate::keys::hash_values(&days[row..=row]).unwrap());
-            assert_eq!(r.vector_hash().unwrap(), crate::keys::hash_values(&millis[row..=row]).unwrap());
+            assert_eq!(hash, super::super::equality::group_hash(&days[row..=row], context.timezone));
             let seed = rtdb_keys::memory::stats_seed();
             let bloom = direct_bloom_hashes(&probe.columns[0], row, seed).unwrap();
             assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&millis[row], seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&millis[row], seed.bloom.1).unwrap()));
@@ -1824,7 +1836,7 @@ mod tests {
         assert_eq!(direct_key_equal(&probe.columns[0], 0, &timestamp.columns[0], 0, NullEquality::Unknown), None);
         let mut index = BatchKeyIndex::new(&context).unwrap();
         index.build(probe, BatchShape::Native, &context).unwrap();
-        assert!(index.matches(&timestamp, 0, BatchShape::Native, false, &context).unwrap());
+        assert!(!index.matches(&timestamp, 0, BatchShape::Native, false, &context).unwrap(), "a set keeps a date apart from a zoned timestamp");
         drop((index, timestamp));
         assert_eq!(context.memory.used_bytes(), 0);
     }
@@ -1838,9 +1850,9 @@ mod tests {
         let (col, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(&value), &context.memory).unwrap();
         let page = ColumnBatch::settled(vec![col], 1, lease).unwrap();
         let before = context.memory.used_bytes();
-        let (hash, key) = Key::bind(&page, 0, BatchShape::Projected, &context, KeyHash::Set, true).unwrap();
+        let (hash, key) = Key::bind(&page, 0, BatchShape::Projected, &context, KeyHash::group(context.timezone), true).unwrap();
         assert_eq!(key.cached(0).unwrap(), &value);
-        assert_eq!(hash, super::super::equality::equality_hash(std::slice::from_ref(&value), context.timezone));
+        assert_eq!(hash, super::super::equality::group_hash(std::slice::from_ref(&value), context.timezone));
         assert!(context.memory.used_bytes() > before);
         drop(key);
         assert_eq!(context.memory.used_bytes(), before);
@@ -1880,10 +1892,9 @@ mod tests {
                 3, context.memory.reserve(4096).unwrap(),
             ).unwrap();
             for (row, value) in [Value::Null, value, Value::Null].iter().enumerate() {
-                let (set, key) = Key::bind(&selected, row, BatchShape::Projected, &context, KeyHash::Set, true).unwrap();
+                let (set, key) = Key::bind(&selected, row, BatchShape::Projected, &context, KeyHash::group(context.timezone), true).unwrap();
                 assert!(key.values.is_empty());
-                assert_eq!(set, super::super::equality::equality_hash(std::slice::from_ref(value), context.timezone));
-                assert_eq!(key.vector_hash().unwrap(), crate::keys::hash_values(std::slice::from_ref(value)).unwrap());
+                assert_eq!(set, super::super::equality::group_hash(std::slice::from_ref(value), context.timezone));
             }
         }
         assert_eq!(context.memory.used_bytes(), 0);
@@ -1908,7 +1919,7 @@ mod tests {
         let left = Key::for_columns(&values, 0, BatchShape::Native, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 0, BatchShape::Native, &[1], &context).unwrap();
         assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
-        assert_eq!(left.vector_hash().unwrap(), right.vector_hash().unwrap());
+        assert_eq!(left.hash(KeyHash::group("UTC")).unwrap(), right.hash(KeyHash::group("UTC")).unwrap());
         let left = Key::for_columns(&values, 1, BatchShape::Native, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 1, BatchShape::Native, &[1], &context).unwrap();
         let scope = rtdb_budget::allocation::AllocationScope::new(&context.memory).unwrap();
@@ -1942,8 +1953,8 @@ mod tests {
             panic!("Expected a cached timestamp key");
         };
         for (row, equal) in [true, false].into_iter().enumerate() {
-            let key = Key::bind(&values, row, BatchShape::Native, &context, KeyHash::Set, true).unwrap().1;
-            assert_eq!(decoded_equal(key.direct_parts(), stored), Some(equal));
+            let key = Key::bind(&values, row, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap().1;
+            assert_eq!(decoded_equal(key.direct_parts(), stored, NullEquality::Grouped), Some(equal));
         }
         assert_eq!(decoded.keys.len(), 1);
         drop(decoded);
@@ -1954,12 +1965,12 @@ mod tests {
     fn decoded_keys_compare_as_the_column_keys_they_copy() {
         let stored = [OwnedScalar::Signed(1), OwnedScalar::Text("a".into()), OwnedScalar::Null];
         let parts = |keys: &[ScalarKey<'static>]| keys.to_vec().into_iter().map(|key| Some(DirectKey::Scalar(key)));
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Float(1.0), ScalarKey::Keyword("a"), ScalarKey::Null]), &stored),
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Float(1.0), ScalarKey::Keyword("a"), ScalarKey::Null]), &stored, NullEquality::Equal),
             Some(ScalarKey::Float(1.0).equal(ScalarKey::Signed(1)) == Some(true) && ScalarKey::Keyword("a").equal(ScalarKey::Text("a")) == Some(true)));
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(2), ScalarKey::Text("a"), ScalarKey::Null]), &stored), Some(false));
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(1), ScalarKey::Text("a"), ScalarKey::Signed(0)]), &stored), Some(false), "null differs from a value");
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(1)]), &stored), None, "a different width takes the general comparison");
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Uri("https://example.com"), ScalarKey::Text("a"), ScalarKey::Null]), &stored), None);
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(2), ScalarKey::Text("a"), ScalarKey::Null]), &stored, NullEquality::Equal), Some(false));
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(1), ScalarKey::Text("a"), ScalarKey::Signed(0)]), &stored, NullEquality::Equal), Some(false), "null differs from a value");
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(1)]), &stored, NullEquality::Equal), None, "a different width takes the general comparison");
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Uri("https://example.com"), ScalarKey::Text("a"), ScalarKey::Null]), &stored, NullEquality::Equal), None);
         assert!(OwnedScalar::payload_bytes(DirectKey::Scalar(ScalarKey::Uri("https://example.com"))).is_none());
     }
 
@@ -1978,8 +1989,8 @@ mod tests {
             vec![Some("same"), Some("same"), Some("same"), None, Some("null")],
             &context,
         );
-        let (first, key) = Key::bind(&right, 0, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
-        let (second, _) = Key::bind(&right, 1, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
+        let (first, key) = Key::bind(&right, 0, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
+        let (second, _) = Key::bind(&right, 1, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
         assert!(key.values.is_empty());
         assert_eq!(first, second);
         let mut index = BatchKeyIndex::new(&context).unwrap();
@@ -2115,7 +2126,7 @@ mod tests {
         };
         let probe = page(vec![Value::I64(1), Value::I64(2)]);
         for spare in [false, true] {
-            let mut index = BatchKeyIndex::vector_hashing(&context).unwrap();
+            let mut index = BatchKeyIndex::groups(&context).unwrap();
             index.build(page(vec![Value::I64(1); 4]), BatchShape::Native, &context).unwrap();
             if spare {
                 index.build(page(vec![Value::I64(3)]), BatchShape::Native, &context).unwrap();
@@ -2170,7 +2181,7 @@ mod tests {
             &[vec![Value::I64(n + 1), Value::Uri("https://a.example/".into()), Value::F16(0)]],
             &context.memory,
         ).unwrap();
-        let (left_hash, _) = Key::bind(&left, 0, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
+        let (left_hash, _) = Key::bind(&left, 0, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
         let mut index = BatchKeyIndex::new(&context).unwrap();
         // Force a bucket collision independently of the hash encoding of each type.
         index.append(right, BatchShape::Native, &[left_hash]).unwrap();
@@ -2197,11 +2208,11 @@ mod tests {
         let left_batch = batch(&left);
         let right_batch = batch(&right);
         assert!(KeyColumns::from(&left_batch).bind_typed(&context).unwrap().is_none());
-        let (hash, key) = Key::bind(&left_batch, 0, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
+        let (hash, key) = Key::bind(&left_batch, 0, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
         assert_eq!(key.values.len(), 1);
         assert_eq!(key.cached(0), Some(&left[0]));
-        assert_eq!(hash, super::super::equality::equality_hash(&left, context.timezone));
-        assert_eq!(hash, super::super::equality::equality_hash(&right, context.timezone));
+        assert_eq!(hash, super::super::equality::group_hash(&left, context.timezone));
+        assert_eq!(hash, super::super::equality::group_hash(&right, context.timezone));
         let mut index = BatchKeyIndex::new(&context).unwrap();
         index.build(left_batch, BatchShape::Native, &context).unwrap();
         assert!(index.matches(&right_batch, 0, BatchShape::Native, true, &context).unwrap());
@@ -2210,7 +2221,6 @@ mod tests {
         let join = Key::for_columns(&right_batch, 0, BatchShape::Native, &[0, 1], &context).unwrap();
         assert_eq!(join.values.len(), 1);
         assert_eq!(join.cached(0), Some(&right[0]));
-        assert_eq!(join.vector_hash().unwrap(), crate::keys::hash_values(&right).unwrap());
         assert!(matches!(join.direct(1), Some(DirectKey::FloatList(_))));
     }
 
@@ -2235,15 +2245,14 @@ mod tests {
         let logical = rtdb_columnar::from_field(&field).unwrap();
         let reservation = context.memory.reserve(array.get_array_memory_size() + 4096).unwrap();
         let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(logical) }], 2, reservation).unwrap();
-        let (hash, first) = Key::bind(&batch, 0, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
-        let (_, second) = Key::bind(&batch, 1, BatchShape::Native, &context, KeyHash::Set, true).unwrap();
+        let (hash, first) = Key::bind(&batch, 0, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
+        let (_, second) = Key::bind(&batch, 1, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
         let expected = [Value::Uri(texts[0].into())];
         assert!(first.values.is_empty());
         assert!(second.values.is_empty());
-        assert_eq!(hash, super::super::equality::equality_hash(&expected, context.timezone));
-        assert_eq!(first.vector_hash().unwrap(), crate::keys::hash_values(&expected).unwrap());
+        assert_eq!(hash, super::super::equality::group_hash(&expected, context.timezone));
         assert_eq!(first.equal_at(&second, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
-        assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, shape: BatchShape::Native }, None, &context).unwrap());
+        assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, shape: BatchShape::Native }, None, KeyHash::group(context.timezone), &context).unwrap());
         let seed = rtdb_keys::memory::stats_seed();
         assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap().hashes, (
             rtdb_columnar::hash_value(&expected[0], seed.bloom.0).unwrap(),
@@ -2254,13 +2263,14 @@ mod tests {
 }
 
 
+/// The hash a grouping spill partitions its rows by, so that one partition holds every row of a group.
 pub(crate) fn partition_hashes(
-    batch: &ColumnBatch, positions: Option<&[usize]>, shape: BatchShape, hashing: KeyHash,
-    hashes: &mut [u32], work: &dyn KeyWork,
+    batch: &ColumnBatch, positions: Option<&[usize]>, shape: BatchShape, hashes: &mut [u32], work: &dyn KeyWork,
 ) -> Result<()> {
     let columns = KeyColumns { batch, positions };
+    let hashing = KeyHash::group(work.timezone());
     if let Some(keys) = columns.bind_typed(work)? {
-        return keys.hash_for_index(hashes, work, hashing);
+        return keys.hash_into(hashes, work, hashing);
     }
     for (row, hash) in hashes.iter_mut().enumerate() {
         work.check_cancelled_at(row)?;

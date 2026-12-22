@@ -222,9 +222,9 @@ impl<'a> ScalarKey<'a> {
             | (Self::Bool(_), Self::Bool(_))
             | (Self::Signed(_), Self::Signed(_))
             | (Self::Reference(_), Self::Reference(_))
-            | (Self::Float(_), Self::Float(_))
             | (Self::Text(_), Self::Text(_))
             | (Self::Bytes(_), Self::Bytes(_)) => Some(self == other),
+            (Self::Float(left), Self::Float(right)) => Some(TotalF64::new(left) == TotalF64::new(right)),
             (Self::Signed(left), Self::Float(right)) | (Self::Float(right), Self::Signed(left)) =>
                 OrderKey::Int(i128::from(left)).sql_eq(&OrderKey::Float(TotalF64::new(right))),
             (Self::Signed(left), Self::Reference(right)) | (Self::Reference(right), Self::Signed(left)) => Some(left == i64::from(right)),

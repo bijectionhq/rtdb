@@ -61,7 +61,7 @@ pub use types::{
 pub use value_ops::{
     arrow_text, cast, cast_bound_float_list, cast_bound_timestamp,
     cast_date_timestamp_ticks, cast_target, decimal_sum, decimal_to_f64, is_true,
-    normalize_timezone, null_eq, null_eq_in_timezone, query_clock_instant,
+    normalize_timezone, query_clock_instant, same_group_in_timezone,
     sql_eq, sql_eq_in_timezone, timestamp_micros,
 };
 pub use volatility::Volatility;

@@ -461,24 +461,10 @@ pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone:
     Ok(ka.sql_eq(&kb))
 }
 
-/// Null-safe SQL equality (`IS NOT DISTINCT FROM`) in UTC.
-pub fn null_eq(left: &Value, right: &Value, allocation: &AllocationScope) -> Result<bool> {
-    null_eq_in_timezone(left, right, "UTC", allocation)
-}
-
-/// Null-safe SQL equality (`IS NOT DISTINCT FROM`) in `timezone`.
-pub fn null_eq_in_timezone(
-    left: &Value,
-    right: &Value,
-    timezone: &str,
-    allocation: &AllocationScope,
-) -> Result<bool> {
-    let ln = matches!(left, Value::Null | Value::Undefined);
-    let rn = matches!(right, Value::Null | Value::Undefined);
-    if ln || rn {
-        return Ok(ln && rn);
-    }
-    Ok(sql_eq_in_timezone(left, right, timezone, allocation)? == Some(true))
+/// Whether GROUP BY, DISTINCT and set operations put two values together, in `timezone` ([`OrderKey::same_group`]).
+pub fn same_group_in_timezone(left: &Value, right: &Value, timezone: &str) -> Result<bool> {
+    let zone = parse_zone(timezone)?;
+    Ok(OrderKey::from_value(left, zone)?.same_group(&OrderKey::from_value(right, zone)?))
 }
 
 fn coefficient(value: &DecimalValue) -> BigInt {

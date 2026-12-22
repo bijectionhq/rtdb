@@ -1,8 +1,8 @@
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, order::OrderKey, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{error::{Anomaly, Result}, order::OrderKey, uri::UriParts, value::Value, zone::ZoneId};
 
-use crate::ScalarKey;
+use crate::{ScalarKey, keys::NullEquality};
 #[cfg(test)]
-use {crate::keys::hash_values, rtdb_lang::null_eq_in_timezone, std::sync::Arc};
+use {crate::keys::hash_values, std::sync::Arc};
 
 pub(super) fn has_uri(value: &Value) -> bool {
     match value {
@@ -26,73 +26,50 @@ fn uri_hashes_match(left: &[Value], right: &[Value], memory: &Arc<rtdb_budget::m
 fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<bool> {
     if left.len() != right.len() || !uri_hashes_match(left,right,memory)? { return Ok(false); }
     for (left, right) in left.iter().zip(right) {
-        let allocation = rtdb_budget::allocation::AllocationScope::new(memory)?;
-        if !null_eq_in_timezone(left, right, timezone, &allocation)? { return Ok(false); }
+        if !rtdb_lang::same_group_in_timezone(left, right, timezone)? { return Ok(false); }
     }
     Ok(true)
 }
-/// Hashes rows under SQL equality in the session zone.
-/// A date or timestamp equals one of another unit or zone once the session zone places it, so it hashes as the
-/// instant it is placed at, at any depth inside lists and structs.
+
+/// The hash a grouping index keys a row by.
 #[cfg(test)]
-pub(super) fn equality_hash(values: &[Value], timezone: &str) -> u32 {
-    values.iter().fold(0, |hash, value| combine_equality_hash(hash, equality_cell_hash(value, timezone)))
+pub(super) fn group_hash(values: &[Value], timezone: &str) -> u32 {
+    let hashing = KeyHash::group(timezone);
+    values.iter().fold(0, |hash, value| crate::keys::combine_cell_hash(hash, hashing.value(value).unwrap() as i32))
 }
 
 const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
 
-fn holds_temporal(value: &Value) -> bool {
-    match value {
-        Value::Timestamp { .. } | Value::DateDay(_) | Value::DateMilli(_) | Value::Date(_) | Value::TimestampTzRange { .. } => true,
-        Value::Set(values) => values.iter().any(holds_temporal),
-        Value::List(values) | Value::FixedSizeList(values) => match values.view() {
-            rtdb_value::list_value::ListView::Values(values) => values.iter().any(holds_temporal),
-            rtdb_value::list_value::ListView::Scalars(_) => values.element_type().legs().iter().any(|leg|
-                matches!(leg, LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp { .. }
-                    | rtdb_value::logical::ScalarType::DateDay | rtdb_value::logical::ScalarType::DateMilli))),
-            rtdb_value::list_value::ListView::Union(_) => values.iter().any(|value| holds_temporal(value.as_ref())),
-            rtdb_value::list_value::ListView::TimeBins(_) => true,
-            _ => false,
-        },
-        Value::Struct(fields) => fields.values().any(holds_temporal),
-        Value::Map { entries, .. } => entries.iter().any(|(key, value)| holds_temporal(key) || holds_temporal(value)),
-        _ => false,
-    }
-}
-
-pub(super) fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
-    match value {
-        Value::Timestamp { .. } | Value::DateDay(_) | Value::DateMilli(_) =>
-            JoinHash::in_zone(timezone).placed(|zone| OrderKey::from_value(value, zone)),
-        // Lists and structs compare element by element under the session zone, so their date-times hash as above.
-        Value::List(values) | Value::FixedSizeList(values) if holds_temporal(value) => values.iter()
-            .fold(TEMPORAL_HASH ^ values.len() as u32, |hash, value| combine_equality_hash(hash, equality_cell_hash(value.as_ref(), timezone))),
-        Value::Struct(fields) if holds_temporal(value) => fields.values()
-            .fold(TEMPORAL_HASH ^ fields.len() as u32, |hash, value| combine_equality_hash(hash, equality_cell_hash(value, timezone))),
-        // Ranges compare structurally; sets and maps do too, but their struct members compare regardless of field order.
-        Value::TimestampTzRange { .. } => rtdb_columnar::hash_value(value, 0).map_or(TEMPORAL_HASH, |cell| cell as u32),
-        Value::Set(_) | Value::Map { .. } if holds_temporal(value) => TEMPORAL_HASH ^ member_hash(value, timezone),
-        value if holds_temporal(value) => TEMPORAL_HASH,
-        value => rtdb_columnar::hash_value(value, 0).map_or(0x5bd1_e995, |cell| cell as u32),
-    }
-}
-
 pub(super) fn fold_member(hash: u32, member: u32) -> u32 { hash.wrapping_mul(31).wrapping_add(member) }
 
-/// The hash a join or a membership test keys its table by.
+/// The hash a table of keys is built by, with the equality it follows.
 ///
-/// A row outside the probe's bucket is skipped without being compared, so any two values SQL equality calls equal in
-/// the session zone share this hash. It may be coarser than equality and never finer.
+/// A row outside the probe's bucket is skipped without being compared, so any two values that equality puts together in
+/// the session zone share this hash. It may be coarser than equality and never finer, except that a group keeps both
+/// zeros and the spellings of a URI apart by their hashes alone.
 #[derive(Clone, Copy)]
-pub struct JoinHash { zone: Option<ZoneId> }
+pub struct KeyHash { zone: Option<ZoneId>, grouped: bool }
 
-impl JoinHash {
+impl KeyHash {
+    /// For a join or a membership test, which compare keys as a filter does.
     /// In a zone that does not parse nothing is placed, and comparing two date-times reports it.
-    pub fn in_zone(timezone: &str) -> Self { Self { zone: ZoneId::parse(timezone).ok() } }
+    pub fn join(timezone: &str) -> Self { Self { zone: ZoneId::parse(timezone).ok(), grouped: false } }
 
-    /// Both zeros share a hash, and a URI hashes as its other spellings do.
+    /// For GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates.
+    pub fn group(timezone: &str) -> Self { Self { grouped: true, ..Self::join(timezone) } }
+
+    pub(super) fn is_grouped(self) -> bool { self.grouped }
+
+    pub(super) fn equality(self) -> NullEquality {
+        if self.grouped { NullEquality::Grouped } else { NullEquality::Equal }
+    }
+
+    /// Every NaN shares a hash here, and not in the hashes that stored statistics keep.
+    /// In a join both zeros share one too, and a URI hashes as its other spellings do.
     pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
         match key {
+            ScalarKey::Float(value) if value.is_nan() => ScalarKey::Float(f64::NAN).hash(),
+            key if self.grouped => key.hash(),
             ScalarKey::Float(value) if value == 0.0 => ScalarKey::Float(0.0).hash(),
             ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| uri.java_hash_code() as u32),
             key => key.hash(),
@@ -150,29 +127,11 @@ impl JoinHash {
     }
 }
 
-/// A hash that a set's or map's members equal under `rows_equal` share whatever order they arrive in: set members and
-/// map entries add up rather than fold, and struct fields, which compare regardless of order there, add up by name.
-fn member_hash(value: &Value, timezone: &str) -> u32 {
-    let unordered = |tag: u32, len: usize, hashes: &mut dyn Iterator<Item = u32>| {
-        hashes.fold(tag ^ len as u32, |sum, hash| sum.wrapping_add(combine_equality_hash(0, hash)))
-    };
-    match value {
-        Value::Set(values) => unordered(0x51e7_0001, values.len(), &mut values.iter().map(|value| member_hash(value, timezone))),
-        Value::Map { entries, .. } => unordered(0x3a90_0002, entries.len(), &mut entries.iter()
-            .map(|(key, value)| combine_equality_hash(member_hash(key, timezone), member_hash(value, timezone)))),
-        Value::Struct(fields) => unordered(0x57c7_0003, fields.len(), &mut fields.iter()
-            .map(|(name, value)| combine_equality_hash(field_name_hash(name), member_hash(value, timezone)))),
-        Value::List(values) | Value::FixedSizeList(values) => values.iter()
-            .fold(0x11e7_0004 ^ values.len() as u32, |hash, value| combine_equality_hash(hash, member_hash(value.as_ref(), timezone))),
-        value => equality_cell_hash(value, timezone),
-    }
-}
-
 fn field_name_hash(name: &str) -> u32 {
     name.bytes().fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
 }
 
-pub(super) fn combine_equality_hash(hash: u32, cell: u32) -> u32 {
+fn combine_equality_hash(hash: u32, cell: u32) -> u32 {
     (hash ^ cell.wrapping_mul(0xcc9e_2d51).rotate_left(15)).rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64)
 }
 
@@ -190,9 +149,9 @@ mod uri_equality_tests {
         let canonical = [Value::Uri("http://example.com/%AB".into())];
         let right = [Value::Uri("http://example.com/%AC".into())];
         let memory = rtdb_budget::memory::MemoryBudget::new(4096);
-        assert!(!rtdb_lang::null_eq(&left[0], &right[0], &equality_scope()).unwrap());
+        assert_eq!(rtdb_lang::sql_eq(&left[0], &right[0], &equality_scope()).unwrap(), Some(false));
         assert!(!rows_equal(&left,&right,"UTC",&memory).unwrap());
-        assert!(rtdb_lang::null_eq(&left[0], &canonical[0], &equality_scope()).unwrap());
+        assert_eq!(rtdb_lang::sql_eq(&left[0], &canonical[0], &equality_scope()).unwrap(), Some(true));
         // Candidate matching first uses the byte-wise vector hash, even for equal URI objects.
         assert!(!rows_equal(&left, &canonical, "UTC", &memory).unwrap());
         assert!(rows_equal(&canonical, &canonical, "UTC", &memory).unwrap());
@@ -206,6 +165,7 @@ mod uri_equality_tests {
 #[cfg(test)]
 mod equality_allocation_tests {
     use super::*;
+    use rtdb_value::logical::LogicalType;
 
     #[test]
     fn packed_temporal_lists_share_the_hash_of_equivalent_scalar_lists() {
@@ -216,7 +176,7 @@ mod equality_allocation_tests {
         let packed = [packed];
         let scalar = [Value::list(vec![Value::DateDay(1)])];
         assert!(matches!(packed[0].list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
-        assert_eq!(equality_hash(&packed, "UTC"), equality_hash(&scalar, "UTC"));
+        assert_eq!(group_hash(&packed, "UTC"), group_hash(&scalar, "UTC"));
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         assert!(rows_equal(&packed, &scalar, "UTC", &memory).unwrap());
     }
@@ -242,7 +202,7 @@ mod equality_allocation_tests {
         assert!(rows_equal(&micros, &equal[0], "UTC", &memory).unwrap());
         for other in &equal {
             if rows_equal(&micros, other, "UTC", &memory).unwrap() {
-                assert_eq!(equality_hash(&micros, "UTC"), equality_hash(other, "UTC"), "{other:?}");
+                assert_eq!(group_hash(&micros, "UTC"), group_hash(other, "UTC"), "{other:?}");
             }
         }
         let later = [wrapped(timestamp(86_400_000_001, Microsecond, None))];
@@ -256,20 +216,20 @@ mod equality_allocation_tests {
         let at = |seconds: i64| timestamp(seconds * 1_000_000, Microsecond, None);
         let set = Value::Set(vec![at(1), at(2), Value::DateDay(3)]);
         let reordered = Value::Set(vec![Value::DateDay(3), timestamp(2_000, Millisecond, None), at(1)]);
-        assert_eq!(equality_hash(&[set], "UTC"), equality_hash(&[reordered], "UTC"));
+        assert_eq!(group_hash(&[set], "UTC"), group_hash(&[reordered], "UTC"));
         let structs = |first: bool| {
             let fields = [("at".to_owned(), at(1)), ("n".to_owned(), Value::I64(1))];
             let fields = if first { fields } else { let [a, b] = fields; [b, a] };
             Value::Set(vec![Value::Struct(rtdb_value::ordered::StructFields::from(fields))])
         };
-        assert_eq!(equality_hash(&[structs(true)], "UTC"), equality_hash(&[structs(false)], "UTC"));
+        assert_eq!(group_hash(&[structs(true)], "UTC"), group_hash(&[structs(false)], "UTC"));
         let map = |entries: Vec<(Value, Value)>| Value::Map { entries, sorted: false };
         assert_eq!(
-            equality_hash(&[map(vec![(Value::I64(1), at(1)), (Value::I64(2), at(2))])], "UTC"),
-            equality_hash(&[map(vec![(Value::I64(2), at(2)), (Value::I64(1), at(1))])], "UTC"),
+            group_hash(&[map(vec![(Value::I64(1), at(1)), (Value::I64(2), at(2))])], "UTC"),
+            group_hash(&[map(vec![(Value::I64(2), at(2)), (Value::I64(1), at(1))])], "UTC"),
         );
         let sets: std::collections::HashSet<u32> = (0..1_000i64)
-            .map(|second| equality_hash(&[Value::Set(vec![at(second), at(second + 1)])], "UTC"))
+            .map(|second| group_hash(&[Value::Set(vec![at(second), at(second + 1)])], "UTC"))
             .collect();
         assert!(sets.len() > 990, "same-size sets spread: {} distinct hashes", sets.len());
     }
@@ -277,7 +237,7 @@ mod equality_allocation_tests {
     #[test]
     fn distinct_nested_date_times_spread_across_hashes() {
         let hashes: std::collections::HashSet<u32> = (0..1_000i64)
-            .map(|second| equality_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_value::logical::TimeUnit::Microsecond, None))], "UTC"))
+            .map(|second| group_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_value::logical::TimeUnit::Microsecond, None))], "UTC"))
             .collect();
         assert!(hashes.len() > 990, "{} distinct hashes", hashes.len());
     }
@@ -289,7 +249,20 @@ mod join_hash_tests {
     use rtdb_value::{logical::TimeUnit::{Microsecond, Millisecond, Nanosecond, Second}, ordered::StructFields};
 
     #[test]
-    fn values_sql_equality_calls_equal_share_a_join_hash() {
+    fn every_nan_shares_each_hash_and_only_a_group_separates_the_zeros() {
+        let nans = [Value::F64(f64::NAN), Value::F64(f64::from_bits(0xfff8_0000_0000_0123)), Value::F32(-f32::NAN), Value::F16(0xfe01)];
+        for hashing in [KeyHash::join("UTC"), KeyHash::group("UTC")] {
+            for nan in &nans {
+                assert_eq!(hashing.value(nan).unwrap(), hashing.value(&nans[0]).unwrap(), "{nan:?}");
+                assert_eq!(hashing.value(&Value::list(vec![nan.clone()])).unwrap(), hashing.value(&Value::list(vec![nans[0].clone()])).unwrap());
+            }
+            let zeros = hashing.value(&Value::F64(0.0)).unwrap() == hashing.value(&Value::F64(-0.0)).unwrap();
+            assert_eq!(zeros, !hashing.is_grouped());
+        }
+    }
+
+    #[test]
+    fn values_equality_puts_together_share_a_hash() {
         let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
         let fields = |reversed: bool| {
             let fields = [("a".to_owned(), Value::F64(0.0)), ("b".to_owned(), Value::I64(1))];
@@ -309,7 +282,7 @@ mod join_hash_tests {
             // Apia had no 2011-12-30.
             Value::DateDay(15_338), Value::DateDay(15_339),
             Value::F64(0.0), Value::F64(-0.0), Value::F32(-0.0), Value::F16(0x8000), Value::I64(0),
-            Value::I64(1 << 53), Value::F64((1_i64 << 53) as f64), Value::I64((1 << 53) + 1), Value::F64(f64::NAN),
+            Value::I64(1 << 53), Value::F64((1_i64 << 53) as f64), Value::I64((1 << 53) + 1), Value::F64(f64::NAN), Value::F64(f64::from_bits(0xfff8_0000_0000_0123)), Value::F32(-f32::NAN),
             Value::Uri("http://example.test/%ab".into()), Value::Uri("HTTP://EXAMPLE.test/%AB".into()),
             Value::Utf8("k".into()), Value::Binary(b"k".to_vec()),
             Value::Time { value: 1, unit: Second, bit_width: 32 }, Value::Time { value: 1_000_000, unit: Microsecond, bit_width: 64 },
@@ -324,12 +297,17 @@ mod join_hash_tests {
         let scope = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
         let mut met = 0;
         for zone in ["UTC", "Asia/Tokyo", "America/New_York", "America/Toronto", "Pacific/Apia"] {
-            let hashing = JoinHash::in_zone(zone);
+            let (joined, grouped) = (KeyHash::join(zone), KeyHash::group(zone));
             for (index, left) in values.iter().enumerate() {
                 for right in &values[index + 1..] {
                     if rtdb_lang::sql_eq_in_timezone(left, right, zone, &scope).unwrap() == Some(true) {
                         met += 1;
-                        assert_eq!(hashing.value(left).unwrap(), hashing.value(right).unwrap(), "{left:?} = {right:?} in {zone}");
+                        assert_eq!(joined.value(left).unwrap(), joined.value(right).unwrap(), "{left:?} = {right:?} in {zone}");
+                    }
+                    let kept_apart = |value: &Value| matches!(OrderKey::from_value(value, ZoneId::utc()).unwrap(),
+                        OrderKey::Int(0) | OrderKey::Float(_) | OrderKey::List(_) | OrderKey::Struct(_) | OrderKey::Uri(_));
+                    if !kept_apart(left) && rtdb_lang::same_group_in_timezone(left, right, zone).unwrap() {
+                        assert_eq!(grouped.value(left).unwrap(), grouped.value(right).unwrap(), "{left:?} groups with {right:?} in {zone}");
                     }
                 }
             }

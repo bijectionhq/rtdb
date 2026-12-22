@@ -311,7 +311,7 @@ async fn mixed_numeric_join_spill_keeps_signed_zero_fanout_in_candidate_order() 
         let context = join_context(&CancellationToken::new(), threshold);
         let rows = collect(&query, &context).await.unwrap();
         let ids = rows.into_iter().map(|row| (row[2].clone(), row[5].clone())).collect::<Vec<_>>();
-        assert_eq!(ids, [(I64(10), I64(20)), (I64(13), I64(20)), (I64(10), I64(23)), (I64(13), I64(23))]);
+        assert_eq!(ids, [(I64(10), I64(20)), (I64(13), I64(20)), (I64(11), I64(21)), (I64(10), I64(23)), (I64(13), I64(23))]);
         assert_eq!(context.spill_peak_bytes() > 0, threshold == 1);
         support::assert_spill_released(|| context.spill_bytes()).await;
         assert_eq!(context.memory.used_bytes(), 0);
@@ -685,7 +685,7 @@ async fn a_float_join_residual_orders_values_as_a_filter_does() {
         Expr::binary(op, left.schema().fields()[1].expression(), right.schema().fields()[1].expression()),
     );
     let context = context(&CancellationToken::new());
-    for (op, expected) in [(BinaryOp::NotEq, vec![2, 4]), (BinaryOp::Lt, vec![4]), (BinaryOp::GtEq, vec![1, 2])] {
+    for (op, expected) in [(BinaryOp::NotEq, vec![4]), (BinaryOp::Lt, vec![4]), (BinaryOp::GtEq, vec![1, 2])] {
         let query = join(left.clone(), right.clone(), JoinKind::Inner, expr(op));
         let rows = collect(&query, &context).await.unwrap();
         let keys: Vec<_> = rows.into_iter().map(|row| row[0].clone()).collect();

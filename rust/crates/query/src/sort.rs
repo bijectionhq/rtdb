@@ -23,10 +23,6 @@ impl BatchWork for SortRuntime {
 
 impl rtdb_query_operators::keys::KeyWork for SortRuntime {
     fn timezone(&self) -> &str { &self.0.context.timezone }
-    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
-        -> Result<Option<bool>> {
-        rtdb_query_operators::keys::KeyWork::compare_key_values(self.0.context.as_ref(), left, right, scope)
-    }
 }
 
 #[async_trait::async_trait]
@@ -85,10 +81,6 @@ mod object_sort_tests;
 
 impl rtdb_query_operators::keys::KeyWork for Execution {
     fn timezone(&self) -> &str { &self.context.timezone }
-    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
-        -> Result<Option<bool>> {
-        rtdb_query_operators::keys::KeyWork::compare_key_values(self.context.as_ref(), left, right, scope)
-    }
 }
 
 #[async_trait::async_trait]

@@ -3,7 +3,7 @@ use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_lang::sql_eq_in_timezone;
+use rtdb_lang::same_group_in_timezone;
 use rtdb_value::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
 use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
@@ -19,7 +19,7 @@ use rtdb_columnar::PredicateSelection;
 use crate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_plan::EmissionMode;
-use crate::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
+use crate::keys::{BatchKeyIndex, KeyColumns, KeyHash, compact_group_key_columns};
 use crate::morsel::MorselConfig;
 use crate::vectorized_agg::{
     ParallelAggTarget, VectorizedAccumulator, VectorizedGroupTable, try_accumulate_counts,
@@ -221,7 +221,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let (group_positions, arguments) = positions.split_at(group_width);
         let mut index = match VectorizedGroupTable::try_new(&key_schema, memory)? {
             Some(table) => GroupIndex::Vectorized(table),
-            None => GroupIndex::General(BatchKeyIndex::vector_hashing(context)?),
+            None => GroupIndex::General(BatchKeyIndex::groups(context)?),
         };
         let (mut columns, reservation) = self.accumulators()?;
         loop {
@@ -325,7 +325,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 if matches!(index, GroupIndex::Vectorized(_)) {
                     let GroupIndex::Vectorized(table) = std::mem::replace(
                         &mut index,
-                        GroupIndex::General(BatchKeyIndex::vector_hashing(context)?),
+                        GroupIndex::General(BatchKeyIndex::groups(context)?),
                     ) else {
                         unreachable!();
                     };
@@ -530,13 +530,14 @@ impl DistinctSeen {
     ) -> Result<()> {
         if matches!(self, Self::FirstBatch) {
             *self = match (input, argument) {
-                (_, Some(_)) => Self::Columns(Box::new(BatchKeyIndex::vector_hashing(execution)?)),
+                (_, Some(_)) => Self::Columns(Box::new(BatchKeyIndex::groups(execution)?)),
                 _ => Self::Rows { index: HashMap::new(), values: Vec::new() },
             };
         }
         let mut retained_source = None;
         let mut admitted = false;
         let positions = [argument.unwrap_or_default()];
+        let grouping = KeyHash::group(execution.timezone());
         let mut typed = None;
         for (row, (group, selected)) in mapping.iter().zip(mask).enumerate() {
             execution.check_cancelled()?;
@@ -562,13 +563,15 @@ impl DistinctSeen {
                 Self::Rows { index, values } => {
                     let cell = input.value(row, argument)?;
                     let value = cell.as_ref();
-                    let hash = crate::keys::hash_values(std::iter::once(value))?;
+                    let hash = grouping.value(value)?;
                     let candidates = index.entry((group, hash)).or_default();
-                    for &candidate in candidates.iter() {
-                        let allocation = execution.scope()?;
-                        if sql_eq_in_timezone(value, &values[candidate].0, execution.timezone(), &allocation)? == Some(true) {
-                            *selected = false;
-                            break;
+                    // A NULL argument equals no other.
+                    if !matches!(value, Value::Null | Value::Undefined) {
+                        for &candidate in candidates.iter() {
+                            if same_group_in_timezone(value, &values[candidate].0, execution.timezone())? {
+                                *selected = false;
+                                break;
+                            }
                         }
                     }
                     if *selected {

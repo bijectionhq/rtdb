@@ -602,7 +602,7 @@ mod facts_tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_columnar::{Column, ColumnBatch};
     use rtdb_query_operators::{
-        keys::{JoinHash, combine_cell_hash},
+        keys::{KeyHash, combine_cell_hash},
         mark::{compare_page, mark_keys, membership_hash},
     };
     use rtdb_unit_store::cache::BufferPool;
@@ -633,7 +633,7 @@ mod facts_tests {
                 let column = Column::Arrow { array, field, logical: Some(logical) };
                 let batch = ColumnBatch::settled(vec![column], values.len(), charge).unwrap();
                 for (row, value) in values.iter().enumerate() {
-                    assert_eq!(membership_hash(&batch, row, 0, context.as_ref()).unwrap(), combine_cell_hash(0, JoinHash::in_zone("UTC").value(value).unwrap() as i32));
+                    assert_eq!(membership_hash(&batch, row, 0, context.as_ref()).unwrap(), combine_cell_hash(0, KeyHash::join("UTC").value(value).unwrap() as i32));
                 }
             }
         }
@@ -730,7 +730,7 @@ mod facts_tests {
         let value = Value::List(rtdb_value::list_value::ListValue::from_f32(values));
 
         assert_eq!(membership_hash(&batch, 0, 0, context.as_ref()).unwrap(),
-            combine_cell_hash(0, JoinHash::in_zone("UTC").value(&value).unwrap() as i32));
+            combine_cell_hash(0, KeyHash::join("UTC").value(&value).unwrap() as i32));
         let seed = rtdb_keys::memory::stats_seed();
         let rtdb_query_operators::keys::BloomKey { hashes: actual, scalar, .. } = rtdb_query_operators::keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
         assert_eq!(actual, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));

@@ -262,10 +262,6 @@ impl<'a> OrderKey<'a> {
         matches!(self, Self::Null)
     }
 
-    pub fn is_nan(&self) -> bool {
-        matches!(self, Self::Float(f) if f.is_nan())
-    }
-
     pub fn into_owned(self) -> OwnedOrderKey {
         match self {
             Self::Null => OrderKey::Null,
@@ -407,15 +403,12 @@ impl<'a> OrderKey<'a> {
         }
     }
 
-    /// SQL three-valued equality over two order keys.
+    /// SQL three-valued equality over two order keys, as PostgreSQL decides it for numbers.
     /// Returns `None` if an outer operand is `Null` (or a nested element is `Null` with all other
-    /// elements equal). `NaN = NaN` yields `Some(false)`; `-0.0 = 0` yields `Some(true)`.
+    /// elements equal). Every NaN equals every other NaN and no number; `-0.0 = 0` yields `Some(true)`.
     pub fn sql_eq(&self, other: &OrderKey<'a>) -> Option<bool> {
         if self.is_null() || other.is_null() {
             return None;
-        }
-        if self.is_nan() || other.is_nan() {
-            return Some(false);
         }
         if let (Some(left), Some(right)) = (self.byte_buffer(), other.byte_buffer()) {
             return Some(left == right);
@@ -460,6 +453,41 @@ impl<'a> OrderKey<'a> {
             (Self::Local(local), Self::Instant(instant)) | (Self::Instant(instant), Self::Local(local)) =>
                 Some(local.instant == *instant),
             _ => Some(self.cmp(other) == Ordering::Equal),
+        }
+    }
+
+    /// Whether GROUP BY, DISTINCT and set operations put two keys together.
+    ///
+    /// It is SQL equality with NULL in one group, except that a zoned timestamp never joins a date or a local
+    /// timestamp. Equality compares those at an instant, which two different local readings can share, so grouping by
+    /// it would depend on which row arrived first. This relation is an equivalence.
+    pub fn same_group(&self, other: &OrderKey<'a>) -> bool {
+        if self.is_null() || other.is_null() {
+            return self.is_null() && other.is_null();
+        }
+        self.sql_eq(other) == Some(true) && self.same_kind(other)
+    }
+
+    /// Whether two equal keys hold zoned timestamps at the same positions.
+    fn same_kind(&self, other: &OrderKey<'a>) -> bool {
+        // Members that tie in the order can be stored either way round, so each is matched with an unused one.
+        fn pairs<T>(left: &[T], right: &[T], same: impl Fn(&T, &T) -> bool) -> bool {
+            let mut used = vec![false; right.len()];
+            let mut first = 0;
+            left.len() == right.len() && left.iter().all(|member| {
+                while used.get(first) == Some(&true) { first += 1; }
+                let found = (first..right.len()).find(|&index| !used[index] && same(member, &right[index]));
+                found.is_some_and(|index| { used[index] = true; true })
+            })
+        }
+        let same = |left: &OrderKey<'a>, right: &OrderKey<'a>| left == right && left.same_kind(right);
+        match (self, other) {
+            (Self::Day(_) | Self::Local(_), Self::Instant(_)) | (Self::Instant(_), Self::Day(_) | Self::Local(_)) => false,
+            (Self::List(a), Self::List(b)) => a.iter().zip(b).all(|(a, b)| a.same_kind(b)),
+            (Self::Struct(a), Self::Struct(b)) => a.iter().zip(b).all(|((_, a), (_, b))| a.same_kind(b)),
+            (Self::Set(a), Self::Set(b)) => pairs(a, b, same),
+            (Self::Map(a), Self::Map(b)) => pairs(a, b, |a, b| same(&a.0, &b.0) && same(&a.1, &b.1)),
+            _ => true,
         }
     }
 
@@ -1893,9 +1921,15 @@ mod tests {
         assert_eq!(OrderKey::Null.sql_eq(&OrderKey::Int(1)), None);
         assert_eq!(OrderKey::Int(1).sql_eq(&OrderKey::Null), None);
         assert_eq!(
-            OrderKey::Float(TotalF64::new(f64::NAN)).sql_eq(&OrderKey::Float(TotalF64::new(f64::NAN))),
-            Some(false)
+            OrderKey::Float(TotalF64::new(f64::NAN)).sql_eq(&OrderKey::Float(TotalF64::new(f64::from_bits(0xfff8_0000_0000_1357)))),
+            Some(true)
         );
+        for number in [OrderKey::Float(TotalF64::new(f64::INFINITY)), OrderKey::Int(i128::MAX)] {
+            let nan = OrderKey::Float(TotalF64::new(f64::NAN));
+            assert_eq!(nan.sql_eq(&number), Some(false));
+            assert!(number < nan);
+        }
+        assert_eq!(OrderKey::Float(TotalF64::new(f64::NAN)).sql_eq(&OrderKey::Null), None);
         assert_eq!(
             OrderKey::Float(TotalF64::new(-0.0)).sql_eq(&OrderKey::Int(0)),
             Some(true)
@@ -1905,6 +1939,49 @@ mod tests {
         let c = OrderKey::List(vec![OrderKey::Int(9), OrderKey::Int(2)]);
         assert_eq!(a.sql_eq(&b), None);
         assert_eq!(a.sql_eq(&c), Some(false));
+    }
+
+    #[test]
+    fn grouping_is_an_equivalence_that_keeps_zoned_values_apart() {
+        use crate::logical::TimeUnit::Second;
+
+        let zone = ZoneId::parse("America/New_York").unwrap();
+        let at = |value, zoned| OrderKey::from_timestamp(value, Second, zoned, zone).unwrap();
+        let float = |value| OrderKey::Float(TotalF64::new(value));
+        // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30.
+        let (skipped, shown, instant) = (at(1_772_937_000, false), at(1_772_940_600, false), at(1_772_955_000, true));
+        assert_eq!(skipped.sql_eq(&instant), Some(true));
+        assert_eq!(shown.sql_eq(&instant), Some(true));
+        let times = [skipped, shown, instant];
+        let set = |mut members: Vec<OrderKey<'static>>, flip: bool| {
+            if flip { members.reverse(); }
+            OrderKey::Set(members)
+        };
+        let mut keys = vec![
+            OrderKey::Null, float(f64::NAN), float(-f64::NAN), float(f64::INFINITY), OrderKey::Int(1), float(1.0),
+            OrderKey::from_day(20_520, zone).unwrap(), at(20_520 * 86_400, false), at(20_520 * 86_400 + 5 * 3_600, true),
+            set(vec![times[1].clone(), times[2].clone()], false), set(vec![times[1].clone(), times[2].clone()], true),
+            set(vec![times[1].clone(), times[1].clone()], false),
+        ];
+        for time in times {
+            keys.push(OrderKey::List(vec![time.clone()]));
+            keys.push(OrderKey::Struct(vec![("at".into(), time.clone())]));
+            keys.push(time);
+        }
+        for a in &keys {
+            assert!(a.same_group(a), "{a:?}");
+            for b in &keys {
+                assert_eq!(a.same_group(b), b.same_group(a), "{a:?} and {b:?}");
+                for c in &keys {
+                    assert!(!(a.same_group(b) && b.same_group(c)) || a.same_group(c), "{a:?}, {b:?} and {c:?}");
+                }
+            }
+        }
+        assert!(keys[1].same_group(&keys[2]) && !keys[1].same_group(&keys[3]) && keys[4].same_group(&keys[5]));
+        assert!(keys[6].same_group(&keys[7]) && !keys[7].same_group(&keys[8]) && !keys[6].same_group(&keys[8]));
+        assert_eq!(keys[6].sql_eq(&keys[8]), Some(true));
+        assert!(keys[9].same_group(&keys[10]) && !keys[9].same_group(&keys[11]));
+        assert!(!OrderKey::Null.same_group(&keys[1]));
     }
 
     #[cfg(feature = "arrow")]

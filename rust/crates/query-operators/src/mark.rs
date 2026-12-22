@@ -21,7 +21,7 @@ use crate::{
     expressions::BatchRow,
     invalid,
     join_spill::{BlockWriter, Partitions, ReplayStats},
-    keys::{BatchKeyIndex, JoinHash, Key, KeyWork, NullEquality, direct_key_equal},
+    keys::{BatchKeyIndex, KeyHash, Key, KeyWork, NullEquality, direct_key_equal},
     spill::{SpillFile, SpillReader, SpillWriter},
     trace::{OperatorCounter, OperatorObservation},
 };
@@ -296,7 +296,7 @@ impl MembershipSpill {
 }
 
 pub fn membership_hash(batch: &ColumnBatch, row: usize, key: usize, context: &dyn KeyWork) -> Result<u32> {
-    Key::for_columns(batch, row, BatchShape::Native, &[key], context)?.join_hash(JoinHash::in_zone(context.timezone()))
+    Key::for_columns(batch, row, BatchShape::Native, &[key], context)?.hash(KeyHash::join(context.timezone()))
 }
 
 fn mark_size() -> Anomaly {

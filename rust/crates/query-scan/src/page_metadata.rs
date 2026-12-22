@@ -485,7 +485,8 @@ mod tests {
         let midnight = 1_767_193_200; // 2025-12-31T15:00:00Z, the start of 2026 in Tokyo.
         let values = [
             Value::Null, Value::I64(5), Value::I64(-3), Value::I64((1 << 53) + 1), Value::F64(-0.0), Value::F64(0.0),
-            Value::F64(f64::INFINITY), Value::F64(f64::NEG_INFINITY), Value::F64(f64::NAN), Value::F64(1.5),
+            Value::F64(f64::INFINITY), Value::F64(f64::NEG_INFINITY), Value::F64(f64::NAN),
+            Value::F64(f64::from_bits(0xfff8_0000_0000_0123)), Value::F64(1.5),
             Value::Utf8("".into()), Value::Utf8("m".into()), Value::Utf8("\u{e9}".into()), Value::Utf8("k".repeat(80)),
             Value::Binary(b"m".to_vec()), Value::Binary(vec![0xc3]), Value::Uuid([0xff; 16]), Value::Uuid([1; 16]),
             Value::Keyword(Keyword::from_name("m")),

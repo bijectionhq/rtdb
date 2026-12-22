@@ -73,6 +73,8 @@ These are rulings, not debt; they stay true until the owner changes them [L126].
 - Azure and GCS object-store backends are kept: no lane deletes `rust/crates/azure`, `rust/crates/gcs` or the edges that back them.
 - EQUIV-RECOVER is approved as designed and in implementation.
 - Owned relations, worlds and hosted controls stay deleted.
+- In SQL, NaN is the greatest number and equals itself, as in PostgreSQL, and every NaN bit pattern is one value (2026-12-22; `spec/sql.allium` Equality and order).
+- GROUP BY, DISTINCT and set operations keep local and zoned timestamps apart, while filters and joins compare their instants (2026-12-22; `spec/sql.allium` Equality and order).
 - Schema erasure of field names that themselves contain personal data awaits an owner decision (c7, 2026-12-04; PROOF-TASKS `Open product items`).
 
 ## 3. Ignored and environment-gated tests

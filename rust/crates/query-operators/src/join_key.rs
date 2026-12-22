@@ -5,12 +5,12 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema}
 use rtdb_value::error::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::BatchExpressions, invalid};
 use rtdb_columnar::ColumnBatch;
-use crate::keys::{JoinHash, Key, KeyWork};
+use crate::keys::{KeyHash, Key, KeyWork};
 
 pub(crate) fn hash_join_row(
-    batch: &ColumnBatch, row: usize, positions: &[usize], shape: BatchShape, hashing: JoinHash, context: &dyn KeyWork,
+    batch: &ColumnBatch, row: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
 ) -> Result<u32> {
-    Key::for_columns(batch, row, shape, positions, context)?.join_hash(hashing)
+    Key::for_columns(batch, row, shape, positions, context)?.hash(hashing)
 }
 
 pub struct JoinInput {

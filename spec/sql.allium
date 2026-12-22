@@ -97,12 +97,26 @@
 -- A named window definition belongs to its SELECT and may inherit an earlier definition in that SELECT.
 
 
+---- Equality and order
+
+-- One equality and one order of values serve every SQL comparison: filters, IN, BETWEEN, join keys and residuals, sorts, MIN, MAX, window order and page exclusion.
+-- NaN is the greatest number and equals itself, and every NaN bit pattern is one value.
+-- NULL stays apart: it makes a comparison unknown, and only a group, a set operation or a window partition puts two NULLs together.
+-- GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates put two values together when SQL equality does and both are of one kind.
+-- A timestamp with a time zone is of another kind than a local timestamp or a date, at any depth inside a value.
+-- The groups of a column that mixes the kinds therefore do not depend on row order, batches, spilling or partitions.
+-- A filter, a join or a membership test on such a column still compares instants in the session zone.
+-- A sort places a local and a zoned value by instant as well, so a mixed pair at one instant are peers, and later keys or the input order decide between them.
+-- MIN and MAX refuse a column that mixes the kinds when the statement is bound.
+-- Filters, joins and membership tests find 0.0 and -0.0 equal, while groups and set operations keep them apart and a sort puts -0.0 first.
+-- Every table of keys is hashed so that two values its equality puts together share a hash.
+
 ---- Page exclusion
 
 -- A scan may skip a page only if no row on it can satisfy the predicate under the engine's own comparison.
 -- A bound excludes only by a proven separation, and an unknown bound excludes nothing.
 -- An ordering between two kinds of value follows the order of kinds, so a page holding another kind stays eligible.
--- Two dates, two local timestamps, or a date and a local timestamp compare as stored, in filters, sorts, extremes, groups and joins alike.
+-- Two dates, two local timestamps, or a date and a local timestamp compare as stored everywhere.
 -- Only a date or local timestamp beside a zoned one is placed in the session zone, and for that pair page bounds are wide enough for every zone offset.
 -- A list and a fixed-size list are equal when their elements are, in filters, joins, membership tests and set operations alike; a set never equals a list.
 -- A sort of a column that mixes them puts a local time that the zone skipped just before the transition that skipped it, so that local times stay in order.
@@ -116,7 +130,6 @@
 -- A join or membership test compares only rows whose keys share a hash, so every two values SQL equality calls equal in the session zone share it.
 -- Both signed zeros, one instant in two units, a date and the instant it is placed at, and two spellings of a URI are equal keys.
 -- A comparison that a join decides itself has the result a filter gives it: integers and floats compare exactly, the zeros are equal and NaN is the greatest number.
--- DISTINCT and set operations hash dates and timestamps as a join does and decide them with the same equality.
 
 
 ---- Relational rewrites

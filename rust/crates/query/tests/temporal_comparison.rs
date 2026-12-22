@@ -126,7 +126,7 @@ async fn spilled_temporal_distinct_grouping_and_intersection_keep_their_key_rule
     let context = context();
     let input = values(vec![timestamp(0, false), timestamp(-7_200, true), timestamp(1, false)]);
     let distinct = Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input: Arc::clone(&input) }).unwrap());
-    assert_eq!(collect(distinct, &context).await.unwrap(), vec![vec![timestamp(0, false)], vec![timestamp(1, false)]]);
+    assert_eq!(collect(distinct, &context).await.unwrap(), vec![vec![timestamp(0, false)], vec![timestamp(-7_200, true)], vec![timestamp(1, false)]]);
     let group = NamedExpr { field: field(1, "group", input.schema().fields()[0].data_type.clone()), expr: input.schema().fields()[0].expression() };
     let count = AggregateExpr { field: field(2, "n", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::CountStar,
         argument: None, distinct: false, filter: None, order_by: vec![] };
@@ -135,7 +135,63 @@ async fn spilled_temporal_distinct_grouping_and_intersection_keep_their_key_rule
     assert_eq!(collect(grouped, &context).await.unwrap(), vec![vec![timestamp(0, false), Value::I64(1)], vec![timestamp(-7_200, true), Value::I64(1)], vec![timestamp(1, false), Value::I64(1)]]);
     let right = values(vec![timestamp(-7_200, true)]);
     let intersection = Arc::new(Relation::new(input.schema().clone(), RelationNode::Set { left: input, right, operator: SetOperator::Intersect, all: true }).unwrap());
-    assert_eq!(collect(intersection, &context).await.unwrap(), vec![vec![timestamp(0, false)]]);
+    assert_eq!(collect(intersection, &context).await.unwrap(), vec![vec![timestamp(-7_200, true)]]);
+}
+
+/// A local time, the one New York skipped beside it, and their instant in two units: equal in a filter, three groups.
+#[tokio::test]
+async fn a_mixed_local_and_zoned_column_groups_alike_in_every_row_order() {
+    fn orders(rows: &[Value]) -> Vec<Vec<Value>> {
+        if rows.is_empty() { return vec![vec![]]; }
+        (0..rows.len()).flat_map(|first| {
+            let mut rest = rows.to_vec();
+            let row = rest.remove(first);
+            orders(&rest).into_iter().map(move |mut order| { order.insert(0, row.clone()); order })
+        }).collect()
+    }
+    let context = zoned_context("America/New_York");
+    let instant = 1_772_955_000;
+    let zoned = timestamp(instant, true);
+    let micros = Value::Timestamp { value: instant * 1_000_000, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let (skipped, shown) = (timestamp(1_772_937_000, false), timestamp(1_772_940_600, false));
+    let is_zoned = |value: &Value| matches!(value, Value::Timestamp { timezone: Some(_), .. });
+    let integer = LogicalType::Scalar(ScalarType::I64);
+    for rows in orders(&[skipped.clone(), shown.clone(), zoned.clone(), micros]) {
+        let input = values(rows.clone());
+        let schema = input.schema().clone();
+        let column = schema.fields()[0].expression();
+
+        let predicate = Expr::binary(BinaryOp::Eq, column.clone(), Expr::Literal(zoned.clone()));
+        let filter = Arc::new(Relation::new(schema.clone(), RelationNode::Filter { input: Arc::clone(&input), predicate }).unwrap());
+        assert_eq!(collect(filter, &context).await.unwrap().len(), 4, "{rows:?}");
+
+        let distinct = Arc::new(Relation::new(schema.clone(), RelationNode::Distinct { input: Arc::clone(&input) }).unwrap());
+        let distinct = collect(distinct, &context).await.unwrap();
+        assert_eq!(distinct.len(), 3, "{rows:?}");
+        assert_eq!(distinct.iter().filter(|row| is_zoned(&row[0])).count(), 1, "{rows:?}");
+
+        let count = |distinct: bool| AggregateExpr { field: field(2, "n", integer.clone()), function: if distinct { AggregateFunction::Count } else { AggregateFunction::CountStar },
+            argument: distinct.then(|| column.clone()), distinct, filter: None, order_by: vec![] };
+        let group = NamedExpr { field: field(1, "group", schema.fields()[0].data_type.clone()), expr: column.clone() };
+        let counted = Schema::new(vec![group.field.clone(), field(2, "n", integer.clone())]).unwrap();
+        let grouped = Arc::new(Relation::new(counted, RelationNode::Aggregate { input: Arc::clone(&input), groups: vec![group], aggregates: vec![count(false)] }).unwrap());
+        let grouped = collect(grouped, &context).await.unwrap();
+        assert_eq!(grouped.len(), 3, "{rows:?}");
+        for row in &grouped { assert_eq!(row[1], Value::I64(if is_zoned(&row[0]) { 2 } else { 1 }), "{rows:?}"); }
+
+        let counted = Schema::new(vec![field(2, "n", integer.clone())]).unwrap();
+        let counted = Arc::new(Relation::new(counted, RelationNode::Aggregate { input: Arc::clone(&input), groups: vec![], aggregates: vec![count(true)] }).unwrap());
+        assert_eq!(collect(counted, &context).await.unwrap(), vec![vec![Value::I64(3)]], "{rows:?}");
+
+        for (operator, zoned_rows, local_rows) in [(SetOperator::Intersect, 1, 0), (SetOperator::Except, 0, 2)] {
+            let set = Arc::new(Relation::new(schema.clone(), RelationNode::Set {
+                left: Arc::clone(&input), right: values(vec![zoned.clone()]), operator, all: false,
+            }).unwrap());
+            let found = collect(set, &context).await.unwrap();
+            let zoned_found = found.iter().filter(|row| is_zoned(&row[0])).count();
+            assert_eq!((zoned_found, found.len() - zoned_found), (zoned_rows, local_rows), "{operator:?} of {rows:?}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -151,7 +207,7 @@ async fn window_partitions_preserve_distinct_temporal_vector_hashes() {
 }
 
 #[tokio::test]
-async fn temporal_set_probes_preserve_each_left_type_and_multiplicity() {
+async fn temporal_set_probes_keep_zoned_and_local_rows_apart_with_their_multiplicity() {
     let context = context();
     let local = timestamp(0, false);
     let zoned = timestamp(-7_200, true);
@@ -160,10 +216,10 @@ async fn temporal_set_probes_preserve_each_left_type_and_multiplicity() {
     let right = values(vec![zoned.clone(), Value::Null]);
 
     for (operator, all, expected) in [
-        (SetOperator::Intersect, false, vec![local.clone(), Value::Null]),
-        (SetOperator::Except, false, vec![other.clone()]),
-        (SetOperator::Intersect, true, vec![local.clone(), Value::Null]),
-        (SetOperator::Except, true, vec![zoned, local, Value::Null, other]),
+        (SetOperator::Intersect, false, vec![zoned.clone(), Value::Null]),
+        (SetOperator::Except, false, vec![local.clone(), other.clone()]),
+        (SetOperator::Intersect, true, vec![zoned, Value::Null]),
+        (SetOperator::Except, true, vec![local.clone(), local, Value::Null, other]),
     ] {
         let set = Arc::new(Relation::new(left.schema().clone(), RelationNode::Set {
             left: Arc::clone(&left), right: Arc::clone(&right), operator, all,

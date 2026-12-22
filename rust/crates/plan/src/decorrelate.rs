@@ -1125,13 +1125,12 @@ fn unnest_rows(input: Arc<Relation>, expr: Expr, element: &Field, ordinality: Op
     Ok(Arc::new(unnested.extend(vec![NamedExpr { field, expr: cast }])?))
 }
 
-/// Whether every value of `data_type` compares equal to itself under the grouping comparator (`null_eq`).
-/// Floats (`NaN`), lists, structs and transit values can be nonreflexive (nested nulls or NaNs), which would split a
-/// single numbered input row into multiple groups if carried directly in `GROUP BY`.
+/// Whether every value of `data_type` is in one group with itself (`OrderKey::same_group`).
+/// A list or struct that holds a null equals nothing, which would split a single numbered input row into multiple
+/// groups if carried directly in `GROUP BY`.
 fn reflexive_key(data_type: &LogicalType) -> bool {
     match data_type {
         LogicalType::Null | LogicalType::Nothing => true,
-        LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => false,
         LogicalType::Scalar(_) => true,
         LogicalType::Maybe(inner) | LogicalType::RunEndEncoded { value: inner, .. } => reflexive_key(inner),
         LogicalType::Union(legs) => legs.iter().all(reflexive_key),

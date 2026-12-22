@@ -1071,13 +1071,11 @@ fn eval_f64_scalar(
         }};
     }
 
-    // RTDB SQL semantics:
-    // - `=` / `!=`: IEEE equality (`NaN = NaN` is false, `NaN != NaN` is true, `-0.0 = 0.0` is true).
-    // - `<` / `<=` / `>` / `>=`: `TotalF64` total order (`-inf < finite < +inf < NaN`, `-0.0 == +0.0`, all NaNs equal).
+    // SQL compares floats by `TotalF64`: `-inf < finite < +inf < NaN`, `-0.0 = +0.0` and all NaNs are equal.
     let rhs_total = TotalF64::new(lit);
     match op {
-        BinaryOp::Eq => scan_chunks!(|v: f64| v == lit),
-        BinaryOp::NotEq => scan_chunks!(|v: f64| v != lit),
+        BinaryOp::Eq => scan_chunks!(|v: f64| TotalF64::new(v) == rhs_total),
+        BinaryOp::NotEq => scan_chunks!(|v: f64| TotalF64::new(v) != rhs_total),
         BinaryOp::Lt => scan_chunks!(|v: f64| TotalF64::new(v) < rhs_total),
         BinaryOp::LtEq => scan_chunks!(|v: f64| TotalF64::new(v) <= rhs_total),
         BinaryOp::Gt => scan_chunks!(|v: f64| TotalF64::new(v) > rhs_total),
@@ -1352,8 +1350,8 @@ fn eval_f64_col_col(
     }
 
     match op {
-        BinaryOp::Eq => scan_pair!(|a: f64, b: f64| a == b),
-        BinaryOp::NotEq => scan_pair!(|a: f64, b: f64| a != b),
+        BinaryOp::Eq => scan_pair!(|a: f64, b: f64| TotalF64::new(a) == TotalF64::new(b)),
+        BinaryOp::NotEq => scan_pair!(|a: f64, b: f64| TotalF64::new(a) != TotalF64::new(b)),
         BinaryOp::Lt => scan_pair!(|a: f64, b: f64| TotalF64::new(a) < TotalF64::new(b)),
         BinaryOp::LtEq => scan_pair!(|a: f64, b: f64| TotalF64::new(a) <= TotalF64::new(b)),
         BinaryOp::Gt => scan_pair!(|a: f64, b: f64| TotalF64::new(a) > TotalF64::new(b)),
@@ -1669,14 +1667,11 @@ fn eval_in_set(
             eval_in_i64(arr.values(), arr.nulls(), &set, has_null, memory, execution)?
         }
         FlatCol::Float64(arr) => {
-            // Canonicalize -0.0 -> +0.0 and exclude NaN (since NaN = x is always false in SQL).
             let set: Vec<u64> = scalars
                 .into_iter()
-                .filter_map(|s| match s {
-                    FlatScalar::Float64(v) if !v.is_nan() => {
-                        Some(if v == 0.0 { 0.0f64.to_bits() } else { v.to_bits() })
-                    }
-                    _ => None,
+                .map(|s| match s {
+                    FlatScalar::Float64(v) => equality_bits(v),
+                    _ => unreachable!(),
                 })
                 .collect();
             eval_in_f64(arr.values(), arr.nulls(), &set, has_null, memory, execution)?
@@ -1798,6 +1793,9 @@ fn eval_in_i64(
     Ok(Some(bits))
 }
 
+/// The bits every float SQL calls equal to `value` shares.
+fn equality_bits(value: f64) -> u64 { TotalF64::new(value).get().to_bits() }
+
 fn eval_in_f64(
     values: &[f64],
     nulls: Option<&NullBuffer>,
@@ -1815,15 +1813,6 @@ fn eval_in_f64(
         finalize_in_nulls(&mut bits, nulls, has_null);
         return Ok(Some(bits));
     }
-    let canon = |v: f64| -> Option<u64> {
-        if v.is_nan() {
-            None
-        } else if v == 0.0 {
-            Some(0.0f64.to_bits())
-        } else {
-            Some(v.to_bits())
-        }
-    };
     if canonical_bits.len() <= 8 {
         let mut word_idx = 0usize;
         for chunk in values.chunks(64) {
@@ -1834,8 +1823,7 @@ fn eval_in_f64(
             let mut w = 0u64;
             for (bit, &v) in chunk.iter().enumerate() {
                 if nulls.is_none_or(|n| n.is_valid(base + bit))
-                    && let Some(cb) = canon(v)
-                    && canonical_bits.contains(&cb)
+                    && canonical_bits.contains(&equality_bits(v))
                 {
                     w |= 1u64 << bit;
                 }
@@ -1859,8 +1847,7 @@ fn eval_in_f64(
             let mut w = 0u64;
             for (bit, &v) in chunk.iter().enumerate() {
                 if nulls.is_none_or(|n| n.is_valid(base + bit))
-                    && let Some(cb) = canon(v)
-                    && hash_set.contains(&cb)
+                    && hash_set.contains(&equality_bits(v))
                 {
                     w |= 1u64 << bit;
                 }

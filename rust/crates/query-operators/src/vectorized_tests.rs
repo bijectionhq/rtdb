@@ -354,6 +354,11 @@ fn vectorized_filter_matches_reference_across_types_nulls_floats_and_3vl() {
             },
             &schema, &batch, &exec, true, "f64 IN with 0.0, NaN, NULL",
         );
+        let nan = Expr::Literal(Value::F64(f64::from_bits(0x7ff8_0000_0000_0123)));
+        for numbers in [0, 12] {
+            let values = (0..numbers).map(|value| Expr::Literal(Value::F64(f64::from(value) + 0.5))).chain([nan.clone()]).collect();
+            assert_filter_equiv(&Expr::In { expr: Box::new(fields[2].expression()), values, negated }, &schema, &batch, &exec, true, "f64 IN with one NaN pattern");
+        }
         assert_filter_equiv(
             &Expr::In {
                 expr: Box::new(fields[6].expression()),
@@ -1097,14 +1102,6 @@ impl BatchWork for TestJoinWork {
 
 impl KeyWork for TestJoinWork {
     fn timezone(&self) -> &str { "UTC" }
-    fn compare_key_values(
-        &self,
-        left: &Value,
-        right: &Value,
-        scope: &rtdb_budget::allocation::AllocationScope,
-    ) -> Result<Option<bool>> {
-        rtdb_lang::sql_eq_in_timezone(left, right, "UTC", scope)
-    }
 }
 
 impl JoinProbe for TestJoinWork {

@@ -28,7 +28,7 @@ use crate::spill::{SpillFile, SpillReader, SpillWriter};
 use crate::EmittedRelation;
 use crate::{ScalarColumn, ScalarKey};
 use crate::theta::{ThetaTests, zoned_microsecond_arrow};
-use crate::keys::{JoinHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, direct_key_equal};
+use crate::keys::{KeyHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
 pub fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {
@@ -410,7 +410,7 @@ struct Spec {
     order: Vec<bool>, build_keys: Vec<usize>, probe_keys: Vec<usize>, widths: [usize; 2], kind: JoinKind, count_only: bool,
     shape: [BatchShape; 2], swapped: bool, _original_layout_charge: Option<Arc<MemoryReservation>>, theta: ThetaTests, residual: Option<Residual>, execution: ExpressionExecution,
     work: Arc<dyn JoinWork>,
-    hash: JoinHash,
+    hash: KeyHash,
     spill_stats: Option<JoinSpillStats>,
     morsel_config: MorselConfig,
     observation: Arc<dyn crate::trace::OperatorObservation>,
@@ -433,7 +433,7 @@ impl BatchJoin {
         let spill_stats = execution.context.observes_operators().then(JoinSpillStats::default);
         let shape = [build.shape, probe.shape];
         let build = build.batches;
-        let hash = JoinHash::in_zone(work.timezone());
+        let hash = KeyHash::join(work.timezone());
         Self { state: State::Build { build, probe, layout }, spec: Spec { order, build_keys, probe_keys, widths, kind: JoinKind::Inner, count_only: false,
             shape, swapped: false, _original_layout_charge: None, theta: ThetaTests::default(), residual: None, execution, work, hash,
             spill_stats, morsel_config: MorselConfig::default(), observation: crate::trace::discarding_operator_observation() } }
@@ -565,7 +565,7 @@ impl Spec {
                 && let Some(keys) = KeyColumns::projection(batch, &self.build_keys).bind_typed(context)? {
                 let start = hashes.len();
                 hashes.resize(start.checked_add(batch.len).ok_or_else(size_error)?, 0);
-                keys.hash_join_into(&mut hashes[start..], context, self.hash)?;
+                keys.hash_into(&mut hashes[start..], context, self.hash)?;
             } else {
                 for row in 0..batch.len {
                     context.check_cancelled_at(row)?;
@@ -649,7 +649,7 @@ impl Spec {
     }
 
     fn key_hash(&self, batch: &ColumnBatch, row: usize, side: usize) -> Result<u32> {
-        self.key(batch, row, side)?.join_hash(self.hash)
+        self.key(batch, row, side)?.hash(self.hash)
     }
 
     fn key<'a>(&'a self, batch: &'a ColumnBatch, row: usize, side: usize) -> Result<Key<'a>> {
@@ -663,7 +663,7 @@ impl Spec {
         let Some(keys) = KeyColumns::projection(probe, &self.probe_keys).bind_typed(context)? else { return Ok(None); };
         let reservation = context.memory().reserve(probe.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
         let mut hashes = vec![0; probe.len];
-        keys.hash_join_into(&mut hashes, context, self.hash)?;
+        keys.hash_into(&mut hashes, context, self.hash)?;
         Ok(Some(HashedProbe { keys, hashes, _reservation: reservation }))
     }
 
@@ -672,7 +672,7 @@ impl Spec {
             Ok((hashed.hashes[row], hashed.keys.key(row, self.shape[1])))
         } else {
             let key = self.key(probe, row, 1)?;
-            Ok((key.join_hash(self.hash)?, key))
+            Ok((key.hash(self.hash)?, key))
         }
     }
 

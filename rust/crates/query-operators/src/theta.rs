@@ -156,13 +156,10 @@ impl ThetaNumber {
         }
     }
 
-    /// The comparison SQL makes outside a join: exact between integers and floats, with one zero and NaN greatest.
-    /// Equality of a NaN is `None`, which `=` refuses and `<>` accepts.
-    fn compare(self, other: Self, equality: bool) -> Option<Ordering> {
-        if let (Self::Integer(left), Self::Integer(right)) = (self, other) { return Some(left.cmp(&right)); }
-        let (left, right) = (self.order_key(), other.order_key());
-        if equality && left.sql_eq(&right) != Some(true) { return None; }
-        Some(left.cmp(&right))
+    /// The comparison SQL makes outside a join: exact between integers and floats, with one zero and one greatest NaN.
+    fn compare(self, other: Self) -> Ordering {
+        if let (Self::Integer(left), Self::Integer(right)) = (self, other) { return left.cmp(&right); }
+        self.order_key().cmp(&other.order_key())
     }
 }
 
@@ -183,11 +180,11 @@ impl ThetaValue<'_> {
         }
     }
 
-    fn compare(&self, other: &Self, equality: bool) -> Result<Option<Ordering>> {
+    fn compare(&self, other: &Self) -> Result<Ordering> {
         Ok(match (self, other) {
-            (Self::Number(left), Self::Number(right)) => left.compare(*right, equality),
-            (Self::Text { value: left, .. }, Self::Text { value: right, .. }) => Some(left.as_bytes().cmp(right.as_bytes())),
-            (Self::Bool(left), Self::Bool(right)) => Some(left.cmp(right)),
+            (Self::Number(left), Self::Number(right)) => left.compare(*right),
+            (Self::Text { value: left, .. }, Self::Text { value: right, .. }) => left.as_bytes().cmp(right.as_bytes()),
+            (Self::Bool(left), Self::Bool(right)) => left.cmp(right),
             _ => return Err(invalid(crate::errors::JOIN_KEY, "Join predicate comparison operands have different types")),
         })
     }
@@ -311,14 +308,14 @@ impl ThetaTests {
                 known = false;
                 continue;
             };
-            let order = left.compare(&right, matches!(test.op, BinaryOp::Eq | BinaryOp::NotEq))?;
+            let order = left.compare(&right)?;
             let accepted = match test.op {
-                BinaryOp::Eq => order == Some(Ordering::Equal),
-                BinaryOp::NotEq => order != Some(Ordering::Equal),
-                BinaryOp::Lt => order == Some(Ordering::Less),
-                BinaryOp::LtEq => matches!(order, Some(Ordering::Less | Ordering::Equal)),
-                BinaryOp::Gt => order == Some(Ordering::Greater),
-                BinaryOp::GtEq => matches!(order, Some(Ordering::Greater | Ordering::Equal)),
+                BinaryOp::Eq => order.is_eq(),
+                BinaryOp::NotEq => order.is_ne(),
+                BinaryOp::Lt => order.is_lt(),
+                BinaryOp::LtEq => order.is_le(),
+                BinaryOp::Gt => order.is_gt(),
+                BinaryOp::GtEq => order.is_ge(),
                 _ => unreachable!("The comparison was checked"),
             };
             if !accepted { return Ok(false); }
@@ -393,8 +390,8 @@ fn a_numeric_join_comparison_is_the_one_a_filter_makes() {
     for left in &values {
         for right in &values {
             let (l, r) = (ThetaNumber::from_value(left).unwrap(), ThetaNumber::from_value(right).unwrap());
-            assert_eq!(l.compare(r, false), Some(compare_predicate_values(left, right, ZoneId::utc()).unwrap()), "{left:?} against {right:?}");
-            assert_eq!(l.compare(r, true) == Some(Ordering::Equal), rtdb_lang::sql_eq(left, right, &scope).unwrap() == Some(true), "{left:?} = {right:?}");
+            assert_eq!(l.compare(r), compare_predicate_values(left, right, ZoneId::utc()).unwrap(), "{left:?} against {right:?}");
+            assert_eq!(l.compare(r).is_eq(), rtdb_lang::sql_eq(left, right, &scope).unwrap() == Some(true), "{left:?} = {right:?}");
         }
     }
 }

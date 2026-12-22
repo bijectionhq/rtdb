@@ -12,6 +12,15 @@ Pgwire accepts Transit JSON and MessagePack COPY input.
 * *Object-storage native*: stores columnar Arrow trie segments on S3, Azure Blob, Google Cloud Storage, on the local filesystem, or in memory.
 Hosted deployments use a consensus-backed log.
 
+== SQL comparison rules
+
+NaN is the greatest number and equals itself, as in PostgreSQL.
+This differs from most programming languages, where NaN equals nothing: here `x = x` holds for a NaN, `x > 5` selects it, and `x < 5` does not.
+
+GROUP BY, DISTINCT and set operations keep a timestamp with a time zone apart from a local timestamp or a date, even at the same instant.
+Filters and joins compare the two as instants in the session time zone.
+To merge both kinds in one column, convert it first, for example `GROUP BY CAST(at AS TIMESTAMP WITH TIME ZONE)`, which reads local values in the session time zone.
+
 == Cloud deployment
 
 Use the link:aws/terraform/README.adoc[RTDB cell and pool Terraform modules] to provision a hosted deployment on AWS.
