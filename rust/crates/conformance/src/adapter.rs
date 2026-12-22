@@ -414,7 +414,10 @@ impl Runner for Adapter {
         });
         match self.data.reaction_debt(request).await?.into_inner().outcome {
             Some(Outcome::Observation(debt)) if debt.through.as_ref().is_some_and(|cut| cut.database_id.as_ref() == self.target.id) => {
-                Ok(crate::ReactionDebt { armed: debt.armed, fired: debt.fired, earliest_armed_at_micros: debt.earliest_armed_at_micros })
+                let (Some(armed), Some(fired)) = (debt.armed, debt.fired) else {
+                    return Err(format!("a reaction debt observation states both counts: {debt:?}").into());
+                };
+                Ok(crate::ReactionDebt { armed, fired, earliest_armed_at_micros: debt.earliest_armed_at_micros })
             }
             other => Err(format!("unexpected reaction debt outcome {other:?}").into()),
         }

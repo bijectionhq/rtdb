@@ -971,7 +971,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
         place: Bytes::from_static(PLACE),
     };
     let empty = observe(&mut client, &request).await;
-    assert_eq!((empty.armed, empty.fired, empty.earliest_armed_at_micros), (0, 0, None));
+    assert_eq!((empty.armed, empty.fired, empty.earliest_armed_at_micros), (Some(0), Some(0), None));
     assert_eq!(empty.through.as_ref().unwrap().database_id, request.database_id);
     assert_eq!(empty.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
     let restricted = Some(Outcome::Refusal(proto::Refusal::new(
@@ -992,7 +992,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     let roots = index.stage_repartition(roots, [4; 32], id, Version(1), LaneCount::try_from(2).unwrap(), Version(2)).await.unwrap();
     let observed = log.compare_row_deadline_roots(observed, roots).await.unwrap();
     let pending = observe(&mut client, &request).await;
-    assert_eq!((pending.armed, pending.fired, pending.earliest_armed_at_micros), (0, 1, None));
+    assert_eq!((pending.armed, pending.fired, pending.earliest_armed_at_micros), (Some(0), Some(1), None));
     assert_eq!(pending.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
 
     let firing = ReactionFiring::new(old.row().table.clone(), &old.row().row_key, event).unwrap();
@@ -1004,7 +1004,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     assert!(converted.roots.fired.is_none());
     let observed = log.compare_row_deadline_roots(observed, converted.roots).await.unwrap();
     let successor = observe(&mut client, &request).await;
-    assert_eq!((successor.armed, successor.fired, successor.earliest_armed_at_micros), (2, 0, Some(0)));
+    assert_eq!((successor.armed, successor.fired, successor.earliest_armed_at_micros), (Some(2), Some(0), Some(0)));
     assert_eq!(successor.through, pending.through);
     assert_eq!(successor.slots_root, converted.roots.slots.map(|root| Bytes::copy_from_slice(&root)));
     assert_ne!(successor.slots_root, pending.slots_root);
@@ -1014,7 +1014,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
         .await.unwrap().unwrap();
     log.compare_row_deadline_roots(observed, mixed).await.unwrap();
     let mixed = observe(&mut client, &request).await;
-    assert_eq!((mixed.armed, mixed.fired, mixed.earliest_armed_at_micros), (1, 1, Some(0)));
+    assert_eq!((mixed.armed, mixed.fired, mixed.earliest_armed_at_micros), (Some(1), Some(1), Some(0)));
     running.stop().await;
 }
 

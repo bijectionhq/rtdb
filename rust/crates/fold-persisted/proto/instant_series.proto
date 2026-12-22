@@ -9,13 +9,15 @@ message InstantSeriesManifest {
     string table = 2;
     uint64 registered_at = 3;
   }
+  // A read skips the block on what its zone map states, so a map that states no bounds, blooms or flags does not
+  // decode. All but fields 3 and 7 are always present.
   message PageZoneMap {
-    uint64 label_bloom_or_bitset = 1;
-    uint64 erasure_unit_bloom = 2;
+    optional uint64 label_bloom_or_bitset = 1;
+    optional uint64 erasure_unit_bloom = 2;
     optional uint64 all_erased_before_epoch = 3;
-    sint64 min_valid_from = 4;
-    sint64 max_valid_to = 5;
-    uint32 flags = 6;
+    optional sint64 min_valid_from = 4;
+    optional sint64 max_valid_to = 5;
+    optional uint32 flags = 6;
     optional bytes single_unit_salted_tag = 7;
   }
   message BlockEntry {

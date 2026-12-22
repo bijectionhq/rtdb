@@ -2,6 +2,23 @@
 
 == Unreleased
 
+=== Changed bytes
+
+These changes give a stored, signed or sealed value new bytes.
+None has a migration: a pin that moves past the named commit starts from new databases, and both sides of a call move together.
+A later change of this kind adds its line here.
+
+* `c5e11da8e1`: the audience digest that a birth signs.
+Counts and lengths are eight bytes wide.
+An opener computes the digest with `Audience::digest`, whose signature is unchanged.
+* `6858f309d0`: `TypedValue.Point` states a zero coordinate, and with it the digest of a request that holds one.
+`lon` and `lat` are `Option<f64>`, and a point without either is refused.
+* `07583bb945`: the sealed claim of a tracked query carries `live_at` and `valid_at` instead of `judged_at`.
+* `b2c65ba643`: the stored record of an owed erase has format 2.
+* The zone map of a stored instant-series block states its blooms, bounds and flags even when they are zero, and does not decode without them.
+* `ReactionDebtObservation` states zero counts.
+`armed` and `fired` are `Option<u64>`, and a client must refuse an observation without either.
+
 === Store admission
 
 `rtdb store-admission set --expected-generation N --revisions COMMIT[,COMMIT...]` names the RTDB builds that may write in a cell.

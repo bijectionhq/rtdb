@@ -71,8 +71,8 @@ impl BoundHeads {
                 time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
             }),
             slots_root: read.slots_root.map(|root| Bytes::copy_from_slice(&root)),
-            armed: read.debt.armed(),
-            fired: read.debt.fired(),
+            armed: Some(read.debt.armed()),
+            fired: Some(read.debt.fired()),
             earliest_armed_at_micros: read.debt.earliest_armed_at_micros(),
         }), release))
     }

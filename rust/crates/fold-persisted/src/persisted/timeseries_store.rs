@@ -2024,12 +2024,12 @@ fn encode_block_entry(block: &PersistedTimeSeriesBlock) -> Result<manifest_wire:
         created_at: block.created_at.0,
         zone_map_salt: block.zone_map_salt.to_vec(),
         zone_map: Some(manifest_wire::PageZoneMap {
-            label_bloom_or_bitset: block.zone_map.label_bloom_or_bitset,
-            erasure_unit_bloom: block.zone_map.erasure_unit_bloom,
+            label_bloom_or_bitset: Some(block.zone_map.label_bloom_or_bitset),
+            erasure_unit_bloom: Some(block.zone_map.erasure_unit_bloom),
             all_erased_before_epoch: block.zone_map.all_erased_before_epoch,
-            min_valid_from: block.zone_map.min_valid_from,
-            max_valid_to: block.zone_map.max_valid_to,
-            flags: u32::from(block.zone_map.flags),
+            min_valid_from: Some(block.zone_map.min_valid_from),
+            max_valid_to: Some(block.zone_map.max_valid_to),
+            flags: Some(u32::from(block.zone_map.flags)),
             single_unit_salted_tag: block.zone_map.single_unit_salted_tag.map(|tag| tag.to_vec()),
         }),
         versioned_retractions: block.retractions.encode()?,
@@ -2052,7 +2052,8 @@ fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeS
     let zm = entry
         .zone_map
         .ok_or_else(|| invalid("PersistedTimeSeriesBlock missing zone_map"))?;
-    let flags = u8::try_from(zm.flags)
+    let stated = || invalid("PersistedTimeSeriesBlock zone_map must state its blooms, bounds and flags");
+    let flags = u8::try_from(zm.flags.ok_or_else(stated)?)
         .map_err(|_| invalid("PersistedTimeSeriesBlock zone_map flags exceed u8"))?;
     let single_unit_salted_tag = zm
         .single_unit_salted_tag
@@ -2062,11 +2063,11 @@ fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeS
         })
         .transpose()?;
     let zone_map = PageZoneMap {
-        label_bloom_or_bitset: zm.label_bloom_or_bitset,
-        erasure_unit_bloom: zm.erasure_unit_bloom,
+        label_bloom_or_bitset: zm.label_bloom_or_bitset.ok_or_else(stated)?,
+        erasure_unit_bloom: zm.erasure_unit_bloom.ok_or_else(stated)?,
         all_erased_before_epoch: zm.all_erased_before_epoch,
-        min_valid_from: zm.min_valid_from,
-        max_valid_to: zm.max_valid_to,
+        min_valid_from: zm.min_valid_from.ok_or_else(stated)?,
+        max_valid_to: zm.max_valid_to.ok_or_else(stated)?,
         flags,
         single_unit_salted_tag,
     };
@@ -2684,6 +2685,16 @@ fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> R
         let mut wire = encode_manifest_proto(&manifest)?;
         wire.retained_floor = 2;
         wire.series[0].blocks[1] = bytes;
+        assert!(decode_manifest_proto(wire).is_err());
+    }
+    // What a zone map does not state would let a read skip its block.
+    let forgets: [fn(&mut manifest_wire::PageZoneMap); 5] = [
+        |map| map.label_bloom_or_bitset = None, |map| map.erasure_unit_bloom = None, |map| map.min_valid_from = None,
+        |map| map.max_valid_to = None, |map| map.flags = None,
+    ];
+    for forget in forgets {
+        let mut wire = encode_manifest_proto(&manifest)?;
+        forget(wire.series[0].blocks[0].zone_map.as_mut().unwrap());
         assert!(decode_manifest_proto(wire).is_err());
     }
     manifest.series.get_mut(&key).unwrap().blocks[1].block_id[0] ^= 1;

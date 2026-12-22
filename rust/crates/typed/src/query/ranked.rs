@@ -541,6 +541,8 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         if !score.score.0.is_finite() || score.score.0 < 0.0 {
             return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid ranked hit score"));
         }
+        // A cursor's wire form has no negative zero, and the order tells the two zeros apart.
+        let score = Rank { score: F64(score.score.0 + 0.0), ..score };
         if !self.reaches(table, row, score, version) { return Ok(()); }
         let key_bytes = position_heap_bytes(table, &row.id, &row.place);
         let after_worst = self.best.peek().is_some_and(|worst| {

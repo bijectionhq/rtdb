@@ -3087,3 +3087,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(erase): an erase gives a bound back each slice it hides exactly once, and an embedded member resolves the erases it owes before a write by one contracted step. Nothing was compiled, elaborated, proved or run.
   Owes the build and tests of `rtdb-typed-memory`, Lean `RTDB.Erase.SliceRefund`, Verus area `erase_turn` (3 controls) and the new law and control of `visible_slices`.
   By reading only: both resolutions pass `settle_erased` every visible slice of the versions they erase and no other. A row of another member, masked and never ended here, stays charged by design.
+- fix(adapter-api, fold-persisted, typed)!: a zero that lets a reader conclude something is stated. Nothing was compiled, generated or run.
+  Owes the builds of `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-conformance`, `rtdb-fold-persisted` and `rtdb-typed`, the manifest test in `persisted/timeseries_store.rs` that forgets each zone map field, and the reaction debt test in `host/tests/sealed_changes.rs`.
