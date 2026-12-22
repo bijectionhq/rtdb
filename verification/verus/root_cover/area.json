@@ -13,6 +13,7 @@
   ],
   "caller_sources": [
     "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/fold-persisted/src/head/rewritten.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
     "rust/crates/tx/src/replay.rs",
@@ -34,6 +35,7 @@
     "proof::stored::Stored::expires": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::Publishable::into_named": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::laws::rootable_iff": "verification/verus/root_cover/laws.rs",
+    "proof::laws::rebuilt_iff": "verification/verus/root_cover/laws.rs",
     "proof::laws::flush": "verification/verus/root_cover/laws.rs",
     "proof::laws::flush_empty": "verification/verus/root_cover/laws.rs",
     "proof::laws::owed_times": "verification/verus/root_cover/laws.rs",

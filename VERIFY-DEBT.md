@@ -2358,3 +2358,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   the shell gates `boundary-basis`, `funded-clock-range`, `multi-replay`, `registered-retained-roots`, `restore-chain`, `retained-trust-predecessor`, `seat-roll` and `shard-records` with their mutants, `check_inventory.py`, and a regenerated `verification/rtdb/census.tsv`.
   Open: the asynchronous replay loops are outside Verus. That each visited position folded the log's own record is `Committed::fold_entry`, by reading.
   Open: no test shows that a refused token spends no epoch. `SeatPhase::occupy` checks the token first.
+- fix(writer): a rebuilt root is refused while one live row is in no file of its own; the walk that read the rows is no longer the evidence.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_rebuilt_root_is_refused_when_its_walk_dropped_one_live_row`, Verus `root_cover` (new law `rebuilt_iff`) with its controls, and the shell gate `inherited-restore`.

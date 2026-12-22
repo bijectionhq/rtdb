@@ -35,8 +35,9 @@ pub struct Group {
     pub tables: Vec<usize>,
 }
 
-/// Evidence that the files hold every row and batch time through its cut. [`decide`] forms one where none is live at or
-/// below the cut, and [`rebuilt`] where every one that is live was written again into the root's own files.
+/// Evidence that no row or batch time through its cut is live and in no file. [`decide`] forms one where none is live at
+/// or below the cut, and [`rebuilt`] where every one that is live was found in the root's own files. Which of the rows
+/// already in files a root names is not its claim: a filtered fork's root holds the selected ones.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Covered {
@@ -208,8 +209,8 @@ pub fn decide(times: Extent, tables: &[Extent], cut: u64) -> Coverage {
 }
 
 /// Whether a root rebuilt from a whole state may claim `cut`. Such a root is written beside a live index that keeps its
-/// rows, so it asks what the new files reach: each `flushed` here is the position the rebuilt file of that table was
-/// written through. One table or batch time that no file reaches refuses the root.
+/// rows, so each `oldest` here is the oldest live row of that table that its rebuilt file lacks, and `flushed` is None.
+/// One missing row or batch time refuses the root (`crate::head::Rewritten`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (!times.due(cut) && forall|i: int| 0 <= i < tables@.len() ==> !(#[trigger] tables@[i]).due(cut)),
     out matches Some(covered) ==> covered.cut() == cut,

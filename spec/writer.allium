@@ -269,7 +269,8 @@
 -- A batch time leaves the live state only where the batch-time table is flushed through its position. A complete group that lacks that table's publication absorbs its rows and keeps the times, the head still opens, and a root through the cut is refused until a later cut writes them.
 -- One decision names the files a cut owes, what leaves the live state and whether a root may claim the cut, for the writer and for every replay (RTDB.System.Compose.CutCoverage.rootable_iff).
 -- A root rebuilt from a whole state (a filtered fork's birth, a replacement's birth, a writerless boundary) writes every table that the catalog lists or that has a live row, and every batch time through its cut.
--- The same decision refuses that root while one live table or batch time is in no file of its own, so a table no flush ever wrote cannot be left out.
+-- The same decision refuses that root while one live row or batch time that no erase hides is in no file of its own, so neither a table no flush ever wrote nor a row the walk did not return can be left out.
+-- A filtered fork's birth starts from a head with no live row and no live batch time through its cut, and is refused otherwise.
 -- A replacement's birth and a writerless boundary keep each table's latest erase, with or without a file of the table, so a cold manifest that erase has not settled still waits for its settlement and plans no index section (erasure.allium SettleColdErasure).
 -- A filtered fork's birth takes over none: it starts its own version line at a log position, below versions that an imported parent already used.
 -- A replay that meets a published root over such a kept batch time opens over it, and releases no log segment for that root.

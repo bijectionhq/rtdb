@@ -17,16 +17,18 @@ use crate::catalog::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
 use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
-use crate::live::coverage::{Coverage, Covered, Extent, decide, rebuilt};
+use crate::live::coverage::{Coverage, Extent, decide};
 use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::{RestoreRecord, UnitAnchor};
 
+mod rewritten;
 mod row_lookup;
 mod sketches;
 
+pub use rewritten::Rewritten;
 pub use row_lookup::{CapturedMask, ErasedRow, RowLookup, StoredKeptGroups};
 
 use sketches::PublishedSketches;
@@ -915,17 +917,6 @@ impl HeadState {
     /// whether a root may claim the cut ([`crate::live::coverage`]).
     pub fn coverage(&self, cut: Version) -> Result<Coverage> { coverage(self.live(), self.catalog(), cut) }
 
-    /// Whether files rebuilt from this whole state may stand for it through `cut`: `written` are the tables whose rows
-    /// through the cut were read and written again, and `times` the batches whose times were. `None` where a table with a
-    /// live row or a live batch time is in neither ([`crate::live::coverage::rebuilt`]).
-    pub fn rebuilt(&self, cut: Version, written: &BTreeSet<TableRef>, times: &BTreeSet<u64>) -> Option<Covered> {
-        let missing = Extent { oldest: self.live().batch_times().keys().copied().find(|at| !times.contains(at)), flushed: None };
-        let tables: Vec<Extent> = self.live().oldest_rows().iter()
-            .map(|(table, oldest)| Extent { oldest: Some(oldest.0), flushed: written.contains(table).then_some(cut.0) })
-            .collect();
-        rebuilt(missing, &tables, cut.0)
-    }
-
     pub fn has_erase_above(&self, position: u64) -> bool {
         self.meta.erasure().last_erase().is_some_and(|last| last > position)
     }
@@ -1186,6 +1177,42 @@ mod tests {
         assert!(written.live().batches().is_empty());
         assert_eq!((written.live().flushed(), written.live().owed_times()), (Some(hi), None));
         assert!(matches!(written.coverage(Version(4)).unwrap().root, Cover::Complete(covered) if covered.through() == 4));
+    }
+
+    #[test]
+    fn a_rebuilt_root_is_refused_when_its_walk_dropped_one_live_row() {
+        use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
+
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(1 << 24);
+        let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &docs(), 2, &memory).seal();
+        let empty = empty(&store);
+        let registered = empty.catalog().with_allocations_of(&registry()).unwrap();
+        let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
+        let rows = |table: TableRef, columns: StructFields<LogicalType>, events: Vec<StoredEvent>| {
+            events.into_iter().fold(crate::live::LiveTable::new(table, TrieConfig::default()), |rows, event| {
+                let copied = IndexBatch::copy_events(std::slice::from_ref(&event), &columns, &memory).unwrap();
+                rows.append(&TableWrite::new(columns.clone(), Some(copied)), event.system_from).unwrap()
+            })
+        };
+        let times = rows(batches_table(), batches_columns(), head.live().batches().iter()
+            .map(|(&at, batch)| crate::persisted::batch_time_event(at, batch).unwrap()).collect());
+        let covered = |ids: &[i64], timed: bool| {
+            let mut rewritten = Rewritten::new(&head, Version(2));
+            if timed { rewritten.wrote(&times, 2, &memory).unwrap(); }
+            if !ids.is_empty() {
+                let written = rows(docs(), StructFields::new(), ids.iter().map(|&id| event(&docs(), id)).collect());
+                rewritten.wrote(&written, i64::from(written.row_count()), &memory).unwrap();
+            }
+            rewritten.covered().map(|covered| covered.through())
+        };
+        assert_eq!(covered(&[1, 2], true), Some(2));
+        assert_eq!(covered(&[2], true), None, "the table was visited, and its first row is in no file");
+        assert_eq!(covered(&[1, 3], true), None, "as many rows as are live, and not the live ones");
+        assert_eq!(covered(&[], true), None, "the table was never written");
+        assert_eq!(covered(&[1, 2], false), None, "no file holds the batch times");
+        let short = Rewritten::new(&head, Version(2)).wrote(&times, 1, &memory).unwrap_err();
+        assert_eq!(short.code, crate::errors::REBUILT_SHORT);
     }
 
     #[test]

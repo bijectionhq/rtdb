@@ -7,10 +7,11 @@
 //
 // Contracts at the boundary, stated and not proved here:
 // - `views`: `HeadState::coverage` and `flush_cut` pass each table's oldest live position and flushed position.
+// - `views` over `lost`: `Rewritten::covered` passes each table's oldest live row that its rebuilt file lacks.
 // - `landed`: a published file holds the rows its table had live through the cut, and moves its flushed position there.
 // - `left`: `LiveIndex::absorb_timed` drops exactly the rows through the cut and the batch times through `leaving`.
 // - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
-use crate::coverage::{Cover, Coverage, Extent, clear, decide, natural, selects, timed};
+use crate::coverage::{Cover, Coverage, Covered, Extent, clear, decide, natural, rebuilt, selects, timed};
 use crate::stored::{Publishable, Stored, outlasts};
 use vstd::prelude::*;
 
@@ -138,6 +139,38 @@ pub fn rootable_iff(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<
 {
     let out = decide(times, tables, cut);
     proof { cleared(times, tables@, h, cut); }
+    out
+}
+
+/// A root rebuilt from a whole state. `lost` is the head with only the live rows and batch times that no rebuilt file
+/// holds: the root is admitted exactly when none of them lies at or below its cut.
+pub fn rebuilt_iff(times: Extent, tables: &[Extent], cut: u64, Ghost(lost): Ghost<Head>) -> (out: Option<Covered>)
+    requires
+        views(times, tables@, lost, cut),
+        times.flushed is None,
+        forall|i: int| 0 <= i < tables@.len() ==> (#[trigger] tables@[i]).flushed is None,
+    ensures
+        (out is Some) == rootable(lost, cut),
+        out matches Some(covered) ==> covered.cut() == cut,
+{
+    let out = rebuilt(times, tables, cut);
+    proof {
+        cleared(times, tables@, lost, cut);
+        assert(times.due(cut) == times.live(cut));
+        if out is Some {
+            assert forall|i: int| 0 <= i < tables@.len() implies !(#[trigger] tables@[i]).live(cut) by {
+                assert(!tables@[i].due(cut));
+                assert(tables@[i].flushed is None);
+            }
+            assert(clear(tables@, tables@.len() as int, cut));
+        }
+        if rootable(lost, cut) {
+            assert(clear(tables@, tables@.len() as int, cut));
+            assert forall|i: int| 0 <= i < tables@.len() implies !(#[trigger] tables@[i]).due(cut) by {
+                assert(!tables@[i].live(cut));
+            }
+        }
+    }
     out
 }
 

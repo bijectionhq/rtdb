@@ -6,12 +6,12 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_core::temporal::time_map::{batch_pos, batches_table};
+use rtdb_fold_core::temporal::time_map::batches_table;
 use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, roots::{Catalogs, write_root}},
-    head::HeadState,
+    head::{HeadState, Rewritten},
     history::DbHead,
-    live::coverage::Covered,
+    live::coverage::{Cover, Covered},
 };
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
@@ -67,8 +67,10 @@ impl<'a> Projection<'a> {
     /// `head`'s catalog id and fold, before its fold metadata is checkpointed.
     ///
     /// The tables are those the catalog lists, those with a live row, and the batch times. The catalog lists a table only
-    /// once a flush published a file for it, so alone it leaves out every table that was never flushed. A live row or
-    /// batch time that is in no file written here refuses the projection. A whole image stays on `head`'s version line, so
+    /// once a flush published a file for it, so alone it leaves out every table that was never flushed. A whole image is
+    /// refused while one live row or batch time is in no file written here. A filtered one starts from a head with nothing
+    /// live, which the flush's own decision checks, since a live row that the filter leaves out cannot be told from one
+    /// that was lost. A whole image stays on `head`'s version line, so
     /// each table keeps its latest erase, which its cold runs may still wait to settle. A filtered birth starts the child's
     /// own line at a log position, where a version of the parent's line orders nothing, so it takes no erase over.
     pub(super) async fn rebuild(
@@ -81,7 +83,7 @@ impl<'a> Projection<'a> {
             .map_err(|error| Anomaly::from_code(crate::errors::FORK_CATALOG, format!("The fork catalog could not start at its cut: {error:?}")))?;
         let batches = batches_table();
         let tables: BTreeSet<_> = head.catalog().tables().chain(head.live().table_names()).chain([&batches]).cloned().collect();
-        let (mut written, mut times) = (BTreeSet::new(), BTreeSet::new());
+        let mut rewritten = Rewritten::new(head, cut.basis.version());
         let memory = self.memory;
         let filter = match &selection {
             Selection::Filter(filter, _) => Some(*filter),
@@ -100,11 +102,8 @@ impl<'a> Projection<'a> {
                 continue;
             }
             let rows = self.rows(head, table, filter, cut).await?;
-            if *table == batches {
-                times.extend(rows.batches().flat_map(|batch| batch.headers()).filter_map(|row| batch_pos(row.iid)));
-            }
             if rows.row_count() == 0 {
-                written.insert(table.clone());
+                rewritten.wrote(&rows, 0, memory)?;
                 continue;
             }
             if let Selection::Filter(_, census) = &mut selection {
@@ -120,11 +119,18 @@ impl<'a> Projection<'a> {
                 file.sections = crate::flush_cut::write_sections(sections, &output, &names).await?;
             }
             keys.publish().await?;
+            let held = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|trie| trie.row_count);
+            rewritten.wrote(&rows, held.unwrap_or(0), memory)?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
-            written.insert(table.clone());
         }
-        let covered = head.rebuilt(cut.basis.version(), &written, &times).ok_or_else(|| Anomaly::from_code(
-            crate::errors::ROOT_COVERS_UNFLUSHED, "A rebuilt root would leave out a live table or batch time below its cut",
+        let covered = match filter {
+            None => rewritten.covered(),
+            Some(_) => match head.coverage(cut.basis.version())?.root {
+                Cover::Complete(covered) => Some(covered),
+                Cover::TimesLive | Cover::RowsLive => None,
+            },
+        }.ok_or_else(|| Anomaly::from_code(
+            crate::errors::ROOT_COVERS_UNFLUSHED, "A rebuilt root would leave out a live row or batch time below its cut",
         ))?;
         let catalog = match filter {
             None => catalog.with_erases_of(head.catalog(), head.meta.cold_index())?,

@@ -1,0 +1,78 @@
+//! What a root rebuilt from a whole state holds of the rows its head still has live.
+//!
+//! Such a root is written from rows a reader returned. A reader that dropped one would leave it in no file, and the log
+//! that still has it is trimmed once the root is published. So the rows are not taken on the word of the walk that read
+//! them: each version live at or below the cut is looked for among the rows of the new file of its table.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
+
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_core::temporal::time_map::{batch_pos, batches_table};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, time::RowVersion};
+
+use super::HeadState;
+use crate::erasure::masked_stored_event;
+use crate::live::{LiveTable, coverage::{Covered, Extent, rebuilt}};
+
+/// The live versions and batch times of one head that its rebuilt files lack through a cut. It starts with all of them
+/// missing, and only [`Self::wrote`] finds some.
+pub struct Rewritten<'a> {
+    head: &'a HeadState,
+    cut: Version,
+    /// The oldest missing version of each table that was written again, `None` where its file has them all.
+    missing: BTreeMap<TableRef, Option<u64>>,
+    times: BTreeSet<u64>,
+}
+
+impl<'a> Rewritten<'a> {
+    pub fn new(head: &'a HeadState, cut: Version) -> Self {
+        Self { head, cut, missing: BTreeMap::new(), times: BTreeSet::new() }
+    }
+
+    /// The rebuilt file of `rows`' table holds `held` rows, and they are `rows`. A table with no row has no file.
+    pub fn wrote(&mut self, rows: &LiveTable, held: i64, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if held != i64::from(rows.row_count()) {
+            return Err(Anomaly::from_code(crate::errors::REBUILT_SHORT,
+                format!("The rebuilt file of {} holds {held} of {} rows", rows.table(), rows.row_count())));
+        }
+        if *rows.table() == batches_table() {
+            self.times.extend(rows.batches().flat_map(|batch| batch.headers()).filter_map(|row| batch_pos(row.iid)));
+        }
+        let missing = self.oldest_missing(rows, memory)?;
+        self.missing.insert(rows.table().clone(), missing);
+        Ok(())
+    }
+
+    /// The oldest version live at or below the cut that no erase hides and `rows` lacks. A version without a position
+    /// counts as below every cut.
+    fn oldest_missing(&self, rows: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<Option<u64>> {
+        let table = rows.table();
+        if self.head.live().table_segments(table).all(|segment| segment.row_count() == 0) { return Ok(None); }
+        // A set entry takes at most twice its key and its control byte.
+        let _held = memory.reserve((rows.row_count() as usize).saturating_mul(2 * (size_of::<RowVersion>() + 1)))?;
+        let written: HashSet<RowVersion> = rows.batches().flat_map(|batch| batch.headers()).map(|row| row.version()).collect();
+        let masks = self.head.snapshot().lineage_erasures();
+        let mut oldest: Option<u64> = None;
+        for batch in self.head.live().table_segments(table).flat_map(|segment| segment.batches()) {
+            for (row, header) in batch.headers().iter().enumerate() {
+                let at = header.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
+                if at > self.cut.0 || written.contains(&header.version()) { continue; }
+                if masked_stored_event(masks, table, batch.view().read_event(row)?).is_none() { continue; }
+                oldest = Some(oldest.map_or(at, |held| held.min(at)));
+            }
+        }
+        Ok(oldest)
+    }
+
+    /// Whether the rebuilt files may stand for the head through the cut: `None` while a live row or batch time is in none
+    /// of them ([`crate::live::coverage::rebuilt`]). A live table that was not written again lacks every row it has.
+    pub fn covered(&self) -> Option<Covered> {
+        let live = self.head.live();
+        let times = Extent { oldest: live.batch_times().keys().copied().find(|at| !self.times.contains(at)), flushed: None };
+        let tables: Vec<Extent> = live.oldest_rows().iter()
+            .map(|(table, oldest)| Extent { oldest: self.missing.get(table).copied().unwrap_or(Some(oldest.0)), flushed: None })
+            .collect();
+        rebuilt(times, &tables, self.cut.0)
+    }
+}
