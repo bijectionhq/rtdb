@@ -1821,7 +1821,7 @@ async fn a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_
     }
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
         while writer.state().newest_root().is_none_or(|root| root.root_publish.frontier.0 < first) {
-            phase = advance_cut(&mut writer, phase.ready().await, Continuation::IfDue).await.unwrap().unwrap();
+            phase = advance_cut(&mut writer, phase.ready().await, Continuation::IfDue).await.unwrap().task().unwrap();
         }
         let pending = writer.state().cut.as_ref().unwrap();
         assert!(pending.through() > first);
@@ -1861,14 +1861,14 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
         let mut upload = None;
         start_cut(&mut writer, IdleSlot::of(&mut upload).expect("an empty slot is idle")).await;
         let mut files = upload.unwrap();
-        let mut tables = advance_cut(&mut writer, files.ready().await, Continuation::Drain).await.unwrap().unwrap();
-        let mut image = advance_cut(&mut writer, tables.ready().await, Continuation::Drain).await.unwrap().unwrap();
+        let mut tables = advance_cut(&mut writer, files.ready().await, Continuation::Drain).await.unwrap().task().unwrap();
+        let mut image = advance_cut(&mut writer, tables.ready().await, Continuation::Drain).await.unwrap().task().unwrap();
         let mut ready = image.ready().await;
         let mut pin = None;
         for attempt in 0..DROP_ATTEMPTS {
             let gate = Arc::new(tokio::sync::Barrier::new(2));
             writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
-            let mut search = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().unwrap();
+            let mut search = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().task().unwrap();
             gate.wait().await;
             let reserved = attempt + 1 == DROP_ATTEMPTS;
             assert_eq!(search.blocks_intake(), reserved);
@@ -1882,10 +1882,10 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
             assert!(search.blocks_intake());
             assert!(writer.state().cut.is_some());
         }
-        let mut segments = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().unwrap();
+        let mut segments = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().task().unwrap();
         assert!(writer.state().cut.is_none());
         assert_eq!(writer.state().newest_root().unwrap().root_publish.reader_lease_floor, pin.unwrap().time());
-        assert!(advance_cut(&mut writer, segments.ready().await, Continuation::Drain).await.unwrap().is_none());
+        assert!(advance_cut(&mut writer, segments.ready().await, Continuation::Drain).await.unwrap().task().is_none());
     }).await.unwrap();
 }
 

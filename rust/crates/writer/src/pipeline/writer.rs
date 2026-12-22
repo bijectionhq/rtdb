@@ -2308,6 +2308,46 @@ enum CutReady {
     Segments(Box<SegmentEvidence>, Option<AbortOnDropHandle<Result<UploadedCut>>>),
 }
 
+impl CutReady {
+    /// The phase of the cut whose step finished: its files, or a step of the checkpoint that names them.
+    fn phase(&self) -> CutPhase {
+        match self {
+            Self::Files(_) => CutPhase::Files,
+            Self::Tables(_) | Self::Image(..) | Self::Checkpoint(..) | Self::Segments(..) => CutPhase::Checkpoint,
+        }
+    }
+}
+
+/// What a finished cut step leads to, named by its step of the cut machine ([`CutPhase::next`]): the next
+/// checkpoint step, the successor's files after a segment drop, or nothing.
+enum CutStep {
+    Advance(CutTask),
+    Handoff(CutTask),
+    Retire,
+}
+
+impl CutStep {
+    fn event(&self) -> CutEvent {
+        match self {
+            Self::Advance(_) => CutEvent::Advance,
+            Self::Handoff(_) => CutEvent::Handoff,
+            Self::Retire => CutEvent::Retire,
+        }
+    }
+
+    fn task(self) -> Option<CutTask> {
+        match self {
+            Self::Advance(task) | Self::Handoff(task) => Some(task),
+            Self::Retire => None,
+        }
+    }
+
+    /// A checkpoint step that follows, if there is one.
+    fn advance(task: Option<CutTask>) -> Self {
+        task.map_or(Self::Retire, Self::Advance)
+    }
+}
+
 impl CutTask {
     /// A completed phase closes fresh intake even if the submission channel stays readable.
     /// Reserve the last retention search against repeated displacement by fresh deadline writes.
@@ -2439,30 +2479,32 @@ async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mu
     }
 }
 
-async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>, continuation: Continuation) -> Result<Option<CutTask>> {
+/// Takes the step after a finished cut step. A checkpoint step follows its files or another checkpoint step
+/// (`Advance`); a successor's files follow only a finished segment drop, a checkpoint step (`Handoff`).
+async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>, continuation: Continuation) -> Result<CutStep> {
     let (epoch, phase) = ready?;
     let mut flush = database.settled_flush(epoch)?;
     let (work, attempt, dropped) = match phase {
         CutReady::Files(uploaded) => {
-            let Some(plan) = flush.plan_tables(uploaded).await? else { return Ok(None) };
+            let Some(plan) = flush.plan_tables(uploaded).await? else { return Ok(CutStep::Retire) };
             let task = tokio::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
-            return Ok(Some(CutTask::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake: CutIntake::Concurrent }));
+            return Ok(CutStep::Advance(CutTask::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake: CutIntake::Concurrent }));
         }
         CutReady::Tables(prepared) => {
-            let Some(cut) = flush.commit_tables(epoch, *prepared).await? else { return Ok(None) };
+            let Some(cut) = flush.commit_tables(epoch, *prepared).await? else { return Ok(CutStep::Retire) };
             (CutWork::Image(cut), 0, false)
         }
         CutReady::Image(image, attempt, dropped) => (CutWork::Retention(image), attempt, dropped),
         CutReady::Checkpoint(prepared, attempt, dropped) => {
-            let Some(retry) = flush.commit_cut(epoch, *prepared, dropped).await? else { return Ok(None) };
+            let Some(retry) = flush.commit_cut(epoch, *prepared, dropped).await? else { return Ok(CutStep::Retire) };
             (retry, attempt + 1, dropped)
         }
         CutReady::Segments(evidence, successor) => {
             flush.drop_prepared_segments(epoch, *evidence).await?;
-            return Ok(successor.map(|task| CutTask::Files { epoch, task }));
+            return Ok(successor.map_or(CutStep::Retire, |task| CutStep::Handoff(CutTask::Files { epoch, task })));
         }
     };
-    CutTask::checkpoint(database, epoch, work, attempt, dropped, continuation).await
+    CutTask::checkpoint(database, epoch, work, attempt, dropped, continuation).await.map(CutStep::advance)
 }
 
 /// Keep derived publications queued through file, image and retention work and any retries.
@@ -2477,11 +2519,7 @@ async fn finish_cut(
     let clock = database.monotonic();
     let started = clock.now();
     if database.settled_prefix().is_ok() { waiting.hold_publication_pages(database); }
-    let prior = match &ready {
-        Ok((_, CutReady::Files(_))) => Some(CutPhase::Files),
-        Ok(_) => Some(CutPhase::Checkpoint),
-        Err(_) => None,
-    };
+    let prior = ready.as_ref().ok().map(|(_, step)| step.phase());
     let phase = match &ready {
         Ok((_, CutReady::Files(_))) => "files",
         Ok((_, CutReady::Tables(_))) => "tables",
@@ -2491,16 +2529,14 @@ async fn finish_cut(
         Err(_) => "failed",
     };
     let schedule = if waiting.entries.is_empty() { continuation } else { Continuation::Drain };
-    let finished = Box::pin(advance_cut(database, ready, schedule)).await;
+    let stepped = Box::pin(advance_cut(database, ready, schedule)).await;
     let used = database.write_state.unpublished.unpublished();
-    // The step this cut took: `advance_cut` makes a checkpoint step only from a finished files or checkpoint step, and
-    // a successor's files only from a finished segment drop (a checkpoint step).
-    let event = match &finished {
-        Ok(Some(CutTask::Checkpoint { .. })) => CutEvent::Advance,
-        Ok(Some(CutTask::Files { .. })) => CutEvent::Handoff,
-        Ok(None) | Err(_) => CutEvent::Retire,
-    };
-    debug_assert!(prior.is_none_or(|prior| prior.next(event).is_some()), "a cut stepped outside its phase machine");
+    // The step this cut took, as `advance_cut` named it. The cut machine admits it (`CutPhase::next`); a step it would
+    // refuse retires the cut, so no task runs in a phase the machine does not reach.
+    let event = stepped.as_ref().map_or(CutEvent::Retire, CutStep::event);
+    let admitted = prior.and_then(|prior| prior.next(event)).is_some();
+    let finished = stepped.map(|step| step.task().filter(|_| admitted));
+    let event = if admitted { event } else { CutEvent::Retire };
     let handoff = event == CutEvent::Handoff;
     let now = clock.now();
     database.flush_cut.flow.advance(now, used, phase, event != CutEvent::Advance, finished.is_ok());
