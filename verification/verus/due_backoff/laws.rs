@@ -1,6 +1,6 @@
 // The T34 backoff of a failing due item (`rtdb_cell_due::backoff`): what `DueRunner::retry_delay`,
 // `record_failure` and the failed-fire path of the due runner wait and escalate by.
-use crate::backoff::{backoff_factor, doublings_of, escalated};
+use crate::backoff::{FailureStep, backoff_factor, doublings_of, escalated, failure_phase, failures_after};
 use vstd::prelude::*;
 
 verus! {
@@ -61,4 +61,26 @@ pub fn escalation_is_final(attempts: u32, more: u32, max_attempts: u32)
     assert(later ==> factor.is_none());
 }
 
+/// Once an item's failures count as capped, a further failure is capped too, and a success restarts the count in the
+/// backoff phase.
+pub fn the_capped_phase_lasts_until_a_success(prior: u8)
+    requires prior >= 10,
+{
+    let after = failures_after(prior, FailureStep::Failed);
+    let phase = failure_phase(after, false);
+    assert(phase == 1);
+    let restarted = failures_after(after, FailureStep::Succeeded);
+    let phase = failure_phase(restarted, false);
+    assert(phase == 0);
 }
+
+/// A failure never lowers the count, and only a success restarts it.
+pub fn a_failure_never_lowers_the_count(prior: u8) {
+    let failed = failures_after(prior, FailureStep::Failed);
+    assert(failed >= prior);
+    assert(prior < 255 ==> failed == prior + 1);
+    let kept = failures_after(prior, FailureStep::Kept);
+    assert(kept == prior);
+}
+
+} // verus!

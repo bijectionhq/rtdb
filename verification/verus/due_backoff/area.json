@@ -1,5 +1,5 @@
 {
-  "summary": "A failing due item waits the initial backoff before its first retry, twice as long after each further failure up to 2^16 times, never less after more failures, and refires at the escalation ceiling once it has failed max_attempts times, which is final (T34).",
+  "summary": "A failing due item waits the initial backoff before its first retry, twice as long after each further failure up to 2^16 times, never less after more failures, and refires at the escalation ceiling once it has failed max_attempts times, which is final (T34). Each attempt keeps an item's consecutive failures, restarts them after a success or adds one for a failure (stopping at 255), and a failure counts as capped from the tenth in a row until a success, and as overdue when an operator is told.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -12,6 +12,10 @@
   "required_functions": {
     "proof::backoff::escalated": "rust/crates/cell-due/src/backoff.rs",
     "proof::backoff::backoff_factor": "rust/crates/cell-due/src/backoff.rs",
+    "proof::backoff::failures_after": "rust/crates/cell-due/src/backoff.rs",
+    "proof::backoff::failure_phase": "rust/crates/cell-due/src/backoff.rs",
+    "proof::laws::the_capped_phase_lasts_until_a_success": "verification/verus/due_backoff/laws.rs",
+    "proof::laws::a_failure_never_lowers_the_count": "verification/verus/due_backoff/laws.rs",
     "proof::laws::the_first_retry_waits_the_initial_backoff": "verification/verus/due_backoff/laws.rs",
     "proof::laws::each_failure_doubles_the_wait_until_the_cap": "verification/verus/due_backoff/laws.rs",
     "proof::laws::the_factor_never_passes_the_cap": "verification/verus/due_backoff/laws.rs",
@@ -66,6 +70,40 @@
         {
           "file": "rust/crates/cell-due/src/backoff.rs",
           "function": "backoff_factor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capped_one_failure_late": {
+      "defect": "The tenth failure in a row still counts in the backoff phase.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "find": "    } else if attempt >= CAPPED_ATTEMPT {\n",
+          "replace": "    } else if attempt > CAPPED_ATTEMPT {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "function": "failure_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_wraps": {
+      "defect": "The 256th failure in a row wraps the count back to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "find": "        FailureStep::Failed => if prior == 255 { prior } else { prior + 1 },\n",
+          "replace": "        FailureStep::Failed => if prior == 255 { 0 } else { prior + 1 },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "function": "failures_after",
           "category": "postcondition not satisfied"
         }
       ]

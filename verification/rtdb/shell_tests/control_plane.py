@@ -2802,8 +2802,8 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, proof, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
-            "let failures = attempt.failures(entry.body.failures);\n            let failing_since = attempt.failing_since(entry.body.failing_since);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, failing_since, claim, ..entry.body.clone() };",
-            ("let failures = attempt.failures(entry.body.failures);\n            let failing_since = attempt.failing_since(entry.body.failing_since);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, failing_since, ..entry.body.clone() };",),
+            "let failures = crate::backoff::failures_after(entry.body.failures, attempt.step());\n            let failing_since = attempt.failing_since(entry.body.failing_since);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, failing_since, claim, ..entry.body.clone() };",
+            ("let failures = crate::backoff::failures_after(entry.body.failures, attempt.step());\n            let failing_since = attempt.failing_since(entry.body.failing_since);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, failing_since, ..entry.body.clone() };",),
         )
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",

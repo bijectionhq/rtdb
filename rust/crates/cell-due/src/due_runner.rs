@@ -107,7 +107,7 @@ impl Default for TimerFailureCounters {
 
 impl TimerFailureCounters {
     pub(crate) fn record(&self, kind: crate::due_queue::DueKind, attempt: u8, overdue: bool) {
-        let bucket = if overdue { 2 } else { usize::from(attempt >= crate::due_queue::CAPPED_ATTEMPT) };
+        let bucket = crate::backoff::failure_phase(attempt, overdue);
         self.totals[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
     }
 

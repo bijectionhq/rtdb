@@ -35,7 +35,6 @@ const DUE_FORMAT: u32 = 9;
 const COLLECTION_PASS_FORMAT: u32 = 1;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
-pub(crate) const CAPPED_ATTEMPT: u8 = 10;
 
 /// A prefix of the timer's hash, written as one digit per bit ([`crate::bucket_bits`] places a timer in one).
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -453,11 +452,12 @@ pub enum Attempt<'a> {
 }
 
 impl Attempt<'_> {
-    fn failures(self, prior: u8) -> u8 {
+    /// What this attempt does to the item's consecutive failures ([`crate::backoff::failures_after`]).
+    fn step(self) -> crate::backoff::FailureStep {
         match self {
-            Self::Claim { .. } | Self::Wait | Self::Renew => prior,
-            Self::Succeeded => 0,
-            Self::Retry { .. } => prior.saturating_add(1),
+            Self::Claim { .. } | Self::Wait | Self::Renew => crate::backoff::FailureStep::Kept,
+            Self::Succeeded => crate::backoff::FailureStep::Succeeded,
+            Self::Retry { .. } => crate::backoff::FailureStep::Failed,
         }
     }
 
@@ -612,8 +612,10 @@ impl DueBucketSummary {
 
     fn empty(&self) -> bool { self.next_due.is_none() && self.publishing.is_empty() }
 
+    /// Whether work is due at `now` ([`crate::pacing::summary_due`]). Publishing keys lead with their zero-padded time,
+    /// so the first is the earliest invitation.
     fn due(&self, now: Millis) -> bool {
-        self.next_due.is_some_and(|at| at <= now) || self.publishing.first_key_value().is_some_and(|(_, &at)| at <= now)
+        crate::pacing::summary_due(self.next_due, self.publishing.values().next().copied(), now)
     }
 }
 
@@ -1457,7 +1459,7 @@ impl DueRegisters<'_> {
                 return Ok(None);
             };
             let at = rearm_at.filter(|_| entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed)).unwrap_or(at);
-            let failures = attempt.failures(entry.body.failures);
+            let failures = crate::backoff::failures_after(entry.body.failures, attempt.step());
             let failing_since = attempt.failing_since(entry.body.failing_since);
             let claim = attempt.claim(&work.shard, entry.body.claim.clone());
             let mut body = MarkerBody { failures, failing_since, claim, ..entry.body.clone() };

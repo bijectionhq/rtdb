@@ -529,7 +529,7 @@ fn timer_failure_counters_are_owner_held_and_isolated() {
     let first = TimerFailureCounters::default();
     let second = TimerFailureCounters::default();
     first.record(DueKind::Erasure, 1, false);
-    first.record(DueKind::Erasure, crate::due_queue::CAPPED_ATTEMPT, false);
+    first.record(DueKind::Erasure, crate::backoff::CAPPED_ATTEMPT, false);
     let first_erasure: Vec<_> = first.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
     let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
     assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1), ("erasure", "overdue", 0)]);
@@ -1320,7 +1320,7 @@ fn retired_scope_and_router_markers_refuse_at_queue_selection() {
 
 #[test]
 fn timer_failures_report_under_the_recorded_kind_and_phase() {
-    use crate::due_queue::{CAPPED_ATTEMPT, DueKind};
+    use crate::{backoff::CAPPED_ATTEMPT, due_queue::DueKind};
 
     for kind in DueKind::ALL {
         let counters = TimerFailureCounters::default();

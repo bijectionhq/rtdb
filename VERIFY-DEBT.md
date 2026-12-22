@@ -4111,3 +4111,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(value, wire, adapter-api, adapter-server, pgwire): `erase_advanced` (166) refuses an erase whose attempt stored a further part of its held copies. Nothing was compiled, generated, tested or run.
   Owes the builds and tests of `rtdb-value`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server` and `rtdb-pgwire`, and the regeneration of `tools/crate-graph/persisted-names.json`.
   Open: nothing raises it yet. The pages of held copies will, in a later change.
+- verify(cell-due): `backoff::failures_after` and `backoff::failure_phase` (with `CAPPED_ATTEMPT`, moved from `due_queue`) decide an item's consecutive failures and the phase a failure counts in; `pacing::summary_due` decides whether a shard summary has work due. Verus `due_backoff` +2 functions +2 laws +2 controls; `due_pacing` +1 function +1 control.
+  Owes Verus `due_backoff`, `due_pacing` (and their controls) and `cargo test -p rtdb-cell-due`. Not compiled.

@@ -4,7 +4,8 @@
 //! millisecond at or after its deadline, so no timer fires before the deadline it stands for; a deadline at or before
 //! the epoch is paced at zero. Lean `RTDB.System.Units.ceilMillis` is the rule and `ceilMillis_spec` its law (the
 //! earliest covering millisecond); `floor_pacing_fires_early` is the control for the floor that `due.rs` once used.
-//! `verification/verus/due_pacing` mounts this file.
+//! `summary_due` is when a shard's summary has work come due: its next due time, or the earliest invitation it is
+//! still publishing, is at or before now. `verification/verus/due_pacing` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -35,6 +36,29 @@ pub fn pacing_millis(at_micros: i64) -> i64 {
     let at = at_micros as u64;
     let whole = at / 1_000;
     (if at % 1_000 > 0 { whole + 1 } else { whole }) as i64
+}
+
+/// Whether a shard summary has work due at `now`: its next due time `next_due`, or the time of the earliest invitation
+/// it still publishes, `first_published`, has come.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((next_due.is_some() && next_due.unwrap() <= now)
+        || (first_published.is_some() && first_published.unwrap() <= now)),
+))]
+pub fn summary_due(next_due: Option<i64>, first_published: Option<i64>, now: i64) -> bool {
+    let next = match next_due {
+        Some(at) => at <= now,
+        None => false,
+    };
+    next || match first_published {
+        Some(at) => at <= now,
+        None => false,
+    }
+}
+
+#[test]
+fn a_summary_is_due_once_its_next_time_or_its_earliest_invitation_has_come() {
+    assert!(summary_due(Some(5), None, 5) && summary_due(None, Some(4), 5) && summary_due(Some(9), Some(5), 5));
+    assert!(!summary_due(Some(6), Some(6), 5) && !summary_due(None, None, 5));
 }
 
 #[test]
