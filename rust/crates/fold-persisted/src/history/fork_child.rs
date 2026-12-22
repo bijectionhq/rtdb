@@ -727,7 +727,7 @@ mod tests {
         let parent = DbHead::genesis(PARENT)
             .with_census_register(r1.clone())
             .advance(timed(1, 100))?
-            .with_edited_census(2, Timestamp::MIN, crate::census::CensusFold::empty(r2.clone()))
+            .with_edited_census(2, crate::census::CensusFold::empty(r2.clone()))
             .advance(timed(3, 300))?;
 
         let at_head = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;

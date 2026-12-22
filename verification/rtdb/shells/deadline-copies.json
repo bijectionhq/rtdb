@@ -173,6 +173,31 @@
         "a counter is judged by every entry that names a row the erase ended": "for\\s+\\&\\(database,\\s+at\\)\\s+in\\s+entries\\.into_iter\\(\\)\\.flatten\\(\\)\\s+\\{\\s+let\\s+\\(_,\\s+subjects\\)\\s+=\\s+erase_ledger::subjects\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?;\\s+erases\\.get_or_insert_default\\(\\)\\.push\\(subjects\\);\\s+\\}",
         "a review held by a census declaration says which entries to drop": "named\\.insert\\(CensusEntry::Counter\\([\\s\\S]*?named\\.insert\\(CensusEntry::Group\\([\\s\\S]*?\\.then_some\\(images::ImagesHeld::CensusKey\\s+\\{\\s+entries:\\s+named\\s+\\}\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/census/register.rs"
+      ],
+      "require": {
+        "a replaced declaration leaves once its successor is older than the floor": "let replaced = self\\.history\\.windows\\(2\\)\\.take_while\\(\\|pair\\| pair\\[1\\]\\.time < floor\\)\\.count\\(\\);\\s*if replaced > 0 \\{ Arc::make_mut\\(&mut self\\.history\\)\\.drain\\(\\.\\.replaced\\); \\}",
+        "the declaration of a filtered birth leaves below the floor": "self\\.filtered_birth\\.as_mut\\(\\)\\.filter\\(\\|birth\\| birth\\.time < floor\\) \\{\\s*Arc::make_mut\\(birth\\)\\.aggregate = Aggregate::empty\\(CensusRegister::ungrouped\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "what compacts below a floor forgets declarations too": "let mut next = self\\.compact_expiry_carries\\(floor\\);\\s*next\\.census_mut\\(\\)\\.forget_below\\(floor\\);\\s*next"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "a head whose floor rises compacts below it": "if floor > self\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\) \\{\\s*Arc::new\\(self\\.meta\\.compact_below\\(floor\\)\\)"
+      }
     }
   ]
 }

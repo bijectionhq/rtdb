@@ -1406,6 +1406,18 @@ rule CensusCountsTheIndexHeadsLiveRows {
         fold.census_counted = declaration
 }
 
+rule CensusForgetsReplacedDeclarations {
+    -- A read at a cut takes the census declaration in force there, so the head keeps a replaced one while such a cut is readable.
+    -- As the read floor rises, by a published root or by RaiseFloor, the head drops each declaration whose successor came before the floor. Every root it cuts does the same at its own floor.
+    -- It is a function of the log alone, so writer, followers and roots agree on it, and no later edit is needed.
+    -- An edit with the time of the floor keeps the declaration it replaced: a commit of the same time lies below the edit and is still readable.
+    -- The declaration a filtered birth was counted under goes when the floor passes the birth's cut. The birth's position stays.
+    when: ReadFloorRose(fold, floor)
+
+    ensures:
+        (for replaced in fold.census_declarations: replaced.is_newest or replaced.successor.time >= floor)
+}
+
 rule InheritedCensusMaskBindsTheAppliedPredecessor {
     -- Open each named committed issuer suffix strictly after the prefix already represented in the applied predecessor and through the entry's authenticated upper bound.
     -- Refuse a missing or retired suffix, an uncommitted upper bound or a frame that does not advance each named issuer once.

@@ -761,7 +761,7 @@ impl ErasureIncident {
             }
             Self::CensusKeyErased { issuer, position, database, entry } => {
                 tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, ?entry,
-                    "A census entry names an erased row or its place, so the erase waits. Replace the census register without it, and edit the register once more after the history window");
+                    "A census entry names an erased row or its place, so the erase waits. Replace the census register without it, once. The replaced declaration leaves with the roots cut after the history floor passed that edit, and RaiseFloor to a later commit does that at once");
                 (IncidentKind::CensusKeyErased, Some(*database))
             }
             Self::LostRegionHeld { database, erase, regions } => {

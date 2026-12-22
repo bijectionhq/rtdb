@@ -5292,7 +5292,7 @@ class TransactionShellTests(ShellCase):
             ("compaction combines an exact count per place strictly below the floor",
              "kept.insert(newest, total);", "kept.insert(newest, total - 1);"),
             ("checkpoint compaction uses the catalog's surviving read floor",
-             "head.compact_expiry_carries(next.root.fold.read_floor())", "head.compact_expiry_carries(head.head().system_time)"),
+             "head.compact_below(next.root.fold.read_floor())", "head.compact_below(head.head().system_time)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

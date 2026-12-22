@@ -1077,7 +1077,7 @@ rule PurgeWaitsForCensusKeys {
     -- Places are compared by the keyed digests of the ledger entry (PurgeWaitsForDeadlineCopies). A family that is only the first part of a place does not spell it.
     -- A family name is therefore configuration, and must not hold personal data: a fixed name, never a person's identifier. Nothing refuses such a name, and no erase removes it.
     -- A row is reached whole or by single versions, as every erase by unit does. The versions are those the same ledger entries name. While the member has not resolved the erase, every counter is taken as reached.
-    -- The operator replaces the register without the entry. The replaced declaration leaves the history at a later register edit, once the read floor passed it.
+    -- The operator replaces the register without the entry, once. The replaced declaration leaves the head as the read floor passes the edit, and every root cut after that is without it (history.allium CensusForgetsReplacedDeclarations). RaiseFloor to a commit after the edit does it at once.
     -- A key or place that live data has does not hold: it belongs to that data. The newest root has to show the row, at a version no erase of the member's ledger chain covers, read after the root.
     -- A counter's row reached whole has to be written after the erase. One that lost single versions is live by any version left, since the erase names each version it ended. A deleted row that keeps such a version is not live, so it holds.
     -- A group's place has to have a live row, whenever it was written.

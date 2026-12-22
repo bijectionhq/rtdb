@@ -2793,6 +2793,50 @@ async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
+/// An operator drops a counter on an erased row between the erase and its purge, with one register edit. The erase waits
+/// while a cut below the edit is readable, and settles once the history floor passed it. No second edit is made.
+#[tokio::test]
+async fn one_register_edit_ends_the_wait_of_an_erase_once_the_history_floor_passed_it() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_format::census::{CensusCounter, CensusRegister};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let counter = CensusCounter {
+        name: "gone".into(), table: adapter_table().table_ref(), key: adapter_key(b"gone"), field: COUNTER_FIELD.into(),
+    };
+    writer.edit_census_register(CensusRegister::with_counters(2, Vec::new(), vec![counter]).unwrap()).await.unwrap();
+    let row = submission(&cell, &writer, 1, vec![], vec![put_unit(b"gone", b"erase", UNIT)]);
+    submit(&mut writer, epoch, row).await;
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    submit(&mut writer, epoch, erase).await;
+    writer.forks().retained_root(None).await.unwrap();
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let collect = async || for _ in 0..3 {
+        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    };
+
+    writer.edit_census_register(CensusRegister::with_counters(3, Vec::new(), Vec::new()).unwrap()).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
+    collect().await;
+    let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
+        panic!("a cut below the edit still reads the replaced declaration");
+    };
+    assert_eq!(held, ImagesHeld::CensusKey { entries: [rtdb_erasure::CensusEntry::Counter("gone".into())].into() });
+
+    let later = submission(&cell, &writer, 3, vec![], vec![put_value(b"other", b"free")]);
+    submit(&mut writer, epoch, later).await;
+    let passed = writer.head().cut().basis.position();
+    writer.raise_floor(passed).await.unwrap();
+    assert!(writer.head().meta.census_declarations().all(|declaration| declaration.counters().is_empty()));
+    collect().await;
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+}
+
 /// Two conflicts over an erased row, one decided just below the erase and one at it. The first is redeemed after the erase
 /// for a turn that names tables only: the erased place is in no root and no later footprint, the review settles while the
 /// turn lives, its holder commits, and another writer of the table waits. The second keeps its own footprint.

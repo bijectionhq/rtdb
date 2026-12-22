@@ -396,15 +396,18 @@ impl DbHead {
         self
     }
 
-    pub fn with_edited_census(mut self, at: u64, floor: Timestamp, census: crate::census::CensusFold) -> Self {
+    /// This head without what no read at or above `floor` needs: carries of folded expiries and replaced census declarations.
+    pub(crate) fn compact_below(&self, floor: Timestamp) -> Self {
+        let mut next = self.compact_expiry_carries(floor);
+        next.census_mut().forget_below(floor);
+        next
+    }
+
+    pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Self {
         let register = census.aggregate().register().clone();
         let time = self.index.cut.system_time;
         self.index_mut().live = LiveRows::new(census);
         let history = Arc::make_mut(&mut self.census_mut().history);
-        let evicted = history.windows(2).take_while(|pair| pair[1].time < floor).count();
-        if evicted > 0 {
-            history.drain(..evicted);
-        }
         if history.last().is_some_and(|last| last.at == at) {
             history.last_mut().expect("nonempty").register = register;
         } else {
@@ -1206,7 +1209,7 @@ mod tests {
 
         let meta = DbHead::genesis([1; 16]).with_census_register(r1.clone())
             .advance(timed(2, 100))?
-            .with_edited_census(3, Timestamp::MIN, crate::census::CensusFold::empty(r2.clone()))
+            .with_edited_census(3, crate::census::CensusFold::empty(r2.clone()))
             .advance(timed(5, 200))?;
         assert_eq!(meta.census_register(), &r2);
         assert_eq!(meta.census_register_at(0), &r1);
@@ -1218,7 +1221,10 @@ mod tests {
         assert_eq!(decoded.census_register_at(2), &r1);
         assert_eq!(decoded.census_register_at(3), &r2);
 
-        let evicted = meta.with_edited_census(6, Timestamp(150), crate::census::CensusFold::empty(r3.clone()));
+        assert_eq!(meta.compact_below(Timestamp(100)).census().history, meta.census().history);
+        let evicted = meta.compact_below(Timestamp(150));
+        assert_eq!((evicted.census().history.len(), evicted.census_register_at(3)), (1, &r2));
+        let evicted = evicted.with_edited_census(6, crate::census::CensusFold::empty(r3.clone()));
         assert_eq!(evicted.census().history.len(), 2);
         assert_eq!(evicted.census_register_at(3), &r2);
         assert_eq!(evicted.census_register_at(5), &r2);

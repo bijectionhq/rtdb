@@ -2,7 +2,7 @@
 //!
 //! A counter names the key of the row it counts, and a group names the places it covers. A declaration is the operator's
 //! configuration and stays in the history of every kept root, so no pass edits it: the erase waits until an operator replaced
-//! it and a later edit past the history window dropped the replaced one.
+//! it. The replaced one leaves the history once the read floor passed the edit.
 //!
 //! A key or place that a live row has belongs to that row, so it does not hold the erase. A live row is one the newest root
 //! shows, at a version no erase covers.

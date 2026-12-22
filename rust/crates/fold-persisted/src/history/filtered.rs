@@ -89,7 +89,7 @@ mod tests {
         }]).unwrap();
         let (old, new) = (register(1, "ward-a"), register(2, "ward-b"));
         let parent = head().with_census_register(old.clone())
-            .with_edited_census(5, Timestamp(100), crate::census::CensusFold::empty(new.clone()));
+            .with_edited_census(5, crate::census::CensusFold::empty(new.clone()));
         assert_eq!(parent.census_register_at(4), &old);
         let child = parent.admitting(&filter(None)).unwrap();
         assert_eq!((child.census_register_at(0), child.census_register()), (&new, &new));

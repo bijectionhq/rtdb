@@ -269,7 +269,7 @@ impl HeadState {
     pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self {
         let floor = catalog.fold().read_floor();
         let meta = if floor > self.catalog().fold().read_floor() {
-            Arc::new(self.meta.compact_expiry_carries(floor))
+            Arc::new(self.meta.compact_below(floor))
         } else {
             Arc::clone(&self.meta)
         };
@@ -535,8 +535,7 @@ impl HeadState {
     }
 
     pub fn with_edited_census(self, at: u64, census: crate::census::CensusFold) -> Self {
-        let floor = self.catalog().fold().read_floor();
-        let meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, floor, census));
+        let meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, census));
         self.replacing_meta(meta)
     }
 

@@ -1370,6 +1370,22 @@ class ControlPlaneShellTests(ShellCase):
             "CensusKey { entries: named }", ("CensusKey { entries: BTreeSet::new() }",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "a replaced declaration leaves once its successor is older than the floor",
+            "take_while(|pair| pair[1].time < floor)", ("take_while(|pair| pair[1].time <= floor)", "take_while(|_| false)",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "the declaration of a filtered birth leaves below the floor",
+            "Arc::make_mut(birth).aggregate = Aggregate::empty(CensusRegister::ungrouped());", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "what compacts below a floor forgets declarations too",
+            "next.census_mut().forget_below(floor);", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a head whose floor rises compacts below it",
+            "Arc::new(self.meta.compact_below(floor))", ("Arc::clone(&self.meta)",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a counter is judged by every entry that names a row the erase ended",
             "erases.get_or_insert_default().push(subjects);", ("",),
         )

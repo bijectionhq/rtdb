@@ -614,7 +614,7 @@ impl BoundedCatalog {
     ) -> Result<Self> {
         let mut next = self.clone();
         next.root.fold.checkpoint_floor();
-        let head = head.compact_expiry_carries(next.root.fold.read_floor());
+        let head = head.compact_below(next.root.fold.read_floor());
         next.store.codec = extension;
         head.admitted_schemas().require_readable_by(inventory)?;
         if head.placed() { return Err(required_extension()); }

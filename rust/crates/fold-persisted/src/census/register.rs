@@ -75,6 +75,19 @@ impl CensusHostRegister {
         self
     }
 
+    /// Drops what no read at or above `floor` needs: each declaration whose successor came before the floor, and the
+    /// declaration a filtered birth below the floor was counted under. So a replaced declaration leaves as the floor
+    /// passes the edit that replaced it, without another edit. An edit is never older than the floor then in force.
+    /// `RTDB.Erase.DeclarationHistory.a_readable_cut_keeps_its_declaration` proves that no such read changes.
+    pub(crate) fn forget_below(&mut self, floor: Timestamp) {
+        let replaced = self.history.windows(2).take_while(|pair| pair[1].time < floor).count();
+        if replaced > 0 { Arc::make_mut(&mut self.history).drain(..replaced); }
+        // The birth's position stays: the version line of the fork starts after it.
+        if let Some(birth) = self.filtered_birth.as_mut().filter(|birth| birth.time < floor) {
+            Arc::make_mut(birth).aggregate = Aggregate::empty(CensusRegister::ungrouped());
+        }
+    }
+
     /// Folds a declaration edit at the head cut: it names the declaration it replaces, and is in force from the edit's
     /// position on. An edit at the position of the newest entry replaces it.
     fn edit(&mut self, edit: CensusRegisterEdit, at: u64, time: Timestamp) -> Result<()> {
@@ -245,6 +258,26 @@ mod tests {
         assert_eq!(register.register_at(3), &CensusRegister::ungrouped());
         assert_eq!(register.register_at(4), &grouped());
         assert_eq!(register.register(), &grouped());
+        assert_eq!(CensusHostRegister::try_decode(&register.encode().unwrap()).unwrap(), register);
+    }
+
+    #[test]
+    fn a_replaced_declaration_leaves_once_the_floor_passed_the_edit_that_replaced_it() {
+        let mut register = CensusHostRegister::default().with_filtered_birth(FilteredBirthCensus {
+            position: 3, time: Timestamp(50), aggregate: Aggregate::empty(grouped()),
+        });
+        register.edit(CensusRegisterEdit { previous: 1, declaration: grouped() }, 4, Timestamp(100)).unwrap();
+        let before = register.clone();
+        // A cut at the time of the edit can lie below its position, so it still reads the replaced one.
+        register.forget_below(Timestamp(50));
+        assert_eq!(register, before);
+        register.forget_below(Timestamp(100));
+        assert_eq!(register.history, before.history);
+        let birth = register.filtered_birth().unwrap();
+        assert_eq!((birth.position, birth.aggregate.register()), (3, &CensusRegister::ungrouped()));
+        register.forget_below(Timestamp(101));
+        assert_eq!(register.history.len(), 1);
+        assert_eq!((register.register_at(0), register.register()), (&grouped(), &grouped()));
         assert_eq!(CensusHostRegister::try_decode(&register.encode().unwrap()).unwrap(), register);
     }
 
