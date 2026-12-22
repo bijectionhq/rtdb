@@ -84,6 +84,34 @@ impl SeatEpochs {
 }
 }
 
+/// The credential of a writer the seat started: only [`SeatEpochs::seat`] forms one, at an epoch the mark admitted and
+/// then raised to. It is neither `Clone` nor `Copy`, so it moves with its [`super::phase::Occupant`]: the take that moves
+/// the occupant out of the seat moves it out, and the put-back or withdrawal that consumes the occupant consumes it.
+pub struct Seated {
+    pub(super) epoch: u64,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl Seated {
+    /// The epoch the seat started this writer at.
+    pub(super) open spec fn at(self) -> u64 {
+        self.epoch
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Seated {
+    /// The epoch the seat started this writer at.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.at(),
+    ))]
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SeatEpochs {
     /// A seat that served no writer yet.
@@ -109,5 +137,17 @@ impl SeatEpochs {
         }
         self.served = Some(epoch);
         true
+    }
+
+    /// The credential of a writer started at `epoch`, when the mark admits it ([`Self::occupy`]); none otherwise, with
+    /// the mark as it was.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some == old(self).admits(epoch),
+            out matches Some(seated) ==> seated.at() == epoch,
+            *final(self) == old(self).occupied(epoch),
+    ))]
+    pub fn seat(&mut self, epoch: u64) -> Option<Seated> {
+        if self.occupy(epoch) { Some(Seated { epoch }) } else { None }
     }
 }

@@ -155,6 +155,10 @@ use answer::Answer;
 mod failure;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/occupancy.rs"]
 mod occupancy;
+// The writer seat's phases and transitions are checked verbatim; their machine step is `phase::seat_step`.
+#[path = "../../../rust/crates/writer/src/pipeline/seat/phase.rs"]
+mod phase;
+use phase::{SeatEvent, SeatModel, seat_fresh, seat_step};
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
 mod pipeline;
 use pipeline::{Append, bind_settled};
@@ -1055,49 +1059,6 @@ proof fn acked_frozen(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<A
     }
 }
 
-/// What the writer seat does with its writers, as `seat.rs` `SeatPhase` does it. `Occupy` is `SeatPhase::occupy` (a vacant
-/// seat starts a writer through `SeatEpochs::occupy`); `Withdraw` is `SeatPhase::withdraw` and every path through it
-/// (`fail`, `leave_seat`, `withdraw_writer`); `Take` is `SeatPhase::take_prefix`, which moves the occupant out of the seat;
-/// `Reoccupy(epoch, fits)` is `SeatPhase::reoccupy` of the occupant taken at `epoch`, which puts it back when the seat is
-/// vacant over a ready prefix of the same opened seat (`fits`) and withdraws it otherwise; `Ack(group)` is
-/// `append.rs` `acknowledge_publication` on the writer the seat serves.
-pub enum SeatEvent {
-    Occupy(u64),
-    Withdraw,
-    Take,
-    Reoccupy(u64, bool),
-    Ack((u64, u64)),
-}
-
-/// The seat as the events see it: the epoch mark, the epoch of the writer serving on it, and the epochs of the occupants
-/// taken out of it. A taken `Occupant` is a moved Rust value: `reoccupy` and `Occupant::withdraw` consume it, so each is
-/// a linear token that puts its writer back at most once.
-pub type SeatModel = (occupancy::SeatEpochs, Option<u64>, Set<u64>);
-
-/// A database's seat before its first writer.
-pub open spec fn seat_fresh() -> SeatModel {
-    (occupancy::SeatEpochs { served: None }, None, Set::empty())
-}
-
-/// The seat after one event.
-pub open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
-    let (marks, serving, held) = s;
-    match ev {
-        SeatEvent::Occupy(e) => if serving is None && marks.admits(e) { (marks.occupied(e), Some(e), held) } else { s },
-        SeatEvent::Withdraw => (marks, None, held),
-        SeatEvent::Take => match serving {
-            Some(e) => (marks, None, held.insert(e)),
-            None => s,
-        },
-        SeatEvent::Reoccupy(e, fits) => if held.contains(e) {
-            (marks, if fits && serving is None { Some(e) } else { serving }, held.remove(e))
-        } else {
-            s
-        },
-        SeatEvent::Ack(_) => s,
-    }
-}
-
 /// The seat after a run of events.
 pub open spec fn seat_after(s: SeatModel, evs: Seq<SeatEvent>) -> SeatModel
     decreases evs.len(),
@@ -1109,7 +1070,7 @@ pub open spec fn seat_after(s: SeatModel, evs: Seq<SeatEvent>) -> SeatModel
 /// a step under no epoch.
 pub open spec fn ack_step(s: SeatModel, ev: SeatEvent) -> AckStep {
     match ev {
-        SeatEvent::Ack(group) => (s.1, group),
+        SeatEvent::Ack(through, epoch) => (s.1, (through, epoch)),
         _ => (None, (0, 0)),
     }
 }
@@ -1158,6 +1119,7 @@ proof fn seat_owned_step(s: SeatModel, ev: SeatEvent)
             if let Some(e) = serving {
                 let next = seat_step(s, ev);
                 assert forall|x: u64| #[trigger] next.2.contains(x) implies next.0.spent(x) by {
+                    assert(next.2.contains(x) == (x == e || held.contains(x)));
                     if x != e { assert(held.contains(x)); }
                 }
             }
@@ -1166,16 +1128,18 @@ proof fn seat_owned_step(s: SeatModel, ev: SeatEvent)
             if held.contains(e) {
                 let next = seat_step(s, ev);
                 assert(marks.spent(e));
+                assert(next.2.contains(e) == (e != e && held.contains(e)));
                 assert(!next.2.contains(e));
                 if let Some(x) = next.1 {
                     if x != e { assert(serving == Some(x)); assert(!held.contains(x)); }
                 }
                 assert forall|x: u64| #[trigger] next.2.contains(x) implies next.0.spent(x) by {
+                    assert(next.2.contains(x) == (x != e && held.contains(x)));
                     assert(held.contains(x));
                 }
             }
         }
-        SeatEvent::Ack(_) => {}
+        SeatEvent::Ack(_, _) => {}
     }
 }
 
@@ -1208,16 +1172,16 @@ proof fn seat_gone_step(s: SeatModel, ev: SeatEvent, epoch: u64)
         SeatEvent::Take => {
             if let Some(e) = serving {
                 assert(e != epoch);
-                assert(!held.insert(e).contains(epoch));
+                assert(seat_step(s, ev).2.contains(epoch) == (epoch == e || held.contains(epoch)));
             }
         }
         SeatEvent::Reoccupy(e, fits) => {
             if held.contains(e) {
                 assert(e != epoch);
-                assert(!held.remove(e).contains(epoch));
+                assert(seat_step(s, ev).2.contains(epoch) == (epoch != e && held.contains(epoch)));
             }
         }
-        SeatEvent::Ack(_) => {}
+        SeatEvent::Ack(_, _) => {}
     }
 }
 

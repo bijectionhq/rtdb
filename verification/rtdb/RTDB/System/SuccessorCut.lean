@@ -106,8 +106,9 @@ theorem reportsHeld_refuses : reportsHeld (some 4) 3 = false ∧ reportsHeld non
 /-! ## The seat's writers
 
 `final_acknowledgement` derives `Final` from the seat's own run, with no ownership premise. The model
-mirrors `writer/src/pipeline/seat/occupancy.rs` `SeatEpochs` and the Verus seat machine of area
-`retained_watch_ack` (`seat_step`, `seat_owned`, `seat_gone`). -/
+mirrors `writer/src/pipeline/seat/occupancy.rs` `SeatEpochs`, and `Seat.step` is the production seat's
+`writer/src/pipeline/seat/phase.rs` `seat_step` (link area `seat_machine`), which every production seat
+transition ensures in Verus area `retained_watch_ack` (`seat_owned`, `seat_gone`). -/
 
 /-- `seat/occupancy.rs` `SeatEpochs`: the highest writer epoch the seat started serving. -/
 structure SeatEpochs where

@@ -1,0 +1,51 @@
+import RTDB.Link.Generated
+import RTDB.System.SuccessorCut
+
+/-! The writer seat machine. `writer/src/pipeline/seat/phase.rs` `seat_step` is the step every production transition
+of the seat (`Phase::start`, `vacate`, `take_out`, `put_back`) ensures in Verus area `retained_watch_ack`; it is the
+Lean `SuccessorCut.Seat.step` on which `final_acknowledgement` and `Final.ofSeat` rest. The Verus set of taken
+credentials is the Lean `held` predicate. -/
+
+namespace RTDB.Link.seat_machine
+
+/-- The Lean seat as the emitted machine sees it. -/
+def modelOf (s : RTDB.System.SuccessorCut.Seat) : SeatEpochs × Option Nat × PredSet Nat :=
+  (⟨s.marks.served⟩, s.serving, fun x => s.held x = true)
+
+/-- The Lean event as the emitted machine names it. -/
+def eventOf : RTDB.System.SuccessorCut.SeatEvent → SeatEvent
+  | .occupy epoch => .Occupy epoch
+  | .withdraw => .Withdraw
+  | .take => .Take
+  | .reoccupy epoch fits => .Reoccupy epoch fits
+  | .ack through epoch => .Ack through epoch
+
+theorem link_admits (marks : RTDB.System.SuccessorCut.SeatEpochs) (epoch : Nat) :
+    admits ⟨marks.served⟩ epoch ↔ marks.admits epoch = true := by
+  rcases marks with ⟨_ | high⟩ <;>
+    simp [admits, RTDB.System.SuccessorCut.SeatEpochs.admits]
+
+theorem link_seat_step (s : RTDB.System.SuccessorCut.Seat) (ev : RTDB.System.SuccessorCut.SeatEvent) :
+    seat_step (modelOf s) (eventOf ev) = modelOf (s.step ev) := by
+  rcases s with ⟨⟨served⟩, serving, held⟩
+  cases ev with
+  | occupy epoch =>
+    rcases served with _ | high <;> cases serving <;>
+      simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step, admits, occupied,
+        RTDB.System.SuccessorCut.SeatEpochs.admits, RTDB.System.SuccessorCut.SeatEpochs.occupied] <;>
+      split <;> simp_all
+  | withdraw => simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step]
+  | take =>
+    cases serving <;>
+      simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step, setContains] <;>
+      funext x <;> simp
+  | reoccupy epoch fits =>
+    by_cases taken : held epoch = true <;> cases fits <;> cases serving <;>
+      simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step, setContains, taken] <;>
+      funext x <;> simp [and_comm]
+  | ack through epoch => simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step]
+
+#print axioms link_admits
+#print axioms link_seat_step
+
+end RTDB.Link.seat_machine

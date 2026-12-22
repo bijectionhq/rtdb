@@ -382,5 +382,22 @@
     "rust/crates/cell-membership/src/membership/absence_step.rs": {
       "covers": "RTDB.System.Multi.SeatOwnership.covers"
     }
+  },
+  "seat_machine": {
+    "rust/crates/writer/src/pipeline/seat/phase.rs": {
+      "seat_step": "RTDB.System.SuccessorCut.Seat.step"
+    },
+    "rust/crates/writer/src/pipeline/seat/occupancy.rs": {
+      "admits": null,
+      "occupied": null
+    },
+    "types": {
+      "rust/crates/writer/src/pipeline/seat/phase.rs": [
+        "SeatEvent"
+      ],
+      "rust/crates/writer/src/pipeline/seat/occupancy.rs": [
+        "SeatEpochs"
+      ]
+    }
   }
 }

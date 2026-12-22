@@ -207,7 +207,17 @@
     "proof::pipeline::Append::stamp": "rust/crates/writer/src/pipeline/writer/submitted.rs",
     "proof::separates": "verification/verus/retained_watch_ack/proof.rs",
     "proof::endpoints": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::staged_publication": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::staged_publication": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::phase::Phase::opened_seat": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::take": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::without_ready": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::start": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::vacate": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::take_out": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Phase::put_back": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::phase::Health::split_ready": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::occupancy::SeatEpochs::seat": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -3899,7 +3909,7 @@
       "defect": "Put a writer back on the seat without the token its take moved out.",
       "mutate": [
         {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
           "find": "        SeatEvent::Reoccupy(e, fits) => if held.contains(e) {",
           "replace": "        SeatEvent::Reoccupy(e, fits) => if true {"
         }
@@ -3921,8 +3931,8 @@
       "defect": "Reoccupying keeps the token, so the writer could be put back twice.",
       "mutate": [
         {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "(marks, if fits && serving is None { Some(e) } else { serving }, held.remove(e))",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "(marks, if fits && serving is None { Some(e) } else { serving }, Set::new(|x: u64| x != e && held.contains(x)))",
           "replace": "(marks, if fits && serving is None { Some(e) } else { serving }, held)"
         }
       ],
@@ -3931,6 +3941,11 @@
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "seat_owned_step",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "put_back",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -3938,15 +3953,20 @@
       "defect": "A take leaves the writer serving while its token is out.",
       "mutate": [
         {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "            Some(e) => (marks, None, held.insert(e)),",
-          "replace": "            Some(e) => (marks, Some(e), held.insert(e)),"
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "            Some(e) => (marks, None, Set::new(|x: u64| x == e || held.contains(x))),",
+          "replace": "            Some(e) => (marks, Some(e), Set::new(|x: u64| x == e || held.contains(x))),"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "seat_owned_step",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "take_out",
           "category": "postcondition not satisfied"
         }
       ]
@@ -4284,6 +4304,57 @@
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "failed_append_answers",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "seat_put_back_elsewhere": {
+      "defect": "The production put-back starts a taken writer on a seat it did not open.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "        if !same {\n            return Some(occupant);\n        }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "put_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_credential_unadmitted": {
+      "defect": "The mark forms a writer's credential at an epoch it refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "        if self.occupy(epoch) { Some(Seated { epoch }) } else { None }",
+          "replace": "        self.occupy(epoch);\n        Some(Seated { epoch })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_vacate_keeps_writer": {
+      "defect": "The production withdrawal leaves the writer serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "                *self = Phase::Vacant { prefix: Health::Ready(prefix), opened: occupant.opened };\n                Some(occupant)",
+          "replace": "                *self = Phase::Writing { prefix, occupant };\n                None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "vacate",
+          "category": "postcondition not satisfied"
         }
       ]
     }
