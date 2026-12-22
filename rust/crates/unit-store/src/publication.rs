@@ -191,8 +191,9 @@ impl UploadTag {
         self.claimed.lock().keys().map(ClaimName::parse).collect()
     }
 
-    /// Releases every `Claimant::EraseJob` claim recorded by this pass once its keyring swap names
-    /// the uploaded successors.
+    /// Releases every claim this pass recorded whatever stands, for a test. Production names the objects that something
+    /// else holds or that are deleted ([`Self::release_objects`]).
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn release_all(&self) -> rtdb_value::error::Result<()> {
         let claim_keys: Vec<ObjectKey> = self.claimed.lock().keys().cloned().collect();
         for key in claim_keys {
@@ -202,7 +203,8 @@ impl UploadTag {
         Ok(())
     }
 
-    /// Releases only the `Claimant::EraseJob` claims recorded by this pass whose object keys are in `objects`.
+    /// Releases only the claims recorded by this pass whose object keys are in `objects`: each of these is deleted, or a
+    /// keyring swap that landed or a log-tail claim holds it.
     pub async fn release_objects(&self, objects: &BTreeSet<ObjectKey>) -> rtdb_value::error::Result<()> {
         let claim_keys: Vec<ObjectKey> = self.claimed.lock().iter()
             .filter_map(|(claim_key, object)| objects.contains(object).then(|| claim_key.clone()))

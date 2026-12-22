@@ -2234,10 +2234,32 @@ impl<'a> CollectionRecords<'a> {
             .collect())
     }
 
-    pub async fn release_claim(&self, claim: &Claim) -> Result<()> {
-        delete_missing_ok(self.store, &claim.key).await
+    /// Replaces the claims that [`Self::claim_log_tail_with_ring`] wrote before the record at `position` committed by claims
+    /// that name its version. Each object's new claim is durable before the old one goes, so none is ever without one.
+    pub async fn commit_log_tail(
+        &self, database: Uuid, position: Lsn, projected: rtdb_value::coord::Version, ring: Option<KeyringId>, objects: &[ObjectKey],
+    ) -> Result<()> {
+        // Version 0 is the name of the claim to replace.
+        if projected.0 == 0 { return Ok(()); }
+        self.claim_projected_log_tail(database, position, projected, ring, objects).await?;
+        self.withdraw_log_tail(database, position, ring, objects).await
     }
 
+    /// Removes the claims that [`Self::claim_log_tail_with_ring`] wrote for `objects` under `ring`, and no other claim on
+    /// them: for a record that was never sent, or whose committed claims stand ([`Self::commit_log_tail`]).
+    pub async fn withdraw_log_tail(
+        &self, database: Uuid, position: Lsn, ring: Option<KeyringId>, objects: &[ObjectKey],
+    ) -> Result<()> {
+        for object in objects {
+            let claimed = CollectionKey::Claim {
+                database, claimant: Claimant::LogTail { position: position.0, projected: 0 }, ring, object: object.clone(),
+            }.encode()?;
+            delete_missing_ok(self.store, &claimed).await?;
+        }
+        Ok(())
+    }
+
+    /// Removes `claims` once collection read that a current root holds their object, or that the object is deleted.
     pub async fn release_claims(&self, claims: &[Claim]) -> Result<()> {
         for claim in claims {
             delete_missing_ok(self.store, &claim.key).await?;
@@ -2245,6 +2267,8 @@ impl<'a> CollectionRecords<'a> {
         Ok(())
     }
 
+    /// Removes one claim whatever stands, for a test. Production has no such call.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn release_claim_key(&self, key: &ObjectKey) -> Result<()> {
         delete_missing_ok(self.store, key).await
     }
@@ -4139,6 +4163,34 @@ mod tests {
         let bogus = ObjectKey::new(format!("collection/claims/{}/bogus/-/x", db.simple())).unwrap();
         assert!(matches!(store.create(&bogus, Bytes::from_static(&[1])).await.unwrap(), CreateOutcome::Created(_)));
         assert_eq!(records.claims(db).await.unwrap_err().code.name, "rtdb/collection-key");
+    }
+
+    /// Unrun. An object keeps a claim from its upload until a root holds it, also across a stop in between.
+    #[tokio::test]
+    async fn a_committed_log_tail_replaces_its_own_claim_and_no_other() {
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let records = CollectionRecords::new(store.as_ref());
+        let db = Uuid::from_u128(3);
+        let [ring, other] = [3, 4].map(|id| KeyringId { lineage: LineageId([2; 16]), keyring: [id; 16] });
+        let page = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
+        let pages = std::slice::from_ref(&page);
+        let held = async || {
+            let mut claims = records.claims(db).await.unwrap();
+            claims.remove(&page).unwrap_or_default().into_iter().map(|claim| (claim.claimant, claim.ring)).collect::<Vec<_>>()
+        };
+        for ring in [ring, other] { records.claim_log_tail_with_ring(db, Lsn(11), Some(ring), pages).await.unwrap(); }
+
+        records.commit_log_tail(db, Lsn(11), rtdb_value::coord::Version(0), Some(ring), pages).await.unwrap();
+        assert_eq!(held().await.len(), 2, "without a version there is nothing to put in the claim's place");
+        for _ in 0..2 {
+            records.commit_log_tail(db, Lsn(11), rtdb_value::coord::Version(9), Some(ring), pages).await.unwrap();
+            let claims = held().await;
+            assert_eq!(claims.len(), 2);
+            assert!(claims.contains(&(Claimant::LogTail { position: 11, projected: 9 }, Some(ring))));
+            assert!(claims.contains(&(Claimant::LogTail { position: 11, projected: 0 }, Some(other))), "another upload's claim stays");
+        }
+        records.withdraw_log_tail(db, Lsn(11), Some(other), pages).await.unwrap();
+        assert_eq!(held().await, [(Claimant::LogTail { position: 11, projected: 9 }, Some(ring))]);
     }
 
     #[tokio::test]

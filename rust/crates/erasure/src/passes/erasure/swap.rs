@@ -396,10 +396,16 @@ impl<'a> EraseSwap<'a> {
             }
             self.record_unbounded_key_lease(issuer).await?;
         }
-        for claim in &claimed {
-            self.storage.object_retirement().retire(self.storage.store().as_ref(), &claim.object).await?;
+        self.retire_uploads(uploads, &claimed.into_iter().map(|claim| claim.object).collect()).await
+    }
+
+    /// Deletes `objects` and then releases this attempt's claims on them, and on no other object: a claim that the attempt
+    /// took after the caller chose `objects` stays.
+    async fn retire_uploads(&self, uploads: &UploadTag, objects: &BTreeSet<ObjectKey>) -> Result<()> {
+        for object in objects {
+            self.storage.object_retirement().retire(self.storage.store().as_ref(), object).await?;
         }
-        uploads.release_all().await
+        uploads.release_objects(objects).await
     }
 
     /// Settles upload claims per target ring when a multi-ring swap stops partway:
@@ -488,13 +494,7 @@ impl<'a> EraseSwap<'a> {
         if key_retired {
             self.record_unbounded_key_lease(issuer).await?;
         }
-        for object in &releasable {
-            self.storage.object_retirement().retire(self.storage.store().as_ref(), object).await?;
-        }
-        if !releasable.is_empty() {
-            uploads.release_objects(&releasable).await?;
-        }
-        Ok(())
+        self.retire_uploads(uploads, &releasable).await
     }
 
     /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`

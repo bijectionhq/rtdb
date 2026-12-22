@@ -584,22 +584,13 @@ impl WriterCore {
             .claim_log_tail_with_ring(self.options.database, at, Some(ring), &keys)
             .await?;
         if !self.flush_read().has_upload_lease_margin(upload_expires).await? {
-            for key in &keys {
-                if let Ok(placeholder) = (rtdb_reclaim_ledger::collection::CollectionKey::Claim {
-                    database: self.options.database,
-                    claimant: rtdb_unit_store::publication::claims::Claimant::LogTail { position: at.0, projected: 0 },
-                    ring: Some(ring),
-                    object: key.clone(),
-                }).encode() {
-                    let _ = records.release_claim_key(&placeholder).await;
-                }
-            }
+            let _ = records.withdraw_log_tail(self.options.database, at, Some(ring), &keys).await;
             return Err(Anomaly::from_code(
                 crate::errors::ROOT_OVERTAKEN,
                 "The census upload lease lost its margin while claiming the log tail; retry with a fresh upload",
             ));
         }
-        tag.release_all().await?;
+        tag.release_objects(&keys.iter().cloned().collect()).await?;
         Ok(StoredCensus { digest, keys, ring, at })
     }
 
@@ -609,23 +600,8 @@ impl WriterCore {
     pub(in crate::pipeline) async fn claim_committed_census(
         &self, version: rtdb_value::coord::Version, census: &StoredCensus,
     ) -> Result<()> {
-        if version.0 == 0 {
-            return Ok(());
-        }
-        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref());
-        records.claim_projected_log_tail(
-            self.options.database, census.at, version, Some(census.ring), &census.keys,
-        ).await?;
-        for key in &census.keys {
-            let placeholder = rtdb_reclaim_ledger::collection::CollectionKey::Claim {
-                database: self.options.database,
-                claimant: rtdb_unit_store::publication::claims::Claimant::LogTail { position: census.at.0, projected: 0 },
-                ring: Some(census.ring),
-                object: key.clone(),
-            }.encode()?;
-            records.release_claim_key(&placeholder).await?;
-        }
-        Ok(())
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
+            .commit_log_tail(self.options.database, census.at, version, Some(census.ring), &census.keys).await
     }
 
     /// The persisted census a capped fork's genesis at `at` must name, `None` where the birth inherits its parent's.

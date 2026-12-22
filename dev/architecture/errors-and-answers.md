@@ -100,7 +100,7 @@ A row can name several functions that ask one question.
 | --- | --- | --- | --- | --- | --- |
 | `writer/src/recovery.rs` | `walk_through_mode` | `Err(NotFound, Punctured or Lapsed)` | Is the genesis readable? | safe | `GENESIS_MISSING`, an error. |
 | `writer/src/recovery.rs` | `check_fenced_image` | `.is_err()` | Does the fence admit this image? | safe | The image is refused. |
-| `writer/src/pipeline.rs` | `persist_census_snapshot_leased` | `if let Ok` | Which placeholder claim is released? | safe | Best effort. A claim that stays holds more, not less. |
+| `writer/src/pipeline.rs` | `persist_census_snapshot_leased` | `let _` | Is the unsent record's log-tail claim withdrawn? | safe | Best effort. A claim that stays holds more, not less. |
 | `writer/src/pipeline.rs` | `publish_exact_mirror`, `raised_restorable_floor` | `.ok()?`, `if let Ok` | Is there a newer mirror or floor to show? | safe | The earlier one stays. |
 | `writer/src/pipeline/cut_evidence.rs` | `commit_shown`, `recent_frame`, `keep_packs` | `Err(_) => None` | Does the held evidence show the commit? | safe | More evidence is fetched, or none is shown. |
 | `writer/src/pipeline/kept_evidence.rs` | `floor_raised` | `let Ok(Some(..)) else return` | How much evidence may go? | safe | All of it stays. |
