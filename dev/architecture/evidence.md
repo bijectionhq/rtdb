@@ -16,7 +16,9 @@ A caller that cannot supply the evidence reports a gap in the design. There is n
 
 ## Two kinds
 
-**Permanent** evidence stays true once it is true: the log holds this group, this root is stored, this cut was applied.
+**Permanent** evidence stays true once it is true: a quorum acknowledged this group, this put was confirmed, this cut was applied.
+It says what happened, not what is stored now. A trim takes a group out of the log and a retirement takes a pack out of the archive, and neither changes the fact that was recorded.
+A step that needs the bytes to be there still must rest on the rule that keeps them.
 Its name is a participle or a noun, such as `Settled`, `Released` or `TrimBasis`.
 It may be `Clone` or `Copy`.
 A stored fact that is read from a register is permanent only when a law shows that later register writes keep it.
@@ -54,13 +56,13 @@ A fact that a database decides about itself, such as an acknowledged group or a 
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
 | `acknowledged::Acknowledged` | `acknowledged::bind`, through `submitted::bind_settled` | permanent, consumed by apply | the fold and `Acknowledged::settled` |
-| `acknowledged::Settled` | `Acknowledged::settled` | permanent | `publish_order::owned` |
+| `acknowledged::Settled` | `Acknowledged::settled` | permanent: a quorum acknowledged the group | `publish_order::owned` |
 | `rtdb_log::seat::PacketsHeldNow` | `SeatedLog::require_settlement` | perishable | `publish_order::owned` |
 | `publish_order::OwnedNow` | `publish_order::owned` | perishable | `OwnedNow::installed`, `PacksKept::confirmed` |
 | `publish_order::Installed` | `OwnedNow::installed` | permanent | `Installed::authorized` |
 | `publish_order::AuthorizedNow` | `Installed::authorized` | perishable | `AuthorizedNow::due` |
 | `publish_order::Due` | `AuthorizedNow::due` | permanent | `Due::kept` |
-| `packs::ArchivedPacks` | `packs::archived` | permanent | `RolledEvidence::kept`, `FullEvidence::kept` |
+| `packs::ArchivedPacks` | `packs::archived` | permanent: the archive was complete for the span once | `RolledEvidence::kept`, `FullEvidence::kept` |
 | `packs::RolledEvidence` | `RolledEvidence::kept` | permanent | `Due::kept` |
 | `packs::FullEvidence` | `FullEvidence::kept`, or `FullEvidence::held` from the owed work | permanent | `Due::kept` |
 | `publish_order::PacksKept` | `Due::kept` | permanent | `PacksKept::confirmed`, with a second `OwnedNow` |
@@ -86,7 +88,8 @@ The pack evidence names the segment it was kept for, and `Due` names the segment
 | `cursor::Claim` | `cursor::claimed` | permanent | `Claim::opens`, `cursor::kept` |
 | `cursor::Kept` | `Claim::opens`, `cursor::kept` | permanent | `Kept::serving` |
 | `rtdb_tx::replay::Replayed` | `Visited::replayed` | permanent | `Kept::serving` |
-| `cursor::Serving` | `Kept::serving` | permanent, held only by the seat's serving mode | `Serving::starts`, `ReceiptsNow::of_owner` |
+| `cursor::Serving` | `Kept::serving` | permanent, held only by the seat's serving mode | `Serving::starts`, `WriterMode::serves_now` |
+| `seat::ServesNow` | `WriterMode::serves_now`, from the seat's mode | perishable: it borrows the mode, so it ends before the writer recovers or leaves the seat | `ReceiptsNow::of_owner` |
 | `rtdb_log::seat::HeadOwnedNow` | `HeadOwnedNow::judged`, by the lease or one register read | perishable | `ReceiptsNow::of_owner` |
 | `rtdb_log::seat::NoneOwedNow` | `OwedRows::lend` | perishable | `ReceiptsNow::of_owner` |
 | `receipt_evidence::ReceiptsNow` | `of_log`, `of_settled`, `of_owner` | perishable | `Recorded::open`, which compares the whole prefix |
@@ -94,11 +97,12 @@ The pack evidence names the segment it was kept for, and `Due` names the segment
 
 `Serving` says that one round answered a head at an epoch and that a replay reached it.
 That stays true after a successor takes the log, so `Serving` is not present authority and its name has no `Now`.
-Whoever acts on it asks again: a receipt takes `HeadOwnedNow` beside it, and the keepers refuse an append on a fenced segment.
+Whoever acts on it asks again: a receipt takes `ServesNow` and `HeadOwnedNow`, and the keepers refuse an append on a fenced segment.
+`ServesNow` says that the writer on this seat serves, and `HeadOwnedNow` that no other seat took the head. Neither says the other.
 The opening, the settlement and the replay must each name the database that the round answered for.
 
 `ReceiptsNow::of_owner` compares the database of each value with the database of the prefix.
-It does not compare the segment of `Serving`: the token keeps the segment of its opening round, and the seat can roll off that segment while it serves.
+It does not compare a segment: the token behind `ServesNow` keeps the segment of its opening round, and the seat can roll off that segment while it serves.
 
 ## A publication
 
@@ -118,6 +122,9 @@ It does not compare the segment of `Serving`: the token keeps the segment of its
 These parts are premises that the contracts do not check:
 
 - `SeatedLog::require_settlement` checks the seat and its packets outside Verus. `PacketsHeldNow` records the database, epoch and end that it checked.
+- `acknowledged::bind` and the fields of `acknowledged::Cut` are open to the crate. That a `Settled` comes from a log's acknowledgement rests on the one production caller, `submitted::bind_settled`.
+- `PacksKept::confirmed` takes any `OwnedNow` of the same group. That it is a second one, read after the packs were kept, is the caller's order.
+- `Answer::projected` takes any `Cut`. Its one caller passes the cut that the caller's labels may see.
 - `AppendAuthority::prepare` copies the stream offset from the prefix it appends to. `submitted::bind_settled` checks that offset against each frame's granted version, so a wrong offset acknowledges nothing.
 - `AcknowledgedEnd::of` reads the writer's applied state and its ancestors outside Verus.
 - `Replayed` names the database of the head that the replay opened. That each folded record came from the log of that database is a premise.
@@ -148,6 +155,11 @@ The evidence itself does not cross the wire from the worker to the writer. The c
 A `PublishRecord` exists only when its counts close, also when it is decoded, and the catalog decides each input again: its own entry must record the rows read, and the catalog, the head and the planned ledgers must know of each reason used.
 `PublishRecord` has three constructors without `KeptRows`: `offload` moves files and reads no row, `absorbing` replaces nothing but the erase that a second upload of a flush absorbed, and the derived records retire no row.
 `Written::recorded` compares the database with the one that the store's upload claims name, so `KeptRows` does not carry it further.
+
+The birth of a fork or of a replacement, and the boundary root of a lost database (`fork/boundary.rs`), publish rows without `KeptRows`.
+`rewritten::Rewritten` compares each new file's row count with the rows it was given, and a whole rebuild also looks for every live version of the head in them.
+Nothing counts the rows of the source's published files, so a row that the walk over those files left out goes unnoticed.
+A fork's parent keeps its files. A replacement takes the place of its source, and the successor of a loss starts from the boundary root.
 
 These parts are premises:
 

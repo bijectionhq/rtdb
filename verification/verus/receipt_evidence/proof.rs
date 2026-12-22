@@ -28,9 +28,9 @@ pub mod replay {
 }
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
 mod cursor;
-mod writer {
-    pub(crate) use crate::cursor::Serving;
-}
+use cursor::Serving;
+#[path = "../../../rust/crates/writer/src/pipeline/seat/mode.rs"]
+mod mode;
 
 #[path = "../../../rust/crates/log/src/seat/owed.rs"]
 mod owed;
@@ -40,6 +40,7 @@ mod owned;
 
 pub mod seat {
     pub use crate::{owed::NoneOwedNow, owned::HeadOwnedNow};
+    pub(crate) use crate::mode::ServesNow;
 }
 
 #[path = "../../../rust/crates/writer/src/pipeline/receipt_evidence.rs"]

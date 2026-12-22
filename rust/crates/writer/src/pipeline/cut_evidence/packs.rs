@@ -115,8 +115,8 @@ pub(crate) struct PackSpan {
     pub(crate) closed: bool,
 }
 
-/// The archive holds every pack of its span. Only [`archived`] forms it. A pack leaves the archive only when no retry can
-/// need it, so this stays true.
+/// The archive was complete for its span once: it held every pack of it when its index was read. Only [`archived`] forms it.
+/// That stays true. A retirement may later take a pack out, but only one that no retry can need.
 pub(crate) struct ArchivedPacks { span: PackSpan }
 
 /// The archive misses a pack of its span. Only [`archived`] forms it, and the work that keeps the packs holds it.

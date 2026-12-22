@@ -163,26 +163,10 @@ pub(super) struct SeatOpened {
     pub(super) at: Lsn,
 }
 
+mod mode;
 mod phase;
+pub(super) use mode::{RecoveryCause, ServesNow, WriterMode};
 pub(super) use phase::Admits;
-
-/// Why a failed write entered recovery: segment expiry keeps its definite refusal until rolled by
-/// the caller or cell, whereas any other failure rolls an unfenced forced-reseal capability in place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RecoveryCause {
-    Expired,
-    Other,
-}
-
-/// Whether a writer's decisions are admitted from the speculative head it holds.
-pub(super) enum WriterMode {
-    /// The writer decides and appends, under the token its last open or recovery formed. A local reset and a refused park
-    /// leave the mode, and with it the token, as it was.
-    Serving(Serving),
-    /// A failed write left the writer's speculative head behind its log: it decides nothing until
-    /// [`super::Writes::recover_writer`] rebuilds it from the fenced durable prefix.
-    Recovering(RecoveryCause),
-}
 
 /// A writer on the seat it opened, apart from the prefix it appends over ([`phase::Occupant`]).
 pub(super) type Occupant = phase::Occupant<super::Speculation, SeatOpened, WriterMode>;
@@ -298,13 +282,8 @@ impl SeatPhase {
         self.occupant().filter(|occupant| occupant.serves()).map(|occupant| &occupant.writer)
     }
 
-    /// The token the writer on this seat serves by, while it is serving.
-    pub(super) fn serving_token(&self) -> Option<&Serving> {
-        match &self.occupant()?.mode {
-            WriterMode::Serving(token) => Some(token),
-            WriterMode::Recovering(_) => None,
-        }
-    }
+    /// The word that the writer on this seat serves, lent while it does.
+    pub(super) fn serves_now(&self) -> Option<ServesNow<'_>> { self.occupant()?.mode.serves_now() }
 
     pub(super) fn serving_mut(&mut self) -> Option<&mut super::Speculation> {
         match self {

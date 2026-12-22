@@ -11,7 +11,7 @@ use crate::owed::{NoneOwedNow, Owed, OwedRows, Reply, replied, sent, settled};
 use crate::owned::HeadOwnedNow;
 use crate::receipt_evidence::{ReceiptsNow, Prefix, Recorded};
 use crate::coord::DatabaseId;
-use crate::cursor::Serving;
+use crate::mode::{ServesNow, WriterMode};
 use crate::line::Lsn;
 use vstd::prelude::*;
 
@@ -193,16 +193,16 @@ pub fn lost_append_has_no_evidence_until_it_is_applied(database: DatabaseId, sta
 /// only with the evidence of the prefix it was read from: the same database at the same position. What opens is the receipt
 /// that was read.
 pub(crate) fn opened_receipt<T>(
-    head: &HeadOwnedNow, serving: Option<&Serving>, owed: Option<&NoneOwedNow>, applied: Prefix, read: Prefix, receipt: T,
+    head: &HeadOwnedNow, serves: Option<&ServesNow<'_>>, owed: Option<&NoneOwedNow>, applied: Prefix, read: Prefix, receipt: T,
 ) -> (out: Option<T>)
     ensures
         out is Some ==> head.owner_of() == applied.database && read == applied
-            && ((serving matches Some(token) && token.won().answer().owner() == applied.database)
+            && ((serves matches Some(now) && now.owner() == applied.database)
                 || (owed matches Some(word) && word.owner() == applied.database && word.above() <= applied.applied.0)),
         out matches Some(found) ==> found == receipt,
 {
     let recorded = Recorded::at(read, receipt);
-    match ReceiptsNow::of_owner(head, serving, owed, applied) {
+    match ReceiptsNow::of_owner(head, serves, owed, applied) {
         Some(current) => recorded.open(&current),
         None => None,
     }
@@ -220,7 +220,7 @@ pub fn stale_prefix_opens_nothing(database: DatabaseId, end: u64, applied: u64)
 /// **Another database.** The owner of one database's head opens nothing read from another, at the same position too, and
 /// forms no evidence for the other.
 pub(crate) fn foreign_database_opens_nothing<T>(
-    mine: DatabaseId, other: DatabaseId, serving: &Serving, applied: u64, receipt: T,
+    mine: DatabaseId, other: DatabaseId, serves: &ServesNow<'_>, applied: u64, receipt: T,
 )
     requires mine != other,
 {
@@ -228,25 +228,35 @@ pub(crate) fn foreign_database_opens_nothing<T>(
     let taken = Prefix::of(mine, Lsn(applied));
     assert(read != taken);
     if let Some(head) = HeadOwnedNow::judged(mine, true) {
-        if let Some(current) = ReceiptsNow::of_owner(&head, Some(serving), None, taken) {
+        if let Some(current) = ReceiptsNow::of_owner(&head, Some(serves), None, taken) {
             let opened = Recorded::at(read, receipt).open(&current);
             assert(opened is None);
         }
-        let borrowed = ReceiptsNow::of_owner(&head, Some(serving), None, read);
+        let borrowed = ReceiptsNow::of_owner(&head, Some(serves), None, read);
         assert(borrowed is None);
     }
 }
 
-/// **Another database's writer.** Neither the token of a writer that serves one database nor the word of its seat is a
+/// **Another database's writer.** Neither the word that a writer serves one database nor the word of its seat is a
 /// ground for another database, though the head is owned.
 pub(crate) fn another_databases_writer_gives_no_ground(
-    head: &HeadOwnedNow, serving: &Serving, word: &NoneOwedNow, applied: Prefix,
+    head: &HeadOwnedNow, serves: &ServesNow<'_>, word: &NoneOwedNow, applied: Prefix,
 )
     requires
-        serving.won().answer().owner() != applied.database,
+        serves.owner() != applied.database,
         word.owner() != applied.database,
 {
-    let taken = ReceiptsNow::of_owner(head, Some(serving), Some(word), applied);
+    let taken = ReceiptsNow::of_owner(head, Some(serves), Some(word), applied);
+    assert(taken is None);
+}
+
+/// **The recovering writer.** Its mode lends no word, so the owned head alone gives no evidence, whatever token the writer
+/// served by before.
+pub(crate) fn a_recovering_writer_gives_no_ground(head: &HeadOwnedNow, mode: &WriterMode, applied: Prefix)
+    requires mode is Recovering,
+{
+    let serves = mode.serves_now();
+    let taken = ReceiptsNow::of_owner(head, serves.as_ref(), None, applied);
     assert(taken is None);
 }
 

@@ -3413,3 +3413,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): a key that is still being decided is answered as one whose write may have been applied, and so is a status whose lookup stopped or whose projection failed. Nothing was compiled or run.
   Owes the tests of `rtdb-writer` (`every_status_reports_a_key_still_being_decided_as_pending` asserts the effect) and shells `window-pending` and `multi-replay` with four new mutants.
   No test stops a status lookup for want of memory.
+- refactor(writer)!: a receipt takes the word of the seat's mode that a writer serves now (`seat/mode.rs` `ServesNow`), not the lasting token `Serving`. `WriterMode` and `RecoveryCause` moved there. `of_owner` and `opened_receipt` read `ServesNow::owner` for the token's database. Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-writer`, Verus `receipt_evidence` (two functions, the law `a_recovering_writer_gives_no_ground`, two new controls), shell `multi-replay` and the census.
+- docs(evidence): permanent evidence says what happened and not what is stored now. A birth and a boundary root publish rows without `KeptRows`, and nobody counts the rows of their source's files.
+  Open: a restore mark that a stopped writer left ends only through the same retry digest. Until then every other read of the head is Busy, a wake, another restore and a drop included. A repair would let any later opener fence the marked segment and return the head when the fence shows it empty; a recorded one still needs its exposure finished.

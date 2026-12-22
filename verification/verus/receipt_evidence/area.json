@@ -1,5 +1,5 @@
 {
-  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of that database's head with the token of a writer that serves the same database or its seat's word that it owes no row above the prefix, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
+  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of that database's head with the word of the seat's mode that a writer serves the same database now or its seat's word that it owes no row above the prefix, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -17,6 +17,8 @@
     "proof::owed::NoneOwedNow::within": "rust/crates/log/src/seat/owed.rs",
     "proof::owned::HeadOwnedNow::judged": "rust/crates/log/src/seat/owned.rs",
     "proof::owned::HeadOwnedNow::is_of": "rust/crates/log/src/seat/owned.rs",
+    "proof::mode::WriterMode::serves_now": "rust/crates/writer/src/pipeline/seat/mode.rs",
+    "proof::mode::ServesNow::is_of": "rust/crates/writer/src/pipeline/seat/mode.rs",
     "proof::receipt_evidence::reads_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_owned": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
@@ -42,6 +44,7 @@
     "proof::laws::stale_prefix_opens_nothing": "verification/verus/receipt_evidence/laws.rs",
     "proof::laws::foreign_database_opens_nothing": "verification/verus/receipt_evidence/laws.rs",
     "proof::laws::another_databases_writer_gives_no_ground": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::a_recovering_writer_gives_no_ground": "verification/verus/receipt_evidence/laws.rs",
     "proof::cut::DatabaseId::same": "rust/crates/value/src/coord/cut.rs",
     "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
@@ -52,7 +55,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "find": "Some(token) => token.database().same(prefix.database),",
+          "find": "Some(now) => now.is_of(prefix.database),",
           "replace": "Some(_) => true,"
         }
       ],
@@ -60,6 +63,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
           "function": "of_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mode_serves_any_database": {
+      "defect": "The seat's mode says that its writer serves whatever database is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/mode.rs",
+          "find": "{ self.token.database().same(database) }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/mode.rs",
+          "function": "is_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_mode_lends_nothing": {
+      "defect": "A serving writer's mode does not say that it serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/mode.rs",
+          "find": "WriterMode::Serving(token) => Some(ServesNow { token }),",
+          "replace": "WriterMode::Serving(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/mode.rs",
+          "function": "serves_now",
           "category": "postcondition not satisfied"
         }
       ]

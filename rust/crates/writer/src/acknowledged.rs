@@ -45,8 +45,8 @@ pub struct Acknowledged<W> {
     tail: [u8; 32],
 }
 
-/// The log of `database` holds the group after `before` through `through`, written at `epoch`. Only
-/// [`Acknowledged::settled`] forms it. It stays true, so it may be copied, and it outlives the frames, which Apply consumes.
+/// A quorum acknowledged the group after `before` through `through` to the log of `database`, written at `epoch`. Only
+/// [`Acknowledged::settled`] forms it. It stays true, also once a trim or a retirement took the group out of the log, so it may be copied, and it outlives the frames, which Apply consumes.
 /// It carries the line the group was appended on, so a version of the group needs no other source to find its position.
 /// It names no segment: the positions of a log go on over a roll, and one group can lie on both sides of it.
 #[derive(Clone, Copy)]

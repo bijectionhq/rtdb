@@ -249,7 +249,7 @@ impl Released {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().line()))]
     pub(crate) fn offset(&self) -> i64 { self.group.offset() }
 
-    /// The database whose log holds the group.
+    /// The database whose log took the group.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().owner()))]
     pub(crate) fn database(&self) -> rtdb_value::coord::DatabaseId { self.group.database() }
 

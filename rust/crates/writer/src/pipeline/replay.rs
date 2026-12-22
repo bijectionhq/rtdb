@@ -94,7 +94,7 @@ impl WriterCore {
                     }
                     // The register names this serving writer's own segment.
                     Ok(head) => applied.and_then(|applied| ReceiptsNow::of_owner(
-                        &head, self.seat.phase.serving_token(), None, self.prefix_at(Lsn(applied)),
+                        &head, self.seat.phase.serves_now().as_ref(), None, self.prefix_at(Lsn(applied)),
                     )),
                 }
             }
@@ -133,9 +133,9 @@ impl WriterCore {
             let Some(seat) = self.db_log.seat() else {
                 return if writes { Err(rtdb_log::no_writer()) } else { self.opened_root_receipts().await };
             };
-            let serving = self.seat.phase.serving_token();
-            let owed = if serving.is_some() { None } else { seat.writer.owes_no_row_above(state.head) };
-            let ends_here = serving.is_none() && owed.is_none() && state.verify_unchanged_head(&self.db_log).await?;
+            let serves = self.seat.phase.serves_now();
+            let owed = if serves.is_some() { None } else { seat.writer.owes_no_row_above(state.head) };
+            let ends_here = serves.is_none() && owed.is_none() && state.verify_unchanged_head(&self.db_log).await?;
             let head = if writes {
                 seat.owned_head().await.map_err(rtdb_log::log_error)?.ok_or_else(rtdb_log::no_writer)?
             } else {
@@ -144,7 +144,7 @@ impl WriterCore {
             let current = if ends_here {
                 ReceiptsNow::of_log(state.head, prefix)
             } else {
-                ReceiptsNow::of_owner(&head, serving, owed.as_ref(), prefix)
+                ReceiptsNow::of_owner(&head, serves.as_ref(), owed.as_ref(), prefix)
             };
             current.ok_or_else(rtdb_log::no_writer)
         }.await.map_err(Anomaly::with_prior_use_unknown)
@@ -152,8 +152,8 @@ impl WriterCore {
 
     /// The evidence a serving writer holds under its head lease, with no round.
     pub(super) fn leased_receipts(&self) -> Option<ReceiptsNow> {
-        let serving = self.seat.phase.serving_token()?;
-        ReceiptsNow::of_owner(&self.db_log.seat()?.leased_head()?, Some(serving), None, self.applied_prefix().ok()?)
+        let serves = self.seat.phase.serves_now()?;
+        ReceiptsNow::of_owner(&self.db_log.seat()?.leased_head()?, Some(&serves), None, self.applied_prefix().ok()?)
     }
 
     /// A refusal of a write whose key was missed in the prefix `missed`. It says that the write was not applied, which is

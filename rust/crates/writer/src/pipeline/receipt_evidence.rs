@@ -16,7 +16,7 @@ use logkeeper_contract::Lsn;
 use rtdb_log::seat::{HeadOwnedNow, NoneOwedNow};
 use rtdb_value::coord::DatabaseId;
 
-use super::writer::Serving;
+use super::seat::ServesNow;
 
 /// Whether a prefix applied through `applied` holds a log read to its end at `end`: Lean `SuccessionTokens.readsLog`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end <= applied)))]
@@ -101,12 +101,12 @@ impl ReceiptsNow {
     }
 
     /// The lease or the register showed that the prefix's database is this seat's (`head`), and a writer serves that
-    /// database (`serving`, the token it serves by) or the seat gave its word that it owes no row above the prefix (`owed`).
-    /// The token's segment is not compared: it names the one its round answered on, and the seat can roll off it.
+    /// database now (`serves`, lent by the seat's mode) or the seat gave its word that it owes no row above the prefix
+    /// (`owed`). No segment is compared: the writer's token names the one its round answered on, and the seat can roll off it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (head.owner_of() == prefix.database && ((match serving {
-                Some(token) => token.won().answer().owner() == prefix.database,
+            out.is_some() == (head.owner_of() == prefix.database && ((match serves {
+                Some(now) => now.owner() == prefix.database,
                 None => false,
             }) || (match owed {
                 Some(word) => word.owner() == prefix.database && word.above() <= prefix.applied.0,
@@ -115,10 +115,10 @@ impl ReceiptsNow {
             out matches Some(current) ==> current.prefix() == prefix,
     ))]
     pub(super) fn of_owner(
-        head: &HeadOwnedNow, serving: Option<&Serving>, owed: Option<&NoneOwedNow>, prefix: Prefix,
+        head: &HeadOwnedNow, serves: Option<&ServesNow<'_>>, owed: Option<&NoneOwedNow>, prefix: Prefix,
     ) -> Option<Self> {
-        let serves = match serving {
-            Some(token) => token.database().same(prefix.database),
+        let serves = match serves {
+            Some(now) => now.is_of(prefix.database),
             None => false,
         };
         let covered = match owed {
