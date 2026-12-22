@@ -47,6 +47,7 @@ mod admission;
 mod lookup;
 mod pages;
 mod storage;
+mod width;
 
 use lookup::{spans, split};
 

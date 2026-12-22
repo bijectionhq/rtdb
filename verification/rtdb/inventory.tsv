@@ -1034,6 +1034,8 @@ verification/verus/restore_spans/lookup.rs	-	verus	keep	r-w1-core	Restore masks 
 verification/verus/restore_spans/lookup.rs	restore_spans	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
 verification/verus/restore_spans/pages.rs	-	verus	keep	r-w1-core	Reverse pages agree with forward admission and physical order at every split [N-T, A9]	design	active
 verification/verus/restore_spans/pages.rs	restore_spans	verus	keep	r-w1-core	Reverse pages agree with forward admission and physical order at every split [N-T, A9]	design	active
+verification/verus/restore_spans/width.rs	-	verus	keep	r-w1-core	Variable-length byte capacity bounds for every distinguishable family [N-T, A9]	design	active
+verification/verus/restore_spans/width.rs	restore_spans	verus	keep	r-w1-core	Variable-length byte capacity bounds for every distinguishable family [N-T, A9]	design	active
 verification/verus/restore_spans/storage.rs	-	verus	keep	r-w1-core	Minimum worst-case marker bytes under a fixed hidden-version query [N-T, A9]	design	active
 verification/verus/restore_spans/storage.rs	restore_spans	verus	keep	r-w1-core	Minimum worst-case marker bytes under a fixed hidden-version query [N-T, A9]	design	active
 verification/verus/restore_spans/area.json	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
