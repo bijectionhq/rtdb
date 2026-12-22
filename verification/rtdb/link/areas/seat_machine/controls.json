@@ -19,5 +19,12 @@
     "find": "        SeatEvent::Occupy(e) => if serving is None && marks.admits(e) {",
     "replace": "        SeatEvent::Occupy(e) => if marks.admits(e) {",
     "theorem": "link_seat_step"
+  },
+  {
+    "name": "ack_step_own_epoch",
+    "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "find": "        SeatEvent::Ack(through, epoch) => (serving, (through, epoch)),",
+    "replace": "        SeatEvent::Ack(through, epoch) => (Some(epoch), (through, epoch)),",
+    "theorem": "link_ack_step"
   }
 ]

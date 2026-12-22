@@ -648,7 +648,8 @@
   },
   "seat_machine": {
     "rust/crates/writer/src/pipeline/seat/phase.rs": {
-      "seat_step": "RTDB.System.SuccessorCut.Seat.step"
+      "seat_step": "RTDB.System.SuccessorCut.Seat.step",
+      "ack_step": "RTDB.System.SuccessorCut.SeatEvent.ackStep"
     },
     "rust/crates/writer/src/pipeline/seat/occupancy.rs": {
       "admits": null,

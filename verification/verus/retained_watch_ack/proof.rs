@@ -177,7 +177,7 @@ mod occupancy;
 // The writer seat's phases and transitions are checked verbatim; their machine step is `phase::seat_step`.
 #[path = "../../../rust/crates/writer/src/pipeline/seat/phase.rs"]
 mod phase;
-use phase::{SeatEvent, SeatModel, seat_fresh, seat_step};
+use phase::{SeatEvent, SeatModel, ack_step, seat_fresh, seat_step};
 // How a submission meets the flush cut in flight is checked verbatim (`CutAction::classify` ensures `cut_action`).
 #[path = "../../../rust/crates/writer/src/pipeline/writer/cut_action.rs"]
 mod cut_action;
@@ -1129,15 +1129,6 @@ pub open spec fn seat_after(s: SeatModel, evs: Seq<SeatEvent>) -> SeatModel
     decreases evs.len(),
 {
     if evs.len() == 0 { s } else { seat_step(seat_after(s, evs.drop_last()), evs.last()) }
-}
-
-/// The acknowledgement step an event takes on the seat it meets: an `Ack` under the serving writer's epoch, anything else
-/// a step under no epoch.
-pub open spec fn ack_step(s: SeatModel, ev: SeatEvent) -> AckStep {
-    match ev {
-        SeatEvent::Ack(through, epoch) => (s.1, (through, epoch)),
-        _ => (None, (0, 0)),
-    }
 }
 
 /// The acknowledgement steps of a run of events, one per event.

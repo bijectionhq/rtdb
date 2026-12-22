@@ -4,7 +4,7 @@ import RTDB.System.SuccessorCut
 /-! The writer seat machine. `writer/src/pipeline/seat/phase.rs` `seat_step` is the step every production transition
 of the seat (`Phase::start`, `vacate`, `take_out`, `put_back`) ensures in Verus area `retained_watch_ack`; it is the
 Lean `SuccessorCut.Seat.step` on which `final_acknowledgement` and `Final.ofSeat` rest. The Verus set of taken
-credentials is the Lean `held` predicate. -/
+credentials is the Lean `held` predicate. `ack_step`, beside it, is `SeatEvent.ackStep`. -/
 
 namespace RTDB.Link.seat_machine
 
@@ -45,7 +45,18 @@ theorem link_seat_step (s : RTDB.System.SuccessorCut.Seat) (ev : RTDB.System.Suc
       funext x <;> simp [and_comm]
   | ack through epoch => simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step]
 
+/-- The Lean acknowledgement step as the emitted triple. -/
+def stepOf (a : RTDB.System.SuccessorCut.AckStep) : Option Nat × Nat × Nat := (a.serving, a.through, a.epoch)
+
+/-- `ack_step` is `SeatEvent.ackStep`: the step `final_acknowledgement` folds is the one the Verus seat trace takes, so
+`Final` is stated over one seat machine and one acknowledgement step on both sides. -/
+theorem link_ack_step (s : RTDB.System.SuccessorCut.Seat) (ev : RTDB.System.SuccessorCut.SeatEvent) :
+    ack_step (modelOf s) (eventOf ev) = stepOf (ev.ackStep s) := by
+  rcases s with ⟨⟨served⟩, serving, held⟩
+  cases ev <;> simp [ack_step, modelOf, eventOf, stepOf, RTDB.System.SuccessorCut.SeatEvent.ackStep]
+
 #print axioms link_admits
 #print axioms link_seat_step
+#print axioms link_ack_step
 
 end RTDB.Link.seat_machine

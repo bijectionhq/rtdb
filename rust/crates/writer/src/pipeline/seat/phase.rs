@@ -100,6 +100,18 @@ pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
     }
 }
 
+/// The acknowledgement step an event takes on the seat it meets: an `Ack` of a group ending at `through` under `epoch`,
+/// seen by the seat serving under its `serving` epoch; any other event a step under no epoch. Production's
+/// `Confirmed::acknowledge` moves the writer's end by `ack_move` of exactly this step (Lean `SeatEvent.ackStep`, link
+/// area `seat_machine`).
+pub open spec fn ack_step(s: SeatModel, ev: SeatEvent) -> (Option<u64>, (u64, u64)) {
+    let (marks, serving, held) = s;
+    match ev {
+        SeatEvent::Ack(through, epoch) => (serving, (through, epoch)),
+        _ => (None, (0, 0)),
+    }
+}
+
 impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     /// The epoch of the writer serving on the seat: the one its credential names.
     pub(super) open spec fn serving(self) -> Option<u64> {
