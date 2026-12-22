@@ -755,6 +755,9 @@ rule CollectUnreachableObjects {
     -- Without terminal provider evidence such a debt can block physical retirement indefinitely.
     -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision only with no outstanding sends.
     -- A conflicting revision requires a new probe, including when a prior pass already reserved the record locally.
+    -- Equal comparison tags on the same permanent key must identify equal record bytes.
+    -- From absence at most 2^64 plus two successful installations are possible, including the initial reservation, closing and payment.
+    -- An unknown write counts at its installation even if no caller receives an acknowledgment.
     -- The closed name cannot be allocated again, even after a lost erase reply, process restart or removal of the retirement record.
     -- Before a checkpoint dependency, root descriptor or erase closure can ship, its admission register names the exact recovery bucket.
     -- Multiple readers and roots share that physical obligation.

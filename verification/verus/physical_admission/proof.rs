@@ -11,6 +11,7 @@ pub mod submessage;
 mod codec;
 #[path = "../../../rust/crates/unit-store/src/retirement/admission.rs"]
 mod admission;
+mod transitions;
 use admission::{Admission, Change, Closing, RecoveryTarget};
 use codec::{Record, complete, parse};
 use vstd::{prelude::*, utf8};

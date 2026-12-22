@@ -1,5 +1,5 @@
 {
-  "summary": "Permanent admission encodes and restores the exact state. Each successful edit advances its revision, reserves space for every reply and preserves any selected target through closure. Strict prefixes, extra bytes and substituted leading tags refuse.",
+  "summary": "Permanent admission encodes and restores the exact state. Each successful edit advances its revision, reserves space for every reply and preserves any selected target through closure. Equal tags imply equal bytes on one key. Under this law a delayed comparison admits no intervening write. The successful installation bound is tight.",
   "flags": [
     "--edition",
     "2024",
@@ -51,7 +51,22 @@
     "proof::same_target": "verification/verus/physical_admission/proof.rs",
     "proof::reopen": "verification/verus/physical_admission/proof.rs",
     "proof::reencode": "verification/verus/physical_admission/proof.rs",
-    "proof::admission::Admission::edit": "rust/crates/unit-store/src/retirement/admission.rs"
+    "proof::admission::Admission::edit": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::transitions::encoded": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::initialize": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::advancement": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::change": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::close": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::payment": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::progress": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::interval": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::stale_probe": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::budget": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::adjacent": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::local_path": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::consecutive": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::sharp": "verification/verus/physical_admission/transitions.rs",
+    "proof::transitions::distinct_contents": "verification/verus/physical_admission/transitions.rs"
   },
   "controls": {
     "last_slot": {
@@ -425,6 +440,91 @@
           "file": "rust/crates/unit-store/src/retirement/admission.rs",
           "function": "edit",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "last_close": {
+      "defect": "Give the paid phase no higher rank than the closed state.",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "find": "Some(Record::Settled) => u64::MAX as int + 3,",
+          "replace": "Some(Record::Settled) => u64::MAX as int + 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "function": "progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refresh_tag": {
+      "defect": "Apply a stale proposal without comparing the original tag.",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "find": "tag(rows[sample]) == tag(rows[i]) &&",
+          "replace": "true &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "function": "progress",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "false_charge": {
+      "defect": "Count a refused operation as an installed revision.",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "find": "if writes[end - 1].is_some() { 1int } else { 0int }",
+          "replace": "if writes[end - 1].is_some() { 1int } else { 1int }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "function": "interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "premature_payment": {
+      "defect": "Dispatch a payment while the object is still open.",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "find": "let Admission::Closed { .. } = state else { return None; };",
+          "replace": "let _ = state;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "function": "payment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_initial": {
+      "defect": "Omit the initial create-only reservation.",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "find": "let start = Admission::initial();",
+          "replace": "let start = Admission::Settled;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "function": "initialize",
+          "category": "postcondition not satisfied"
         }
       ]
     }

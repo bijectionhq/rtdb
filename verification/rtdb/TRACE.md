@@ -1399,6 +1399,19 @@ Destination admission reserves that much room up to the byte vector limit.
 The caller must bind the register to the right physical key, use the sampled tag, and discharge only the matching send on a definite reply.
 UTF-8 conversion, allocation success, byte buffer transfer, conditional storage, the provider verdict and asynchronous execution remain outside the checked transition.
 
+The [physical comparison history](../verus/physical_admission/transitions.rs) freezes one physical key and one mounted provider.
+`initialize`, `change`, `close` and `payment` derive the allowed byte transitions using the production encoder, decoder and comparison decisions.
+`execution` orders installations by their actual effect, including delayed writes with no observed reply.
+Each installed write must come from an earlier sample, satisfy its proposal relation and compare successfully against the current tag.
+`faithful` requires equal comparison tags on this key to identify equal bytes.
+`distinct_contents` constructs a three-observation history where dropping that premise admits a stale close over an unanswered send.
+Under it, `progress` transfers an installed proposal to the current bytes, and `stale_probe` proves that a matching comparison leaves the whole interval unchanged.
+`budget` bounds successful installations from absence by 2^64 + 2.
+`sharp` attains it in the model and `local_path` checks the open increments, close and final marker on the production path.
+The bound counts neither failed attempts nor observations, both unbounded.
+The history assumes the provider comparison semantics and that every write to the key follows these call sites.
+It does not establish that the asynchronous caller selected the right mount or key or paid only after complete physical erasure.
+
 The [page worklist](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) supplies the publication edge sequence and the tasks for a root walk.
 [Schedule correspondence](../verus/page_reach/schedule.rs) runs both projections on the same dependency record.
 A full walk schedules every direct child and no other reference, preserving the total number of slots.

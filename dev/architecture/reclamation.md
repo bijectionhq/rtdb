@@ -125,6 +125,13 @@ The provider must retain and return the exact bytes selected by its comparison t
 An ordinary edit selects create-only on absence and replacement against the observed tag on presence.
 Closing uses the tag captured before reachability checks, with the original recovery target already encoded in the replacement.
 The store never refreshes that comparison tag between the probe and the write.
+In the [comparison history](../../verification/verus/physical_admission/transitions.rs), the ranks of absence, open revision r, closed and paid are 0, r + 1, 2^64 + 1 and 2^64 + 2.
+Installation strictly increases the rank, even if its acknowledgment is lost.
+A matching comparison therefore rules out every intervening installation on that key.
+The bound of 2^64 + 2 installations is sharp.
+The store can reserve the initial record, admit up to the last revision, then close and pay.
+Requests and failures have no such bound.
+If two different byte strings could share one comparison tag, a delayed close could discard a newly admitted send.
 Root collection grants keys through the ranking of the [root retention model](../../verification/rtdb/RTDB/Reclaim/RootRetention.lean), and the retirement probe fixes the version, so the released campaign ranking, the probe, the certificate and the removal form one chain there.
 
 * **Authority.** Logkeeper `src/log/heads/seal.rs` (`seal_steps`, `seal_attempt`) checks scope and predecessor, relinquishes the old writer for fencing and reads back a lost comparison without retrying over a new version.
