@@ -2457,7 +2457,8 @@ impl<'a> CollectionRecords<'a> {
         let Some(record) = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await? else {
             return Ok(None);
         };
-        if self.has_final_retirement(database).await?
+        if self.is_disposed(database).await?
+            || self.has_final_retirement(database).await?
             || self.read_root_register(database).await?.is_some()
             || !self.withdraw_late_birth(database).await?
             || !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()
