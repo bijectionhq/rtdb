@@ -32,6 +32,8 @@ of positions, not content identity: a table replaced consistently in frame and p
 Content identity comes from the keeper's seal chain over the selected physical records
 (`RecoveredInterval.select` over stored entries; `tampered` refuses the forged table); the decoder adds
 the checks that the anchor and schedule can make.
+Production's frame digest hashes the record's salt and plaintext (`hiding_digest`), so it changes with the
+content; the same decoder then refuses the replaced table at the next record's link (`relinked`).
 The result (`Decoded`) carries every control effect: the Own version, the tables in flush order, the
 published root and frontier, the publication and cover positions, the boundary and what it freezes, the
 new epoch and the head with its digest.
@@ -784,6 +786,17 @@ theorem forgedTable (fits : s.Fits a) (t : Nat) (q : Repr.Catalog.Publication) :
     decode a (({ s with t₁ := t, p₁ := q }).stored a) = .ok (({ s with t₁ := t, p₁ := q }).decoded a) ∧
       (({ s with t₁ := t, p₁ := q }).e16 a).header = (s.e16 a).header :=
   ⟨actual a { s with t₁ := t, p₁ := q } ⟨fits.cut, fits.link, fits.through, fits.above⟩, rfl⟩
+
+/-- The table at 15 is replaced and its stored digest changes with it, as production's does.
+The record at 16 still links to the digest the writer stored, so the decoder refuses it there.
+The only difference from `forgedTable` is the digest of the replaced record. -/
+theorem relinked (fits : s.Fits a) (t : Nat) (q : Repr.Catalog.Publication) (g : Core.Digest)
+    (changed : HistoryA.digest 15 ≠ g) :
+    decode a [s.e14 a,
+      { control (V := V) a.db a.epoch 15 (s.e14 a).digest (.table (t, q)) with digest := g },
+      s.e16 a, s.e17 a, s.e18 a, s.e19 a, s.e20 a] = .error (.predecessor 16) := by
+  simp [decode, own, tables, link, step, tenure, single, Anchor.start, Suffix.e14, Suffix.e15,
+    Suffix.e16, control, linkOf, project, fits.cut, fits.link, fits.through, changed]
 
 /-- The cover is stored at 17, before the publication. -/
 theorem swapped (fits : s.Fits a) :
