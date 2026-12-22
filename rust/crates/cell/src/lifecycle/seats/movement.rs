@@ -306,9 +306,6 @@ pub(super) mod tests {
         async fn reader_database(&self, db: DatabaseId) -> Result<rtdb_writer::WriterHandle> {
             self.opener.reader_database(db.uuid()).await
         }
-        async fn newest_root(&self, db: DatabaseId) -> Result<Option<RootImage>> {
-            self.opener.newest_root(db.uuid()).await
-        }
         fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
         fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }

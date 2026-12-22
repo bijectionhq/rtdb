@@ -381,6 +381,8 @@ impl Seats {
 
     /// Pass E's pure `derive` over `db`'s committed state: the seated writer's folded head when it is held here,
     /// else the newest root a reader loads. A database that moved out owes nothing in the pool it left.
+    /// Every database is born with a root, so one without any root is damaged and is refused: an empty answer would drop
+    /// its due work.
     pub async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
         match disposition {
             Disposition::Ended(EndDisposition::Moved) => return Ok(DueSet::empty()),
@@ -395,9 +397,6 @@ impl Seats {
             return Ok(serving.writer().due_report(disposition).await?.1);
         }
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        if self.databases.newest_root(DatabaseId::from(db.0)).await?.is_none() {
-            return Ok(DueSet::empty());
-        }
         reader.load_newest_root().await?;
         Ok(reader.due_report(disposition).await?.1)
     }

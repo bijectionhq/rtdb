@@ -135,7 +135,6 @@ mod tests {
     impl WriterDatabases for Databases {
         async fn writer_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.writer_database(db.uuid()).await }
         async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db.uuid()).await }
-        async fn newest_root(&self, db: DatabaseId) -> Result<Option<ColdImage>> { self.opener.newest_root(db.uuid()).await }
         fn opener(&self) -> &DatabaseOpener { &self.opener }
         fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }

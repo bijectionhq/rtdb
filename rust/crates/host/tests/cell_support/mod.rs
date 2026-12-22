@@ -45,7 +45,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::durable_roots::ColdImage;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
@@ -1169,7 +1168,6 @@ struct DomainDatabases {
 impl WriterDatabases for DomainDatabases {
     async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle> { self.opener.writer_database(db_id.uuid()).await }
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db_id.uuid()).await }
-    async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>> { self.opener.newest_root(db_id.uuid()).await }
     fn opener(&self) -> &DatabaseOpener { &self.opener }
     fn collection(&self) -> &rtdb_cell::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }

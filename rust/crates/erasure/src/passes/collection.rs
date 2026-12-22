@@ -1144,8 +1144,10 @@ impl RootInventory {
     ) -> Result<Self> {
         let directory = durable_roots::roots_prefix_key(member)?;
         let admitted = store.unsettled_admissions(&directory).await?;
-        let listed = store.list(Some(&directory)).await?.into_iter().map(|object| object.key)
-            .filter(|key| durable_roots::root_key_position(member, key).is_some()).collect();
+        for key in &admitted {
+            durable_roots::require_root_key(member, key)?;
+        }
+        let listed = durable_roots::root_keys(store, member).await?.into_iter().collect();
         Self::reconcile(store, member, register, target, admitted, listed).await
     }
 
@@ -2278,6 +2280,7 @@ impl Reclamation<'_> {
     /// and one released before then is seen here. A claim comes before its object and the object is written only while
     /// the register holds the root, so a claim or a listed object shows every upload that can still land.
     /// Each name gives the root ([`durable_roots::root_key_identity`]), so an object that cannot be read hides nothing.
+    /// A name this node does not know could be any root, so it stops the pass.
     /// An ended database has no recovery to protect.
     async fn withdrawn_roots(&self, family: &Reachability<'_>, db: Uuid) -> Result<WithdrawnRoots> {
         let store = self.storage.store().as_ref();
@@ -2285,7 +2288,11 @@ impl Reclamation<'_> {
         let mut withdrawn = WithdrawnRoots::default();
         if family.disposed || records.has_final_retirement(db).await? { return Ok(withdrawn); }
         let mut keys: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
-        keys.extend(store.list(Some(&durable_roots::roots_prefix_key(db)?)).await?.into_iter().map(|object| object.key));
+        let directory = durable_roots::roots_prefix_key(db)?;
+        for key in keys.iter().filter(|key| key.is_under(&directory)) {
+            durable_roots::require_root_key(db, key)?;
+        }
+        keys.extend(durable_roots::root_keys(store, db).await?);
         // The register is read last: a writer registers a root before it claims the object.
         let register = records.read_root_register(db).await?;
         for key in keys {

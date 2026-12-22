@@ -9,7 +9,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const FORMAT: u8 = 1;
+/// Format 1 framed root objects whose names left out the catalog and birth objects that ended with no digest.
+pub(super) const FORMAT: u8 = 2;
 
 /// Why bytes are no root object.
 #[derive(Clone, Copy)]
@@ -137,6 +138,6 @@ mod tests {
                 assert_eq!(split(&other), Err(Unframed::Format(FORMAT + 1)));
             }
         }
-        assert_eq!(join(&[7; 0x0102], b"").unwrap()[..5], [1, 0, 0, 1, 2]);
+        assert_eq!(join(&[7; 0x0102], b"").unwrap()[..5], [FORMAT, 0, 0, 1, 2]);
     }
 }

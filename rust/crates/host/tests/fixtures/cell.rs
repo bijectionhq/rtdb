@@ -54,7 +54,6 @@ use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::residency::Residency;
 use rtdb_erasure::ByReachability;
 use rtdb_catalog::Limits;
-use rtdb_fold_persisted::durable_roots::ColdImage;
 use rtdb_format::census::CensusRegister;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::{DatabaseLog, PoolLog};
@@ -244,10 +243,6 @@ impl WriterDatabases for TestDatabases {
 
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {
         self.opener.reader_database(db_id.uuid()).await
-    }
-
-    async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>> {
-        self.opener.newest_root(db_id.uuid()).await
     }
 
     fn opener(&self) -> &DatabaseOpener {

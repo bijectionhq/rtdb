@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage};
 use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, request_job};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
@@ -30,8 +29,6 @@ pub trait WriterDatabases: Send + Sync {
     async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle>;
     /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle>;
-    /// The newest root object of `db_id` (`rtdb_fold_persisted::durable_roots::newest_root`), from which a failover or a move opens.
-    async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>>;
     /// The domain's opener, through which the node opens readers at a head.
     fn opener(&self) -> &DatabaseOpener;
     /// The domain's collection: the node collects, disposes and erases through it.
@@ -107,10 +104,6 @@ struct DomainDatabases {
 impl WriterDatabases for DomainDatabases {
     async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {
         self.opener.writer_database(db_id.uuid()).await
-    }
-
-    async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>> {
-        self.opener.newest_root(db_id.uuid()).await
     }
 
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {

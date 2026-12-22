@@ -61,7 +61,8 @@ use crate::history::{HeadWitness, inherited_bound};
 /// selection from filtered fork roots; format 17 omitted the independent fork birth timestamp.
 /// Format 18 carried the retired application history label on empty roots.
 /// Format 19 named no fold encoder on empty and fork roots, whose bodies hold no publication to name it.
-/// Format 21 carried no birth statement on birth roots.
+/// Format 21 carried no birth statement on birth roots. Its first roots were also named without the catalog they publish,
+/// with birth objects that ended in no digest: a head holding one would open over objects that no listing finds.
 /// An imported birth root is a kind of its own, so adding it changed no other kind's bytes.
 /// So is the prefix of a root or fork root whose database still owes family erases: a root that owes none keeps its bytes.
 const FORMAT: u8 = 22;
@@ -431,9 +432,7 @@ impl RootObject {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let (root, basis) = object_frame::split(bytes).map_err(|unframed| match unframed {
             Unframed::Truncated => malformed("a root object is truncated"),
-            Unframed::Format(format) => Anomaly::from_code(
-                crate::errors::ROOT_FORMAT, format!("Root object format {format} is not known to this node"),
-            ),
+            Unframed::Format(format) => object_format(format),
         })?;
         let root = Bytes::copy_from_slice(root);
         let basis = RootBasis::decode(basis).ok_or_else(|| malformed("a root object's basis does not decode"))?;
@@ -460,6 +459,10 @@ impl RootObject {
     }
 
     fn decode_birth(db: Uuid, bytes: &[u8]) -> Result<Self> {
+        // An object of another format need not end with this digest, so its format is named before the digest is checked.
+        if let Err(Unframed::Format(format)) = object_frame::split(bytes) {
+            return Err(object_format(format));
+        }
         let Some((framed, digest)) = bytes.split_last_chunk::<32>() else {
             return Err(malformed("a birth root object is truncated"));
         };
@@ -501,6 +504,10 @@ impl RootObject {
         }
         Ok(image)
     }
+}
+
+fn object_format(format: u8) -> Anomaly {
+    Anomaly::from_code(crate::errors::ROOT_FORMAT, format!("Root object format {format} is not known to this node"))
 }
 
 fn birth_digest(db: Uuid, framed: &[u8]) -> [u8; 32] {
@@ -1213,6 +1220,24 @@ pub fn root_key_position(db: Uuid, key: &ObjectKey) -> Option<Lsn> {
     named_root(db, key).map(|(position, _)| position)
 }
 
+/// The position `key` records, for a key listed or registered under the roots of `db`. A name of another form is refused:
+/// passing over it would answer that a database whose roots this node cannot name has none.
+pub fn require_root_key(db: Uuid, key: &ObjectKey) -> Result<Lsn> {
+    root_key_position(db, key).ok_or_else(|| Anomaly::from_code(
+        crate::errors::ROOT_FORMAT, format!("The name of root object {key} is not known to this node"),
+    ))
+}
+
+/// Every listed root object of `db`, by name. All listings of roots go through [`require_root_key`].
+pub async fn root_keys(store: &UnitStore, db: Uuid) -> Result<Vec<ObjectKey>> {
+    let mut keys = Vec::new();
+    for object in store.list(Some(&roots_prefix_key(db)?)).await? {
+        require_root_key(db, &object.key)?;
+        keys.push(object.key);
+    }
+    Ok(keys)
+}
+
 /// The root a publication's name records, as the register names it; `None` for a birth root and for a key that names
 /// no root object of `db`. It needs no read, so it also answers for an object that cannot be read or decoded.
 /// [`RootObject::stored`] admits an object only under the name its content gives, so an object that opens is this root.
@@ -1404,10 +1429,8 @@ pub async fn newest_replay_base(store: &UnitStore, db: Uuid, through: Option<Lsn
 
 /// The listed root keys of `db` at or below `through`, newest position first and at one position the newest publisher's.
 async fn root_keys_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Vec<ObjectKey>> {
-    let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
-    let mut keys: Vec<_> = listed.into_iter().map(|object| object.key)
-        .filter(|key| root_key_position(db, key).is_some_and(|position| through.is_none_or(|limit| position <= limit)))
-        .collect();
+    let mut keys = root_keys(store, db).await?;
+    keys.retain(|key| through.is_none_or(|limit| root_key_position(db, key).is_some_and(|position| position <= limit)));
     keys.sort_by(|a, b| b.as_str().cmp(a.as_str()));
     Ok(keys)
 }
@@ -1465,10 +1488,12 @@ async fn select_image(
 pub async fn object_keys_at(store: &UnitStore, db: Uuid, through: Lsn) -> Result<Vec<ObjectKey>> {
     let prefix = position_prefix(db, through)?;
     let admitted = store.unsettled_admissions(&prefix).await?;
-    let mut keys: BTreeSet<_> = store.list(Some(&prefix)).await?.into_iter().map(|object| object.key)
-        .filter(|key| root_key_position(db, key) == Some(through)).collect();
+    let mut keys = BTreeSet::new();
+    for object in store.list(Some(&prefix)).await? {
+        if require_root_key(db, &object.key)? == through { keys.insert(object.key); }
+    }
     for key in admitted {
-        if keys.contains(&key) || root_key_position(db, &key) != Some(through) { continue; }
+        if require_root_key(db, &key)? != through || keys.contains(&key) { continue; }
         match store.head_fresh(&key).await {
             Ok(_) => { keys.insert(key); }
             Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
@@ -1529,6 +1554,7 @@ pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<
     loop {
         let page = store.list_page(&prefix, after.as_ref(), 128).await?;
         for entry in page.entries {
+            require_root_key(db, &entry.key)?;
             if oldest.as_ref().is_none_or(|key| &entry.key < key) {
                 oldest = Some(entry.key);
             }
@@ -1551,8 +1577,7 @@ pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<
 
 /// Every root object of `db`, oldest first, with its basis.
 pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdImage)>> {
-    let keys: Vec<ObjectKey> = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?.into_iter()
-        .map(|object| object.key).filter(|key| root_key_position(db, key).is_some()).collect();
+    let keys = root_keys(store, db).await?;
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
         let image = RootObject::stored(db, &key, &store.read_object(&key, ObjectRead::Whole).await?)?;
@@ -2081,6 +2106,42 @@ pub(crate) mod tests {
     #[test]
     fn cold_root_refuses_the_format_without_a_birth_census_register() {
         assert_eq!(ColdRoot::decode(&[14, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
+    }
+
+    #[test]
+    fn a_root_from_before_named_catalogs_and_birth_digests_is_refused() {
+        assert_eq!(FORMAT, 22);
+        for kind in [EMPTY, ROOT, FORK, STAMPED_BIRTH, IMPORTED, OWING, WITNESSED_FLOOR] {
+            assert_eq!(ColdRoot::decode(&[21, kind]).unwrap_err().code, crate::errors::ROOT_FORMAT);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_birth_object_without_a_digest_is_refused_by_its_format() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let db = Uuid::from_u128(1);
+        let mut old = ColdImage::empty(DAY, statement()).unwrap().object().encode().unwrap().to_vec();
+        old[0] = 1;
+        birth_object_path(db).unwrap().write(store.as_ref(), old.into()).await.unwrap();
+        assert_eq!(birth_object(store.as_ref(), db).await.unwrap_err().code, crate::errors::ROOT_FORMAT);
+        assert_eq!(newest_object(store.as_ref(), db).await.unwrap_err().code, crate::errors::ROOT_FORMAT);
+    }
+
+    /// A fork that owns its files or an import can have lost its birth object. Only the old names then say it has roots.
+    #[tokio::test]
+    async fn a_listed_root_of_an_unknown_name_is_refused_and_not_passed_over() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let db = Uuid::from_u128(1);
+        let name = format!("{:020}/{:020}/{}", 9, 1, "ab".repeat(32));
+        Passthrough::root_object(db, &name).unwrap().write(store.as_ref(), Bytes::from_static(b"old")).await.unwrap();
+        let refused = |error: Anomaly| assert_eq!(error.code, crate::errors::ROOT_FORMAT);
+        refused(newest_object(store.as_ref(), db).await.unwrap_err());
+        refused(newest_object_through(store.as_ref(), db, Some(Lsn(3))).await.unwrap_err());
+        refused(object_keys_at(store.as_ref(), db, Lsn(9)).await.unwrap_err());
+        refused(object_at(store.as_ref(), db, Lsn(9), RootNamed::Object([9; 32])).await.unwrap_err());
+        refused(root_images(store.as_ref(), db).await.unwrap_err());
+        refused(oldest_root_position(store.as_ref(), db).await.unwrap_err());
+        assert!(newest_object(store.as_ref(), Uuid::from_u128(2)).await.unwrap().is_none(), "another database has no such name");
     }
 
     const DAY: Duration = Duration::from_secs(86_400);

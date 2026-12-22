@@ -1,7 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_erase_ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
-use rtdb_fold_persisted::durable_roots::ColdImage;
 use rtdb_cell_records::records::{ForkDisposition, ForkPublication, LossRecord, LossStage, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus, SurvivingCut};
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
@@ -31,7 +30,6 @@ impl TestDatabases {
 impl WriterDatabases for TestDatabases {
     async fn writer_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.writer_database(db.uuid()).await }
     async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db.uuid()).await }
-    async fn newest_root(&self, db: DatabaseId) -> Result<Option<ColdImage>> { self.opener.newest_root(db.uuid()).await }
     fn opener(&self) -> &DatabaseOpener { &self.opener }
     fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
