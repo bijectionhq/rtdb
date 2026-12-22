@@ -18,7 +18,7 @@ translates no head:
 - `file`: a file record moves the flushed position of a table to a cut below its own position, and a live row leaves only
   for a file (`verification/verus/root_cover/laws.rs` `published_at`). `behind` rests on `written.rs` `froze`: the tail of
   the writer held each such row.
-- `rewrite`: any other record keeps the live rows, and takes a row out of the files only for a reason (`let_go`).
+- `rewrite`: any other record keeps the live rows. It takes a row out of the files only if it lets that row go (`let_go`).
 
 What follows:
 
@@ -30,7 +30,13 @@ What follows:
   end, or counts a row as flushed that no file holds does not have `Shows`. `gap_refused`, `repeat_refused` and
   `early_refused` are the guards that stop the first three in production.
 
-Limits. A row can be live and in a file at once, between a file record and the last one of its group. A reader takes such a
+Limits. `lets` is a premise: it says which record lets which row go, and no law here says when one may. A merge leaves a row
+out only for one of seven reasons that its job granted (`RTDB.Repr.Account`, `catalog/src/account.rs`), and the catalog
+checks the counts of the reasons, not the rows. What a restore or the end of a table takes away is read in the source.
+`reached`, that the replay went as far as the image, is a premise of `serving_shows` as well. `Visited::replayed` supplies
+it.
+
+A row can be live and in a file at once, between a file record and the last one of its group. A reader takes such a
 row once by its version, which is `verification/verus/visible_slices` and not said here. What a row holds is not said
 either: that both nodes write equal rows is `written.rs` `equal_records_give_equal_rows`. `Shows` at the image's cut is a
 premise of a run. `rooted` gives it for a complete root, which has no live row.
@@ -54,15 +60,24 @@ structure Head where
 /-- The record at the row's position writes its table. `said p` lists the tables of the record at `p`. -/
 def Wrote (said : Nat → List Nat) (q : Row) : Prop := q.2 ∈ said q.1
 
-/-- One record at `p`, folded. `gone n q` says that the log through `n` let the row go. -/
-inductive Folds (said : Nat → List Nat) (gone : Nat → Row → Prop) (p : Nat) (h h' : Head) : Prop
+/-- A record of the log through `n` let the row go. `lets p q` says that the record at `p` does. -/
+def LetGo (lets : Nat → Row → Prop) (n : Nat) (q : Row) : Prop := ∃ p, p ≤ n ∧ lets p q
+
+/-- What a record let go stays let go. -/
+theorem LetGo.moved {lets : Nat → Row → Prop} {m n : Nat} {q : Row} (left : LetGo lets m q) (up : m ≤ n) :
+    LetGo lets n q := by
+  obtain ⟨p, low, taken⟩ := left
+  exact ⟨p, Nat.le_trans low up, taken⟩
+
+/-- One record at `p`, folded. Only a `rewrite` takes a row out of the files, and only one that it lets go itself. -/
+inductive Folds (said : Nat → List Nat) (lets : Nat → Row → Prop) (p : Nat) (h h' : Head) : Prop
   | decision (live : h'.live = h.live ++ (said p).map (fun t => (p, t)))
       (files : ∀ q, h.filed q → h'.filed q) (marks : ∀ t, h'.flushed t = h.flushed t)
   | file (quiet : said p = []) (stays : h'.live.Sublist h.live)
       (leaves : ∀ q ∈ h.live, q ∈ h'.live ∨ h'.filed q) (files : ∀ q, h.filed q → h'.filed q)
       (marks : ∀ t, h'.flushed t = h.flushed t ∨ h'.flushed t < p)
       (behind : ∀ q ∈ h.live, q.1 ≤ h'.flushed q.2 → h'.filed q)
-  | rewrite (quiet : said p = []) (live : h'.live = h.live) (files : ∀ q, h.filed q → h'.filed q ∨ gone p q)
+  | rewrite (quiet : said p = []) (live : h'.live = h.live) (files : ∀ q, h.filed q → h'.filed q ∨ lets p q)
       (marks : ∀ t, h'.flushed t = h.flushed t)
 
 /-- What a head at `n` shows. -/
@@ -83,7 +98,7 @@ structure Supplied (said : Nat → List Nat) (gone : Nat → Row → Prop) (n n'
 
 section Steps
 
-variable {said : Nat → List Nat} {gone : Nat → Row → Prop} {n : Nat} {h h' : Head}
+variable {said : Nat → List Nat} {lets : Nat → Row → Prop} {n : Nat} {h h' : Head}
 
 /-- A record without rows writes none. -/
 theorem quiet_wrote {p : Nat} {q : Row} (quiet : said p = []) (same : q.1 = p) : ¬ Wrote said q := by
@@ -93,8 +108,8 @@ theorem quiet_wrote {p : Nat} {q : Row} (quiet : said p = []) (same : q.1 = p) :
   exact absurd wrote (by simp)
 
 /-- **The contracts of one record give each clause that Bijection asks of a step.** -/
-theorem Folds.supplies (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n → gone n q)
-    (was : Shows said gone n h) (step : Folds said gone (n + 1) h h') : Supplied said gone n (n + 1) h h' := by
+theorem Folds.supplies (was : Shows said (LetGo lets) n h) (step : Folds said lets (n + 1) h h') :
+    Supplied said (LetGo lets) n (n + 1) h h' := by
   have up : n ≤ n + 1 := Nat.le_succ n
   have low : ∀ t, h.flushed t ≤ n := was.marks
   cases step with
@@ -114,7 +129,7 @@ theorem Folds.supplies (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n 
     · rw [marks q.2] at under
       rcases was.behind q wrote under with held | left
       · exact Or.inl (files q held)
-      · exact Or.inr (moved left up)
+      · exact Or.inr (left.moved up)
   | file quiet stays leaves files marks behind =>
     have flat : ∀ t, h'.flushed t ≤ n := by
       intro t
@@ -132,7 +147,12 @@ theorem Folds.supplies (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n 
       · exact Or.inl (behind q there under)
       · exact absurd (Nat.le_trans under (flat q.2)) (Nat.not_le_of_lt high)
   | rewrite quiet live files marks =>
-    refine ⟨files, fun q _ _ there => Or.inl ?_, fun q high top wrote => ?_, fun t => ?_, fun q under wrote _ => ?_⟩
+    have kept : ∀ q, h.filed q → h'.filed q ∨ LetGo lets (n + 1) q := by
+      intro q held
+      rcases files q held with still | taken
+      · exact Or.inl still
+      · exact Or.inr ⟨n + 1, Nat.le_refl (n + 1), taken⟩
+    refine ⟨kept, fun q _ _ there => Or.inl ?_, fun q high top wrote => ?_, fun t => ?_, fun q under wrote _ => ?_⟩
     · rw [live]
       exact there
     · exact absurd wrote (quiet_wrote quiet (Nat.le_antisymm top high))
@@ -140,15 +160,14 @@ theorem Folds.supplies (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n 
       exact Nat.le_trans (low t) up
     · rw [marks q.2] at under
       rcases was.behind q wrote under with held | left
-      · exact files q held
-      · exact Or.inr (moved left up)
+      · exact kept q held
+      · exact Or.inr (left.moved up)
 
 /-- One more record keeps the head right. -/
-theorem Shows.next (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n → gone n q)
-    (single : ∀ p, (said p).Pairwise (fun a b => a ≠ b))
-    (was : Shows said gone n h) (step : Folds said gone (n + 1) h h') : Shows said gone (n + 1) h' := by
+theorem Shows.next (single : ∀ p, (said p).Pairwise (fun a b => a ≠ b))
+    (was : Shows said (LetGo lets) n h) (step : Folds said lets (n + 1) h h') : Shows said (LetGo lets) (n + 1) h' := by
   have up : n ≤ n + 1 := Nat.le_succ n
-  have given := step.supplies moved was
+  have given := step.supplies was
   have thin : h'.live.Pairwise (fun a b => a ≠ b) ∧ ∀ q ∈ h'.live, Wrote said q ∧ q.1 ≤ n + 1 := by
     cases step with
     | decision live files marks =>
@@ -177,18 +196,19 @@ theorem Shows.next (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n → 
     · rcases was.rows q wrote old with there | held | left
       · exact given.stays q old wrote there
       · exact Or.inr (given.kept q held)
-      · exact Or.inr (Or.inr (moved left up))
+      · exact Or.inr (Or.inr (left.moved up))
     · exact given.adds q (Nat.lt_of_not_le old) top wrote
   · by_cases old : q.1 ≤ n
     · rcases was.rows q wrote old with there | held | left
       · exact given.behind q under wrote (Or.inl there)
       · exact given.kept q held
-      · exact Or.inr (moved left up)
+      · exact Or.inr (left.moved up)
     · exact given.behind q under wrote (Or.inr (Nat.lt_of_not_le old))
 
 /-- A complete root: no live row, every row through its cut in a file, and no table flushed above it. -/
-theorem rooted {cut : Nat} (empty : h.live = []) (filed : ∀ q, Wrote said q → q.1 ≤ cut → h.filed q ∨ gone cut q)
-    (marks : ∀ t, h.flushed t ≤ cut) : Shows said gone cut h where
+theorem rooted {cut : Nat} (empty : h.live = [])
+    (filed : ∀ q, Wrote said q → q.1 ≤ cut → h.filed q ∨ LetGo lets cut q)
+    (marks : ∀ t, h.flushed t ≤ cut) : Shows said (LetGo lets) cut h where
   rows := fun q wrote low => Or.inr (filed q wrote low)
   once := by
     rw [empty]
@@ -206,23 +226,23 @@ end Steps
 
 /-- A run of a node: it opens an image, passes over the records that the image holds, and folds each later one. Only
 `Visited.next` gives a position. -/
-inductive Run (said : Nat → List Nat) (gone : Nat → Row → Prop) (start image : Nat) : Visited → Head → Prop
-  | opened {v : Visited} {h : Head} (formed : Visited.opened start image = some v) (root : Shows said gone image h) :
-      Run said gone start image v h
-  | held {v w : Visited} {h : Head} {p epoch : Nat} (before : Run said gone start image v h)
-      (formed : v.next p epoch = some w) (under : p ≤ image) : Run said gone start image w h
-  | folded {v w : Visited} {h h' : Head} {p epoch : Nat} (before : Run said gone start image v h)
-      (formed : v.next p epoch = some w) (above : image < p) (step : Folds said gone p h h') :
-      Run said gone start image w h'
+inductive Run (said : Nat → List Nat) (lets : Nat → Row → Prop) (start image : Nat) : Visited → Head → Prop
+  | opened {v : Visited} {h : Head} (formed : Visited.opened start image = some v)
+      (root : Shows said (LetGo lets) image h) :
+      Run said lets start image v h
+  | held {v w : Visited} {h : Head} {p epoch : Nat} (before : Run said lets start image v h)
+      (formed : v.next p epoch = some w) (under : p ≤ image) : Run said lets start image w h
+  | folded {v w : Visited} {h h' : Head} {p epoch : Nat} (before : Run said lets start image v h)
+      (formed : v.next p epoch = some w) (above : image < p) (step : Folds said lets p h h') :
+      Run said lets start image w h'
 
 section Runs
 
-variable {said : Nat → List Nat} {gone : Nat → Row → Prop} {start image : Nat} {v : Visited} {h : Head}
+variable {said : Nat → List Nat} {lets : Nat → Row → Prop} {start image : Nat} {v : Visited} {h : Head}
 
 /-- **A replay shows every row of the log through its head**, each live row once, unless a record let it go. -/
-theorem Run.shows (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n → gone n q)
-    (single : ∀ p, (said p).Pairwise (fun a b => a ≠ b)) (run : Run said gone start image v h) :
-    Shows said gone (max image v.head) h := by
+theorem Run.shows (single : ∀ p, (said p).Pairwise (fun a b => a ≠ b)) (run : Run said lets start image v h) :
+    Shows said (LetGo lets) (max image v.head) h := by
   induction run with
   | @opened v h formed root =>
     have facts := Visited.opened_some formed
@@ -245,20 +265,19 @@ theorem Run.shows (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n → g
     rw [Nat.max_eq_right high] at ih
     rw [tip, Nat.max_eq_right (Nat.le_of_lt above), place]
     rw [place] at step
-    exact ih.next moved single step
+    exact ih.next single step
 
 /-- A serving writer shows this at its head, and that head is not below the acknowledged end. -/
-theorem serving_shows (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n → gone n q)
-    (single : ∀ p, (said p).Pairwise (fun a b => a ≠ b)) (run : Run said gone start image v h)
+theorem serving_shows (single : ∀ p, (said p).Pairwise (fun a b => a ≠ b)) (run : Run said lets start image v h)
     (reached : image ≤ v.head) {acknowledged last : Nat} {installed : Option Nat} {k : Kept}
     (keeps : kept acknowledged installed last = .ok k) {writerEpoch floor : Nat} {s : Serving}
     (formed : k.serving writerEpoch v.epoch v.head floor = some s) :
-    Shows said gone s.head h ∧ acknowledged ≤ s.head := by
+    Shows said (LetGo lets) s.head h ∧ acknowledged ≤ s.head := by
   have facts := serving_some.1 formed
   have bounds := kept_ok.1 keeps
   have top : s.head = v.head := facts.2.2.trans facts.1.1.symm
   have tip : s.head = last := facts.2.2.trans bounds.2.2
-  have shown := run.shows moved single
+  have shown := run.shows single
   rw [Nat.max_eq_right reached] at shown
   constructor
   · rw [top]
@@ -267,13 +286,12 @@ theorem serving_shows (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n �
     exact bounds.1.1
 
 /-- **An acknowledged row is shown after recovery**, live or from a file, unless a record of the log let it go. -/
-theorem acknowledged_row (moved : ∀ {m n : Nat} {q : Row}, gone m q → m ≤ n → gone n q)
-    (single : ∀ p, (said p).Pairwise (fun a b => a ≠ b)) (run : Run said gone start image v h)
+theorem acknowledged_row (single : ∀ p, (said p).Pairwise (fun a b => a ≠ b)) (run : Run said lets start image v h)
     (reached : image ≤ v.head) {acknowledged last : Nat} {installed : Option Nat} {k : Kept}
     (keeps : kept acknowledged installed last = .ok k) {writerEpoch floor : Nat} {s : Serving}
     (formed : k.serving writerEpoch v.epoch v.head floor = some s) {q : Row} (wrote : Wrote said q)
-    (told : q.1 ≤ acknowledged) : q ∈ h.live ∨ h.filed q ∨ gone s.head q := by
-  have shown := serving_shows moved single run reached keeps formed
+    (told : q.1 ≤ acknowledged) : q ∈ h.live ∨ h.filed q ∨ LetGo lets s.head q := by
+  have shown := serving_shows single run reached keeps formed
   exact shown.1.rows q wrote (Nat.le_trans told shown.2)
 
 end Runs

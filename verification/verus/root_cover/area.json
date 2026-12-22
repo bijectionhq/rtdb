@@ -80,6 +80,7 @@
     "proof::written::at_the_record": "verification/verus/root_cover/written.rs",
     "proof::written::a_staged_record_is_applied": "verification/verus/root_cover/written.rs",
     "proof::written::lands_with_its_rows": "verification/verus/root_cover/written.rs",
+    "proof::written::marks_follow": "verification/verus/root_cover/written.rs",
     "proof::written::files_keep_the_cover": "verification/verus/root_cover/written.rs",
     "proof::written::one_record_keeps_the_cover": "verification/verus/root_cover/written.rs",
     "proof::written::a_later_record_adds_no_row": "verification/verus/root_cover/written.rs",
@@ -548,6 +549,45 @@
           "file": "verification/verus/root_cover/laws.rs",
           "function": "a_step_is_sound",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_file_record_that_moves_another_table": {
+      "defect": "A file record may move a table that it does not name.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "find": "cut) } else { next.tables[i] == h.tables[i] }\n",
+          "replace": "cut) } else { true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "lands_with_its_rows",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "marks_follow",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_nodes_that_file_different_tables": {
+      "defect": "The file records of two nodes count as one record though they name different tables.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "find": "f.cut == g.cut && f.table == g.table,\n        (Folded::Other",
+          "replace": "f.cut == g.cut,\n        (Folded::Other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "one_record_keeps_the_cover",
+          "category": "precondition not satisfied"
         }
       ]
     }
