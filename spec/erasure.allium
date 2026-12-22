@@ -1442,6 +1442,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Do not start new patches out of audit order.
 -- Remove a position only after an unblocked archive review or the final publication of an unblocked pass.
 -- A failing pass pages each such position once near its deadline or when its deadline or witness cannot be read.
+-- It names what that erase itself waits for, and the error of the pass only where the erase has no reason of its own. One erase that already raised its incident does not silence the others.
 -- A failure already reporting an incident raises no further page.
 -- That a deadline is met rests on the scheduler, the keepers and the providers. That a miss is not hidden rests on this: every visit that leaves an erase owed within the margin of its deadline, or without a witnessed time or a readable deadline, pages.
 -- This holds for the pass, for a pass that cannot list the owed erases, for the frame and image reviews, and for the archive visit until its receipt is published.

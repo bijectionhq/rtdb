@@ -778,7 +778,9 @@ class ReclamationShellTests(ShellCase):
 
     def test_a_failed_erase_pages_when_in_margin_or_unreadable_without_changing_its_error(self):
         for original, replacements in (
-            ("Err(error) if !error.is(&Kind::Fault(FaultKind::ErasureIncident)) => error,", ("Err(error) => error,",)),
+            ("            Err(error) => error,\n            done => return done,", ("            Err(error) if !error.is(&crate::errors::ERASURE_INCIDENT.kind) => error,\n            done => return done,",)),
+            ("if reason == Some(crate::errors::ERASURE_INCIDENT.name) { continue; }", ("if reason.is_some() { continue; }",)),
+            ("code: reason.unwrap_or(error.code.name).to_owned()", ("code: error.code.name.to_owned()",)),
             ("let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));",
              ("let owed = pass.into_iter().take(1);",)),
             ("Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => true,",
@@ -786,7 +788,7 @@ class ReclamationShellTests(ShellCase):
             ("incident.raise(self.storage.incidents());\n            }\n        }\n        Err(error)", ("incident.raise(self.storage.incidents());\n            }\n        }\n        Ok(BTreeMap::new())",)),
         ):
             self.check_rejected_replacements(
-                "page-successors", "the incident path checks only owed deadlines and returns the original error",
+                "page-successors", "the incident path checks every owed deadline, gives each erase its own reason and returns the original error",
                 original, replacements,
             )
 

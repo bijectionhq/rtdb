@@ -467,7 +467,7 @@ class ReadShellTests(ShellCase):
             ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
              "let held = root.protected_payloads(&reader).await?;", ("let held = records_of_every_payload;",)),
             ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
-             "                if !window.staged.is_empty() {\n                    *state = PassState::Blocked(entry.erase_by);\n                    staged_pending.push(position);\n                }\n", ("",)),
+             "                if !window.staged.is_empty() {\n                    *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_STAGING_HELD.name);\n                    staged_pending.push(position);\n                }\n", ("",)),
             ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
              "return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,", ("let _ = (crate::errors::ERASE_STAGING_HELD,",)),
             ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",

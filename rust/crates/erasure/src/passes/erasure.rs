@@ -38,7 +38,7 @@ use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
-use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
 use uuid::Uuid;
 
@@ -793,7 +793,8 @@ fn data_key(file: &publication::File) -> Result<Option<ObjectKey>> {
 enum PassState {
     Unread,
     Loaded(Timestamp),
-    Blocked(Timestamp),
+    /// The deadline, and the code of what this erase itself waits for.
+    Blocked(Timestamp, &'static str),
     Complete,
 }
 
@@ -802,10 +803,12 @@ impl PassState {
         if matches!(self, Self::Loaded(_)) { *self = Self::Complete; }
     }
 
-    fn outstanding(self, position: u64) -> Option<(u64, Option<Timestamp>)> {
+    /// The position still owed, its deadline and its own reason, each where one was read.
+    fn outstanding(self, position: u64) -> Option<(u64, Option<Timestamp>, Option<&'static str>)> {
         match self {
-            Self::Unread => Some((position, None)),
-            Self::Loaded(deadline) | Self::Blocked(deadline) => Some((position, Some(deadline))),
+            Self::Unread => Some((position, None, None)),
+            Self::Loaded(deadline) => Some((position, Some(deadline), None)),
+            Self::Blocked(deadline, reason) => Some((position, Some(deadline), Some(reason))),
             Self::Complete => None,
         }
     }
@@ -817,10 +820,10 @@ fn an_interruption_keeps_each_blocked_current_and_unread_position_once() {
         (9, PassState::Loaded(Timestamp(90))), (12, PassState::Unread)]);
     pass.get_mut(&3).unwrap().finish();
     let held = pass.get_mut(&5).unwrap();
-    *held = PassState::Blocked(Timestamp(50));
+    *held = PassState::Blocked(Timestamp(50), "held");
     held.finish();
     assert_eq!(pass.into_iter().filter_map(|(at, state)| state.outstanding(at)).collect::<Vec<_>>(),
-        vec![(5, Some(Timestamp(50))), (9, Some(Timestamp(90))), (12, None)]);
+        vec![(5, Some(Timestamp(50)), Some("held")), (9, Some(Timestamp(90)), None), (12, None, None)]);
 }
 
 /// Whether a fresh keeper upper bound puts `erase_by` within [`DEADLINE_MARGIN`].
@@ -869,8 +872,9 @@ impl Collector {
     /// A pass that fails within [`DEADLINE_MARGIN`] of the deadline of an erase it still owes raises, for that erase,
     /// [`ErasureIncident::PassContended`] where it lost its swaps and [`ErasureIncident::PassFailedNearDeadline`]
     /// otherwise, and fails with the same error. It still owes every erase whose audit failed or did not finish, the
-    /// interrupted rewrites and later positions without a successful archive review. An unread deadline pages. A
-    /// failure that already carries an incident raises nothing more.
+    /// interrupted rewrites and later positions without a successful archive review. An unread deadline pages. Each erase
+    /// is reported under the reason it waits for itself, and under the error of the pass where it has none. An erase that
+    /// raised an incident of its own is not reported twice, and never keeps the others from being reported.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
         // With no list no deadline can be read, so any of the erases may be near its own.
         let (positions, prepared) = self.storage.purge_positions(issuer).await.inspect_err(|error| {
@@ -897,20 +901,22 @@ impl Collector {
         let error = match result {
             Ok(_) if prepared => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 "The masking mark has not published the prepared erase suffix")),
-            Err(error) if !error.is(&Kind::Fault(FaultKind::ErasureIncident)) => error,
+            Err(error) => error,
             done => return done,
         };
         let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));
-        for (position, erase_by) in owed {
+        for (position, erase_by, reason) in owed {
+            // Its own incident is already raised.
+            if reason == Some(crate::errors::ERASURE_INCIDENT.name) { continue; }
             let paged = match erase_by {
                 Some(erase_by) => within_margin(&self.time, erase_by).await,
                 None => true,
             };
             if paged {
-                let incident = if error.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) {
+                let incident = if reason.is_none() && error.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) {
                     ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
                 } else {
-                    ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: error.code.name.to_owned() }
+                    ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: reason.unwrap_or(error.code.name).to_owned() }
                 };
                 incident.raise(self.storage.incidents());
             }
@@ -1010,7 +1016,7 @@ impl Collector {
                 && let Some(receipt) = archive.read(issuer, position).await?
             {
                 if !self.settle_archived(&receipt, 0).await? {
-                    *state = PassState::Blocked(entry.erase_by);
+                    *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_RECOVERY_BEHIND.name);
                     behind.push(position);
                 }
                 state.finish();
@@ -1045,7 +1051,7 @@ impl Collector {
                 let window = self.claim_window(issuer, &members, &earlier, closed_units).await?;
                 window_retired.extend(window.retired.iter().map(|database| Uuid::from_bytes(*database)));
                 if !window.staged.is_empty() {
-                    *state = PassState::Blocked(entry.erase_by);
+                    *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_STAGING_HELD.name);
                     staged_pending.push(position);
                 }
                 let records = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
@@ -1108,7 +1114,7 @@ impl Collector {
             if !self.settle_recovery(issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
                     "A send remains outstanding or recovery has not confirmed the puncture");
-                *state = PassState::Blocked(entry.erase_by);
+                *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_RECOVERY_BEHIND.name);
                 behind.push(position);
                 // Preserve deadline observations, but leave audit, purge and coverage owed.
                 marks.publish().await?;
@@ -1134,16 +1140,16 @@ impl Collector {
                     marks.publish().await?;
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
                         "An erased iid is still reachable after its erase job's pass; the job runs again");
-                    *state = PassState::Blocked(entry.erase_by);
+                    *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_FAILED.name);
                     failed.push(position);
                 } else if audit.unfinished {
-                    *state = PassState::Blocked(entry.erase_by);
+                    *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
                     unfinished.push(position);
                 }
                 outcome.audit = Some(audit);
             }
             if !outcome.lost.is_empty() {
-                *state = PassState::Blocked(entry.erase_by);
+                *state = PassState::Blocked(entry.erase_by, crate::errors::ERASURE_INCIDENT.name);
             } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 // Proved for every later root of each database, so it is kept even where this pass settles nothing.
                 self.record_walks(&facts, &erased, &members, &outcome.reached, &mut walks).await?;
@@ -1156,11 +1162,11 @@ impl Collector {
                             .write(issuer, position, &closed.settled(at_micros, attested.then_some(family_mask_digest))).await?;
                         record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &retired).await?;
                     } else {
-                        *state = PassState::Blocked(entry.erase_by);
+                        *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
                         joined_pending.push(position);
                     }
                 } else {
-                    *state = PassState::Blocked(entry.erase_by);
+                    *state = PassState::Blocked(entry.erase_by, rtdb_log::errors::LOG_UNAVAILABLE.name);
                     retired_pending.push(position);
                 }
             }
