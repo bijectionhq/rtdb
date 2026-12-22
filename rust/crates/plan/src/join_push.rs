@@ -4,7 +4,11 @@
 //! that reads only the columns of a side that is never NULL-extended selects the same rows below the join as above it.
 //! On a NULL-extended side it does not: `IS NULL` above the join can keep a row it would remove below.
 //!
-//! Lean `RTDB.Query.OuterJoin` states the decision (`nullExtends`, `pushesInto`), proves that a join emitting, for each
+//! A conjunct of the join's own condition is the opposite case. A side kept whole emits its rows whether or not they
+//! satisfy the condition, so a conjunct that reads only that side cannot filter it. It can filter the other side.
+//! So a conjunct moves into a side exactly when a selection may move below the join onto the opposite side.
+//!
+//! Lean `RTDB.Query.OuterJoin` states the decisions (`nullExtends`, `pushesInto`, `conditionPushesInto`), proves that a join emitting, for each
 //! row of a side, pairs carrying that row commutes with a selection on it (`select_pushes_into_carried`; inner joins:
 //! `Relational.select_pushes_into_join`; left joins: `preserved_side_where_filters_before_left_join`), and refutes the
 //! move on a NULL-extended side (`moving_nullable_side_where_can_create_a_row`). Verus area `join_push` checks the code
@@ -61,6 +65,15 @@ pub fn pushes_into(preserved: Preserved, left: bool) -> bool {
     !null_extends(preserved, left)
 }
 
+/// Whether a conjunct of the join's condition that reads only the left side's columns (`left`) or only the right side's
+/// moves into that side: the join must not keep the side whole, so it never extends the opposite side.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !null_extended(preserved, !left),
+))]
+pub fn condition_pushes_into(preserved: Preserved, left: bool) -> bool {
+    pushes_into(preserved, !left)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -71,5 +84,13 @@ mod tests {
         assert!(pushes_into(Preserved::Left, true) && !pushes_into(Preserved::Left, false));
         assert!(!pushes_into(Preserved::Right, true) && pushes_into(Preserved::Right, false));
         assert!(!pushes_into(Preserved::Both, true) && !pushes_into(Preserved::Both, false));
+    }
+
+    #[test]
+    fn a_condition_conjunct_filters_only_a_side_the_join_does_not_keep_whole() {
+        assert!(condition_pushes_into(Preserved::Neither, true) && condition_pushes_into(Preserved::Neither, false));
+        assert!(!condition_pushes_into(Preserved::Left, true) && condition_pushes_into(Preserved::Left, false));
+        assert!(condition_pushes_into(Preserved::Right, true) && !condition_pushes_into(Preserved::Right, false));
+        assert!(!condition_pushes_into(Preserved::Both, true) && !condition_pushes_into(Preserved::Both, false));
     }
 }

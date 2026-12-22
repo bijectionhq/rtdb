@@ -772,7 +772,8 @@
     "rust/crates/plan/src/join_push.rs": {
       "null_extended": null,
       "null_extends": "RTDB.Query.OuterJoin.nullExtends",
-      "pushes_into": "RTDB.Query.OuterJoin.pushesInto"
+      "pushes_into": "RTDB.Query.OuterJoin.pushesInto",
+      "condition_pushes_into": "RTDB.Query.OuterJoin.conditionPushesInto"
     }
   },
   "cold_image_reference": {

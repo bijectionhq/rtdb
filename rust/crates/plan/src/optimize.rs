@@ -713,6 +713,14 @@ fn preserved(kind: JoinKind) -> Preserved {
     }
 }
 
+/// The sides whose rows the join emits even where its condition fails. An anti join emits exactly such left rows.
+fn kept_whole(kind: JoinKind) -> Preserved {
+    match kind {
+        JoinKind::Anti => Preserved::Left,
+        _ => preserved(kind),
+    }
+}
+
 fn conjuncts(predicate: Expr) -> Vec<Expr> {
     let mut atoms = Vec::new();
     let mut pending = vec![predicate];
@@ -1139,14 +1147,10 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
     if condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile()) {
         return Ok(Arc::new(Relation::join(left, right, kind, condition)?));
     }
-    let (push_left, push_right) = match kind {
-        JoinKind::Inner | JoinKind::Semi => (true, true),
-        JoinKind::Left | JoinKind::Anti => (false, true),
-        JoinKind::Right => (true, false),
-        // A single join stops at its second match. Pushing a predicate into
-        // the build would evaluate rows beyond that decision.
-        JoinKind::Full | JoinKind::Cross | JoinKind::Single => (false, false),
-    };
+    // A single join stops at its second match. Pushing a predicate into
+    // the build would evaluate rows beyond that decision.
+    let pushes = |left| kind != JoinKind::Single && join_push::condition_pushes_into(kept_whole(kind), left);
+    let (push_left, push_right) = (pushes(true), pushes(false));
     let mut atoms = condition.map_or_else(Vec::new, conjuncts);
     if kind == JoinKind::Inner && !has_volatile_input(&left) && !has_volatile_input(&right) {
         let mut known = atoms.clone();

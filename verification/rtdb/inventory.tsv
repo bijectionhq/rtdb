@@ -48,8 +48,8 @@ rust/crates/value/src/key_order.rs	key_order	verus	keep	r-w4-query	RTDB.Query.Re
 rust/crates/value/src/order.rs	key_order	verus	keep	r-w4-query	RTDB.Query.Relational byRank/byAbsence/directed, ranked/sorted refl and swap (link key_order)	design	active
 rust/crates/query-operators/src/join_sides.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join, inFamily (reader_family discharges equal_keys_share_buckets' ranks) (link join_sides)	design	active
 rust/crates/query-operators/src/batch_join.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join (link join_sides)	design	active
-rust/crates/plan/src/join_push.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
-rust/crates/plan/src/optimize.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
+rust/crates/plan/src/join_push.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
+rust/crates/plan/src/optimize.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
 rust/crates/value/src/scalar_order.rs	scalar_order	verus	keep	r-w4-query	RTDB.Query.Relational byValue/boolOrder/Ordering.then, refl and swap per family; RTDB.Query.Binary64 intFloat (integral: the integer a double equals) (link scalar_order)	design	active
 rust/crates/value/src/order.rs	scalar_order	verus	keep	r-w4-query	RTDB.Query.Relational byValue/boolOrder/Ordering.then, refl and swap per family (link scalar_order)	design	active
 rust/crates/value/src/float_bits.rs	scalar_order	verus	keep	r-w4-query	RTDB.Query.Relational keyRelation/sqlRelation and numeric_coarsens_key over float_bits numeric_key (the binary64 order)	design	active
@@ -707,10 +707,10 @@ verification/verus/join_sides/area.json	-	verus	keep	r-w4-query	RTDB.Query.Outer
 verification/verus/join_sides/area.json	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join (link join_sides)	design	active
 verification/verus/join_sides/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join (link join_sides)	design	active
 verification/verus/join_sides/proof.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join (link join_sides)	design	active
-verification/verus/join_push/area.json	-	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
-verification/verus/join_push/area.json	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
-verification/verus/join_push/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
-verification/verus/join_push/proof.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
+verification/verus/join_push/area.json	-	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
+verification/verus/join_push/area.json	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
+verification/verus/join_push/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
+verification/verus/join_push/proof.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, pushes_into_left, select_pushes_into_carried (link join_push)	design	active
 verification/verus/scalar_order/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational byValue/boolOrder/Ordering.then, refl and swap per family (link scalar_order)	design	active
 verification/verus/scalar_order/area.json	scalar_order	verus	keep	r-w4-query	RTDB.Query.Relational byValue/boolOrder/Ordering.then, refl and swap per family (link scalar_order)	design	active
 verification/verus/scalar_order/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational byValue/boolOrder/Ordering.then, refl and swap per family (link scalar_order)	design	active

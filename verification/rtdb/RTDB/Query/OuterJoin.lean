@@ -326,6 +326,12 @@ def nullExtends : Preserved → Bool → Bool
 /-- Whether a selection on the left side (`true`) or on the right side moves below the join. -/
 def pushesInto (preserved : Preserved) (left : Bool) : Bool := !nullExtends preserved left
 
+/-- Whether a conjunct of the join's condition that reads only the left side (`true`) or only the right side moves into
+that side: the join must not keep the side whole, so it never extends the opposite one. Rust
+`join_push::condition_pushes_into` (link area `join_push`). `Semantics.on_left_moves_iff` and
+`Semantics.on_right_moves_iff` state that it allows exactly the sound moves. -/
+def conditionPushesInto (preserved : Preserved) (left : Bool) : Bool := pushesInto preserved !left
+
 /-- A selection on the left side moves below exactly the joins that never extend the left side. -/
 theorem pushes_into_left (preserved : Preserved) :
     pushesInto preserved true = true ↔ (preserved = .neither ∨ preserved = .left) := by

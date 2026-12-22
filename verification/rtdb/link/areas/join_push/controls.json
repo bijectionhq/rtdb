@@ -19,5 +19,12 @@
     "find": "    !null_extends(preserved, left)\n}",
     "replace": "    null_extends(preserved, left)\n}",
     "theorem": "link_pushes_into"
+  },
+  {
+    "name": "condition_filters_the_kept_side",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "    pushes_into(preserved, !left)\n}",
+    "replace": "    pushes_into(preserved, left)\n}",
+    "theorem": "link_condition_pushes_into"
   }
 ]

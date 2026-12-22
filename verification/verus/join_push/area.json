@@ -1,5 +1,5 @@
 {
-  "summary": "A selection on one side moves below a join exactly when the join never extends that side with NULL: pushes_into is the negation of null_extends, which follows the sides the join keeps whole.",
+  "summary": "A selection on one side moves below a join exactly when the join never extends that side with NULL: pushes_into is the negation of null_extends, which follows the sides the join keeps whole, and a conjunct of the join's condition moves into a side exactly when the join does not keep that side whole.",
   "caller_sources": [
     "rust/crates/plan/src/optimize.rs"
   ],
@@ -10,7 +10,8 @@
   ],
   "required_functions": {
     "proof::production::null_extends": "rust/crates/plan/src/join_push.rs",
-    "proof::production::pushes_into": "rust/crates/plan/src/join_push.rs"
+    "proof::production::pushes_into": "rust/crates/plan/src/join_push.rs",
+    "proof::production::condition_pushes_into": "rust/crates/plan/src/join_push.rs"
   },
   "controls": {
     "left_join_extends_left": {
@@ -60,6 +61,23 @@
         {
           "file": "rust/crates/plan/src/join_push.rs",
           "function": "pushes_into",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "condition_filters_the_kept_side": {
+      "defect": "A conjunct of the join's condition filters the side the join keeps whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    pushes_into(preserved, !left)\n}",
+          "replace": "    pushes_into(preserved, left)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "condition_pushes_into",
           "category": "postcondition not satisfied"
         }
       ]

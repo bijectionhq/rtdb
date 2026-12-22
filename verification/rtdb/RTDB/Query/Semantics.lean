@@ -33,7 +33,8 @@ Grouping and `DISTINCT` compare keys by `=`, so a key stands for its class under
 namespace RTDB.Query.Semantics
 
 open RTDB.Query.Relational
-open RTDB.Query.OuterJoin (leftJoin matchFor semiJoin antiJoin matched keepsMember Preserved pushesInto)
+open RTDB.Query.OuterJoin (leftJoin matchFor semiJoin antiJoin matched keepsMember Preserved pushesInto
+  conditionPushesInto)
 
 /-! ## Equality of answers -/
 
@@ -394,10 +395,11 @@ end Inner
 /-! ### Which conjuncts move below which join
 
 One statement for all four row-keeping joins. A `WHERE` conjunct on one side moves below the join exactly when
-`pushesInto` says so, and an `ON` conjunct on one side moves into it exactly when `pushesInto` allows the *other* side.
-`pushesInto` is the decision of Rust `join_push::pushes_into` (Verus area and link area `join_push`), which the
-selection rule consults. The table in `optimize.rs` `join` that places `ON` conjuncts is written out in Rust and has no
-link: `on_left_moves_iff` and `on_right_moves_iff` are the law it should satisfy for the kinds here. -/
+`pushesInto` says so, and an `ON` conjunct on one side moves into it exactly when `conditionPushesInto` does, which is
+`pushesInto` for the *other* side. They are the decisions of Rust `join_push::pushes_into` and
+`join_push::condition_pushes_into` (Verus area and link area `join_push`), which `optimize.rs` `select_at` and `join`
+consult. `optimize.rs` reads a semi join as keeping neither side (`semi_on_left`, `matched_on_right`) and, for its
+condition, an anti join as keeping the left one (`matched_on_right`, `anti_keeps_a_failed_condition`). -/
 
 section Kept
 
@@ -478,7 +480,7 @@ theorem where_right_moves_iff (kept : Preserved) : WhereRightMoves kept ↔ push
           (fun b a => on a b) (fun b => p (some b)) r l)))
     | both => exact absurd allowed (by decide)
 
-theorem on_left_moves_iff (kept : Preserved) : OnLeftMoves kept ↔ pushesInto kept false = true := by
+theorem on_left_moves_iff (kept : Preserved) : OnLeftMoves kept ↔ conditionPushesInto kept true = true := by
   constructor
   · intro moves
     have h := moves Unit Unit (fun _ => some false) always [()] [()]
@@ -499,7 +501,7 @@ theorem on_left_moves_iff (kept : Preserved) : OnLeftMoves kept ↔ pushesInto k
         (RTDB.Query.OuterJoin.unpreserved_side_on_filters_before_left_join (fun b a => on a b) p r l))
     | both => exact absurd allowed (by decide)
 
-theorem on_right_moves_iff (kept : Preserved) : OnRightMoves kept ↔ pushesInto kept true = true := by
+theorem on_right_moves_iff (kept : Preserved) : OnRightMoves kept ↔ conditionPushesInto kept false = true := by
   constructor
   · intro moves
     have h := moves Unit Unit (fun _ => some false) always [()] [()]
@@ -558,6 +560,34 @@ theorem matched_on_right (on : α → β → Truth) (p : β → Truth) (a : α) 
     show admits (conj (on a b) (p b)) = true
     rw [admits_conj, Bool.and_eq_true]
     exact ⟨t, kept.2⟩
+
+/-- A semi join's conjunct on the emitted side filters that side. -/
+theorem semi_on_left (p : α → Truth) (on : α → β → Truth) (r : List β) (l : List α) :
+    semiJoin (fun a b => conj (on a b) (p a)) l r = semiJoin on (select p l) r := by
+  unfold semiJoin select
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro a _
+  show matched (fun a b => conj (on a b) (p a)) a r = (matched on a r && admits (p a))
+  rw [Bool.eq_iff_iff, Bool.and_eq_true]
+  unfold matched
+  rw [List.any_eq_true, List.any_eq_true]
+  constructor
+  · rintro ⟨b, hb, t⟩
+    have t : admits (conj (on a b) (p a)) = true := t
+    rw [admits_conj, Bool.and_eq_true] at t
+    exact ⟨⟨b, hb, t.1⟩, t.2⟩
+  · rintro ⟨⟨b, hb, t⟩, h⟩
+    refine ⟨b, hb, ?_⟩
+    show admits (conj (on a b) (p a)) = true
+    rw [admits_conj, Bool.and_eq_true]
+    exact ⟨t, h⟩
+
+/-- An anti join emits the left rows its condition rejects, so a conjunct on that side must not filter it. -/
+theorem anti_keeps_a_failed_condition :
+    antiJoin (fun (_ _ : Unit) => conj (some true) (some false)) [()] [()] = [()] ∧
+      antiJoin (fun (_ _ : Unit) => some true) (select (fun _ => some false) [()]) [()] = [] := by
+  decide
 
 /-- The mark of a row: SQL's `ANY` over its comparisons, false over none. Rust `RelationNode::Mark`. -/
 def markOf (on : α → β → Truth) (a : α) : List β → Truth
@@ -973,6 +1003,7 @@ end Slice
 #print axioms where_right_moves_iff
 #print axioms on_left_moves_iff
 #print axioms on_right_moves_iff
+#print axioms semi_on_left
 #print axioms mark_is_semi
 #print axioms left_is_inner
 #print axioms distinct_same
