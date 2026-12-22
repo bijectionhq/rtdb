@@ -5180,7 +5180,7 @@ mod suspension;
 
 /// `db_id`'s root objects, oldest first, with the published position and top digest each names.
 async fn root_objects(cell: &Cell, db_id: Uuid) -> Vec<(rtdb_blob::key::ObjectKey, u64, [u8; 32])> {
-    rtdb_fold_persisted::durable_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
+    rtdb_fold_persisted::durable_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root.unwrap() {
         rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
         _ => None,
     }).collect()

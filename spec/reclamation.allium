@@ -858,6 +858,7 @@ rule CollectUnreachableObjects {
     -- A stale close defers removal. Deletion never takes a replacement sample after those reads.
     -- A root is withdrawn while its object is listed, or an upload of it can still land, and the register neither holds nor supersedes it. No file of a live database that a withdrawn root names is deleted.
     -- The name of a root object gives the root's position and catalog, so an object that cannot be read or decoded still says which root is withdrawn. Such an object is deleted by its name once its upload claim ends, and it stops no pass and no recovery.
+    -- A search for evidence passes over a root object that does not open and takes the next one that answers, which can only be lower. Where none answers it is refused. A damaged object is never taken as absent: a disposal still counts it as stored, retires it by its name and certifies nothing from it, and an erase takes nothing from it as proved. A replay base and a durable point are refused instead, since the log below the damaged root may be gone.
     -- A withdrawn root whose catalog cannot be read could name any file. Collection reports it, and files wait until its object goes, which is at the end of its upload claim.
     -- An upload claims its root object, then writes it only while the register holds the root under no later epoch.
     -- A released root therefore loses its object before the files it names, and a root staged again after a release has all of them.

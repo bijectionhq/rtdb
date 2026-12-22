@@ -1517,6 +1517,57 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(super::visible_docs(&woken).await, 1);
 }
 
+/// A restore's record takes no path of the writer's own groups, so the image must stand on that record's packet before a root
+/// is cut there. Both restores cut one at once, and a writer woken on the restored head cuts again with nothing appended.
+#[tokio::test]
+async fn a_root_cut_right_after_a_restore_names_the_restores_own_packet() {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+    use rtdb_log::segment_log::ImageEnd;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
+    writer.forks().restore_to(first.system_time).await.unwrap();
+    let at = Lsn(writer.head().meta.restores().last().unwrap().at);
+    let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    assert!(checkpoint.through >= at, "the restore's own root covers its record");
+    let held = handle.segments.seal_holding(&segment(&handle).await, checkpoint.through).await.unwrap();
+    assert_eq!((held.last, held.chain), (checkpoint.through, checkpoint.chain));
+
+    let kept = writer.apply_transaction(&put(3, 3, "kept by the parked restore")).await.unwrap();
+    writer.apply_transaction(&put(4, 4, "undone by the parked restore")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
+        pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let to = rtdb_value::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let (restored, recorded) = restorer.forks().restore_cold_cut(&handle, to, base.version, scope, None, None).await.unwrap();
+    let at = restored.value.recorded();
+    assert_eq!(recorded.unwrap().restore.at, at.0);
+    let checkpoint = restored.value.checkpoint().expect("a restored head keeps its certified root").clone();
+    let ImageEnd::Packet(end) = restorer.state().consumed() else { panic!("the image stands on the restore's packet") };
+    assert_eq!(end.last(), at);
+    assert!(end.admits(&checkpoint));
+    let mut other = checkpoint.clone();
+    other.chain[0] ^= 1;
+    assert!(!end.admits(&other), "a root over another chain is not this image");
+
+    let mut woken = wake(&cell, &handle, restored).await;
+    assert_eq!(super::visible_docs(&woken).await, 2);
+    let again = woken.seat_lifecycle().park_cold().await.unwrap();
+    assert!(again.root.through >= at);
+    let again = woken.seat_lifecycle().seal_parked(again).await.unwrap();
+    assert_eq!(super::visible_docs(&wake(&cell, &handle, again).await).await, 2, "neither undone row returns");
+}
+
 /// A restore registers its root after its seal, as a park does. A register that covers a cut past that root must refuse
 /// the restore before its record, or every retry would meet the refusal with the head already sealed.
 #[tokio::test]
@@ -6405,7 +6456,7 @@ async fn a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment(
     assert_eq!(handover.as_ref().map(|checkpoint| checkpoint.through.0), Some(published.0),
         "the roll hands over the published root, not the newer one whose RootPublish never landed");
     let images: Vec<_> = rtdb_fold_persisted::durable_roots::root_images(cell.store.as_ref(), DATABASE).await.unwrap()
-        .into_iter().filter(|(_, image)| image.through == head).collect();
+        .into_iter().map(|(key, image)| (key, image.unwrap())).filter(|(_, image)| image.through == head).collect();
     assert_eq!(images.len(), 2);
     assert_eq!(images[0].1.root, images[1].1.root);
     assert_ne!(images[0].1.basis, images[1].1.basis);

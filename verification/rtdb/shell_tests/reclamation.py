@@ -1186,7 +1186,10 @@ class ReclamationShellTests(ShellCase):
              "self.certified.project(after, end.max(self.sealed_through))",
              "self.certified.project(self.certified.certified_prefix, self.certified.certified_prefix)"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
-             "Some(ColdRoot::Root(root)) => Some(root.through.0),", "Some(ColdRoot::Root(_)) => Some(u64::MAX),"),
+             "Some(Ok(ColdRoot::Root(root))) => Some(root.through.0),", "Some(Ok(ColdRoot::Root(_))) => Some(u64::MAX),"),
+            ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
+             "Some(Ok(ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | Err(_)) => Some(0),",
+             "Some(Ok(ColdRoot::Empty { .. } | ColdRoot::Imported(_))) => Some(0),\n            Some(Err(_)) => None,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
@@ -1219,12 +1222,14 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reverse-birth", root_law, original, (replacement,))
 
-        placed_law = "root object loading aborts on missing or corrupt roots"
-        self.check_rejected_replacements(
-            "reverse-birth", placed_law,
-            "let image = RootObject::stored(db, &key, &store.read_object(&key, ObjectRead::Whole).await?)?;",
-            ("let Ok(bytes) = store.read_object(&key, ObjectRead::Whole).await else { continue }; let Ok(image) = RootObject::decode(&bytes).and_then(|o| o.image()) else { continue };",),
-        )
+        placed_law = "root object loading keeps the place of a missing or corrupt root"
+        for original, replacement in (
+            ("Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Err(error.into()),",
+             "Err(rtdb_blob::error::Error::MissingObject(_)) => continue,"),
+            ("Ok(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),",
+             "Ok(bytes) => match RootObject::stored(db, &key, &bytes) { Ok(image) => Ok(image), Err(_) => continue },"),
+        ):
+            self.check_rejected_replacements("reverse-birth", placed_law, original, (replacement,))
         ranking_keeps = "root ranking keeps registered, fork-edge, birth-referenced and claimed roots"
         for original in (
             "coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest)))",

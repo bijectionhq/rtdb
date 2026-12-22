@@ -3423,7 +3423,7 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
     let marks = cell.storage.masking_marks().cloned().unwrap();
     let rooted = durable_roots::root_objects(store, DATABASE).await.unwrap().into_iter()
-        .filter_map(|(_, root)| match root { ColdRoot::Root(root) => Some(root.through.0), _ => None })
+        .filter_map(|(_, root)| match root.unwrap() { ColdRoot::Root(root) => Some(root.through.0), _ => None })
         .max().expect("the root the fork was cut from");
     let position = *erase_ledger::listed(store, "test", DATABASE).await.unwrap().last().expect("the entry precedes the mark");
     assert!(position > rooted, "the owed erase stands above the root");
@@ -3728,7 +3728,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     let storage = cell.erasure();
     let store = cell.store.as_ref();
     for (key, root) in durable_roots::root_objects(store, DATABASE).await.unwrap() {
-        if matches!(root, ColdRoot::Root(root) if root.through.0 == end) { cell.lose(&key).await; }
+        if matches!(root, Ok(ColdRoot::Root(root)) if root.through.0 == end) { cell.lose(&key).await; }
     }
     let manifest = rtdb_blob::key::ObjectKey::new(format!(
         "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
@@ -3792,7 +3792,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     // The root object folding the generations through the end is gone, and the archive seals nothing past the newest
     // root left, so the dropped range has an uncertified gap.
     for (key, root) in durable_roots::root_objects(store, DATABASE).await.unwrap() {
-        if matches!(root, ColdRoot::Root(root) if root.through.0 == end) {
+        if matches!(root, Ok(ColdRoot::Root(root)) if root.through.0 == end) {
             cell.lose(&key).await;
         }
     }

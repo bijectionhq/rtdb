@@ -2778,7 +2778,8 @@ impl Reclamation<'_> {
             refuse_owner_references(store, db_id).await?;
             let mut retired = self.ended_reach(db_id).await?;
             if include_root_objects {
-                retired.extend(durable_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
+                // By name: an object that does not open is retired with the others.
+                retired.extend(durable_roots::root_keys(store, db_id).await?);
             }
             let record = FinalRetirement::from_keys(db_id, ending, retired)?;
             records.write_final_retirement(&record).await?;

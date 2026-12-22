@@ -46,12 +46,13 @@ pub(crate) struct StoredGenerations {
 }
 
 impl StoredGenerations {
-    /// Reads `database`'s newest stored root object and its seal archive manifest.
+    /// Reads `database`'s newest stored root object that opens and its seal archive manifest.
     pub(crate) async fn read(store: &UnitStore, domain: &str, database: Uuid) -> Result<Self> {
-        let rooted = match durable_roots::newest_cold(store, database).await? {
-            Some(ColdRoot::Root(root)) => Some(root.through.0),
-            Some(ColdRoot::Fork(fork)) => Some(fork.at),
-            Some(ColdRoot::Empty { .. } | ColdRoot::Imported(_)) => Some(0),
+        let rooted = match durable_roots::newest_readable(store, database).await? {
+            Some(Ok(ColdRoot::Root(root))) => Some(root.through.0),
+            Some(Ok(ColdRoot::Fork(fork))) => Some(fork.at),
+            // Root objects that do not open are still stored, and they certify no generation.
+            Some(Ok(ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | Err(_)) => Some(0),
             None => None,
         };
         let (retired_through, packs) = Archive::new(store, domain, database, logkeeper_contract::Replication::Standard).certified_ranges().await?;

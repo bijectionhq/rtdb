@@ -168,7 +168,7 @@ impl RootFetch for StoredRoots<'_> {
 async fn stored(store: &UnitStore, key: &RootReference) -> Result<Option<FetchedRoot>> {
     let id = Uuid::from_u128(key.db.db.0);
     let keys = object_keys_at(store, id, key.through).await?;
-    let image = select_image(store, id, keys, Some(RootNamed::Checkpoint(key)), None).await?;
+    let image = select_image(store, id, keys, Some(RootNamed::Checkpoint(key))).await?;
     image.map(|image| checkpoint_root(&key.db, &image)
         .ok_or_else(|| super::malformed("invalid stored checkpoint image"))).transpose()
 }

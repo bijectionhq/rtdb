@@ -1290,6 +1290,8 @@ pub enum RootNamed<'a> {
     Checkpoint(&'a logkeeper_contract::RootReference),
     Catalog([u8; 32]),
     Publication(&'a RootPublish),
+    /// Any image that carries a checkpoint.
+    Checkpointed,
 }
 
 impl RootNamed<'_> {
@@ -1300,6 +1302,7 @@ impl RootNamed<'_> {
             Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root)
                 if root.root_publish.through.0 == image.through.0 && root.root_publish.root == digest),
             Self::Publication(publish) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish == *publish),
+            Self::Checkpointed => image.basis.checkpoint().is_some(),
         })
     }
 }
@@ -1369,7 +1372,7 @@ async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(
         let selector = register.as_ref().and_then(|r| r.publication((through, digest))).and_then(|entry| entry.object())
             .map_or(catalog, RootNamed::Object);
         let keys = object_keys_at(store, db, Lsn(through)).await?;
-        let Some(image) = select_image(store, db, keys, Some(selector), None).await? else {
+        let Some(image) = select_image(store, db, keys, Some(selector)).await? else {
             if owned_roots(store, db).await?.0.iter().any(|root| (root.through, root.digest) == (through, digest)) {
                 return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, format!(
                     "{db} owns the root at {through} that a fork may be born from, but its root object cannot be read; \
@@ -1411,7 +1414,7 @@ pub async fn newest_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdIma
 /// highest position, and at it the newest publisher's.
 pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
     let keys = root_keys_through(store, db, through).await?;
-    select_image(store, db, keys, None, None).await
+    select_image(store, db, keys, None).await
 }
 
 /// The newest root object of `db` at or below `through` that recovery may replay from: a root the register still
@@ -1421,10 +1424,13 @@ pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<
 ///
 /// The listing precedes the register read. A writer registers a root before it writes the object, so a listed root
 /// the register lacks was released.
+///
+/// A damaged object above the base is refused and not passed over: the log an older root needs may be gone.
 pub async fn newest_replay_base(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
     let keys = root_keys_through(store, db, through).await?;
     let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db).await?;
-    select_image(store, db, keys, None, register.as_ref()).await
+    let Selected { image, damaged } = select_listed(store, db, keys, None, register.as_ref()).await?;
+    damaged.map_or(Ok(image), Err)
 }
 
 /// The listed root keys of `db` at or below `through`, newest position first and at one position the newest publisher's.
@@ -1438,7 +1444,7 @@ async fn root_keys_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) ->
 /// The root object of `db` at `through` that `named` names, with its basis.
 pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed<'_>) -> Result<ColdImage> {
     let keys = object_keys_at(store, db, through).await?;
-    if let Some(image) = select_image(store, db, keys, Some(named), None).await? {
+    if let Some(image) = select_image(store, db, keys, Some(named)).await? {
         return Ok(image);
     }
     Err(rtdb_blob::error::Error::MissingObject(position_prefix(db, through)?.as_str().to_owned()).into())
@@ -1452,12 +1458,31 @@ fn sealed(image: &ColdImage) -> bool {
     image.basis.checkpoint().is_some_and(|checkpoint| matches!(checkpoint.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. }))
 }
 
+/// What a search of listed root objects found. An object that does not open is no answer, and it is not absent either.
+struct Selected {
+    image: Option<ColdImage>,
+    /// Why the newest object that did not open was passed over.
+    damaged: Option<Anomaly>,
+}
+
+/// The image [`select_listed`] finds among all of `keys`. A damaged object is refused unless another object answers.
+async fn select_image(
+    store: &UnitStore, db: Uuid, keys: Vec<ObjectKey>, named: Option<RootNamed<'_>>,
+) -> Result<Option<ColdImage>> {
+    match select_listed(store, db, keys, named, None).await? {
+        Selected { image: Some(image), .. } => Ok(Some(image)),
+        Selected { damaged: Some(error), .. } => Err(error),
+        Selected { .. } => Ok(None),
+    }
+}
+
 /// Keys arrive newest first. Only the matching publisher's siblings can supersede its committed checkpoint.
 /// `held` skips every root it no longer supplies. A birth root has no root of this database to release.
-async fn select_image(
+async fn select_listed(
     store: &UnitStore, db: Uuid, keys: Vec<ObjectKey>, named: Option<RootNamed<'_>>, held: Option<&RootRegister>,
-) -> Result<Option<ColdImage>> {
+) -> Result<Selected> {
     let mut selected: Option<(ObjectKey, ColdImage)> = None;
+    let mut damaged = None;
     for key in keys {
         if selected.as_ref().is_some_and(|(best, _)| publication_prefix(best) != publication_prefix(&key)) {
             break;
@@ -1466,20 +1491,32 @@ async fn select_image(
         if let Some(held) = held && root_key_identity(db, &key).is_some_and(|root| !held.supplies(root)) {
             continue;
         }
-        let image = match store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => RootObject::stored(db, &key, &bytes)?,
+        let opened = match store.read_object(&key, ObjectRead::Whole).await {
+            Ok(bytes) => RootObject::stored(db, &key, &bytes),
             Err(rtdb_blob::error::Error::MissingObject(_)) if named.is_some() => continue,
             Err(error) => return Err(error.into()),
+        };
+        let image = match opened {
+            Ok(image) => image,
+            Err(error) => {
+                warn_damaged(db, &key, &error);
+                damaged.get_or_insert(error);
+                continue;
+            }
         };
         if let Some(named) = named && !named.names(&image)? {
             continue;
         }
         if sealed(&image) {
-            return Ok(Some(image));
+            return Ok(Selected { image: Some(image), damaged });
         }
         selected.get_or_insert((key, image));
     }
-    Ok(selected.map(|(_, image)| image))
+    Ok(Selected { image: selected.map(|(_, image)| image), damaged })
+}
+
+fn warn_damaged(db: Uuid, key: &ObjectKey, error: &Anomaly) {
+    tracing::warn!(database = %db, object = %key, code = %error.code.name, "A root object does not open");
 }
 
 /// Root keys at this position, newest publisher first. A name from the
@@ -1511,9 +1548,18 @@ pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImag
     }
 }
 
-/// The newest root object of `db`, decoded: a root it cut, or the birth root it was created with.
+/// The newest root object of `db` that opens, decoded: a root it cut, or the birth root it was created with. `None` says
+/// that no object is listed, and an error inside `Some` that objects are and none opens. The position is a lower bound: a
+/// damaged object may stand above it.
+pub async fn newest_readable(store: &UnitStore, db: Uuid) -> Result<Option<Result<ColdRoot>>> {
+    let keys = root_keys_through(store, db, None).await?;
+    let Selected { image, damaged } = select_listed(store, db, keys, None, None).await?;
+    Ok(image.map(|image| image.decode()).or_else(|| damaged.map(Err)))
+}
+
+/// [`newest_readable`], refusing a database none of whose root objects opens.
 pub async fn newest_cold(store: &UnitStore, db: Uuid) -> Result<Option<ColdRoot>> {
-    newest_object(store, db).await?.map(|image| image.decode()).transpose()
+    newest_readable(store, db).await?.transpose()
 }
 
 /// The newest root `db` cut itself, found by one listing; `None` before its first.
@@ -1541,56 +1587,36 @@ pub async fn register_woken_root(
 
 /// The newest checkpoint any of `db`'s root objects carries, published or not: evidence that its cut committed, never
 /// a root a loss, a fork, a drop or a handover may rest on ([`durable_point`], [`publication::PublishedCheckpoint`]).
+/// Everything at or below any such checkpoint committed, so a damaged object above the one answered only makes the answer
+/// lower.
 pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Checkpoint>> {
-    let mut objects = root_images(store, db).await?;
-    objects.reverse();
-    Ok(objects.into_iter().find_map(|(_, image)| image.basis.checkpoint().cloned()))
+    let keys = root_keys_through(store, db, None).await?;
+    let image = select_image(store, db, keys, Some(RootNamed::Checkpointed)).await?;
+    Ok(image.and_then(|image| image.basis.checkpoint().cloned()))
 }
 
-pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<u64>> {
-    let prefix = roots_prefix_key(db)?;
-    let mut after = None;
-    let mut oldest = None;
-    loop {
-        let page = store.list_page(&prefix, after.as_ref(), 128).await?;
-        for entry in page.entries {
-            require_root_key(db, &entry.key)?;
-            if oldest.as_ref().is_none_or(|key| &entry.key < key) {
-                oldest = Some(entry.key);
-            }
-        }
-        let Some(next) = page.next else { break };
-        after = Some(next);
-    }
-    let Some(oldest) = oldest else { return Ok(None) };
-    let bytes = match store.read_object(&oldest, ObjectRead::Fresh).await {
-        Ok(bytes) => bytes,
-        Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(Some(0)),
-        Err(error) => return Err(error.into()),
-    };
-    Ok(Some(match RootObject::stored(db, &oldest, &bytes)?.decode()? {
-        ColdRoot::Root(root) => root.root_publish.through.0,
-        ColdRoot::Fork(fork) => fork.at,
-        ColdRoot::Empty { .. } | ColdRoot::Imported(_) => 0,
-    }))
-}
-
-/// Every root object of `db`, oldest first, with its basis.
-pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdImage)>> {
+/// Every listed root object of `db`, oldest first, with its basis. An object that is gone or does not open keeps its place
+/// with the reason, so a caller sees that it knows nothing of that root.
+pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, Result<ColdImage>)>> {
     let keys = root_keys(store, db).await?;
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
-        let image = RootObject::stored(db, &key, &store.read_object(&key, ObjectRead::Whole).await?)?;
+        let image = match store.read_object(&key, ObjectRead::Whole).await {
+            Ok(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),
+            Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Err(error.into()),
+            Err(error) => return Err(error.into()),
+        };
         objects.push((key, image));
     }
+    let sealed = |image: &Result<ColdImage>| image.as_ref().is_ok_and(sealed);
     objects.sort_by(|(a, left), (b, right)| publication_prefix(a).cmp(publication_prefix(b))
         .then_with(|| sealed(left).cmp(&sealed(right))).then_with(|| a.as_str().cmp(b.as_str())));
     Ok(objects)
 }
 
-/// Every root object of `db`, oldest first, decoded.
-pub async fn root_objects(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdRoot)>> {
-    root_images(store, db).await?.into_iter().map(|(key, image)| Ok((key, image.decode()?))).collect()
+/// [`root_images`], decoded.
+pub async fn root_objects(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, Result<ColdRoot>)>> {
+    Ok(root_images(store, db).await?.into_iter().map(|(key, image)| (key, image.and_then(|image| image.decode()))).collect())
 }
 
 /// The publication a root's body ends with. Another build's fold encoder keeps its own refusal.
@@ -2155,7 +2181,7 @@ pub(crate) mod tests {
         refused(object_keys_at(store.as_ref(), db, Lsn(9)).await.unwrap_err());
         refused(object_at(store.as_ref(), db, Lsn(9), RootNamed::Object([9; 32])).await.unwrap_err());
         refused(root_images(store.as_ref(), db).await.unwrap_err());
-        refused(oldest_root_position(store.as_ref(), db).await.unwrap_err());
+        refused(newest_checkpoint(store.as_ref(), db).await.unwrap_err());
         assert!(newest_object(store.as_ref(), Uuid::from_u128(2)).await.unwrap().is_none(), "another database has no such name");
     }
 
@@ -2730,6 +2756,33 @@ pub(crate) mod tests {
             assert_eq!((found.through, found.catalog().unwrap()), (Lsn(4), [3; 32]));
             records.write_root_register(db, 1, [(4, [3; 32])], Some((7, [8; 32]))).await.unwrap();
             assert!(newest_replay_base(store, db, None).await.is_err(), "a supplied root that cannot be read is refused, not skipped");
+        }
+
+        /// One damaged object hides no other root, and it is never taken as absent.
+        #[tokio::test]
+        async fn a_damaged_root_object_stops_no_search_that_another_root_answers() {
+            use crate::durable_roots::{newest_checkpoint, newest_cold, newest_readable, publication, root_objects};
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = seven_records(db).await;
+            let store = store.as_ref();
+            let damaged = root_key(db, Lsn(7), 1, [8; 32], b"whole").unwrap();
+            store.put(&damaged, Bytes::from_static(b"damaged")).await.unwrap();
+            assert!(newest_readable(store, db).await.unwrap().is_some_and(|root| root.is_err()), "a damaged root is listed");
+            assert!(newest_cold(store, db).await.is_err());
+            assert!(newest_checkpoint(store, db).await.is_err(), "no other root answers");
+            assert!(newest_readable(store, Uuid::from_u128(2)).await.unwrap().is_none());
+
+            let base = root_at(4, 3);
+            publication::put_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
+            assert_eq!(newest_checkpoint(store, db).await.unwrap().map(|checkpoint| checkpoint.through), Some(Lsn(4)));
+            assert_eq!(newest_cold(store, db).await.unwrap(), Some(ColdRoot::Root(base.clone())));
+            assert!(crate::durable_roots::newest_replay_base(store, db, None).await.is_err(), "no replay starts below a damaged root");
+            assert!(crate::durable_roots::newest_replay_base(store, db, Some(Lsn(4))).await.unwrap().is_some());
+            let listed = root_objects(store, db).await.unwrap();
+            assert_eq!(listed.len(), 2);
+            assert!(matches!(&listed[0].1, Ok(ColdRoot::Root(root)) if *root == base));
+            assert!(listed[1].0 == damaged && listed[1].1.is_err(), "the damaged object keeps its place");
         }
 
         /// An empty birth names no database, so only the digest tells one database's from another's.

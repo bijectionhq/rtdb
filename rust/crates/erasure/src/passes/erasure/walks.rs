@@ -156,7 +156,8 @@ impl Collector {
 
         let store = self.storage.store();
         let database = member.database;
-        let settled: BTreeSet<_> = durable_roots::root_objects(store, database).await?.into_iter().filter_map(|(_, root)| match root {
+        // A root whose object does not open is not settled, so it proves nothing for the erase.
+        let settled: BTreeSet<_> = durable_roots::root_objects(store, database).await?.into_iter().filter_map(|(_, root)| match root.ok()? {
             ColdRoot::Root(root) if root.owed.is_empty() => Some((root.root_publish.through.0, root.root_publish.root)),
             _ => None,
         }).collect();

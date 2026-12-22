@@ -168,11 +168,12 @@ impl Collector {
         Ok(through)
     }
 
-    /// The lowest published root that bounds the frames of `member` the erase covers.
+    /// The lowest published root that bounds the frames of `member` the erase covers. One whose object does not open is
+    /// passed over: a higher root then bounds more frames, and with none the erase waits.
     async fn bounding_root(&self, member: Uuid, (issuer, position, t_e): (Uuid, u64, Timestamp)) -> Result<Option<BoundingRoot>> {
         let store = self.storage.store().as_ref();
         let published = super::super::collection::read_cut(store, member).await?.published;
-        let mut roots: Vec<_> = durable_roots::root_objects(store, member).await?.into_iter().filter_map(|(_, root)| match root {
+        let mut roots: Vec<_> = durable_roots::root_objects(store, member).await?.into_iter().filter_map(|(_, root)| match root.ok()? {
             ColdRoot::Root(root) if root.root_publish.t_through >= t_e
                 && published.contains(&(root.root_publish.through.0, root.root_publish.root)) =>
                 Some((root.root_publish.through.0, root.root_publish.t_through, root.root_publish.root)),
