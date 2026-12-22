@@ -68,10 +68,14 @@ pub struct LossEvidence {
     /// The lost keepers, by the ids the segment's genesis names its members by. How many lose a quorum is Logkeeper's
     /// to say, over the segment being lost and the log's replication ([`loss`]). A keeper's id lives and dies with its
     /// disk and key, so a named keeper never answers again for any segment, and one that does refutes the evidence.
+    /// Stored as hexadecimal text: the terminal record is an untagged JSON enum, and serde cannot hold an integer above 64
+    /// bits while it chooses the variant.
+    #[serde(with = "keeper_ids")]
     pub keepers: Vec<u128>,
     /// Every member of the segment that the lost one replaced, when that segment is lost as well and no checkpoint
     /// covers its end. Empty otherwise. Naming them gives up its records above the newest checkpoint, which were
     /// acknowledged. All are named, since one that is left can still supply those records ([`Self::gives_up_replaced`]).
+    #[serde(with = "keeper_ids")]
     pub replaced: Vec<u128>,
     /// The terminated instances, as the cloud names them.
     pub terminated: Vec<String>,
@@ -79,6 +83,20 @@ pub struct LossEvidence {
     pub statement: String,
     /// The operator confirmed the termination, not just the loss of contact.
     pub confirmed: bool,
+}
+
+mod keeper_ids {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(ids: &[u128], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(ids.iter().map(|id| format!("{id:032x}")))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u128>, D::Error> {
+        Vec::<String>::deserialize(deserializer)?.iter()
+            .map(|id| u128::from_str_radix(id, 16).map_err(D::Error::custom))
+            .collect()
+    }
 }
 
 impl LossEvidence {

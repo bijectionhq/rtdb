@@ -105,10 +105,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.give_up_lost_restore(db, evidence).await
     }
 
-    async fn base_under_lost_restore(&self, db: Db) -> Result<Option<(u64, u64, Standing)>> {
+    async fn base_under_lost_restore(&self, db: Db, lost: Option<&crate::decide::LossEvidence>) -> Result<Option<(u64, u64, Standing)>> {
         let ledgers = LedgerReads::of(self.seats.opener());
-        Ok(self.heads.under_lost_restore(db, ledgers).await?
-            .map(|(_, base)| (base.version(), base.head.value.recorded().0, base.standing)))
+        Ok(self.heads.under_lost_restore(db, ledgers, lost).await?
+            .map(|(_, base, _)| (base.version(), base.head.value.recorded().0, base.standing)))
     }
 
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
@@ -208,9 +208,9 @@ impl HeadAuthority for NodeHeads {
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
                 self.heads.drop_selected(db, version, evidence, ledgers).await
             }
-            SealOp::DropUnderRestore { expected_version, evidence } => {
+            SealOp::DropUnderRestore { expected_version, evidence, lost } => {
                 self.seats.require_hold_drained(db).await?;
-                self.heads.drop_under_restore(db, expected_version, evidence, LedgerReads::of(self.seats.opener())).await
+                self.heads.drop_under_restore(db, expected_version, evidence, LedgerReads::of(self.seats.opener()), lost.as_ref()).await
             }
             SealOp::End { expected_version, decision } => {
                 self.seats.require_hold_drained(db).await?;

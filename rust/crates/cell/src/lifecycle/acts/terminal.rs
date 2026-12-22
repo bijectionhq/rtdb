@@ -79,17 +79,24 @@ pub(super) fn left_this_pool(error: &Anomaly) -> bool {
 impl LifecycleActs {
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
     /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
-    /// database is dropped only in [`DropScope::Quarantined`].
-    pub async fn drop_database(&self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
+    /// database is dropped only in [`DropScope::Quarantined`]. `lost` is the operator's evidence of lost keepers, which is
+    /// read only when a stamp hides the head and nobody can finish it.
+    pub async fn drop_database(
+        &self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope, lost: Option<LossEvidence>,
+    ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         let hidden = match self.heads.settle_standing_restore(db).await {
             Ok(()) => None,
-            // Nobody can finish the restore, so the Drop ends the parked head under it.
-            Err(unfinished) if unfinished.code == rtdb_erase_ledger::errors::ERASE_LEDGER => {
-                Some(self.heads.base_under_lost_restore(db).await?.ok_or(unfinished)?)
-            }
-            Err(error) => return Err(error),
+            // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
+            // fails proves nothing.
+            Err(unfinished) => match self.heads.base_under_lost_restore(db, lost.as_ref()).await {
+                Ok(Some(base)) => Some(base),
+                Ok(None) => return Err(unfinished),
+                Err(refused) if [rtdb_cell_records::errors::LOSS_EVIDENCE, rtdb_cell_records::errors::LOSS_REFUTED]
+                    .contains(&refused.code) => return Err(refused),
+                Err(unproven) => return Err(unfinished.with_context("unproven", unproven.code.name.into())),
+            },
         };
         let under_restore = hidden.is_some();
         let (version, lsn, current) = match hidden {
@@ -120,7 +127,7 @@ impl LifecycleActs {
             &standing,
             dropped.clone(),
             if under_restore {
-                SealOp::DropUnderRestore { expected_version: version, evidence }
+                SealOp::DropUnderRestore { expected_version: version, evidence, lost }
             } else {
                 SealOp::Drop { expected_version: version, standing: current, evidence }
             },

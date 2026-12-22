@@ -79,7 +79,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "an ordered drop without a writer epoch is refused before its receipt": "if let LifecycleRequest::Drop \\{ name, db, record, scope, \\.\\. \\} = &request \\{\\s*record\\.require_writer\\(\\)\\?;"
+        "an ordered drop without a writer epoch is refused before its receipt": "if let LifecycleRequest::Drop \\{ name, db, record, scope, lost, \\.\\. \\} = &request \\{\\s*record\\.require_writer\\(\\)\\?;"
       }
     },
     {

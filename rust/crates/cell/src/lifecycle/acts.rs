@@ -117,7 +117,8 @@ pub enum SealOp {
     Drop { expected_version: u64, standing: Standing, evidence: DropEvidence },
     /// Seal a Drop at the parked base under a restore that no writer can finish
     /// ([`HeadAuthority::base_under_lost_restore`]). The End takes the restore with it.
-    DropUnderRestore { expected_version: u64, evidence: DropEvidence },
+    /// `lost` is the operator's evidence that the keepers of a stamp's segment are lost.
+    DropUnderRestore { expected_version: u64, evidence: DropEvidence, lost: Option<LossEvidence> },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
     /// Restore the database to `target_position`, `Cold{R} -> Cold{R'}` once its writer has parked. `admitted` says that
@@ -350,9 +351,10 @@ pub trait HeadAuthority: Send + Sync {
     /// keepers, under the caller's turn. The head returns to the state before the restore. `false` when that segment is not
     /// lost, so that [`Self::settle_standing_restore`] can end the restore.
     async fn give_up_lost_restore(&self, db: Db, evidence: &LossEvidence) -> Result<bool>;
-    /// The version, position and `Standing` of the parked head under a committed restore, if an erase ledger that every writer
-    /// of `db` reads lost an entry, so that nobody can finish the restore. Only a Drop may go on from it. It writes nothing.
-    async fn base_under_lost_restore(&self, _db: Db) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
+    /// The version, position and `Standing` of the parked head under a committed restore that nobody can finish: an erase ledger
+    /// that every writer of `db` reads lost an entry, the restore's receipt is proven unreadable, or `lost` shows that a stamp
+    /// lost its keepers. Only a Drop may go on from it. It writes nothing.
+    async fn base_under_lost_restore(&self, _db: Db, _lost: Option<&LossEvidence>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
     /// The logical frontier, last commit and writer epoch of the recorded head at `expected`.
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.

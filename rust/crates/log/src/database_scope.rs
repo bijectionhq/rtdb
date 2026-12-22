@@ -986,6 +986,8 @@ pub struct HiddenBase {
     /// The parked head as it was before the restore, with its writer epoch, last seal and standing. All of it was read from
     /// the object that the End replaces.
     pub base: HeadObservation,
+    /// The restore's own head, read from the same object.
+    pub working: Versioned<Head>,
     /// Reads the base while the mark stands, and seals nothing but a terminal End.
     pub log: DatabaseLog,
 }
@@ -1800,10 +1802,11 @@ impl DatabaseLog {
     /// It asks no keeper and changes nothing.
     pub async fn hidden_base(&self) -> Result<Option<HiddenBase>> {
         let Some(registers) = &self.scoped_heads else { return Ok(None) };
-        let Some((retry, base, turn)) = registers.ending(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None) };
+        let Some((retry, base, working, turn)) = registers.ending(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None) };
         self.check_head(&base.head.value).map_err(crate::log_anomaly)?;
+        self.check_head(&working.value).map_err(crate::log_anomaly)?;
         let log = self.under(registers, turn).map_err(crate::log_anomaly)?;
-        Ok(Some(HiddenBase { retry, base, log }))
+        Ok(Some(HiddenBase { retry, base, working, log }))
     }
 
     /// This log with every head read and every seal under `turn`.

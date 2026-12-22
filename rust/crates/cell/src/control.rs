@@ -826,7 +826,10 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Drop { name, writer_epoch, holds } => {
+            Request::Drop { name, writer_epoch, holds, lost_keepers } => {
+                let lost = lost_keepers.map(|lost| LossEvidence::from_operator(
+                    lost.keepers, Vec::new(), lost.terminated, lost.statement, lost.confirmed,
+                )).transpose()?;
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Done) };
@@ -861,7 +864,7 @@ impl ControlPlane {
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
-                    .admit_until(caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope }, budget)
+                    .admit_until(caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope, lost }, budget)
                     .await?
                 {
                     LifecycleOutcome::Dropped { .. } => Ok(Reply::Done),

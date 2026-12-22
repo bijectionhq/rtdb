@@ -38,7 +38,15 @@ pub enum Request {
     /// `name` binds another one. A hold decision never comes from RTDB.
     /// `writer_epoch` is the writer that was suspended before the owner looked at the holds. The drop is refused if that epoch
     /// has moved. A quarantined database has no writer to suspend, and `ReadQuarantine` answers its epoch.
-    Drop { name: String, writer_epoch: NonZeroU64, holds: rtdb_cell_records::records::HoldStatement },
+    /// `lost_keepers` is needed only when a stamp hides the database, has its receipt, and lost the keepers of its segment. It is
+    /// judged as in `DeclareLoss`. A drop that does not need it does not look at it.
+    Drop {
+        name: String,
+        writer_epoch: NonZeroU64,
+        holds: rtdb_cell_records::records::HoldStatement,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lost_keepers: Option<LostKeepers>,
+    },
     /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
     /// `window_secs` defaults to the parent's window. One that is asked for is at most the pool's `HistoryPolicy::max_window`.
     Fork {
@@ -211,6 +219,17 @@ impl From<FounderAuthority> for Reply {
             },
         }
     }
+}
+
+/// The operator's statement that the keepers of a hidden stamp's segment are lost, with the fields of
+/// [`Request::DeclareLoss`] that name one segment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LostKeepers {
+    pub keepers: Vec<String>,
+    pub terminated: Vec<String>,
+    pub statement: String,
+    pub confirmed: bool,
 }
 
 /// The pool-signer entry of a pool's published grant root set: its cell, pool, activation version and key

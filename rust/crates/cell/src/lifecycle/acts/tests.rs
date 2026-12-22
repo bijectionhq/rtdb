@@ -30,6 +30,8 @@ struct Trace {
     lost_restore_keepers: Mutex<Vec<u128>>,
     /// An erase ledger lost an entry, so no writer finishes the pending restore. A Drop alone passes it.
     lost_erase_entry: Mutex<bool>,
+    /// The refusal of the read that would prove that nobody can finish the restore.
+    receipt_refusal: Mutex<Option<Anomaly>>,
     events: Mutex<Vec<String>>,
     reports: Mutex<Vec<ReportPosition>>,
     standing: Mutex<(u64, u64, Standing)>,
@@ -104,8 +106,18 @@ impl HeadAuthority for Trace {
         Ok(self.standing.lock().clone())
     }
 
-    async fn base_under_lost_restore(&self, _db: Db) -> Result<Option<(u64, u64, Standing)>> {
-        Ok((*self.pending_restore.lock() && *self.lost_erase_entry.lock()).then(|| self.standing.lock().clone()))
+    async fn base_under_lost_restore(
+        &self, _db: Db, lost: Option<&crate::decide::LossEvidence>,
+    ) -> Result<Option<(u64, u64, Standing)>> {
+        if let Some(refusal) = self.receipt_refusal.lock().clone() { return Err(refusal); }
+        let keepers = self.lost_restore_keepers.lock().clone();
+        let named = match lost {
+            Some(lost) if !keepers.is_empty() && lost.keepers != keepers =>
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, "the evidence names other keepers")),
+            Some(_) => !keepers.is_empty(),
+            None => false,
+        };
+        Ok((*self.pending_restore.lock() && (*self.lost_erase_entry.lock() || named)).then(|| self.standing.lock().clone()))
     }
 
     async fn settle_standing_restore(&self, _db: Db) -> Result<()> {
@@ -269,7 +281,7 @@ impl HeadAuthority for Trace {
                     return Err(resume_unsettled());
                 }
             }
-            SealOp::Drop { expected_version, evidence, .. } | SealOp::DropUnderRestore { expected_version, evidence } => {
+            SealOp::Drop { expected_version, evidence, .. } | SealOp::DropUnderRestore { expected_version, evidence, .. } => {
                 assert_eq!(state.0, expected_version);
                 *self.pending_restore.lock() = false;
                 state.0 += 1;
@@ -1184,7 +1196,7 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
 
     let dropped = acts
-        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
+        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary, lost: None })
         .await
         .unwrap();
     assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });
@@ -1197,7 +1209,7 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
     let retry = DropRecord { unreadable_by_micros: 999, origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
     let retried = tokio::time::timeout(
         Duration::from_secs(5),
-        acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary }),
+        acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary, lost: None }),
     ).await.expect("the retry completes under its held turn").unwrap();
     assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record));
     assert_eq!(retried, dropped);
@@ -1215,7 +1227,7 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
     let record = DropRecord { unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
 
     let refused = acts
-        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
+        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary, lost: None })
         .await
         .unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
@@ -1226,12 +1238,12 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
         DropScope::Quarantined { version: 3, evidence_digest: [9; 32] },
         DropScope::Quarantined { version: 4, evidence_digest: [8; 32] },
     ] {
-        assert!(acts.act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope }).await.is_err());
+        assert!(acts.act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope, lost: None }).await.is_err());
         assert!(trace.events.lock().is_empty());
     }
     let scope = DropScope::Quarantined { version: 4, evidence_digest: [9; 32] };
     let dropped = acts
-        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope })
+        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope, lost: None })
         .await
         .unwrap();
     assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });
@@ -1970,7 +1982,7 @@ async fn an_act_settles_the_restore_another_caller_left() {
         unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
         holds: rtdb_cell_records::records::DropHolds::Unbound,
     };
-    acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary }).await.unwrap();
+    acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary, lost: None }).await.unwrap();
 }
 
 /// The plan of either act reads the parked head under the restore and leaves the restore alone. The act ends it.
@@ -2054,11 +2066,45 @@ async fn a_drop_ends_a_database_under_a_restore_that_a_lost_erase_entry_keeps_fr
         unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
         holds: rtdb_cell_records::records::DropHolds::Unbound,
     };
-    let order = async || acts.drop_database(db, &name("orders"), record.clone(), crate::lifecycle::desk::DropScope::Ordinary).await;
+    let order = async || acts.drop_database(db, &name("orders"), record.clone(), crate::lifecycle::desk::DropScope::Ordinary, None).await;
     let dropped = order().await.unwrap();
     assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
     assert!(!*trace.pending_restore.lock() && trace.standing.lock().2.is_ended());
     assert_eq!(order().await.unwrap(), dropped);
+}
+
+/// A stamp whose segment lost its keepers ends with its database only when the order carries evidence that names them. A
+/// read that proves nothing leaves the settlement's own refusal, and changes nothing.
+#[tokio::test]
+async fn a_drop_ends_a_database_under_a_stamp_only_with_evidence_of_its_lost_keepers() {
+    let db = Db(Uuid::from_u128(109));
+    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+    records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    records.bind_name(acts.cell(), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
+    *trace.pending_restore.lock() = true;
+    *trace.lost_restore_keepers.lock() = vec![1, 2];
+    let record = rtdb_cell_records::records::DropRecord {
+        unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
+        holds: rtdb_cell_records::records::DropHolds::Unbound,
+    };
+    let order = async |keepers: Option<Vec<u128>>| {
+        let lost = keepers.map(|keepers| crate::decide::LossEvidence {
+            keepers, replaced: Vec::new(), terminated: vec!["i-1".into(), "i-2".into()], statement: "terminated by the operator".into(), confirmed: true,
+        });
+        acts.drop_database(db, &name("orders"), record.clone(), crate::lifecycle::desk::DropScope::Ordinary, lost).await
+    };
+    let settlement = order(None).await.unwrap_err();
+    assert_eq!(settlement.code, UNAVAILABLE);
+    assert_eq!(order(Some(vec![8, 9])).await.unwrap_err().code, rtdb_cell_records::errors::LOSS_EVIDENCE);
+    *trace.receipt_refusal.lock() = Some(Anomaly::from_code(rtdb_blob::error::REMOTE, "the store does not answer"));
+    let unproven = order(Some(vec![1, 2])).await.unwrap_err();
+    assert_eq!((unproven.code, &unproven.message), (settlement.code, &settlement.message));
+    assert!(*trace.pending_restore.lock() && !trace.standing.lock().2.is_ended());
+
+    *trace.receipt_refusal.lock() = None;
+    let dropped = order(Some(vec![1, 2])).await.unwrap();
+    assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
+    assert_eq!(order(None).await.unwrap(), dropped, "a repeat finds its own End and needs no evidence");
 }
 
 /// The restore's own segment lost its keepers, so no act can end the restore. Only a declaration whose evidence names that

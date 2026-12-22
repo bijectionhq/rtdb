@@ -1846,6 +1846,56 @@ impl GivenUpRestore {
     }
 }
 
+/// What the key of a restore that hides a head holds, for a Drop that would end the database under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HiddenReceipt {
+    /// Nothing is stored, or the restore can be finished or released from what is stored.
+    Settles,
+    /// The receipt of a stamp. Only the keepers of its segment can finish the stamp until its private head is parked.
+    Stamp,
+    /// The receipt is absent although the private head is parked, which happens only after it was stored, or its bytes fail
+    /// their seal, their format or their check against the private segment. It is stored once and never replaced, so nobody
+    /// can finish the restore.
+    Unreadable,
+}
+
+impl HiddenReceipt {
+    /// Reads the receipt of the restore that `hidden` names. A read that fails or gives no answer is an error and never a
+    /// damaged receipt. A receipt of another format of this software is unreadable here.
+    pub async fn read(
+        store: &rtdb_unit_store::unit_store::UnitStore, domain: &str, hidden: &rtdb_log::HiddenBase,
+    ) -> Result<Self> {
+        let (log, retry) = (&hidden.log, hidden.retry);
+        let database = log.database();
+        let parked = matches!(hidden.working.value, Head::Cold(..)) && hidden.working.version > hidden.base.head.version;
+        let bytes = match receipt_seals::restore(store, domain, database, &retry).await {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(if parked { Self::Unreadable } else { Self::Settles }),
+            Err(error) if error.code == rtdb_blob::error::CORRUPT_UNIT => return Ok(Self::Unreadable),
+            Err(error) => return Err(error),
+        };
+        if bytes.starts_with(GIVEN_UP_FORMAT) {
+            return Ok(if GivenUpRestore::names(&bytes, database, retry).is_ok() { Self::Settles } else { Self::Unreadable });
+        }
+        if bytes.starts_with(STAMPED_HEAD_FORMAT) {
+            return Ok(match RecordedHeadRestore::decode(&bytes, database, retry) {
+                Ok(_) if parked => Self::Settles,
+                Ok(_) => Self::Stamp,
+                Err(_) => Self::Unreadable,
+            });
+        }
+        let Ok(recorded) = RecordedRestore::decode(&bytes, database, retry, log.facts(), log.verifier.replication()) else {
+            return Ok(Self::Unreadable);
+        };
+        if parked { return Ok(Self::Settles); }
+        // A private head without a segment gives nothing to check the receipt against, so nothing is proven.
+        let Some(segment) = hidden.working.value.segment() else { return Ok(Self::Settles) };
+        let through = hidden.base.head.value.recorded();
+        let kept = log.kept_end(&segment, through, next(through)?, &recorded.end);
+        Ok(if kept.is_some() { Self::Settles } else { Self::Unreadable })
+    }
+}
+
 fn given_up_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_GIVEN_UP,
         "This restore was given up in a declared loss of its log segment and undid nothing. The database is as it was before it. \
@@ -1864,6 +1914,14 @@ pub struct RecordedHeadRestore {
 }
 
 impl RecordedHeadRestore {
+    /// The stored bytes of a stamp's receipt, for the tests of the acts that read it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stored_for_test(database: Uuid, retry: [u8; 32], at: u64) -> Result<bytes::Bytes> {
+        Self {
+            database: database.into_bytes(), retry, at, time_micros: None, frame_digest: [3; 32], publication_epoch: 1, serving_epoch: 2,
+        }.encode()
+    }
+
     fn encode(&self) -> Result<bytes::Bytes> {
         let mut bytes = STAMPED_HEAD_FORMAT.to_vec();
         ciborium::into_writer(self, &mut bytes).map_err(|_| invalid_restore())?;

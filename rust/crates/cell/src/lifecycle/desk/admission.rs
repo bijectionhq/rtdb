@@ -98,7 +98,7 @@ impl LifecycleDesk {
             }
         };
         self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {
-            name, pool, db: database, record, scope: DropScope::Ordinary,
+            name, pool, db: database, record, scope: DropScope::Ordinary, lost: None,
         }, budget).await
     }
 
@@ -313,7 +313,7 @@ impl LifecycleDesk {
             ).await;
         }
 
-        if let LifecycleRequest::Drop { name, db, record, scope, .. } = &request {
+        if let LifecycleRequest::Drop { name, db, record, scope, lost, .. } = &request {
             record.require_writer()?;
             self.refuse_foreign_branch_end(*db, &record.holds).await?;
             let mut selected = record.clone();
@@ -330,7 +330,7 @@ impl LifecycleDesk {
                         .filter(|plan| plan.database == *db && &plan.name == name)
                         .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The original Drop plan is unavailable"))?;
                     self.dispatch(pool_ref, LifecycleAct::Drop {
-                        name: plan.name, db: plan.database, record: plan.record, scope: *scope,
+                        name: plan.name, db: plan.database, record: plan.record, scope: *scope, lost: lost.clone(),
                     }, budget).await
                 },
             ).await;

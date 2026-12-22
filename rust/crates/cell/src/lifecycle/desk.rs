@@ -216,6 +216,8 @@ pub enum LifecycleRequest {
         db: Db,
         record: DropRecord,
         scope: DropScope,
+        /// The operator's evidence of lost keepers. Only a database that a stamp hides needs it, and only an operator gives it.
+        lost: Option<LossEvidence>,
     },
     Restore {
         custody_edep: Option<u64>,
@@ -442,11 +444,12 @@ impl LifecycleRequest {
                 json(&mut h, target)?;
             }
             // The hold decision stays out: a retry may carry a later one, and the receipt keeps the first.
-            Self::Drop { db, record, scope, .. } => {
+            Self::Drop { db, record, scope, lost, .. } => {
                 h.update(db.0.as_bytes());
                 json(&mut h, &record.origin.caller_label)?;
                 json(&mut h, &record.origin.scope_epoch)?;
                 json(&mut h, scope)?;
+                json(&mut h, lost)?;
             }
             Self::ClearQuarantine { db, seal, .. } => {
                 h.update(db.0.as_bytes());
@@ -620,7 +623,14 @@ pub enum LifecycleAct {
     },
     Attach { name: Option<DatabaseName>, db: Db },
     DiscardFork { child: Db, order: ForkDiscard, target: ForkDiscardTarget },
-    Drop { name: DatabaseName, db: Db, record: DropRecord, scope: DropScope },
+    Drop {
+        name: DatabaseName,
+        db: Db,
+        record: DropRecord,
+        scope: DropScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lost: Option<LossEvidence>,
+    },
     Restore {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,

@@ -2661,8 +2661,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "Drop selects its evidence at the exact keeper predecessor",
-            "predecessor: version, database: db, cut: through.0, over_restore: false, evidence },",
-            ("predecessor: version + 1, database: db, cut: through.0, over_restore: false, evidence },",),
+            "predecessor: version, database: db, cut: through.0, over_restore: None, evidence },",
+            ("predecessor: version + 1, database: db, cut: through.0, over_restore: None, evidence },",),
         )
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
@@ -4212,7 +4212,7 @@ class ControlPlaneShellTests(ShellCase):
             ("only an entry that the mark counts and the ledger lacks is answered as lost",
              "Counted::First(_) | Counted::Retired => None,", ("_ => None,",)),
             ("a Drop under a restore ends the base that the ledger, the standing and the order were judged on",
-             "if ledgers.lost_entry(db, &base.head.value).await?.is_none() { return Ok(None); }", ("",)),
+             "let why = if ledgers.lost_entry(db, &base.head.value).await?.is_some() {", ("let why = if true {",)),
             ("a Drop under a restore ends the base that the ledger, the standing and the order were judged on",
              "self.judge_drop(db, version, &base, Some(Unparkable::LostEntry), &evidence)?;", ("",)),
             ("a Drop under a restore ends the base that the ledger, the standing and the order were judged on",

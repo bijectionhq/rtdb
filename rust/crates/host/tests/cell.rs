@@ -1803,7 +1803,7 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
             let (_, version) = second.head_version(db).await.unwrap();
             let record = DropRecord { unreadable_by_micros: now_micros() + 60_000_000, origin: Default::default(), holds: DropHolds::Unbound };
             let scope = DropScope::Quarantined { version: version.0, evidence_digest };
-            match second.acts().drop_database(db, &DatabaseName::parse("orders").unwrap(), record, scope).await {
+            match second.acts().drop_database(db, &DatabaseName::parse("orders").unwrap(), record, scope, None).await {
                 Ok(outcome) => return assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db)),
                 Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
             }

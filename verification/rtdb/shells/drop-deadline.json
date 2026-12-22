@@ -13,7 +13,7 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let\\s*evidence\\s*=\\s*DropEvidence::Named\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*record,\\s*scope\\s*\\};\\s*let\\s*plan\\s*=\\s*SealPlan::for_drop\\(\\s*\\&standing,\\s*dropped\\.clone\\(\\),\\s*if\\s*under_restore\\s*\\{\\s*SealOp::DropUnderRestore\\s*\\{\\s*expected_version:\\s*version,\\s*evidence\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*SealOp::Drop\\s*\\{\\s*expected_version:\\s*version,\\s*standing:\\s*current,\\s*evidence\\s*\\}\\s*\\},",
+        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let\\s*evidence\\s*=\\s*DropEvidence::Named\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*record,\\s*scope\\s*\\};\\s*let\\s*plan\\s*=\\s*SealPlan::for_drop\\(\\s*\\&standing,\\s*dropped\\.clone\\(\\),\\s*if\\s*under_restore\\s*\\{\\s*SealOp::DropUnderRestore\\s*\\{\\s*expected_version:\\s*version,\\s*evidence,\\s*lost\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*SealOp::Drop\\s*\\{\\s*expected_version:\\s*version,\\s*standing:\\s*current,\\s*evidence\\s*\\}\\s*\\},",
         "an unbound end seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing_set,\\s*dropped_set,\\s*SealOp::Drop \\{\\s*expected_version: view\\.version,\\s*standing: view\\.standing,\\s*evidence: DropEvidence::Unbound \\{ record: drop_record \\},\\s*\\},"
       }
     },
@@ -269,7 +269,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "Drop selects its evidence at the exact keeper predecessor": "fn judge_drop\\([\\s\\S]*?if \\*scope != DropScope::observed\\(version, &committed\\.standing\\) \\{ return Err\\(rtdb_cell_records::standing::quarantined\\(db\\)\\); \\}[\\s\\S]*?async fn drop_selected\\([\\s\\S]*?self\\.judge_drop\\(db, version, &committed, unparkable, &evidence\\)\\?;\\s*let selected = DropScope::observed\\(version, &committed\\.standing\\);[\\s\\S]*?\\(through,\\s*PreparedTerminal::Drop\\s*\\{\\s*predecessor:\\s*version,\\s*database:\\s*db,\\s*cut:\\s*through\\.0,\\s*over_restore:\\s*false,\\s*evidence\\s*\\},\\s*None\\)[\\s\\S]*?\\(batch\\.last,\\s*PreparedTerminal::HeldDrop\\s*\\{\\s*predecessor:\\s*version,\\s*held,\\s*sent:\\s*incident\\.sent,\\s*evidence\\s*\\},\\s*Some\\(batch\\)\\)[\\s\\S]*?let\\s*envelope\\s*=\\s*encode_terminal\\(&prepared\\)\\?;\\s*let\\s*ended\\s*=\\s*self\\.seal\\(db,\\s*committed\\.head\\.version,\\s*rtdb_log::terminal::drop_seal\\(through\\),\\s*envelope,\\s*bound\\)\\.await\\?;",
+        "Drop selects its evidence at the exact keeper predecessor": "fn judge_drop\\([\\s\\S]*?if \\*scope != DropScope::observed\\(version, &committed\\.standing\\) \\{ return Err\\(rtdb_cell_records::standing::quarantined\\(db\\)\\); \\}[\\s\\S]*?async fn drop_selected\\([\\s\\S]*?self\\.judge_drop\\(db, version, &committed, unparkable, &evidence\\)\\?;\\s*let selected = DropScope::observed\\(version, &committed\\.standing\\);[\\s\\S]*?\\(through,\\s*PreparedTerminal::Drop\\s*\\{\\s*predecessor:\\s*version,\\s*database:\\s*db,\\s*cut:\\s*through\\.0,\\s*over_restore:\\s*None,\\s*evidence\\s*\\},\\s*None\\)[\\s\\S]*?\\(batch\\.last,\\s*PreparedTerminal::HeldDrop\\s*\\{\\s*predecessor:\\s*version,\\s*held,\\s*sent:\\s*incident\\.sent,\\s*evidence\\s*\\},\\s*Some\\(batch\\)\\)[\\s\\S]*?let\\s*envelope\\s*=\\s*encode_terminal\\(&prepared\\)\\?;\\s*let\\s*ended\\s*=\\s*self\\.seal\\(db,\\s*committed\\.head\\.version,\\s*rtdb_log::terminal::drop_seal\\(through\\),\\s*envelope,\\s*bound\\)\\.await\\?;",
         "Drop opens evidence from the selected version and database": "database != db \\|\\| predecessor\\.checked_add\\(1\\) != Some\\(head\\.version\\.0\\)\\s*\\|\\|\\s*predecessor\\s*!=\\s*cut\\.head_version\\s*\\|\\|\\s*order\\.successor\\.0"
       }
     },
@@ -278,7 +278,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "the desk dispatches the original Drop plan": "let plan = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\s*\\.filter\\(\\|record\\| record\\.value\\.request_fingerprint == fingerprint\\)\\s*\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\)[\\s\\S]*?self\\.dispatch\\(pool_ref, LifecycleAct::Drop \\{\\s*name: plan\\.name, db: plan\\.database, record: plan\\.record, scope: \\*scope,\\s*\\}, budget\\)\\.await"
+        "the desk dispatches the original Drop plan": "let plan = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\s*\\.filter\\(\\|record\\| record\\.value\\.request_fingerprint == fingerprint\\)\\s*\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\)[\\s\\S]*?self\\.dispatch\\(pool_ref, LifecycleAct::Drop \\{\\s*name: plan\\.name, db: plan\\.database, record: plan\\.record, scope: \\*scope, lost: lost\\.clone\\(\\),\\s*\\}, budget\\)\\.await"
       }
     }
   ]

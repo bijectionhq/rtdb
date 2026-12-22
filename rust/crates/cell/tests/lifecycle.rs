@@ -475,7 +475,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
 
     let name = DatabaseName::parse("n").unwrap();
     let record = DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
-    let outcome = x.acts.drop_database(db, &name, record, DropScope::Ordinary).await.expect("drop");
+    let outcome = x.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("drop");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
     assert!(registers.control_records().dropped(&p, db).await.unwrap().is_some());
@@ -509,7 +509,7 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
         let record = || DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
         let address = x.log.database(db.0).db.clone();
         logs.advance_head(&address, HeadVersion(u64::MAX - 3)).await;
-        let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
+        let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
         assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
         assert!(matches!(head(&x.log, db).await.value, Head::Hot { .. }));
 
@@ -517,12 +517,12 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
         assert!(dropper.wake(db).await.is_err());
         if elsewhere {
             advertise(&registers, &p, &log_member(key(1)), key(1)).await;
-            let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
+            let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
             assert_eq!(routed.code, rtdb_database::errors::DATABASE_NOT_HELD, "the dispatcher sends the drop to its writer");
             assert!(matches!(head(&x.log, db).await.value, Head::Hot { .. }));
             expire(&registers, &p, &log_member(key(1))).await;
         }
-        let outcome = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("the direct End");
+        let outcome = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect("the direct End");
         assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
         let ended = head(&x.log, db).await;
         assert_eq!(ended.version, HeadVersion(u64::MAX - 1));
@@ -549,7 +549,7 @@ async fn a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_
     heads.refuse(2);
     let name = DatabaseName::parse("n").unwrap();
     let record = DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
-    x.acts.drop_database(db, &name, record, DropScope::Ordinary).await.expect("the same drop parks, then ends");
+    x.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("the same drop parks, then ends");
     assert_eq!(heads.outstanding(), 0, "the seal met both refusals");
     let ended = head(&x.log, db).await;
     assert_eq!(ended.version, HeadVersion(u64::MAX));
@@ -574,11 +574,11 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
 
     let name = DatabaseName::parse("n").unwrap();
     let record = || DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
-    let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
+    let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
     assert_eq!(routed.code, rtdb_database::errors::DATABASE_NOT_HELD);
     assert_eq!(head(&x.log, db).await.version, HeadVersion(u64::MAX - 2));
 
-    x.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("the writer's node parks, then ends");
+    x.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect("the writer's node parks, then ends");
     let ended = head(&x.log, db).await;
     assert_eq!(ended.version, HeadVersion(u64::MAX));
     assert!(matches!(ended.value, Head::End { root: Some(_), .. }));
@@ -605,12 +605,12 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
 
     let name = DatabaseName::parse("n").unwrap();
     let record = || DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
-    let refused = x.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect_err("End with a live instance");
+    let refused = x.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect_err("End with a live instance");
     assert!(refused.message.as_deref().is_some_and(|message| message.starts_with("hold-draining")), "{refused:?}");
     assert!(registers.control_records().dropped(&p, db).await.unwrap().is_none(), "nothing of the End was sealed");
 
     hold.close(&store).await.unwrap();
-    let outcome = x.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("drop once drained");
+    let outcome = x.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect("drop once drained");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
 }
 
@@ -772,7 +772,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
 
     let record = DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
     let scope = DropScope::Quarantined { version: quarantined.version.0, evidence_digest };
-    let outcome = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope).await.expect("no writer can drain it");
+    let outcome = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope, None).await.expect("no writer can drain it");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
     assert!(HoldFence::stands(&store, db.0, db.0).await.unwrap(), "the End alone does not release the held units");
 }

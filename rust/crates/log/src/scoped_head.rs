@@ -1103,7 +1103,7 @@ impl ScopedHeadRegisters {
 
     /// The parked base under the mark on `db`'s head, and the turn that can end the database there. All of it comes from one
     /// object, and the turn names that object, so a mark that moved or went gives the turn nothing.
-    pub(crate) async fn ending(&self, db: &DbRef) -> ReadResult<Option<([u8; 32], HeadObservation, RestoreTurn)>> {
+    pub(crate) async fn ending(&self, db: &DbRef) -> ReadResult<Option<([u8; 32], HeadObservation, Versioned<Head>, RestoreTurn)>> {
         let Some(object) = self.head_object(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
         if !restore::marked(object.bytes()) { return Ok(None); }
         let pending = restore::decode(object.bytes()).ok_or(Refusal::Corrupted)?;
@@ -1111,9 +1111,10 @@ impl ScopedHeadRegisters {
         let (parked, ..) = decode(pending.base).ok_or(Refusal::Corrupted)?;
         // The pool that parked the database ends it.
         if parked.db != *db && parked.db.same_database(db) { return Err(Refusal::Busy); }
+        let (_, working) = pending.heads(db)?;
         let turn = RestoreTurn { db: db.clone(), input: Bytes::copy_from_slice(input) };
         let base = self.observe_object(db, object, HeadView::Current(Some(&turn)))?;
-        Ok(Some((retry, base, turn)))
+        Ok(Some((retry, base, working, turn)))
     }
 
     /// Fix the current annex and version for a private rewind. A cold

@@ -168,6 +168,7 @@ impl LifecycleApi {
             db,
             record,
             scope: DropScope::Ordinary,
+            lost: None,
         };
         match self.desk.admit(caller, &key, now, req).await {
             Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
