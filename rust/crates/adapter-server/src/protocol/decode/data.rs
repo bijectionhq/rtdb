@@ -16,7 +16,7 @@ use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Cod
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
-use crate::protocol::fields::{MAX_HEADS, require, require_limit, table};
+use crate::protocol::fields::{MAX_HEADS, admit_page_limit, require, require_limit, table};
 use crate::protocol::interests::SealedInterests;
 use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unappended_write_status};
 use rtdb_adapter_api::data::v1 as proto;
@@ -951,13 +951,20 @@ static PENDING_DUE_RESUME_BYTES: LazyLock<(usize, usize)> = LazyLock::new(|| {
     (cursor.encoded_len() + overhead, watermark.encoded_len() + overhead)
 });
 
+/// The pending row due page a zero request is given.
+const DEFAULT_PENDING_DUE_PAGE: usize = 64;
+/// The largest pending row due page a request is admitted with: one page of dues is read and answered in one
+/// reply, so its size is bounded here rather than by the reader; a larger request is refused, never clamped.
+const MAX_PENDING_DUE_PAGE: u32 = 128;
+
 impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
     type Error = Status;
 
     fn try_from(request: proto::PendingRowDuesRequest) -> std::result::Result<Self, Status> {
         let database = database(&request.database_id)?;
         let range = request.range.map(PendingDueRange::try_from).transpose()?;
-        require_limit(request.limit <= 128, proto::refusal::LimitKind::PageSize, 128, "invalid pending row due page size")?;
+        let limit = admit_page_limit(request.limit, DEFAULT_PENDING_DUE_PAGE, MAX_PENDING_DUE_PAGE,
+            "invalid pending row due page size")?;
         let (cursor_bytes, watermark_bytes) = *PENDING_DUE_RESUME_BYTES;
         require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= cursor_bytes),
             "invalid pending row due continuation")?;
@@ -970,7 +977,6 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
             .map(|window| window.ok_or_else(|| invalid_request_status("pending row due place hash window must be increasing within the placement coordinate")))
             .transpose()?;
         let owner = request.owner;
-        let limit = if request.limit == 0 { 64 } else { request.limit as usize };
         Ok(Self { database, range, continuation: request.continuation, place_hash, owner, watermark: request.watermark, limit })
     }
 }

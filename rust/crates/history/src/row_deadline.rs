@@ -14,7 +14,10 @@ pub fn valid_role(role: &str) -> bool {
 }
 
 pub const MAX_ROW_DEADLINES: usize = 8;
+/// The fired deadline page a zero request is given.
 pub const DEFAULT_FIRED_PAGE_SIZE: usize = 64;
+/// The largest fired deadline page a request is admitted with (`rtdb_typed::request_limit::admitted_limit`): one
+/// page is copied out of the head and answered in one reply, so a larger request is refused, never clamped.
 pub const MAX_FIRED_PAGE_SIZE: u32 = 128;
 pub const REACTION_PURPOSE: &str = "reaction";
 

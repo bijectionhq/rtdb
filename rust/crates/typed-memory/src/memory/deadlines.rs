@@ -358,13 +358,12 @@ impl MemoryDatabase {
     }
 
     /// The fired, unclaimed slots at the head in hosted fired-key order, after the exclusive continuation.
-    /// A zero limit selects the hosted default.
+    /// A zero limit selects the hosted default; past the hosted bound the page is refused
+    /// ([`rtdb_typed::request_limit::admitted_limit`], the same rule the adapter decodes the page by).
     pub fn fired_deadlines(&self, rows: RowRange<'_>, after: Option<&FiredKey>, limit: u32) -> Result<Vec<FiredRow>> {
         self.require_live()?;
-        if limit > MAX_FIRED_PAGE_SIZE {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid fired deadline page size"));
-        }
-        let limit = if limit == 0 { DEFAULT_FIRED_PAGE_SIZE } else { limit as usize };
+        let limit = rtdb_typed::request_limit::admitted_limit(limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE as usize)
+            .ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid fired deadline page size"))?;
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
         let fired = self.state.deadlines.iter()
             .filter(|(row, _)| rows.contains(row) && !self.state.deadline_row_erased(row, &erased))
