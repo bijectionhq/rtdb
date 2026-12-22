@@ -2526,19 +2526,27 @@ mod tests {
         let other_annex = HeadAnnex { control_digest: Some(other), ..HeadAnnex::default() }.encode().unwrap();
         let request = SealEnvelope::new(&db, HeadVersion(2), Next::End(logkeeper_contract::Ending::Terminal {
             expected_end: Lsn(0), memo: Bytes::from_static(b"memo"),
-        })).with_annex(other_annex);
-        assert_eq!(registers.put_head(&key, end.bytes().into(), Condition::Matches(tag.clone()),
-            HeadWrite::Seal(&request)).await, Err(RegisterError::Lost));
+        }));
+        assert_eq!(logkeeper::HeadRegister::put_if(
+            &registers, &key, end.bytes().into(), Condition::Matches(tag.clone()),
+        ).await, Err(malformed()));
+        assert_eq!(logkeeper::HeadRegister::put_for_seal(
+            &registers, &key, end.bytes().into(), Condition::Matches(tag.clone()), &request.clone().with_annex(other_annex),
+        ).await, Err(RegisterError::Lost));
         let stale = registers.prepare_control(&db, ControlKind::Terminal, Bytes::from_static(br#"{"predecessor":1}"#))
             .await.unwrap();
         let mismatched = HeadRecord {
             annex: HeadAnnex { control_digest: Some(stale), ..HeadAnnex::default() }.encode().unwrap(),
             ..end.clone()
         };
-        assert_eq!(logkeeper::HeadRegister::put_if(&registers, &key, mismatched.bytes().into(), Condition::Matches(tag.clone())).await,
-            Err(RegisterError::Lost));
+        assert_eq!(logkeeper::HeadRegister::put_for_seal(
+            &registers, &key, mismatched.bytes().into(), Condition::Matches(tag.clone()),
+            &request.clone().with_annex(mismatched.annex.clone()),
+        ).await, Err(RegisterError::Lost));
         assert_eq!(registers.read(&db, None).await.unwrap().head, current.into());
-        logkeeper::HeadRegister::put_if(&registers, &key, end.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        logkeeper::HeadRegister::put_for_seal(
+            &registers, &key, end.bytes().into(), Condition::Matches(tag), &request.with_annex(annex.clone()),
+        ).await.unwrap();
         let ended = registers.read(&db, None).await.unwrap();
         assert_eq!(ended.head, end.into());
         let selected = registers.read_control_record(&db, &annex, crate::head_annex::ControlKind::Terminal).await.unwrap();
@@ -2559,9 +2567,17 @@ mod tests {
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let tag = logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
-        for cause in [
-            EndCause::Terminal { last: None, held: None, memo: Bytes::from_static(b"memo") },
-            EndCause::Split { successors: vec![(DbRef { db: DbId(2), ..db.clone() }, [1; 32])] },
+        let memo = Bytes::from_static(b"memo");
+        let successors = vec![(DbRef { db: DbId(2), ..db.clone() }, [1; 32])];
+        for (cause, ending) in [
+            (
+                EndCause::Terminal { last: None, held: None, memo: memo.clone() },
+                logkeeper_contract::Ending::Terminal { expected_end: Lsn(0), memo },
+            ),
+            (
+                EndCause::Split { successors: successors.clone() },
+                logkeeper_contract::Ending::Split { expected_end: Lsn(0), successors },
+            ),
         ] {
             let end = HeadRecord {
                 version: HeadVersion(2),
@@ -2571,8 +2587,10 @@ mod tests {
                 },
                 ..cold.clone()
             };
-            assert_eq!(logkeeper::HeadRegister::put_if(&registers, &key, end.bytes().into(), Condition::Matches(tag.clone())).await,
-                Err(RegisterError::Ambiguous));
+            let request = SealEnvelope::new(&db, cold.version, Next::End(ending));
+            assert_eq!(logkeeper::HeadRegister::put_for_seal(
+                &registers, &key, end.bytes().into(), Condition::Matches(tag.clone()), &request,
+            ).await, Err(RegisterError::Ambiguous));
             assert_eq!(registers.read(&db, None).await.unwrap().head, cold.clone().into());
         }
     }
