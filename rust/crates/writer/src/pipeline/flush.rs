@@ -2722,8 +2722,8 @@ impl FlushRead<'_> {
 
     pub(crate) fn publications_under_leased(&self, writer_epoch: AppendAuthority, upload_expires: u64) -> Result<Publications> {
         let state = self.database.require_prefix()?;
-        let head = state.transactions.head().cut().basis.position();
-        let projected = state.cut.as_ref().map_or(head, |cut| cut.meta.head().basis.position().min(head));
+        let head = state.transactions.head().cut().basis.version();
+        let projected = state.cut.as_ref().map_or(head, |cut| cut.meta.head().basis.version().min(head));
         let tag = UploadTag::writer_leased(
             Arc::clone(&self.database.store),
             self.database.options.database,

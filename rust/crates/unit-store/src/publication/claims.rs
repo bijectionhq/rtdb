@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
-use rtdb_value::ordered_hex::{Hex16, hex_bytes as hex, parse_u64_hex16};
+use rtdb_value::{coord::{Version, WriterEpoch}, ordered_hex::{Hex16, hex_bytes as hex, parse_u64_hex16}};
 use uuid::Uuid;
 
 use crate::{passthrough::Passthrough, unit_name::exclusive_database, unit_store::UnitStore};
@@ -15,11 +15,11 @@ pub enum Claimant {
     /// content was taken from: every erase its history orders at or below that version is already out of it. Zero where
     /// the uploader names no version, which proves nothing. `expires` is an optional keeper-witnessed attempt lease
     /// deadline (Unix microseconds; `0` = unleased / fork genesis).
-    WriterEpoch { epoch: u64, projected: u64, expires: u64 },
+    WriterEpoch { epoch: WriterEpoch, projected: Version, expires: u64 },
     /// A published object or census snapshot named by a log record beyond the newest root. `projected` is `0` before
     /// commit (a fenced writer's record position proves nothing of its content) and the committed version once a
     /// census snapshot's record has landed.
-    LogTail { position: u64, projected: u64 },
+    LogTail { position: u64, projected: Version },
     /// A rewrite/compaction job upload before publication.
     Rewrite(Uuid),
     /// An erase job's successor/patch upload until its keyring swap names it or its keeper-witnessed
@@ -30,8 +30,8 @@ pub enum Claimant {
 impl Claimant {
     fn encode_segment(self) -> String {
         match self {
-            Self::WriterEpoch { epoch, projected, expires } => format!("epoch.{epoch:020}.{projected:020}.{expires:020}"),
-            Self::LogTail { position, projected } => format!("log-tail.{position:020}.{projected:020}"),
+            Self::WriterEpoch { epoch, projected, expires } => format!("epoch.{:020}.{:020}.{expires:020}", epoch.0, projected.0),
+            Self::LogTail { position, projected } => format!("log-tail.{position:020}.{:020}", projected.0),
             Self::Rewrite(job) => format!("rewrite.{}", job.simple()),
             Self::EraseJob { issuer, position, expires } => {
                 format!("erase-job.{}.{}.{expires:020}", issuer.simple(), Hex16(position))
@@ -46,8 +46,8 @@ impl Claimant {
                 return None;
             };
             return Some(Self::WriterEpoch {
-                epoch: parse_u64_dec20(epoch)?,
-                projected: parse_u64_dec20(projected)?,
+                epoch: WriterEpoch(parse_u64_dec20(epoch)?),
+                projected: Version(parse_u64_dec20(projected)?),
                 expires: parse_u64_dec20(expires)?,
             });
         }
@@ -55,7 +55,7 @@ impl Claimant {
             let (position, projected) = rest.split_once('.')?;
             return Some(Self::LogTail {
                 position: parse_u64_dec20(position)?,
-                projected: parse_u64_dec20(projected)?,
+                projected: Version(parse_u64_dec20(projected)?),
             });
         }
         if let Some(rest) = text.strip_prefix("rewrite.") {

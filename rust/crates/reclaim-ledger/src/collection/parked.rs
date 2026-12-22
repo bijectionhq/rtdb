@@ -31,7 +31,9 @@ impl CollectionRecords<'_> {
     pub async fn store_parked(
         &self, database: Uuid, epoch: u64, checkpoint: &Checkpoint, object: &Passthrough, bytes: Bytes,
     ) -> Result<ParkedObject> {
-        self.claim(database, Claimant::WriterEpoch { epoch, projected: 0, expires: 0 }, None, object.key().clone()).await?;
+        self.claim(database, Claimant::WriterEpoch {
+            epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(0), expires: 0,
+        }, None, object.key().clone()).await?;
         object.write(self.store, bytes).await?;
         Ok(ParkedObject { database, epoch, checkpoint: checkpoint.reference() })
     }

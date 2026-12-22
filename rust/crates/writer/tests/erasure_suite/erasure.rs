@@ -1911,7 +1911,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let store = cell.storage.store().as_ref();
     let collection = CollectionRecords::new(store);
     let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/fork-staging-regression", CHILD.simple())).unwrap();
-    collection.claim(CHILD, Claimant::WriterEpoch { epoch: 0, projected: 0, expires: 0 }, None, object.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: WriterEpoch(0), projected: Version(0), expires: 0 }, None, object.clone()).await.unwrap();
 
     let erasure = cell.erasure();
     let collector = Collector::over(&erasure, cell.keeper_time(DATABASE));
@@ -2394,7 +2394,7 @@ async fn an_unrooted_upload_holds_the_evidence_only_if_its_content_can_predate_t
     let (dirty, clean) = (object("before-the-erase"), object("after-the-erase"));
     for (key, projected) in [(&dirty, position - 1), (&clean, position)] {
         cell.plant(key, bytes::Bytes::from_static(b"upload")).await;
-        records.claim(DATABASE, Claimant::WriterEpoch { epoch, projected, expires: 0 }, None, key.clone()).await.unwrap();
+        records.claim(DATABASE, Claimant::WriterEpoch { epoch: WriterEpoch(epoch), projected: Version(projected), expires: 0 }, None, key.clone()).await.unwrap();
     }
     let review = || async { Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&log, DATABASE, position).await.unwrap() };
     assert!(matches!(review().await, ImageStanding::Owed { held: ImagesHeld::Upload, .. }));
@@ -4680,7 +4680,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     // (1) Absent keyring: fenced epoch 1 claimed an object before creating its keyring.
     let absent_ring = KeyringId { lineage, keyring: [0xaa; 16] };
     let late_absent = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/late-absent", DATABASE.simple())).unwrap();
-    records.claim(DATABASE, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 0 }, Some(absent_ring), late_absent.clone()).await.unwrap();
+    records.claim(DATABASE, Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(0), expires: 0 }, Some(absent_ring), late_absent.clone()).await.unwrap();
 
     // (2) Missing object sharing a live keyring that still holds a live object.
     let live_key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/still-live", DATABASE.simple())).unwrap();
@@ -4690,7 +4690,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     live_pub.publish().await.unwrap();
     let live_ring = cell.storage.units().seal_of(&live_key).await.unwrap().ring();
     let missing_on_live = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/missing-on-live", DATABASE.simple())).unwrap();
-    records.claim(DATABASE, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 0 }, Some(live_ring), missing_on_live.clone()).await.unwrap();
+    records.claim(DATABASE, Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(0), expires: 0 }, Some(live_ring), missing_on_live.clone()).await.unwrap();
 
     cell.at(10_000);
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
@@ -4852,7 +4852,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
 
     // Abandoned upload projected before the erase, with lease expiring at 50_000.
     let abandoned_tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch), 50_000)
-        .projected_at(position - 1);
+        .projected_at(Version(position - 1));
     let (abandoned_keys, abandoned_store) = cell.storage.units().clone().confined_to(lineage).publication(abandoned_tag);
     abandoned_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(abandoned.clone()).unwrap(),
@@ -4863,7 +4863,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
 
     // Active upload projected at the erase, with lease expiring far in the future.
     let active_tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch), 500_000_000_000)
-        .projected_at(position);
+        .projected_at(Version(position));
     let (active_keys, active_store) = cell.storage.units().clone().confined_to(lineage).publication(active_tag);
     active_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(active.clone()).unwrap(),

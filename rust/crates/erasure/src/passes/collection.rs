@@ -3485,7 +3485,7 @@ fn claim_evidence(claim: &Claim, witnessed_lower: Option<Timestamp>) -> ClaimEvi
         database: claim.db,
         claimant: match claim.claimant {
             Claimant::WriterEpoch { epoch, expires, .. } => ClaimantKind::WriterEpoch {
-                epoch,
+                epoch: epoch.0,
                 lapsed: expires > 0
                     && rtdb_value::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
             },
@@ -3507,9 +3507,9 @@ fn claim_lease_scopes(claims: &[Claim]) -> Vec<LeaseScope> {
     for claim in claims {
         let scope = match claim.claimant {
             // A fork's aligned birth version does not bound its selected source.
-            Claimant::WriterEpoch { epoch: 0, .. } => LeaseScope::Unbounded,
-            Claimant::WriterEpoch { projected, .. } => LeaseScope::OrphanProjected { projected },
-            Claimant::LogTail { projected, .. } if projected > 0 => LeaseScope::OrphanProjected { projected },
+            Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch::GENESIS, .. } => LeaseScope::Unbounded,
+            Claimant::WriterEpoch { projected, .. } => LeaseScope::OrphanProjected { projected: projected.0 },
+            Claimant::LogTail { projected, .. } if projected.0 > 0 => LeaseScope::OrphanProjected { projected: projected.0 },
             Claimant::EraseJob { .. } | Claimant::LogTail { .. } | Claimant::Rewrite(_) => LeaseScope::Unbounded,
         };
         if !scopes.contains(&scope) {

@@ -89,7 +89,9 @@ async fn put_object(
     image.require_owner(db)?;
     let (root, bytes) = image.named_object(db, Some(epoch))?;
     let records = CollectionRecords::new(store);
-    records.claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch, projected: 0, expires }, None, root.key().clone()).await?;
+    records.claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch {
+        epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(0), expires,
+    }, None, root.key().clone()).await?;
     if records.read_root_register(db).await?.is_some_and(|register| register.epoch > epoch || !register.supplies(held)) {
         return Err(Anomaly::from_code(ROOT_RELEASED, "The register released this root before its object was written"));
     }

@@ -23,7 +23,7 @@ use rtdb_blob::{
 };
 use rtdb_keys::names::KeyringId;
 use rtdb_store::fork_upload::{ForkUpload, ForkUploadFence, staging::WritingForkStaging};
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::coord::{Version, WriterEpoch};
 use uuid::Uuid;
 
 /// Opaque per-attempt identifier minted by pass D's erase pass (Pass L §3.2, Decision 27r).
@@ -59,7 +59,7 @@ pub struct UploadTag {
     store: Arc<UnitStore>,
     database: Uuid,
     origin: TagOrigin,
-    projected: u64,
+    projected: Version,
     expires: u64,
     track: bool,
     claimed: Arc<parking_lot::Mutex<BTreeMap<ObjectKey, ObjectKey>>>,
@@ -71,7 +71,7 @@ impl UploadTag {
             store,
             database,
             origin,
-            projected: 0,
+            projected: Version(0),
             expires: 0,
             track: matches!(origin, TagOrigin::Job { .. }),
             claimed: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
@@ -112,7 +112,7 @@ impl UploadTag {
     /// This tag for uploads whose content is the database's state at `version`, with every erase its history orders at or
     /// below it applied. A collector reads it from the claim to tell a live writer's upload from one that can hold an
     /// erased row, so `version` is never above the state the content was taken from.
-    pub fn projected_at(mut self, version: u64) -> Self {
+    pub fn projected_at(mut self, version: Version) -> Self {
         self.projected = version;
         self
     }
@@ -154,7 +154,7 @@ impl UploadTag {
         let (database, claimant) = match self.origin {
             TagOrigin::Writer { epoch } => (
                 self.database,
-                Claimant::WriterEpoch { epoch: epoch.0, projected: self.projected, expires: self.expires },
+                Claimant::WriterEpoch { epoch, projected: self.projected, expires: self.expires },
             ),
             TagOrigin::Job { issuer, attempt } => (
                 issuer,

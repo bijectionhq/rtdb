@@ -1713,7 +1713,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(CHILD).await.unwrap();
     assert!(!claims.is_empty());
     assert!(claims.values().flatten().all(|claim| matches!(
-        claim.claimant, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: 0, projected: 0, .. }
+        claim.claimant, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(0), projected: rtdb_value::coord::Version(0), .. }
     )));
     assert_eq!(fork.depth, 0);
     assert_eq!(birth.depth().unwrap(), 0);

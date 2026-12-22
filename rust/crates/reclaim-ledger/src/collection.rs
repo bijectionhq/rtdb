@@ -2250,11 +2250,11 @@ impl<'a> CollectionRecords<'a> {
     /// Whether `database` has any writer-epoch claim strictly older than `epoch`.
     pub async fn any_writer_claim_before(&self, database: Uuid, epoch: u64) -> Result<bool> {
         Ok(self.claims(database).await?.values().flatten().any(|claim| {
-            matches!(claim.claimant, Claimant::WriterEpoch { epoch: claimed, .. } if claimed < epoch)
+            matches!(claim.claimant, Claimant::WriterEpoch { epoch: claimed, .. } if claimed.0 < epoch)
         }))
     }
 
-    /// Records `objects` as claimed by the log tail at physical `position` (`Claimant::LogTail { position, projected: 0 }`).
+    /// Records `objects` as claimed by the log tail at physical `position` (`Claimant::LogTail { position, projected: Version(0) }`).
     pub async fn claim_log_tail(&self, database: Uuid, position: Lsn, objects: &[ObjectKey]) -> Result<()> {
         self.claim_log_tail_with_ring(database, position, None, objects).await
     }
@@ -2274,7 +2274,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, position: Lsn, projected: rtdb_value::coord::Version, ring: Option<KeyringId>, objects: &[ObjectKey],
     ) -> Result<()> {
         for object in objects {
-            self.claim(database, Claimant::LogTail { position: position.0, projected: projected.0 }, ring, object.clone()).await?;
+            self.claim(database, Claimant::LogTail { position: position.0, projected }, ring, object.clone()).await?;
         }
         Ok(())
     }
@@ -2307,7 +2307,7 @@ impl<'a> CollectionRecords<'a> {
     ) -> Result<()> {
         for object in objects {
             let claimed = CollectionKey::Claim {
-                database, claimant: Claimant::LogTail { position: position.0, projected: 0 }, ring, object: object.clone(),
+                database, claimant: Claimant::LogTail { position: position.0, projected: rtdb_value::coord::Version(0) }, ring, object: object.clone(),
             }.encode()?;
             delete_missing_ok(self.store, &claimed).await?;
         }
@@ -2792,6 +2792,7 @@ fn malformed_disposal() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::coord::{Version, WriterEpoch};
     use std::sync::Arc;
     use super::*;
 
@@ -3091,8 +3092,8 @@ mod tests {
             CollectionKey::KeeperRelease { database: db, segment: job, pool: "pool-1".to_owned() },
             CollectionKey::Retirement { database: db, identity: (42, [3; 32]) },
             CollectionKey::FinalRetirement { database: db },
-            CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12, expires: 99 }, ring: Some(ring), object: obj.clone() },
-            CollectionKey::Claim { database: db, claimant: Claimant::LogTail { position: 9, projected: 12 }, ring: None, object: obj.clone() },
+            CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: WriterEpoch(7), projected: Version(12), expires: 99 }, ring: Some(ring), object: obj.clone() },
+            CollectionKey::Claim { database: db, claimant: Claimant::LogTail { position: 9, projected: Version(12) }, ring: None, object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::Rewrite(job), ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::EraseJob { issuer, position: 15, expires: 42 }, ring: Some(ring), object: obj },
             CollectionKey::Tombstone { database: db, version },
@@ -4218,8 +4219,8 @@ mod tests {
         let ring = KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] };
         let obj = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
 
-        let ticket1 = records.claim(db, Claimant::WriterEpoch { epoch: 4, projected: 0, expires: 0 }, Some(ring), obj.clone()).await.unwrap();
-        let ticket2 = records.claim(db, Claimant::LogTail { position: 11, projected: 0 }, None, obj.clone()).await.unwrap();
+        let ticket1 = records.claim(db, Claimant::WriterEpoch { epoch: WriterEpoch(4), projected: Version(0), expires: 0 }, Some(ring), obj.clone()).await.unwrap();
+        let ticket2 = records.claim(db, Claimant::LogTail { position: 11, projected: Version(0) }, None, obj.clone()).await.unwrap();
         assert_eq!(ticket1.object(), &obj);
         assert_ne!(ticket1.claim_key(), ticket2.claim_key());
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 2);
@@ -4259,11 +4260,11 @@ mod tests {
             records.commit_log_tail(db, Lsn(11), rtdb_value::coord::Version(9), Some(ring), pages).await.unwrap();
             let claims = held().await;
             assert_eq!(claims.len(), 2);
-            assert!(claims.contains(&(Claimant::LogTail { position: 11, projected: 9 }, Some(ring))));
-            assert!(claims.contains(&(Claimant::LogTail { position: 11, projected: 0 }, Some(other))), "another upload's claim stays");
+            assert!(claims.contains(&(Claimant::LogTail { position: 11, projected: Version(9) }, Some(ring))));
+            assert!(claims.contains(&(Claimant::LogTail { position: 11, projected: Version(0) }, Some(other))), "another upload's claim stays");
         }
         records.withdraw_log_tail(db, Lsn(11), Some(other), pages).await.unwrap();
-        assert_eq!(held().await, [(Claimant::LogTail { position: 11, projected: 9 }, Some(ring))]);
+        assert_eq!(held().await, [(Claimant::LogTail { position: 11, projected: Version(9) }, Some(ring))]);
     }
 
     #[tokio::test]

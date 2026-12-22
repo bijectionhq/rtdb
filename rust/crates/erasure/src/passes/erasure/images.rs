@@ -121,8 +121,8 @@ pub(super) fn resolved(
 pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position: u64, audit_failed: bool) -> bool {
     claims.iter().any(|claim| match claim.claimant {
         // A birth claim cannot attest to a projection on the child history.
-        Claimant::WriterEpoch { epoch, projected, .. } => epoch != 0 && projected >= reflected_at,
-        Claimant::LogTail { projected, .. } => projected > 0 && projected >= reflected_at,
+        Claimant::WriterEpoch { epoch, projected, .. } => epoch != rtdb_value::coord::WriterEpoch::GENESIS && projected.0 >= reflected_at,
+        Claimant::LogTail { projected, .. } => projected.0 > 0 && projected.0 >= reflected_at,
         Claimant::EraseJob { issuer: job, position: at, .. } => !audit_failed && job == issuer && at > position,
         Claimant::Rewrite(_) => false,
     })
@@ -607,6 +607,7 @@ impl Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::coord::{Version, WriterEpoch};
 
     const DATABASE: Uuid = Uuid::from_u128(1);
 
@@ -625,16 +626,16 @@ mod tests {
     #[test]
     fn only_an_upload_projected_at_or_past_the_reflection_is_proven() {
         let judge = |claimants: &[Claimant]| clean(&claims(claimants), 20, DATABASE, 20, false);
-        let writer = |projected| Claimant::WriterEpoch { epoch: 3, projected, expires: 0 };
+        let writer = |projected| Claimant::WriterEpoch { epoch: WriterEpoch(3), projected: Version(projected), expires: 0 };
         assert!(!judge(&[writer(19)]));
-        assert!(!judge(&[Claimant::WriterEpoch { epoch: 0, projected: 21, expires: 0 }]));
+        assert!(!judge(&[Claimant::WriterEpoch { epoch: WriterEpoch(0), projected: Version(21), expires: 0 }]));
         assert!(judge(&[writer(20)]));
         assert!(!judge(&[writer(0)]), "an upload that names no version proves nothing");
         assert!(judge(&[writer(19), writer(21)]), "one content has one name, so either projection proves it");
-        assert!(!judge(&[Claimant::LogTail { position: 25, projected: 0 }]), "a fenced writer's record position says nothing of its content");
-        assert!(!judge(&[writer(19), Claimant::LogTail { position: 25, projected: 0 }]));
-        assert!(!judge(&[Claimant::LogTail { position: 25, projected: 19 }]), "a census snapshot projected before reflection still holds");
-        assert!(judge(&[Claimant::LogTail { position: 25, projected: 20 }]), "a census snapshot projected at or past reflection proves its content");
+        assert!(!judge(&[Claimant::LogTail { position: 25, projected: Version(0) }]), "a fenced writer's record position says nothing of its content");
+        assert!(!judge(&[writer(19), Claimant::LogTail { position: 25, projected: Version(0) }]));
+        assert!(!judge(&[Claimant::LogTail { position: 25, projected: Version(19) }]), "a census snapshot projected before reflection still holds");
+        assert!(judge(&[Claimant::LogTail { position: 25, projected: Version(20) }]), "a census snapshot projected at or past reflection proves its content");
         assert!(!judge(&[Claimant::Rewrite(Uuid::from_u128(9))]));
     }
 
@@ -657,6 +658,6 @@ mod tests {
             let job = claims(&[Claimant::EraseJob { issuer: DATABASE, position, expires: 0 }]);
             assert!(!clean(&job, 20, DATABASE, 20, true));
         }
-        assert!(clean(&claims(&[Claimant::WriterEpoch { epoch: 3, projected: 20, expires: 0 }]), 20, DATABASE, 20, true));
+        assert!(clean(&claims(&[Claimant::WriterEpoch { epoch: WriterEpoch(3), projected: Version(20), expires: 0 }]), 20, DATABASE, 20, true));
     }
 }

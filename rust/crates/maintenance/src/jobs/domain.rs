@@ -748,7 +748,7 @@ impl DomainJobs {
             db_id,
             rtdb_value::coord::WriterEpoch(root.epoch),
             root.upload_expires,
-        ).projected_at(root.frontier());
+        ).projected_at(rtdb_value::coord::Version(root.frontier()));
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 

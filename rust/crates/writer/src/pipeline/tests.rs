@@ -482,7 +482,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     assert!(!keys.is_empty());
     for key in keys {
         assert!(claims.iter().any(|claim| claim.object == key && matches!(claim.claimant,
-            rtdb_unit_store::publication::claims::Claimant::LogTail { position: 2, projected: 0 })));
+            rtdb_unit_store::publication::claims::Claimant::LogTail { position: 2, projected: rtdb_value::coord::Version(0) })));
     }
     assert_eq!(head.with_staged_allocations().unwrap().published_table(record).unwrap(), &TableRef::new("rtdb", "batches"));
 }
@@ -673,7 +673,7 @@ async fn every_claim_on_an_upload_that_can_hold_a_row_has_an_end() {
     for claim in claims.values().flatten() {
         let rows = matches!(KeyFamily::of(&claim.object).unwrap(),
             KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch);
-        if let Claimant::WriterEpoch { epoch: 1.., expires, .. } = claim.claimant && rows {
+        if let Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1..), expires, .. } = claim.claimant && rows {
             assert_ne!(expires, 0, "{} is claimed for the life of its writer", claim.object);
             leased += 1;
         }
@@ -1169,7 +1169,7 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     let upload = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
     writer.flush_read().publications().unwrap().publication().store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(upload.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
     assert_eq!(rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap()[&upload][0].claimant,
-        rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: writer.authority().unwrap().epoch.0, projected: writer.head().cut().basis.position(), expires: 0 },
+        rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: writer.authority().unwrap().epoch, projected: writer.head().cut().basis.version(), expires: 0 },
         "claimed before it was uploaded");
 
     collect_all(&cell).await;
@@ -4403,7 +4403,7 @@ async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_n
     let orphan = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     cell.plant(&orphan, sealed.clone()).await;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
-        .claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: 0, projected: 0, expires: 0 }, None, orphan.clone()).await.unwrap();
+        .claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(0), projected: rtdb_value::coord::Version(0), expires: 0 }, None, orphan.clone()).await.unwrap();
     let copy = cell.copy_of(std::slice::from_ref(&unit)).await;
     let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
 
@@ -5073,7 +5073,7 @@ async fn a_databases_newest_root_object_is_current_whatever_its_registry_holds()
     assert!(!files.is_empty());
     // Claimed as though an ended writer epoch had uploaded them, so only a current root keeps them.
     for file in &files {
-        collection.claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: 0, projected: 0, expires: 0 }, None, file.clone()).await.unwrap();
+        collection.claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(0), projected: rtdb_value::coord::Version(0), expires: 0 }, None, file.clone()).await.unwrap();
     }
 
     collect_all(&cell).await;
@@ -5324,7 +5324,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
     let unlanded = rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed + 1), writer.authority().unwrap().epoch.0, [0; 32], b"fixture").unwrap();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-    collection.claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: writer.authority().unwrap().epoch.0, projected: 0, expires: 0 }, None, unlanded.clone()).await.unwrap();
+    collection.claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: writer.authority().unwrap().epoch, projected: rtdb_value::coord::Version(0), expires: 0 }, None, unlanded.clone()).await.unwrap();
     let record = rtdb_reclaim_ledger::collection::Retirement::from_keys(landed + 1, [9; 32], [], [unlanded.clone()]).unwrap();
     collection.write_retirement(DATABASE, &record).await.unwrap();
     publish_root(&mut writer, 2).await;
@@ -5367,7 +5367,7 @@ async fn a_released_root_holds_only_the_files_it_names() {
     for claims in records.claims(DATABASE).await.unwrap().into_values() {
         for claim in claims { records.release_claim_key(claim.claim_key()).await.unwrap(); }
     }
-    records.claim(DATABASE, Claimant::WriterEpoch { epoch, projected: 0, expires: u64::MAX >> 1 }, None, object.clone()).await.unwrap();
+    records.claim(DATABASE, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(0), expires: u64::MAX >> 1 }, None, object.clone()).await.unwrap();
     let record = rtdb_reclaim_ledger::collection::Retirement::from_keys(publish.through.0 + 1, [9; 32], [top.clone(), unrelated.clone()], []).unwrap();
     records.write_retirement(DATABASE, &record).await.unwrap();
 
@@ -5445,7 +5445,7 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
     cell.plant(&stray, bytes::Bytes::from_static(b"untagged")).await;
     let tagged = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/tagged", Uuid::from_u128(0xdead).simple())).unwrap();
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
-        .claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 0 }, None, tagged.clone()).await.unwrap();
+        .claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, tagged.clone()).await.unwrap();
     cell.plant(&tagged, bytes::Bytes::from_static(b"tagged")).await;
 
     let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap();
@@ -6016,7 +6016,7 @@ async fn persist_census_snapshot_refuses_expiring_or_expired_upload_lease_withou
         assert!(
             claims.values().flatten().any(|claim| matches!(
                 claim.claimant,
-                Claimant::WriterEpoch { epoch, expires, .. } if epoch == authority.epoch.0 && expires == bad_expires
+                Claimant::WriterEpoch { epoch, expires, .. } if epoch == authority.epoch && expires == bad_expires
             )),
             "refused census snapshot must keep its leased WriterEpoch tag for orphan collection",
         );
@@ -6029,7 +6029,7 @@ async fn persist_census_snapshot_refuses_expiring_or_expired_upload_lease_withou
     for key in &stored.keys {
         assert!(tail_claims.iter().any(|claim| {
             claim.object == *key
-                && matches!(claim.claimant, Claimant::LogTail { position: 100, projected: 0 })
+                && matches!(claim.claimant, Claimant::LogTail { position: 100, projected: rtdb_value::coord::Version(0) })
         }));
     }
     let remaining = records.claims(DATABASE).await.unwrap();

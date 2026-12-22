@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_layout::FIXED;
 use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
 use rtdb_unit_store::{publication::claims::Claimant, publication::UploadTag, unit_store::UnitStore};
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::coord::{Version, WriterEpoch};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, receipt_seals};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use {rtdb_keys::names::LineageId, rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, error::Error, key::ObjectKey, memory::MemoryBlobStore}};
@@ -36,7 +36,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     let claimed = CollectionRecords::new(&store).claims(database).await.unwrap();
     assert_eq!(
         claimed[&key].iter().map(|claim| (claim.claimant, claim.ring)).collect::<Vec<_>>(),
-        [(Claimant::WriterEpoch { epoch: 7, projected: 0, expires: 0 }, Some(publication.ring().unwrap()))],
+        [(Claimant::WriterEpoch { epoch: WriterEpoch(7), projected: Version(0), expires: 0 }, Some(publication.ring().unwrap()))],
     );
     assert_ne!(raw.read(&at_rest, None, &ctx).await.unwrap(), evidence);
     assert_eq!(receipt_seals::restore(&store, "d", database, &retry).await.unwrap(), Some(evidence));

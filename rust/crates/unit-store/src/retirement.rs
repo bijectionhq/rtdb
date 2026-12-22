@@ -467,7 +467,7 @@ mod tests {
         ] {
             let register = home.join(&object).unwrap();
             let database = uuid::Uuid::nil();
-            let claimant = Claimant::LogTail { position: 1, projected: 0 };
+            let claimant = Claimant::LogTail { position: 1, projected: rtdb_value::coord::Version(0) };
             let claim = ClaimName::encode(database, claimant, None, &object).unwrap();
             let name = ClaimName { database, claimant, ring: None, object: object.clone() };
             assert!(name.publish(&store).await.is_err());
