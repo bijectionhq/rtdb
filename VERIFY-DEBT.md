@@ -3409,7 +3409,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test stops a status lookup for want of memory.
 - refactor(writer)!: a receipt takes the word of the seat's mode that a writer serves now (`seat/mode.rs` `ServesNow`), not the lasting token `Serving`. `WriterMode` and `RecoveryCause` moved there. `of_owner` and `opened_receipt` read `ServesNow::owner` for the token's database. Nothing was compiled, proved or run.
   Owes the build and tests of `rtdb-writer`, Verus `receipt_evidence` (two functions, the law `a_recovering_writer_gives_no_ground`, two new controls), shell `multi-replay` and the census.
-- docs(evidence): permanent evidence says what happened and not what is stored now. A birth and a boundary root publish rows without `KeptRows`, and nobody counts the rows of their source's files.
+- docs(evidence): permanent evidence says what happened and not what is stored now. A birth and a boundary root publish rows without `KeptRows`; `RebuildAccount` counts the rows of their source's files (see below).
 - fix(reclaim-ledger): the last commit time of an evidence pack is refused when its newest frame is of an unknown kind. The frame was skipped, so an earlier time could end the retention of the pack too soon.
   Owes the build and tests of `rtdb-reclaim-ledger` (new: `a_frame_of_an_unknown_kind_hides_the_last_time_of_its_pack`) and the gate `restorable-floor`.
   No test runs a collection pass over a pack that holds such a frame.
@@ -3546,3 +3546,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Open: no fixed bound on the number of columns of an undeclared table. A flush whose schema needs more memory than the node has is refused as exhausted; the author asks for the same memory first, but another node may have less. No test nests lists to the depth limit through a whole flush. The step is not in Verus.
 - fix(cell-records,adapter-server)!: a lifecycle retry key without an issue time is refused `rtdb.multi/retry-key-time`, and an expired one answers `KeyExpired`. Nothing was compiled or run.
   Owes the tests of `rtdb-adapter-server` (`an_order_under_a_key_without_a_time_records_nothing` and the other hosted lifecycle tests, whose keys now carry a time) and of `rtdb-cell-records`, and the shell `lifecycle-receipts` with its three new mutants. Bijection sends such keys only once its own change is on its main; no pin takes this commit before.
+- fix(writer,fold-persisted,catalog): a rebuild of a whole state accounts for every row that the files and the live index of its source record, and takes a row that is in both once. Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-catalog` (new: module `rebuild_account`), `rtdb-fold-persisted` (changed: `a_rebuilt_root_is_refused_when_its_walk_dropped_one_live_row`) and `rtdb-writer` (new: `a_rebuild_takes_a_row_once_while_its_flush_is_not_absorbed`; changed: the filtered fork, boundary and import tests), Verus `compaction_step` (module `rebuild_account`, two laws, seven new controls), the gate `inherited-restore` with its mutants, and the census.
+  A filtered fork reads the key column of each file it selects from once more. No measurement was made.
+  No test damages a source file's record so that a real rebuild is refused.

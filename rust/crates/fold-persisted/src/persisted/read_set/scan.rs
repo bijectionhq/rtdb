@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_value::coord::Version;
 
 pub async fn rebuild_census(
@@ -153,9 +154,9 @@ pub async fn folded_row_deadlines(
 
 /// Rebuilds one table's inherited events at the exact cut.
 pub async fn filtered_fork_rows(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     table: &TableRef, filter: &ForkFilter, position: u64, time: Timestamp,
-) -> Result<crate::live::LiveTable> {
+) -> Result<AccountedRows> {
     filter.check()?;
     rows_at_cut(head, storage, memory, table, Some((filter, &SelectedLabels::default())), position, time).await
 }
@@ -164,9 +165,9 @@ pub async fn filtered_fork_rows(
 /// label of every row it wrote, and a label can be a place or an account: a filtered fork keeps when each batch was and
 /// leaves out the labels of the rows its filter excludes.
 pub async fn filtered_batch_times(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     filter: &ForkFilter, labels: &SelectedLabels, position: u64, time: Timestamp,
-) -> Result<crate::live::LiveTable> {
+) -> Result<AccountedRows> {
     filter.check()?;
     rows_at_cut(head, storage, memory, &batches_table(), Some((filter, labels)), position, time).await
 }
@@ -243,36 +244,50 @@ impl SelectedLabels {
 /// Rebuilds every event of one table at the exact cut, as [`filtered_fork_rows`] rebuilds a filter's selection: a
 /// regional replacement's imported birth image holds its source's whole history at the certified cut.
 pub async fn whole_rows_at_cut(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     table: &TableRef, position: u64, time: Timestamp,
-) -> Result<crate::live::LiveTable> {
+) -> Result<AccountedRows> {
     rows_at_cut(head, storage, memory, table, None, position, time).await
 }
 
 async fn rows_at_cut(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     table: &TableRef, filter: Option<(&ForkFilter, &SelectedLabels)>, position: u64, time: Timestamp,
-) -> Result<crate::live::LiveTable> {
-    use crate::live::{IndexBatch, LiveTable, TableWrite};
+) -> Result<AccountedRows> {
+    use crate::live::{IndexBatch, TableWrite};
     use rtdb_format::trie::TrieConfig;
 
     let resident = head.make_resident(std::slice::from_ref(table)).await?;
-    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let mut reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    // An archived run above the cut is read too: its rows are then counted as such, and not missed.
+    reader.cold_window = Some(crate::persisted::ColdReadWindow::Range { from: Timestamp::MIN, to: Timestamp::MAX });
+    let mut sources = Sources::of(&resident, &reader, table).await?;
+    let scope = RebuildScope { filtered: filter.is_some(), receipts: *table == receipts_table() };
     let span = EventSelection::Span(Iid::MIN, Iid::MAX);
-    let at_cut = |event: &StoredEvent| {
-        event.system_from <= time && event.position.is_none_or(|event| u64::try_from(event.transaction.0).is_ok_and(|at| at <= position))
+    let at_cut = |event: StoredEvent| {
+        let within = event.system_from <= time
+            && event.position.is_none_or(|event| u64::try_from(event.transaction.0).is_ok_and(|at| at <= position));
+        if within { Ok(event) } else { Err(RebuildReason::Above) }
     };
     let mut scratch = memory.reserve(4096)?;
     let mut held = 4096_usize;
     let mut iids = BTreeSet::new();
     let batch_times = *table == batches_table();
-    if !batch_times && let Some((filter, _)) = filter {
+    let by_row = filter.filter(|_| !batch_times);
+    if let Some((filter, _)) = by_row {
         use crate::typed_definition::{DEFINITION_CELL, decode_definition, definitions};
 
         let registry = *table == definitions();
         let columns = [if registry { DEFINITION_CELL } else { "_id" }.to_owned()];
-        reader.visit_selected(table, span, Some(&columns), &mut |event| {
-            if !at_cut(&event) || iids.contains(&event.iid) { return Ok(()); }
+        // The account of a table of which the filter selects no row.
+        let mut without = sources.clone();
+        reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
+            let event = match row.and_then(at_cut) {
+                Ok(event) => event,
+                Err(why) => return without.leave(file, &why),
+            };
+            without.leave(file, &RebuildReason::Unselected)?;
+            if iids.contains(&event.iid) { return Ok(()); }
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
             let selected = if registry {
                 // A selected typed table needs its own definition to serve and accept rows.
@@ -289,30 +304,59 @@ async fn rows_at_cut(
             Ok(())
         }).await?;
         if iids.is_empty() {
-            return Ok(LiveTable::new(table.clone(), TrieConfig::default()));
+            return Ok(AccountedRows { rows: LiveTable::new(table.clone(), TrieConfig::default()), account: without.settle(&scope)? });
         }
+        // A put can select the versions of its row that were read before it, so they are counted once every put was read.
+        reader.visit_judged(table, span, Some(&columns), None, None, |file, row| match row.and_then(at_cut) {
+            Ok(event) if iids.contains(&event.iid) => sources.keep(file),
+            Ok(_) => sources.leave(file, &RebuildReason::Unselected),
+            Err(why) => sources.leave(file, &why),
+        }).await?;
     }
 
     grow(&mut scratch, held.saturating_add(iids.len().saturating_mul(size_of::<Iid>())))?;
     let iids = iids.into_iter().collect::<Vec<_>>();
-    let selected = if batch_times || filter.is_none() { span } else { EventSelection::Selected(&iids) };
-    let mut events = Vec::new();
-    reader.visit_selected(table, selected, None, &mut |mut event| {
-        if at_cut(&event) {
-            held = held.saturating_add(event_bytes(&event)?);
+    let selected = if by_row.is_none() { span } else { EventSelection::Selected(&iids) };
+    // Between its flush and its absorption a row is in a file and live, and the live one then stands for both. A new file
+    // that held it twice could never be merged.
+    let batches = reader.snapshot.live().batches();
+    let mut live = std::collections::HashSet::new();
+    if by_row.is_none() {
+        for segment in reader.snapshot.iter_segments(table) {
+            // A set entry takes at most twice its key and its control byte.
+            held = held.saturating_add((segment.row_count() as usize).saturating_mul(2 * (size_of::<rtdb_value::time::RowVersion>() + 1)));
             grow(&mut scratch, held)?;
-            event.recency = None;
-            events.push(event);
+            live.extend(segment.batches().flat_map(|batch| batch.headers()).map(|row| row.version()));
         }
+    }
+    let still_live = |event: &StoredEvent| live.contains(&event.header().version())
+        || batch_times && rtdb_fold_core::temporal::time_map::batch_pos(event.iid).is_some_and(|at| batches.contains_key(&at));
+    let mut events = Vec::new();
+    reader.visit_judged(table, selected, None, None, None, |file, row| {
+        let mut event = match row.and_then(at_cut) {
+            Ok(event) => event,
+            // The rows of a selection were counted above, over the whole of each file.
+            Err(_) if by_row.is_some() => return Ok(()),
+            Err(why) => return sources.leave(file, &why),
+        };
+        if by_row.is_none() {
+            if file.is_some() && still_live(&event) { return sources.leave(file, &RebuildReason::Live); }
+            sources.keep(file)?;
+        }
+        held = held.saturating_add(event_bytes(&event)?);
+        grow(&mut scratch, held)?;
+        event.recency = None;
+        events.push(event);
         Ok(())
     }).await?;
     if batch_times {
-        // A live batch is in no segment. Its row is in a file as well between its flush and its absorption, and the
-        // live batch then stands for it.
-        let live = reader.snapshot.live().batches();
-        events.retain(|event| rtdb_fold_core::temporal::time_map::batch_pos(event.iid).is_none_or(|at| !live.contains_key(&at)));
-        for (&at, batch) in live.range(..=position) {
-            if batch.t > time { continue; }
+        // A live batch is in no segment.
+        for (&at, batch) in batches {
+            if at > position || batch.t > time {
+                sources.leave(None, &RebuildReason::Above)?;
+                continue;
+            }
+            sources.keep(None)?;
             let event = crate::persisted::batch_time_event(at, batch)?;
             held = held.saturating_add(event_bytes(&event)?);
             grow(&mut scratch, held)?;
@@ -320,6 +364,7 @@ async fn rows_at_cut(
         }
         if let Some((_, labels)) = filter { events.iter_mut().for_each(|event| labels.restrict(event)); }
     }
+    let account = sources.settle(&scope)?;
     newest_first(&mut events);
     events.reverse();
     let mut rows = LiveTable::new(table.clone(), TrieConfig::default());
@@ -332,7 +377,7 @@ async fn rows_at_cut(
         let copied = IndexBatch::copy_events(batch, &columns, memory)?;
         rows = rows.append(&TableWrite::new(columns, Some(copied)), batch[0].system_from)?;
     }
-    Ok(rows)
+    Ok(AccountedRows { rows, account })
 }
 
 /// What one segment's index sections are derived again from (round-27 E1 repair, `dev/architecture/index.md`): every event

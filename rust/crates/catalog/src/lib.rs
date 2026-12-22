@@ -4,6 +4,7 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod account;
+pub mod rebuild_account;
 pub mod cold_manifest;
 pub mod derived;
 pub mod errors;

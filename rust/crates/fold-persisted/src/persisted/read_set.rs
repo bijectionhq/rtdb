@@ -42,11 +42,12 @@ mod reader;
 mod scan;
 mod seek;
 mod slot;
+mod sources;
 #[cfg(test)]
 mod tests;
 
-pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*};
-use self::{account::Account, cells::*, charge::*, reader::*};
+pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, sources::AccountedRows};
+use self::{account::Account, cells::*, charge::*, reader::*, sources::Sources};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]

@@ -2458,6 +2458,30 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "inherited-restore", "a rebuilt root names no archived run", "&meta.rebuilt()", ("meta",))
+        for law, original, mutants in (
+            ('a rebuild counts every file that the catalog and the archive list, and the live index',
+             'for run in reader.resolve_cold_files(table, None).await? { sources.add(&run)?; }',
+             ('',)),
+            ('a rebuild counts every file that the catalog and the archive list, and the live index',
+             'held: held.unwrap_or(0), tally',
+             ('held: 0, tally',)),
+            ('a rebuild counts each row where it is taken or left out, over the whole of each file',
+             'if file.is_some() && still_live(&event) { return sources.leave(file, &RebuildReason::Live); }',
+             ('',)),
+            ('a rebuild counts each row where it is taken or left out, over the whole of each file',
+             'let account = sources.settle(&scope)?;',
+             ('let account = RebuildAccount::over(0);',)),
+            ('a rebuild counts each row where it is taken or left out, over the whole of each file',
+             '            Err(why) => return sources.leave(file, &why),\n        };\n        if by_row',
+             ('            Err(_) => return Ok(()),\n        };\n        if by_row',)),
+            ("a rebuilt file closes the account of its table's sources",
+             'if !account.closes(u64::from(rows.row_count())) {',
+             ('if false {',)),
+            ('a read and a count of what it leaves out share one decision',
+             'return Err(RebuildReason::Unowned)',
+             ('return Err(RebuildReason::Capped)',)),
+        ):
+            self.check_rejected_replacements("inherited-restore", law, original, mutants)
 
     def test_retained_segment_uses_the_same_stand_and_successor(self):
         for original, mutant in (

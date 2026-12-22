@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
     head::{HeadState, Rewritten},
     history::DbHead,
     live::coverage::{Cover, Covered},
-    persisted::SelectedLabels,
+    persisted::{AccountedRows, SelectedLabels},
 };
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
@@ -72,11 +72,12 @@ impl<'a> Projection<'a> {
     ///
     /// The tables are those the catalog lists, those with a live row, and the batch times. The catalog lists a table only
     /// once a flush published a file for it, so alone it leaves out every table that was never flushed. A whole image is
-    /// refused while one live row or batch time is in no file written here. A filtered one starts from a head with nothing
-    /// live, which the flush's own decision checks, since a live row that the filter leaves out cannot be told from one
-    /// that was lost. A whole image stays on `head`'s version line, so
-    /// each table keeps its latest erase. A filtered birth starts the child's
-    /// own line at a log position, where a version of the parent's line orders nothing, so it takes no erase over.
+    /// refused while one live row or batch time is in no file written here, and any image while a row that a file of `head`
+    /// records was neither written nor left out for a reason ([`AccountedRows`]). A filtered one starts from a head with
+    /// nothing live, which the flush's own decision checks, since a live row that the filter leaves out cannot be told from
+    /// one that was lost. A whole image stays on `head`'s version line, so each table keeps its latest erase. A filtered
+    /// birth starts the child's own line at a log position, where a version of the parent's line orders nothing, so it
+    /// takes no erase over.
     pub(super) async fn rebuild(
         &self, head: &HeadState, mut selection: Selection<'_>, birth_version: Version, cut: Cut,
     ) -> Result<Rebuilt<'a>> {
@@ -97,7 +98,7 @@ impl<'a> Projection<'a> {
         // The typed definitions the birth carries, whose indexes' sections each birth file carries (wave 46 I1).
         let registry = rtdb_tx::typed::cells::definitions();
         let definitions = if tables.contains(&registry) {
-            rtdb_tx::typed::derive::registry_live_definitions(&self.rows(head, &registry, filter, cut).await?)?
+            rtdb_tx::typed::derive::registry_live_definitions(&self.rows(head, &registry, filter, cut).await?.rows)?
         } else {
             std::collections::BTreeMap::new()
         };
@@ -113,8 +114,9 @@ impl<'a> Projection<'a> {
                 ).await?,
                 _ => self.rows(head, table, filter, cut).await?,
             };
+            let AccountedRows { rows, account } = rows;
             if rows.row_count() == 0 {
-                rewritten.wrote(&rows, 0, memory)?;
+                rewritten.wrote(&rows, 0, account, memory)?;
                 continue;
             }
             if let Selection::Filter(_, census, labels) = &mut selection {
@@ -133,7 +135,7 @@ impl<'a> Projection<'a> {
             }
             keys.publish().await?;
             let held = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|trie| trie.row_count);
-            rewritten.wrote(&rows, held.unwrap_or(0), memory)?;
+            rewritten.wrote(&rows, held.unwrap_or(0), account, memory)?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }
         let covered = match filter {
@@ -162,7 +164,7 @@ impl<'a> Projection<'a> {
     /// One table's rows at `cut`: those `filter` selects, or every row.
     async fn rows(
         &self, head: &HeadState, table: &rtdb_value::id::TableRef, filter: Option<&ForkFilter>, cut: Cut,
-    ) -> Result<rtdb_fold_persisted::live::LiveTable> {
+    ) -> Result<AccountedRows> {
         use rtdb_fold_persisted::persisted::{filtered_fork_rows, whole_rows_at_cut};
 
         let (position, time) = (cut.basis.position(), cut.system_time);

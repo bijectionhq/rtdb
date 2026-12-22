@@ -1206,6 +1206,7 @@ mod tests {
 
     #[test]
     fn a_rebuilt_root_is_refused_when_its_walk_dropped_one_live_row() {
+        use rtdb_catalog::rebuild_account::{RebuildAccount, RebuildScope, RebuildTally};
         use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -1222,12 +1223,16 @@ mod tests {
         };
         let times = rows(batches_table(), batches_columns(), head.live().batches().iter()
             .map(|(&at, batch)| crate::persisted::batch_time_event(at, batch).unwrap()).collect());
+        let whole = |held: u64| {
+            let tally = (0..held).fold(RebuildTally::default(), |tally, _| tally.keeping());
+            RebuildAccount::over(1).settle(&tally, &RebuildScope { filtered: false, receipts: false }, held).unwrap()
+        };
         let covered = |ids: &[i64], timed: bool| {
             let mut rewritten = Rewritten::new(&head, Version(2));
-            if timed { rewritten.wrote(&times, 2, &memory).unwrap(); }
+            if timed { rewritten.wrote(&times, 2, whole(2), &memory).unwrap(); }
             if !ids.is_empty() {
                 let written = rows(docs(), StructFields::new(), ids.iter().map(|&id| event(&docs(), id)).collect());
-                rewritten.wrote(&written, i64::from(written.row_count()), &memory).unwrap();
+                rewritten.wrote(&written, i64::from(written.row_count()), whole(u64::from(written.row_count())), &memory).unwrap();
             }
             rewritten.covered().map(|covered| covered.through())
         };
@@ -1236,8 +1241,10 @@ mod tests {
         assert_eq!(covered(&[1, 3], true), None, "as many rows as are live, and not the live ones");
         assert_eq!(covered(&[], true), None, "the table was never written");
         assert_eq!(covered(&[1, 2], false), None, "no file holds the batch times");
-        let short = Rewritten::new(&head, Version(2)).wrote(&times, 1, &memory).unwrap_err();
+        let short = Rewritten::new(&head, Version(2)).wrote(&times, 1, whole(2), &memory).unwrap_err();
         assert_eq!(short.code, crate::errors::REBUILT_SHORT);
+        let unwritten = Rewritten::new(&head, Version(2)).wrote(&times, 2, whole(3), &memory).unwrap_err();
+        assert_eq!(unwritten.code, crate::errors::REBUILT_UNACCOUNTED, "one row was kept and is in no file");
     }
 
     #[test]

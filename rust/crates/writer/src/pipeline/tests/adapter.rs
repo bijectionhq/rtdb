@@ -1668,7 +1668,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     async fn labels(database: &WriterCore) -> BTreeMap<u64, BTreeSet<Vec<u8>>> {
         let (head, memory) = (database.head(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
         let cut = head.cut();
-        let rows = whole_rows_at_cut(&head, &database.buffers, &memory, &batches_table(), cut.basis.position(), cut.system_time).await.unwrap();
+        let rows = whole_rows_at_cut(&head, &database.buffers, &memory, &batches_table(), cut.basis.position(), cut.system_time).await.unwrap().rows;
         rows.ordered_events().unwrap().into_iter().map(|row| {
             let event = row.source.event().unwrap();
             let StoredOperation::Put(cells) = &event.operation else { panic!("a batch time is a put") };

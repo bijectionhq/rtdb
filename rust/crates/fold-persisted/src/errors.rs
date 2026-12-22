@@ -71,6 +71,8 @@ pub const PLACED_NOT_ID_KEYED: Code =
 pub const REBUILT_BEFORE_ERASE: Code = Code::new("rtdb.catalog/rebuilt-before-erase", Kind::Fault(FaultKind::Internal));
 /// The file a rebuilt root names holds another number of rows than were written into it.
 pub const REBUILT_SHORT: Code = Code::new("rtdb.catalog/rebuilt-short", Kind::Fault(FaultKind::Internal));
+/// A rebuild did not account for every row that a file or the live index of its source records.
+pub const REBUILT_UNACCOUNTED: Code = Code::new("rtdb.catalog/rebuilt-unaccounted", Kind::Fault(FaultKind::Internal));
 /// A record that adds names to a catalog, or publishes a root, came to the log without the evidence that its objects are
 /// stored.
 pub const RECORD_NAMES_UNSTORED: Code = Code::new("rtdb.catalog/record-names-unstored", Kind::Fault(FaultKind::Internal));

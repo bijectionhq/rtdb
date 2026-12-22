@@ -1,6 +1,7 @@
 use super::*;
 use crate::persisted::page_reader::{PrefetchConfig, next_prefetched};
 use futures::stream::FuturesOrdered;
+use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::key_bound::{WalkStep, walk_step};
 use rtdb_value::coord::Version;
 
@@ -171,6 +172,24 @@ impl<'a> Reader<'a> {
         stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
         visit: &mut Visit<'_>,
     ) -> Result<()> {
+        self.visit_judged(table, selected, put_columns, zone_map_filter, stats, |_, row| match row {
+            Ok(event) => visit(event),
+            Err(_) => Ok(()),
+        }).await
+    }
+
+    /// Visits every row of `selected` with the file it is in, `None` for the live index: the event as a read takes it, or
+    /// the reason a read takes none. Every read takes its rows from here, so a count of what it leaves out is of its own
+    /// decision.
+    pub(super) async fn visit_judged(
+        &self,
+        table: &TableRef,
+        selected: EventSelection<'_>,
+        put_columns: Option<&[String]>,
+        zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
+        stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+        mut visit: impl FnMut(Option<&CatalogTrie>, std::result::Result<StoredEvent, RebuildReason>) -> Result<()> + Send,
+    ) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
         let extra: Vec<_> = unit_mask_columns(erased, table).iter().copied()
             .filter(|column| put_columns.is_some_and(|columns| !columns.iter().any(|name| name.as_str() == *column)))
@@ -185,27 +204,31 @@ impl<'a> Reader<'a> {
             self.storage.record_materialized_event(|| feed_event_bytes(&event).ok());
             event
         };
-        let mut admitted = |event: StoredEvent| {
-            match masked_stored_event(erased, table, event) {
-                Some(mut event) if self.admits(&event) => {
-                    if let StoredOperation::Put(cells) = &mut event.operation {
-                        for column in &extra { let _ = cells.remove(*column); }
-                    }
-                    visit(event)
-                }
-                _ => Ok(()),
-            }
-        };
         self.visit_source_rows(table, selected, source_columns, None, zone_map_filter, stats, |batch, row, trie| {
-            let event = match trie {
-                None => materialized(batch.read_event_with_put_columns(row, source_columns)?),
-                Some(trie) => {
-                    let Some(event) = trie.clip_event(materialized(batch.read_event(row)?)) else { return Ok(()) };
-                    event
+            let event = materialized(match trie {
+                None => batch.read_event_with_put_columns(row, source_columns)?,
+                Some(_) => batch.read_event(row)?,
+            });
+            let judged = self.judge(erased, table, trie, event).map(|mut event| {
+                if let StoredOperation::Put(cells) = &mut event.operation {
+                    for column in &extra { let _ = cells.remove(*column); }
                 }
-            };
-            admitted(event)
+                event
+            });
+            visit(trie, judged)
         }).await
+    }
+
+    fn judge(
+        &self, erased: &rtdb_fold_core::erasure::LineageErasures, table: &TableRef, trie: Option<&CatalogTrie>, event: StoredEvent,
+    ) -> std::result::Result<StoredEvent, RebuildReason> {
+        let event = match trie {
+            None => event,
+            Some(trie) if !trie.owns(&event.iid) => return Err(RebuildReason::Unowned),
+            Some(trie) => trie.clip_event(event).ok_or(RebuildReason::Capped)?,
+        };
+        let event = masked_stored_event(erased, table, event).ok_or(RebuildReason::Masked)?;
+        if self.admits(&event) { Ok(event) } else { Err(RebuildReason::Above) }
     }
 
     /// The page projection is a physical optimization. Also constrain row decoding for

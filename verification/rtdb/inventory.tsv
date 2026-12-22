@@ -228,6 +228,7 @@ rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	
 rust/crates/maintenance/src/compact/fate_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Read.PageLaws (KeepsNewest, merged_is_readable), RTDB.Read.DatedFile	design	active
 rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/catalog/src/account.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (nothing_lost, a_lost_row_is_seen, an_unexplained_row_is_seen): a rewrite publishes only when each row it read is in its outputs or left out for a reason its job was granted (link compaction_step) [spec/compaction.allium]	design	active
+rust/crates/catalog/src/rebuild_account.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (the counts of a rebuild; its balance is this file's own spec): a rebuilt root holds each row its sources record or left it out for a reason [spec/writer.allium]	design	active
 rust/crates/maintenance/src/compact/kept_date.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired

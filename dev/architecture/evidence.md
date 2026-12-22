@@ -175,10 +175,15 @@ A `PublishRecord` exists only when its counts close, also when it is decoded, an
 `PublishRecord` has three constructors without `KeptRows`: `offload` moves files and reads no row, `absorbing` replaces nothing but the erase that a second upload of a flush absorbed, and the derived records retire no row.
 `Written::recorded` compares the database with the one that the store's upload claims name, so `KeptRows` does not carry it further.
 
-The birth of a fork or of a replacement, and the boundary root of a lost database (`fork/boundary.rs`), publish rows without `KeptRows`.
-`rewritten::Rewritten` compares each new file's row count with the rows it was given, and a whole rebuild also looks for every live version of the head in them.
-Nothing counts the rows of the source's published files, so a row that the walk over those files left out goes unnoticed.
-A fork's parent keeps its files. A replacement takes the place of its source, and the successor of a loss starts from the boundary root.
+The birth of a filtered fork or of a replacement, and the boundary root of a lost database (`fork/boundary.rs`), publish rows without `KeptRows`.
+They write no record that retires a file, so their counts stay in the process, in `rebuild_account::RebuildAccount`.
+Its sources are the live index and each file that the table's catalog and archive list.
+A source is settled only when as many rows were read as it records, and each was kept or left out for a reason: the cap of a fork or a restore, a cell that another file is read for, the erasure mask, a place above the cut, the filter of a fork, or a live copy of the same version.
+Only a fork with a filter may leave rows unselected, and no mask excuses a missing receipt.
+`rewritten::Rewritten` takes the account with the rows of each table, and refuses a file that does not hold as many as were kept.
+A whole rebuild also looks for every live version of the head among them.
+A fork's parent keeps its files. A replacement takes the place of its source, and the successor of a loss starts from the boundary root, so a row missed there would be lost.
+A filtered fork counts in a walk over the whole of each file and takes its rows in a second one over the selected keys, and compares the two by their number.
 
 These parts are premises:
 
@@ -186,5 +191,6 @@ These parts are premises:
 - A row is written only where its fate says so. One written or dropped against its fate leaves the counts open.
 - The writer checks numbers. A wrong row with the right count passes, and so does a row left out for a reason that is open but does not fit it.
 - Outside `rtdb$receipts` the writer leaves the reason of an erase marker open, because the catalog does not say which pages an erase patched.
+- A rebuild takes the files of a table from its catalog and its archive. A file that neither lists is missed by the walk and by the count alike.
 - The counts are those of the pages, and a frozen table's `row_count` is the number of its rows.
 - A store that makes no upload claim names no database. Tests publish through one.

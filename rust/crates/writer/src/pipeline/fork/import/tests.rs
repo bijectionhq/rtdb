@@ -728,7 +728,7 @@ async fn an_image_ships_the_archive_and_its_replacement_holds_every_archived_ver
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let cut = head.cut();
         let held = rtdb_fold_persisted::persisted::whole_rows_at_cut(
-            &head, &writer.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap().row_count();
+            &head, &writer.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap().rows.row_count();
 
         let image = certified(&source, committed_cut(&source).await).await;
         for manifest in &archived {
@@ -742,7 +742,7 @@ async fn an_image_ships_the_archive_and_its_replacement_holds_every_archived_ver
         assert!(head.meta.cold_index().is_empty());
         let cut = head.cut();
         let imported = rtdb_fold_persisted::persisted::whole_rows_at_cut(
-            &head, &replacement.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap().row_count();
+            &head, &replacement.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap().rows.row_count();
         assert_eq!(imported, held, "rooted: {rooted}");
     }
 }
@@ -1021,7 +1021,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
         let head = replacement.head().with_lineage_erasures(LineageErasures::none());
         let (cut, memory) = (head.cut(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
         let rows = rtdb_fold_persisted::persisted::whole_rows_at_cut(
-            &head, &replacement.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap();
+            &head, &replacement.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap().rows;
         let puts = rows.batches().flat_map(|batch| batch.headers()).filter(|row| row.op == EventOp::Put).count();
         assert_eq!(puts, if erased { 1 } else { 3 }, "erased: {erased}");
     }

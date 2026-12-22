@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -14,6 +14,8 @@
     "fate_step",
     "--verify-module",
     "account",
+    "--verify-module",
+    "rebuild_account",
     "--verify-module",
     "same_time_step",
     "--verify-module",
@@ -96,7 +98,16 @@
     "proof::laws::a_same_time_row_goes_only_where_a_newer_one_decides": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_masked_version_never_comes_back": "verification/verus/compaction_step/laws.rs",
     "proof::publication_step::bounds": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
-    "proof::laws::an_admitted_publication_drops_nothing_readable": "verification/verus/compaction_step/laws.rs"
+    "proof::laws::an_admitted_publication_drops_nothing_readable": "verification/verus/compaction_step/laws.rs",
+    "proof::rebuild_account::count_up": "rust/crates/catalog/src/rebuild_account.rs",
+    "proof::rebuild_account::RebuildTally::keeping": "rust/crates/catalog/src/rebuild_account.rs",
+    "proof::rebuild_account::RebuildTally::leaving": "rust/crates/catalog/src/rebuild_account.rs",
+    "proof::rebuild_account::accounts_for": "rust/crates/catalog/src/rebuild_account.rs",
+    "proof::rebuild_account::RebuildAccount::over": "rust/crates/catalog/src/rebuild_account.rs",
+    "proof::rebuild_account::RebuildAccount::settle": "rust/crates/catalog/src/rebuild_account.rs",
+    "proof::rebuild_account::RebuildAccount::closes": "rust/crates/catalog/src/rebuild_account.rs",
+    "proof::laws::a_rebuilt_table_holds_what_its_sources_held": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_rebuild_forgets_no_source": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
     "copy_a_capped_date": {
@@ -741,6 +752,125 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
           "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_skips_a_page": {
+      "defect": "A rebuild takes a file of which it read fewer rows than the file records.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "tally.read == held &&",
+          "replace": "tally.read <= held &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "accounts_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_loses_a_row_for_no_reason": {
+      "defect": "A row that a rebuild read is neither kept nor left out for a reason.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "tally.read as u128 == fates",
+          "replace": "tally.read as u128 >= fates"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "accounts_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_rebuild_leaves_a_row_unselected": {
+      "defect": "A replacement leaves out a row as if a filter had not selected it.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "(tally.unselected == 0 || scope.filtered)",
+          "replace": "(tally.unselected == 0 || true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "accounts_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_drops_a_receipt_under_a_mask": {
+      "defect": "A rebuild drops a receipt that the erasure mask covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "(tally.masked == 0 || !scope.receipts)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "accounts_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_forgets_a_source": {
+      "defect": "A rebuild is accepted although one file of the table was never counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "self.settled == self.sources && self.kept == rows",
+          "replace": "self.kept == rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuilt_file_lacks_a_kept_row": {
+      "defect": "The new file holds fewer rows than were kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "&& self.kept == rows",
+          "replace": "&& self.kept >= rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_above_the_cut_counts_as_masked": {
+      "defect": "A row written after the cut is counted as an erased one.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "RebuildReason::Above => out.above = count_up(out.above)",
+          "replace": "RebuildReason::Above => out.masked = count_up(out.masked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "leaving",
           "category": "postcondition not satisfied"
         }
       ]

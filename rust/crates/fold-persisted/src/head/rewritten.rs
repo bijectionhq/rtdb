@@ -2,12 +2,14 @@
 //!
 //! Such a root is written from rows a reader returned. A reader that dropped one would leave it in no file, and the log
 //! that still has it is trimmed once the root is published. So the rows are not taken on the word of the walk that read
-//! them: each version live at or below the cut is looked for among the rows of the new file of its table.
+//! them: each version live at or below the cut is looked for among the rows of the new file of its table. For the rows in
+//! files, whose versions are not in memory, the walk's account is closed instead: every file records how many rows it holds.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_catalog::rebuild_account::RebuildAccount;
 use rtdb_fold_core::temporal::time_map::{batch_pos, batches_table};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, time::RowVersion};
 
@@ -30,11 +32,16 @@ impl<'a> Rewritten<'a> {
         Self { head, cut, missing: BTreeMap::new(), times: BTreeSet::new() }
     }
 
-    /// The rebuilt file of `rows`' table holds `held` rows, and they are `rows`. A table with no row has no file.
-    pub fn wrote(&mut self, rows: &LiveTable, held: i64, memory: &Arc<MemoryBudget>) -> Result<()> {
+    /// The rebuilt file of `rows`' table holds `held` rows, and they are `rows`. A table with no row has no file. `account`
+    /// says what became of every row that the table's files and live segments record, and these rows have to close it.
+    pub fn wrote(&mut self, rows: &LiveTable, held: i64, account: RebuildAccount, memory: &Arc<MemoryBudget>) -> Result<()> {
         if held != i64::from(rows.row_count()) {
             return Err(Anomaly::from_code(crate::errors::REBUILT_SHORT,
                 format!("The rebuilt file of {} holds {held} of {} rows", rows.table(), rows.row_count())));
+        }
+        if !account.closes(u64::from(rows.row_count())) {
+            return Err(Anomaly::from_code(crate::errors::REBUILT_UNACCOUNTED,
+                format!("The rebuilt file of {} does not hold what was kept of its sources", rows.table())));
         }
         if *rows.table() == batches_table() {
             self.times.extend(rows.batches().flat_map(|batch| batch.headers()).filter_map(|row| batch_pos(row.iid)));

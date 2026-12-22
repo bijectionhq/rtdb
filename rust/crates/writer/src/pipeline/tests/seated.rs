@@ -5209,7 +5209,7 @@ async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
         Some(written.system_time));
     let registry = rtdb_fold_persisted::persisted::whole_rows_at_cut(
         head, &reader.buffers, &reader.catalogs.memory, &rtdb_tx::typed::cells::definitions(), head.cut().basis.position(), head.cut().system_time,
-    ).await.unwrap();
+    ).await.unwrap().rows;
     assert!(rtdb_tx::typed::derive::registry_live_definitions(&registry).unwrap().contains_key(&defined));
     drop(reader);
 

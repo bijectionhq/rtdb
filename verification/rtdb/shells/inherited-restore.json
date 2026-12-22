@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/cell-records/src/floor_evidence.rs"],
+      "paths": [
+        "rust/crates/cell-records/src/floor_evidence.rs"
+      ],
       "require": {
         "a hot inherited floor follows predecessor evidence and propagates loss": "if let Head::Hot \\{ genesis, \\.\\. \\} = value \\{\\s+let mut segment = Some\\(logkeeper_contract::SegmentRef::new\\(genesis\\.clone\\(\\)\\)\\);\\s+while let Some\\(current\\) = segment \\{\\s+match \\&current\\.genesis\\.predecessor \\{\\s+Predecessor::Root \\{ basis: RootBasis::Fork \\{ \\.\\. \\}, \\.\\. \\} if log\\.scoped_heads\\.is_none\\(\\) => \\{\\s+let batch = log\\.frame_batch\\(\\&current, current\\.genesis\\.base\\)\\.await\\?;\\s+return Ok\\(FloorEvidence::Fork\\(SealedBirth::from_batch\\(batch\\)\\?\\)\\);\\s+\\}\\s+Predecessor::Root \\{ basis: RootBasis::Fork \\{ \\.\\. \\} \\| RootBasis::Lost \\{ \\.\\. \\}, \\.\\. \\} => return Err\\(floor_unavailable\\(\\)\\),\\s+Predecessor::Empty => return Ok\\(FloorEvidence::Genesis\\(Some\\(current\\.id\\)\\)\\),\\s+_ => \\{\\}\\s+\\}\\s+segment = log\\.predecessor_evidence\\(\\&current\\)\\.await\\.map_err\\(log_error\\)\\?\\s+\\.into_segment_or_loss\\(\\)\\?\\s+\\.map\\(\\|\\(older, _\\)\\| older\\);"
       }
@@ -182,6 +184,38 @@
       ],
       "require": {
         "every successful head reports its floor": "(?s)let \\(kind, floor\\) = match head\\.kind \\{.*?let floor = floor_evidence\\(&database_id, floor\\).*?restorable_floor: Some\\(floor\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/sources.rs"
+      ],
+      "require": {
+        "a rebuild counts every file that the catalog and the archive list, and the live index": "let\\s+live\\s+=\\s+Source\\s+\\{\\s+held:\\s+rows\\.saturating_add\\(batches\\),\\s+tally:\\s+RebuildTally::default\\(\\)\\s+\\};[\\s\\S]*?for\\s+file\\s+in\\s+head\\.catalog\\(\\)\\.tries\\(table\\)\\.await\\?\\.files\\(\\)\\s+\\{\\s+sources\\.add\\(\\&CatalogTrie::published\\(\\&file\\.descriptor\\)\\?\\)\\?;\\s+\\}[\\s\\S]*?for\\s+run\\s+in\\s+reader\\.resolve_cold_files\\(table,\\s+None\\)\\.await\\?\\s+\\{\\s+sources\\.add\\(\\&run\\)\\?;\\s+\\}[\\s\\S]*?self\\.counts\\.push\\(Source\\s+\\{\\s+held:\\s+held\\.unwrap_or\\(0\\),\\s+tally:\\s+RebuildTally::default\\(\\)\\s+\\}\\);[\\s\\S]*?self\\.counts\\.iter\\(\\)\\.try_fold\\(RebuildAccount::over\\(self\\.counts\\.len\\(\\)\\),\\s+\\|account,\\s+source\\|\\s+\\{\\s+account\\.settle\\(\\&source\\.tally,\\s+scope,\\s+source\\.held\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
+      ],
+      "require": {
+        "a rebuild counts each row where it is taken or left out, over the whole of each file": "let\\s+mut\\s+sources\\s+=\\s+Sources::of\\(\\&resident,\\s+\\&reader,\\s+table\\)\\.await\\?;\\s+let\\s+scope\\s+=\\s+RebuildScope\\s+\\{\\s+filtered:\\s+filter\\.is_some\\(\\),\\s+receipts:\\s+\\*table\\s+==\\s+receipts_table\\(\\)\\s+\\};[\\s\\S]*?Ok\\(event\\)\\s+if\\s+iids\\.contains\\(\\&event\\.iid\\)\\s+=>\\s+sources\\.keep\\(file\\),\\s+Ok\\(_\\)\\s+=>\\s+sources\\.leave\\(file,\\s+\\&RebuildReason::Unselected\\),\\s+Err\\(why\\)\\s+=>\\s+sources\\.leave\\(file,\\s+\\&why\\),[\\s\\S]*?Err\\(why\\)\\s+=>\\s+return\\s+sources\\.leave\\(file,\\s+\\&why\\),[\\s\\S]*?if\\s+file\\.is_some\\(\\)\\s+\\&\\&\\s+still_live\\(\\&event\\)\\s+\\{\\s+return\\s+sources\\.leave\\(file,\\s+\\&RebuildReason::Live\\);\\s+\\}\\s+sources\\.keep\\(file\\)\\?;[\\s\\S]*?let\\s+account\\s+=\\s+sources\\.settle\\(\\&scope\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head/rewritten.rs"
+      ],
+      "require": {
+        "a rebuilt file closes the account of its table's sources": "if\\s+!account\\.closes\\(u64::from\\(rows\\.row_count\\(\\)\\)\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::REBUILT_UNACCOUNTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+      ],
+      "require": {
+        "a read and a count of what it leaves out share one decision": "self\\.visit_judged\\(table,\\s+selected,\\s+put_columns,\\s+zone_map_filter,\\s+stats,\\s+\\|_,\\s+row\\|\\s+match\\s+row\\s+\\{\\s+Ok\\(event\\)\\s+=>\\s+visit\\(event\\),\\s+Err\\(_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\}\\)\\.await[\\s\\S]*?Some\\(trie\\)\\s+if\\s+!trie\\.owns\\(\\&event\\.iid\\)\\s+=>\\s+return\\s+Err\\(RebuildReason::Unowned\\),\\s+Some\\(trie\\)\\s+=>\\s+trie\\.clip_event\\(event\\)\\.ok_or\\(RebuildReason::Capped\\)\\?,\\s+\\};\\s+let\\s+event\\s+=\\s+masked_stored_event\\(erased,\\s+table,\\s+event\\)\\.ok_or\\(RebuildReason::Masked\\)\\?;\\s+if\\s+self\\.admits\\(\\&event\\)\\s+\\{\\s+Ok\\(event\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(RebuildReason::Above\\)\\s+\\}"
       }
     }
   ]

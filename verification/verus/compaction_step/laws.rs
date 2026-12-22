@@ -5,6 +5,7 @@ use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
 use crate::horizon_step::cell_closed_by_horizon;
 use crate::mask_step::{Slot, grown, reads};
 use crate::page_statement::{defined_by, keeps_newest, newest};
+use crate::rebuild_account::{RebuildAccount, RebuildScope, RebuildTally, excused, left_out};
 use crate::row_fate::{Fate, Found, added, excuses, judge, keeps};
 use crate::same_time_step::{PartsSeen, some_part_stays};
 use crate::publication_step::{Bounds, bounds};
@@ -129,6 +130,31 @@ pub fn a_flushed_tail_is_whole<S>(
         None => None,
     };
     assert(kept is Some ==> recorded == Some(frozen));
+}
+
+/// A replacement or a loss successor keeps no second copy of a row that its rebuild missed. Where the account of a table's
+/// two sources closes, the new file holds as many rows as they record, without those left out for a reason that a rebuild
+/// of this scope may have. A page not read, a file not opened and a kept row not written each leave it open.
+pub fn a_rebuilt_table_holds_what_its_sources_held(
+    first: &RebuildTally, second: &RebuildTally, scope: &RebuildScope, held_first: u64, held_second: u64, rows: u64,
+) {
+    let whole = match RebuildAccount::over(2).settle(first, scope, held_first) {
+        Some(one) => match one.settle(second, scope, held_second) {
+            Some(both) => both.closes(rows),
+            None => false,
+        },
+        None => false,
+    };
+    assert(whole ==> rows == held_first - left_out(*first) + held_second - left_out(*second)
+        && excused(*first, *scope) && excused(*second, *scope));
+}
+
+/// A table with a source that was never settled is refused, whatever was kept of the others.
+pub fn a_rebuild_forgets_no_source(tally: &RebuildTally, scope: &RebuildScope, held: u64, rows: u64) {
+    if let Some(one) = RebuildAccount::over(2).settle(tally, scope, held) {
+        let whole = one.closes(rows);
+        assert(!whole);
+    }
 }
 
 /// One version of a merge, as `MergeStep::visit` folds its cells and `historical_partition` dates it: left out only when

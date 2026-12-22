@@ -50,6 +50,9 @@ mod kept_date;
 #[path = "../../../rust/crates/catalog/src/account.rs"]
 mod account;
 
+#[path = "../../../rust/crates/catalog/src/rebuild_account.rs"]
+mod rebuild_account;
+
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/publication_step.rs"]
 mod publication_step;
 
