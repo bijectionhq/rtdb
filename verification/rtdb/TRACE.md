@@ -1305,6 +1305,14 @@ Repeated references need no uniqueness assumption.
 `streamed` derives equality with the online subtraction loop that stops when its candidates run out.
 `protects` holds for any visit limit and any read failures.
 `collect` gives the exact graph projection on a completed traversal.
+`completes` characterizes finite completion by readability and a natural number rank decreasing along every reachable dependency.
+The distance from each page's last visit to the end of the trace constructs such a rank.
+In reverse, the rank bounds the depth of expansion.
+`exact_work` counts one visit per occurrence in that expansion, including repeated roots and children reached by several paths.
+`survivors` gives the exact candidate predicate under this local condition, with no supplied completion or coverage result.
+`blocked` gives the empty result for every budget if no rank exists.
+The visit bound measures the full worklist here.
+Early exhaustion may stop candidate subtraction sooner, and a cached visit can avoid I/O.
 
 The [page worklist](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) supplies the publication edge sequence and the tasks for a root walk.
 [Schedule correspondence](../verus/page_reach/schedule.rs) runs both projections on the same dependency record.

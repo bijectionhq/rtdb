@@ -156,6 +156,8 @@
 -- A successful continuation visiting every candidate except one reveals whether that key survived the prefix.
 -- In the bounded walk projection each successful page expansion schedules all direct dependencies.
 -- Running out of visits with outstanding work leaves no candidates, even when every page read so far succeeded.
+-- In this projection the full traversal terminates for some visit limit exactly when every reachable page is readable and a natural rank decreases along every reachable edge.
+-- Charge one visit per occurrence in the expansion from each root, including repetitions, even when the page is cached.
 -- Only after every root has been walked can a remaining key enter the separate seal, reachability and lease checks.
 -- In the leaf-page projection a visited page with neither dependency disappears, even when the interrupted sweep leaves other garbage.
 -- The selected successor still decodes its material and receipt directory without the old reference.
