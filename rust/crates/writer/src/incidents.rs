@@ -30,7 +30,7 @@ pub const ERASE_ACKNOWLEDGED_LATE_TOTAL: &str = "rtdb_erase_acknowledged_late_to
 pub const MASKING_MARK_LOST_TOTAL: &str = "rtdb_masking_mark_lost_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 6] = [
+pub const METRICS: [(&str, Code); 7] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
