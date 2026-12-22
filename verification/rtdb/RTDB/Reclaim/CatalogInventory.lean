@@ -252,24 +252,9 @@ theorem required (ok : Correct cap rows floor p) (valid : Valid cap x) :
   · have le := (stop valid).mp fixed i cell read
     exact False.elim (Nat.not_lt_of_le (Nat.le_trans le low_le) (of_decide_eq_true larger))
 
-/-- Map a required address to its first occurrence in the trace.
-The proof constructs the injection with decidable equality. -/
-private theorem length_le {a b : List α} (distinct : a.Nodup) (subset : a ⊆ b) :
-    a.length ≤ b.length := by
-  let address (i : Fin a.length) := a.get i
-  have present (i : Fin a.length) := List.idxOf_lt_length_of_mem (subset (a.get_mem i))
-  let first (i : Fin a.length) : Fin b.length := ⟨b.idxOf (address i), present i⟩
-  have back (i : Fin a.length) : b.get (first i) = a.get i :=
-    List.getElem_idxOf (present i)
-  apply fit_codes first
-  intro i j same
-  apply Fin.ext
-  exact distinct.eq_of_getElem_eq i.isLt j.isLt
-    ((back i).symm.trans ((congrArg b.get same).trans (back j)))
-
 theorem lower (distinct : rows.Nodup) (ok : Correct cap rows floor p) (valid : Valid cap x) :
     (eligible cap rows (least rows floor x)).length ≤ (p.run x).1.length :=
-  length_le (List.filter_sublist.nodup distinct) (required ok valid)
+  Subset.length_le (List.filter_sublist.nodup distinct) (required ok valid)
 
 /-- Worst-case probe complexity is exactly the number of cells whose
 certified maximum exceeds the source cursor. An empty inventory is

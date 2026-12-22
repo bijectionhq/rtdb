@@ -30,6 +30,21 @@ theorem ext {names xs ys : List α} (left : stable names xs) (right : stable nam
   intro x mem
   simp [same x mem]
 
+/-- Map distinct required elements to their first occurrences in a list.
+The injection uses the supplied equality decision. -/
+theorem length_le {a b : List α} (distinct : a.Nodup) (subset : a ⊆ b) :
+    a.length ≤ b.length := by
+  let address (i : Fin a.length) := a.get i
+  have present (i : Fin a.length) := List.idxOf_lt_length_of_mem (subset (a.get_mem i))
+  let first (i : Fin a.length) : Fin b.length := ⟨b.idxOf (address i), present i⟩
+  have back (i : Fin a.length) : b.get (first i) = a.get i :=
+    List.getElem_idxOf (present i)
+  apply fit_codes first
+  intro i j same
+  apply Fin.ext
+  exact distinct.eq_of_getElem_eq i.isLt j.isLt
+    ((back i).symm.trans ((congrArg b.get same).trans (back j)))
+
 def pack : List α → List α → Nat
   | [], _ => 0
   | x :: names, chosen => 2 * pack names chosen + if x ∈ chosen then 1 else 0

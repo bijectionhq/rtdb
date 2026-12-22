@@ -1,4 +1,5 @@
 import RTDB.Core.Subset
+import RTDB.Recovery.RegisterPlacement
 
 set_option autoImplicit false
 
@@ -147,5 +148,150 @@ theorem exact_codes (distinct : names.Nodup) (width : Nat) :
 theorem bit_capacity (distinct : names.Nodup) (bits : Nat) :
     Fits (Allowed names) complete (2 ^ bits) ↔ names.length ≤ bits := by
   rw [(exact_codes distinct _).1, bits_order]
+
+open RTDB.Recovery
+open RegisterPlacement (On page interleavings)
+
+/-! A caller may also know the exact number of accepted nonterminal
+pages. Mark each member of the alphabet by whether it has appeared.
+The two constant subsequences are known, so only their interleaving
+must be encoded. -/
+
+private abbrev Mark := Bool × Unit
+
+private def marks (names xs : List α) : List Mark :=
+  names.map (fun x => (decide (x ∈ xs), ()))
+
+private theorem classified (left : Allowed names xs) (right : Allowed names ys) :
+    Same xs ys ↔ marks names xs = marks names ys := by
+  constructor
+  · intro same
+    exact List.map_congr_left (fun x _ => by simp only [same x])
+  · intro eq x
+    by_cases h : x ∈ names
+    · have bit := List.map_inj_left.mp eq x h
+      simpa using bit
+    · exact ⟨fun m => False.elim (h (left.1 m)), fun m => False.elim (h (right.1 m))⟩
+
+private theorem marked (distinct : names.Nodup) (ok : Allowed names xs) :
+    (page id true (marks names xs)).length = xs.length := by
+  have count (ns : List α) :
+      (page id true (marks ns xs)).length = (canonical ns xs).length := by
+    induction ns with
+    | nil => rfl
+    | cons x rest ih =>
+      unfold page marks canonical at *
+      by_cases mem : x ∈ xs <;> simpa [mem] using ih
+  have sub : (canonical names xs).Nodup := List.filter_sublist.nodup distinct
+  have same := canonical_same ok
+  exact (count names).trans (Nat.le_antisymm
+    (Subset.length_le sub (fun x mem => (same x).mpr mem))
+    (Subset.length_le ok.2 (fun x mem => (same x).mp mem)))
+
+private def stripe (bit : Bool) (n : Nat) : List Mark := List.replicate n (bit, ())
+
+private theorem side (bit : Bool) (n : Nat) : On id bit (stripe bit n) := by
+  intro x mem
+  obtain ⟨_, rfl⟩ := List.mem_replicate.mp mem
+  rfl
+
+private theorem monochrome (bit : Bool) (word : List Mark) :
+    page id bit word = stripe bit (page id bit word).length := by
+  induction word with
+  | nil => rfl
+  | cons head word ih =>
+    obtain ⟨value, _⟩ := head
+    cases value <;> cases bit <;> simp [page, stripe, List.replicate_succ] at ih ⊢ <;> exact ih
+
+private theorem total (word : List Mark) :
+    (page id false word).length + (page id true word).length = word.length := by
+  induction word with
+  | nil => rfl
+  | cons head word ih =>
+    obtain ⟨value, _⟩ := head
+    cases value <;> simp [page] at ih ⊢ <;> omega
+
+private def selected : List α → List Mark → List α
+  | x :: rest, (true, _) :: word => x :: selected rest word
+  | _ :: rest, (false, _) :: word => selected rest word
+  | _, _ => []
+
+private theorem realize (distinct : names.Nodup) (word : List Mark) (len : word.length = names.length) :
+    Allowed names (selected names word) ∧ marks names (selected names word) = word := by
+  induction names generalizing word with
+  | nil =>
+    have : word = [] := List.length_eq_zero_iff.mp len
+    subst word
+    exact ⟨⟨List.Subset.refl _, .nil⟩, rfl⟩
+  | cons x rest ih =>
+    cases word with
+    | nil => exact False.elim (Nat.succ_ne_zero _ len.symm)
+    | cons head word =>
+      obtain ⟨bit, _⟩ := head
+      obtain ⟨fresh, tail⟩ := List.nodup_cons.mp distinct
+      obtain ⟨ok, back⟩ := ih tail word (Nat.succ.inj len)
+      have unseen : x ∉ selected rest word := fun m => fresh (ok.1 m)
+      cases bit
+      · rw [selected]
+        refine ⟨⟨fun _ m => .tail _ (ok.1 m), ok.2⟩, ?_⟩
+        unfold marks at *
+        simp [unseen, back]
+      · rw [selected]
+        refine ⟨⟨List.cons_subset_cons _ ok.1, List.nodup_cons.mpr ⟨unseen, ok.2⟩⟩, ?_⟩
+        have tail_eq : marks rest (x :: selected rest word) = marks rest (selected rest word) := by
+          refine List.map_congr_left ?_
+          intro y mem
+          have ne : y ≠ x := fun eq => fresh (eq ▸ mem)
+          simp [ne]
+        unfold marks at *
+        rw [List.map_cons, tail_eq, back]
+        simp
+
+private theorem fixed {A : Type} (observe : List α → A)
+    (observable : ∀ a b, observe a = observe b ↔ Same a b)
+    (distinct : names.Nodup) (k width : Nat) (room : k ≤ names.length) :
+    Fits (fun xs => Allowed names xs ∧ xs.length = k) observe width ↔
+      Charges.states (names.length - k) k ≤ width := by
+  let book := interleavings id _ _ (side false (names.length - k)) (side true k)
+  have size (bit : Bool) (n : Nat) : (stripe bit n).length = n := List.length_replicate
+  have count : Charges.states (stripe false (names.length - k)).length (stripe true k).length =
+      Charges.states (names.length - k) k := by rw [size, size]
+  rw [← count]
+  refine book.quotient_iff (marks names) observe ?_ ?_ ?_
+  · rintro xs ⟨ok, length⟩
+    have right := (marked distinct ok).trans length
+    have left := total (marks names xs)
+    have count : (marks names xs).length = names.length := List.length_map _
+    have rest : (page id false (marks names xs)).length = names.length - k := by omega
+    exact ⟨(monochrome _ _).trans (congrArg (stripe false) rest),
+      (monochrome _ _).trans (congrArg (stripe true) right)⟩
+  · rintro word ⟨left, right⟩
+    have n := total word
+    rw [left, right, size, size] at n
+    obtain ⟨ok, back⟩ := realize distinct word (by omega)
+    refine ⟨_, ⟨ok, ?_⟩, back⟩
+    rw [← marked distinct ok, back, right, size]
+  · exact fun _ _ a b => (observable _ _).trans (classified a.1 b.1)
+
+/-- With k prior tokens, exactly choose(n,k) codewords are required.
+The binomial identity is `Charges.binomial`. -/
+theorem known_count (distinct : names.Nodup) (k width : Nat) (room : k ≤ names.length) :
+    let histories := fun xs => Allowed names xs ∧ xs.length = k
+    let need := Charges.states (names.length - k) k
+    (Fits histories complete width ↔ need ≤ width) ∧ (Fits histories follow width ↔ need ≤ width) :=
+  ⟨fixed complete (fun _ _ => quotient) distinct k width room,
+   fixed follow (fun _ _ => exact) distinct k width room⟩
+
+/-- Without an alphabet bound there is no universal finite code,
+even for a single previously accepted token. -/
+theorem unbounded (width : Nat) :
+    ¬ Fits (fun xs : List Nat => xs.length = 1) complete width := by
+  rintro ⟨store, read, correct⟩
+  apply Nat.not_succ_le_self width
+  refine fit_codes (fun i => store [i.val]) ?_
+  intro i j eq
+  have same := quotient.mp
+    ((correct [i.val] rfl).symm.trans ((congrArg read eq).trans (correct [j.val] rfl)))
+  exact Fin.ext (List.mem_singleton.mp ((same i.val).mp (.head _)))
 
 end RTDB.Reclaim.Continuations

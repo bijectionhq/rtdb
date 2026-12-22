@@ -1398,7 +1398,11 @@ The [continuation quotient](RTDB/Reclaim/Continuations.lean) treats provider tok
 One requested token followed by an explicit last page distinguishes any difference between two sets.
 For a fixed alphabet of n token values, `bit_capacity` proves that exactly n bits cover all prefixes when the decoder knows only the alphabet.
 This counts information across every legal subset and allows arbitrary decoding work.
-It does not require the production guard to store a bitmap over all possible provider strings.
+When the decoder also knows the prefix length k, `known_count` gives exactly n choose k distinguishable classes.
+The prior set marks k positions in the fixed alphabet.
+The [checkpoint interleaving](RTDB/Recovery/RegisterPlacement.lean) code ranks those positions by the same gap counts as an interleaving of k registers with n - k others.
+`unbounded` shows why a count alone cannot cover even one prior token if the alphabet itself is unbounded.
+A production provider may impose its own limit on token length and allowed characters.
 
 The [catalog worklist](RTDB/Reclaim/CatalogWalk.lean) reads a stack of references.
 Its only correspondence premise is that a successful page expansion names exactly the direct dependencies of that page.
