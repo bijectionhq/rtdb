@@ -280,6 +280,105 @@ fn installed_checkpoint(
     Some((winner, admitted))
 }
 
+/// An opening and its observed register may arrive from independent
+/// persistence. Check both before using either. A retry sees precisely
+/// the same ordered evidence, even when the register was unsorted.
+fn registered_recovery(
+    register: &register::RootRegister, checkpoint: &coverage::RootCheckpoint, through: u64,
+) -> (out: Option<coverage::RootHistory>)
+    ensures
+        out.is_some() == (register.consistent() && publication::stored(checkpoint.publication, through)
+            && coverage::opens(checkpoint.covered@, through)),
+        out matches Some(history) ==> {
+            &&& publication::ordered(history.publications@)
+            &&& history.publications@.len() <= 1
+            &&& publication::tip(history.publications@) == checkpoint.publication
+            &&& coverage::ordered(history.covered@)
+            &&& forall|at: u64| #[trigger] coverage::lookup(history.covered@, at)
+                == register.recovered(checkpoint.covered@, at)
+        },
+{
+    let mut history = checkpoint.open(through)?;
+    let mut payload = Ghost(0nat);
+    if !register.valid_entries(&mut payload) { return None; }
+    let ghost opened = history;
+    proof { register.resume_input(&history); }
+    register.resume_seals(&mut history);
+    proof { register.resume_result(&opened, &history); }
+    let ghost once = history;
+    register.resume_seals(&mut history);
+    proof {
+        register.resume_result(&once, &history);
+        assert forall|at: u64| #[trigger] coverage::lookup(history.covered@, at)
+            == #[trigger] coverage::lookup(once.covered@, at) by {}
+        coverage::extensional(history.covered@, once.covered@);
+        assert(history.publications@ == once.publications@);
+    }
+    Some(history)
+}
+
+spec fn same_opening(left: Option<coverage::RootHistory>, right: Option<coverage::RootHistory>) -> bool {
+    match (left, right) {
+        (Some(a), Some(b)) => a.publications@ == b.publications@ && a.covered@ == b.covered@,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+spec fn same_recovery(a: register::RootRegister, b: register::RootRegister) -> bool {
+    &&& a.consistent() == b.consistent()
+    &&& a.consistent() ==> forall|at: u64| #[trigger] a.installed(at) == #[trigger] b.installed(at)
+}
+
+/// One concrete experiment distinguishes exactly the registers that
+/// some opening can distinguish. This language observes rejection and
+/// the complete recovered fold, excluding validation work and other
+/// register operations such as epoch checks and inventory reads.
+fn recovery_residual(
+    a: &register::RootRegister, b: &register::RootRegister,
+    checkpoint: &coverage::RootCheckpoint, through: u64,
+) -> (out: (Option<coverage::RootHistory>, Option<coverage::RootHistory>,
+            Option<coverage::RootHistory>, Option<coverage::RootHistory>))
+    ensures
+        same_opening(out.0, out.1) == same_recovery(*a, *b),
+        same_recovery(*a, *b) ==> same_opening(out.2, out.3),
+{
+    let empty = coverage::RootCheckpoint { covered: Vec::new(), publication: None };
+    let x = registered_recovery(a, &empty, 0);
+    let y = registered_recovery(b, &empty, 0);
+    let left = registered_recovery(a, checkpoint, through);
+    let right = registered_recovery(b, checkpoint, through);
+    proof {
+        assert(coverage::opens(empty.covered@, 0));
+        if let (Some(s), Some(t)) = (&x, &y) {
+            assert forall|at: u64| #[trigger] coverage::lookup(s.covered@, at) == a.installed(at)
+                && #[trigger] coverage::lookup(t.covered@, at) == b.installed(at) by {
+                assert(coverage::lookup(empty.covered@, at).is_none());
+            }
+            if same_opening(x, y) {
+                assert forall|at: u64| #[trigger] a.installed(at) == #[trigger] b.installed(at) by {
+                    assert(coverage::lookup(s.covered@, at) == coverage::lookup(t.covered@, at));
+                }
+            }
+            if same_recovery(*a, *b) {
+                assert(s.publications@ =~= t.publications@);
+                assert forall|at: u64| #[trigger] coverage::lookup(s.covered@, at) ==
+                    #[trigger] coverage::lookup(t.covered@, at) by { assert(a.installed(at) == b.installed(at)); }
+                coverage::extensional(s.covered@, t.covered@);
+            }
+        }
+        if same_recovery(*a, *b) {
+            if let (Some(s), Some(t)) = (&left, &right) {
+                assert(s.publications@ =~= t.publications@);
+                assert forall|at: u64| #[trigger] coverage::lookup(s.covered@, at) ==
+                    #[trigger] coverage::lookup(t.covered@, at) by { assert(a.installed(at) == b.installed(at)); }
+                coverage::extensional(s.covered@, t.covered@);
+            }
+        }
+    }
+    (x, y, left, right)
+}
+
 /// Checkpoint replay can meet a competing installed predecessor either
 /// before or after processing the hot coverage frame. Both paths keep
 /// exactly the installed digest and leave every other position untouched.
@@ -302,24 +401,22 @@ fn successor_coverage(
     publication::trim(publications, floor);
     let opening = publication::latest(publications, cut);
     let references = publication::resume(opening, cut).unwrap();
-    let mut replayed = coverage::resume(roots, cut)?;
-    let _ = coverage::cover(&mut replayed, &references, covered, published, root);
-    let ghost hot = replayed@;
+    let mut history = coverage::RootHistory { covered: coverage::resume(roots, cut)?, publications: references };
+    let _ = coverage::cover(&mut history.covered, &history.publications, covered, published, root);
+    let ghost hot = history.covered@;
     let installed = CoveredRoot::from_checkpoint(database, winner, checkpoint)?;
-    let object = checkpoint.root;
-    coverage::seal(&mut replayed, installed.root, object);
+    history.resume_seal(installed);
     proof {
         assert(publication::observes(old(publications)@, cut, (published, root))
             == publication::observes(publications@, cut, (published, root)));
-        assert(coverage::lookup(replayed@, root.0) ==
-            Some(CoveredRoot { root: winner, evidence: Coverage::Seal { object } }));
+        assert(coverage::lookup(history.covered@, root.0) == Some(installed));
         assert forall|at: u64| at != winner.0 implies
-            #[trigger] coverage::lookup(replayed@, at) == coverage::lookup(roots@, at) by {
+            #[trigger] coverage::lookup(history.covered@, at) == coverage::lookup(roots@, at) by {
             assert(coverage::lookup(hot, at) == coverage::lookup(roots@, at));
         }
     }
-    let accepted = coverage::cover(&mut replayed, &references, covered, published, root);
-    Some((accepted, replayed))
+    let accepted = coverage::cover(&mut history.covered, &history.publications, covered, published, root);
+    Some((accepted, history.covered))
 }
 
 const ZERO_DIGEST: [u8; 32] = [

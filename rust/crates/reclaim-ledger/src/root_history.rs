@@ -5,34 +5,15 @@ use std::collections::BTreeSet;
 
 use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
-use serde::{Deserialize, Serialize};
 
 mod coverage;
 mod publication;
 mod search;
-use publication::Publication;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RootHistory {
-    publications: Vec<Publication>,
-    // Strictly ordered by physical cut, independent of publication order.
-    covered: Vec<CoveredRoot>,
-}
-
-/// Certified inside the root object. Its own publication is strictly later.
-/// Only the newest basis and still-required segment bases cross a clean.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RootCheckpoint {
-    covered: Vec<CoveredRoot>,
-    publication: Option<Publication>,
-}
+pub use coverage::{RootCheckpoint, RootHistory};
 
 impl RootCheckpoint {
     pub fn resume(&self, through: u64) -> Result<RootHistory> {
-        let publications = publication::resume(self.publication, through).ok_or_else(malformed)?;
-        let covered = coverage::resume(&self.covered, through).ok_or_else(malformed)?;
-        Ok(RootHistory { publications, covered })
+        self.open(through).ok_or_else(malformed)
     }
 }
 
@@ -93,14 +74,8 @@ impl RootHistory {
 
     pub fn observe_seal(&mut self, database: uuid::Uuid, root: RegisteredRoot, seal: &logkeeper_contract::Checkpoint) -> Result<()> {
         let installed = crate::collection::sealed_root(database, root, seal)?;
-        self.resume_seal(installed.root, seal.root);
+        self.resume_seal(installed);
         Ok(())
-    }
-
-    /// Only for an installed predecessor, never a proposed writerless upload.
-    /// A wake may have replayed the racing suffix before it opens the predecessor.
-    pub(crate) fn resume_seal(&mut self, root: RegisteredRoot, object: [u8; 32]) {
-        coverage::seal(&mut self.covered, root, object);
     }
 
     /// Includes checkpointed winners whose publication frames are below the replay opening.
@@ -240,13 +215,13 @@ mod tests {
     #[test]
     fn an_installed_seal_cannot_hide_a_second_checkpoint_winner() {
         let mut history = RootHistory::default();
-        history.resume_seal((4, [1; 32]), [3; 32]);
+        history.resume_seal(CoveredRoot { root: (4, [1; 32]), evidence: Coverage::Seal { object: [3; 32] } });
         let mut checkpoint = history.checkpoint(8, &BTreeSet::new());
         checkpoint.covered.push(CoveredRoot {
             root: (4, [2; 32]), evidence: Coverage::Log { publication: 6, covered: 7 },
         });
         assert!(checkpoint.resume(8).is_err());
-        history.resume_seal((1, [1; 32]), [4; 32]);
+        history.resume_seal(CoveredRoot { root: (1, [1; 32]), evidence: Coverage::Seal { object: [4; 32] } });
         let mut reversed = history.checkpoint(8, &BTreeSet::from([1]));
         reversed.covered.reverse();
         assert!(reversed.resume(8).is_err());
@@ -283,7 +258,7 @@ mod tests {
         let mut history = RootHistory::default();
         history.publish(10, rival).unwrap();
         history.cover(12, 10, rival).unwrap();
-        history.resume_seal(winner, [3; 32]);
+        history.resume_seal(CoveredRoot { root: winner, evidence: Coverage::Seal { object: [3; 32] } });
         history.cover(13, 10, rival).unwrap();
         assert!(history.covers(winner));
         assert!(!history.covers(rival));
@@ -309,7 +284,7 @@ mod tests {
         let mut resumed = history.checkpoint(12, &required).resume(12).unwrap();
         assert_eq!(resumed.newest_covered(Some(4)), Some(left));
         resumed.cover(13, 12, rival).unwrap();
-        resumed.resume_seal(winner, object);
+        resumed.resume_seal(CoveredRoot { root: winner, evidence: Coverage::Seal { object } });
         resumed.cover(13, 12, rival).unwrap();
         assert!(!resumed.covers(rival));
         assert_eq!(resumed.newest_covered(Some(4)), Some(winner));

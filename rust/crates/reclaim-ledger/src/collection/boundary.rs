@@ -5,6 +5,10 @@
 #![allow(unexpected_cfgs)]
 
 use super::register::{CoveredRoot, RegisteredRoot, RootRegister};
+#[cfg(not(verus_keep_ghost))]
+use crate::root_history::RootHistory;
+#[cfg(verus_keep_ghost)]
+use super::coverage::{self, RootHistory};
 #[cfg(verus_keep_ghost)]
 use super::register::Coverage;
 #[cfg(verus_keep_ghost)]
@@ -121,6 +125,98 @@ impl RootRegister {
         let at = self.covered@[i].root.0;
         assert forall|j: int| 0 <= j < i implies self.covered@[j].root.0 != at by {}
         self.selected(at, i);
+    }
+
+    // A replayed position is overwritten exactly when the register
+    // publishes an object constraint there. Pending holds and both
+    // forms of unsealed observation cannot create a recovery basis.
+    pub(super) open spec fn installed(self, at: u64) -> Option<CoveredRoot> {
+        match self.occupant(at) {
+            Some(root) => match self.lookup(root) {
+                Some(Some(object)) => Some(CoveredRoot { root, evidence: Coverage::Seal { object } }),
+                _ => None,
+            },
+            None => None,
+        }
+    }
+
+    pub(super) open spec fn recovered(self, prior: Seq<CoveredRoot>, at: u64) -> Option<CoveredRoot> {
+        if self.installed(at).is_some() { self.installed(at) } else { coverage::lookup(prior, at) }
+    }
+
+    pub closed spec fn resumable(self, history: RootHistory) -> bool {
+        self.consistent() && coverage::ordered(history.covered@)
+    }
+
+    pub closed spec fn restores(self, prior: RootHistory, next: RootHistory) -> bool {
+        &&& coverage::ordered(next.covered@)
+        &&& next.publications@ == prior.publications@
+        &&& forall|at: u64| #[trigger] coverage::lookup(next.covered@, at)
+            == self.recovered(prior.covered@, at)
+    }
+
+    pub(super) proof fn resume_input(&self, history: &RootHistory)
+        requires self.consistent(), coverage::ordered(history.covered@),
+        ensures self.resumable(*history),
+    {}
+
+    pub(super) proof fn resume_result(&self, prior: &RootHistory, next: &RootHistory)
+        requires self.resumable(*prior), self.restores(*prior, *next),
+        ensures
+            self.resumable(*next), coverage::ordered(next.covered@),
+            next.publications@ == prior.publications@,
+            forall|at: u64| #[trigger] coverage::lookup(next.covered@, at)
+                == self.recovered(prior.covered@, at),
+    {}
+
+    closed spec fn visited(self, n: int, at: u64) -> bool {
+        exists|i: int| 0 <= i < n && self.covered@[i].root.0 == at
+    }
+
+    closed spec fn resumed(self, prior: Seq<CoveredRoot>, next: Seq<CoveredRoot>, n: int) -> bool {
+        &&& coverage::ordered(next)
+        &&& forall|at: u64| #[trigger] coverage::lookup(next, at) ==
+            (if self.visited(n, at) { self.recovered(prior, at) } else { coverage::lookup(prior, at) })
+    }
+
+    proof fn resume_step(
+        &self, prior: Seq<CoveredRoot>, before: Seq<CoveredRoot>, after: Seq<CoveredRoot>, n: int,
+    )
+        requires
+            self.consistent(), 0 <= n < self.covered@.len(),
+            self.resumed(prior, before, n),
+            if self.covered@[n].evidence is Seal {
+                coverage::installs(before, after, self.covered@[n])
+            } else { after == before },
+        ensures self.resumed(prior, after, n + 1),
+    {
+        let entry = self.covered@[n];
+        let here = entry.root.0;
+        self.position_of(n);
+        assert forall|i: int| 0 <= i < n implies self.covered@[i].root.0 != here by {}
+        self.publication_at(n);
+        assert(!self.visited(n, here));
+        assert(self.visited(n + 1, here));
+        assert forall|at: u64| #[trigger] coverage::lookup(after, at) ==
+            (if self.visited(n + 1, at) { self.recovered(prior, at) } else { coverage::lookup(prior, at) }) by {
+            if at != here {
+                assert(self.visited(n, at) == self.visited(n + 1, at)) by {
+                    if self.visited(n + 1, at) {
+                        let k = choose|i: int| 0 <= i < n + 1 && self.covered@[i].root.0 == at;
+                        assert(k < n);
+                    }
+                    if self.visited(n, at) {
+                        let k = choose|i: int| 0 <= i < n && self.covered@[i].root.0 == at;
+                        assert(k < n + 1);
+                    }
+                }
+                assert(coverage::lookup(before, at) == coverage::lookup(after, at));
+            } else if entry.evidence is Seal {
+                assert(self.installed(here) == Some(entry));
+            } else {
+                assert(self.installed(here).is_none());
+            }
+        }
     }
 
     proof fn removed(&self, root: RegisteredRoot)
@@ -283,6 +379,41 @@ impl RootRegister {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootRegister {
+    /// Only writerless observations can be absent from an otherwise complete log.
+    /// A sealed winner predating the hot projection survives a racing publication.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires self.resumable(*old(history)),
+        ensures self.restores(*old(history), *final(history)),
+    ))]
+    pub fn resume_seals(&self, history: &mut RootHistory) {
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= self.covered@.len(), self.consistent(),
+                self.resumed(old(history).covered@, history.covered@, i as int),
+                history.publications@ == old(history).publications@,
+            decreases self.covered@.len() - i,
+        ))]
+        while i < self.covered.len() {
+            #[cfg(verus_keep_ghost)]
+            let before = verus_exec_expr! { Ghost(history.covered@) };
+            history.resume_seal(self.covered[i]);
+            #[cfg(verus_keep_ghost)]
+            proof! { self.resume_step(old(history).covered@, before@, history.covered@, i as int); }
+            i += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|at: u64| #[trigger] coverage::lookup(history.covered@, at)
+                == self.recovered(old(history).covered@, at) by {
+                if self.occupant(at).is_some() {
+                    let k = choose|j: int| self.first_at(at, j);
+                    assert(self.visited(i as int, at));
+                }
+            }
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.epoch <= epoch)))]
     pub(super) fn permits(&self, epoch: u64) -> bool { self.epoch <= epoch }
 

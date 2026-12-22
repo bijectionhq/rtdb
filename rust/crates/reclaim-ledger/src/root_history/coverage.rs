@@ -13,6 +13,42 @@ use crate::register::{Coverage, CoveredRoot, RegisteredRoot};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+pub struct RootHistory {
+    pub(super) publications: Vec<super::publication::Publication>,
+    // Strictly ordered by physical cut, independent of publication order.
+    pub(super) covered: Vec<CoveredRoot>,
+}
+
+/// Certified inside the root object. Its own publication is strictly later.
+/// Only the newest basis and still-required segment bases cross a clean.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
+pub struct RootCheckpoint {
+    pub(super) covered: Vec<CoveredRoot>,
+    pub(super) publication: Option<super::publication::Publication>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RootCheckpoint {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.is_some() == (super::publication::stored(self.publication, through) && opens(self.covered@, through)),
+            out matches Some(history) ==> {
+                &&& super::publication::ordered(history.publications@)
+                &&& super::publication::tip(history.publications@) == self.publication
+                &&& history.publications@.len() <= 1
+                &&& history.covered@ == self.covered@
+                &&& ordered(history.covered@)
+            },
+    ))]
+    pub(super) fn open(&self, through: u64) -> Option<RootHistory> {
+        let publications = super::publication::resume(self.publication, through)?;
+        let covered = resume(&self.covered, through)?;
+        Some(RootHistory { publications, covered })
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 impl CoveredRoot {
@@ -274,6 +310,32 @@ proof fn found(s: Seq<CoveredRoot>, at: u64, i: int)
     assert(i == j);
 }
 
+proof fn inclusion(a: Seq<CoveredRoot>, b: Seq<CoveredRoot>)
+    requires
+        ordered(a), ordered(b),
+        forall|at: u64| #[trigger] lookup(a, at) == #[trigger] lookup(b, at),
+    ensures a.len() <= b.len(), a.len() == b.len() ==> a == b,
+{
+    assert forall|i: int| 0 <= i < a.len() implies b.contains(#[trigger] a[i]) by {
+        let at = a[i].root.0;
+        found(a, at, i);
+        assert(lookup(b, at) == Some(a[i]));
+        let j = choose|j: int| holds(b, at, j);
+        assert(b[j] == a[i]);
+    }
+    super::search::inclusion(a, b, |p: CoveredRoot| p.root.0);
+}
+
+pub(super) proof fn extensional(a: Seq<CoveredRoot>, b: Seq<CoveredRoot>)
+    requires
+        ordered(a), ordered(b),
+        forall|at: u64| #[trigger] lookup(a, at) == #[trigger] lookup(b, at),
+    ensures a == b,
+{
+    inclusion(a, b);
+    inclusion(b, a);
+}
+
 pub(super) open spec fn installs(s: Seq<CoveredRoot>, t: Seq<CoveredRoot>, entry: CoveredRoot) -> bool {
     &&& ordered(t)
     &&& forall|at: u64| #[trigger] lookup(t, at) ==
@@ -396,13 +458,23 @@ fn apply(entries: &mut Vec<CoveredRoot>, entry: CoveredRoot) -> bool {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    requires ordered(old(entries)@), root.0 < u64::MAX, object != NO_ROOT,
-    ensures installs(old(entries)@, final(entries)@,
-        CoveredRoot { root, evidence: Coverage::Seal { object } }),
-))]
-pub(super) fn seal(entries: &mut Vec<CoveredRoot>, root: RegisteredRoot, object: [u8; 32]) {
-    let _ = apply(entries, CoveredRoot { root, evidence: Coverage::Seal { object } });
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RootHistory {
+    /// Only an installed predecessor can replace replayed evidence.
+    /// Keep the catalog and its object together through the update.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires ordered(old(self).covered@), record.well_formed(),
+        ensures
+            final(self).publications@ == old(self).publications@,
+            if record.evidence is Seal {
+                installs(old(self).covered@, final(self).covered@, record)
+            } else { *final(self) == *old(self) },
+    ))]
+    pub(crate) fn resume_seal(&mut self, record: CoveredRoot) {
+        if matches!(record.evidence, Coverage::Seal { .. }) {
+            let _ = apply(&mut self.covered, record);
+        }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

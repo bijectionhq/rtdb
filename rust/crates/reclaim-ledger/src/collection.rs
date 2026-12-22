@@ -404,16 +404,6 @@ impl RootWrite {
 }
 
 impl RootRegister {
-    /// Only writerless observations can be absent from an otherwise complete log.
-    /// A sealed winner predating the hot projection survives a racing publication.
-    pub fn resume_seals(&self, history: &mut RootHistory) {
-        for &record in &self.covered {
-            if let Coverage::Seal { object } = record.evidence {
-                history.resume_seal(record.root, object);
-            }
-        }
-    }
-
     pub fn protected(&self) -> impl Iterator<Item = &RegisteredRoot> {
         self.covered.iter().map(|record| &record.root).chain(&self.pending).chain(&self.first_split_scan)
     }
@@ -3541,6 +3531,54 @@ mod tests {
         assert!(hot.covers(b));
         assert!(!hot.covers(a));
         assert_eq!(late.root_published().collect::<Vec<_>>(), [b]);
+    }
+
+    #[test]
+    fn only_installed_objects_distinguish_valid_registers_on_recovery() {
+        let winner = (7, [1; 32]);
+        let rival = (7, [2; 32]);
+        let other = (4, [3; 32]);
+        let older = test_seal((2, [4; 32]));
+        let seal = CoveredRoot { root: winner, evidence: Coverage::Seal { object: [5; 32] } };
+        let first = RootRegister {
+            epoch: 5,
+            covered: vec![
+                seal,
+                CoveredRoot { root: (4, [6; 32]), evidence: Coverage::Log { publication: 8, covered: 9 } },
+                older,
+                CoveredRoot { root: (0, [7; 32]), evidence: Coverage::ImportedBirth },
+            ],
+            pending: vec![rival],
+            first_split_scan: Some((12, [8; 32])),
+        };
+        let mut second = RootRegister { epoch: 6, covered: vec![older, seal], ..RootRegister::default() };
+        let restore = |register: &RootRegister, prior: &RootHistory| {
+            register.validate().unwrap();
+            let mut next = prior.clone();
+            register.resume_seals(&mut next);
+            let once = next.clone();
+            register.resume_seals(&mut next);
+            assert_eq!(next, once);
+            next
+        };
+        let empty = RootHistory::default();
+        let basis = restore(&first, &empty);
+        assert_eq!(basis, restore(&second, &empty));
+        assert!(basis.covers(winner) && basis.covers(older.root));
+        assert!(!basis.covers(rival) && !basis.covers((4, [6; 32])) && !basis.covers((0, [7; 32])));
+        let mut hot = RootHistory::default();
+        hot.publish(10, other).unwrap();
+        hot.cover(11, 10, other).unwrap();
+        hot.publish(12, rival).unwrap();
+        hot.cover(13, 12, rival).unwrap();
+        let mut landed = restore(&first, &hot);
+        assert_eq!(landed, restore(&second, &hot));
+        assert!(landed.covers(other) && landed.covers(winner) && !landed.covers(rival));
+        landed.cover(14, 12, rival).unwrap();
+        assert_eq!(landed, restore(&first, &hot));
+        second.covered[1].evidence = Coverage::Seal { object: [9; 32] };
+        assert_ne!(basis, restore(&second, &empty));
+        assert_ne!(landed, restore(&second, &hot));
     }
 
     #[test]

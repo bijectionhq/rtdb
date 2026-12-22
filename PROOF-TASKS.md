@@ -3197,6 +3197,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - `segment_collection::successor_coverage` checks frozen coverage and replays a competing control across an installed predecessor.
   It preserves the exact installed seal and every other covered position. Trimming retains every basis from the opening onward and at least the newest available one.
   The choice of required positions, authority for the installation and log delivery still require composition.
+- `segment_collection::registered_recovery` opens the frozen checkpoint, validates the register, then applies the actual takeover loop twice.
+  At each physical cut a published object constraint replaces the prior observation. All other evidence and the publication sequence stay unchanged.
+  An inclusion lemma common to the publication and coverage indexes turns pointwise equality into equality of the ordered sequences.
+- `segment_collection::recovery_residual` compares arbitrary decoded registers on rejection and complete recovered history.
+  Equality on the empty checkpoint at zero is necessary and sufficient for equality on every checkpoint and cut.
+  All invalid registers reject. Two valid registers agree exactly when their installed positions, catalog digests and complete object digests agree.
+  The input checkpoint and register vary independently. This claim excludes validation cost, epoch fencing, retention observations and physical reachability.
 - `segment_collection::boundary_retry` stages the proposed identity, promotes its sealed image, retries after a lost reply and checks a reader's object.
   A competing covered catalog keeps its original image constraint and the losing upload remains pending.
   The proof checks arbitrary decoded entries using the production validator. The staged and promoted registers also pass.

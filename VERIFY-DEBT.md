@@ -1550,3 +1550,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   The native regression retry_slots_follow_namespace_then_the_complete_ledger_word remains unexecuted.
   The comparison contract supplies the order laws required by the standard library.
   It leaves the collection implementation and the writer's queue maintenance separate.
+- `refactor(recovery): verify takeover and isolate the observable register state`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger only_installed_objects_distinguish_valid_registers_on_recovery`,
+  `cargo test --locked -p rtdb-reclaim-ledger a_sealed_winner_excludes_the_hot_rival_before_and_after_replay`
+  and `cargo test --locked -p rtdb-reclaim-ledger root_history::tests`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  The production Verus controls for `RootCheckpoint::open`, `RootHistory::resume_seal` and `RootRegister::resume_seals` replace source patterns inside these functions.
+  The theorem observes arbitrary independent decoded inputs. Fetching, decoding, authenticating and selecting the two inputs remain separate obligations.

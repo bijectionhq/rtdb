@@ -100,44 +100,6 @@ pub(super) proof fn witness(s: Seq<Publication>, first: u64, i: int)
     assert(wins(s, cut, i));
 }
 
-proof fn rank(a: Seq<Publication>, b: Seq<Publication>, first: u64, i: int, j: int)
-    requires
-        ordered(a), ordered(b), reduced(a, first), same_from(a, b, first),
-        0 <= i < a.len(), 0 <= j < b.len(), a[i] == b[j],
-    ensures i <= j,
-    decreases i,
-{
-    if i > 0 {
-        witness(a, first, i - 1);
-        let cut = if a[i - 1].0 > first { a[i - 1].0 } else { first };
-        assert(observes(b, cut, a[i - 1]));
-        let k = choose|k: int| wins(b, cut, k) && b[k] == a[i - 1];
-        assert(k < j);
-        rank(a, b, first, i - 1, k);
-    }
-}
-
-proof fn same_position(a: Seq<Publication>, b: Seq<Publication>, first: u64, i: int)
-    requires
-        ordered(a), ordered(b), reduced(a, first), same_from(a, b, first),
-        a.len() == b.len(), 0 <= i < a.len(),
-        forall|k: int| 0 <= k < a.len() ==> b.contains(#[trigger] a[k]),
-    ensures a[i] == b[i],
-    decreases a.len() - i,
-{
-    assert(b.contains(a[i]));
-    let j = choose|j: int| 0 <= j < b.len() && b[j] == a[i];
-    rank(a, b, first, i, j);
-    if i + 1 < a.len() {
-        same_position(a, b, first, i + 1);
-        assert(a[i].0 < a[i + 1].0);
-        assert(b[j].0 < b[i + 1].0);
-        if i + 1 < j { assert(b[i + 1].0 < b[j].0); }
-        assert(j < i + 1);
-    }
-    assert(j == i);
-}
-
 // Every ordered publication list giving the same future checkpoint
 // answers contains at least this many records, with equality only if equal.
 pub(super) proof fn least(a: Seq<Publication>, b: Seq<Publication>, first: u64)
@@ -154,18 +116,7 @@ pub(super) proof fn least(a: Seq<Publication>, b: Seq<Publication>, first: u64)
         let j = choose|j: int| wins(b, cut, j) && b[j] == a[i];
         assert(b.contains(a[i]));
     }
-    if a.len() > 0 {
-        let i = a.len() - 1;
-        assert(b.contains(a[i]));
-        let j = choose|j: int| 0 <= j < b.len() && b[j] == a[i];
-        rank(a, b, first, i, j);
-    }
-    if a.len() == b.len() {
-        assert forall|i: int| 0 <= i < a.len() implies #[trigger] a[i] == #[trigger] b[i] by {
-            same_position(a, b, first, i);
-        }
-        assert(a =~= b);
-    }
+    super::search::inclusion(a, b, |p: Publication| p.0);
 }
 
 pub(super) open spec fn tip(s: Seq<Publication>) -> Option<Publication> {

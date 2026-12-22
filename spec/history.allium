@@ -187,6 +187,8 @@
 -- A sealed winner survives a racing hot attempt at its cut and the other image stays withheld.
 -- A matching wake genesis restores its installed seal even when catch-up has already folded a racing hot answer. The register resumes installed seals by the same replacement.
 -- Applying that installed seal before replay or resuming it after the hot suffix selects the same identity.
+-- Reopening the same valid register twice preserves the entire recovered history. For recovery alone its installed positions, catalog identities and complete object digests determine every answer.
+-- With arbitrary decoded inputs the empty checkpoint distinguishes unequal installed maps and distinguishes an invalid register from every valid one.
 -- Where the hot identity already occupies the projected position a later competing seal attempt supplies no observation.
 -- An admitted boundary retry returns the register incumbent and leaves that incumbent's entire object constraint intact, even for an equal catalog.
 -- Staging a competing catalog protects its bytes without publishing it. A newer covered position refuses both staging and promotion.
