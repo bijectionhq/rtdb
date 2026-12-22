@@ -1870,14 +1870,15 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - verify(lean): the Logkeeper-backed backend authenticates the keeper coordinates of claim and head replies.
   Owes: Lean `RTDB.System.Compose.LogkeeperJournal` (`ClaimHeld`, `HeadSampled`, `journalOf` match, `claimHeld`, `headSampled`) and the Bijection instantiations that build `others` (claim/head observations now also need the keeper facts).
-- refactor(log): pin Logkeeper 52c2eeee and take every row from its `AcceptedPage`.
+- refactor(log): take every row from Logkeeper's `AcceptedPage`; the pin is f57f7a708, the first commit after 52c2eeee that builds.
   The pin moved in `Cargo.toml`, `Cargo.lock`, `bench/Cargo.lock`, the RTDB Lean lakefile and manifest, the keeper fleet `UPSTREAM` and
   `tools/crate-graph/logkeeper-persisted.json`; none was resolved by cargo or lake, and nothing here was compiled.
   Owes `cargo check --workspace --all-targets --locked`, `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-pool-feed -p rtdb-host`,
+  `a_writer_key_under_another_pools_certificate_is_refused_not_in_scope`, which now trims with evidence,
   Verus `fold` with the rewritten `packet::page`, `packet_point`, `packet_progress`, `packet_trace` and their five changed controls,
   the shell gate with `--logkeeper-root`, whose rules and mutants for replay, puncture, live points, restore, the watch and fourteen
   Logkeeper sites were matched by text search only, and the RTDB Lean build at the new pin.
-  A deployment needs keepers at this pin with empty media (log format 30, store version 18) that have provisioned `hint/<cell>/_admission`.
+  A deployment needs keepers at this pin with empty media (log format 30, store version 18, wire format 0xD2) that have provisioned `hint/<cell>/_admission`.
 
 - fix(fold): fold encoder 2 names the receipt row's admission column, and a keyed retry is compared by its whole reply.
   Unbuilt and unrun. Stored logs and roots of encoder 1 are refused with `rtdb/fold-encoder`.

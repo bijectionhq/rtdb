@@ -226,7 +226,7 @@ impl KeeperPort for KeeperFaultLink {
         {
             return Box::pin(async { Err(logkeeper::PortError::Unreachable) });
         }
-        if let SegRequest::Drop { segment } = &request
+        if let SegRequest::Drop { segment, .. } = &request
             && *self.omit.lock().unwrap() == Some((keeper, *segment))
         {
             return Box::pin(async { Err(logkeeper::PortError::Unreachable) });

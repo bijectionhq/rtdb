@@ -2497,6 +2497,8 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
     let reader_key = rtdb_identity::NodeKey::generate().unwrap();
     let reader = cell.certificate(OTHER_POOL, &reader_key).await.unwrap();
     let reader = cell.raw_keeper(&reader).unwrap();
+    // The keepers judge the certificate before the evidence, so any signer's evidence does.
+    let signer = logkeeper_contract::Signer::from_seed(&[1; 32]);
     for member in &genesis.members {
         let state = cell.keepers().state(member.keeper, segment).expect("a member holds the segment");
         let tip = state.tip.expect("the member holds the write");
@@ -2505,7 +2507,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
         let requests = [
             SegRequest::Append { segment, at, records: vec![record.clone()], seal: tip, max_wall_us: None },
             SegRequest::Beacon { segment, seal: tip },
-            SegRequest::Trim { segment, through: state.accepted },
+            logkeeper_testkit::trim_to(&genesis, &signer, state.accepted),
         ];
         for request in requests {
             let reply = raw.call(member.keeper, request.clone()).await.unwrap();

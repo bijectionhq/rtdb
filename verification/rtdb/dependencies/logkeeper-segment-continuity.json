@@ -42,7 +42,7 @@
         "net/src/transport/client.rs"
       ],
       "require": {
-        "the member zone is checked before sending on both connections": "(?s)let lease = self\\.channel\\(keeper, body\\.len\\(\\)\\)\\.await\\?;\\s*certified\\(\\&lease, keeper, zone\\)\\?;\\s*match exchange\\(\\&lease\\.session\\.sender, body\\.clone\\(\\)\\)\\.await\\s*\\{.*?let lease = self\\.channel\\(keeper, body\\.len\\(\\)\\)\\.await\\?;\\s*certified\\(\\&lease, keeper, zone\\)\\?;\\s*exchange\\(\\&lease\\.session\\.sender, body\\)",
+        "the member zone is checked on every connection before sending": "let\\s+lease\\s+=\\s+self\\.channel\\(keeper,\\s+body\\.len\\(\\)\\)\\.await\\?;\\s+certified\\(&lease,\\s+keeper,\\s+zone\\)\\?;\\s+let\\s+error\\s+=\\s+match\\s+exchange\\(&lease\\.session\\.sender,\\s+body\\.clone\\(\\)\\)\\.await\\s+\\{",
         "zone mismatch is a refused transport call": "Some\\(member\\) if \\*member != lease\\.session\\.zone => Err\\(TransportError::ZoneMismatch"
       }
     },

@@ -42,7 +42,7 @@ impl Served {
                 own
             }
             SegRequest::Append { segment, .. } | SegRequest::Beacon { segment, .. } | SegRequest::Fence { segment, .. }
-            | SegRequest::Repair { segment, .. } | SegRequest::Trim { segment, .. } | SegRequest::Drop { segment } =>
+            | SegRequest::Repair { segment, .. } | SegRequest::Trim { segment, .. } | SegRequest::Drop { segment, .. } =>
                 self.segments.lock().contains(segment),
             SegRequest::Owner(request) => !matches!(request, logkeeper_proto::OwnerRequest::Apply { .. }),
             SegRequest::Query { .. } | SegRequest::Read { .. } | SegRequest::PlainBatch { .. } | SegRequest::Describe { .. }
