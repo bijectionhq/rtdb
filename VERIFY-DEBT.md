@@ -3298,3 +3298,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(value,fold-persisted,tx): a removal by address is refused unless the address is that of the row it names, a typed put is keyed by the buffer, and `Snapshot::with_applied` is shown to be the step of `RTDB.Read.LiveFold`. Nothing was compiled, proved or run.
   Owes the builds and tests of `rtdb-value`, `rtdb-fold-persisted`, `rtdb-tx`, `rtdb-resolve`, `rtdb-database`, `rtdb-cell` and `rtdb-query`, Verus area `placed_address` with its three controls, the Lean build of `RTDB.Read.LiveFold`, and shells `anchored-receipts`, `authz-ordered-admission` and `placed-row-keys`.
   Open: for a SQL table placed by another column, a record's own place for a removed row is not checked against the row.
+- proof(tx): the predicate of an admitted `unchanged` guard selects at the commit what it selected at the read (`RTDB.Transaction.UnchangedAnswer`). Nothing was elaborated or proved.
+  Owes the Lean build of `RTDB.Transaction.UnchangedAnswer` and `RTDB`, and the census. No link relates its premises to the Verus areas `change_images` and `adapter_submit_judge`.
+  By reading only: the change index names every key written after the basis, and the read's present is not before the time of its cut.
