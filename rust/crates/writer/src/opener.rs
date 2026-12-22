@@ -442,8 +442,8 @@ impl DatabaseOpener {
     pub async fn receipt_directory(&self, log: rtdb_log::DatabaseLog) -> Result<ReceiptDirectory> {
         let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
         let mut reader = self.reader_state_at_head(log, head, self.units()).await?;
-        let position = reader.seat_lifecycle().confirm_fresh_read().await?.0;
-        Ok(ReceiptDirectory { reader, position })
+        let (position, current) = reader.seat_lifecycle().confirm_fresh_read().await?;
+        Ok(ReceiptDirectory { reader, position: position.0, current })
     }
 
     /// Opens a database for reads from the supplied head and its selected replay base.
@@ -625,6 +625,7 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
 pub struct ReceiptDirectory {
     reader: WriterCore,
     position: u64,
+    current: crate::pipeline::receipt_evidence::CurrentReceipts,
 }
 
 impl ReceiptDirectory {
@@ -641,7 +642,7 @@ impl ReceiptDirectory {
         if self.reader.head().meta.placed() {
             return Err(rtdb_log::no_writer());
         }
-        self.reader.write_view().original_receipt(key, namespace, anchor, labels).await
+        self.reader.write_view().original_receipt(&self.current, key, namespace, anchor, labels).await
     }
 }
 

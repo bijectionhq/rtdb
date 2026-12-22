@@ -17,10 +17,10 @@ The definitions here restate their Verus contracts. Link area `writer_recovery` 
 A token holds two numbers. It does not say who read them. These are premises where they are used: the fresh head is
 the end of the log (`whole`), and the replay to it folded every record.
 
-The second half is `WriterCore::current_receipts` (`writer/src/pipeline/replay.rs`), the only maker of the evidence
-`CurrentReceipts` apart from a current refresh, which reads the whole log (`answer_whole`). A `Seat` is one log, the
-epoch its register names, and how far one writer sent and applied. A retry reads the writer's applied prefix, which
-is a `Logkeeper.Fold` read at a cut, and the check reads the register afterwards.
+The second half is the evidence `CurrentReceipts` (`writer/src/pipeline/receipt_evidence.rs`), which every stored
+receipt needs to answer. `Evidence` has its three grounds, and `evidence_answer` says what each gives. A `Seat` is one
+log, the epoch its register names, and how far one writer sent and applied. A retry reads the writer's applied prefix,
+which is a `Logkeeper.Fold` read at a cut, and the check reads the register afterwards.
 
 - `checked_answer`: after the check passes, the answer is the one the whole log gives. A writer that no successor
   replaced, and a successor that recovers from this log (`retry_equal`), give the same one.
@@ -30,6 +30,10 @@ is a `Logkeeper.Fold` read at a cut, and the check reads the register afterwards
   above the prefix (`checked_answer`), or a fresh read finds the log ending at the prefix (`answer_whole`).
 - `burst_answer`: a serving writer may owe rows, if each of them keeps the receipt. That a burst holds only such rows
   (`Work::batchable`) is a premise. A row that lapses a receipt is outside it: a lapse turns an answer into a refusal.
+- `serving_answer`: with rows that may also lapse it, the whole log gives the same answer or an unknown. Every row can
+  raise the retry floor, so this is what production has. `lapses` is a burst after which the two differ.
+- `owes_settled`: the seat's own counts (`log/src/seat/owed.rs`) give the premise that the writer applied its rows. That
+  the counts track the rows is Verus area `receipt_evidence`.
 - `stale_lease`: a head lease that outlives the claim passes the check. `leased` is therefore a premise (clocks).
 
 `Step` assumes the keeper's fencing: only the epoch in the register extends the log, and a claim raises that epoch.
@@ -429,11 +433,128 @@ theorem retry_equal (F : Fold E M) (look : M → A) {next : Serving} (n : Nat)
   have theirs : answer F look (seated n next s.log) = current F look s := successor_answer F look n after
   exact mine.trans theirs.symm
 
-/-- `WriterCore::require_opened_root_current`: a reader with no seat answers from a settled root while the register
+/-- `WriterCore::opened_root_receipts`: a reader with no seat answers from a settled root while the register
 settles the database at the reader's position. `ends` is the premise that a settled log ends there. -/
 theorem settled_answer (F : Fold E M) (look : M → A) {through : Nat} (ends : through = s.log.length)
     (checked : through = s.applied) : answer F look s = current F look s :=
   answer_whole F look (checked.symm.trans ends)
+
+/-! ## The evidence production forms -/
+
+/-- `receipt_evidence::reads_log`: the prefix holds a log read to its end. -/
+def readsLog (ending applied : Nat) : Bool := decide (ending ≤ applied)
+
+/-- `receipt_evidence::reads_settled`: the register settles the database at this prefix. -/
+def readsSettled (through applied : Nat) : Bool := decide (through = applied)
+
+/-- `receipt_evidence::reads_owned`: the owner of the head serves, or its seat owes no row above the prefix. -/
+def readsOwned (owner serves covered : Bool) : Bool := owner && (serves || covered)
+
+/-- `owed::owes_none`: no append of the seat is in flight or lost, and none ends above `head`. -/
+def owesNone (stored sending : Nat) (unsettled : Bool) (head : Nat) : Bool :=
+  !unsettled && decide (sending = 0) && decide (stored ≤ head)
+
+theorem readsOwned_iff {owner serves covered : Bool} :
+    readsOwned owner serves covered = true ↔ owner = true ∧ (serves = true ∨ covered = true) := by
+  cases owner <;> cases serves <;> cases covered <;> decide
+
+theorem owesNone_iff {stored sending head : Nat} {unsettled : Bool} :
+    owesNone stored sending unsettled head = true ↔ unsettled = false ∧ sending = 0 ∧ stored ≤ head := by
+  cases unsettled <;> simp [owesNone]
+
+/-- A seat that owes nothing above the applied prefix has applied its rows. `tracks` is the meaning of the counts. -/
+theorem owes_settled {stored sending : Nat} {unsettled : Bool} (sound : Sound me s)
+    (tracks : unsettled = false → sending = 0 → s.sent ≤ stored)
+    (covered : owesNone stored sending unsettled s.applied = true) : s.applied = s.sent := by
+  obtain ⟨known, idle, below⟩ := owesNone_iff.1 covered
+  exact Nat.le_antisymm sound.applied (Nat.le_trans (tracks known idle) below)
+
+/-- Rows that each keep `look` or leave an unknown leave together what was there or an unknown. -/
+theorem foldl_lapses (step : M → E → M) (look : M → A) (unknown : A → Prop) (rows : List E)
+    (tolerant : ∀ e ∈ rows, ∀ state, look (step state e) = look state ∨ unknown (look (step state e))) :
+    ∀ state, look (rows.foldl step state) = look state ∨ unknown (look (rows.foldl step state)) := by
+  induction rows with
+  | nil => exact fun _ => .inl rfl
+  | cons e rest ih =>
+    intro state
+    have tail : look (rest.foldl step (step state e)) = look (step state e) ∨
+        unknown (look (rest.foldl step (step state e))) :=
+      ih (fun x inside => tolerant x (by simp [inside])) (step state e)
+    change look (rest.foldl step (step state e)) = look state ∨ unknown (look (rest.foldl step (step state e)))
+    rcases tail with same | lapsed
+    · rcases tolerant e (by simp) state with kept | lapsed
+      · exact .inl (same.trans kept)
+      · exact .inr (by rw [same]; exact lapsed)
+    · exact .inr lapsed
+
+/-- **A serving writer's answer stands, or the log no longer tells.** Its open burst may lapse the receipt. Then the
+whole log gives an unknown, never another answer. -/
+theorem serving_answer (step : M → E → M) (init : M) (look : M → A) (unknown : A → Prop)
+    (whole : log.length = token.head) (run : Run me (seated me token log) s)
+    (leased : lease = true → s.register = me) (checked : passes lease s.register me = true)
+    (tolerant : ∀ e ∈ (s.log.take s.sent).drop s.applied, ∀ state,
+      look (step state e) = look state ∨ unknown (look (step state e))) :
+    current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
+        answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s ∨
+      ∃ told, current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s = some told ∧ unknown told := by
+  have sound : Sound me s := run.sound (seated_sound whole)
+  have owned : s.sent = s.log.length := (checked_rows whole run leased checked).1
+  have within : s.applied ≤ s.log.length := Nat.le_trans sound.applied sound.sent
+  rw [List.take_of_length_le (Nat.le_of_eq owned.symm)] at tolerant
+  have parts := Logkeeper.Fold.Fold.machine_checkpoint step init (s.log.take s.applied) (s.log.drop s.applied)
+  rw [List.take_append_drop] at parts
+  have mine : answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
+      some (look ((s.log.take s.applied).foldl step init)) := by
+    unfold answer Logkeeper.Fold.Fold.readLog
+    rw [if_pos within] <;> rfl
+  have all : current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
+      some (look (s.log.foldl step init)) := by
+    unfold current Logkeeper.Fold.Fold.readLog
+    rw [if_pos (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)] <;> rfl
+  have told := foldl_lapses step look unknown (s.log.drop s.applied) tolerant ((s.log.take s.applied).foldl step init)
+  rw [← parts] at told
+  rcases told with same | lapsed
+  · exact .inl (all.trans ((congrArg some same).trans mine.symm))
+  · exact .inr ⟨_, all, lapsed⟩
+
+/-- The three grounds of `CurrentReceipts`, each with what its numbers are. `ends` and `whole` say who read them,
+`leased` is the clocks, `tracks` the seat's counts, and `owes` the rows a serving writer has not applied. -/
+inductive Evidence (me : Nat) (s : Seat E) (burst : E → Prop) : Prop where
+  | read (ending : Nat) (ends : ending = s.log.length) (within : s.applied ≤ s.log.length)
+      (reads : readsLog ending s.applied = true) : Evidence me s burst
+  | settled (through : Nat) (ends : through = s.log.length) (reads : readsSettled through s.applied = true) :
+      Evidence me s burst
+  | owner (token : Serving) (log : List E) (lease serves unsettled : Bool) (stored sending : Nat)
+      (whole : log.length = token.head) (run : Run me (seated me token log) s)
+      (leased : lease = true → s.register = me)
+      (tracks : unsettled = false → sending = 0 → s.sent ≤ stored)
+      (owes : serves = true → ∀ e ∈ (s.log.take s.sent).drop s.applied, burst e)
+      (reads : readsOwned (passes lease s.register me) serves (owesNone stored sending unsettled s.applied) = true) :
+      Evidence me s burst
+
+/-- **What the evidence gives.** A receipt that opens is the one the whole log gives, or the log has since lapsed it and
+tells nobody. It is never another answer. -/
+theorem evidence_answer (step : M → E → M) (init : M) (look : M → A) (unknown : A → Prop) {burst : E → Prop}
+    (tolerant : ∀ e, burst e → ∀ state, look (step state e) = look state ∨ unknown (look (step state e)))
+    (evidence : Evidence me s burst) :
+    current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
+        answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s ∨
+      ∃ told, current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s = some told ∧ unknown told := by
+  cases evidence with
+  | read ending ends within reads =>
+    have reached : ending ≤ s.applied := of_decide_eq_true reads
+    rw [ends] at reached
+    exact .inl (answer_whole _ _ (Nat.le_antisymm within reached)).symm
+  | settled through ends reads =>
+    have named : through = s.applied := of_decide_eq_true reads
+    exact .inl (settled_answer _ _ ends named).symm
+  | owner token log lease serves unsettled stored sending whole run leased tracks owes reads =>
+    obtain ⟨checked, ground⟩ := readsOwned_iff.1 reads
+    rcases ground with serving | covered
+    · exact serving_answer step init look unknown whole run leased checked
+        (fun e inside => tolerant e (owes serving e inside))
+    · exact .inl (checked_answer _ _ whole run leased checked
+        (owes_settled (run.sound (seated_sound whole)) tracks covered)).symm
 
 end Laws
 
@@ -495,6 +616,29 @@ theorem unsettled : ∃ first : Serving, Recovered ⟨0, none, 0, 1, 1, 1⟩ 0 f
     unresolved.applied ≠ unresolved.sent ∧
     answer receipts held unresolved = some (some 7) ∧ current receipts held unresolved = some none :=
   ⟨⟨0, 0⟩, recovered_iff.2 ⟨⟨by decide, rfl⟩, rfl, rfl⟩, toUnresolved, rfl, by decide, rfl, rfl⟩
+
+/-- Rows of one bounded key and of the clock: a receipt, or a witness that takes the retry floor past its horizon. -/
+inductive Timed where
+  | record (receipt : Nat)
+  | witness
+
+def stamp : Option Nat × Bool → Timed → Option Nat × Bool
+  | (_, lapsed), .record receipt => (some receipt, lapsed)
+  | (held, _), .witness => (held, true)
+
+/-- `find_receipt_at`: the floor first. A lapsed key is refused, not absent. -/
+def shown : Option Nat × Bool → Except Unit (Option Nat)
+  | (_, true) => .error ()
+  | (held, false) => .ok held
+
+/-- **Why the claim is not equality.** A serving writer has not applied its last row, a plain witness. It returns receipt
+7, and the whole log refuses the key as lapsed. The answer was true when the request arrived. -/
+theorem lapses :
+    answer (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
+        (⟨1, [.record 7, .witness], 2, 1⟩ : Seat Timed) = some (.ok (some 7)) ∧
+      current (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
+        (⟨1, [.record 7, .witness], 2, 1⟩ : Seat Timed) = some (.error ()) :=
+  ⟨rfl, rfl⟩
 
 /-- A lease still held after the claim passes the check on the excluded history. -/
 theorem stale_lease : passes true deposed.register 1 = true ∧ deposed.register ≠ 1 :=

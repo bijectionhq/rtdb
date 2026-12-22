@@ -1,0 +1,207 @@
+// The evidence of a recorded receipt (RTDB `System.Multi.SuccessionTokens`).
+// `log/src/seat/owed.rs` counts what a seat still owes its reader. `World` is what the counts are about: the rows the
+// history holds from the seat's segments and their predecessor, and the appends whose reply is not judged. `tracks` ties
+// the two, and each law below keeps it over one thing that can happen to a seat. A withdrawal and a failed replay change
+// neither side, so they keep it as it is. `covered_prefix` is what the token's `covered` ground says of the rows.
+//
+// Premises, each a named contract where the reply crosses the network (`log/src/seat.rs`): a verified acknowledgement ends
+// at the last row of its append; a definite refusal other than an equivocation stored nothing (`reply_of`); after a roll or
+// a resumption the history of the seat's segments ends at the settled end (Logkeeper `InstalledCut`, `LiveSettlement`).
+use crate::owed::{Owed, OwedRows, Reply, replied, sent, settled};
+use crate::receipt_evidence::{CurrentReceipts, Recorded};
+use vstd::prelude::*;
+
+verus! {
+
+/// `rows` holds each row with the append that sent it. `open` holds the last position of each append in flight.
+pub ghost struct World {
+    pub rows: Set<(int, nat)>,
+    pub open: Map<int, nat>,
+}
+
+/// Every row is at or below the known end, or belongs to an append in flight, unless the seat says it does not know.
+pub open spec fn tracks(owed: Owed, w: World) -> bool {
+    &&& owed.2 || owed.1 as nat == w.open.dom().len()
+    &&& owed.2 || forall|r: (int, nat)| #[trigger] w.rows.contains(r) ==>
+        r.1 <= owed.0 || (w.open.dom().contains(r.0) && r.1 <= w.open[r.0])
+}
+
+pub open spec fn claimed(w: World, id: int, last: nat) -> World {
+    World { rows: w.rows, open: w.open.insert(id, last) }
+}
+
+pub open spec fn landed(w: World, id: int, at: nat) -> World {
+    World { rows: w.rows.insert((id, at)), open: w.open }
+}
+
+pub open spec fn closed_append(w: World, id: int) -> World {
+    World { rows: w.rows, open: w.open.remove(id) }
+}
+
+/// A settled history: nothing in flight, and no row past its end.
+pub open spec fn ends(w: World, end: nat) -> bool {
+    &&& w.open == Map::<int, nat>::empty()
+    &&& forall|r: (int, nat)| #[trigger] w.rows.contains(r) ==> r.1 <= end
+}
+
+/// A new seat, over a predecessor that ends at `end`.
+pub proof fn opening_tracks(end: u64, w: World)
+    requires ends(w, end as nat),
+    ensures tracks((end, 0u64, false), w),
+{
+    assert(w.open.dom() =~= Set::<int>::empty());
+}
+
+/// A seat without a capability tracks whatever its segment's writer does.
+pub proof fn foreign_tracks(w: World)
+    ensures tracks((0u64, 0u64, true), w),
+{
+}
+
+pub proof fn send_tracks(owed: Owed, w: World, id: int, last: nat)
+    requires tracks(owed, w), !w.open.dom().contains(id),
+        forall|at: nat| !w.rows.contains((id, at)),
+    ensures tracks(sent(owed), claimed(w, id, last)),
+{
+    let next = claimed(w, id, last);
+    assert(next.open.dom() =~= w.open.dom().insert(id));
+    assert forall|r: (int, nat)| #[trigger] next.rows.contains(r) implies
+        sent(owed).2 || r.1 <= sent(owed).0 || (next.open.dom().contains(r.0) && r.1 <= next.open[r.0])
+    by {
+        assert(w.rows.contains(r));
+        assert(w.rows.contains((r.0, r.1)));
+        assert(r.0 != id);
+    }
+}
+
+/// A row can land at any moment while its append is in flight, before the seat learns of it.
+pub proof fn landing_tracks(owed: Owed, w: World, id: int, at: nat)
+    requires tracks(owed, w), w.open.dom().contains(id), at <= w.open[id],
+    ensures tracks(owed, landed(w, id, at)),
+{
+}
+
+pub proof fn stored_tracks(owed: Owed, w: World, id: int, last: u64)
+    requires tracks(owed, w), w.open.dom().contains(id), w.open[id] == last,
+    ensures tracks(replied(owed, Reply::Stored(last)), closed_append(w, id)),
+{
+    closing(owed, w, id);
+}
+
+/// The premise is `reply_of`: a refused append stored no row.
+pub proof fn refused_tracks(owed: Owed, w: World, id: int)
+    requires tracks(owed, w), w.open.dom().contains(id),
+        forall|at: nat| !w.rows.contains((id, at)),
+    ensures tracks(replied(owed, Reply::Refused), closed_append(w, id)),
+{
+    closing(owed, w, id);
+    let next = closed_append(w, id);
+    assert forall|r: (int, nat)| #[trigger] next.rows.contains(r) implies
+        owed.2 || r.1 <= owed.0 || (next.open.dom().contains(r.0) && r.1 <= next.open[r.0])
+    by {
+        assert(w.rows.contains((r.0, r.1)));
+        assert(r.0 != id);
+    }
+}
+
+/// A lost append needs no premise: its rows may be there, and the seat stops answering.
+pub proof fn lost_tracks(owed: Owed, w: World, id: int)
+    requires tracks(owed, w), w.open.dom().contains(id),
+    ensures tracks(replied(owed, Reply::Lost), closed_append(w, id)),
+{
+    closing(owed, w, id);
+}
+
+proof fn closing(owed: Owed, w: World, id: int)
+    requires tracks(owed, w), w.open.dom().contains(id),
+    ensures
+        closed_append(w, id).open.dom() == w.open.dom().remove(id),
+        w.open.dom().remove(id).len() + 1 == w.open.dom().len(),
+        owed.2 || owed.1 > 0,
+{
+    assert(closed_append(w, id).open.dom() =~= w.open.dom().remove(id));
+}
+
+/// A roll and a resumption alike, under the exclusive capability. `after` is the history they leave.
+pub proof fn settle_tracks(owed: Owed, after: World, end: u64)
+    requires ends(after, end as nat),
+    ensures tracks(settled(owed, end), after),
+{
+    assert(after.open.dom() =~= Set::<int>::empty());
+}
+
+/// **A seat that owes nothing above a prefix has no row there.**
+pub fn covered_prefix(seat: &OwedRows, head: u64, Ghost(w): Ghost<World>) -> (covered: bool)
+    requires tracks(seat.owed(), w),
+    ensures covered ==> forall|r: (int, nat)| #[trigger] w.rows.contains(r) ==> r.1 <= head,
+{
+    let covered = seat.none_above(head);
+    proof {
+        if covered {
+            assert(w.open.dom().len() == 0);
+            assert forall|id: int| !w.open.dom().contains(id) by {
+                if w.open.dom().contains(id) {
+                    assert(w.open.dom().remove(id).len() + 1 == w.open.dom().len());
+                }
+            }
+        }
+    }
+    covered
+}
+
+/// **The unfinished replay.** A new seat whose prefix is behind the predecessor's end forms no evidence.
+pub fn unfinished_replay_has_no_evidence(end: u64, applied: u64)
+    requires applied < end,
+{
+    let seat = OwedRows::opened(end);
+    let token = CurrentReceipts::of_owner(true, false, seat.none_above(applied), applied);
+    assert(token is None);
+}
+
+/// **The reader's seat** never gives evidence by itself, whatever it applied.
+pub fn foreign_seat_has_no_evidence(applied: u64) {
+    let seat = OwedRows::foreign();
+    let token = CurrentReceipts::of_owner(true, false, seat.none_above(applied), applied);
+    assert(token is None);
+}
+
+/// **The lost append.** It ends the evidence at every position until a settled end, and then below that end.
+pub fn lost_append_has_no_evidence_until_it_is_applied(start: u64, end: u64, applied: u64)
+    requires applied < end,
+{
+    let mut seat = OwedRows::opened(start);
+    seat.send();
+    seat.reply(Reply::Lost);
+    let lost = seat.none_above(u64::MAX);
+    assert(!lost);
+    seat.settle(end);
+    let settled = seat.none_above(applied);
+    assert(!settled);
+}
+
+/// A receipt opens only for the owner of the head, only when it serves or its prefix is covered, and only with the
+/// evidence of the prefix it was read from. What opens is the receipt that was read.
+pub fn opened_receipt<T>(
+    owner: bool, serves: bool, covered: bool, applied: u64, read: u64, receipt: T,
+) -> (out: Option<T>)
+    ensures
+        out is Some ==> owner && (serves || covered) && read == applied,
+        out matches Some(found) ==> found == receipt,
+{
+    let recorded = Recorded::at(read, receipt);
+    match CurrentReceipts::of_owner(owner, serves, covered, applied) {
+        Some(current) => recorded.open(&current),
+        None => None,
+    }
+}
+
+/// A refresh that read the log past the prefix, or a register that settles another position, opens nothing.
+pub fn stale_prefix_opens_nothing(end: u64, applied: u64)
+    requires applied < end,
+{
+    let behind = CurrentReceipts::of_log(end, applied);
+    let moved = CurrentReceipts::of_settled(end, applied);
+    assert(behind is None && moved is None);
+}
+
+}

@@ -1686,7 +1686,7 @@ impl JoinedRetries {
             let answer = async {
                 let current = current.as_ref().map_err(Clone::clone)?;
                 let verdict = view.retry_receipt(&retry.request, scope, None).await.map_err(Anomaly::with_prior_use_unknown)?;
-                let replayed = match verdict.map(|recorded| recorded.answer(current)) {
+                let replayed = match verdict.map(|recorded| recorded.answer(current)).transpose()? {
                     Some(RetryVerdict::Replay(found)) => found,
                     Some(RetryVerdict::KeyConflict(found)) =>
                         return Err(view.retry_conflict(found, scope, &retry.request).await),

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
-use super::super::flush::Publication;
+use super::super::{flush::Publication, receipt_evidence::{CurrentReceipts, Recorded}};
 use super::{Anomaly, ConflictKind, DecisionVisibility, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
 /// Passive page allocation during one ordered edit of the staging root.
@@ -420,7 +420,7 @@ impl WriterCore {
     ) -> Result<Receipt> {
         use rtdb_tx::publication::publish_intent;
 
-        self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;
+        let current = self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;
         self.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
         if !matches!(self.role(), crate::pipeline::Role::Writer(_)) {
             return Err(no_writer().with_prior_use_unknown());
@@ -430,9 +430,15 @@ impl WriterCore {
         let intent = rtdb_tx::publication::retained_intent(
             publish_intent(manifest, tail, within), custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),
         );
+        let applied = self.state().head.0;
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::new(), |state, reads| {
             state.retry_publication(reads, &key, intent)
         }).await.map_err(Anomaly::with_prior_use_unknown)?;
+        // The refresh above is the evidence, for a recorded answer and for a refusal of its key alike.
+        let retry = match current {
+            Some(current) => Recorded::at(applied, retry).answer(&current)?,
+            None => return Err(no_writer().with_prior_use_unknown()),
+        };
         if let Some(receipt) = retry {
             self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
             // Resume erasure obligations from the retained decision before answering.
@@ -484,8 +490,8 @@ impl WriterCore {
 
     async fn refresh_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-    ) -> Result<()> {
-        self.refresh_for_write().await?;
+    ) -> Result<Option<CurrentReceipts>> {
+        let current = self.refresh_write_receipts().await?;
         if !(16..=64).contains(&id.key.as_bytes().len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
@@ -493,7 +499,7 @@ impl WriterCore {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PublicationWrongDatabase).code(),
                 "The publication belongs to another database"));
         }
-        Ok(())
+        Ok(current)
     }
 
     async fn require_publication_order(&self, admission: PublicationAdmission) -> Result<TransactionOrder<'static>> {

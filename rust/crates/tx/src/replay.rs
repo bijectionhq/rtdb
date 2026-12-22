@@ -958,14 +958,15 @@ impl Committed {
         Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
     }
 
+    /// Reads the log to its end, and answers the end it read to. No other reading of the head says what the prefix holds.
     pub async fn read_head(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
-    ) -> std::result::Result<Self, ReplayError> {
+    ) -> std::result::Result<(Self, Lsn), ReplayError> {
         let end = match db_log.head().await {
             Ok(end) => end,
             Err(error) => return Err(ReplayError::failed(segment_log_error(error), previous)),
         };
-        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
+        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await.map(|state| (state, end))
     }
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.

@@ -305,5 +305,15 @@
     "rust/crates/writer/src/pipeline/quarantine/bound.rs": {
       "bounds": "RTDB.System.SuccessorCut.reportsHeld"
     }
+  },
+  "receipt_evidence": {
+    "rust/crates/writer/src/pipeline/receipt_evidence.rs": {
+      "reads_log": "RTDB.System.Multi.SuccessionTokens.readsLog",
+      "reads_settled": "RTDB.System.Multi.SuccessionTokens.readsSettled",
+      "reads_owned": "RTDB.System.Multi.SuccessionTokens.readsOwned"
+    },
+    "rust/crates/log/src/seat/owed.rs": {
+      "owes_none": "RTDB.System.Multi.SuccessionTokens.owesNone"
+    }
   }
 }

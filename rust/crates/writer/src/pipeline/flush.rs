@@ -3096,7 +3096,7 @@ mod publication_tests {
         let cold = winner.publication.cold_replacement().unwrap();
         assert_ne!(other.publication.cold_replacement().unwrap().summary.manifest_key, cold.summary.manifest_key);
         let retention = writer.options.adapter_receipt_retention;
-        let earlier = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
+        let (earlier, _) = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
             .await.map_err(ReplayError::into_anomaly).unwrap();
         assert!(earlier.transactions.head().cold_archive(&table()).is_none());
 

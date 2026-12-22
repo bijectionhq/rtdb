@@ -85,7 +85,7 @@ impl Follower {
             return Ok(self.committed.as_ref().expect("checked above"));
         }
         let previous = self.committed.take();
-        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await;
+        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await.map(|(state, _)| state);
         self.finish_step(result)
     }
 

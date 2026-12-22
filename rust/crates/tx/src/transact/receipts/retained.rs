@@ -96,6 +96,25 @@ impl<T> Retained<T> {
     }
 }
 
+/// The order of a receipt lookup: the key's horizon against the retry floor, and only above it the row. A key whose
+/// horizon the floor `reached` answers its deadline without the row, which reclamation may already have removed, so the
+/// lookup never reports it absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires reached is None ==> call_requires(read, ()),
+    ensures
+        reached matches Some(horizon) ==> out == Ok(Some(Retained::Expired { horizon })),
+        reached is None ==> call_ensures(read, (), out),
+        out == Ok(None) ==> reached is None,
+))]
+pub(super) fn above_floor<T, E, F: FnOnce() -> Result<Option<Retained<T>>, E>>(
+    reached: Option<Timestamp>, read: F,
+) -> Result<Option<Retained<T>>, E> {
+    match reached {
+        Some(horizon) => Ok(Some(Retained::Expired { horizon })),
+        None => read(),
+    }
+}
+
 /// The physical row must be at the requested anchor and reproduce
 /// the complete retry slot in its own columns, even for equal digests.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -1,0 +1,279 @@
+{
+  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of the head that serves or owes no row, and a receipt opens only with the token of the prefix it was read from (RTDB System.Multi.SuccessionTokens evidence_answer).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::owed::owes_none": "rust/crates/log/src/seat/owed.rs",
+    "proof::owed::OwedRows::opened": "rust/crates/log/src/seat/owed.rs",
+    "proof::owed::OwedRows::foreign": "rust/crates/log/src/seat/owed.rs",
+    "proof::owed::OwedRows::send": "rust/crates/log/src/seat/owed.rs",
+    "proof::owed::OwedRows::reply": "rust/crates/log/src/seat/owed.rs",
+    "proof::owed::OwedRows::settle": "rust/crates/log/src/seat/owed.rs",
+    "proof::owed::OwedRows::none_above": "rust/crates/log/src/seat/owed.rs",
+    "proof::receipt_evidence::reads_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::reads_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::reads_owned": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::CurrentReceipts::of_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::CurrentReceipts::of_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::CurrentReceipts::of_owner": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::Recorded::at": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::Recorded::open": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::laws::opening_tracks": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::foreign_tracks": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::send_tracks": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::landing_tracks": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::stored_tracks": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::refused_tracks": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::lost_tracks": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::settle_tracks": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::covered_prefix": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::unfinished_replay_has_no_evidence": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::foreign_seat_has_no_evidence": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::lost_append_has_no_evidence_until_it_is_applied": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::opened_receipt": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::stale_prefix_opens_nothing": "verification/verus/receipt_evidence/laws.rs"
+  },
+  "controls": {
+    "new_seat_owes_nothing": {
+      "defect": "A new seat starts at zero and forgets its predecessor's rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "Self { stored: end, sending: 0, unsettled: false }",
+          "replace": "Self { stored: 0, sending: 0, unsettled: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_seat_owes_nothing": {
+      "defect": "A seat with no capability reports that it owes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "Self { stored: 0, sending: 0, unsettled: true }",
+          "replace": "Self { stored: 0, sending: 0, unsettled: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "in_flight_append_ignored": {
+      "defect": "The seat answers while an append is in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "    !unsettled && sending == 0 && stored <= head\n",
+          "replace": "    !unsettled && stored <= head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "owes_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_append_forgotten": {
+      "defect": "A lost append is judged like a refused one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "            Reply::Lost => self.unsettled = true,",
+          "replace": "            Reply::Lost => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "acknowledged_end_dropped": {
+      "defect": "A verified append does not raise the stored end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "                if self.stored < last { self.stored = last; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_end_dropped": {
+      "defect": "A roll or a resumption clears the loss without raising the stored end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "        if self.stored < end { self.stored = end; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_reply_accepted": {
+      "defect": "A reply the seat never counted is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "            self.unsettled = true;\n            return;",
+          "replace": "            return;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_past_the_prefix": {
+      "defect": "A refresh that read past the prefix is evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "-> bool { end <= applied }",
+          "replace": "-> bool { applied <= end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "reads_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_past_the_prefix": {
+      "defect": "A register that settles a later position is evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "-> bool { through == applied }",
+          "replace": "-> bool { through >= applied }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "reads_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owner_without_its_rows": {
+      "defect": "Owning the head is enough.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "-> bool { owner && (serves || covered) }",
+          "replace": "-> bool { owner }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "reads_owned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deposed_server_answers": {
+      "defect": "A serving writer answers without owning the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "-> bool { owner && (serves || covered) }",
+          "replace": "-> bool { serves || (owner && covered) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "reads_owned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_opens_at_any_prefix": {
+      "defect": "A receipt opens with the evidence of another prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "if self.applied == current.applied { Some(self.receipt) } else { None }",
+          "replace": "Some(self.receipt)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refusal_premise_dropped": {
+      "defect": "A refused append may have stored a row.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_evidence/laws.rs",
+          "find": "pub proof fn refused_tracks(owed: Owed, w: World, id: int)\n    requires tracks(owed, w), w.open.dom().contains(id),\n        forall|at: nat| !w.rows.contains((id, at)),",
+          "replace": "pub proof fn refused_tracks(owed: Owed, w: World, id: int)\n    requires tracks(owed, w), w.open.dom().contains(id),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_evidence/laws.rs",
+          "function": "refused_tracks",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "counts_do_not_track": {
+      "defect": "The law forgets that the counts track the rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_evidence/laws.rs",
+          "find": "    requires tracks(seat.owed(), w),\n    ensures covered",
+          "replace": "    requires true,\n    ensures covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_evidence/laws.rs",
+          "function": "covered_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -5,7 +5,7 @@ use std::{
     num::NonZeroUsize,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
     },
     time::Duration,
 };
@@ -22,7 +22,10 @@ use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
 use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, roll_lead};
 
+mod owed;
 mod selection;
+
+use owed::{OwedRows, Reply};
 
 /// The physical segment installed by the seal, as opened to the seat's registrar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,9 +86,9 @@ pub struct Seat {
     held: Arc<RwLock<Option<Box<dyn Writer>>>>,
     /// Set once this seat permanently yields or loses its capability (`withdraw` or failed fenced roll).
     withdrawn: Arc<AtomicBool>,
-    /// The last position this seat knows its appends stored: the end of a verified append, or the end a recovery or a
-    /// roll settled. Raised before the stand that forgets an unknown outcome is published, and never lowered.
-    stored: Arc<AtomicU64>,
+    /// The rows this seat may hold above its reader's prefix. Settled before the stand that forgets an unknown outcome is
+    /// published.
+    owed: Arc<Mutex<OwedRows>>,
     /// Replaced whole, and by a roll only while it holds `held` for writing.
     stand: Mutex<Arc<Stand>>,
     lifetime: Duration,
@@ -439,11 +442,15 @@ impl Seat {
     ) -> Self {
         let installed_head = writer.as_ref().map(|writer| writer.installed_head().clone());
         let withdrawn = Arc::new(AtomicBool::new(writer.is_none()));
+        let owed = match &writer {
+            Some(_) => OwedRows::opened(segment.genesis.predecessor_end().0),
+            None => OwedRows::foreign(),
+        };
         Self {
             settlement_origin: Default::default(),
             held: Arc::new(RwLock::new(writer)),
             withdrawn,
-            stored: Arc::default(),
+            owed: Arc::new(Mutex::new(owed)),
             stand: Mutex::new(Arc::new(Stand::seated(segment, installed_head, tail, runtime_now()))),
             lifetime: D_SEG,
             archive_limit: None,
@@ -580,12 +587,10 @@ impl Seat {
     /// Whether this seat was constructed without a writer capability or has permanently yielded it.
     pub fn is_withdrawn(&self) -> bool { self.withdrawn.load(Ordering::Acquire) }
 
-    /// Whether a prefix applied through `head` holds every row this seat's appends stored: no append of the current
-    /// stand has an unknown outcome, and none known to be stored ends above `head`. The stand is read first: a recovery
-    /// raises `stored` before it publishes a stand without the unknown outcome.
-    pub fn owes_no_row_above(&self, head: Lsn) -> bool {
-        !self.stand().unknown_seen() && self.stored.load(Ordering::Acquire) <= head.0
-    }
+    /// Whether a prefix applied through `head` holds every row of this seat's segments and of their predecessor: no append
+    /// is in flight or lost, and none known to be stored ends above `head`. A seat with no capability always owes, because
+    /// it does not know what its segment's writer appends.
+    pub fn owes_no_row_above(&self, head: Lsn) -> bool { lock(&self.owed).none_above(head.0) }
 
     /// Whether this segment still excludes every successor's fence, so the writer may answer at its applied head with
     /// no Logkeeper round. An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers
@@ -902,6 +907,7 @@ impl Seat {
                 .ok_or(WriteError::Definite(Refusal::Busy))
         }).transpose()?;
         let database = self.demand_database(&stand);
+        let mut sending = Sending::begin(&self.owed);
         let start = self.lease_clock.as_ref().and_then(|judge| judge.clock.start(&caller_expected));
         let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));
         if let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
@@ -910,6 +916,7 @@ impl Seat {
         if matches!(&outcome, Err(WriteError::Unknown(_))) {
             stand.mark_unknown_claim(caller_expected);
         }
+        if let Err(error) = &outcome { sending.judge(reply_of(error)); }
         let pending = outcome?;
         let Some(bound) = caller_expected.refine(&pending.expectation()) else {
             stand.mark_unknown_claim(caller_expected);
@@ -917,6 +924,7 @@ impl Seat {
                 capacity.unknown(&round);
             }
             drop(pending);
+            drop(sending);
             drop(held);
             return Ok(VerifiedPending {
                 expected: caller_expected,
@@ -925,13 +933,12 @@ impl Seat {
             });
         };
         let withdrawn = Arc::clone(&self.withdrawn);
-        let stored = Arc::clone(&self.stored);
         // Raw Seat callers can also use a bound seat. Once bound, only its
         // original trust anchors may turn a reply into a verified claim.
         let verifier = self.settlement_origin.get()
             .map_or(verifier, |(origin, _)| Arc::clone(&origin.verifier));
         let pending_stand = Arc::clone(&stand);
-        let mut guard = InFlightGuard::new(Arc::clone(&stand), held, bound);
+        let mut guard = InFlightGuard::new(Arc::clone(&stand), held, sending, bound);
         Ok(VerifiedPending {
             expected: bound,
             stand: pending_stand,
@@ -945,7 +952,7 @@ impl Seat {
                         Ok(verified) => {
                             guard.claim = verified.packet().expectation();
                             stand.retain_verified(guard.claim);
-                            stored.fetch_max(guard.claim.last().0, Ordering::AcqRel);
+                            guard.sending.judge(Reply::Stored(guard.claim.last().0));
                             guard.release_hold();
                             if let Some(authority) = authority
                                 && observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite)).is_err()
@@ -963,6 +970,7 @@ impl Seat {
                         }
                     },
                     Err(error) => {
+                        guard.sending.judge(reply_of(&error));
                         guard.release_hold();
                         Err(VerifiedAppendError::Write(error))
                     }
@@ -1177,7 +1185,7 @@ impl Seat {
         let claims = stand.retained_claims();
         if let LivePath::Resumed(through) = self.settle_live(log, &mut held, &stand, epoch, &claims).await? {
             // The fresh stand forgets the unknown outcome, so the row it settled is recorded as stored first.
-            self.stored.fetch_max(through.0, Ordering::AcqRel);
+            lock(&self.owed).settle(through.0);
             // Replace the opening with its latest retained tail, atomically with forget.
             let mut published = lock(&self.stand);
             if published.fence_seen() { return Err(Refusal::Fenced.into()); }
@@ -1446,7 +1454,7 @@ impl Seat {
         if stand.fence_seen() || self.is_withdrawn() {
             return Err(Refusal::Fenced.into());
         }
-        self.stored.fetch_max(end.0, Ordering::AcqRel);
+        lock(&self.owed).settle(end.0);
         let mut published = lock(&self.stand);
         let mut tail = published.tail.clone();
         tail.push(published.segment.clone());
@@ -1562,19 +1570,54 @@ impl Drop for RollGuard<'_> {
     }
 }
 
+/// What a failed append says of its rows. An equivocation names a batch under this writer's key that the seat did not
+/// send, so the seat no longer knows what its segment holds.
+fn reply_of(error: &WriteError) -> Reply {
+    match error {
+        WriteError::Definite(Refusal::Equivocated { .. }) | WriteError::Unknown(_) => Reply::Lost,
+        WriteError::Definite(_) => Reply::Refused,
+    }
+}
+
+/// One append its seat counts as owed. Dropped without a judgement it is lost.
+struct Sending(Option<Arc<Mutex<OwedRows>>>);
+
+impl Sending {
+    fn begin(owed: &Arc<Mutex<OwedRows>>) -> Self {
+        lock(owed).send();
+        Self(Some(Arc::clone(owed)))
+    }
+
+    /// Judges the append once. A later judgement of it changes nothing.
+    fn judge(&mut self, reply: Reply) {
+        if let Some(owed) = self.0.take() {
+            lock(&owed).reply(reply);
+        }
+    }
+}
+
+impl Drop for Sending {
+    fn drop(&mut self) { self.judge(Reply::Lost); }
+}
+
 struct InFlightGuard {
     claim: AppendExpectation,
     stand: Arc<Stand>,
+    sending: Sending,
     held: Option<OwnedRwLockReadGuard<Option<Box<dyn Writer>>>>,
     settled: bool,
 }
 
 impl InFlightGuard {
-    fn new(stand: Arc<Stand>, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, claim: AppendExpectation) -> Self {
-        Self { stand, held: Some(held), claim, settled: false }
+    fn new(
+        stand: Arc<Stand>, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, sending: Sending, claim: AppendExpectation,
+    ) -> Self {
+        Self { stand, held: Some(held), sending, claim, settled: false }
     }
 
+    /// An append with no judgement yet is lost. It is counted so before a roll or a resumption can take the capability.
     fn release_hold(&mut self) {
+        self.sending.judge(Reply::Lost);
         self.held.take();
     }
 
@@ -1588,7 +1631,7 @@ impl Drop for InFlightGuard {
         if !self.settled {
             self.stand.mark_unknown_claim(self.claim);
         }
-        self.held.take();
+        self.release_hold();
     }
 }
 
@@ -2890,14 +2933,20 @@ mod tests {
         let verifier = identities(&world);
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let base = writer.segment().genesis.base;
+        assert!(writer.owes_no_row_above(writer.segment().genesis.predecessor_end()));
         let first = writer.send(base, record(), AppendKind::Other, Arc::clone(&verifier)).await.expect("the first claim");
         let second = writer.send(Lsn(base.0 + 1), record(), AppendKind::Other, verifier).await.expect("a second claim with the first in flight");
         assert_eq!((first.at(), second.at(), second.last()), (base, Lsn(base.0 + 1), Lsn(base.0 + 1)));
+        assert!(!writer.owes_no_row_above(second.last()), "an append in flight may be stored at any moment");
         assert!(tokio::time::timeout(Duration::ZERO, writer.withdraw()).await.is_err(),
             "the capability is shared with every append in flight");
         assert_eq!(first.await.map(|appended| appended.end()), Ok(base));
         assert_eq!(second.await.map(|appended| appended.end()), Ok(Lsn(base.0 + 1)));
         assert!(writer.withdraw().await.is_some(), "a withdrawal goes ahead once every outcome returned");
+        assert!(!writer.owes_no_row_above(base), "a withdrawn seat still owes the row it stored last");
+        assert!(writer.owes_no_row_above(Lsn(base.0 + 1)));
+        let reader = Seat::reading(writer.segment(), Vec::new(), std::time::Instant::now);
+        assert!(!reader.owes_no_row_above(Lsn(u64::MAX)), "a reader does not know what its segment's writer appends");
     }
 
     async fn faulted_writer() -> (Arc<dyn IdentityVerifier>, Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Box<dyn Writer>) {
@@ -2926,6 +2975,7 @@ mod tests {
         assert!(matches!(behind.await, Err(VerifiedAppendError::Write(WriteError::Definite(_)))),
             "a later append fails definitely behind a definite failure");
         assert!(!writer.needs_reseal(), "nothing was sent, so the capability stands");
+        assert!(writer.owes_no_row_above(writer.segment().genesis.predecessor_end()), "a definite failure stored nothing");
         assert_eq!(writer.append(base, record(), AppendKind::Other, verifier).await.map(|appended| appended.end()), Ok(base),
             "sent again from the rewound position");
     }
@@ -2941,6 +2991,7 @@ mod tests {
         assert!(matches!(unknown.await, Err(VerifiedAppendError::Write(WriteError::Unknown(_)))));
         assert!(matches!(behind.await, Err(VerifiedAppendError::Write(WriteError::Unknown(_)))),
             "a later append is unknown behind an unknown one");
+        assert!(!writer.owes_no_row_above(Lsn(u64::MAX)), "a lost append is owed at every position");
     }
 
     #[tokio::test]

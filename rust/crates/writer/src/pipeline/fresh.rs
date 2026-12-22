@@ -4,6 +4,7 @@ use rtdb_typed::read::ReadIndexScope;
 use rtdb_value::coord::Cut;
 use rtdb_value::error::{Anomaly, Result};
 
+use super::receipt_evidence::CurrentReceipts;
 use super::seat::{SeatLifecycle, SeatStatus};
 use super::AppendAuthority;
 
@@ -24,12 +25,14 @@ impl SeatLifecycle<'_> {
         self.database.seat.fresh = Some(probe);
     }
 
-    /// Makes this database's state cover every commit up to now, or refuses: what a linearizable read and a lookup
-    /// that must see every commit wait on. It never guesses; a database with no probe refuses.
-    pub(crate) async fn confirm_fresh_read(&mut self) -> Result<Lsn> {
+    /// Makes this database's state cover every commit up to now, or refuses, and answers the position of the round with
+    /// the evidence a recorded receipt needs. It never guesses; a database with no probe refuses.
+    pub(crate) async fn confirm_fresh_read(&mut self) -> Result<(Lsn, CurrentReceipts)> {
         let Some(probe) = self.database.seat.fresh.clone() else { return Err(unprobed()) };
         let cut = probe.cut().await?;
-        self.confirm_cut(cut).await
+        let end = self.confirm_cut(cut).await?;
+        let applied = self.database.require_prefix()?.head;
+        Ok((end, CurrentReceipts::of_log(end.0, applied.0).ok_or_else(rtdb_log::no_writer)?))
     }
 
     /// Certifies the round's exact position under the seat that the round confirmed.

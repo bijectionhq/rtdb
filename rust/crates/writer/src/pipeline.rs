@@ -57,6 +57,7 @@ pub mod read_pins;
 use sequencer::{Grant, Sequencer};
 pub mod suspension;
 mod quarantine;
+pub(crate) mod receipt_evidence;
 mod refresh;
 mod replay;
 pub use flush::Parked;

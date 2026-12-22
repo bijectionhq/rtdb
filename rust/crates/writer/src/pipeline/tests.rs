@@ -67,7 +67,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
             custody_edep: None,
         },
     ).await.unwrap();
-    let mut replay = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, Some(birth))
+    let (mut replay, _) = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, Some(birth))
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     let writes = vec![
         stage_local(&mut writer, put(2, 2, "insert")).await,
@@ -139,9 +139,10 @@ async fn replaying_to_any_prefix_then_the_rest_ends_where_one_whole_replay_ends(
     writer.apply_transaction(&put(3, 1, "third")).await.unwrap();
     ends.push(writer.state().head);
     let retention = writer.options.adapter_receipt_retention;
-    let whole = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
+    let (whole, end) = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     assert_eq!(whole.head, writer.state().head);
+    assert_eq!(end, whole.head);
     for (at, &split) in ends.iter().enumerate() {
         for &end in &ends[at..] {
             let once = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, None)
@@ -167,7 +168,7 @@ async fn a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_r
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "prior")).await.unwrap();
-    let mut prefix = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, None)
+    let (mut prefix, _) = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, None)
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     let mut writes = [
         stage_local(&mut writer, put(2, 2, "first")).await,

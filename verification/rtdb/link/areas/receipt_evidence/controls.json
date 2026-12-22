@@ -1,0 +1,30 @@
+[
+  {
+    "name": "log_past_the_prefix",
+    "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "find": "verus_spec(out => ensures out == (end <= applied))",
+    "replace": "verus_spec(out => ensures out == (applied <= end))",
+    "theorem": "link_reads_log"
+  },
+  {
+    "name": "settled_past_the_prefix",
+    "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "find": "verus_spec(out => ensures out == (through == applied))",
+    "replace": "verus_spec(out => ensures out == (through >= applied))",
+    "theorem": "link_reads_settled"
+  },
+  {
+    "name": "owner_without_its_rows",
+    "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "find": "verus_spec(out => ensures out == (owner && (serves || covered)))",
+    "replace": "verus_spec(out => ensures out == (owner || (serves && covered)))",
+    "theorem": "link_reads_owned"
+  },
+  {
+    "name": "lost_append_ignored",
+    "file": "rust/crates/log/src/seat/owed.rs",
+    "find": "    ensures out == (!unsettled && sending == 0 && stored <= head),",
+    "replace": "    ensures out == (unsettled && sending == 0 && stored <= head),",
+    "theorem": "link_owes_none"
+  }
+]

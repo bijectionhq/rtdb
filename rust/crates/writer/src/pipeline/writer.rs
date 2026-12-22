@@ -73,7 +73,7 @@ use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, Speculatio
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
-use super::replay::Recorded;
+use super::receipt_evidence::{CurrentReceipts, Recorded};
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefSchedule};
@@ -2801,6 +2801,7 @@ impl WriteView<'_> {
             self.database.require_unsucceeded_prefix().await.map_err(Anomaly::with_prior_use_unknown)?;
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
+        let applied = self.database.state().head.0;
         let state = self.database.durable_transactions();
         // A failed lookup says nothing of what an earlier send of the key decided. Only a guard-only request has no such send.
         let validates_only = request.validates_only();
@@ -2812,7 +2813,7 @@ impl WriteView<'_> {
             && prepared.durable.cut() == state.cut()
             && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace).map_err(lookup_error)?
         {
-            return Ok(verdict.map(Recorded::new));
+            return Ok(verdict.map(|verdict| Recorded::at(applied, verdict)));
         }
         let state = state.clone();
         let request = request.clone();
@@ -2820,7 +2821,8 @@ impl WriteView<'_> {
         let mut admission = Admission::read(&self.database.options.memory).map_err(lookup_error)?;
         Box::pin(decisions::read_task(async move {
             read_until(state.head(), &buffers, &mut admission, BTreeSet::new(),
-                |reads| state.retry_receipt(reads, &request, namespace)).await.map(|(receipt, _)| receipt.map(Recorded::new))
+                |reads| state.retry_receipt(reads, &request, namespace)).await
+                .map(|(receipt, _)| receipt.map(|verdict| Recorded::at(applied, verdict)))
         })).await.map_err(lookup_error)
     }
 
@@ -2948,7 +2950,7 @@ impl Writes<'_> {
             &kernel, context, Some(&resident),
         ).await?;
         let write = match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
-            Planned::Answer(receipt) => return Ok(receipt),
+            Planned::Answer(receipt) => return self.database.answer_judged(receipt).await,
             Planned::Append(write) => write,
         };
         let position = write.at;
@@ -3079,10 +3081,12 @@ impl Writes<'_> {
         if anchor.is_home() && matches!(wanted, rtdb_tx::transact::ReceiptMatch::Key) {
             return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }
-        self.database.refresh_receipts().await?;
+        let current = self.database.refresh_receipts().await?;
         // Only a live key needs the point read. A failed refresh cannot certify even expiry.
+        let applied = self.database.state().head.0;
         self.database.write_view()
-            .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await.map(|(receipt, _)| receipt)
+            .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await
+            .and_then(|(receipt, _)| Recorded::at(applied, receipt).answer(&current))
     }
 
     pub async fn tx_status_scoped(
@@ -3099,7 +3103,7 @@ impl Writes<'_> {
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await?;
-        let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current);
+        let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)?;
         self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
     }
 
@@ -3457,11 +3461,13 @@ impl Writes<'_> {
 }
 
 impl WriteView<'_> {
+    /// The receipt recorded under `namespace`, or its proved absence, both under the evidence `current`.
     pub(crate) async fn original_receipt(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
+        &self, current: &CurrentReceipts, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
     ) -> Result<Option<Receipt>> {
+        let applied = self.database.state().head.0;
         let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
-        let Some(receipt) = found else { return Ok(None) };
+        let Some(receipt) = Recorded::at(applied, found).answer(current)? else { return Ok(None) };
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
         Ok(Some(self.project_receipt(receipt, Some(scope)).await?.into_receipt()))
     }
@@ -3470,13 +3476,14 @@ impl WriteView<'_> {
     /// writer reports a key it is still deciding as pending.
     pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Recorded<Receipt>> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
+        let applied = self.database.state().head.0;
         let deciding = self.database.seat.phase.serving()
             .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }));
         self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(
             deciding, state, &namespace, (set, key),
             |state, namespace, (set, key)| state.tx_status(set, key, *namespace),
             || Err(crate::speculation::pending_error()),
-        )).await.map(|(receipt, _)| Recorded::new(receipt))
+        )).await.map(|(receipt, _)| Recorded::at(applied, receipt))
     }
 
     pub(super) async fn project_receipt(

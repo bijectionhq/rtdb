@@ -91,11 +91,11 @@ class NativeDecisions(ShellCase):
             ("SegmentStart::of(&stand.segment.genesis).opening(rtdb_value::coord::Lsn(stand.segment.genesis.base.0))",))
         admission = "receipt refresh requires a current prefix before consulting the cold head or replaying"
         self.check_rejected_replacements(
-            "multi-replay", admission, "self.refresh_as(Refresh::Current).await", ("self.refresh_as(Refresh::Read).await",))
+            "multi-replay", admission, "self.refresh_as(Refresh::Current).await.map_err(", ("self.refresh_as(Refresh::Read).await.map_err(",))
         self.check_rejected_replacements(
             "multi-replay", admission, "self.seat.phase.recovering()) else {", ("false) else {",))
         self.check_rejected_replacements(
-            "multi-replay", admission, "if matches!(purpose, Refresh::Current) { self.require_opened_root_current().await?; }", ("",))
+            "multi-replay", admission, "Refresh::Current => Some(self.opened_root_receipts().await?),", ("Refresh::Current => None,",))
         self.check_rejected_replacements(
             "staged-publication", "a settled epoch checks the live serving opening and the entire reservation frontier",
             "writer.next == next(state.head)?", ("writer.next >= next(state.head)?",))

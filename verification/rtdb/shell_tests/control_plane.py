@@ -127,7 +127,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_original_receipt_birth_mutants(self):
         for law, original, mutant in (
             ("only a confirmed fresh round opens the receipt directory",
-             "reader.seat_lifecycle().confirm_fresh_read().await?.0", "reader.state().head.0"),
+             "let (position, current) = reader.seat_lifecycle().confirm_fresh_read().await?;", "let position = reader.state().head;"),
             ("only complete absence releases a rebound key and unreadability preserves prior use unknown",
              "Ok(OriginalReceipt::Absent) => Err", "Ok(OriginalReceipt::Absent) | Err(_) => Err"),
             ("the original namespace and anchor are read only at or above the recorded first claim",

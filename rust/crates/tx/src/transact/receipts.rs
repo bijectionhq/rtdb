@@ -160,9 +160,12 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &RetryIdentity, namespace: Op
 /// advanced: a caller settles lag first, by refreshing the head it selects (`RTDB.Core.Resolve.Retained.lookupAt_eq`).
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     let meta = &reads.head().meta;
-    if let Some(horizon) = key.expired_horizon(meta.effective_retry_floor()) {
-        return Ok(Some(Retained::Expired { horizon }));
-    }
+    retained::above_floor(key.expired_horizon(meta.effective_retry_floor()), || receipt_row_at(reads, anchor, key, namespace))
+}
+
+/// The row of a key the retry floor has not reached. Only [`find_receipt_at`] reads it.
+fn receipt_row_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
+    let meta = &reads.head().meta;
     if reads.cut() != reads.head().cut() {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::READ_SET_CUT,
             "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown());

@@ -383,7 +383,7 @@ impl Writes<'_> {
         ).await?;
         let (key, _) = resolution.retry();
         match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
-            Planned::Answer(receipt) => Ok(receipt),
+            Planned::Answer(receipt) => self.database.answer_judged(receipt).await,
             Planned::Append(write) => {
                 let position = write.at;
                 let receipts = self.commit_one(authority, write).await?;
@@ -1294,7 +1294,7 @@ impl WriterCore {
         }
         let view = self.write_view();
         let verdict = match view.retry_receipt(request, order.authority(), prepared).await? {
-            Some(recorded) => Some(recorded.answer(&self.current_receipts().await?)),
+            Some(recorded) => Some(recorded.answer(&self.current_receipts().await?)?),
             None => None,
         };
         match verdict {
@@ -1813,6 +1813,27 @@ pub(super) mod tests {
             &request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE, None,
         ).await.unwrap().expect("the receipt is recorded");
         assert_eq!(replayed.basis, original.basis);
+    }
+
+    /// A reader's seat sees none of the writer's appends. It used to report that it owed nothing, so the receipt answered
+    /// although the log already held the erase that redacts it.
+    #[tokio::test]
+    async fn a_reader_of_a_live_segment_has_no_evidence_once_its_writer_appends() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "original")).await.unwrap();
+        let mut reader = cell.reader(DATABASE).await;
+        reader.refresh().await.unwrap();
+        assert!(reader.db_log.seat().is_some());
+        let applied = reader.state().head;
+
+        writer.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap();
+        assert!(!reader.db_log.seat().unwrap().writer.owes_no_row_above(applied));
+        assert!(reader.current_receipts().await.unwrap_err().prior_use_unknown());
+        reader.refresh().await.unwrap();
+        assert!(reader.state().head > applied);
+        assert!(reader.current_receipts().await.is_ok());
     }
 
     #[tokio::test]

@@ -746,9 +746,14 @@ rule GroupCommitQueuedWrites {
     -- Two settled images at one position fold the same log, so the position decides and the image need not be compared.
     -- Afterwards a successor can have undone, redacted or lapsed the receipt, so the retry is refused with prior use unknown and follows the successor.
     -- A seated writer replays a receipt, alone or in a group, only under its head lease or after the register confirms it still owns the head.
-    -- A retry that joined a deciding write, and a reopened adapter frame, need the same evidence. The write the retry joined needs none for its own answer.
+    -- A retry that joined a deciding write, a reopened adapter frame, an anchored status, a publication retry, an original-birth lookup and a receipt found while deciding a resolution or a router request need the same evidence.
+    -- A refresh that read the log to its end is that evidence for the prefix it left. The evidence opens only a receipt read at the same applied position.
+    -- A key whose horizon the retry floor reached is refused as expired before its row is read, so it is never reported absent. The write the retry joined needs none for its own answer.
     -- That answer is the current one once the writer has applied every row of its own that could redact or undo the receipt (RTDB.System.Multi.SuccessionTokens.checked_answer, burst_answer, replaced, unsettled).
     -- A serving writer owes only the rows of its open burst, which admits no erase and no restore.
+    -- Such a row can raise the retry floor past the key's horizon. The recorded answer was current when the request arrived, and a later retry is refused as expired (RTDB.System.Multi.SuccessionTokens.evidence_answer, lapses).
+    -- A seat owes the rows of its segment's predecessor from the moment it opens, each append from before its frames leave, and an append lost or answered as equivocation until a roll or a resumption settles the end.
+    -- A seat without a writer capability always owes, because it does not know what the writer of its segment appends.
     -- A recovering or withdrawn writer answers only when its seat knows of no stored or unresolved row above the prefix, or when a fresh read finds the log ending at the prefix. Otherwise the retry is refused with prior use unknown.
     -- Only a mutating refresh serving both before and after replay may defer withdrawal to distinguish expiry from a fence at append.
     -- It requires the applied position immediately before the segment base and a Hot head naming that same segment.

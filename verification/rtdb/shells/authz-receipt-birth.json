@@ -246,7 +246,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "only a confirmed fresh round opens the receipt directory": "let position = reader\\.seat_lifecycle\\(\\)\\.confirm_fresh_read\\(\\)\\.await\\?\\.0;\\s*Ok\\(ReceiptDirectory \\{ reader, position \\}\\)"
+        "only a confirmed fresh round opens the receipt directory": "(?s)let \\(position, current\\) = reader\\.seat_lifecycle\\(\\)\\.confirm_fresh_read\\(\\)\\.await\\?;\\s*Ok\\(ReceiptDirectory \\{ reader, position: position\\.0, current \\}\\).*?\\.original_receipt\\(&self\\.current, key, namespace, anchor, labels\\)"
       }
     }
   ]
