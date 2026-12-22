@@ -4,15 +4,15 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::recorded;
+use super::{failed_guards, recorded};
 use rtdb_value::{submessage, varint};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) enum Decision<B> {
+pub(super) enum Decision<B, G> {
     Then,
-    Otherwise(B),
+    Otherwise(G),
     Refused { code: i32, details: B },
 }
 
@@ -52,29 +52,35 @@ proof fn no_second_field(tag: u8, body: Seq<u8>, tail: Seq<u8>)
     submessage::appended(tag, body, tail);
 }
 
-impl<'a> Decision<&'a [u8]> {
-    pub(super) open spec fn fields(self) -> Decision<Seq<u8>> {
+impl<'a> Decision<&'a [u8], Vec<usize>> {
+    pub(super) open spec fn fields(self) -> Decision<Seq<u8>, Seq<usize>> {
         match self {
             Decision::Then => Decision::Then,
-            Decision::Otherwise(body) => Decision::Otherwise(body@),
+            Decision::Otherwise(failed) => Decision::Otherwise(failed@),
             Decision::Refused { code, details } => Decision::Refused { code, details: details@ },
         }
     }
 }
 
-pub(super) open spec fn decision_bytes(d: Decision<Seq<u8>>) -> Seq<u8> {
+pub(super) open spec fn decision_bytes(d: Decision<Seq<u8>, Seq<usize>>) -> Seq<u8> {
     match d {
         Decision::Then => submessage::bytes(10, Seq::empty()),
-        Decision::Otherwise(body) => submessage::bytes(18, body),
+        Decision::Otherwise(failed) => submessage::bytes(18, submessage::bytes(10, failed_guards::bytes(failed))),
         Decision::Refused { code, details } => submessage::bytes(34,
             recorded::number(8, code as u64) + submessage::bytes(18, details)),
     }
 }
 
-pub(super) closed spec fn decision(input: Seq<u8>) -> Option<Decision<Seq<u8>>> {
+pub(super) closed spec fn decision(input: Seq<u8>) -> Option<Decision<Seq<u8>, Seq<usize>>> {
     match choice(input) {
         Some((10, empty)) if empty.len() == 0 => Some(Decision::Then),
-        Some((18, body)) => Some(Decision::Otherwise(body)),
+        Some((18, body)) => match choice(body) {
+            Some((10, packed)) => match failed_guards::parse(packed) {
+                Some(failed) => Some(Decision::Otherwise(failed)),
+                None => None,
+            },
+            _ => None,
+        },
         Some((34, body)) => match recorded::integer(body, 8) {
             Some((code, rest)) if 0 < code <= i32::MAX => match choice(rest) {
                 Some((18, details)) => Some(Decision::Refused { code: code as i32, details }),
@@ -93,15 +99,28 @@ pub(super) proof fn retired(input: Seq<u8>)
     ensures decision(input).is_none(),
 {}
 
-pub(super) proof fn recover_decision(d: Decision<Seq<u8>>)
+pub(super) open spec fn declared(d: Decision<Seq<u8>, Seq<usize>>) -> bool {
+    match d {
+        Decision::Then => true,
+        Decision::Otherwise(failed) => failed_guards::valid(failed),
+        Decision::Refused { code, .. } => code > 0,
+    }
+}
+
+pub(super) proof fn recover_decision(d: Decision<Seq<u8>, Seq<usize>>)
     requires
         decision_bytes(d).len() <= u64::MAX,
-        d matches Decision::Refused { code, .. } ==> code > 0,
+        declared(d),
     ensures decision(decision_bytes(d)) == Some(d),
 {
     match d {
         Decision::Then => one_field(10, Seq::empty()),
-        Decision::Otherwise(body) => one_field(18, body),
+        Decision::Otherwise(failed) => {
+            let packed = failed_guards::bytes(failed);
+            one_field(18, submessage::bytes(10, packed));
+            one_field(10, packed);
+            failed_guards::recover(failed);
+        },
         Decision::Refused { code, details } => {
             let tail = submessage::bytes(18, details);
             let body = recorded::number(8, code as u64) + tail;
@@ -165,16 +184,19 @@ fn single(input: &[u8]) -> Option<(u8, &[u8])> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_none() == decision(input@).is_none(),
     out matches Some(d) ==> decision(input@) == Some(d.fields()) &&
-        input@ == decision_bytes(d.fields()),
+        input@ == decision_bytes(d.fields()) && declared(d.fields()),
 ))]
-pub(super) fn outcome(input: &[u8]) -> Option<Decision<&[u8]>> {
+pub(super) fn outcome(input: &[u8]) -> Option<Decision<&[u8], Vec<usize>>> {
     match single(input)? {
         (10, empty) if empty.is_empty() => {
             #[cfg(verus_keep_ghost)]
             proof! { assert(empty@ =~= Seq::<u8>::empty()); }
             Some(Decision::Then)
         }
-        (18, body) => Some(Decision::Otherwise(body)),
+        (18, body) => {
+            let (10, packed) = single(body)? else { return None; };
+            Some(Decision::Otherwise(failed_guards::decode(packed)?))
+        }
         (34, body) => {
             let (code, rest) = recorded::read(body, 8)?;
             if code == 0 || code > i32::MAX as u64 { return None; }
@@ -199,7 +221,7 @@ fn adapter(input: &[u8]) -> Option<Adapter<&[u8]>> {
 }
 
 pub(super) struct Answer<'a> {
-    pub(super) outcome: Decision<&'a [u8]>,
+    pub(super) outcome: Decision<&'a [u8], Vec<usize>>,
     pub(super) replayed: bool,
     pub(super) erasure: Option<i64>,
     pub(super) adapter: Option<Adapter<&'a [u8]>>,
@@ -209,7 +231,7 @@ pub(super) struct Answer<'a> {
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) struct Fields {
-    pub(super) outcome: Decision<Seq<u8>>,
+    pub(super) outcome: Decision<Seq<u8>, Seq<usize>>,
     pub(super) replayed: bool,
     pub(super) erasure: Option<i64>,
     pub(super) adapter: Option<Adapter<Seq<u8>>>,
@@ -375,7 +397,8 @@ fn cancelled(input: &[u8]) -> Option<Vec<&[u8]>> {
 /// outcome cannot be accepted as part of the list of cancelled deadlines.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_none() == parse(input@).is_none(),
-    out matches Some(a) ==> parse(input@) == Some(a.fields()) && input@ == bytes(a.fields()),
+    out matches Some(a) ==> parse(input@) == Some(a.fields()) && input@ == bytes(a.fields()) &&
+        declared(a.fields().outcome),
 ))]
 pub(super) fn split(input: &[u8]) -> Option<Answer<'_>> {
     let (branch, next) = submessage::split(input, 34)?;
@@ -441,13 +464,13 @@ proof fn recover_replay(r: bool, rest: Seq<u8>)
     assert(replay.skip(2) =~= rest);
 }
 
-/// Recover all the choices and every occurrence, in order. The nested guard
-/// list, details, adapter payloads and cancelled deadlines are byte strings
+/// Recover every choice, failed guard and occurrence in order. The refusal
+/// details, adapter payloads and cancelled deadlines are byte strings
 /// here. Their own interpreters can still reject them.
 pub(super) proof fn recover(f: Fields)
     requires
         bytes(f).len() <= u64::MAX,
-        f.outcome matches Decision::Refused { code, .. } ==> code > 0,
+        declared(f.outcome),
         forall|i: int| 0 <= i < f.cancelled_deadlines.len() ==>
             #[trigger] f.cancelled_deadlines[i].len() <= u64::MAX,
     ensures parse(bytes(f)) == Some(f),
@@ -470,8 +493,8 @@ pub(super) proof fn receipt_injective(x: recorded::Stamp, left: Fields, y: recor
     requires
         recorded::prefix(x) + bytes(left) == recorded::prefix(y) + bytes(right),
         (recorded::prefix(x) + bytes(left)).len() <= u64::MAX,
-        left.outcome matches Decision::Refused { code, .. } ==> code > 0,
-        right.outcome matches Decision::Refused { code, .. } ==> code > 0,
+        declared(left.outcome),
+        declared(right.outcome),
         forall|i: int| 0 <= i < left.cancelled_deadlines.len() ==>
             #[trigger] left.cancelled_deadlines[i].len() <= u64::MAX,
         forall|i: int| 0 <= i < right.cancelled_deadlines.len() ==>

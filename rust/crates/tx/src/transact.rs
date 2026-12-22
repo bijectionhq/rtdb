@@ -49,6 +49,7 @@ pub use rtdb_index_witness::footprint::Use;
 mod candidate;
 mod fences;
 mod extension;
+mod failed_guards;
 mod answer;
 mod outcome;
 mod recorded;

@@ -12,7 +12,7 @@ use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
     rtdb_typed::submit::{Evidence, Head},
-    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
+    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -381,7 +381,9 @@ fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
     let kind = match outcome {
         Outcome::Then => Kind::Then(proto::Empty {}),
         Outcome::Otherwise { failed } => Kind::Otherwise(proto::outcome::Otherwise {
-            failed: failed.iter().map(|&guard| guard as u64).collect(),
+            failed: failed_guards::declare(failed).ok_or_else(|| Anomaly::from_code(
+                crate::errors::RECORD_ENCODING, "Otherwise requires failed guards in strictly increasing order",
+            ))?,
         }),
         Outcome::Refused { error } => {
             let (code, details) = encode_refusal(error)?;
@@ -391,14 +393,11 @@ fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
     Ok(proto::Outcome { kind: Some(kind) })
 }
 
-fn outcome_of(outcome: answer::Decision<&[u8]>) -> Result<Outcome> {
+fn outcome_of(outcome: answer::Decision<&[u8], Vec<usize>>) -> Result<Outcome> {
     use answer::Decision;
     Ok(match outcome {
         Decision::Then => Outcome::Then,
-        Decision::Otherwise(body) => Outcome::Otherwise {
-            failed: family::decode::<proto::outcome::Otherwise>(body)?.failed.into_iter()
-                .map(|guard| index(guard, "failed guard")).collect::<Result<_>>()?,
-        },
+        Decision::Otherwise(failed) => Outcome::Otherwise { failed },
         Decision::Refused { code, details } => Outcome::Refused { error: decode_refusal(code, details)? },
     })
 }
@@ -706,6 +705,34 @@ mod tests {
             assert!(matches!(stored.kind, Some(proto::outcome::Kind::RecordedRefusal(_))));
             assert_eq!(outcome_of(answer::outcome(&stored.encode_to_vec()).unwrap()).unwrap(), original);
             assert!(encode_refusal(&error.with_prior_use_unknown()).is_err());
+        }
+    }
+
+    #[test]
+    fn only_a_single_packed_list_of_ordered_failures_selects_otherwise() {
+        for failed in [vec![0], vec![1, 127, 128, 16_383, 16_384, usize::MAX]] {
+            let original = Outcome::Otherwise { failed };
+            let stored = outcome(&original).unwrap().encode_to_vec();
+            assert_eq!(outcome_of(answer::outcome(&stored).unwrap()).unwrap(), original);
+        }
+        for failed in [vec![], vec![0, 0], vec![3, 2]] {
+            let wire = proto::Outcome {
+                kind: Some(proto::outcome::Kind::Otherwise(proto::outcome::Otherwise {
+                    failed: failed.iter().map(|&i| i as u64).collect(),
+                })),
+            };
+            assert!(outcome(&Outcome::Otherwise { failed }).is_err());
+            assert!(answer::outcome(&wire.encode_to_vec()).is_none());
+        }
+        for invalid in [
+            &[18, 2, 10, 0][..],                  // Explicit empty packed list.
+            &[18, 2, 8, 1],                      // Unpacked field.
+            &[18, 4, 10, 2, 129, 0],             // Non-minimal ordinal.
+            &[18, 4, 10, 2, 0, 128],             // Interrupted second ordinal.
+            &[18, 6, 10, 1, 0, 10, 1, 1],       // Two packed lists.
+            &[18, 5, 10, 1, 0, 8, 1],           // Mixed forms.
+        ] {
+            assert!(answer::outcome(invalid).is_none());
         }
     }
 

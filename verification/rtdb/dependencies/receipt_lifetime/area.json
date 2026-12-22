@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements.",
   "flags": [
     "--edition",
     "2024",
@@ -48,7 +48,9 @@
     "rust/crates/tx/proto/outcome.proto",
     "rust/crates/tx/src/family.rs",
     "rust/crates/format/src/log_record.rs",
-    "rust/crates/tx/src/transact.rs"
+    "rust/crates/tx/src/transact.rs",
+    "rust/crates/tx/src/transact/decide.rs",
+    "rust/crates/tx/src/transaction_api/settlement.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -234,7 +236,16 @@
     "proof::answer::receipt_injective": "rust/crates/tx/src/transact/answer.rs",
     "proof::delivery::represented": "verification/verus/receipt_visibility/delivery.rs",
     "proof::storage::cancel_word": "verification/verus/receipt_visibility/storage.rs",
-    "proof::recorded::prefix_parts": "rust/crates/tx/src/transact/recorded.rs"
+    "proof::recorded::prefix_parts": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::failed_guards::increasing": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::failed_guards::valid_iff": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::failed_guards::extend": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::failed_guards::prepend": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::failed_guards::recover": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::failed_guards::declare": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::failed_guards::decode": "rust/crates/tx/src/transact/failed_guards.rs",
+    "proof::submessage::with_rows": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::unpack": "rust/crates/value/src/submessage.rs"
   },
   "controls": {
     "truncate": {
@@ -1669,8 +1680,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/answer.rs",
-          "find": "(18, body) => Some(Decision::Otherwise(body)),",
-          "replace": "(26, body) => Some(Decision::Refused { code: 1, details: body }),\n        (18, body) => Some(Decision::Otherwise(body)),"
+          "find": "        (34, body) => {",
+          "replace": "        (26, body) => Some(Decision::Refused { code: 1, details: body }),\n        (34, body) => {"
         }
       ],
       "expect": [
@@ -1916,6 +1927,147 @@
           "file": "verification/verus/receipt_visibility/delivery.rs",
           "function": "deliver",
           "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "declare_empty": {
+      "defect": "An empty failure list selects Otherwise.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "if failed.is_empty() { return None; }\n    let mut encoded",
+          "replace": "if false { return None; }\n    let mut encoded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "declare",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "declare_repeat": {
+      "defect": "A repeated guard reaches the generated writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "failed[i - 1] >= next",
+          "replace": "failed[i - 1] > next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "declare",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "declare_alias": {
+      "defect": "A changed ordinal is stored in place of a failed guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "encoded.push(next as u64);",
+          "replace": "encoded.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "declare",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "decode_empty": {
+      "defect": "An empty packed list is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "if failed.is_empty() { return None; }\n    #[cfg(verus_keep_ghost)]",
+          "replace": "if false { return None; }\n    #[cfg(verus_keep_ghost)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "decode",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "decode_repeat": {
+      "defect": "Two failures can refer to the same guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "failed[failed.len() - 1] >= next",
+          "replace": "failed[failed.len() - 1] > next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "decode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "decode_order": {
+      "defect": "A later smaller guard ordinal passes ordered recovery.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "failed[failed.len() - 1] >= next",
+          "replace": "failed[failed.len() - 1] == next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "decode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "decode_truncate": {
+      "defect": "A nonrepresentable ordinal is truncated into a smaller index.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "if n > usize::MAX as u64 { return None; }",
+          "replace": "if false { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "decode",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "failed_tag": {
+      "defect": "An unknown packed field replaces the guard list.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "let (10, packed) = single(body)? else",
+          "replace": "let (_, packed) = single(body)? else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "outcome",
+          "category": "postcondition not satisfied"
         }
       ]
     }
