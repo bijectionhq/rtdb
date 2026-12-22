@@ -50,6 +50,22 @@ fn parked_cut_digest(
     }
 }
 
+/// The private birth is a singleton in this very segment. Check
+/// its projection both when preparing and when consuming the cut.
+pub(super) fn check_park_birth(
+    current: &Head, image: logkeeper_contract::Cut, cut: RecordedCut, proof: &SealedBirth,
+) -> ReadResult<()> {
+    let Head::Hot { genesis, .. } = current else { return Err(Refusal::InvalidBasis); };
+    let batch = proof.witness.seal.as_ref().ok_or(Refusal::Corrupted)?;
+    if genesis != &proof.witness.genesis || !restore::birth_stamp(
+        image.through.0, image.chain, image.last_masking.0, cut.frame_digest,
+        genesis.base.0, genesis.masking_base.0, proof.frame.opening.header.digest(), batch,
+    ) {
+        return Err(Refusal::Corrupted);
+    }
+    Ok(())
+}
+
 /// Opens the exact content-addressed body selected by a head.
 pub fn checked_control_body(bytes: Bytes, control: ControlDigest) -> ReadResult<Bytes> {
     let found: Digest32 = Sha256::digest(&bytes).into();
@@ -154,13 +170,16 @@ impl ScopedHeadRegisters {
         }).await
     }
 
-    /// The published seal's exact predecessor bounds retirement even when a private restore can still roll back.
-    pub(super) async fn retire_seal_preparations(&self, db: &DbRef, predecessor: HeadVersion) {
-        let _ = self.update_preparations(db, |records| Ok(records.retire(predecessor))).await;
+    /// Ordinary seals keep their predecessor for replay. A completed
+    /// private exposure retires through that now inaccessible turn.
+    pub(super) async fn retire_seal_preparations(&self, db: &DbRef, keep_from: HeadVersion) {
+        let _ = self.update_preparations(db, |records| Ok(records.retire(keep_from))).await;
     }
 
-    pub(crate) async fn prepare_park_cut(&self, envelope: &SealEnvelope, cut: RecordedCut) -> ReadResult<()> {
-        let (Next::Park { root, through, chain, .. }, SealAnnex::Set(annex)) = (envelope.next(), envelope.annex()) else {
+    pub(crate) async fn prepare_park_cut(
+        &self, envelope: &SealEnvelope, cut: RecordedCut, birth: Option<(&Head, &SealedBirth)>,
+    ) -> ReadResult<()> {
+        let (Next::Park { root, through, chain, last_masking }, SealAnnex::Set(annex)) = (envelope.next(), envelope.annex()) else {
             return Err(Refusal::InvalidBasis);
         };
         let cut = if *through == Lsn(0) { RecordedCut::default() } else { cut };
@@ -168,20 +187,30 @@ impl ScopedHeadRegisters {
         let digest = parked_cut_digest(envelope.db(), envelope.expected(), root.clone(), *through, *chain, annex, envelope.register_input());
         let mut bytes = Vec::new();
         encode_cut(&mut bytes, cut);
+        if let Some((current, proof)) = birth {
+            if envelope.register_input().is_none() || envelope.db() != &proof.witness.genesis.db {
+                return Err(Refusal::InvalidBasis);
+            }
+            let image = logkeeper_contract::Cut { through: *through, chain: *chain, last_masking: *last_masking };
+            check_park_birth(current, image, cut, proof)?;
+            bytes.extend_from_slice(&proof.encode().map_err(|_| Refusal::Corrupted)?);
+        }
         self.prepare_seal_record(envelope.db(), envelope.expected(), digest, &bytes).await.map_err(read_error)
     }
 
     pub(super) async fn open_park_cut(
         &self, db: &DbRef, expected: HeadVersion, image: &logkeeper_contract::ColdImage, annex: &Bytes, register_input: Option<&Bytes>,
-    ) -> Result<RecordedCut, RegisterError> {
+    ) -> Result<(RecordedCut, Vec<u8>), RegisterError> {
         let digest = parked_cut_digest(db, expected, image.root.clone(), image.cut.through, image.cut.chain, annex, register_input);
         let (records, _) = self.read_preparations(&preparations_key(db)).await?;
         let mut body = records.get(expected, digest).ok_or(RegisterError::Ambiguous)?;
         let cut = decode_cut(&mut body).ok_or_else(malformed)?;
-        if !body.is_empty() || cut.pending.is_some() || (image.cut.through == Lsn(0) && cut != RecordedCut::default()) {
+        if (register_input.is_none() && !body.is_empty()) || cut.pending.is_some()
+            || (image.cut.through == Lsn(0) && cut != RecordedCut::default())
+        {
             return Err(malformed());
         }
-        Ok(cut)
+        Ok((cut, body.to_vec()))
     }
 
     pub(super) async fn prepare_resume_seal(&self, envelope: &SealEnvelope, control: ControlDigest) -> Result<(), RegisterError> {
@@ -332,19 +361,19 @@ mod tests {
             .with_annex(annex.clone());
         let cut = RecordedCut::parked(Some(10), [9; 32]);
 
-        registers.prepare_park_cut(&envelope, cut).await.unwrap();
-        registers.prepare_park_cut(&envelope, cut).await.unwrap();
-        assert!(registers.prepare_park_cut(&envelope, RecordedCut::parked(None, [8; 32])).await.is_err());
+        registers.prepare_park_cut(&envelope, cut, None).await.unwrap();
+        registers.prepare_park_cut(&envelope, cut, None).await.unwrap();
+        assert!(registers.prepare_park_cut(&envelope, RecordedCut::parked(None, [8; 32]), None).await.is_err());
 
         let mut image = logkeeper_contract::ColdImage::empty(root);
         image.cut = logkeeper_contract::Cut { through, chain, last_masking: Lsn(2) };
-        assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, None).await, Ok(cut));
+        assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, None).await, Ok((cut, Vec::new())));
         let private = Bytes::from_static(&[2; restore::TURN]);
         assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, Some(&private)).await, Err(RegisterError::Ambiguous));
         let staged = RecordedCut::parked(Some(11), [8; 32]);
-        registers.prepare_park_cut(&envelope.with_register_input(private.clone()), staged).await.unwrap();
-        assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, Some(&private)).await, Ok(staged));
-        assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, None).await, Ok(cut));
+        registers.prepare_park_cut(&envelope.with_register_input(private.clone()), staged, None).await.unwrap();
+        assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, Some(&private)).await, Ok((staged, Vec::new())));
+        assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, None).await, Ok((cut, Vec::new())));
         assert_eq!(registers.open_park_cut(&db, HeadVersion(8), &image, &annex, None).await, Err(RegisterError::Ambiguous));
         assert_eq!(registers.open_park_cut(&db, expected, &image, &Bytes::new(), None).await, Err(RegisterError::Ambiguous));
         image.cut.chain = [4; 32];

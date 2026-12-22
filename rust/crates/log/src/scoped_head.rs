@@ -883,10 +883,6 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn publish_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
-        self.publish_birth_for(birth, None).await
-    }
-
-    pub(crate) async fn publish_birth_for(&self, birth: &SealedBirth, turn: Option<&RestoreTurn>) -> ReadResult<()> {
         if !birth.is_created() && !birth.is_forked() {
             return Err(Refusal::Corrupted);
         }
@@ -895,26 +891,16 @@ impl ScopedHeadRegisters {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            let (visible, pending) = restore::select(&bytes, false).ok_or(Refusal::Corrupted)?;
-            if !restore::owns(pending.as_ref(), turn.map(|t| t.input.as_ref()), turn.is_none_or(|t| t.db == *db)) {
-                return Err(Refusal::Busy);
-            }
-            let (prior, _) = split_birth(visible).ok_or(Refusal::Corrupted)?;
+            if restore::marked(&bytes) { return Err(Refusal::Busy); }
+            let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
             if !prior.birth.is_empty() {
                 return if prior.birth == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
             }
-            let (head, epoch, cut, raw, last_seal) = decode(visible).ok_or(Refusal::Corrupted)?;
-            let Head::Hot { genesis, .. } = &head.head else { return Err(Refusal::Busy); };
-            if head.db != *db || head.feed_key != birth.witness.genesis.feed_key
-                || turn.is_some() && genesis != &birth.witness.genesis
-            {
+            let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
+            if !matches!(&head.head, Head::Hot { .. }) || head.db != *db || head.feed_key != birth.witness.genesis.feed_key {
                 return Err(Refusal::Busy);
             }
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: &evidence, ..prior }, last_seal).map_err(read_error)?;
-            let next = match pending {
-                Some(pending) => PendingRestore { working: next.as_ref(), ..pending }.encode().map_err(read_error)?,
-                None => next,
-            };
             match self.write_head(&key, &bytes, tag, next).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
@@ -1098,7 +1084,9 @@ impl ScopedHeadRegisters {
         let published = encode_with_birth(epoch, cut, raw, birth, last_seal)
             .map_err(read_error).map_err(crate::log_error)?;
         self.write_head(&key, &bytes, tag, published).await.map_err(read_error).map_err(crate::log_error)?;
-        self.retire_seal_preparations(db, HeadVersion(last_seal.0 - 1)).await;
+        // Exposure closes private readback. The next public seal
+        // may already have prepared over this version, so keep it.
+        self.retire_seal_preparations(db, last_seal).await;
         Ok(())
     }
 
@@ -1988,12 +1976,27 @@ impl ScopedHeadRegisters {
             } else {
                 bytes
             };
-            let cut = if let (Some((current, ..)), Head::Cold(image)) = (before.as_ref(), &next.head)
+            // A private birth and its parked cut have one comparison.
+            // Verify the exact genesis again against the matched head.
+            let supplied;
+            let (cut, birth) = if let (Some((current, ..)), Head::Cold(image)) = (before.as_ref(), &next.head)
                 && matches!(&current.head, Head::Hot { .. })
             {
-                self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await?
+                let (cut, attached) = self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await?;
+                if attached.is_empty() {
+                    (cut, birth)
+                } else {
+                    if private.is_none() || (!birth.birth.is_empty() && birth.birth != attached.as_slice()) {
+                        return Err(malformed());
+                    }
+                    let proof = decode_birth(&current.db, &attached, self.replication).map_err(unreadable)?
+                        .ok_or_else(malformed)?;
+                    annex_records::check_park_birth(&current.head, image.cut, cut, &proof).map_err(unreadable)?;
+                    supplied = attached;
+                    (cut, BirthEvidence { birth: &supplied, ..birth })
+                }
             } else {
-                self.cut(source, &next, before.as_ref()).await.map_err(cut_refusal)?
+                (self.cut(source, &next, before.as_ref()).await.map_err(cut_refusal)?, birth)
             };
             let prior_annex = before.as_ref().map(|(head, ..)| &head.annex);
             let carried = Self::carried_annex(prior_annex, &next.annex)?;

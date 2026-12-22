@@ -701,12 +701,13 @@ impl Forks<'_> {
             publication.keys.publish().await?;
             archive.publish(pack).await?;
         }
-        if opening.header.is_genesis() && log.scoped_heads.is_some() {
+        let birth = if opening.header.is_genesis() && log.scoped_heads.is_some() {
             let witness = WriterSeal { genesis: segment.genesis, seal: Some(seal) };
             let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening], log.verifier.replication())?;
-            let birth = SealedBirth::from_batch(batch)?;
-            log.publish_private_birth(&birth).await.map_err(log_anomaly)?;
-        }
+            Some(SealedBirth::from_batch(batch)?)
+        } else {
+            None
+        };
         let recorded = RecordedHeadRestore {
             database: *log.database().as_bytes(), retry: scope.retry_digest, at: at.0,
             time_micros: time.map(|time| time.0), frame_digest: digest, publication_epoch: scope.successor_epoch,
@@ -714,7 +715,11 @@ impl Forks<'_> {
         };
         receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &recorded.retry, recorded.encode()?).await?;
         publication.keys.publish().await?;
-        let sealed = log.seal_parked(hot.version, root.park(keeper_chain)?, recorded.cut()).await.map_err(write_anomaly)?;
+        let park = root.park(keeper_chain)?;
+        let sealed = match birth {
+            Some(proof) => log.seal_parked_with_birth(hot.version, park, recorded.cut(), &proof).await,
+            None => log.seal_parked(hot.version, park, recorded.cut()).await,
+        }.map_err(write_anomaly)?;
         self.expose_stamped_head(log, &sealed, &recorded).await?;
         Ok(sealed)
     }

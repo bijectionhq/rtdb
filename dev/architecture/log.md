@@ -157,6 +157,9 @@ The register compares that digest with the selected Move control in the predeces
 The conditional write preserves the annex, Cold image and feed key, and authorizes the destination pool.
 The preparation object's compare-and-swap removes entries whose version is strictly before the predecessor of a published seal and advances its retirement watermark.
 A private restore uses its published base for this bound until it exposes its working head.
+After exposure, the closed claim can have no further private readback.
+Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
+A failed cleanup can retain old preparations until a later seal advances the cutoff.
 The census lists the head prefix. Preparations and retained content-addressed annex evidence live under the separate head-annex prefix.
 The passive scoped register binds once to the tier client and keeps its served database as the source of cell and pool.
 The host checks that client and certificate node before sharing its address with the routed revocation ledger.
@@ -244,6 +247,13 @@ A read after a lost comparison can still see the newer version under the same cl
 A selected public Resume stays public. Its control already fences restore admission, and its installation and replay use the ordinary handle.
 The same claim supplies authority for a private birth and exposure.
 A new birth must open the working segment's genesis.
+When a dependency stamp is the genesis frame, the writer attaches that birth to the prepared cut.
+The proof occupies the suffix after the three optional fields of the cut.
+The register verifies its genesis against the matched working head and its frame digest, masking base, singleton extent and final chain against the image.
+One conditional head write then installs both cut and birth.
+This saves one head revision and one complete rewrite of the private wrapper.
+Until preparation retirement, the temporary object also contains the encoded birth.
+The public birth method refuses a private wrapper.
 At exposure, the current working head must match the writer's pool, version, value and annex.
 The private writer used the immediate successor of the parked base version as its epoch.
 The parked seal names a later version, after adding exactly one physical position.

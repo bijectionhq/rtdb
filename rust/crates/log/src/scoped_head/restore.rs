@@ -289,6 +289,14 @@ pub(super) struct Parked {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub(super) open spec fn singleton_at(
+    through: u64, chain: [u8; 32], first: u64, batch: BatchSeal,
+) -> bool {
+    &&& first == through && through < u64::MAX
+    &&& batch.previous_last.0 + 1 == through && batch.last.0 == through
+    &&& batch.chain@ == chain@
+}
+
 pub(super) open spec fn publishable(
     base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: Option<(u64, u64, &BatchSeal)>,
 ) -> bool {
@@ -300,9 +308,8 @@ pub(super) open spec fn publishable(
     &&& match marker {
         None => next.masking == base.masking,
         Some((at, first, batch)) => {
-            &&& next.masking == next.through && at == next.through && first == at
-            &&& batch.previous_last.0 == base.through && batch.last.0 == at
-            &&& batch.chain@ == next.chain@
+            &&& next.masking == next.through && at == next.through
+            &&& singleton_at(next.through, next.chain, first, *batch)
         },
     }
 }
@@ -415,6 +422,42 @@ pub(super) fn installed(
     }
 }
 
+/// A birth and a rewind use the same one-position batch check.
+/// The batch starts a new segment, so its initial chain is specific
+/// to the segment rather than the previous parked image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == singleton_at(through, chain, first, *batch),
+))]
+fn singleton(through: u64, chain: [u8; 32], first: u64, batch: &BatchSeal) -> bool {
+    if first != through || through == u64::MAX || batch.previous_last.0.checked_add(1) != Some(through)
+        || batch.last.0 != through || batch.chain != chain
+    {
+        return false;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(batch.chain@ =~= chain@); }
+    true
+}
+
+/// Only a stamp can also be the database's first frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        masking == inherited && masking < through && cut_digest == Some(frame)
+        && singleton_at(through, chain, first, *batch)
+    ),
+))]
+pub(super) fn birth_stamp(
+    through: u64, chain: [u8; 32], masking: u64, cut_digest: Option<[u8; 32]>,
+    first: u64, inherited: u64, frame: [u8; 32], batch: &BatchSeal,
+) -> bool {
+    if masking != inherited || masking >= through { return false; }
+    let Some(digest) = cut_digest else { return false; };
+    if digest != frame { return false; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(digest@ =~= frame@); assert(digest =~= frame); }
+    singleton(through, chain, first, batch)
+}
+
 /// A dependency stamp retains the old serving epoch. A restore
 /// installs the writer epoch of its first private seal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -437,12 +480,8 @@ pub(super) fn serving_epoch(
     }
     match marker {
         None if next.masking == base.masking => Some(predecessor),
-        Some((at, first, batch)) if next.masking == next.through && at == next.through && first == at
-            && batch.previous_last.0 == base.through && batch.last.0 == at && batch.chain == next.chain => {
-                #[cfg(verus_keep_ghost)]
-                proof! { assert(batch.chain@ =~= next.chain@); }
-                Some(writer)
-            }
+        Some((at, first, batch)) if next.masking == next.through && at == next.through
+            && singleton(next.through, next.chain, first, batch) => Some(writer),
         _ => None,
     }
 }

@@ -3679,8 +3679,14 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_the_explicit_park_keeps_the_prepared_cut(self):
         for law, original, mutant in (
+            ("the private attachment verifies the same genesis, batch and cut before preparation",
+             "genesis != &proof.witness.genesis || ", ""),
+            ("the private attachment verifies the same genesis, batch and cut before preparation",
+             "check_park_birth(current, image, cut, proof)?;", ""),
+            ("the private attachment verifies the same genesis, batch and cut before preparation",
+             "register_input.is_none() && !body.is_empty()", "false"),
             ("park installs its cut under the same database version and through",
-             "registers.prepare_park_cut(&envelope, cut).await?;", ""),
+             "registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head.value, proof))).await?;", ""),
             ("publication only takes the parked time at the matching cut",
              "self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await?",
              "self.open_park_cut(&next.db, next.version, image, &next.annex, register_input).await?"),

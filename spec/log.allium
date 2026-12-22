@@ -396,6 +396,9 @@
 -- Only that private writer can park. Parking may use the last version. A parked private image cannot wake again.
 -- A seal read at a later version remains available for settling the older request.
 -- The same turn authorizes a private birth under the working genesis and publication of its matched parked image.
+-- A private genesis stamp carries its birth in the Park preparation after the recorded cut.
+-- The exact segment, frame digest, singleton batch and inherited masking position are checked again at the head comparison.
+-- One conditional write installs both the birth and parked image. An ordinary public birth never edits a private wrapper.
 -- A private publication appends one physical position and uses the last seal at the parked successor version.
 -- With an unchanged last masking position, a dependency stamp retains the predecessor epoch.
 -- A rewind masks the new position and exposes the first private seal epoch, the original base version plus one.
@@ -490,6 +493,7 @@ value SegmentGenesis {
 -- Park and Resume preparation records are immutable within the database's tagged preparation object.
 -- The exact predecessor of a published seal authorizes removal of preparations at strictly smaller versions through a conditional write of that object.
 -- A pending restore permits retirement only from its published base until the working head is exposed.
+-- Once exposed, its private turn is closed. Retire preparations strictly below the exposed version, preserving any public seal over it.
 -- The seal envelope digest binds the optional Restore register input and the optional roll source independently.
 -- A roll names the exact Hot predecessor segment and requests a Hot successor.
 -- A same-writer roll preserves the writer epoch only when the exact predecessor names that source and the same writer.

@@ -3138,6 +3138,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
   `private_replacement` derives the required empty fence from its chosen segment base.
   `fenced_park` checks both cut decisions against its recovered end and chain.
   Mapping an actual quorum outcome into this transition, the plan into the head and the asynchronous read and write call sites still remain.
+- Verus `born_stamp` binds a genesis frame to the one-position batch of a stamp.
+  A private birth no longer consumes a separate head revision.
+  The private Park preparation carries it until the parked head comparison, and the exposed version bounds retirement.
+  The exact asynchronous transfer and retention until that comparison remain open.
 
 ## P5-06-published-evidence Only a root the register records as published covers a drop or is handed over
 

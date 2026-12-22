@@ -1583,11 +1583,6 @@ impl DatabaseLog {
         Ok((registers, turn))
     }
 
-    pub async fn publish_private_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
-        let (registers, turn) = self.restore_owner()?;
-        registers.publish_birth_for(birth, Some(turn)).await
-    }
-
     /// The same claim must authorize the writer, park and final exposure.
     pub async fn expose_restore(
         &self, retry: [u8; 32], expected: &Versioned<Head>, evidence: RecordedCut,
@@ -1647,7 +1642,7 @@ impl DatabaseLog {
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: Next, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
-        self.seal_park(version, next, cut, None, None).await
+        self.seal_park(version, next, cut, None, None, None).await
     }
 
     /// Parks at an exact predecessor and publishes the prepared standing in that same keeper CAS.
@@ -1657,7 +1652,7 @@ impl DatabaseLog {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
-        self.seal_park(version, next, cut, Some(control), None).await
+        self.seal_park(version, next, cut, Some(control), None, None).await
     }
 
     /// Ends the source writer and selects the Move envelope in the same keeper CAS.
@@ -1666,17 +1661,27 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
-        self.seal_park(version, next, cut, Some(control), None).await
+        self.seal_park(version, next, cut, Some(control), None, None).await
     }
 
     pub async fn seal_parked_with_row_deadlines(
         &self, version: HeadVersion, next: Next, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>,
     ) -> WriteResult<Versioned<Head>> {
-        self.seal_park(version, next, cut, None, row_deadlines).await
+        self.seal_park(version, next, cut, None, row_deadlines, None).await
+    }
+
+    /// A stamp can be the first frame in the database. Its birth
+    /// evidence must become recoverable with the parked image.
+    pub async fn seal_parked_with_birth(
+        &self, version: HeadVersion, next: Next, cut: RecordedCut, birth: &crate::sealed_frame::SealedBirth,
+    ) -> WriteResult<Versioned<Head>> {
+        self.restore_owner()?;
+        self.seal_park(version, next, cut, None, None, Some(birth)).await
     }
 
     async fn seal_park(
-        &self, version: HeadVersion, next: Next, cut: RecordedCut, control: Option<ControlDigest>, row_deadlines: Option<RowDeadlineRoots>,
+        &self, version: HeadVersion, next: Next, cut: RecordedCut, control: Option<ControlDigest>,
+        row_deadlines: Option<RowDeadlineRoots>, birth: Option<&crate::sealed_frame::SealedBirth>,
     ) -> WriteResult<Versioned<Head>> {
         let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
         if control.is_some() && self.restore.is_some() { return Err(Refusal::InvalidBasis.into()); }
@@ -1704,7 +1709,7 @@ impl DatabaseLog {
                 let prepared = self.prepare_seal_annex(annex, control).await?;
                 envelope = envelope.with_annex(prepared);
                 envelope.check()?;
-                registers.prepare_park_cut(&envelope, cut).await?;
+                registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head.value, proof))).await?;
             } else {
                 envelope = envelope.with_annex(observed.head.annex.clone());
             }

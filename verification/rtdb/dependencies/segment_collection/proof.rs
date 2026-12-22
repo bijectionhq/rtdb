@@ -158,6 +158,19 @@ fn two_restore_segments<I>(
 }
 
 /// The persisted signed batch survives the Logkeeper wire unchanged.
+fn signed_batch(batch: &BatchSeal) -> (held: BatchSeal)
+    ensures held == *batch,
+{
+    proof { batch_wire::sizes(); }
+    let bytes = batch.bytes();
+    let Some(held) = BatchSeal::decode(&bytes) else {
+        assert(false);
+        return *batch;
+    };
+    proof { batch.same_encoding(&held); }
+    held
+}
+
 /// The two calls are the only publication choices on a parked image.
 fn parked_receipt(
     base: restore::Parked, next: restore::Parked, predecessor: u64, writer: u64, seal: u64,
@@ -182,16 +195,37 @@ fn parked_receipt(
         },
         out.1 matches Some(epoch) ==> epoch == writer,
 {
-    proof { batch_wire::sizes(); }
-    let bytes = batch.bytes();
-    let Some(held) = BatchSeal::decode(&bytes) else {
-        assert(false);
-        return (None, None);
-    };
-    proof { batch.same_encoding(&held); }
+    let held = signed_batch(batch);
     let stamp = restore::serving_epoch(base, next, predecessor, writer, seal, None);
     let rewind = restore::serving_epoch(base, next, predecessor, writer, seal, Some((marker, first, &held)));
     (stamp, rewind)
+}
+
+/// A witnessed genesis attached to the parked cut can only accompany
+/// a dependency stamp. Every supplied position, mask, frame and batch
+/// must match the one new position or the evidence is inadmissible.
+fn born_stamp(
+    base: restore::Parked, next: restore::Parked, predecessor: u64, writer: u64, seal: u64,
+    first: u64, inherited: u64, cut_digest: Option<[u8; 32]>, frame: [u8; 32], batch: &BatchSeal,
+) -> (out: Option<u64>)
+    ensures
+        out is Some <==> {
+            &&& 0 < predecessor <= base.version && writer == base.version + 1
+            &&& writer < seal && seal == next.version
+            &&& base.masking <= base.through && base.through + 1 == next.through && next.through < u64::MAX
+            &&& next.masking == base.masking && inherited == base.masking && cut_digest == Some(frame)
+            &&& first == next.through && batch.last.0 == first && batch.previous_last.0 == base.through
+            &&& batch.chain@ == next.chain@
+        },
+        out matches Some(epoch) ==> epoch == predecessor,
+{
+    let held = signed_batch(batch);
+    if !restore::birth_stamp(next.through, next.chain, next.masking, cut_digest, first, inherited, frame, &held) {
+        return None;
+    }
+    let rewind = restore::serving_epoch(base, next, predecessor, writer, seal, Some((first, first, &held)));
+    assert(rewind is None);
+    restore::serving_epoch(base, next, predecessor, writer, seal, None)
 }
 
 /// Hold every projection except the last masking position fixed.

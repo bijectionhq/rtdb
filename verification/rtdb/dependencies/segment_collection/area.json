@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. An unstarted claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. A private dependency stamp and a masking rewind are mutually exclusive. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. An unstarted claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. A private dependency stamp and a masking rewind are mutually exclusive. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base. A birth and a rewind use one singleton batch predicate. Given the genesis and frame projections, a valid attached birth can only publish a stamp at the old serving epoch. Authentication, preparation storage and the projected headers remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -186,7 +186,11 @@
     "proof::private_park": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::private_start": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::private_replacement": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::fenced_park": "verification/rtdb/dependencies/segment_collection/proof.rs"
+    "proof::fenced_park": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::restore::singleton": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::birth_stamp": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::signed_batch": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::born_stamp": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -1886,35 +1890,35 @@
       ]
     },
     "mask_genesis": {
-      "defect": "Allow a marker from a segment starting elsewhere.",
+      "defect": "Allow a batch from a segment starting elsewhere.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "&& at == next.through && first == at\n            && batch.previous_last",
-          "replace": "&& at == next.through\n            && batch.previous_last"
+          "find": "if first != through || through == u64::MAX",
+          "replace": "if through == u64::MAX"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "function": "serving_epoch",
+          "function": "singleton",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "mask_chain": {
-      "defect": "Expose a marker whose final chain differs from the parked cut.",
+      "defect": "Accept a batch whose final chain differs from the parked cut.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "&& batch.last.0 == at && batch.chain == next.chain =>",
-          "replace": "&& batch.last.0 == at =>"
+          "find": "|| batch.last.0 != through || batch.chain != chain",
+          "replace": "|| batch.last.0 != through"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "function": "serving_epoch",
+          "function": "singleton",
           "category": "assertion failed"
         }
       ]
@@ -1937,23 +1941,28 @@
       ]
     },
     "mask_span_both": {
-      "defect": "Admit a mismatched batch predecessor in both the gate and its contract.",
+      "defect": "Admit a mismatched batch predecessor in both the singleton gate and its contract.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "&&& batch.previous_last.0 == base.through && batch.last.0 == at",
-          "replace": "&&& batch.last.0 == at"
+          "find": "&&& batch.previous_last.0 + 1 == through && batch.last.0 == through",
+          "replace": "&&& batch.last.0 == through"
         },
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "&& batch.previous_last.0 == base.through && batch.last.0 == at",
-          "replace": "&& batch.last.0 == at"
+          "find": "|| batch.previous_last.0.checked_add(1) != Some(through)",
+          "replace": ""
         }
       ],
       "expect": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "parked_receipt",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "born_stamp",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2134,6 +2143,62 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "fenced_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_frame": {
+      "defect": "Accept an attached birth with a different frame digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if digest != frame { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "birth_stamp",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "birth_mask": {
+      "defect": "Permit an attached birth to mask its own position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if masking != inherited || masking >= through",
+          "replace": "if masking != inherited || masking > through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "birth_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_mask_both": {
+      "defect": "Use the new masking position in place of its inherited value in both the gate and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "masking == inherited && masking < through",
+          "replace": "masking < through"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if masking != inherited || masking >= through",
+          "replace": "if masking >= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "born_stamp",
           "category": "postcondition not satisfied"
         }
       ]
