@@ -2087,7 +2087,7 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
 /// fork edge holds that root, and settles once collection deleted the page. A second collector stands for a restart.
 #[tokio::test]
 async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_is_deleted() {
-    use rtdb_erasure::{ImageStanding, ImagesHeld, progress::EraseProgressRecords};
+    use rtdb_erasure::{ImageStanding, ImagesHeld, RootHolder, progress::EraseProgressRecords};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -2107,10 +2107,14 @@ async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_
         EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap().images_retired(DATABASE)
     };
 
-    let ImageStanding::Owed { held, late: false, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
+    let ImageStanding::Owed { held, late: false, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
         panic!("the fork edge still pins a root from before the erase");
     };
     assert_eq!(held, ImagesHeld::Root);
+    let holders = collector().root_holders(DATABASE, DATABASE, position).await.unwrap();
+    assert!(holders.contains(&RootHolder::ForkEdge { child: CHILD.simple().to_string() }), "{holders:?}");
+    let alert = collector().raise_images_held(DATABASE, position, DATABASE, erase_by, held, None).await;
+    assert!(alert.to_string().contains(&CHILD.simple().to_string()), "the alert names the fork: {alert}");
     assert!(!recorded().await);
 
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).close_fork_edge(&log, CHILD).await.unwrap();
@@ -2201,7 +2205,7 @@ async fn an_unregistered_catalog_page_holds_the_evidence_of_an_erase() {
     };
     let metric = rtdb_erasure::incidents::IMAGES_HELD_LATE_TOTAL;
     let raised = cell.incidents.count(metric);
-    collector.raise_images_held(DATABASE, position, DATABASE, erase_by, ImagesHeld::Unregistered, None);
+    collector.raise_images_held(DATABASE, position, DATABASE, erase_by, ImagesHeld::Unregistered, None).await;
     assert_eq!(cell.incidents.count(metric), raised + 1);
 }
 

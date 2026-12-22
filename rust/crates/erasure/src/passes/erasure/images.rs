@@ -16,7 +16,7 @@ use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::Lsn;
 
 use super::super::collection::{covered_image, current_roots_unbounded, db_root, reach_catalogs_in};
-use super::{frames::Standing, retained::{Retained, Root}, *};
+use super::{frames::Standing, holders::RootHolder, retained::{Retained, Root}, *};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 /// What holds a member's state from before an erase.
@@ -399,10 +399,19 @@ impl Collector {
     }
 
     /// Raises the incident of state still held within the deadline margin, and answers the error the review fails with.
-    pub fn raise_images_held(
+    /// Where a root is what holds it, the incident names who keeps that root ([`RootHolder`]).
+    pub async fn raise_images_held(
         &self, issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: ImagesHeld, code: Option<String>,
     ) -> Anomaly {
-        let incident = ErasureIncident::ImagesHeldLate { issuer, position, database, erase_by, held, code };
+        let holders = match held {
+            ImagesHeld::Root | ImagesHeld::Turns { current: false } => match self.root_holders(database, issuer, position).await {
+                Ok(holders) => holders,
+                // The alert goes out either way.
+                Err(error) => BTreeSet::from([RootHolder::Unread { code: error.code.name.to_owned() }]),
+            },
+            _ => BTreeSet::new(),
+        };
+        let incident = ErasureIncident::ImagesHeldLate { issuer, position, database, erase_by, held, holders, code };
         incident.raise(self.storage.incidents());
         ErasureIncident::failure(&[incident])
     }

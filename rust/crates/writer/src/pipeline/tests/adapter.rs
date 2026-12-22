@@ -2540,6 +2540,41 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
+/// A named pin keeps the root from before an erase. The late alert carries the pin's name and expiry, and no longer does once
+/// the pin was released.
+#[tokio::test]
+async fn the_late_alert_names_the_pin_that_keeps_an_older_root() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld, RootHolder};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let subject = submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
+    submit(&mut writer, epoch, subject).await;
+    writer.forks().retained_root(None).await.unwrap();
+    let before = writer.head().cut().system_time;
+    let expires = Timestamp(before.0 + 3_600_000_000);
+    writer.forks().pin_time("audit", before, expires).await.unwrap();
+    cell.reach(before.0 + 1_000);
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    submit(&mut writer, epoch, erase).await;
+    writer.forks().retained_root(None).await.unwrap();
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let ImageStanding::Owed { held: ImagesHeld::Root, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
+        panic!("the pinned root is from before the erase");
+    };
+    let pin = RootHolder::Pin { name: "audit".into(), expires };
+    assert!(collector().root_holders(DATABASE, DATABASE, position).await.unwrap().contains(&pin));
+    let alert = collector().raise_images_held(DATABASE, position, DATABASE, erase_by, ImagesHeld::Root, None).await;
+    assert!(alert.to_string().contains("audit"), "{alert}");
+
+    writer.forks().release_pin("audit").await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
+    assert!(!collector().root_holders(DATABASE, DATABASE, position).await.unwrap().contains(&pin));
+}
+
 /// Two conflicts over an erased row, one decided just below the erase and one at it. The first is redeemed after the erase
 /// for a turn that names tables only: the erased place is in no root and no later footprint, the review settles while the
 /// turn lives, its holder commits, and another writer of the table waits. The second keeps its own footprint.

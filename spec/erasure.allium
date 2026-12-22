@@ -996,6 +996,7 @@ rule PurgeWaitsForDeadlineCopies {
     -- Its armed or fired wake names the place itself. The erase wakes the reaction, so a wake whose newest change is at or before the erase holds the review, in the head and in the checkpoint of the oldest kept root.
     -- The wake is a promise to the handler and is never dropped: the handler consumes it, or an operator withdraws the enrollment. A place an enrollment selects by name is the enroller's configuration.
     -- Copies still held near the deadline page like any other stored state (ImagesHeldLate).
+    -- Where a kept root is what holds the erase, that alert names who keeps the root: a pin or scoped hold with its expiry, a fork by its child, an inherited root by its owner, or the restore window (RootHolder). The erase stays owed until an operator releases it or it lapses.
     when: MemberImagesRetired(member, erase)
     requires: member.oldest_kept_root_reflects(erase)
     ensures:

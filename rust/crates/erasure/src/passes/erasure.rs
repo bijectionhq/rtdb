@@ -16,6 +16,7 @@ mod content;
 mod deadline;
 mod frame_bound;
 pub(crate) mod frames;
+pub(crate) mod holders;
 pub(crate) mod images;
 mod joins;
 pub(crate) mod patch;
@@ -586,8 +587,12 @@ pub enum ErasureIncident {
     /// not destroyed. `held` names what holds them, and `code` the refusal of the attempt to destroy them, if it had one.
     FramesHeldLate { issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: frames::FramesHeld, code: Option<String> },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, `database` still stores a catalog image, a census page or an upload that
-    /// the erase at `position` of `issuer` covers. `held` and `code` are as for [`Self::FramesHeldLate`].
-    ImagesHeldLate { issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld, code: Option<String> },
+    /// the erase at `position` of `issuer` covers. `held` and `code` are as for [`Self::FramesHeldLate`]. Where `held` is a
+    /// root, `holders` names each pin, hold, fork or restore window that keeps it, which is what an operator can release.
+    ImagesHeldLate {
+        issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld,
+        holders: BTreeSet<holders::RootHolder>, code: Option<String>,
+    },
     /// The census declaration of `database` names, in the counter `counter`, the key of a row the erase at `position` of
     /// `issuer` erased. The erase stays pending until an operator replaces the declaration.
     CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, counter: String },
@@ -684,9 +689,9 @@ impl ErasureIncident {
                     ?held, ?code, "Log frames an erase covers are not destroyed within the margin of its deadline");
                 (IncidentKind::FramesHeldLate, Some(*database))
             }
-            Self::ImagesHeldLate { issuer, position, database, erase_by, held, code } => {
+            Self::ImagesHeldLate { issuer, position, database, erase_by, held, holders, code } => {
                 tracing::error!(metric = IncidentKind::ImagesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
-                    ?held, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
+                    ?held, ?holders, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
                 (IncidentKind::ImagesHeldLate, Some(*database))
             }
             Self::CensusKeyErased { issuer, position, database, counter } => {

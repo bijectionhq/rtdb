@@ -476,7 +476,7 @@ impl PoolDueWork for NodePoolDueWork {
             held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()));
         }
         if let Standing::Owed { held, erase_by, .. } = images {
-            held_late.push(collector.raise_images_held(issuer.0, position, member.0, erase_by, held, code));
+            held_late.push(collector.raise_images_held(issuer.0, position, member.0, erase_by, held, code).await);
         }
         if held_late.is_empty() {
             return Ok(FireOutcome::Done);

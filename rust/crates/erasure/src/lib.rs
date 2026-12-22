@@ -11,7 +11,7 @@ pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress,
 pub use passes::collector::{Collector, DropOrder};
 pub use passes::owed_erase::{NoPublisher, OwedErases};
 pub use rtdb_reclaim::{EndedBranch, OrderedHolds, kernel_step::drop_writer_step};
-pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{FrameStanding, FramesHeld, Standing}, images::{ImageStanding, ImagesHeld}};
+pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{FrameStanding, FramesHeld, Standing}, holders::RootHolder, images::{ImageStanding, ImagesHeld}};
 pub use settlement::ProgressCoverage;
 pub use storage::{DeadlineCopies, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 
