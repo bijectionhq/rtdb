@@ -72,6 +72,13 @@ class LogkeeperShellTests(ShellCase):
              "    closed_through < generation\n}", "    closed_through <= generation\n}"),
             (LOGKEEPER_RESTORABLE_FLOOR, "guarded replacement preserves the floor on its one primary base",
              "self.replace(&path, base, payload, Some(generation))?", "self.replace(&path, base, payload, None)?"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "guarded replacement preserves the floor on its one primary base",
+             "if !base.source.authoritative() {", "if false {"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "only a copy read at the primary is authoritative",
+             "authoritative(&self) -> bool {\n        matches!(self.place, Place::Primary)", "authoritative(&self) -> bool {\n        true"),
+            (LOGKEEPER_RESTORABLE_FLOOR, "a read keeps the bucket it asked as its source",
+             "Looked { source: Source { place, path: path.to_owned() }, reply }",
+             "Looked { source: Source { place: Place::Primary, path: path.to_owned() }, reply }"),
             (LOGKEEPER_RESTORABLE_FLOOR, "a guarded replacement keeps the open floor it read and sends only over that tag",
              "let base = Base::Over { tag, says: Stored::Live { revision, closed_through } };\n        if base.successor()",
              "let base = Base::Over { tag, says: Stored::Live { revision, closed_through: 0 } };\n        if base.successor()"),
@@ -93,12 +100,18 @@ class LogkeeperShellTests(ShellCase):
             ("cp.has_root() && cp.db.same_database(&self.db)", "cp.db.same_database(&self.db)"),
             ("cp.last_masking == self.masking_base", "cp.last_masking <= self.masking_base"),
             ("c.has_root() && c.db.same_database(&self.db) && c.through <= *end", "c.through <= *end"),
+            ("self.predecessor.ends_below(self.base)", "true"),
             ("self.header().well_formed_with_replication(replication) && continues", "self.header().well_formed_with_replication(replication)"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-segment-continuity", law, original, (changed,),
                 source=self.logkeeper, manifest=LOGKEEPER_SEGMENT_CONTINUITY,
             )
+        self.check_rejected_replacements(
+            "logkeeper-segment-continuity", "a continued segment ends just below the base of its successor",
+            "base.0 > 0 && end.0 == base.0 - 1", ("end.0 < base.0",),
+            source=self.logkeeper, manifest=LOGKEEPER_SEGMENT_CONTINUITY,
+        )
 
     def test_logkeeper_fence_counts_only_zone_matching_replies(self):
         if self.logkeeper is None:
@@ -247,7 +260,10 @@ class LogkeeperShellTests(ShellCase):
             ("trimmed and held commitments resolve at their original positions",
              "Source::Incoming(i) => incoming.get(i),", "Source::Incoming(_) => incoming.first(),"),
             ("the keeper checks the captured commitments against the seal",
-             "if !seal.matches_plain_slice(&commits) {", "if false {"),
+             "super::history::open_plan(seal, plan)", "Ok(plan?.finish()?)"),
+            ("a captured plan is opened by the plaintext root of its own seal",
+             "BatchSeal::matches_plain_slice)", "|_, _| true)"),
+            ("an opened plan whose root differs is refused", "if !opens {", "if false {"),
             ("the trimmed prefix indexes history from genesis and the suffix from the accepted frontier",
              "first - genesis.0", "first - history_base.0"),
             ("the suffix extends precisely the pinned cold prefix or refuses",

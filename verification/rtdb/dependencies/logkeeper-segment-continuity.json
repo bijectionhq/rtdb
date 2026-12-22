@@ -13,7 +13,7 @@
         "contract/src/genesis.rs"
       ],
       "require": {
-        "wake and handover references require a real root in the same database at the admitted cut": "(?s)Predecessor::Checkpoint\\(cp\\)\\s+=>\\s+\\{\\s+cp\\.has_root\\(\\)\\s+&&\\s+cp\\.db\\.same_database\\(&self\\.db\\)\\s+&&\\s+cp\\.last_masking\\s+==\\s+self\\.masking_base\\s+&&\\s+cp\\.through\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(self\\.base\\.0\\)\\s+\\}.*?checkpoint\\s+\\.as_ref\\(\\)\\s+\\.is_none_or\\(\\|c\\|\\s+c\\.has_root\\(\\)\\s+&&\\s+c\\.db\\.same_database\\(&self\\.db\\)\\s+&&\\s+c\\.through\\s+<=\\s+\\*end\\)\\s+&&\\s+end\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(self\\.base\\.0\\)\\s+&&\\s+base\\.0\\s+>=\\s+1\\s+&&\\s+base\\.0\\s+-\\s+1\\s+<=\\s+end\\.0.*?self\\.header\\(\\)\\.well_formed_with_replication\\(replication\\)\\s+&&\\s+continues"
+        "wake and handover references require a real root in the same database at the admitted cut": "(?s)Predecessor::Checkpoint\\(cp\\)\\s+=>\\s+\\{\\s+cp\\.has_root\\(\\)\\s+&&\\s+cp\\.db\\.same_database\\(&self\\.db\\)\\s+&&\\s+cp\\.last_masking\\s+==\\s+self\\.masking_base\\s+&&\\s+cp\\.through\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(self\\.base\\.0\\)\\s+\\}.*?checkpoint\\s+\\.as_ref\\(\\)\\s+\\.is_none_or\\(\\|c\\|\\s+c\\.has_root\\(\\)\\s+&&\\s+c\\.db\\.same_database\\(&self\\.db\\)\\s+&&\\s+c\\.through\\s+<=\\s+\\*end\\)\\s+&&\\s+self\\.predecessor\\.ends_below\\(self\\.base\\)\\s+&&\\s+base\\.0\\s+>=\\s+1\\s+&&\\s+base\\.0\\s+-\\s+1\\s+<=\\s+end\\.0.*?self\\.header\\(\\)\\.well_formed_with_replication\\(replication\\)\\s+&&\\s+continues"
       }
     },
     {
@@ -132,6 +132,14 @@
       ],
       "require": {
         "a cut is selected only from the recovery source of its own fence end": "match end\\.recovery_source\\(\\) \\{\\s*Some\\(source\\) => Some\\(Self \\{ segment, policy, through: Lsn\\(end\\.end\\), chain: end\\.chain, source \\}\\),\\s*None => None,"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/lineage.rs"
+      ],
+      "require": {
+        "a continued segment ends just below the base of its successor": "fn\\s+ends_below\\(&self,\\s+base:\\s+Lsn\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+self\\s+\\{\\s+Predecessor::Segment\\s+\\{\\s+end,\\s+\\.\\.\\s+\\}\\s+=>\\s+base\\.0\\s+>\\s+0\\s+&&\\s+end\\.0\\s+==\\s+base\\.0\\s+\\-\\s+1,"
       }
     }
   ]

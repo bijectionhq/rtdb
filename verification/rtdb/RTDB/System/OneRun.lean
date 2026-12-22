@@ -1,3 +1,4 @@
+import Logkeeper.OwedCalls
 import RTDB.System.LogCalls
 import RTDB.System.OneDecision
 import RTDB.System.RecoveredState
@@ -32,6 +33,9 @@ theorems take, for the whole execution.
 
 What a checkpoint's evidence says needs no image (`Certificate.named`): it is judged with the calls that present
 nothing.
+
+`held` has a second source. `Logkeeper.OwedCalls.Owed` lists the smaller facts behind `answers` and `code`, and
+`InOrder.of_owed` gives `InOrder` from them. Nothing builds an `Owed` for a real process yet.
 
 ## The premises
 
@@ -73,7 +77,7 @@ namespace RTDB.System.OneRun
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.NativeRun (Native NativeTo Built Ledger Rule run_to matched)
-open _root_.Logkeeper.NativeMoves (Act Backed Messages Answers Homes OwnCode runCalls shown_in_run)
+open _root_.Logkeeper.NativeMoves (Act Backed BackedTo CodeAt Messages Answers Homes OwnCode runCalls shown_in_run)
 open _root_.Logkeeper.ReplacedWriter (CallsAt ShownAt Judged Vote Setting Places Given Computed Storage
   Available ImageFolds inRun)
 open RTDB.Log.Logkeeper (Timeline)
@@ -104,6 +108,15 @@ structure Held (H : ChainHash D R) (d0 : D) (t : Execution W R X) (c : CallsAt N
   store : ∀ i k S, c.runs i k S → (t.state i).gone k S = false
   code : OwnCode H d0 t c
 
+/-- `Held`, with nothing said of what the code signs, offers and walks after instant `n`. -/
+structure HeldTo (H : ChainHash D R) (d0 : D) (t : Execution W R X) (c : CallsAt Nat Nat W R D X) (n : Nat) : Prop where
+  hash : ChainInjective H
+  messages : Messages H d0 t c
+  answers : Answers t c
+  homes : Homes t c
+  store : ∀ i k S, c.runs i k S → (t.state i).gone k S = false
+  code : ∀ i, i ≤ n → CodeAt H d0 t c i
+
 section
 variable {t : Execution W R X} {c : CallsAt Nat Nat W R D X} {G : Nat → Ledger Nat R X} {n m : Nat}
   {policy : _root_.Logkeeper.QuorumMeet.Policy}
@@ -117,8 +130,8 @@ theorem shown_same {good : Checkpoint D R → Prop} {i : Nat} {s : Sys Nat W R X
     exact .signed S batch kind last commit chain attested loss
 
 /-- The premises hold of fewer checkpoints, whose images are known. -/
-theorem Held.backed (held : Held H d0 t c) {good : Checkpoint D R → Prop} (part : ∀ p, good p → c.presented p)
-    (images : ∀ p, good p → ImageFolds H d0 p) : Backed H d0 t (present c good) where
+theorem HeldTo.backed (held : HeldTo H d0 t c n) {good : Checkpoint D R → Prop} (part : ∀ p, good p → c.presented p)
+    (images : ∀ p, good p → ImageFolds H d0 p) : BackedTo H d0 t (present c good) n where
   hash := held.hash
   messages := {
     named := held.messages.named
@@ -143,53 +156,23 @@ theorem Held.backed (held : Held H d0 t c) {good : Checkpoint D R → Prop} (par
     key := held.homes.key
     round := held.homes.round }
   store := held.store
-  code := {
-    signs := held.code.signs
-    signsBatch := held.code.signsBatch
-    released := held.code.released
-    offered := held.code.offered
-    recorded := held.code.recorded
-    carried := held.code.carried
-    chained := held.code.chained
-    confirmed := fun i j p name =>
-      ⟨(held.code.confirmed i j p name).1, shown_same (held.code.confirmed i j p name).2⟩ }
+  code := fun i low => {
+    signs := (held.code i low).signs
+    signsBatch := (held.code i low).signsBatch
+    released := (held.code i low).released
+    offered := (held.code i low).offered
+    recorded := (held.code i low).recorded
+    carried := (held.code i low).carried
+    chained := (held.code i low).chained
+    confirmed := fun j p name =>
+      ⟨((held.code i low).confirmed j p name).1, shown_same ((held.code i low).confirmed j p name).2⟩ }
   images := images
 
-/-- One event follows its rule, from what its own calls checked. `Performs.next` asks this of every event of the
-execution with one set of calls. Here the calls are those of the event. -/
-theorem rule_of_act (back : Backed H d0 t c) (native : NativeTo H d0 t n) (b : Built H d0 t n G)
-    (quiet : ∀ q k, (t.state (n + 1)).resp q k = none) (silent : ∀ q, (t.state n).ans q = none)
-    (still_silent : ∀ q, (t.state (n + 1)).ans q = none) (act : Act policy H d0 t c n) : Rule H d0 t n := by
-  have last := Nat.le_refl n
-  have ground := back.grounds native b last
-  unfold Act at act
-  unfold Rule
-  cases ev : t.event n with
-  | move =>
-    rw [ev] at act
-    obtain ⟨moved | landed, still⟩ := act
-    · exact _root_.Logkeeper.NativeMoves.Moved.step back b ground quiet still_silent still moved
-    · exact Or.inl (_root_.Logkeeper.NativeMoves.Landed.step back b ground landed)
-  | ask q =>
-    rw [ev] at act
-    exact act
-  | rest =>
-    rw [ev] at act
-    exact act
-  | look q k S =>
-    rw [ev] at act
-    obtain ⟨same, slot, store, begun⟩ := act
-    obtain ⟨g, gen, member⟩ := _root_.Logkeeper.ReplacedWriter.slot_member (s := inRun t G n) back.hash
-      (b.reachable last) slot
-    exact ⟨same, back.answers.begun n q begun, g, gen, member, slot, back.store n k S store⟩
-  | «seal» q S F E nx destination =>
-    rw [ev] at act
-    exact ⟨act.1, _root_.Logkeeper.NativeMoves.Sealing.closes back b ground act.2⟩
-  | answer q x =>
-    rw [ev] at act
-    obtain ⟨same, begun, fresh, u, move, kept⟩ := act
-    exact ⟨same, back.answers.begun n q begun, fresh,
-      _root_.Logkeeper.NativeMoves.decides back b ground silent move kept⟩
+theorem Held.to (held : Held H d0 t c) (n : Nat) : HeldTo H d0 t c n :=
+  ⟨held.hash, held.messages, held.answers, held.homes, held.store, fun i _ => held.code.on i⟩
+
+theorem HeldTo.less (held : HeldTo H d0 t c n) (low : m ≤ n) : HeldTo H d0 t c m :=
+  ⟨held.hash, held.messages, held.answers, held.homes, held.store, fun i inside => held.code i (Nat.le_trans inside low)⟩
 
 /-- A run up to `m` is a run up to each earlier instant. -/
 theorem built_to (b : Built H d0 t m G) (order : n ≤ m) : Built H d0 t n G :=
@@ -238,14 +221,14 @@ theorem certified_of_judged {s : Sys Nat W R X} {p : Checkpoint D R} (judged : J
     exact ⟨own.symm.trans names, ⟨last, commit, names, attested, loss⟩, .inl (Agree.refl _ _)⟩
 
 /-- A checkpoint with a certificate names the chain of the history at each later instant. -/
-theorem Certificate.named (held : Held H d0 t c) {far j : Nat} (native : NativeTo H d0 t far)
+theorem Certificate.named (held : HeldTo H d0 t c m) {far j : Nat} (native : NativeTo H d0 t far)
     (b : Built H d0 t m G) (inside : m ≤ far) (order : j ≤ m) {p : Checkpoint D R}
     (certificate : Certificate H d0 t c j p)
     (kept : ∀ S L, (t.state m).lost S = some L → p.through ≤ L.through) :
     Named H d0 (history (inRun t G m)) p := by
   obtain ⟨i, early, found, hashed⟩ := certificate
   have low : i ≤ m := Nat.le_trans early order
-  have none_shown : Backed H d0 t (present c fun _ => False) :=
+  have none_shown : BackedTo H d0 t (present c fun _ => False) m :=
     held.backed (fun _ no => False.elim no) (fun _ no => False.elim no)
   have ground := none_shown.grounds native b inside
   have judged : Judged H d0 (inRun t G i) p :=
@@ -293,7 +276,7 @@ inductive Grown (H : ChainHash D R) (d0 : D) (t : Execution W R X) (c : CallsAt 
 variable {step : St → R → St} {origin : Nat} {init : St}
 
 /-- The folds are folds of the history. -/
-theorem Grown.made (held : Held H d0 t c) {far j : Nat} (native : NativeTo H d0 t far)
+theorem Grown.made (held : HeldTo H d0 t c m) {far j : Nat} (native : NativeTo H d0 t far)
     (b : Built H d0 t m G) (inside : m ≤ far) (order : j ≤ m) {p : Checkpoint D R} {state : St}
     (grown : Grown H d0 t c step origin init j p state) :
     (∀ S L, (t.state m).lost S = some L → p.through ≤ L.through) →
@@ -317,7 +300,7 @@ structure Evidence (H : ChainHash D R) (d0 : D) (t : Execution W R X) (c : Calls
   kept : ∀ S L, (t.state j).lost S = some L → p.through ≤ L.through
 
 /-- Its image folds to its digest, as soon as the events before `j` follow their rules. -/
-theorem Evidence.folds (held : Held H d0 t c) {far j : Nat} (native : NativeTo H d0 t far) (inside : j ≤ far)
+theorem Evidence.folds {far j : Nat} (held : HeldTo H d0 t c j) (native : NativeTo H d0 t far) (inside : j ≤ far)
     {p : Checkpoint D R} (evidence : Evidence H d0 t c step origin init j p) : ImageFolds H d0 p := by
   obtain ⟨G, b⟩ := run_to native held.hash j inside
   obtain ⟨state, grown⟩ := evidence.grown
@@ -351,30 +334,43 @@ variable {policy : _root_.Logkeeper.QuorumMeet.Policy} {t : Execution W R X} {c 
   {shown : Nat → Checkpoint D R → Prop}
 
 /-- **The induction.** Each event follows its rule, because the images that it uses were judged against the run that
-the events before it build. -/
+the events before it build. `held` may use the same run, so what Logkeeper's code owes for the calls of an instant can be
+derived from the events before it. -/
+theorem in_order (performed : Performed policy H d0 t c Produces) (hash : ChainInjective H)
+    (held : ∀ n, n ≤ t.length → NativeTo H d0 t n → HeldTo H d0 t c n)
+    (early : ∀ n, n < t.length → Act policy H d0 t c n → Act policy H d0 t (present c (By c shown n)) n)
+    (evidence : ∀ j p, j ≤ t.length → shown j p → Evidence H d0 t c step origin init j p) :
+    ∀ n, n ≤ t.length → NativeTo H d0 t n :=
+  _root_.Logkeeper.NativeMoves.native_of performed.start performed.quiet fun n inside native => by
+    have here := held n (Nat.le_of_lt inside) native
+    have back : BackedTo H d0 t (present c (By c shown n)) n :=
+      here.backed (fun _ by_n => by_n.1) (fun p by_n => by
+        obtain ⟨_, j, before, seen⟩ := by_n
+        exact (evidence j p (by omega) seen).folds (here.less before) native before)
+    exact _root_.Logkeeper.NativeMoves.rule_of_act back native (performed.quiet (n + 1)) (performed.silent n)
+      (performed.silent (n + 1)) (early n inside (performed.performs.act n inside))
+
 theorem InOrder.up_to (o : InOrder policy H d0 t c Produces step origin init shown) :
-    ∀ n, n ≤ t.length → NativeTo H d0 t n := by
-  intro n
-  induction n with
-  | zero =>
-    intro _
-    exact ⟨o.performed.start, o.performed.quiet, fun i low => absurd low (Nat.not_lt_zero i)⟩
-  | succ n ih =>
-    intro inside
-    have native := ih (by omega)
-    obtain ⟨G, b⟩ := run_to native o.held.hash n (Nat.le_refl n)
-    have back : Backed H d0 t (present c (By c shown n)) :=
-      o.held.backed (fun _ by_n => by_n.1) (fun p by_n => by
-        obtain ⟨_, j, early, seen⟩ := by_n
-        exact (o.evidence j p (by omega) seen).folds o.held native early)
-    have act := o.early n (by omega) (o.performed.performs.act n (by omega))
-    have next : Rule H d0 t n := rule_of_act back native b (o.performed.quiet (n + 1)) (o.performed.silent n)
-      (o.performed.silent (n + 1)) act
-    refine ⟨o.performed.start, o.performed.quiet, fun i low => ?_⟩
-    by_cases last : i = n
-    · rw [last]
-      exact next
-    · exact native.rule i (by omega)
+    ∀ n, n ≤ t.length → NativeTo H d0 t n :=
+  in_order o.performed o.held.hash (fun n _ _ => o.held.to n) o.early o.evidence
+
+/-- **What Logkeeper owes, as the smaller facts of `OwedCalls.Owed`, gives `held`.** `past` is empty if no call is later
+than the execution. -/
+theorem InOrder.of_owed {x : _root_.Logkeeper.CountedAnswers.Streams Nat} {verified : Nat → Nat → Vote Nat → Prop}
+    {before : Nat → Option Nat} (owed : _root_.Logkeeper.OwedCalls.Owed policy H d0 t c x verified before)
+    (past : ∀ n, t.length < n → CodeAt H d0 t c n) (performed : Performed policy H d0 t c Produces)
+    (known : ∀ p, c.presented p → ∃ j, j ≤ t.length ∧ shown j p)
+    (early : ∀ n, n < t.length → Act policy H d0 t c n → Act policy H d0 t (present c (By c shown n)) n)
+    (evidence : ∀ j p, j ≤ t.length → shown j p → Evidence H d0 t c step origin init j p) :
+    InOrder policy H d0 t c Produces step origin init shown where
+  performed := performed
+  held := ⟨owed.hash, owed.messages, owed.answers, owed.homes, owed.store,
+    owed.code (in_order performed owed.hash
+      (fun _ inside native => ⟨owed.hash, owed.messages, owed.answers, owed.homes, owed.store, owed.code_to inside native⟩)
+      early evidence t.length (Nat.le_refl _)) past⟩
+  known := known
+  early := early
+  evidence := evidence
 
 theorem InOrder.native (o : InOrder policy H d0 t c Produces step origin init shown) : Native H d0 t :=
   o.up_to t.length (Nat.le_refl _)
@@ -390,7 +386,7 @@ theorem InOrder.backed (o : InOrder policy H d0 t c Produces step origin init sh
   images := by
     intro p presented
     obtain ⟨j, inside, seen⟩ := o.known p presented
-    exact (o.evidence j p inside seen).folds o.held o.native inside
+    exact (o.evidence j p inside seen).folds (o.held.to j) o.native inside
 
 end
 
@@ -518,7 +514,7 @@ theorem one_run (o : InOrder policy H d0 t c Produces step origin init shown) {k
       refine recovered_state back.hash upto P first empty ?_ stored hot unused
       intro r p rooted
       obtain ⟨cut, j, early, grown⟩ := roots r p rooted
-      exact ⟨cut, grown.made o.held native upto inside early fun S L lost =>
+      exact ⟨cut, grown.made (o.held.to _) native upto inside early fun S L lost =>
         (open_is_unlost back.hash upto here hot S L lost).elim⟩
     survives := by
       intro K n m S T last p g votes later inside ack above low hot image d r after done
@@ -534,7 +530,8 @@ theorem one_run (o : InOrder policy H d0 t c Produces step origin init shown) {k
 
 end
 
-#print axioms rule_of_act
+#print axioms in_order
+#print axioms InOrder.of_owed
 #print axioms Certificate.named
 #print axioms Grown.made
 #print axioms Evidence.folds

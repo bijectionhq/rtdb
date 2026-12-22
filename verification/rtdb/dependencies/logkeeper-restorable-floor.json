@@ -13,9 +13,9 @@
         "keyhome/src/home/commit.rs"
       ],
       "require": {
-        "guarded replacement preserves the floor on its one primary base": "Change::ReplaceThrough\\s+\\{\\s+base,\\s+payload,\\s+generation\\s+\\}\\s+=>\\s+\\{\\s+self\\.replace\\(&path,\\s+base,\\s+payload,\\s+Some\\(generation\\)\\)\\?\\s+\\}[\\s\\S]*?if\\s+!base\\.primary\\s+\\{\\s+return\\s+Err[\\s\\S]*?Turn::replace\\(path,\\s+payload,\\s+base\\.revision,\\s+base\\.closed_through,\\s+base\\.tag\\.clone\\(\\),\\s+generation\\)",
-        "only a followed covering revision yields a path receipt": "let\\s+answer\\s+=\\s+self\\.run\\(Turn::close\\(&path,\\s+generation\\)\\)\\.await\\?;\\s+let\\s+followed\\s+=\\s+followed\\(&path,\\s+answer\\)\\?;\\s+Ok\\(Closure\\s+\\{\\s+buckets:\\s+self,\\s+path,\\s+followed\\s+\\}\\)[\\s\\S]*?fn\\s+followed\\(path:\\s+&str,\\s+answer:\\s+Answer\\)\\s+->\\s+Result<Followed>\\s+\\{\\s+let\\s+\\(Answer::Settled\\s+\\{\\s+held:\\s+Some\\(object\\),\\s+\\.\\.\\s+\\}\\s+\\|\\s+Answer::Current\\(object\\)\\)\\s+=\\s+answer\\s+else\\s+\\{\\s+return\\s+Err[\\s\\S]*?Stored::Live\\s+\\{\\s+revision,\\s+closed_through\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(Followed::Live\\s+\\{\\s+revision,\\s+closed_through,\\s+tag:\\s+object\\.tag\\s+\\}\\)\\s+\\}\\s+Stored::Tombstone\\s+=>\\s+Ok\\(Followed::Retired\\),",
-        "confirmation checks scope and follows advances even at the same floor": "async\\s+fn\\s+confirm_closure\\([\\s\\S]*?if\\s+generation\\s+==\\s+0\\s+\\|\\|\\s+!std::ptr::eq\\(self,\\s+closure\\.buckets\\)\\s+\\|\\|\\s+closure\\.path\\s+!=\\s+path\\s+\\{\\s+return\\s+Err[\\s\\S]*?if\\s+generation\\s+>\\s+\\*closed_through\\s+\\{\\s+return\\s+Err[\\s\\S]*?let\\s+reuse\\s+=\\s+!logkeeper_contract::buggify!\\(\"keyhome_confirm_closure_force_follow\",\\s+250\\);\\s+let\\s+answer\\s+=\\s+self\\.run\\(Turn::confirm\\(path,\\s+\\*revision,\\s+\\*closed_through,\\s+tag\\.clone\\(\\),\\s+reuse\\)\\)\\.await\\?;\\s+Ok\\(followed\\(path,\\s+answer\\)\\?\\.state\\(\\)\\)"
+        "guarded replacement preserves the floor on its one primary base": "Change::ReplaceThrough\\s+\\{\\s+base,\\s+payload,\\s+generation\\s+\\}\\s+=>\\s+\\{\\s+self\\.replace\\(&path,\\s+base,\\s+payload,\\s+Some\\(generation\\)\\)\\?\\s+\\}[\\s\\S]*?if\\s+!std::ptr::eq\\(self,\\s+base\\.buckets\\)\\s+\\|\\|\\s+!base\\.source\\.names\\(path\\)\\s+\\{\\s+return\\s+Err[\\s\\S]*?if\\s+!base\\.source\\.authoritative\\(\\)\\s+\\{\\s+return\\s+Err[\\s\\S]*?Turn::replace\\(path,\\s+payload,\\s+base\\.revision,\\s+base\\.closed_through,\\s+base\\.tag\\.clone\\(\\),\\s+generation\\)",
+        "only a followed covering revision yields a path receipt": "let\\s+\\(answer,\\s+_\\)\\s+=\\s+self\\.run\\(Turn::close\\(&path,\\s+generation\\)\\)\\.await\\?;\\s+let\\s+followed\\s+=\\s+followed\\(&path,\\s+answer\\)\\?;\\s+Ok\\(Closure\\s+\\{\\s+buckets:\\s+self,\\s+path,\\s+followed\\s+\\}\\)[\\s\\S]*?fn\\s+followed\\(path:\\s+&str,\\s+answer:\\s+Answer\\)\\s+->\\s+Result<Followed>\\s+\\{\\s+let\\s+\\(Answer::Settled\\s+\\{\\s+held:\\s+Some\\(object\\),\\s+\\.\\.\\s+\\}\\s+\\|\\s+Answer::Current\\(object\\)\\)\\s+=\\s+answer\\s+else\\s+\\{\\s+return\\s+Err[\\s\\S]*?Stored::Live\\s+\\{\\s+revision,\\s+closed_through\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(Followed::Live\\s+\\{\\s+revision,\\s+closed_through,\\s+tag:\\s+object\\.tag\\s+\\}\\)\\s+\\}\\s+Stored::Tombstone\\s+=>\\s+Ok\\(Followed::Retired\\),",
+        "confirmation checks scope and follows advances even at the same floor": "async\\s+fn\\s+confirm_closure\\([\\s\\S]*?if\\s+generation\\s+==\\s+0\\s+\\|\\|\\s+!std::ptr::eq\\(self,\\s+closure\\.buckets\\)\\s+\\|\\|\\s+closure\\.path\\s+!=\\s+path\\s+\\{\\s+return\\s+Err[\\s\\S]*?if\\s+generation\\s+>\\s+\\*closed_through\\s+\\{\\s+return\\s+Err[\\s\\S]*?let\\s+reuse\\s+=\\s+!logkeeper_contract::buggify!\\(\"keyhome_confirm_closure_force_follow\",\\s+250\\);\\s+let\\s+\\(answer,\\s+_\\)\\s+=\\s+self\\.run\\(Turn::confirm\\(path,\\s+\\*revision,\\s+\\*closed_through,\\s+tag\\.clone\\(\\),\\s+reuse\\)\\)\\.await\\?;\\s+Ok\\(followed\\(path,\\s+answer\\)\\?\\.state\\(\\)\\)"
       }
     },
     {
@@ -104,6 +104,15 @@
       ],
       "require": {
         "a roll is allowed only from the segment this node wrote, on the proof of the writer it stopped": "let\\s+from\\s+=\\s+envelope\\.roll\\(\\);\\s+if\\s+from\\.is_some_and\\(\\|from\\|\\s+from\\s+!=\\s+segment\\.id\\)\\s+\\|\\|\\s+from\\.is_some\\(\\)\\s+\\&\\&\\s+\\(!Self::own\\(log,\\s+segment\\)\\s+\\|\\|\\s+!holder\\.and_then\\(\\|proof\\|\\s+proof\\.of\\(segment\\.id\\)\\)\\s+\\.is_some_and\\(\\|proof\\|\\s+proof\\.verifies\\(segment\\.id,\\s+\\&segment\\.genesis\\.segment_key\\)\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidBasis\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+from\\s+\\}\\)[\\s\\S]*?segment\\.genesis\\.writer\\s+==\\s+log\\.key\\(\\)\\s+\\&\\&\\s+segment\\.genesis\\.writer_node\\s+==\\s+log\\.node\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "keyhome/src/home/call.rs"
+      ],
+      "require": {
+        "only a copy read at the primary is authoritative": "fn\\s+authoritative\\(&self\\)\\s+\\->\\s+bool\\s+\\{\\s+matches!\\(self\\.place,\\s+Place::Primary\\)\\s+\\}",
+        "a read keeps the bucket it asked as its source": "let\\s+reply\\s+=\\s+get\\(bucket\\(place,\\s+primary,\\s+secondary\\),\\s+path\\);\\s+Looked\\s+\\{\\s+source:\\s+Source\\s+\\{\\s+place,\\s+path:\\s+path\\.to_owned\\(\\)\\s+\\},\\s+reply\\s+\\}"
       }
     }
   ]

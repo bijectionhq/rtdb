@@ -54,7 +54,15 @@
       ],
       "require": {
         "live extension refuses incomplete ordered seal coverage": "frontier::extension\\(self\\.accepted\\(\\),\\s+from,\\s+records\\.len\\(\\),\\s+seals,\\s+\\|seal\\|\\s+\\{\\s+self\\.check_batch\\(seal,\\s+records\\)\\.err\\(\\)\\s+\\}\\)\\.map_err\\(\\|error\\|\\s+match\\s+error\\s+\\{\\s+frontier::ExtensionError::Coverage\\s+=>\\s+SegRefusal::Forged,",
-        "the keeper checks the captured commitments against the seal": "inner\\.history\\.plan_batch\\(\\s+\\&inner\\.window,\\s+Lsn\\(u64::MAX\\),\\s+seal,\\s+self\\.genesis\\.base,\\s+self\\.accepted\\(\\),\\s+records,\\s+\\)\\s+\\};\\s+Self::check_plan\\(seal,\\s+plan\\)[\\s\\S]*?fn\\s+check_plan\\(seal:\\s+\\&BatchSeal,\\s+plan:\\s+PagePlan\\)\\s+\\->\\s+Result<Vec<Digest32>,\\s+SegRefusal>\\s+\\{\\s+let\\s+commits\\s+=\\s+plan\\?\\.finish\\(\\)\\?;\\s+if\\s+!seal\\.matches_plain_slice\\(\\&commits\\)\\s+\\{\\s+return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\}\\s+Ok\\(commits\\)"
+        "the keeper checks the captured commitments against the seal": "inner\\.history\\.plan_batch\\(\\s+&inner\\.window,\\s+Lsn\\(u64::MAX\\),\\s+seal,\\s+self\\.genesis\\.base,\\s+self\\.accepted\\(\\),\\s+records,\\s+\\)\\s+\\};?\\s+Self::check_plan\\(seal,\\s+plan\\)[\\s\\S]*?fn\\s+check_plan\\(seal:\\s+&BatchSeal,\\s+plan:\\s+PagePlan\\)\\s+\\->\\s+Result<Vec<Digest32>,\\s+SegRefusal>\\s+\\{\\s+super::history::open_plan\\(seal,\\s+plan\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "keeper/src/core/history.rs"
+      ],
+      "require": {
+        "a captured plan is opened by the plaintext root of its own seal": "batches::opened_plan\\(seal,\\s+plan,\\s+read_commits,\\s+BatchSeal::matches_plain_slice\\)"
       }
     },
     {
@@ -155,7 +163,8 @@
       ],
       "require": {
         "trimmed and held commitments resolve at their original positions": "(?s)let\\s+base\\s+=\\s+self\\.base\\(\\);\\s+let\\s+until\\s+=\\s+if\\s+page\\.0\\s+<\\s+base\\.0\\s+\\{\\s+page\\s+\\}\\s+else\\s+\\{\\s+base\\s+\\};\\s+let\\s+Some\\(batch\\)\\s+=\\s+batch_commits::layout\\(seal,\\s+genesis,\\s+until,\\s+accepted,\\s+incoming\\.len\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\};.*?let\\s+row\\s+=\\s+match\\s+source\\s+\\{\\s+Source::Held\\(at\\)\\s+=>\\s+window\\.record\\(at\\),\\s+Source::Incoming\\(i\\)\\s+=>\\s+incoming\\.get\\(i\\),\\s+\\};\\s+match\\s+row\\s+\\{\\s+Some\\(r\\)\\s+=>\\s+Some\\(r\\.plain_commit\\),\\s+None\\s+=>\\s+None,\\s+\\}",
-        "the suffix extends precisely the pinned cold prefix or refuses": "(?s)let\\s+Some\\(mut\\s+plan\\)\\s+=\\s+self\\.plan\\(batch\\.from,\\s+batch\\.prefix\\)\\s+else\\s+\\{\\s+return\\s+Err\\(SegRefusal::Busy\\);\\s+\\};.*?if\\s+!batch\\.finish\\(&mut\\s+plan\\.out,\\s+read\\)\\s+\\{.*?return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\}.*?Ok\\(plan\\)"
+        "the suffix extends precisely the pinned cold prefix or refuses": "(?s)let\\s+Some\\(mut\\s+plan\\)\\s+=\\s+self\\.plan\\(batch\\.from,\\s+batch\\.prefix\\)\\s+else\\s+\\{\\s+return\\s+Err\\(SegRefusal::Busy\\);\\s+\\};.*?if\\s+!batch\\.finish\\(&mut\\s+plan\\.out,\\s+read\\)\\s+\\{.*?return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\}.*?Ok\\(plan\\)",
+        "an opened plan whose root differs is refused": "let\\s+opens\\s+=\\s+root\\(seal,\\s+commits\\.as_slice\\(\\)\\);\\s+if\\s+!opens\\s+\\{\\s+return\\s+Err\\(SegRefusal::PlainRootMismatch\\s+\\{\\s+seal:\\s+\\*seal\\s+\\}\\);\\s+\\}\\s+Ok\\(commits\\)"
       }
     },
     {
