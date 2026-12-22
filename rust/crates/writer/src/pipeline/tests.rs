@@ -4531,7 +4531,10 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(reclamation.release_lost(witness).await.unwrap(), Collected::default());
-    let lineage = listed(&cell, &format!("lineage/{}", DATABASE.simple())).await;
+    let mut lineage = listed(&cell, &format!("lineage/{}", DATABASE.simple())).await;
+    // The spent id and the custody pages are permanent.
+    let kept = format!("lineage/{}/", DATABASE.simple());
+    lineage.retain(|key| !key.to_string().strip_prefix(&kept).is_some_and(|rest| rest == "manifest" || rest.starts_with("history/")));
     assert!(lineage.is_empty(), "{lineage:?}");
 }
 

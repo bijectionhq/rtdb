@@ -289,7 +289,7 @@ impl ByReachability {
             return Ok(DisposalStep::Remaining { until });
         }
         let disposed = async {
-            reclamation.prune_expired_birth_edges(ended.db()).await?;
+            reclamation.settle_birth_attempts(ended.db()).await?;
             if let Some(predecessor) = reclamation.lost_predecessor(ended.db()).await?
                 && let Some(lost) = pool.lost_end(predecessor).await?
             {
@@ -1305,10 +1305,12 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    /// Prunes expired `BirthAttempt` edges on `owner` using a keeper-witnessed lower bound.
+    /// Settles what a stopped birth attempt left on `owner`'s lineage manifest: finishes its link or unlink, and prunes
+    /// expired `BirthAttempt` edges using a keeper-witnessed lower bound.
     /// Does not invoke a keeper round when no `BirthAttempt` edge is present.
-    pub(crate) async fn prune_expired_birth_edges(&self, owner: Uuid) -> Result<()> {
+    pub(crate) async fn settle_birth_attempts(&self, owner: Uuid) -> Result<()> {
         let store = self.storage.store().as_ref();
+        lineage::settle_child_edit(store, owner).await?;
         let has_birth_attempt = lineage::lineage(store, owner)
             .await?
             .edges
@@ -1464,7 +1466,7 @@ impl Reclamation<'_> {
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let disposal = disposal(store, db).await?;
-        self.prune_expired_birth_edges(db).await?;
+        self.settle_birth_attempts(db).await?;
         settle_interrupted_births(store, db, matches!(disposal, Disposal::Disposing)).await?;
         let children = self.prune_settled_disposing_children(db).await?;
         let mut collected = self.collect_after_children(db, lost, head, log, disposal).await?;
@@ -2920,8 +2922,15 @@ impl Reclamation<'_> {
         let last_member = rooted.is_some();
         if let Some(parent) = parent {
             lineage::hold_disposing_child(store, parent, db_id).await?;
-            lineage::forget_child(store, parent, db_id).await?;
+            if !lineage::forget_child(store, parent, db_id).await? {
+                return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+            }
             lineage::close_edge(store, parent, db_id).await?;
+        }
+        // The verdict read the lineage before this. A birth attempt that outlived its edge could still have linked a child
+        // since, which nothing may do once the keys go.
+        if !lineage::spend(store, db_id).await? {
+            return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
         if !last_member {
             lineage_secrets::forget_birth(store, db_id).await?;

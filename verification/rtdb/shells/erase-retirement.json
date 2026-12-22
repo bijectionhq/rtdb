@@ -67,7 +67,7 @@
       ],
       "require": {
         "a parent drops a child hold only on that child's settled receipt": "(?s)fn prune_settled_disposing_children\\(.*?for child in lineage::disposing_children\\(store, parent\\)\\.await\\? \\{\\s*let result = async \\{\\s*if records\\.finish_disposal\\(child\\)\\.await\\?\\.is_some\\(\\) \\{\\s*lineage::release_disposing_child\\(store, parent, child\\)\\.await\\?;",
-        "disposal keeps its retirement membership from unlink through the settled receipt": "lineage::hold_disposing_child\\(store, parent, db_id\\)\\.await\\?;\\s*lineage::forget_child\\(store, parent, db_id\\)\\.await\\?;[\\s\\S]*?if let Some\\(parent\\) = parent && collection\\.disposal_settled\\(db_id\\)\\.await\\?\\.is_some\\(\\) \\{\\s*lineage::release_disposing_child\\(store, parent, db_id\\)\\.await\\?;"
+        "disposal keeps its retirement membership from unlink through the settled receipt": "lineage::hold_disposing_child\\(store, parent, db_id\\)\\.await\\?;\\s*if !lineage::forget_child\\(store, parent, db_id\\)\\.await\\? \\{[\\s\\S]*?if let Some\\(parent\\) = parent && collection\\.disposal_settled\\(db_id\\)\\.await\\?\\.is_some\\(\\) \\{\\s*lineage::release_disposing_child\\(store, parent, db_id\\)\\.await\\?;"
       }
     },
     {

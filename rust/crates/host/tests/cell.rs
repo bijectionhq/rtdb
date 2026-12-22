@@ -1117,7 +1117,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     let raw: Arc<UnitStore> = cell.objects();
     for object in raw.list(None).await.unwrap() {
         let key = object.key.to_string();
-        if names(&key) && !receipts.contains(&object.key) {
+        if names(&key) && !receipts.contains(&object.key) && !permanent_lineage(&key, successor) {
             left.push(format!("object {key}"));
         }
     }
@@ -2929,7 +2929,8 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
         for prefix in [format!("db/{}/", db.0), format!("collection/keeper-release/{}/", db.0.simple()),
             format!("collection/roots/{}", db.0.simple()), format!("~rtdb-v1/{}/", db.0.simple()),
             format!("lineage/{}/", db.0.simple()), format!("collection/claims/{}/", db.0.simple()), format!("collection/retired/{}/", db.0.simple())] {
-            assert_eq!(under(&cell, &prefix).await, Vec::<String>::new(), "nothing remains under {prefix}");
+            let left: Vec<String> = under(&cell, &prefix).await.into_iter().filter(|key| !permanent_lineage(key, db)).collect();
+            assert_eq!(left, Vec::<String>::new(), "nothing remains under {prefix}");
         }
     }
     assert!(uploads(&cell).await.is_empty(), "no uploaded object outlives the family");
@@ -2979,6 +2980,11 @@ async fn storage_disposal_state(cell: &Cell, node: &Node, db: Db) -> String {
     let pending_child = lineage.has_pending_child_edit();
     let retirements = disposal.segment_retirements(db.0).await.unwrap();
     format!("{db}: end {:?}, newest root {root:?}, archive {certified:?}, registered roots {roots}, final retirement {final_retirement}, {tombstones} tombstones, open fork edges {edges}, live children {children}, pending child edit {pending_child}, segment retirements {retirements:?}", end.recorded())
+}
+
+/// A finished disposal keeps the spent id, so it is never born again, and the custody pages an erase follows.
+fn permanent_lineage(key: &str, db: Db) -> bool {
+    key.strip_prefix(&format!("lineage/{}/", db.0.simple())).is_some_and(|rest| rest == "manifest" || rest.starts_with("history/"))
 }
 
 async fn under(cell: &Cell, prefix: &str) -> Vec<String> {
