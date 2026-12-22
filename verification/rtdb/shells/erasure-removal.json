@@ -10,10 +10,12 @@
         "rust/crates/writer/src/flush_cut.rs",
         "rust/crates/maintenance/src/derived_lane.rs",
         "rust/crates/maintenance/src/merge.rs",
-        "rust/crates/query-operators/src/spill.rs"
+        "rust/crates/query-operators/src/spill.rs",
+        "rust/crates/pgwire/src/copy.rs",
+        "rust/crates/pgwire/src/copy/transit.rs"
       ],
       "forbid": {
-        "a unit's plaintext reaches the local disk only in sealed scratch, so no erase leaves it in a file a crash kept": "NamedTempFile|tempfile::tempfile|\\bFile::create|OpenOptions|SealSource for std::fs::File"
+        "stored or copied plaintext reaches the local disk only in sealed scratch, so no erase leaves it in a file a crash kept": "NamedTempFile|tempfile::tempfile|\\bFile::create|OpenOptions|SealSource for std::fs::File"
       }
     },
     {

@@ -1,4 +1,3 @@
-use std::fs::File;
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::sync::Arc;
 use arrow_array::RecordBatch;
@@ -11,6 +10,7 @@ use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
 use rtdb_session::session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
 use rtdb_pg_codec::Format;
+use rtdb_scratch::{ScratchReader, ScratchRegion, ScratchWriter};
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
@@ -19,8 +19,6 @@ use tokio_util::sync::CancellationToken;
 use crate::error::{Step, cancelled, protocol};
 use crate::wire::{Frame, Writer};
 
-#[cfg(unix)]
-mod spool;
 mod stream_headers;
 mod transit;
 
@@ -185,7 +183,8 @@ impl AsRef<[u8]> for RetainedInput {
 enum CopyStorage {
     Empty,
     Retained(RetainedInput),
-    Spool(File),
+    /// Input past the memory limit, sealed under a key that this process never stores.
+    Spool(ScratchWriter),
 }
 
 pub(crate) struct CopyInput {
@@ -261,8 +260,7 @@ impl CopyInput {
         self.length = length;
         Ok(())
     }
-    pub async fn finish(mut self, session: &mut Session, host: &SessionHost, cancellation: &CancellationToken) -> Result<u64> {
-        if let CopyStorage::Spool(file) = &mut self.storage { file.flush().map_err(io_error)?; }
+    pub async fn finish(self, session: &mut Session, host: &SessionHost, cancellation: &CancellationToken) -> Result<u64> {
         if session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::COPY_IN_READ_ONLY_TX, "COPY is not allowed in a READ ONLY transaction")); }
         match self.format {
             CopyFormat::TransitJson | CopyFormat::TransitMsgpack => {
@@ -270,8 +268,8 @@ impl CopyInput {
                 let _scratch = host.memory().reserve(size.checked_mul(256).and_then(|n| n.checked_add(65_536)).ok_or_else(|| protocol("COPY allocation overflow"))?)?;
                 let owns_transaction = session.state().status() == TransactionStatus::Idle;
                 let mut file = match self.storage {
-                    CopyStorage::Spool(file) => file,
-                    _ => tempfile::tempfile().map_err(io_error)?,
+                    CopyStorage::Spool(spool) => reader(spool)?,
+                    _ => reader(spill(&[], &[])?)?,
                 };
                 let documents = transit::read(&mut file, self.format, size, owns_transaction, host.memory())?;
                 let count = documents.row_count() as u64;
@@ -315,17 +313,13 @@ impl CopyInput {
                         .map_err(copy_preflight_error)?;
                     return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
                 }
-                CopyStorage::Spool(file) => file,
-                CopyStorage::Empty => tempfile::tempfile().map_err(io_error)?,
+                CopyStorage::Spool(spool) => reader(spool)?,
+                CopyStorage::Empty => reader(spill(&[], &[])?)?,
             };
-            let spooled_length = file.metadata().map_err(io_error)?.len();
-            // SAFETY: the completed spool and any mapping expose the same immutable file.
-            let (batches, decoder) = unsafe { open_file(file, spooled_length, memory, |file, decoder| {
-                #[cfg(unix)]
-                { autocommit.then(|| spool::retained_ranges(file, length, &input, decoder)).flatten() }
-                #[cfg(not(unix))]
-                { let _ = (file, decoder); None::<fn(std::ops::Range<u64>) -> Option<Bytes>> }
-            }) }.map_err(copy_preflight_error)?;
+            // SAFETY: the callback supplies no view.
+            let (batches, decoder) = unsafe {
+                open_file(file, length, memory, |_, _| None::<fn(std::ops::Range<u64>) -> Option<Bytes>>)
+            }.map_err(copy_preflight_error)?;
             return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
         }
         let mut file = match storage {
@@ -349,28 +343,17 @@ impl CopyInput {
                         Err(_) => {}
                     }
                 }
-                let mut file = spill(retained.as_ref(), &[])?;
-                file.flush().map_err(io_error)?;
-                file
+                reader(spill(retained.as_ref(), &[])?)?
             }
-            CopyStorage::Spool(file) => file,
-            CopyStorage::Empty => tempfile::tempfile().map_err(io_error)?,
+            CopyStorage::Spool(spool) => reader(spool)?,
+            CopyStorage::Empty => reader(spill(&[], &[])?)?,
         };
         let mut headers = StreamHeaders::default();
-        let spooled_length = file.metadata().map_err(io_error)?.len();
-        let bound = stream_decoder_bound(&mut file, spooled_length, memory, |offset, prefix, metadata| {
+        let bound = stream_decoder_bound(&mut file, length, memory, |offset, prefix, metadata| {
             headers.retain(offset, prefix, metadata);
         }).map_err(copy_preflight_error)?;
         let decoder = memory.reserve(bound)?;
         file.seek(SeekFrom::Start(0)).map_err(io_error)?;
-        #[cfg(unix)]
-        if autocommit {
-            // SAFETY: this method consumed the only writer and will use its descriptor only for reads and seeks.
-            if let Some(retain) = unsafe { spool::retained_ranges(&file, length, &input, &decoder) } {
-                let batches = rtdb_format::ipc::ArrowStream::from_reader_with_retained_ranges(headers.replay(file), None, retain)?;
-                return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
-            }
-        }
         let batches = rtdb_format::ipc::ArrowStream::from_reader(headers.replay(file), None)?;
         Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input })
     }
@@ -392,11 +375,17 @@ impl CopyInput {
     }
 }
 
-fn spill(prefix: &[u8], bytes: &[u8]) -> Result<File> {
-    let mut file = tempfile::tempfile().map_err(io_error)?;
-    file.write_all(prefix).map_err(io_error)?;
-    file.write_all(bytes).map_err(io_error)?;
-    Ok(file)
+/// Starts the spool of one COPY. `CopyInput::limit` bounds it, and its blocks reach the disk only sealed: the rows of
+/// a COPY may be erased later, and nothing would clear them from a file's freed blocks.
+fn spill(prefix: &[u8], bytes: &[u8]) -> Result<ScratchWriter> {
+    let mut spool = ScratchRegion::new(u64::MAX).and_then(|region| region.create()).map_err(io_error)?;
+    spool.write_all(prefix).map_err(io_error)?;
+    spool.write_all(bytes).map_err(io_error)?;
+    Ok(spool)
+}
+
+fn reader(spool: ScratchWriter) -> Result<ScratchReader> {
+    spool.finish().and_then(|file| file.open()).map_err(io_error)
 }
 
 fn copy_preflight_error(error: CopyInputError) -> Anomaly {
@@ -414,25 +403,21 @@ mod tests {
     use super::{
         COPY_STREAM_END, COPY_CHUNK_BYTES, COPY_INPUT_SCRATCH_BYTES, COPY_RETAINED_STREAM_BYTES,
         CopyStreamEncoder, CopyFormat, CopyInput, CopyStorage, Cursor, Frame, MemoryBudget,
-        RecordBatch, Seek, SeekFrom, Write, Writer,
-        arrow_output_error, copy_output_size, send_copy_arrow, stream_decoder_bound,
+        RecordBatch, Writer,
+        arrow_output_error, copy_output_size, send_copy_arrow, spill, stream_decoder_bound,
     };
     use rtdb_value::value::Value;
-    use std::io::Read;
     use std::sync::Arc;
-    use tempfile::NamedTempFile;
 
     fn append(copy: &mut CopyInput, bytes: &[u8]) -> rtdb_value::error::Result<()> {
         copy.append_bytes(bytes, copy.checked_length(bytes.len())?)
     }
 
     fn spool_bytes(copy: &mut CopyInput) -> Option<Vec<u8>> {
-        let CopyStorage::Spool(file) = &mut copy.storage else { return None; };
-        let position = file.stream_position().unwrap();
-        file.rewind().unwrap();
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).unwrap();
-        file.seek(SeekFrom::Start(position)).unwrap();
+        if !matches!(copy.storage, CopyStorage::Spool(_)) { return None; }
+        let CopyStorage::Spool(spool) = std::mem::replace(&mut copy.storage, CopyStorage::Empty) else { unreachable!() };
+        let bytes = spool.finish().unwrap().read_all().unwrap();
+        copy.storage = CopyStorage::Spool(spill(&bytes, &[]).unwrap());
         Some(bytes)
     }
 
@@ -453,9 +438,8 @@ mod tests {
 
     #[test]
     fn malformed_arrow_lengths_are_rejected_before_large_allocation() {
-        let memory = MemoryBudget::new(1 << 20); let mut file = NamedTempFile::new().unwrap();
-        file.write_all(&(-1i32).to_le_bytes()).unwrap(); file.write_all(&i32::MAX.to_le_bytes()).unwrap();
-        let mut input = file.reopen().unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let mut input = Cursor::new([(-1i32).to_le_bytes(), i32::MAX.to_le_bytes()].concat());
         assert!(stream_decoder_bound(&mut input, 8, &memory, |_, _, _| {}).is_err());
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -667,28 +651,26 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn large_spools_map_one_record_window_and_fall_back_while_it_is_retained() {
+    fn a_large_input_reaches_the_disk_only_sealed_and_decodes_from_there() {
         for format in [CopyFormat::ArrowFile, CopyFormat::ArrowStream] {
             let memory = MemoryBudget::new(1 << 23);
             let (bytes, expected) = arrow_input(format, COPY_RETAINED_STREAM_BYTES / 2 + 64, 2);
             let table = rtdb_value::id::TableRef::new("public", "docs");
             let mut copy = CopyInput::new(table, format, &memory, bytes.len() as u64, true).unwrap();
             append(&mut copy, &bytes).unwrap();
-            assert!(matches!(&copy.storage, CopyStorage::Spool(_)));
+            let CopyStorage::Spool(spool) = std::mem::replace(&mut copy.storage, CopyStorage::Empty) else {
+                panic!("the input passes the memory limit")
+            };
+            let file = spool.finish().unwrap();
+            let stored = std::fs::read(file.path()).unwrap();
+            assert!(stored.len() > bytes.len());
+            assert!(!stored.windows(32).any(|window| window == [42; 32]), "a row's bytes reached the disk");
+            copy.storage = CopyStorage::Spool(spill(&file.read_all().unwrap(), &[]).unwrap());
             let mut reader = copy.arrow_reader(&memory, true).unwrap();
-            let charge = reader._decoder.bytes();
-            let first = reader.batches.next().unwrap().unwrap();
-            let second = reader.batches.next().unwrap().unwrap();
-            assert_eq!(first, expected);
-            assert_eq!(second, expected);
-            assert!(reader.batches.next().is_none());
+            assert_eq!(reader.batches.by_ref().collect::<rtdb_value::error::Result<Vec<_>>>().unwrap(), [expected.clone(), expected]);
             drop(reader);
-            assert_eq!(memory.used_bytes(), charge);
-            drop(first);
             assert_eq!(memory.used_bytes(), 0);
-            assert_eq!(second, expected);
         }
     }
 

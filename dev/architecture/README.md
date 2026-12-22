@@ -373,7 +373,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections, and `rtdb-identity::ingress` to admit the cell ingress's client certificates.
 `rtdb-grpc` uses `rtdb-net` for the streams its HTTP/2 listener accepts and `rtdb-database` for their answer-egress fence.
 `rtdb-xtdb-wire` owns the passive Transit codec.
-`rtdb-pgwire` uses `rtdb-xtdb-wire` for Transit, `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams; it terminates no TLS and declines an SSLRequest.
+`rtdb-pgwire` uses `rtdb-xtdb-wire` for Transit, `rtdb-pg-codec` for PostgreSQL values `rtdb-net` for streams and `rtdb-scratch` for the sealed spool of a COPY; it terminates no TLS and declines an SSLRequest.
 
 ## 10. Roots
 

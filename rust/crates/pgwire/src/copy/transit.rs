@@ -1,5 +1,4 @@
-use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -37,7 +36,7 @@ impl TransitDocuments {
 }
 
 pub(super) fn read(
-    file: &mut File, format: CopyFormat, size: usize, owns_transaction: bool, memory: &Arc<MemoryBudget>,
+    file: &mut (impl Read + Seek), format: CopyFormat, size: usize, owns_transaction: bool, memory: &Arc<MemoryBudget>,
 ) -> Result<TransitDocuments> {
     {
         let mut pages = DocumentPages::default();
@@ -70,7 +69,7 @@ pub(super) fn read(
 }
 
 fn visit(
-    file: &mut File, format: CopyFormat, size: usize, consume: impl FnMut(Value) -> Result<ControlFlow<()>>,
+    file: &mut (impl Read + Seek), format: CopyFormat, size: usize, consume: impl FnMut(Value) -> Result<ControlFlow<()>>,
 ) -> Result<ControlFlow<()>> {
     file.seek(SeekFrom::Start(0)).map_err(io_error)?;
     let reader = BufReader::new(file);
@@ -188,7 +187,7 @@ fn compatible(ty: &LogicalType) -> bool {
 mod tests {
     use super::*;
     use rtdb_xtdb_wire::{TransitValue as T, wire as transit};
-    use std::io::Write;
+    use std::io::Cursor;
 
     const FORMATS: [CopyFormat; 2] = [CopyFormat::TransitJson, CopyFormat::TransitMsgpack];
 
@@ -201,9 +200,7 @@ mod tests {
     }
 
     fn read_bytes(bytes: &[u8], format: CopyFormat, owns_transaction: bool, memory: &Arc<MemoryBudget>) -> Result<TransitDocuments> {
-        let mut file = tempfile::tempfile().unwrap();
-        file.write_all(bytes).unwrap();
-        read(&mut file, format, bytes.len(), owns_transaction, memory)
+        read(&mut Cursor::new(bytes), format, bytes.len(), owns_transaction, memory)
     }
 
     #[test]

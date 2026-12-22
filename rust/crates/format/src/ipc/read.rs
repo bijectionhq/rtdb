@@ -760,7 +760,6 @@ fn prepare_block(block: &arrow_ipc::Block, bytes: Buffer, schema: &Schema, dicti
 
 enum StreamInput<R> {
     Reader(R),
-    Ranges(Box<dyn RetainedReader>),
     Retained { bytes: Bytes, position: usize },
 }
 
@@ -768,22 +767,8 @@ impl<R: Read> StreamInput<R> {
     fn next_message(&mut self, alignment: usize) -> Result<Option<(Cow<'_, [u8]>, Buffer)>> {
         match self {
             Self::Reader(reader) => {
-                let Some((metadata, length, _)) = read_message_header(reader)? else { return Ok(None); };
+                let Some((metadata, length)) = read_message_header(reader)? else { return Ok(None); };
                 Ok(Some((Cow::Owned(metadata), read_message_body(reader, length)?)))
-            }
-            Self::Ranges(reader) => {
-                let Some((metadata, length, record)) = read_message_header(reader.as_mut())? else { return Ok(None); };
-                if record && length != 0 {
-                    let start = reader.stream_position().map_err(invalid)?;
-                    if let Ok(start) = usize::try_from(start) && let Some(end) = start.checked_add(length) {
-                        if let Some(body) = reader.block_slice(start..end, true, alignment)? {
-                            reader.seek(SeekFrom::Start(end as u64)).map_err(invalid)?;
-                            return Ok(Some((Cow::Owned(metadata), body)));
-                        }
-                    }
-                }
-                let body = read_message_body(reader.as_mut(), length)?;
-                Ok(Some((Cow::Owned(metadata), body)))
             }
             Self::Retained { bytes, position } => {
                 if *position == bytes.len() { return Ok(None); }
@@ -824,15 +809,6 @@ impl ArrowStream<Cursor<Arc<[u8]>>> {
     /// The caller retains the decoder reservation as in [`Self::from_reader`].
     pub fn from_bytes(bytes: Bytes, projection: Option<Vec<usize>>) -> Result<Self> {
         Self::from_input(StreamInput::Retained { bytes, position: 0 }, projection)
-    }
-
-    /// Offers retained bytes for record bodies. A supplied range must match the reader and own its allocation charge.
-    pub fn from_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
-        reader: R, projection: Option<Vec<usize>>,
-        mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
-    ) -> Result<Self> {
-        let retain = move |_: &mut R, range| Ok(retain(range));
-        Self::from_input(StreamInput::Ranges(Box::new(RangeReader { reader: StreamReader(reader), retain })), projection)
     }
 }
 impl<R: Read> ArrowStream<R> {
@@ -898,15 +874,14 @@ pub(super) fn slice_message_prefix(bytes: &[u8], position: &mut usize) -> Result
     Ok(prefix)
 }
 
-fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize, bool)>> {
+fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize)>> {
     let Some(prefix) = read_message_prefix(reader).map_err(invalid)? else { return Ok(None); };
     let length = prefix.metadata_length;
     if length == 0 { return Ok(None); }
     let mut metadata = vec![0; usize::try_from(length).map_err(invalid)?]; reader.read_exact(&mut metadata).map_err(invalid)?;
     let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
     let length = usize::try_from(message.bodyLength()).map_err(invalid)?;
-    let record = message.header_type() == arrow_ipc::MessageHeader::RecordBatch;
-    Ok(Some((metadata, length, record)))
+    Ok(Some((metadata, length)))
 }
 
 fn read_message_body(reader: &mut (impl Read + ?Sized), length: usize) -> Result<Buffer> {
