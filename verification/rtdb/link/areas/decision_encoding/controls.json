@@ -1,0 +1,37 @@
+[
+  {
+    "name": "adds_and_condition_adds_swapped",
+    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "find": "many_layout(adds) + many_layout(condition_adds)",
+    "replace": "many_layout(condition_adds) + many_layout(adds)",
+    "theorem": "link_applied_layout"
+  },
+  {
+    "name": "key_unframed",
+    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "find": "binding + framed_layout(key) + outcome",
+    "replace": "binding + key + outcome",
+    "theorem": "link_statement_layout"
+  },
+  {
+    "name": "list_uncounted",
+    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "find": "count_layout(items.len()) + joined_layout(items)",
+    "replace": "joined_layout(items)",
+    "theorem": "link_many_layout"
+  },
+  {
+    "name": "refusal_tagged_applied",
+    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "find": "tagged_layout(2u8, seq![class])",
+    "replace": "tagged_layout(1u8, seq![class])",
+    "theorem": "link_refused_layout"
+  },
+  {
+    "name": "two_kinds_share_a_tag",
+    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "find": "ValueKind::Decimal => 12u8",
+    "replace": "ValueKind::Decimal => 11u8",
+    "theorem": "link_kind_layout"
+  }
+]

@@ -2555,9 +2555,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `decided_once` (new area, 4 controls), `receipt_visibility`, `receipt_lifetime` and `retry_identity` (shared files), Lean `RTDB.Core.DecidedOnce` (comment only), `cargo test --locked -p rtdb-tx -p rtdb-fold-persisted -p rtdb-writer`. Nothing was compiled or run.
 - verify(recovery): `Protected`'s masking fields (`raised`, `bounded`, `park`) come from the writer's `admits_masking` decision in `durable_roots::ColdImage::of` (`NativeOpening.ColdImageAdmits`, `Protected.ofColdImage`).
   Nothing was proved. Owes `lake build RTDB.System.Multi.NativeOpening`.
-- verify(evidence): a decision commitment binds every field it is given (Lean `RTDB.Transaction.DecisionEncoding`), over byte primitives with Verus contracts (`submit/decision/framing.rs`).
-  Owes `lake build RTDB.Transaction.DecisionEncoding`, the area `header_commitment` with the controls `decision_part_unframed` and `decision_tag_dropped`, and `cargo test --locked -p rtdb-typed decision`. The bytes hashed are unchanged.
-  Nothing was compiled, proved or run. Risk: the mutual recursion of `Value.sep`, `Values.sep` and `Fields.sep`.
 - fix(recovery, cold): an export ships the cold archive, from the roots and from the suffix records that install a manifest.
   Nothing was compiled, proved or run. Owes the `image_export` and `pipeline::fork::import` tests of `rtdb-writer`, first `an_image_ships_the_archive_and_its_replacement_holds_every_archived_version`, the `rtdb-erasure` collection tests and the `recovery-certificate` shell gate. The export closure has a source rule and no Verus contract: its body reads streams and storage.
 - refactor(value)!: one comparison semantics for every family (774c88df3b). URIs order by the normal form of their equality (`UriParts::compare`); a local time beside an instant compares by its session-zone place for `=` too (`compare_operand`, `compare_scalar` deleted). Nothing was compiled, proved or run.
@@ -2620,3 +2617,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - fix(lineage): a finished disposal leaves the database's lineage manifest as a permanent tombstone, and a birth asks whether a disposal was ever admitted, not whether its temporary tombstone is still there.
   Unrun: `an_id_whose_disposal_finished_is_never_born_again`, the `placed-ever` shell and its mutants in `shell_tests/storage.py`.
+- verify(evidence): a decision commitment binds every field it is given. `encoding` has a contract stating its whole byte layout, linked to the Lean grammar `RTDB.Transaction.DecisionEncoding`.
+  Owes `lake build RTDB.Transaction.DecisionEncoding`, the new Verus area `decision_encoding` (8 controls), the new link area of the same name (`python3 verification/rtdb/link/run.py --area decision_encoding`, 5 controls), the areas `header_commitment` and `retained_watch_ack`, and `cargo test --locked -p rtdb-typed decision`. The bytes hashed are meant to be unchanged.
+  Nothing was compiled, proved or run. Risks: termination of `payload` and `put_value` through a list and a record, the sequence equality at the end of `encoding`, and the mutual recursion of `Value.sep`.

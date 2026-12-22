@@ -1,0 +1,788 @@
+//! Which bytes of a decision its commitment hashes, and in which order.
+//!
+//! Every function here states the exact bytes it appends. The `*_layout` functions are those of Lean
+//! `RTDB.Transaction.DecisionEncoding`, which proves that no two decisions share a string, and the link area
+//! `decision_encoding` compares the two. The Verus area is `decision_encoding`.
+
+#![allow(unexpected_cfgs)]
+
+use crate::fence::{FenceState, FenceValue};
+use crate::submit::{
+    AddResult, BoundGroup, Branch, DeadlineMinimumArm, Evidence, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited, TypedValue,
+};
+use rtdb_history::row_deadline::Armed;
+use rtdb_value::hash::Digest;
+use super::{framing::Framing, leaf};
+#[cfg(verus_keep_ghost)]
+use super::framing::{count_layout, framed_layout, half, word};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The kind of a recorded refusal. The commitment binds the kind. The details a refusal's reason adds to it, such as the
+/// bound a capacity refusal names, are not bound.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum RefusalClass {
+    OutsideEarly,
+    OutsideLate,
+    ClockExhausted,
+    Capacity,
+    Fence,
+    SourcesRetired,
+}
+
+/// A recorded outcome, as its commitment binds it. The frame header beside the commitment signs the cut and its time.
+pub enum Outcome<'a> {
+    /// `Evidence::Applied` with the encoded write admission the decision committed.
+    Applied { evidence: &'a Evidence, admission: Option<&'a [u8]> },
+    Refused(RefusalClass),
+}
+
+/// What the commitment binds besides the receipt key and the outcome.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Eq, PartialEq))]
+pub struct Binding {
+    /// Drawn at random by the writer. Whoever knows it can test guesses of an erased outcome.
+    pub salt: [u8; 32],
+    /// The digest of the wire request that was decided. The caller computes the same digest of what it sent
+    /// (`rtdb_adapter_api::evidence::request`).
+    pub request: Digest,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// The first byte of a value, which says what follows it.
+pub enum ValueKind {
+    Null, Bool, Int64, Float64, Utf8, Binary, Timestamp, Id, Vector, Point, List, Struct, Decimal, Geometry,
+}
+
+pub open spec fn kind_layout(kind: ValueKind) -> u8 {
+    match kind {
+        ValueKind::Null => 0u8,
+        ValueKind::Bool => 1u8,
+        ValueKind::Int64 => 2u8,
+        ValueKind::Float64 => 3u8,
+        ValueKind::Utf8 => 4u8,
+        ValueKind::Binary => 5u8,
+        ValueKind::Timestamp => 6u8,
+        ValueKind::Id => 7u8,
+        ValueKind::Vector => 8u8,
+        ValueKind::Point => 9u8,
+        ValueKind::List => 10u8,
+        ValueKind::Struct => 11u8,
+        ValueKind::Decimal => 12u8,
+        ValueKind::Geometry => 13u8,
+    }
+}
+
+pub open spec fn tagged_layout(tag: u8, rest: Seq<u8>) -> Seq<u8> {
+    seq![tag] + rest
+}
+
+pub open spec fn joined_layout(items: Seq<Seq<u8>>) -> Seq<u8>
+    decreases items.len(),
+{
+    if items.len() == 0 {
+        Seq::empty()
+    } else {
+        items[0] + joined_layout(items.drop_first())
+    }
+}
+
+pub open spec fn many_layout(items: Seq<Seq<u8>>) -> Seq<u8> {
+    count_layout(items.len()) + joined_layout(items)
+}
+
+pub open spec fn option_layout(item: Option<Seq<u8>>) -> Seq<u8> {
+    match item {
+        None => tagged_layout(0u8, Seq::empty()),
+        Some(item) => tagged_layout(1u8, item),
+    }
+}
+
+pub open spec fn field_layout(name: Seq<u8>, value: Seq<u8>) -> Seq<u8> {
+    framed_layout(name) + value
+}
+
+pub open spec fn address_layout(schema: Seq<u8>, table: Seq<u8>, key: Seq<u8>, role: Seq<u8>) -> Seq<u8> {
+    framed_layout(schema) + framed_layout(table) + framed_layout(key) + framed_layout(role)
+}
+
+pub open spec fn group_layout(schema: Seq<u8>, table: Seq<u8>, index: Seq<u8>, scope: Seq<Seq<u8>>) -> Seq<u8> {
+    framed_layout(schema) + framed_layout(table) + framed_layout(index) + many_layout(scope)
+}
+
+pub open spec fn deadline_layout(ordinal: Seq<u8>, address: Seq<u8>, armed: Option<Seq<u8>>, minimum: u8) -> Seq<u8> {
+    ordinal + address + option_layout(armed) + seq![minimum]
+}
+
+pub open spec fn cancelled_layout(ordinal: Seq<u8>, address: Seq<u8>, armed: Seq<u8>) -> Seq<u8> {
+    ordinal + address + armed
+}
+
+pub open spec fn applied_layout(
+    batch: Seq<u8>, adds: Seq<Seq<u8>>, condition_adds: Seq<Seq<u8>>, row_deadlines: Seq<Seq<u8>>, cancelled: Seq<Seq<u8>>,
+    erasures: Seq<Seq<u8>>, fit_denials: Seq<Seq<u8>>, fences: Seq<Seq<u8>>, admission: Option<Seq<u8>>,
+) -> Seq<u8> {
+    tagged_layout(1u8, batch + many_layout(adds) + many_layout(condition_adds) + many_layout(row_deadlines)
+        + many_layout(cancelled) + many_layout(erasures) + many_layout(fit_denials) + many_layout(fences)
+        + option_layout(admission))
+}
+
+pub open spec fn refused_layout(class: u8) -> Seq<u8> {
+    tagged_layout(2u8, seq![class])
+}
+
+pub open spec fn statement_layout(binding: Seq<u8>, key: Seq<u8>, outcome: Seq<u8>) -> Seq<u8> {
+    binding + framed_layout(key) + outcome
+}
+
+// What each part of the production types contributes to the layouts above.
+
+/// The first `n` items of a list, each by its own bytes.
+pub open spec fn each<T>(items: Seq<T>, one: spec_fn(T) -> Seq<u8>, n: nat) -> Seq<Seq<u8>> {
+    Seq::new(n, |i: int| one(items[i]))
+}
+
+pub open spec fn all<T>(items: Seq<T>, one: spec_fn(T) -> Seq<u8>) -> Seq<Seq<u8>> {
+    each(items, one, items.len())
+}
+
+pub open spec fn class_code(class: RefusalClass) -> u8 {
+    match class {
+        RefusalClass::OutsideEarly => 1u8,
+        RefusalClass::OutsideLate => 2u8,
+        RefusalClass::ClockExhausted => 3u8,
+        RefusalClass::Capacity => 4u8,
+        RefusalClass::Fence => 5u8,
+        RefusalClass::SourcesRetired => 6u8,
+    }
+}
+
+pub open spec fn branch_code(branch: Branch) -> u8 {
+    match branch { Branch::Primary => 0u8, Branch::Alternative => 1u8 }
+}
+
+pub open spec fn minimum_code(minimum: Option<DeadlineMinimumArm>) -> u8 {
+    match minimum {
+        None => 0u8,
+        Some(DeadlineMinimumArm::Absolute) => 1u8,
+        Some(DeadlineMinimumArm::CommitRelative) => 2u8,
+    }
+}
+
+pub open spec fn add_bytes() -> spec_fn(AddResult) -> Seq<u8> {
+    |add: AddResult| half(add.mutation_ordinal) + word(add.effective_delta as u64)
+}
+
+pub open spec fn address_bytes(address: RowDeadlineAddress) -> Seq<u8> {
+    address_layout(
+        leaf::text_bytes(address.key.table.schema), leaf::text_bytes(address.key.table.table), leaf::row_key_bytes(address.key.bytes),
+        leaf::text_bytes(address.role),
+    )
+}
+
+pub open spec fn armed_bytes(armed: Armed) -> Seq<u8> {
+    word(armed.at_micros as u64) + leaf::event_bytes(armed.event_id)
+}
+
+pub open spec fn edited_bytes() -> spec_fn(RowDeadlineEdited) -> Seq<u8> {
+    |edited: RowDeadlineEdited| deadline_layout(
+        half(edited.mutation_ordinal), address_bytes(edited.address),
+        match edited.armed { None => None, Some(armed) => Some(armed_bytes(armed)) }, minimum_code(edited.minimum_arm),
+    )
+}
+
+pub open spec fn cancelled_bytes() -> spec_fn(RowDeadlineCancelled) -> Seq<u8> {
+    |ended: RowDeadlineCancelled| cancelled_layout(half(ended.mutation_ordinal), address_bytes(ended.address), armed_bytes(ended.armed))
+}
+
+pub open spec fn erasure_bytes() -> spec_fn([u8; 16]) -> Seq<u8> {
+    |erasure: [u8; 16]| erasure@
+}
+
+pub open spec fn fence_value(value: FenceValue) -> u64 {
+    match value { FenceValue::At(at) => leaf::raised_value(at), FenceValue::Sealed => 0u64 }
+}
+
+pub open spec fn fence_bytes() -> spec_fn(FenceState) -> Seq<u8> {
+    |state: FenceState| state.fence.namespace.0@ + leaf::fence_key_bytes(state.fence.key) + word(fence_value(state.value))
+        + word(state.raised_at.0)
+}
+
+pub open spec fn single_bytes() -> spec_fn(leaf::Single) -> Seq<u8> {
+    |value: leaf::Single| half(leaf::single_bits(value))
+}
+
+pub open spec fn kind_of(value: TypedValue) -> ValueKind {
+    match value {
+        TypedValue::Null => ValueKind::Null,
+        TypedValue::Bool(_) => ValueKind::Bool,
+        TypedValue::Int64(_) => ValueKind::Int64,
+        TypedValue::Float64(_) => ValueKind::Float64,
+        TypedValue::Utf8(_) => ValueKind::Utf8,
+        TypedValue::Binary(_) => ValueKind::Binary,
+        TypedValue::Timestamp(_) => ValueKind::Timestamp,
+        TypedValue::Id(_) => ValueKind::Id,
+        TypedValue::Vector(_) => ValueKind::Vector,
+        TypedValue::Point { .. } => ValueKind::Point,
+        TypedValue::List(_) => ValueKind::List,
+        TypedValue::Struct(_) => ValueKind::Struct,
+        TypedValue::Decimal { .. } => ValueKind::Decimal,
+        TypedValue::Geometry(_) => ValueKind::Geometry,
+    }
+}
+
+/// A value's bytes after its kind.
+pub open spec fn payload(value: TypedValue) -> Seq<u8>
+    decreases value, 0nat,
+{
+    match value {
+        TypedValue::Null => Seq::empty(),
+        TypedValue::Bool(value) => seq![if value { 1u8 } else { 0u8 }],
+        TypedValue::Int64(value) => word(value as u64),
+        TypedValue::Float64(value) => word(leaf::double_bits(value)),
+        TypedValue::Utf8(value) => framed_layout(leaf::text_bytes(value)),
+        TypedValue::Binary(value) => framed_layout(value@),
+        TypedValue::Timestamp(value) => word(value as u64),
+        TypedValue::Id(value) => framed_layout(value@),
+        TypedValue::Vector(values) => many_layout(all(values@, single_bytes())),
+        TypedValue::Point { lon, lat } => word(leaf::double_bits(lon)) + word(leaf::double_bits(lat)),
+        TypedValue::List(items) => many_layout(items_bytes(items, items@.len())),
+        TypedValue::Struct(fields) => many_layout(fields_bytes(fields, leaf::field_count(fields))),
+        TypedValue::Decimal { scale, unscaled } =>
+            seq![scale] + word(((unscaled as u128) >> 64u128) as u64) + word(unscaled as u64),
+        TypedValue::Geometry(value) => framed_layout(value@),
+    }
+}
+
+/// The first `n` values of a list.
+pub open spec fn items_bytes(items: Vec<TypedValue>, n: nat) -> Seq<Seq<u8>>
+    decreases items, n,
+{
+    if n == 0 || n > items@.len() {
+        Seq::empty()
+    } else {
+        items_bytes(items, (n - 1) as nat).push(value_bytes(items@[n - 1]))
+    }
+}
+
+/// The first `n` fields of a record, in the order of their names.
+pub open spec fn fields_bytes(fields: leaf::Fields, n: nat) -> Seq<Seq<u8>>
+    decreases fields, n,
+{
+    if n == 0 || n > leaf::field_count(fields) {
+        Seq::empty()
+    } else {
+        fields_bytes(fields, (n - 1) as nat).push(
+            field_layout(leaf::text_bytes(leaf::field_name(fields, n - 1)), value_bytes(leaf::field_value(fields, n - 1))),
+        )
+    }
+}
+
+/// A value's kind, then the rest.
+pub open spec fn value_bytes(value: TypedValue) -> Seq<u8>
+    decreases value, 1nat,
+{
+    tagged_layout(kind_layout(kind_of(value)), payload(value))
+}
+
+pub open spec fn group_bytes() -> spec_fn(BoundGroup) -> Seq<u8> {
+    |group: BoundGroup| group_layout(
+        leaf::text_bytes(group.table.schema), leaf::text_bytes(group.table.name), leaf::text_bytes(group.index),
+        items_bytes(group.scope, group.scope@.len()),
+    )
+}
+
+/// Whether the evidence is an applied batch's, the only evidence a commitment names.
+pub open spec fn is_recorded(outcome: Outcome<'_>) -> bool {
+    match outcome { Outcome::Applied { evidence, .. } => *evidence is Applied, Outcome::Refused(_) => true }
+}
+
+pub open spec fn outcome_bytes(outcome: Outcome<'_>) -> Seq<u8> {
+    match outcome {
+        Outcome::Applied { evidence, admission } => match *evidence {
+            Evidence::Applied {
+                head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences,
+            } => applied_layout(
+                seq![branch_code(branch)] + batch_digest@, all(adds@, add_bytes()), all(condition_adds@, add_bytes()),
+                all(row_deadlines@, edited_bytes()), all(cancelled@, cancelled_bytes()), all(erasures@, erasure_bytes()),
+                all(fit_denials@, group_bytes()), all(fences@, fence_bytes()),
+                match admission { None => None, Some(admission) => Some(admission@) },
+            ),
+            _ => Seq::empty(),
+        },
+        Outcome::Refused(class) => refused_layout(class_code(class)),
+    }
+}
+
+pub open spec fn statement(binding: Binding, key: Seq<u8>, outcome: Outcome<'_>) -> Seq<u8> {
+    statement_layout(binding.salt@ + binding.request@, key, outcome_bytes(outcome))
+}
+
+pub proof fn joined_push(items: Seq<Seq<u8>>, item: Seq<u8>)
+    ensures joined_layout(items.push(item)) == joined_layout(items) + item,
+    decreases items.len(),
+{
+    let more = items.push(item);
+    if items.len() == 0 {
+        assert(more.drop_first() =~= Seq::<Seq<u8>>::empty());
+        assert(joined_layout(more.drop_first()) =~= Seq::<u8>::empty());
+        assert(joined_layout(more) =~= joined_layout(items) + item);
+    } else {
+        assert(more.drop_first() =~= items.drop_first().push(item));
+        joined_push(items.drop_first(), item);
+        assert(joined_layout(more) =~= joined_layout(items) + item);
+    }
+}
+
+/// One more item of a list adds its bytes at the end.
+pub proof fn each_push<T>(items: Seq<T>, one: spec_fn(T) -> Seq<u8>, n: nat)
+    ensures joined_layout(each(items, one, n + 1)) == joined_layout(each(items, one, n)) + one(items[n as int]),
+{
+    assert(each(items, one, n + 1) =~= each(items, one, n).push(one(items[n as int])));
+    joined_push(each(items, one, n), one(items[n as int]));
+}
+
+proof fn items_len(items: Vec<TypedValue>, n: nat)
+    requires n <= items@.len(),
+    ensures items_bytes(items, n).len() == n,
+    decreases n,
+{
+    if n > 0 { items_len(items, (n - 1) as nat); }
+}
+
+proof fn fields_len(fields: leaf::Fields, n: nat)
+    requires n <= leaf::field_count(fields),
+    ensures fields_bytes(fields, n).len() == n,
+    decreases n,
+{
+    if n > 0 { fields_len(fields, (n - 1) as nat); }
+}
+}
+
+impl RefusalClass {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == class_code(self)))]
+    fn code(self) -> u8 {
+        match self {
+            Self::OutsideEarly => 1,
+            Self::OutsideLate => 2,
+            Self::ClockExhausted => 3,
+            Self::Capacity => 4,
+            Self::Fence => 5,
+            Self::SourcesRetired => 6,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, add_bytes()))))]
+fn put_adds(to: &mut Framing, items: &[AddResult]) {
+    to.count(items.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, add_bytes(), 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, add_bytes(), i as nat)),
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        let add = &items[i];
+        to.half(add.mutation_ordinal);
+        to.word(add.effective_delta as u64);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            each_push(items@, add_bytes(), i as nat);
+            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, add_bytes(), i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, add_bytes()))); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + address_bytes(*address)))]
+fn put_address(to: &mut Framing, address: &RowDeadlineAddress) {
+    to.bytes(leaf::text(&address.key.table.schema));
+    to.bytes(leaf::text(&address.key.table.table));
+    to.bytes(leaf::row_key(&address.key.bytes));
+    to.bytes(leaf::text(&address.role));
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + address_bytes(*address)); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + armed_bytes(*armed)))]
+fn put_armed(to: &mut Framing, armed: &Armed) {
+    to.word(armed.at_micros as u64);
+    to.fixed(leaf::event(&armed.event_id));
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + armed_bytes(*armed)); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + edited_bytes()(*edited)))]
+fn put_edited(to: &mut Framing, edited: &RowDeadlineEdited) {
+    to.half(edited.mutation_ordinal);
+    put_address(to, &edited.address);
+    match &edited.armed {
+        None => to.tag(0),
+        Some(armed) => {
+            to.tag(1);
+            put_armed(to, armed);
+        }
+    }
+    to.tag(match &edited.minimum_arm {
+        None => 0,
+        Some(DeadlineMinimumArm::Absolute) => 1,
+        Some(DeadlineMinimumArm::CommitRelative) => 2,
+    });
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + edited_bytes()(*edited)); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, edited_bytes()))))]
+fn put_deadlines(to: &mut Framing, items: &[RowDeadlineEdited]) {
+    to.count(items.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), i as nat)),
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        put_edited(to, &items[i]);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            each_push(items@, edited_bytes(), i as nat);
+            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, edited_bytes()))); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, cancelled_bytes()))))]
+fn put_cancelled(to: &mut Framing, items: &[RowDeadlineCancelled]) {
+    to.count(items.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), i as nat)),
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        let ended = &items[i];
+        to.half(ended.mutation_ordinal);
+        put_address(to, &ended.address);
+        put_armed(to, &ended.armed);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            each_push(items@, cancelled_bytes(), i as nat);
+            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, cancelled_bytes()))); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, erasure_bytes()))))]
+fn put_erasures(to: &mut Framing, items: &[[u8; 16]]) {
+    to.count(items.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, erasure_bytes(), 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, erasure_bytes(), i as nat)),
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        to.fixed(&items[i]);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            each_push(items@, erasure_bytes(), i as nat);
+            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, erasure_bytes(), i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, erasure_bytes()))); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, group_bytes()))))]
+fn put_groups(to: &mut Framing, items: &[BoundGroup]) {
+    to.count(items.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), i as nat)),
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        let group = &items[i];
+        to.bytes(leaf::text(&group.table.schema));
+        to.bytes(leaf::text(&group.table.name));
+        to.bytes(leaf::text(&group.index));
+        put_values(to, &group.scope);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            each_push(items@, group_bytes(), i as nat);
+            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, group_bytes()))); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, fence_bytes()))))]
+fn put_fences(to: &mut Framing, items: &[FenceState]) {
+    to.count(items.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), i as nat)),
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        let state = &items[i];
+        to.fixed(&state.fence.namespace.0);
+        to.fixed(&leaf::fence_key(&state.fence.key));
+        to.word(match &state.value { FenceValue::At(at) => leaf::raised(at), FenceValue::Sealed => 0 });
+        to.word(state.raised_at.0);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            each_push(items@, fence_bytes(), i as nat);
+            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, fence_bytes()))); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, single_bytes()))))]
+fn put_singles(to: &mut Framing, items: &[leaf::Single]) {
+    to.count(items.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), i as nat)),
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        to.half(leaf::single(&items[i]));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            each_push(items@, single_bytes(), i as nat);
+            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, single_bytes()))); }
+}
+
+// The contract speaks of the vector, whose items are smaller than the vector itself.
+#[allow(clippy::ptr_arg)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(to)@ == old(to)@ + many_layout(items_bytes(*items, items@.len())),
+    decreases *items, 1nat,
+))]
+fn put_values(to: &mut Framing, items: &Vec<TypedValue>) {
+    to.count(items.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= items@.len(),
+            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, i as nat)),
+        decreases items@.len() - i,
+    ))]
+    while i < items.len() {
+        put_value(to, &items[i]);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            joined_push(items_bytes(*items, i as nat), value_bytes(items@[i as int]));
+            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        items_len(*items, items@.len());
+        assert(to@ =~= old(to)@ + many_layout(items_bytes(*items, items@.len())));
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(to)@ == old(to)@ + many_layout(fields_bytes(*fields, leaf::field_count(*fields))),
+    decreases *fields, 1nat,
+))]
+fn put_fields(to: &mut Framing, fields: &leaf::Fields) {
+    let entries = leaf::entries(fields);
+    to.count(entries.len());
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + count_layout(entries@.len()) + joined_layout(fields_bytes(*fields, 0))); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= entries@.len(),
+            entries@.len() == leaf::field_count(*fields),
+            forall|j: int| 0 <= j < entries@.len() ==> *(#[trigger] entries@[j]).0 == leaf::field_name(*fields, j)
+                && *entries@[j].1 == leaf::field_value(*fields, j),
+            to@ == old(to)@ + count_layout(entries@.len()) + joined_layout(fields_bytes(*fields, i as nat)),
+        decreases entries@.len() - i,
+    ))]
+    while i < entries.len() {
+        let entry = &entries[i];
+        to.bytes(leaf::text(entry.0));
+        put_value(to, entry.1);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            joined_push(
+                fields_bytes(*fields, i as nat),
+                field_layout(leaf::text_bytes(leaf::field_name(*fields, i as int)), value_bytes(leaf::field_value(*fields, i as int))),
+            );
+            assert(to@ =~= old(to)@ + count_layout(entries@.len()) + joined_layout(fields_bytes(*fields, i as nat + 1)));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        fields_len(*fields, leaf::field_count(*fields));
+        assert(to@ =~= old(to)@ + many_layout(fields_bytes(*fields, leaf::field_count(*fields))));
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(to)@ == old(to)@ + value_bytes(*value),
+    decreases *value, 0nat,
+))]
+fn put_value(to: &mut Framing, value: &TypedValue) {
+    match value {
+        TypedValue::Null => to.tag(0),
+        TypedValue::Bool(value) => {
+            to.tag(1);
+            to.tag(if *value { 1 } else { 0 });
+        }
+        TypedValue::Int64(value) => {
+            to.tag(2);
+            to.word(*value as u64);
+        }
+        TypedValue::Float64(value) => {
+            to.tag(3);
+            to.word(leaf::double(value));
+        }
+        TypedValue::Utf8(value) => {
+            to.tag(4);
+            to.bytes(leaf::text(value));
+        }
+        TypedValue::Binary(value) => {
+            to.tag(5);
+            to.bytes(value.as_slice());
+        }
+        TypedValue::Timestamp(value) => {
+            to.tag(6);
+            to.word(*value as u64);
+        }
+        TypedValue::Id(value) => {
+            to.tag(7);
+            to.bytes(value.as_slice());
+        }
+        TypedValue::Vector(values) => {
+            to.tag(8);
+            put_singles(to, values.as_slice());
+        }
+        TypedValue::Point { lon, lat } => {
+            to.tag(9);
+            to.word(leaf::double(lon));
+            to.word(leaf::double(lat));
+        }
+        TypedValue::List(values) => {
+            to.tag(10);
+            put_values(to, values);
+        }
+        TypedValue::Struct(fields) => {
+            to.tag(11);
+            put_fields(to, fields);
+        }
+        TypedValue::Decimal { scale, unscaled } => {
+            to.tag(12);
+            to.tag(*scale);
+            to.word(((*unscaled as u128) >> 64u128) as u64);
+            to.word(*unscaled as u64);
+        }
+        TypedValue::Geometry(value) => {
+            to.tag(13);
+            to.bytes(value.as_slice());
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + value_bytes(*value)); }
+}
+
+/// What the commitment hashes. `None` where the evidence is not an applied batch's.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some == is_recorded(*outcome),
+        out matches Some(bytes) ==> bytes@ == domain@ + statement(*binding, key@, *outcome),
+))]
+pub(super) fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>) -> Option<Vec<u8>> {
+    let mut to = Framing::new(domain);
+    to.fixed(&binding.salt);
+    to.fixed(&binding.request);
+    to.bytes(key);
+    match outcome {
+        Outcome::Applied { evidence, admission } => match *evidence {
+            Evidence::Applied {
+                head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences,
+            } => {
+                to.tag(1);
+                to.tag(match branch { Branch::Primary => 0, Branch::Alternative => 1 });
+                to.fixed(batch_digest);
+                put_adds(&mut to, adds.as_slice());
+                put_adds(&mut to, condition_adds.as_slice());
+                put_deadlines(&mut to, row_deadlines.as_slice());
+                put_cancelled(&mut to, cancelled.as_slice());
+                put_erasures(&mut to, erasures.as_slice());
+                put_groups(&mut to, fit_denials.as_slice());
+                put_fences(&mut to, fences.as_slice());
+                match *admission {
+                    None => to.tag(0),
+                    Some(admission) => {
+                        to.tag(1);
+                        to.bytes(admission);
+                    }
+                }
+            }
+            _ => return None,
+        },
+        Outcome::Refused(class) => {
+            to.tag(2);
+            to.tag(class.code());
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= domain@ + statement(*binding, key@, *outcome)); }
+    Some(to.into_bytes())
+}

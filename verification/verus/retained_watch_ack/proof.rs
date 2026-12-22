@@ -29,6 +29,7 @@ mod submit {
     pub type Refusal = crate::Payload<8>;
     pub type Guard = crate::Payload<9>;
     pub type CancelledDeadline = crate::Payload<10>;
+    pub mod decision { pub type Binding = crate::Payload<30>; }
 }
 mod transaction_api {
     pub(crate) mod settlement {

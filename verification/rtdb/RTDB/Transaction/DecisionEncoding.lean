@@ -7,16 +7,16 @@ set_option warningAsError true
 # A decision commitment binds everything it is given
 
 `rtdb_typed::submit::decision::commitment` (rust/crates/typed/src/submit/decision.rs) hashes one byte string, its
-`encoding` of the binding, the receipt key and the outcome. `statement` is that byte string's grammar, written from the
+`layout::encoding` of the binding, the receipt key and the outcome. `statement` is that byte string's grammar, written from the
 Rust source with the same parts in the same order. `encoding_binds` says that two statements with one encoding are one
 statement, so a commitment binds every field unless the hash collides (`commitment_binds`).
 
 A `Code` is an encoding whose end can be found: whatever follows it, the value and the rest are determined. Codes are
 closed under pairs, options, tagged sums and counted lists, so the grammar is one by construction.
 
-The byte primitives are `decision/framing.rs`. Its Verus contracts in the area `header_commitment` say that `count` appends
-`bigEndian 8`, `bytes` appends `framed`, and `tag` and `fixed` append their argument. That `encoding` calls them in the
-order of `statement`, and that Rust's `to_be_bytes`, `as_bytes` and `to_bits` lose nothing, is read from the source.
+The Verus area `decision_encoding` proves that `encoding` writes exactly the layout stated in `decision/layout.rs`, and the
+link area `decision_encoding` equates that layout with `statement`, part for part. What is taken from the libraries that
+define them is that a string's bytes, a float's bits, an id's bytes and a map's entries lose nothing (`decision/leaf.rs`).
 -/
 
 namespace RTDB.Transaction.DecisionEncoding
@@ -113,7 +113,7 @@ theorem body_sep (f : Code α) : ∀ (as bs : List α) (x y : List Byte), as.len
       (fun c m => ha c (List.mem_cons_of_mem a m)) (fun c m => hb c (List.mem_cons_of_mem b m)) rest
     exact ⟨by rw [one, more], tail⟩
 
-/-- The items after their number (`Encoder::each`). -/
+/-- The items after their number (`many_layout`). -/
 def Code.many (f : Code α) : Code (List α) where
   enc as := bigEndian 8 as.length ++ body f as
   ok as := as.length < 256 ^ 8 ∧ ∀ a ∈ as, f.ok a
@@ -201,7 +201,7 @@ def Fields.size : Fields → Nat
 end
 
 mutual
-/-- `Encoder::value`. -/
+/-- `value_bytes`. -/
 def Value.enc : Value → List Byte
   | .leaf kind bytes => kind.tag :: kind.shape.enc bytes
   | .list items => 10 :: (bigEndian 8 items.size ++ items.enc)

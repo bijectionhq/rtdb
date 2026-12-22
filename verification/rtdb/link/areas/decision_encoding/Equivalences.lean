@@ -1,0 +1,225 @@
+import RTDB.Link.Generated
+import RTDB.Transaction.DecisionEncoding
+
+set_option linter.unusedSimpArgs false
+
+/-! The byte layout of a decision commitment. `submit/decision/layout.rs` states which bytes `encoding` writes, and Verus
+checks that production writes them. Each `*_layout` below is that statement, and each theorem equates it with the grammar
+of `RTDB.Transaction.DecisionEncoding`, whose `encoding_binds` says that one encoding is one statement. -/
+
+namespace RTDB.Link.decision_encoding
+
+open RTDB.Core.Values (Byte bigEndian)
+open RTDB.Transaction.DecisionEncoding
+
+/-- A Rust byte. -/
+def byte (b : Byte) : UInt8 := UInt8.ofNat b.val
+
+def lift (bytes : List Byte) : List UInt8 := bytes.map byte
+
+theorem lift_append (a b : List Byte) : lift (a ++ b) = lift a ++ lift b := List.map_append
+
+theorem byte_inj {a b : Byte} (h : byte a = byte b) : a = b := by
+  have same := congrArg UInt8.toNat h
+  simp only [byte, UInt8.toNat_ofNat'] at same
+  have := a.isLt
+  have := b.isLt
+  exact Fin.ext (by omega)
+
+/-- Reading Rust bytes as Lean bytes loses nothing. -/
+theorem lift_inj : ∀ {a b : List Byte}, lift a = lift b → a = b
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [lift] at h
+  | _ :: _, [], h => by simp [lift] at h
+  | x :: xs, y :: ys, h => by
+    simp only [lift, List.map_cons, List.cons.injEq] at h
+    rw [byte_inj h.1, lift_inj (a := xs) (b := ys) h.2]
+
+private theorem clip_byte (n : Nat) :
+    UInt8.ofNat (clipUnsigned 8 (n : Int)) = UInt8.ofNat (n % 256) := by
+  have eq : clipUnsigned 8 (n : Int) = n % 256 := by
+    change ((n : Int) % 256).toNat = _
+    omega
+  rw [eq]
+
+theorem link_count_layout (n : Nat) : count_layout n = lift (bigEndian 8 n) := by
+  simp only [count_layout, clip_byte, lift, bigEndian, List.map_cons, List.map_nil, byte]
+  repeat' first
+    | rfl
+    | refine List.cons_eq_cons.mpr ⟨congrArg UInt8.ofNat (by omega), ?_⟩
+
+theorem link_framed_layout (bytes : List Byte) : framed_layout (lift bytes) = lift (framed.enc bytes) := by
+  simp only [framed_layout, link_count_layout, framed, lift, List.length_map, List.map_append]
+
+theorem link_tagged_layout (tag : Byte) (rest : List Byte) :
+    tagged_layout (byte tag) (lift rest) = lift (tag :: rest) := by
+  simp [tagged_layout, lift]
+
+theorem link_joined_layout (items : List (List Byte)) : joined_layout (items.map lift) = lift items.flatten := by
+  induction items with
+  | nil => rw [joined_layout]; simp [lift]
+  | cons item items ih =>
+    rw [joined_layout]
+    simp only [List.map_cons, List.length_cons, List.drop_one, List.tail_cons, ih, List.flatten_cons, lift_append]
+    simp [seqIndex]
+
+theorem body_flatten {α : Type} (f : Code α) (items : List α) : body f items = (items.map f.enc).flatten := by
+  induction items with
+  | nil => rfl
+  | cons item items ih => simp only [body, ih, List.map_cons, List.flatten_cons]
+
+theorem link_many_layout {α : Type} (f : Code α) (items : List α) :
+    many_layout ((items.map f.enc).map lift) = lift (f.many.enc items) := by
+  simp only [many_layout, link_joined_layout, link_count_layout, Code.many, body_flatten, lift_append, List.length_map]
+
+/-- An option as the grammar's sum, whose first case holds no byte. -/
+def choice {α : Type} : Option α → List Byte ⊕ α
+  | none => .inl []
+  | some a => .inr a
+
+theorem link_option_layout {α : Type} (f : Code α) (item : Option α) :
+    option_layout (item.map (fun a => lift (f.enc a))) = lift (f.opt.enc (choice item)) := by
+  cases item with
+  | none => exact link_tagged_layout 0 []
+  | some a => exact link_tagged_layout 1 (f.enc a)
+
+/-- A record's field. -/
+theorem link_field_layout (name : List Byte) (first : Value) :
+    field_layout (lift name) (lift first.enc) = lift (framed.enc name ++ first.enc) := by
+  rw [field_layout, link_framed_layout, lift_append]
+
+theorem link_address_layout (schema table key role : List Byte) :
+    address_layout (lift schema) (lift table) (lift key) (lift role) = lift (address.enc (schema, table, key, role)) := by
+  simp only [address_layout, link_framed_layout, address, Code.pair, lift_append, List.append_assoc]
+
+theorem link_group_layout (schema table index : List Byte) (scope : List Value) :
+    group_layout (lift schema) (lift table) (lift index) ((scope.map value.enc).map lift) =
+      lift (group.enc (schema, table, index, scope)) := by
+  simp only [group_layout, link_framed_layout, link_many_layout, group, Code.pair, lift_append, List.append_assoc]
+
+theorem link_deadline_layout (ordinal : List Byte) (place : List Byte × List Byte × List Byte × List Byte)
+    (armedAt : Option (List Byte)) (minimum : Byte) :
+    deadline_layout (lift ordinal) (lift (address.enc place)) (armedAt.map (fun a => lift (armed.enc a))) (byte minimum) =
+      lift (deadline.enc (ordinal, place, choice armedAt, [minimum])) := by
+  rw [deadline_layout, link_option_layout]
+  simp [deadline, Code.pair, lift, fixed, List.append_assoc]
+
+theorem link_cancelled_layout (ordinal : List Byte) (place : List Byte × List Byte × List Byte × List Byte)
+    (armedAt : List Byte) :
+    cancelled_layout (lift ordinal) (lift (address.enc place)) (lift (armed.enc armedAt)) =
+      lift (cancelled.enc (ordinal, place, armedAt)) := by
+  simp only [cancelled_layout, cancelled, Code.pair, lift_append, List.append_assoc]
+  rfl
+
+theorem link_applied_layout (batch : List Byte) (adds conditions : List (List Byte)) (edits ends erasures denials fences)
+    (admission : Option (List Byte)) :
+    applied_layout (lift batch) ((adds.map (fixed 12).enc).map lift) ((conditions.map (fixed 12).enc).map lift)
+      ((edits.map deadline.enc).map lift) ((ends.map cancelled.enc).map lift) ((erasures.map (fixed 16).enc).map lift)
+      ((denials.map group.enc).map lift) ((fences.map (fixed 80).enc).map lift)
+      (admission.map (fun a => lift (framed.enc a))) =
+      lift (outcome.enc (.inl (batch, adds, conditions, edits, ends, erasures, denials, fences, choice admission))) := by
+  rw [applied_layout]
+  simp only [link_many_layout, link_option_layout, ← lift_append]
+  refine (link_tagged_layout 1 _).trans (congrArg lift ?_)
+  simp only [outcome, Code.either, sumEnc, applied, Code.pair, List.append_assoc]
+  rfl
+
+theorem link_refused_layout (code : Byte) : refused_layout (byte code) = lift (outcome.enc (.inr [code])) := by
+  rw [refused_layout]
+  exact link_tagged_layout 2 [code]
+
+theorem link_statement_layout (binding key : List Byte) (o) :
+    statement_layout (lift binding) (lift key) (lift (outcome.enc o)) = lift (statement.enc (binding, key, o)) := by
+  simp only [statement_layout, link_framed_layout, statement, Code.pair, lift_append, List.append_assoc]
+  rfl
+
+/-! ## Values -/
+
+def leafKind : Leaf → ValueKind
+  | .null => .Null | .bool => .Bool | .int64 => .Int64 | .float64 => .Float64 | .utf8 => .Utf8 | .binary => .Binary
+  | .timestamp => .Timestamp | .id => .Id | .vector => .Vector | .point => .Point | .decimal => .Decimal
+  | .geometry => .Geometry
+
+theorem link_kind_layout :
+    (∀ kind : Leaf, kind_layout (leafKind kind) = byte kind.tag) ∧
+      kind_layout .List = byte 10 ∧ kind_layout .Struct = byte 11 := by
+  refine ⟨fun kind => ?_, rfl, rfl⟩
+  cases kind <;> rfl
+
+def itemsOf : Values → List (List Byte)
+  | .nil => []
+  | .cons first rest => first.enc :: itemsOf rest
+
+def fieldsOf : Fields → List (List Byte)
+  | .nil => []
+  | .cons name first rest => (framed.enc name ++ first.enc) :: fieldsOf rest
+
+theorem items_enc : ∀ items : Values, items.enc = (itemsOf items).flatten ∧ items.size = (itemsOf items).length
+  | .nil => ⟨rfl, rfl⟩
+  | .cons first rest => by
+    obtain ⟨bytes, count⟩ := items_enc rest
+    simp only [Values.enc, Values.size, itemsOf, List.flatten_cons, List.length_cons, bytes, count, and_self]
+
+theorem fields_enc : ∀ fields : Fields, fields.enc = (fieldsOf fields).flatten ∧ fields.size = (fieldsOf fields).length
+  | .nil => ⟨rfl, rfl⟩
+  | .cons name first rest => by
+    obtain ⟨bytes, count⟩ := fields_enc rest
+    simp only [Fields.enc, Fields.size, fieldsOf, List.flatten_cons, List.length_cons, List.append_assoc, bytes, count,
+      and_self]
+
+theorem many_bytes (items : List (List Byte)) :
+    many_layout (items.map lift) = lift (bigEndian 8 items.length ++ items.flatten) := by
+  simp only [many_layout, link_joined_layout, link_count_layout, lift_append, List.length_map]
+
+/-- A list value is its kind and its items after their number. -/
+theorem list_value (items : Values) :
+    tagged_layout (kind_layout .List) (many_layout ((itemsOf items).map lift)) = lift (Value.list items).enc := by
+  rw [link_kind_layout.2.1, many_bytes, link_tagged_layout, Value.enc, (items_enc items).1, (items_enc items).2]
+
+/-- A record is its kind and its fields after their number. -/
+theorem record_value (fields : Fields) :
+    tagged_layout (kind_layout .Struct) (many_layout ((fieldsOf fields).map lift)) = lift (Value.record fields).enc := by
+  rw [link_kind_layout.2.2, many_bytes, link_tagged_layout, Value.enc, (fields_enc fields).1, (fields_enc fields).2]
+
+/-- Every other value is its kind and its bytes. -/
+theorem leaf_value (kind : Leaf) (bytes : List Byte) :
+    tagged_layout (kind_layout (leafKind kind)) (lift (kind.shape.enc bytes)) = lift (Value.leaf kind bytes).enc := by
+  rw [link_kind_layout.1, link_tagged_layout, Value.enc]
+
+/-- A counted leaf of single bytes is a framed string. -/
+theorem counted_one (bytes : List Byte) : (Shape.counted 1).enc bytes = framed.enc bytes := by
+  simp [Shape.enc, framed]
+
+theorem flatten_four : ∀ parts : List (List Byte), (∀ part ∈ parts, part.length = 4) →
+    parts.flatten.length = 4 * parts.length
+  | [], _ => rfl
+  | part :: parts, each => by
+    have here := each part List.mem_cons_self
+    have rest := flatten_four parts (fun p m => each p (List.mem_cons_of_mem part m))
+    simp only [List.flatten_cons, List.length_append, List.length_cons, here, rest]
+    omega
+
+/-- A vector's four-byte items after their number are the grammar's counted leaf of width four. -/
+theorem counted_four (parts : List (List Byte)) (each : ∀ part ∈ parts, part.length = 4) :
+    many_layout (parts.map lift) = lift ((Shape.counted 4).enc parts.flatten) := by
+  have count : parts.flatten.length / 4 = parts.length := by
+    have := flatten_four parts each
+    omega
+  rw [many_bytes, Shape.enc, count]
+
+/-- Two decisions whose production layouts are the same bytes are one decision. -/
+theorem production_binds (binding binding' key key' : List Byte) (o o')
+    (ok : statement.ok (binding, key, o)) (ok' : statement.ok (binding', key', o'))
+    (same : statement_layout (lift binding) (lift key) (lift (outcome.enc o)) =
+      statement_layout (lift binding') (lift key') (lift (outcome.enc o'))) :
+    (binding, key, o) = (binding', key', o') := by
+  rw [link_statement_layout, link_statement_layout] at same
+  exact encoding_binds ok ok' (lift_inj same)
+
+#print axioms link_applied_layout
+#print axioms link_statement_layout
+#print axioms list_value
+#print axioms record_value
+#print axioms production_binds
+
+end RTDB.Link.decision_encoding

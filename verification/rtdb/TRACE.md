@@ -2635,7 +2635,7 @@ Bijection's lost-reply theorem assumes `Faithful`: every signed header names the
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
 | The body of a recorded decision opens to the binding, key and outcome it was encoded from | `rust/crates/tx/src/transact/entry.rs` (`encode_tx_entry`, `EntryBatch::read`, `decision_outcome`) | RTDB: a round-trip contract on the transaction codec. Every opening recomputes the commitment from the body, so a disagreement is refused there. |
-| `commitment` hashes the parts of the binding, key and outcome in the order of the Lean grammar `DecisionEncoding.statement` | `rust/crates/typed/src/submit/decision.rs` (`encoding`) | RTDB: contracts on the encoder over the typed outcome. The grammar binds every field (`commitment_binds`), and the byte primitives have contracts (`decision/framing.rs`). |
+| A string's bytes, a float's bits, a `Uuid`'s bytes and a `BTreeMap`'s entries lose nothing | `rust/crates/typed/src/submit/decision/leaf.rs` | The standard library, `bytes` and `uuid`. [decision_encoding](../verus/decision_encoding/area.json) proves that `encoding` writes exactly the layout of `layout.rs`, and the [link](link/areas/decision_encoding/Equivalences.lean) equates that layout with `DecisionEncoding.statement`, which binds every field (`production_binds`, `commitment_binds`). |
 | A segment's key signs a record only after it was written to that segment | Logkeeper client | Logkeeper: a contract on the seat's seal. |
 
 ### The fold encoder

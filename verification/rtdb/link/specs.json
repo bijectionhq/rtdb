@@ -1,4 +1,30 @@
 {
+  "decision_encoding": {
+    "rust/crates/typed/src/submit/decision/framing.rs": {
+      "count_layout": "RTDB.Core.Values.bigEndian",
+      "framed_layout": "RTDB.Transaction.DecisionEncoding.framed"
+    },
+    "rust/crates/typed/src/submit/decision/layout.rs": {
+      "kind_layout": "RTDB.Transaction.DecisionEncoding.Leaf.tag",
+      "tagged_layout": "RTDB.Transaction.DecisionEncoding.Code.either",
+      "joined_layout": "RTDB.Transaction.DecisionEncoding.body",
+      "many_layout": "RTDB.Transaction.DecisionEncoding.Code.many",
+      "option_layout": "RTDB.Transaction.DecisionEncoding.Code.opt",
+      "field_layout": "RTDB.Transaction.DecisionEncoding.Fields.enc",
+      "address_layout": "RTDB.Transaction.DecisionEncoding.address",
+      "group_layout": "RTDB.Transaction.DecisionEncoding.group",
+      "deadline_layout": "RTDB.Transaction.DecisionEncoding.deadline",
+      "cancelled_layout": "RTDB.Transaction.DecisionEncoding.cancelled",
+      "applied_layout": "RTDB.Transaction.DecisionEncoding.applied",
+      "refused_layout": "RTDB.Transaction.DecisionEncoding.outcome",
+      "statement_layout": "RTDB.Transaction.DecisionEncoding.statement"
+    },
+    "types": {
+      "rust/crates/typed/src/submit/decision/layout.rs": [
+        "ValueKind"
+      ]
+    }
+  },
   "register_edit": {
     "rust/crates/reclaim-ledger/src/collection/boundary.rs": {
       "cuts_kept": "RTDB.System.Multi.RegisteredDrop.Kept"
