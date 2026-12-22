@@ -21,8 +21,9 @@ Logkeeper's `replaced_writer` takes one structure of premises for each owner. Th
 The first fact is the Verus contract of `FrameChain` (`rust/crates/writer/src/pipeline/flush/resident.rs`,
 `linked`), which every root that a writer publishes goes through (`FlushRead::chain_at`). `FrameChain::anchored` takes
 the pair of digest and cut from its caller, so that the earlier root was read whole rests on reading.
-The second is the replay law of the fold. No link from it to `Agree` over the record function of a
-`Checkpoint` is stated here.
+The second is `System.RecoveredState.Made.exact`: an image whose last packet ends on the digest of the log holds the
+log's records. `System.PresentedImage.owes_of_folds` gives both facts from the digest alone, with the image as its own
+log.
 
 Lean was not run on this file.
 -/

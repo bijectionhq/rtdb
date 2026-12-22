@@ -3227,3 +3227,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test drives the sweep of a writer over an archive that misses a pack.
 - fix(writer): a feed hold or history window that needs no record is confirmed only after a log read. Nothing was compiled, proved or run.
   Owes the tests of `rtdb-writer` (new: `a_deposed_writer_does_not_confirm_a_window_its_successor_replaced` and `a_deposed_writer_does_not_confirm_a_feed_hold_its_successor_released`) and shell `pin-floor` with its new mutants.
+- verify(rtdb): the state recovered after a crash is the fold of the history (`RTDB.System.RecoveredState.recovered_state`), and the two comparisons of an image's end have a Verus area and a link area. Nothing was compiled, elaborated, proved or run.
+  Owes the Lean build of `RTDB.System.{RecoveredState,PresentedImage}` and `RTDB.System.Compose.{ImageChain,ReplacedWriter}`, Verus `image_end` (new, 5 controls), link `--area image_end` (new, 2 controls), the build and tests of `rtdb-log`, the shell gate `image-chain` with its mutants, and the census.
+  `ImageChain.Injective`, `chain_injective`, `consumed_exactly`, `faithful` and `successor` are gone: they took a chain step with no collision on any input, which no digest of fixed width is.

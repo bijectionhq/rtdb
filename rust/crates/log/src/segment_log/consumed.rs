@@ -8,6 +8,7 @@
 use logkeeper_contract::{AcceptedPage, BatchSeal, Checkpoint, Digest32, Lsn, PlainBatch, Predecessor, SegmentId, SegmentRef, Tail};
 
 use super::PacketSettlement;
+use super::image_end::{self, PacketEnd, PacketStart, StartChain};
 use crate::seat::Stand;
 
 /// The end of a signed packet whose records a fold took. A verified page, a verified
@@ -74,9 +75,14 @@ impl ConsumedTo {
     /// Whether this packet stands on `prior`, the last end the same fold recorded. Packets the fold took without an end
     /// leave a gap, and an empty segment between the two holds a chain of its own. Neither compares anything.
     pub fn extends(&self, prior: &Self) -> bool {
-        self.last > prior.last && (self.opening.last != prior.last || self.opening.chain
-            .is_none_or(|(segment, chain)| segment != prior.segment || chain == prior.chain))
+        let opens = match self.opening.chain {
+            Some((segment, chain)) => StartChain::Of { segment: segment.0, chain },
+            None => StartChain::Fresh,
+        };
+        image_end::continues(self.end(), PacketStart { last: self.opening.last.0, opens }, prior.end())
     }
+
+    fn end(&self) -> PacketEnd { PacketEnd { segment: self.segment.0, last: self.last.0, chain: self.chain } }
 
     /// Whether `seal` commits the packet that ends here.
     pub fn sealed_by(&self, seal: &BatchSeal) -> bool { seal.last == self.last && seal.chain == self.chain }
@@ -90,7 +96,7 @@ impl ConsumedTo {
 
     /// [`Self::admits`] for the end a fence recovered. A segment that ends below its base holds no record.
     pub fn admits_end(&self, segment: SegmentId, base: Lsn, through: Lsn, chain: &Digest32) -> bool {
-        through == self.last && if segment == self.segment { *chain == self.chain } else { through < base }
+        image_end::names(self.end(), segment.0, base.0, through.0, *chain)
     }
 }
 

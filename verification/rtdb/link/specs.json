@@ -563,6 +563,19 @@
       "then_order": "Ordering.then"
     }
   },
+  "image_end": {
+    "rust/crates/log/src/segment_log/image_end.rs": {
+      "continues_spec": "RTDB.System.Compose.ImageChain.continues",
+      "names_spec": "RTDB.System.Compose.ImageChain.names"
+    },
+    "types": {
+      "rust/crates/log/src/segment_log/image_end.rs": [
+        "PacketEnd",
+        "PacketStart",
+        "StartChain"
+      ]
+    }
+  },
   "seat_ownership": {
     "rust/crates/cell/src/lifecycle/tenure.rs": {
       "admits": "RTDB.System.Multi.SeatOwnership.admits",

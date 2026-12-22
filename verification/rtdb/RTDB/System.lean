@@ -33,6 +33,7 @@ import RTDB.System.Multi
 import RTDB.System.Params.ScopedJournal
 import RTDB.System.PresentedImage
 import RTDB.System.PublishedPoint
+import RTDB.System.RecoveredState
 import RTDB.System.RetentionSafety
 import RTDB.System.SuccessorCut
 import RTDB.System.WriterReplacement

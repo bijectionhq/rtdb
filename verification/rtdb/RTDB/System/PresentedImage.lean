@@ -11,14 +11,13 @@ digest that the checkpoint carries. This file derives both from `ImageChain.Cons
 fold compares before it certifies (`ImageEnd::admits`). The records come from a verified page
 (`Consumed.packet`), or from the writer's own acknowledged group (`Consumed.acknowledged`).
 
-`ImageChain.consumed_exactly` is not used. It takes a chain step with no collision on any input. The execution
-has `ChainInjective`, which speaks only of the inputs that the run hashed, and Logkeeper shows that no digest
-of fixed width meets the stronger form (`no_chain_injective_bool`). The digest alone is enough here:
-Logkeeper compares it with the log under `ChainInjective` and `Compared` (`Inv.verified_agree`).
+The digest alone is enough here. Logkeeper compares it with the log under `ChainInjective` and `Compared`
+(`Inv.verified_agree`). That the image holds the log's records is `RecoveredState.Made.exact`.
 
 In the model a checkpoint's `root` is the image as a function from positions to records. `Folded.above` says
 that this function has the records that the fold took, and `Folded.below` that the image it started from
-folds to the digest it started on. For the image of an empty database that digest is `d0`.
+folds to the digest it started on. For the image of an empty database that digest is `d0`. For every other image
+`RecoveredState.folded` derives `below` from the comparison at the end of the fold.
 
 Lean was not run on this file.
 -/

@@ -5,21 +5,19 @@ set_option autoImplicit false
 /-!
 See spec/writer.allium.
 
-A checkpoint's image is the fold of exactly the records whose keeper chain digest the checkpoint names.
+What a fold compares before a checkpoint may name its image. Logkeeper drops a segment on the strength of that image (its
+IMAGES premise).
 
-Logkeeper states this as its IMAGES premise and drops a segment on the strength of it. `CrashRecovery.Step.put` takes it
-as `correct`. `faithful` derives it here for one segment, from three facts:
+* `Consumed`: the fold that made the image took `seen`, and the packets that carried `seen` end on the digest that the
+  checkpoint carries (`log/src/segment_log/consumed.rs` `ImageEnd::admits`, asked by `certify_root`,
+  `writerless_boundary` and `park_cold`). `Consumed.packet` is one packet further (`ConsumedTo::extends`), and
+  `Consumed.acknowledged` is a whole group of the writer's own, packet by packet.
+* `continues` and `names` are the two comparisons in the code (`image_end.rs`, link area `image_end`). `next_opens` and
+  `Consumed.named` say what each gives the fold.
 
-* `Names`: the checkpoint's digest is the segment's keeper chain through `through` (`Checkpoint::verify_evidence`).
-* `Consumed`: the fold that made the image took `seen`, and the packets that carried `seen` end on that same digest
-  (`log/src/segment_log/consumed.rs` `ImageEnd::admits`, asked by `certify_root`, `writerless_boundary` and
-  `park_cold`). `Consumed.packet` is `ConsumedTo::extends`, one packet further, and `Consumed.acknowledged` is a whole
-  group of the writer's own, packet by packet.
-* `Injective`: the chain step has no collision, which Logkeeper assumes as `ChainInjective`.
-
-`parent` is the state below the segment. For a segment that continues another it is the image at the sealed end, so the
-law applies along a roll. For a fork child or a loss successor it is the parent's image, and `successor` states the law
-over the child's own log. `CrashRecovery.crash_anywhere` then holds with that image as `init`.
+That the records of such an image are those of the log is `RecoveredState.Made.exact`. It needs a chain step with no
+collision among the inputs that one execution hashed (`ChainInjective`). A step with no collision on any input does not
+exist at a fixed width.
 
 `Control.position_is_not_enough` is a checkpoint chosen by position alone.
 
@@ -33,37 +31,18 @@ its own chain, and `acknowledged` takes them one at a time. `base` is the state'
 each side of the cut. A state that took a record which no packet names certifies nothing (`ImageEnd::Unnamed`).
 
 By reading: the entry a writer applies from memory is the one its record's bytes decode to, and the chain a segment
-opens on is the one its predecessor ended on. No link area ties these definitions to the Rust code.
+opens on is the one its predecessor ended on.
+
+Lean was not run on this file.
 -/
 
 namespace RTDB.System.Compose.ImageChain
 
 open CrashRecovery (Image Faithful)
 
-variable {E S R C : Type}
+variable {E S C : Type}
 
 def chain (H : C → E → C) (base : C) (records : List E) : C := records.foldl H base
-
-def Injective (H : C → E → C) : Prop := ∀ a b x y, H a x = H b y → a = b ∧ x = y
-
-theorem chain_injective {H : C → E → C} (inj : Injective H) :
-    ∀ (xs ys : List E) (a b : C), xs.length = ys.length → chain H a xs = chain H b ys → a = b ∧ xs = ys := by
-  intro xs
-  induction xs with
-  | nil =>
-    intro ys a b size same
-    cases ys with
-    | nil => exact ⟨same, rfl⟩
-    | cons y ys => simp at size
-  | cons x xs ih =>
-    intro ys a b size same
-    cases ys with
-    | nil => simp at size
-    | cons y ys =>
-      have shorter : xs.length = ys.length := by simpa using size
-      obtain ⟨head, tail⟩ := ih ys (H a x) (H b y) shorter same
-      obtain ⟨before, first⟩ := inj a b x y head
-      exact ⟨before, by rw [first, tail]⟩
 
 structure Checkpoint (C : Type) where
   through : Nat
@@ -135,36 +114,59 @@ theorem Consumed.acknowledged {H : C → E → C} {base : C} {step : S → E →
       rw [split, List.foldl_append, List.length_append, ← List.append_assoc, ← Nat.add_assoc]
       exact all
 
-/-- The fold took exactly the records the checkpoint names. -/
-theorem consumed_exactly {H : C → E → C} (inj : Injective H) {base : C} {step : S → E → S} {parent : S} {start : Nat}
-    {log seen : List E} {state : S} {cp : Checkpoint C} (names : Names H base start log cp)
-    (consumed : Consumed H base step parent start seen state cp) : seen = (log.take cp.through).drop start := by
-  have size : seen.length = ((log.take cp.through).drop start).length := by
-    have held := names.held
-    have position := consumed.position
-    rw [List.length_drop, List.length_take, Nat.min_eq_left held]
-    omega
-  exact (chain_injective inj seen _ base base size (consumed.digest.trans names.digest.symm)).2
+/-! ## The two comparisons -/
 
-/-- The image is the fold of every record of the log through the checkpoint, given that `parent` is the fold of those
-below the segment. This is `correct` of `CrashRecovery.Step.put`. -/
-theorem faithful {H : C → E → C} (inj : Injective H) {base : C} {image : Image S R} {step : S → E → S} {init parent : S}
-    {start : Nat} {log seen : List E} {r : R} {cp : Checkpoint C} (below : parent = (log.take start).foldl step init)
-    (names : Names H base start log cp) (cut : image.cut r = cp.through)
-    (consumed : Consumed H base step parent start seen (image.state r) cp) : Faithful image step init log r := by
-  refine ⟨?_, ?_⟩
-  · rw [cut]
-    exact names.held
-  · have prefixed : log.take start = (log.take cp.through).take start := by
-      rw [List.take_take, Nat.min_eq_left names.above]
-    rw [consumed.fold, consumed_exactly inj names consumed, below, prefixed, ← List.foldl_append,
-      List.take_append_drop, cut]
+/-- The end of a packet: its segment, its last position and the chain there. -/
+structure End (C : Type) where
+  segment : Nat
+  last : Nat
+  chain : C
 
-/-- A fork child or a loss successor: its image is its parent's image and then the records of its own log. -/
-theorem successor {H : C → E → C} (inj : Injective H) {base : C} {image : Image S R} {step : S → E → S} {parent : S}
-    {log seen : List E} {r : R} {cp : Checkpoint C} (names : Names H base 0 log cp) (cut : image.cut r = cp.through)
-    (consumed : Consumed H base step parent 0 seen (image.state r) cp) : Faithful image step parent log r :=
-  faithful inj rfl names cut consumed
+/-- Where a reader stood before a packet. `opens` is the segment and the chain at `last`, or nothing when the packet opens a
+segment that continues none. -/
+structure Start (C : Type) where
+  last : Nat
+  opens : Option (Nat × C)
+
+section
+variable [DecidableEq C]
+
+/-- `continues` of `image_end.rs`. -/
+def continues (last : End C) (start : Start C) (prior : End C) : Bool :=
+  decide (prior.last < last.last) && (decide (start.last ≠ prior.last) || match start.opens with
+    | none => true
+    | some (segment, chain) => decide (segment ≠ prior.segment) || decide (chain = prior.chain))
+
+/-- `names` of `image_end.rs`. -/
+def names (last : End C) (segment base through : Nat) (chain : C) : Bool :=
+  decide (through = last.last) &&
+    if segment = last.segment then decide (chain = last.chain) else decide (through < base)
+
+/-- The next packet of the same segment opens on the digest that the fold stands on. This is `continues` of
+`Group.next`. -/
+theorem next_opens {last prior : End C} {opening : C}
+    (taken : continues last ⟨prior.last, some (prior.segment, opening)⟩ prior = true) : opening = prior.chain := by
+  simp [continues] at taken
+  exact taken.2
+
+/-- A checkpoint that the comparison admits, on a segment that holds its cut, is the end that the fold stands on. -/
+theorem Consumed.named {H : C → E → C} {base : C} {step : S → E → S} {parent : S} {start : Nat} {seen : List E}
+    {state : S} {last : End C} {segment first through : Nat} {chain : C}
+    (consumed : Consumed H base step parent start seen state ⟨last.last, last.chain⟩)
+    (admitted : names last segment first through chain = true) (holds : first ≤ through) :
+    Consumed H base step parent start seen state ⟨through, chain⟩ := by
+  simp only [names, Bool.and_eq_true, decide_eq_true_eq] at admitted
+  obtain ⟨here, rest⟩ := admitted
+  by_cases same : segment = last.segment
+  · rw [if_pos same] at rest
+    have digest := of_decide_eq_true rest
+    subst here
+    subst digest
+    exact consumed
+  · rw [if_neg same] at rest
+    exact absurd (of_decide_eq_true rest) (Nat.not_lt_of_le holds)
+
+end
 
 namespace Control
 

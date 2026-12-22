@@ -1,0 +1,16 @@
+[
+  {
+    "name": "another_chain_continues",
+    "file": "rust/crates/log/src/segment_log/image_end.rs",
+    "find": "segment != prior.segment || chain@ == prior.chain@,",
+    "replace": "true,",
+    "theorem": "link_continues"
+  },
+  {
+    "name": "position_alone",
+    "file": "rust/crates/log/src/segment_log/image_end.rs",
+    "find": "{ chain@ == tip.chain@ }",
+    "replace": "{ true }",
+    "theorem": "link_names"
+  }
+]

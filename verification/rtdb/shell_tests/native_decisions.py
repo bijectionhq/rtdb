@@ -116,7 +116,9 @@ class NativeDecisions(ShellCase):
     def test_image_chain(self):
         for law, before, after in (
             ("only a whole verified packet gives a fold its keeper chain", "if seal.last != at { return None; }", ""),
-            ("an image admits only the end its records reach", "{ *chain == self.chain }", "{ true }"),
+            ("an image admits only the end its records reach", "image_end::names(self.end(), segment.0, base.0, through.0, *chain)", "through == self.last"),
+            ("a packet continues the last one only by the checked comparison",
+             "None => StartChain::Fresh,", "None => return false,"),
             ("a page gives each record it opened the packet end that admitted it",
              "ends.push(ConsumedTo::of(&page, batch, at));", "ends.push(None);"),
             ("a packet on another chain is another history", " || self.consumed.is_some_and(|prior| !end.is(&prior) && !end.extends(&prior))", ""),

@@ -1,0 +1,107 @@
+{
+  "summary": "The end of an image: a packet right after the last one a fold took starts on its keeper chain, and a checkpoint names a fold only at its last position, and only under its chain or under a segment that holds no record yet.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "image_end",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::image_end::same_chain": "rust/crates/log/src/segment_log/image_end.rs",
+    "proof::image_end::continues": "rust/crates/log/src/segment_log/image_end.rs",
+    "proof::image_end::names": "rust/crates/log/src/segment_log/image_end.rs",
+    "proof::laws::one_image_has_one_chain": "verification/verus/image_end/laws.rs",
+    "proof::laws::another_segment_names_only_what_it_continues": "verification/verus/image_end/laws.rs",
+    "proof::laws::the_next_packet_starts_on_the_chain": "verification/verus/image_end/laws.rs"
+  },
+  "controls": {
+    "another_chain_continues": {
+      "defect": "A packet that opens on another chain is taken as the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "find": "segment != prior.segment || same_chain(&chain, &prior.chain),",
+          "replace": "true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packet_taken_twice": {
+      "defect": "A packet at or below the last end moves the fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "find": "    if tip.last <= prior.last {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_alone": {
+      "defect": "A checkpoint names an image by position, whatever chain it carries.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "find": "        same_chain(&chain, &tip.chain)\n",
+          "replace": "        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_segment_holds_the_position": {
+      "defect": "A checkpoint of another segment names the image.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "find": "        through < base\n",
+          "replace": "        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_checkpoint": {
+      "defect": "A checkpoint past the end of the image names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "find": "    if through != tip.last {",
+          "replace": "    if through < tip.last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/image_end.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

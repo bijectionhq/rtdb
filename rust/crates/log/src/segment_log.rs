@@ -214,6 +214,7 @@ mod prepared;
 mod record_frame;
 pub mod replay_order;
 mod consumed;
+mod image_end;
 pub use consumed::{ConsumedTo, ImageEnd};
 mod retained;
 pub use retained::{Retained, RetainedEnd};
