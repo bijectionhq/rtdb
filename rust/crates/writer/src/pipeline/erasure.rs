@@ -230,7 +230,8 @@ impl ErasureWork<'_> {
         Ok(())
     }
 
-    /// One reclaim pass: settles fork caps, publishes the catalog and applies pending lineage masks.
+    /// One reclaim pass: settles fork caps, publishes the catalog, resolves pending family erases and applies the
+    /// lineage masks they leave.
     pub async fn reclaim_keys(&mut self) -> Result<()> {
         Box::pin(async move {
             let reclaimed = async {
@@ -242,7 +243,6 @@ impl ErasureWork<'_> {
                 let writer_epoch = self.database.authority()?;
                 // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
                 self.database.flush_writer().publish_catalog(writer_epoch).await?;
-                self.resolve_family_erasures().await?;
                 self.database.apply_lineage_masks().await?;
                 self.database.retire_staged_payload_keys().await?;
                 Ok(())

@@ -487,6 +487,7 @@ rule MemberResolvesFamilyEraseInOrder {
     -- A compaction or other derived file is published only after the member resolved every family erase, because a file built under the family mask leaves out the closed rows and their units.
     -- A resolution made there refuses that job as overtaken, so one family erase plans a job again at most once.
     -- A root cut without a writer comes before the resolution, so its files keep the versions that carry a pending unit, under the family mask (log RecoverWriterlessBoundary).
+    -- A member records an inherited mask only for erases it has resolved, read in one capture of the ledgers, because an image review takes the mask as proof that later roots hold none of their rows.
     -- A member resolves on its next write or flush without an erase-specific wake.
     -- A burst that meets the erase while its earlier writes are in flight refuses the new group Busy, and the resolution takes its position once those writes landed.
     -- Until then the writer takes no further group, so the resolution waits for at most the writes that were in flight when it was met. The drained writer resolves it without waiting for another write or a flush.

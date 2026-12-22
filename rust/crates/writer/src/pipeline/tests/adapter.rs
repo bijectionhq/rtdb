@@ -698,22 +698,24 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
     let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
     let key = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
     let documents = |head: &rtdb_fold_persisted::head::HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE).unwrap()
-        .statistics(before.cut().basis.version(), &[]).unwrap().1.documents;
+        .statistics(head.cut().basis.version(), &[]).unwrap().1.documents;
     assert_eq!(documents(&before), 2);
 
     end_idle_hold(&child).await;
     cell.at(2_000);
     let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(b"gone")]);
     assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    child.erasure_work().hold_family_closure().await.unwrap();
+    let resolved = child.head().cut();
     assert!(child.apply_lineage_masks().await.unwrap());
     assert!(!child.apply_lineage_masks().await.unwrap());
     let reflected = child.head();
-    assert_eq!(reflected.cut(), before.cut());
+    assert_eq!(reflected.cut(), resolved);
     assert_eq!(documents(&reflected), 1);
     let reader = cell.reader(CHILD).await;
     assert_eq!(stored_rows(&reader).await.len(), 2);
     let replayed = reader.head();
-    assert_eq!(replayed.cut(), before.cut());
+    assert_eq!(replayed.cut(), resolved);
     assert_eq!(documents(&replayed), 1);
 }
 
@@ -2865,13 +2867,14 @@ async fn a_conflict_from_before_an_inherited_erase_redeems_for_a_turn_that_names
     child.options.reservation_policy = long_turns();
     let own = submission(&cell, &child, 2, vec![], vec![put_value(b"own", b"value")]);
     submit(&mut child, epoch, own).await;
-    let before = conflict_over(&child, b"subject");
-    let predecessor = before.deciding().unwrap().predecessor;
-    assert!(!child.head().reflects_erase_above(predecessor));
-
     end_idle_hold(&child).await;
     let erase = submission(&cell, &parent, 3, vec![], vec![erase_unit(UNIT)]);
     submit(&mut parent, parent_epoch, erase).await;
+    child.erasure_work().hold_family_closure().await.unwrap();
+
+    let before = conflict_over(&child, b"subject");
+    let predecessor = before.deciding().unwrap().predecessor;
+    assert!(!child.head().reflects_erase_above(predecessor), "the fork resolved the erase and has not recorded its mask");
     assert!(child.apply_lineage_masks().await.unwrap());
     assert!(!child.head().has_erase_above(predecessor), "the fork erased nothing itself");
     assert!(child.head().reflects_erase_above(predecessor));
@@ -5975,6 +5978,34 @@ async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_
         assert_eq!(named.len(), 1, "the resolution names the row the lost writer wrote");
         assert!(!adapter_rows(&next).await.iter().any(|(id, _)| id == b"bob"));
     }
+}
+
+/// The parent's erase lands after the fork last resolved, and the fork's next step records the masks it inherits. The mask
+/// comes after the resolution. A mask without one would prove a root recovered at that point clean while its files still
+/// hold the fork's own row, and the parent's image review would settle over it.
+#[tokio::test(start_paused = true)]
+async fn an_inherited_mask_is_recorded_only_after_the_family_erase_is_resolved() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let own = submission(&cell, &fork, 1, vec![], vec![put_in_family(b"bob", b"erase", &[UNIT])]);
+    assert!(matches!(submit(&mut fork, fork_epoch, own).await.adapter, Some(Evidence::Applied { .. })));
+    fork.erasure_work().resolve_family_erasures().await.unwrap();
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    assert_eq!(resolution_of(&fork, CHILD, DATABASE, position).await, None);
+
+    assert!(fork.apply_lineage_masks().await.unwrap());
+    let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the mask follows the resolution");
+    let reflected = fork.head().meta.erase_on_history(DATABASE.into_bytes(), position).expect("the mask is recorded");
+    assert!(resolved < reflected.0, "resolved at {resolved}, reflected at {}", reflected.0);
+    let named = rtdb_erase_ledger::erase_ledger::places(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
+    assert_eq!(named.len(), 1, "the resolution names the fork's own row");
 }
 
 /// The resolution of a family erase met while a write is in flight takes no position, and that write still lands. The

@@ -62,11 +62,14 @@ impl WriterCore {
     /// The single mask-advance path: records new ancestor erase masks as an ordered erase effect
     /// (`rtdb_fold_persisted::history::lineage_mask::LineageMask`), advancing the head so every change to this database's logical census advances its head
     /// version.
+    ///
+    /// A mask record states that this history reflects the erases it names, and an image review takes it as proof that a
+    /// later root holds none of their rows. So the family erases are resolved first, and the record covers exactly the
+    /// ledger prefix that one capture shows resolved. An erase that lands during the resolution waits for the next pass.
     pub async fn apply_lineage_masks(&mut self) -> Result<bool> {
-        if !self.pending_lineage_masks().await? {
-            return Ok(false);
-        }
-        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
+        self.erasure_work().hold_family_closure().await?;
+        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };
+        if masks.has_unresolved() { return Ok(false); }
         let erases = self.unapplied_lineage_masks(&ledgers)?;
         if !erases.is_empty() {
             use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::{CensusSnapshot, TextEraseCorrections}};

@@ -346,6 +346,7 @@ Its files keep the database's own versions that carry such a unit (`LineageErasu
 Whoever writes next resolves the erase and names them: the database's own writer if the loss is refused, the successor's writer if it is declared.
 A feed that resumes on either learns of the erase from that resolution, and so does a reaction lane that passes the successor's birth.
 The issuer's erase job waits for the resolution, as it does for any fork that sleeps (`ImagesHeld::Root`).
+A writer records an inherited mask only after the resolution, so a mask in the root's fold never comes before it (`apply_lineage_masks`).
 An erase committed at or below the sealed end whose masking mark never rose is finished by the recovery itself (`finish_sealed_erasure`).
 The evidence is the quorum-sealed record, whose replay folds the ledger entry it owes.
 The recovery publishes that entry and mark through the writer's own steps, and raises no mark once the head has left the hot segment it observed.

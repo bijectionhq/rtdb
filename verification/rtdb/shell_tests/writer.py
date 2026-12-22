@@ -320,6 +320,12 @@ class WriterShellTests(ShellCase):
              "        self.database.erasure_work().hold_family_closure().await?;\n        self.database.erasure_work().require_family_resolved()?;\n        if self",
              ("        if self", "        self.database.erasure_work().hold_family_closure().await?;\n        if self",
               "        self.database.erasure_work().require_family_resolved()?;\n        if self")),
+            # The separating history: a mask without a resolution proves clean a recovered root that still holds the row.
+            ('k12-refreeze-after-clear', "an inherited mask is recorded only for family erases that the same capture shows resolved",
+             "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n",
+             ("        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n",
+              "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n",
+              "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };\n")),
             # The separating history: the recovered root redacts the row, and the resolution after it names nothing.
             ('k12-refreeze-after-clear', "a root cut without a writer keeps what the pending resolution must name",
              "        let masks = applied.snapshot().lineage_erasures().before_resolution();\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
