@@ -124,6 +124,7 @@ impl FrameStream {
 }
 
 mod placement;
+mod plain_commitment;
 mod version_line;
 pub(crate) use placement::open_receipt;
 pub(crate) use version_line::alignment;
@@ -228,6 +229,10 @@ impl FrameAddress {
 }
 
 const HEADER_VERSION: u8 = 10;
+
+const PLAIN_HEADER: &[u8] = b"rtdb/plain-header/v1\0";
+const PLAIN_COMMIT: &[u8] = b"rtdb/plain-commit/v1\0";
+const _: () = assert!(rtdb_value::framing::apart(PLAIN_HEADER, PLAIN_COMMIT));
 
 /// The most bytes a continuing frame header encodes to ([`FrameHeader::encode`]): the header version, the variant and the
 /// hiding digest (1 + 1 + 32), the tag byte (1), a time (8), an offset (8), a shard stream's shard, epoch and home
@@ -772,9 +777,14 @@ impl FrameHeader {
         self.coordinates()?.address(at)
     }
 
+    /// What the writer's seal signs of this frame. A header whose bytes do not read back as itself has none, because two
+    /// headers would then share one signature.
     pub fn commitment(&self, record_leaf: &[u8; 32]) -> Result<[u8; 32]> {
-        let header_leaf = hash(b"rtdb/plain-header/v1\0", &[&self.encode()?]);
-        Ok(hash(b"rtdb/plain-commit/v1\0", &[&header_leaf, record_leaf]))
+        let encoded = self.encode()?;
+        if Self::decode(&encoded)? != *self {
+            return Err(malformed());
+        }
+        Ok(plain_commitment::of(PLAIN_HEADER, PLAIN_COMMIT, &encoded, record_leaf))
     }
 }
 

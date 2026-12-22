@@ -252,6 +252,11 @@ theorem link_message_layout (domain message : List Byte) :
       lift (RTDB.Transaction.ReplyHashes.messageBytes domain message) := by
   rw [message_layout, RTDB.Transaction.ReplyHashes.messageBytes, lift_append]
 
+theorem link_commit_layout (domain header leaf : List Byte) :
+    commit_layout (lift domain) (lift header) (lift leaf) =
+      lift (RTDB.Transaction.ReplyHashes.commitBytes domain header leaf) := by
+  rw [commit_layout, RTDB.Transaction.ReplyHashes.commitBytes, lift_append, lift_append]
+
 theorem link_account_layout (name : List Byte) (incarnation : Option (List Byte)) :
     account_layout (lift name) (incarnation.map lift) =
       lift (3 :: RTDB.Transaction.ReplyHashes.account.enc (name, choice incarnation)) := by
@@ -289,6 +294,7 @@ theorem link_operator_layout (root key : List Byte) :
 #print axioms link_receipt_layout
 #print axioms link_lead
 #print axioms link_message_layout
+#print axioms link_commit_layout
 #print axioms link_account_layout
 #print axioms link_oidc_layout
 #print axioms link_member_layout

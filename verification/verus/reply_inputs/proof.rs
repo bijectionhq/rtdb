@@ -26,6 +26,9 @@ mod receipt;
 #[path = "../../../rust/crates/trust/src/receipt_namespace/owner.rs"]
 mod owner;
 
+#[path = "../../../rust/crates/history/src/frame_header/plain_commitment.rs"]
+mod plain_commitment;
+
 use vstd::prelude::*;
 
 verus! {

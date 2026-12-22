@@ -14,7 +14,8 @@ area `decision_encoding` equates its layouts with the definitions here.
 | --- | --- |
 | `receiptBytes`, `lead` | `RetryIdentity::receipt` in `value/src/retry_identity/receipt.rs`, called by `rtdb_typed::submit::receipt_key` |
 | `account`, `oidc`, `member`, `credential` | `receipt_namespace::owner::digest` in `trust/src/receipt_namespace/owner.rs` |
-| `messageBytes` | `domain_hash::of` in `value/src/domain_hash.rs`, called by `submit_digest` and `publish_digest` |
+| `messageBytes` | `domain_hash::of` in `value/src/domain_hash.rs`, called by `submit_digest`, `publish_digest` and the frame commitment |
+| `commitBytes` | `plain_commitment::of` in `history/src/frame_header/plain_commitment.rs`, called by `FrameHeader::commitment` |
 -/
 
 namespace RTDB.Transaction.ReplyHashes
@@ -57,5 +58,10 @@ abbrev credential := (Code.either 0 1 (by decide) framed framed).pair (fixed 32)
 /-! ## A message under a domain -/
 
 def messageBytes (domain message : List Byte) : List Byte := domain ++ message
+
+/-! ## The frame commitment -/
+
+/-- What the seal of a frame signs hashes: a domain, the digest of `messageBytes` of the header and the record leaf. -/
+def commitBytes (domain header leaf : List Byte) : List Byte := domain ++ (header ++ leaf)
 
 end RTDB.Transaction.ReplyHashes

@@ -61,5 +61,12 @@
     "find": "tagged_layout(1u8, framed_layout(root) + key)",
     "replace": "tagged_layout(0u8, framed_layout(root) + key)",
     "theorem": "link_operator_layout"
+  },
+  {
+    "name": "leaf_before_header",
+    "file": "rust/crates/history/src/frame_header/plain_commitment.rs",
+    "find": "domain + (header + leaf)",
+    "replace": "domain + (leaf + header)",
+    "theorem": "link_commit_layout"
   }
 ]

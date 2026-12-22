@@ -13,6 +13,9 @@
     "rust/crates/value/src/domain_hash.rs": {
       "message_layout": "RTDB.Transaction.ReplyHashes.messageBytes"
     },
+    "rust/crates/history/src/frame_header/plain_commitment.rs": {
+      "commit_layout": "RTDB.Transaction.ReplyHashes.commitBytes"
+    },
     "rust/crates/trust/src/receipt_namespace/owner.rs": {
       "account_layout": "RTDB.Transaction.ReplyHashes.account",
       "oidc_layout": "RTDB.Transaction.ReplyHashes.oidc",

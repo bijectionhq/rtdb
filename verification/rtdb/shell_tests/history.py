@@ -2203,6 +2203,10 @@ class HistoryShellTests(ShellCase):
 
     def test_public_fork_birth_does_not_append_the_selection(self):
         self.check_rejected_replacements(
+            "frame-commitment", "the commitment binds the encoded header and opaque record leaf",
+            "if Self::decode(&encoded)? != *self {", ("if false {",),
+        )
+        self.check_rejected_replacements(
             "frame-commitment", "a fork header appends only the filter digest",
             "bytes.extend(birth.canonical_bytes());",
             ("bytes.extend(birth.canonical_bytes());\n"

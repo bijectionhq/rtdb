@@ -1,0 +1,38 @@
+//! The commitment to a frame that its writer's seal signs: the digest of the public header, then the record leaf.
+//!
+//! A reader who holds only the header and the leaf computes the same commitment, so the record can be erased without the
+//! signature losing its subject. The layouts are those of Lean `RTDB.Transaction.ReplyHashes`. The Verus area is
+//! `reply_inputs`.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::{domain_hash, hash::Digest, hashing::Hashing};
+
+#[cfg(verus_keep_ghost)]
+use rtdb_value::{domain_hash::message_layout, hashing::sha256};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Both digests have 32 bytes, so where the first ends is known.
+pub open spec fn commit_layout(domain: Seq<u8>, header: Seq<u8>, leaf: Seq<u8>) -> Seq<u8> {
+    domain + (header + leaf)
+}
+
+} // verus!
+
+/// The commitment to the frame whose header has the bytes `header`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == sha256(commit_layout(commit_domain@, sha256(message_layout(header_domain@, header@)), leaf@)),
+))]
+pub(super) fn of(header_domain: &[u8], commit_domain: &[u8], header: &[u8], leaf: &Digest) -> Digest {
+    let named = domain_hash::of(header_domain, header);
+    let mut input = Hashing::new(commit_domain);
+    input.part(&named);
+    input.part(leaf);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(input@ =~= commit_layout(commit_domain@, named@, leaf@)); }
+    input.finish()
+}

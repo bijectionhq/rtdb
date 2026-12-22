@@ -759,6 +759,25 @@ mod tests {
     /// each keeper's signed `ClockBounds`, supporting default (1.5 s), wide (10 s), and mixed
     /// heterogeneous keeper bounds (`per-answer` lowers), and failing closed when keepers or
     /// bounds disagree.
+    /// An append asks under no nonce. A round that spells it as the zero nonce has the same bytes, so its header is one
+    /// that a reader never decodes.
+    #[test]
+    fn a_header_that_its_bytes_do_not_read_back_has_no_commitment() {
+        let verifier = TestVerifier::standard();
+        let signer = Signer::from_seed(&[11u8; 32]);
+        let seg = test_genesis(7, Lsn(1), Lsn(1000), 1, &signer, verifier.members()).id();
+        let readings = [(20_000_000, ClockBounds::DEFAULT); 3];
+        let append = append_round(&verifier, seg, Lsn(3), Lsn(3), readings);
+        let fresh = fresh_round(&verifier, seg, Lsn(5), Lsn(4), [0x91; 32], readings);
+        let mut respelled = append.clone();
+        respelled.stamps.nonce = Some(ZERO_NONCE);
+        let header = |append| idle_header(seg, Timestamp(18_500_000), vec![append, fresh.clone()], BTreeMap::new());
+        let (read, unread) = (header(append), header(respelled));
+        assert_eq!(read.encode().unwrap(), unread.encode().unwrap());
+        assert!(read.commitment(&[4; 32]).is_ok());
+        assert_eq!(unread.commitment(&[4; 32]).unwrap_err().code, crate::errors::FRAME_HEADER);
+    }
+
     #[test]
     fn single_log_owner_cut_verifies_idle_witness_across_differing_and_mixed_signed_policies() {
         let verifier = TestVerifier::standard();

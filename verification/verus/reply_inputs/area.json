@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes hashed for a reply besides its decision. The receipt key hashes its domain, the principal, a zero and the whole retry key, and keeps the first bytes of that key, which say its class and horizon. A receipt namespace hashes its owner under the domain of its kind, with every name after its length, and a request digest hashes its domain and the encoded request. The hash is any function of the bytes. Lean RTDB.Transaction.ReplyHashes has the same byte strings, and the link area decision_encoding equates them.",
+  "summary": "The bytes hashed for a reply besides its decision. The receipt key hashes its domain, the principal, a zero and the whole retry key, and keeps the first bytes of that key, which say its class and horizon. A receipt namespace hashes its owner under the domain of its kind, with every name after its length, and a request digest hashes its domain and the encoded request. A frame commitment hashes the digest of the encoded header, then the record leaf. The hash is any function of the bytes. Lean RTDB.Transaction.ReplyHashes has the same byte strings, and the link area decision_encoding equates them.",
   "flags": [
     "--edition",
     "2024",
@@ -12,7 +12,8 @@
     "rust/crates/value/src/retry_identity.rs",
     "rust/crates/typed/src/submit.rs",
     "rust/crates/trust/src/receipt_namespace.rs",
-    "rust/crates/adapter-api/src/evidence/request.rs"
+    "rust/crates/adapter-api/src/evidence/request.rs",
+    "rust/crates/history/src/frame_header.rs"
   ],
   "required_functions": {
     "proof::receipt::derived": "rust/crates/value/src/retry_identity/receipt.rs",
@@ -26,7 +27,8 @@
     "proof::owner::digest": "rust/crates/trust/src/receipt_namespace/owner.rs",
     "proof::domain_hash::of": "rust/crates/value/src/domain_hash.rs",
     "proof::framing::apart": "rust/crates/value/src/framing.rs",
-    "proof::framing::parted_never_meets": "rust/crates/value/src/framing.rs"
+    "proof::framing::parted_never_meets": "rust/crates/value/src/framing.rs",
+    "proof::plain_commitment::of": "rust/crates/history/src/frame_header/plain_commitment.rs"
   },
   "controls": {
     "principal_unhashed": {
@@ -128,6 +130,23 @@
           "file": "rust/crates/value/src/framing.rs",
           "function": "apart",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leaf_uncommitted": {
+      "defect": "A frame commitment leaves out the record leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/plain_commitment.rs",
+          "find": "    input.part(leaf);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/plain_commitment.rs",
+          "function": "of",
+          "category": "assertion failed"
         }
       ]
     }
