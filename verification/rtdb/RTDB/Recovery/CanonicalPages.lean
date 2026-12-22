@@ -24,6 +24,12 @@ page from a prefix of its input, take map keys in any order, or keep the last of
 `lax_not_canonical` is the fault control: without the re-encoding check, a decoder that reads a prefix
 accepts bytes that are not an encoding.
 
+The same decision ends the decoders of `catalog`'s cold manifests, unit sets, unit segment indexes
+and publication file descriptors, and of `fold-persisted`'s root objects (`rtdb_value::canonical`).
+`checked_parser_irrelevant` is why those decoders keep no bespoke canonicity check of their own
+(trailing bytes, entry order): any parser that reads back what the encoder wrote gives the same
+checked decoder.
+
 These laws discharge the codec premise `NativeOpening.Decoded.decoded` (`store.validPages`) once the
 store's pages are read through this decoder: `validPages` is "every page is `checked` from the
 bytes the store returned".
@@ -88,6 +94,28 @@ theorem checked_refuses {c : Codec V} {b : List UInt8} (other : ∀ v, c.enc v �
   | none => rfl
   | some v => exact absurd (checked_some hc) (other v)
 
+/-! ## The parser before the check does not matter -/
+
+/-- Two parsers for one encoder that both read back what it encodes give the same checked decoder:
+whatever a parser checks beyond reading an encoding (no trailing byte, ordered entries, minimal
+numbers) changes nothing once the decoder ends with the re-encoding check. -/
+theorem checked_parser_irrelevant (enc : V → List UInt8) (d₁ d₂ : List UInt8 → Option V)
+    (h₁ : RoundTrips ⟨enc, d₁⟩) (h₂ : RoundTrips ⟨enc, d₂⟩) :
+    checked ⟨enc, d₁⟩ = checked ⟨enc, d₂⟩ := by
+  funext b
+  cases hc : checked ⟨enc, d₁⟩ b with
+  | some v =>
+    have hb : b = enc v := (checked_iff ⟨enc, d₁⟩ h₁ b v).mp hc
+    exact ((checked_iff ⟨enc, d₂⟩ h₂ b v).mpr hb).symm
+  | none =>
+    cases hc₂ : checked ⟨enc, d₂⟩ b with
+    | none => rfl
+    | some w =>
+      have hb : b = enc w := (checked_iff ⟨enc, d₂⟩ h₂ b w).mp hc₂
+      have back := (checked_iff ⟨enc, d₁⟩ h₁ b w).mpr hb
+      rw [hc] at back
+      cases back
+
 /-! ## Fault control -/
 
 /-- A one-byte page codec whose decoder reads a prefix, as bincode's default options do. -/
@@ -106,6 +134,12 @@ theorem lax_not_canonical : ¬ ∀ b v, lax.dec b = some v → lax.enc v = b := 
 
 /-- With it, those bytes are refused. -/
 theorem lax_checked_refuses : checked lax [1, 2] = none := by
+  decide
+
+/-- The round-trip premise of `checked_parser_irrelevant` is needed: a parser that refuses an
+encoding changes the checked decoder. -/
+theorem parser_matters_without_round_trip :
+    checked lax [1] ≠ checked ⟨lax.enc, fun _ => none⟩ [1] := by
   decide
 
 end RTDB.Recovery.CanonicalPages

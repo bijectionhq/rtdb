@@ -18,7 +18,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::segment_bitmap::UnitSegmentBitmap;
-use rtdb_value::{error::{Anomaly, Result}, object::{ObjectName, ObjectSpace}, unit_digest::UnitDigest, varint};
+use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::{ObjectName, ObjectSpace}, unit_digest::UnitDigest, varint};
 
 use super::{PublishedUnitSet, proto::publication, unit_set::UnitSet};
 
@@ -210,9 +210,10 @@ impl UnitSegmentIndex {
             for segment in segments.iter() { held.get_mut(&segment).expect("a subset of the registered segments").push(fingerprint); }
             units.insert(fingerprint, segments);
         }
-        if !rest.is_empty() { return Err(corrupt("bytes follow its last unit")); }
         let segments = held.into_iter().map(|(segment, fingerprints)| (segment, UnitSet::of(fingerprints))).collect();
-        Ok(Self { units, segments })
+        let index = Self { units, segments };
+        if !is_encoding(bytes, &index.encode()) { return Err(corrupt("it is not the encoding of the index it decodes to")); }
+        Ok(index)
     }
 }
 

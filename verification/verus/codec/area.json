@@ -1,5 +1,5 @@
 {
-  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused.",
+  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision.",
   "caller_sources": [
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/certificate.rs",
@@ -15,7 +15,11 @@
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/writer/src/pipeline/fork/import.rs",
     "rust/crates/writer/src/image_export.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
+    "rust/crates/catalog/src/cold_manifest.rs",
+    "rust/crates/catalog/src/unit_set.rs",
+    "rust/crates/catalog/src/unit_segments.rs",
+    "rust/crates/catalog/src/publish_record.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -69,7 +73,7 @@
     "proof::laws::envelope_pair": "verification/verus/codec/laws.rs",
     "proof::charge::reopen": "rust/crates/log/src/segment_log/charge.rs",
     "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::canonical::is_encoding": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs",
+    "proof::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
     "proof::birth::opening": "rust/crates/tx/src/replay/birth.rs",
     "proof::birth::Opening::root": "rust/crates/tx/src/replay/birth.rs"
   },
@@ -1216,14 +1220,14 @@
       "defect": "A stored catalog page that differs from its encoding only in its first byte is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs",
+          "file": "rust/crates/value/src/canonical.rs",
           "find": "if stored[at] != encoded[at] {",
           "replace": "if at > 0 && stored[at] != encoded[at] {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs",
+          "file": "rust/crates/value/src/canonical.rs",
           "function": "is_encoding",
           "category": "invariant not satisfied at end of loop body"
         }

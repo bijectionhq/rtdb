@@ -926,7 +926,6 @@ impl BoundedCatalog {
     }
 }
 
-pub(super) mod canonical;
 mod codec;
 mod compose;
 use codec::*;

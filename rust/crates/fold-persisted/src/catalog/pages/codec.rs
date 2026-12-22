@@ -296,9 +296,9 @@ pub(super) fn decode<T: Serialize + for<'de> Deserialize<'de>>(bytes: &[u8]) -> 
 
 /// `page`, decoded from `stored`, where `stored` is exactly the encoding `encode` gives it.
 /// Bincode reads a page from a prefix of its input and takes map keys in any order, so every page decoder ends here and
-/// accepts only the bytes its encoder writes (the decision is the verified [`super::canonical::is_encoding`]).
+/// accepts only the bytes its encoder writes (the decision is the verified [`rtdb_value::canonical::is_encoding`]).
 fn canonical<T>(stored: &[u8], page: T, encode: impl FnOnce(&T) -> Result<Bytes>) -> Result<T> {
-    if !super::canonical::is_encoding(stored, &encode(&page)?) {
+    if !rtdb_value::canonical::is_encoding(stored, &encode(&page)?) {
         return Err(corrupt("A catalog page is not the canonical encoding of the page it decodes to"));
     }
     Ok(page)

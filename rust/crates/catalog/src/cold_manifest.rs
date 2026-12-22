@@ -374,18 +374,14 @@ impl ColdManifest {
         let count = usize::try_from(count).map_err(|_| corrupt("entry count overflow"))?;
         let mut entries: Vec<ColdRunEntry> = Vec::with_capacity(count);
         for _ in 0..count {
-            let entry = decode_entry(&mut rest)?;
-            entry.validate()?;
-            if let Some(prev) = entries.last() && prev.sort_key() >= entry.sort_key() {
-                return Err(corrupt("entries are not strictly ascending by (trie_key, data_key)"));
-            }
-            entries.push(entry);
+            entries.push(decode_entry(&mut rest)?);
         }
-        if !rest.is_empty() {
-            return Err(corrupt("trailing bytes follow cold manifest"));
-        }
+        // The encoder refuses an invalid entry and entries out of strict (trie_key, data_key) order, and the bytes must be
+        // exactly its output, so a trailing byte or any second form of the manifest is refused here too.
         let decoded = Self { entries };
-        if decoded.encode()? != bytes { return Err(corrupt("noncanonical cold manifest")); }
+        if !rtdb_value::canonical::is_encoding(bytes, &decoded.encode()?) {
+            return Err(corrupt("bytes are not the encoding of the cold manifest they decode to"));
+        }
         Ok(decoded)
     }
 

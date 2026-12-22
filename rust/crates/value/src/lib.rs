@@ -6,6 +6,7 @@ pub mod budget;
 pub mod cell;
 pub mod admission;
 pub mod calendar;
+pub mod canonical;
 #[cfg(feature = "arrow")]
 pub mod calendar_value;
 #[cfg(feature = "arrow")]

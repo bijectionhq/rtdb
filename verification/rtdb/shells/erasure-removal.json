@@ -16,7 +16,7 @@
         "rust/crates/catalog/src/unit_set.rs"
       ],
       "require": {
-        "a unit set has one canonical encoding, so no byte may follow its last fingerprint (K11)": "if\\ !rest\\.is_empty\\(\\)\\ \\{\\ return\\ Err\\(corrupt\\(\"bytes\\ follow\\ its\\ last\\ fingerprint\"\\)\\);\\ \\}",
+        "a unit set has one canonical encoding: it decodes only from its own encoding (K11)": "let set = Self\\(fingerprints\\);\\s*if !is_encoding\\(bytes, &set\\.encode\\(\\)\\) \\{ return Err\\(corrupt\\(\"it is not the encoding of the set it decodes to\"\\)\\); \\}",
         "unit set membership is exact (K11)": "pub\\ fn\\ contains\\(\\&self,\\ fingerprint:\\ u64\\)\\ \\->\\ bool\\ \\{\\ self\\.0\\.binary_search\\(\\&fingerprint\\)\\.is_ok\\(\\)\\ \\}",
         "an empty set writes no object, since the Bloom filter beside it is then exact (K11)": "if\\ set\\.is_empty\\(\\)\\ \\{\\ return\\ Ok\\(None\\);\\ \\}",
         "a fingerprint is the first eight bytes of the unit digest (K11)": "u64::from_le_bytes\\(\\*digest\\.first_chunk::<8>\\(\\)\\.expect\\(\"a\\ unit\\ digest\\ has\\ 32\\ bytes\"\\)\\)"

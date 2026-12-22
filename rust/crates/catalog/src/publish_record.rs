@@ -44,7 +44,7 @@ impl publication::File {
     /// Decodes the canonical file body stored by a catalog image.
     pub fn decode_descriptor_body(bytes: &[u8]) -> Result<Self> {
         let file = Self::decode(bytes).map_err(invalid_descriptor)?;
-        if file.descriptor_body() != bytes {
+        if !rtdb_value::canonical::is_encoding(bytes, &file.descriptor_body()) {
             return Err(invalid_descriptor(
                 "Noncanonical publication file descriptor",
             ));

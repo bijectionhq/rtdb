@@ -21,7 +21,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, object::PhysicalObjectName, unit_digest::UnitDigest, varint};
+use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::PhysicalObjectName, unit_digest::UnitDigest, varint};
 
 use super::{Admission, PublishedObject, proto::publication};
 
@@ -79,7 +79,8 @@ impl UnitSet {
     }
 
     /// The set `bytes` encodes. Refuses [`crate::errors::UNIT_SET`] for a wrong magic, a count the bytes do not carry, a
-    /// distance that overflows or any trailing byte: the form is canonical, so one set has one encoding.
+    /// distance that overflows, or bytes that are not exactly the encoding of the set they decode to (a trailing byte, for
+    /// one): one set has one encoding ([`is_encoding`]).
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(|| corrupt("it does not begin with its magic"))?;
         let count = read_varint(&mut rest)?;
@@ -94,8 +95,9 @@ impl UnitSet {
             fingerprints.push(fingerprint);
             previous = Some(fingerprint);
         }
-        if !rest.is_empty() { return Err(corrupt("bytes follow its last fingerprint")); }
-        Ok(Self(fingerprints))
+        let set = Self(fingerprints);
+        if !is_encoding(bytes, &set.encode()) { return Err(corrupt("it is not the encoding of the set it decodes to")); }
+        Ok(set)
     }
 }
 

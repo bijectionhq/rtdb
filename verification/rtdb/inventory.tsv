@@ -2033,7 +2033,7 @@ verification/rtdb/RTDB/System/Default/Validation.lean	-	lean	retire	r-w10-system
 verification/rtdb/RTDB/System/Default/WriterSchedule.lean	-	lean	retire	r-w10-system	Classic session-to-journal writer schedule at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
 verification/rtdb/RTDB/Writer/Kafka.lean	-	lean	retire	r-w6-tenure	Classic writer group and durable reply instantiation at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
 verification/rtdb/RTDB/Recovery/Cursor.lean	-	lean	keep	r-w10-system	Physical replay preserves the exact applied log prefix under the abstract cursor law	design	active
-verification/rtdb/RTDB/Recovery/CanonicalPages.lean	-	lean	keep	math-core-rtdb-coverage	RTDB.Recovery.CanonicalPages (checked_enc, checked_some, checked_iff, checked_unique, checked_refuses, lax_not_canonical, lax_checked_refuses): the catalog page decoder accepts exactly the encodings given only bincode's round trip [spec/storage.allium; rtdb-fold-persisted]	design	active
+verification/rtdb/RTDB/Recovery/CanonicalPages.lean	-	lean	keep	math-core-rtdb-coverage	RTDB.Recovery.CanonicalPages (checked_enc, checked_parser_irrelevant, checked_some, checked_iff, checked_unique, checked_refuses, lax_not_canonical, lax_checked_refuses): the catalog page decoder accepts exactly the encodings given only bincode's round trip [spec/storage.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/System/Compose/ByteRange.lean	-	lean	keep	r-w10-system	Byte-range rows are strictly ordered and stable at the same retained cut	design	active
 verification/rtdb/RTDB/System/Execution/ErasureRead.lean	-	lean	keep	r-w10-system	Physical positions derive both recorded horizons and feed row_admission_from_positions and later_erase_from_positions alongside unfiltered read_fold_at_physical_basis_refines_the_reference	design	active
 verification/rtdb/RTDB/System/Execution/HeldEvidence.lean	-	lean	keep	r-w10-system	A held receipt identifies the original retained slot and its digest on the log port	design	active
@@ -3045,7 +3045,7 @@ rust/crates/history/src/frame_facts.rs	codec	verus	keep	r-w2-fold	Caller input f
 rust/crates/history/src/frame_header.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/history/src/frame_header.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/history/src/writer_evidence.rs	codec	verus	keep	r-w2-fold	Caller input for codec Verus contract	design	active
-rust/crates/fold-persisted/src/catalog/pages/canonical.rs	codec	verus	keep	math-core-rtdb-coverage	A catalog page decoder accepts stored bytes exactly when they equal the encoding of the page they decode to (is_encoding)	design	active
+rust/crates/value/src/canonical.rs	codec	verus	keep	math-core-rtdb-coverage	A catalog page decoder accepts stored bytes exactly when they equal the encoding of the page they decode to (is_encoding)	design	active
 rust/crates/log/src/segment_log.rs	fold	verus	keep	r-w2-fold	Caller input for fold Verus contract	design	active
 rust/crates/log/src/segment_log/charge.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified function input for retained_watch_ack	design	active
 rust/crates/log/src/segment_log/record_frame.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
