@@ -10,6 +10,7 @@ use crate::ast::*;
 use crate::budget::ParseBudget;
 use crate::diagnostic::{Expected, Found, FurthestError, ParseError, Span, SyntaxError};
 use crate::lexer::{Lexer, Punct, Token, TokenKind};
+use crate::precedence::{Level, binds_at, left, right};
 use rtdb_sql_ident::KeywordClass;
 
 /// Parses a semicolon-separated SQL script (one or more statements) under `budget`.
@@ -842,9 +843,9 @@ impl<'b> Parser<'b> {
                         let to = self.parse_expr_bp(0)?;
                         TemporalSpec::FromTo { from, to: Some(to) }
                     } else if self.eat_kw("BETWEEN") {
-                        let s = self.parse_expr_bp(21)?;
+                        let s = self.parse_expr_bp(right(Level::And))?;
                         self.expect_kw("AND")?;
-                        let e = self.parse_expr_bp(21)?;
+                        let e = self.parse_expr_bp(right(Level::And))?;
                         TemporalSpec::Between { start: s, end: e }
                     } else {
                         return Err(self.unexpected(Expected::Keyword("ALL, AS OF, FROM, or BETWEEN")));
@@ -1489,12 +1490,12 @@ impl<'b> Parser<'b> {
                 continue;
             }
 
-            // AT TIME ZONE (precedence 110)
-            if min_bp <= 110 && self.is_kw("AT") && self.is_kw_at(1, "TIME") && self.is_kw_at(2, "ZONE") {
+            // AT TIME ZONE (`Level::Zone`)
+            if binds_at(Level::Zone, min_bp) && self.is_kw("AT") && self.is_kw_at(1, "TIME") && self.is_kw_at(2, "ZONE") {
                 self.advance();
                 self.advance();
                 self.advance();
-                let zone = self.parse_expr_bp(111)?;
+                let zone = self.parse_expr_bp(right(Level::Zone))?;
                 let span = lhs.span.merge(zone.span);
                 lhs = Expr {
                     kind: ExprKind::AtTimeZone { expr: Box::new(lhs), zone: Box::new(zone) },
@@ -1503,12 +1504,12 @@ impl<'b> Parser<'b> {
                 continue;
             }
 
-            // IS [NOT] NULL / TRUE / FALSE / UNKNOWN / DISTINCT FROM (precedence 40)
-            if min_bp <= 40 && self.eat_kw("IS") {
+            // IS [NOT] NULL / TRUE / FALSE / UNKNOWN / DISTINCT FROM (`Level::Comparison`)
+            if binds_at(Level::Comparison, min_bp) && self.eat_kw("IS") {
                 let negated = self.eat_kw("NOT");
                 if self.eat_kw("DISTINCT") {
                     self.expect_kw("FROM")?;
-                    let right = self.parse_expr_bp(41)?;
+                    let right = self.parse_expr_bp(right(Level::Comparison))?;
                     let span = lhs.span.merge(right.span);
                     lhs = Expr {
                         kind: ExprKind::IsDistinctFrom {
@@ -1539,8 +1540,8 @@ impl<'b> Parser<'b> {
                 continue;
             }
 
-            // [NOT] IN / BETWEEN / LIKE / ILIKE / LIKE_REGEX (precedence 45)
-            if min_bp <= 45 {
+            // [NOT] IN / BETWEEN / LIKE / ILIKE / LIKE_REGEX (`Level::Pattern`)
+            if binds_at(Level::Pattern, min_bp) {
                 let save = self.pos;
                 let negated = self.eat_kw("NOT");
                 if self.eat_kw("IN") {
@@ -1593,9 +1594,9 @@ impl<'b> Parser<'b> {
                     if !symmetric {
                         let _ = self.eat_kw("ASYMMETRIC");
                     }
-                    let low = self.parse_expr_bp(46)?;
+                    let low = self.parse_expr_bp(right(Level::Pattern))?;
                     self.expect_kw("AND")?;
-                    let high = self.parse_expr_bp(46)?;
+                    let high = self.parse_expr_bp(right(Level::Pattern))?;
                     lhs = Expr {
                         span: lhs.span.merge(high.span),
                         kind: ExprKind::Between {
@@ -1613,9 +1614,9 @@ impl<'b> Parser<'b> {
                         .kind
                         .describe()
                         .eq_ignore_ascii_case("ILIKE");
-                    let pattern = self.parse_expr_bp(46)?;
+                    let pattern = self.parse_expr_bp(right(Level::Pattern))?;
                     let escape = if self.eat_kw("ESCAPE") {
-                        Some(Box::new(self.parse_expr_bp(46)?))
+                        Some(Box::new(self.parse_expr_bp(right(Level::Pattern))?))
                     } else {
                         None
                     };
@@ -1633,9 +1634,9 @@ impl<'b> Parser<'b> {
                     continue;
                 }
                 if self.eat_kw("LIKE_REGEX") {
-                    let pattern = self.parse_expr_bp(46)?;
+                    let pattern = self.parse_expr_bp(right(Level::Pattern))?;
                     let flag = if self.eat_kw("FLAG") {
-                        Some(Box::new(self.parse_expr_bp(46)?))
+                        Some(Box::new(self.parse_expr_bp(right(Level::Pattern))?))
                     } else {
                         None
                     };
@@ -1654,10 +1655,10 @@ impl<'b> Parser<'b> {
                 self.pos = save;
             }
 
-            // Period predicates: OVERLAPS, CONTAINS, EQUALS, PRECEDES, SUCCEEDS, LAGS, LEADS (precedence 45)
-            if min_bp <= 45 {
+            // Period predicates: OVERLAPS, CONTAINS, EQUALS, PRECEDES, SUCCEEDS, LAGS, LEADS (`Level::Pattern`)
+            if binds_at(Level::Pattern, min_bp) {
                 if let Some(kind) = self.try_parse_period_predicate_op() {
-                    let right = self.parse_expr_bp(46)?;
+                    let right = self.parse_expr_bp(right(Level::Pattern))?;
                     let span = lhs.span.merge(right.span);
                     lhs = Expr {
                         kind: ExprKind::PeriodPredicate {
@@ -1672,10 +1673,10 @@ impl<'b> Parser<'b> {
             }
 
             // Binary infix operators (and quantified comparisons `= ANY/SOME/ALL (...)`)
-            let Some((op, l_bp, r_bp)) = self.peek_infix_op() else {
+            let Some((op, level)) = self.peek_infix_op() else {
                 break;
             };
-            if l_bp < min_bp {
+            if !binds_at(level, min_bp) {
                 break;
             }
             self.advance();
@@ -1708,7 +1709,7 @@ impl<'b> Parser<'b> {
                 };
                 continue;
             }
-            let rhs = self.parse_expr_bp(r_bp)?;
+            let rhs = self.parse_expr_bp(right(level))?;
             let span = lhs.span.merge(rhs.span);
             lhs = Expr {
                 kind: ExprKind::Binary {
@@ -1723,39 +1724,39 @@ impl<'b> Parser<'b> {
         Ok(lhs)
     }
 
-    fn peek_infix_op(&self) -> Option<(BinaryOp, u8, u8)> {
+    fn peek_infix_op(&self) -> Option<(BinaryOp, Level)> {
         if self.is_kw("OR") {
-            return Some((BinaryOp::Or, 10, 11));
+            return Some((BinaryOp::Or, Level::Or));
         }
         if self.is_kw("AND") {
-            return Some((BinaryOp::And, 20, 21));
+            return Some((BinaryOp::And, Level::And));
         }
         match self.current().kind {
-            TokenKind::Punct(Punct::Equal) => Some((BinaryOp::Eq, 40, 41)),
-            TokenKind::Punct(Punct::NotEqual | Punct::LtGt) => Some((BinaryOp::NotEq, 40, 41)),
-            TokenKind::Punct(Punct::Lt) => Some((BinaryOp::Lt, 40, 41)),
-            TokenKind::Punct(Punct::Le) => Some((BinaryOp::LtEq, 40, 41)),
-            TokenKind::Punct(Punct::Gt) => Some((BinaryOp::Gt, 40, 41)),
-            TokenKind::Punct(Punct::Ge) => Some((BinaryOp::GtEq, 40, 41)),
-            TokenKind::Punct(Punct::Tilde) => Some((BinaryOp::RegexMatch, 45, 46)),
-            TokenKind::Punct(Punct::PgRegexI) => Some((BinaryOp::RegexIMatch, 45, 46)),
-            TokenKind::Punct(Punct::PgNotRegex) => Some((BinaryOp::RegexNotMatch, 45, 46)),
-            TokenKind::Punct(Punct::PgNotRegexI) => Some((BinaryOp::RegexNotIMatch, 45, 46)),
-            TokenKind::Punct(Punct::Concat) => Some((BinaryOp::Concat, 60, 61)),
-            TokenKind::Punct(Punct::BitwiseOr) => Some((BinaryOp::BitOr, 60, 61)),
-            TokenKind::Punct(Punct::BitwiseXor) => Some((BinaryOp::BitXor, 60, 61)),
-            TokenKind::Punct(Punct::Ampersand) => Some((BinaryOp::BitAnd, 60, 61)),
-            TokenKind::Punct(Punct::ShiftLeft) => Some((BinaryOp::ShiftLeft, 60, 61)),
-            TokenKind::Punct(Punct::ShiftRight) => Some((BinaryOp::ShiftRight, 60, 61)),
-            TokenKind::Punct(Punct::Plus) => Some((BinaryOp::Add, 70, 71)),
-            TokenKind::Punct(Punct::Minus) => Some((BinaryOp::Sub, 70, 71)),
-            TokenKind::Punct(Punct::Asterisk) => Some((BinaryOp::Mul, 80, 81)),
-            TokenKind::Punct(Punct::Solidus) => Some((BinaryOp::Div, 80, 81)),
-            TokenKind::Punct(Punct::Percent) => Some((BinaryOp::Mod, 80, 81)),
-            TokenKind::Punct(Punct::JsonArrow) => Some((BinaryOp::JsonArrow, 95, 96)),
-            TokenKind::Punct(Punct::JsonArrowText) => Some((BinaryOp::JsonArrowText, 95, 96)),
-            TokenKind::Punct(Punct::JsonPath) => Some((BinaryOp::JsonPath, 95, 96)),
-            TokenKind::Punct(Punct::JsonPathText) => Some((BinaryOp::JsonPathText, 95, 96)),
+            TokenKind::Punct(Punct::Equal) => Some((BinaryOp::Eq, Level::Comparison)),
+            TokenKind::Punct(Punct::NotEqual | Punct::LtGt) => Some((BinaryOp::NotEq, Level::Comparison)),
+            TokenKind::Punct(Punct::Lt) => Some((BinaryOp::Lt, Level::Comparison)),
+            TokenKind::Punct(Punct::Le) => Some((BinaryOp::LtEq, Level::Comparison)),
+            TokenKind::Punct(Punct::Gt) => Some((BinaryOp::Gt, Level::Comparison)),
+            TokenKind::Punct(Punct::Ge) => Some((BinaryOp::GtEq, Level::Comparison)),
+            TokenKind::Punct(Punct::Tilde) => Some((BinaryOp::RegexMatch, Level::Pattern)),
+            TokenKind::Punct(Punct::PgRegexI) => Some((BinaryOp::RegexIMatch, Level::Pattern)),
+            TokenKind::Punct(Punct::PgNotRegex) => Some((BinaryOp::RegexNotMatch, Level::Pattern)),
+            TokenKind::Punct(Punct::PgNotRegexI) => Some((BinaryOp::RegexNotIMatch, Level::Pattern)),
+            TokenKind::Punct(Punct::Concat) => Some((BinaryOp::Concat, Level::Bitwise)),
+            TokenKind::Punct(Punct::BitwiseOr) => Some((BinaryOp::BitOr, Level::Bitwise)),
+            TokenKind::Punct(Punct::BitwiseXor) => Some((BinaryOp::BitXor, Level::Bitwise)),
+            TokenKind::Punct(Punct::Ampersand) => Some((BinaryOp::BitAnd, Level::Bitwise)),
+            TokenKind::Punct(Punct::ShiftLeft) => Some((BinaryOp::ShiftLeft, Level::Bitwise)),
+            TokenKind::Punct(Punct::ShiftRight) => Some((BinaryOp::ShiftRight, Level::Bitwise)),
+            TokenKind::Punct(Punct::Plus) => Some((BinaryOp::Add, Level::Additive)),
+            TokenKind::Punct(Punct::Minus) => Some((BinaryOp::Sub, Level::Additive)),
+            TokenKind::Punct(Punct::Asterisk) => Some((BinaryOp::Mul, Level::Multiplicative)),
+            TokenKind::Punct(Punct::Solidus) => Some((BinaryOp::Div, Level::Multiplicative)),
+            TokenKind::Punct(Punct::Percent) => Some((BinaryOp::Mod, Level::Multiplicative)),
+            TokenKind::Punct(Punct::JsonArrow) => Some((BinaryOp::JsonArrow, Level::Json)),
+            TokenKind::Punct(Punct::JsonArrowText) => Some((BinaryOp::JsonArrowText, Level::Json)),
+            TokenKind::Punct(Punct::JsonPath) => Some((BinaryOp::JsonPath, Level::Json)),
+            TokenKind::Punct(Punct::JsonPathText) => Some((BinaryOp::JsonPathText, Level::Json)),
             _ => None,
         }
     }
@@ -1821,12 +1822,11 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_prefix_expr(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
-        const NOT_BINDING_POWER: u8 = 30;
         let start = self.current().span;
 
         // Unary operators
         if self.eat_kw("NOT") {
-            if min_bp > NOT_BINDING_POWER {
+            if !binds_at(Level::Not, min_bp) {
                 return Err(self.detail_error(start, "NOT requires parentheses in a common value expression"));
             }
             if self.eat_kw("EXISTS") {
@@ -1838,28 +1838,28 @@ impl<'b> Parser<'b> {
                     span: start.merge(end),
                 });
             }
-            let expr = self.parse_expr_bp(NOT_BINDING_POWER)?;
+            let expr = self.parse_expr_bp(left(Level::Not))?;
             return Ok(Expr {
                 span: start.merge(expr.span),
                 kind: ExprKind::Unary { op: UnaryOp::Not, expr: Box::new(expr) },
             });
         }
         if self.eat_punct(Punct::Minus) {
-            let expr = self.parse_expr_bp(90)?;
+            let expr = self.parse_expr_bp(left(Level::Sign))?;
             return Ok(Expr {
                 span: start.merge(expr.span),
                 kind: ExprKind::Unary { op: UnaryOp::Minus, expr: Box::new(expr) },
             });
         }
         if self.eat_punct(Punct::Plus) {
-            let expr = self.parse_expr_bp(90)?;
+            let expr = self.parse_expr_bp(left(Level::Sign))?;
             return Ok(Expr {
                 span: start.merge(expr.span),
                 kind: ExprKind::Unary { op: UnaryOp::Plus, expr: Box::new(expr) },
             });
         }
         if self.eat_punct(Punct::Tilde) {
-            let expr = self.parse_expr_bp(61)?;
+            let expr = self.parse_expr_bp(right(Level::Bitwise))?;
             return Ok(Expr {
                 span: start.merge(expr.span),
                 kind: ExprKind::Unary { op: UnaryOp::BitNot, expr: Box::new(expr) },

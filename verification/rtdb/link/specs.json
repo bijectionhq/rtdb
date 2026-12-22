@@ -652,5 +652,11 @@
       "lead_reads": "RTDB.Query.Aggregates.leadReads",
       "lag_reads": "RTDB.Query.Aggregates.lagReads"
     }
+  },
+  "sum_total": {
+    "rust/crates/value/src/sum_total.rs": {
+      "measured": "RTDB.Query.Aggregates.measured",
+      "fits": "RTDB.Query.Aggregates.fits"
+    }
   }
 }

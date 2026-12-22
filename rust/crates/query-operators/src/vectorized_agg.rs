@@ -616,7 +616,11 @@ impl VectorizedAccumulator {
             (VectorizedKind::SumI64, AccStorage::Linear { sums, counts }) => {
                 // One narrowing per group: a signed intermediate never refuses.
                 let values = sums.iter().zip(&counts)
-                    .map(|(&sum, &count)| if count == 0 { Ok(0) } else { i64::try_from(sum).map_err(|_| overflow()) })
+                    .map(|(&sum, &count)| match rtdb_value::sum_total::integer_total(i128::from(count), sum) {
+                        None => Ok(0),
+                        Some(sum) => rtdb_value::sum_total::narrow(sum, i64::MIN.into(), i64::MAX.into())
+                            .map(|sum| sum as i64).ok_or_else(overflow),
+                    })
                     .collect::<Result<Vec<i64>>>()?;
                 let has_null = counts.iter().any(|&count| count == 0);
                 let logical = if has_null { field.data_type.clone().maybe() } else { field.data_type.clone() };

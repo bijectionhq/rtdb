@@ -71,6 +71,7 @@ pub mod slice_bound;
 pub mod spatial_geometry;
 pub mod sql_time;
 pub mod submessage;
+pub mod sum_total;
 pub mod temporal_text;
 pub mod time;
 pub mod timestamp;

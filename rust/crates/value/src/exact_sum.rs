@@ -365,16 +365,18 @@ impl LinearSum {
         self.floats >= 0 && self.contributors >= self.floats && self.fraction.as_ref().is_none_or(|fraction| fraction.is_multiset())
     }
 
+    /// The measure's exact value: NULL with no net contributor, else the exact integer sum or, with a net floating
+    /// contributor, the exact sum of every contributor rounded once. The integer rule is verified
+    /// `sum_total::integer_total` (Lean `Aggregates.measured`, `sum_measured`).
     pub fn total(&self) -> Total {
-        if self.contributors == 0 { return Total::Empty; }
         match &self.fraction {
             // With no net floating contributor the retracted floats cancel exactly.
-            Some(fraction) if self.floats != 0 => {
+            Some(fraction) if self.contributors != 0 && self.floats != 0 => {
                 let mut exact = (**fraction).clone();
                 exact.add_integer(self.integer);
                 Total::Float(exact.value())
             }
-            _ => Total::Integer(self.integer),
+            _ => crate::sum_total::integer_total(self.contributors, self.integer).map_or(Total::Empty, Total::Integer),
         }
     }
 

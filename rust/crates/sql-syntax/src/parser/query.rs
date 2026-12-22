@@ -721,9 +721,9 @@ impl Parser<'_> {
                 };
                 TemporalSpec::FromTo { from, to }
             } else if self.eat_kw("BETWEEN") {
-                let s = self.parse_expr_bp(21)?;
+                let s = self.parse_expr_bp(right(Level::And))?;
                 self.expect_kw("AND")?;
-                let e = self.parse_expr_bp(21)?;
+                let e = self.parse_expr_bp(right(Level::And))?;
                 TemporalSpec::Between { start: s, end: e }
             } else {
                 return Err(self.unexpected(Expected::Rule("temporal specification (AS OF, FROM..TO, BETWEEN..AND, ALL)")));

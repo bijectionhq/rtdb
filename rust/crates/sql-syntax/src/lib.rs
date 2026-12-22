@@ -9,6 +9,7 @@ pub mod budget;
 pub mod diagnostic;
 pub mod lexer;
 pub mod parser;
+pub mod precedence;
 pub mod errors;
 
 pub use budget::ParseBudget;

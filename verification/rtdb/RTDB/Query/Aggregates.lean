@@ -9,8 +9,9 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
   depends neither on row order (`sum_perm`) nor on how the inputs are split into batches, groups or spill runs
   (`sum_append`, partial sums `combine`). An INTEGER or BIGINT `SUM` narrows the exact sum once, so its overflow
   refusal depends on the final sum alone (`sumNarrowed_perm`, `sumNarrowed_empty`), as `reduction::linear_value` does
-  over `exact_sum::LinearSum`. `AVG` is the exact sum over the present count, NULL over none (`average_none_iff`,
-  `average_perm`).
+  over `exact_sum::LinearSum`. The two rules are Rust's (`measured`, `fits`; `sum_total::integer_total`/`narrow`,
+  link area `sum_total`): `SUM` is `measured` over the present count and exact total (`sum_measured`).
+  `AVG` is the exact sum over the present count, NULL over none (`average_none_iff`, `average_perm`).
 * `MIN` and `MAX` fold one rule (`replaces`, Rust `extremum::replaces`, link area `extremum`): the first value is taken,
   and a later one only when it is strictly below (MIN) or above (MAX) the candidate. The answer is NULL exactly when
   no input is present (`extremum_none_iff`), is one of the inputs (`extremum_mem`), and is at or below every input for
@@ -112,6 +113,19 @@ theorem total_of_length_zero {l : List Int} (h : l.length = 0) : total l = 0 := 
 def sum (xs : List (Option Int)) : Option Int :=
   if (present xs).length = 0 then none else some (total (present xs))
 
+/-- An integer measure's value from its net contributor count and exact sum: NULL with no contributor. Rust
+`sum_total::measured`, the rule of `sum_total::integer_total` that `exact_sum::LinearSum::total` and the vectorized
+SUM apply. -/
+def measured (contributors s : Int) : Option Int := if contributors = 0 then none else some s
+
+/-- `SUM` is `measured` over the count and the exact total of the present inputs. -/
+theorem sum_measured (xs : List (Option Int)) : sum xs = measured (count xs) (total (present xs)) := by
+  unfold sum measured count
+  by_cases e : (present xs).length = 0 <;> simp [e]
+
+/-- An exact sum fits the result range `[low, high]`. Rust `sum_total::fits`, the rule of `sum_total::narrow`. -/
+def fits (s low high : Int) : Bool := decide (low ≤ s ∧ s ≤ high)
+
 theorem sum_none_iff (xs : List (Option Int)) : sum xs = none ↔ count xs = 0 := by
   unfold sum count
   by_cases e : (present xs).length = 0
@@ -149,7 +163,7 @@ theorem sum_append (xs ys : List (Option Int)) : sum (xs ++ ys) = combine (sum x
 def sumNarrowed (low high : Int) (xs : List (Option Int)) : Except Unit (Option Int) :=
   match sum xs with
   | none => .ok none
-  | some s => if low ≤ s ∧ s ≤ high then .ok (some s) else .error ()
+  | some s => if fits s low high then .ok (some s) else .error ()
 
 /-- The refusal and the answer depend on the final exact sum only, never on row order. -/
 theorem sumNarrowed_perm (low high : Int) {xs ys : List (Option Int)} (h : xs.Perm ys) :

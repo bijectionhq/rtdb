@@ -1,0 +1,16 @@
+[
+  {
+    "name": "empty_is_zero",
+    "file": "rust/crates/value/src/sum_total.rs",
+    "find": "-> Option<int> {\n    if contributors == 0 { None } else { Some(sum) }",
+    "replace": "-> Option<int> {\n    if contributors == 0 { Some(0) } else { Some(sum) }",
+    "theorem": "link_measured"
+  },
+  {
+    "name": "high_exclusive",
+    "file": "rust/crates/value/src/sum_total.rs",
+    "find": "    low <= sum && sum <= high\n",
+    "replace": "    low <= sum && sum < high\n",
+    "theorem": "link_fits"
+  }
+]

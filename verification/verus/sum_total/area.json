@@ -1,0 +1,70 @@
+{
+  "summary": "The integer SUM rules: an integer-only measure is NULL exactly with no net contributor and otherwise its exact sum (integer_total against measured), and an INTEGER or BIGINT result narrows the final exact sum once, refusing overflow outside the range (narrow against fits); linked to Lean Aggregates.measured/fits.",
+  "caller_sources": [
+    "rust/crates/value/src/exact_sum.rs",
+    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/query-operators/src/vectorized_agg.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::integer_total": "rust/crates/value/src/sum_total.rs",
+    "proof::production::narrow": "rust/crates/value/src/sum_total.rs"
+  },
+  "controls": {
+    "empty_answers_zero": {
+      "defect": "A measure with no contributor answers zero instead of NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sum_total.rs",
+          "find": "pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0 { None } else { Some(sum) }",
+          "replace": "pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0 { Some(0) } else { Some(sum) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sum_total.rs",
+          "function": "integer_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "high_refused": {
+      "defect": "The greatest value of the range is refused as overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sum_total.rs",
+          "find": "    if low <= sum && sum <= high { Some(sum) } else { None }",
+          "replace": "    if low <= sum && sum < high { Some(sum) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sum_total.rs",
+          "function": "narrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "low_admits_below": {
+      "defect": "A sum below the range is answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sum_total.rs",
+          "find": "    if low <= sum && sum <= high { Some(sum) } else { None }",
+          "replace": "    if sum <= high { Some(sum) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sum_total.rs",
+          "function": "narrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

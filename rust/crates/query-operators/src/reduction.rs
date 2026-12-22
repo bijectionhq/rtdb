@@ -14,6 +14,7 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
     junction,
+    sum_total,
     logical::{LogicalType, ScalarType, TimeUnit},
     order::{Direction, compare_values},
     value::Value,
@@ -174,10 +175,14 @@ fn overflow() -> rtdb_value::error::Anomaly {
 /// reports overflow when the exact sum is out of its range, and a floating
 /// one rounds the exact sum once to binary64 (then to binary32 for REAL).
 fn linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
+    // The verified once-narrowing (`sum_total::narrow`, Lean `Aggregates.sumNarrowed`): a value in range, else overflow.
+    let narrowed = |sum: i128, low: i128, high: i128| sum_total::narrow(sum, low, high).ok_or_else(overflow);
     Ok(match (without_nullability(output), sum.total()) {
         (_, Total::Empty) => Value::Null,
-        (LogicalType::Scalar(ScalarType::I64), Total::Integer(sum)) => Value::I64(i64::try_from(sum).map_err(|_| overflow())?),
-        (LogicalType::Scalar(ScalarType::I32), Total::Integer(sum)) => Value::I32(i32::try_from(sum).map_err(|_| overflow())?),
+        (LogicalType::Scalar(ScalarType::I64), Total::Integer(sum)) =>
+            Value::I64(narrowed(sum, i64::MIN.into(), i64::MAX.into())? as i64),
+        (LogicalType::Scalar(ScalarType::I32), Total::Integer(sum)) =>
+            Value::I32(narrowed(sum, i32::MIN.into(), i32::MAX.into())? as i32),
         (LogicalType::Scalar(ScalarType::F64), Total::Integer(sum)) => Value::F64(sum as f64),
         (LogicalType::Scalar(ScalarType::F64), Total::Float(sum)) => Value::F64(sum),
         (LogicalType::Scalar(ScalarType::F32), Total::Integer(sum)) => Value::F32(sum as f32),
