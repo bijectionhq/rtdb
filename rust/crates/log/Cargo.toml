@@ -13,7 +13,7 @@ memory = ["dep:rtdb-scratch"]
 # Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::SimKeeperStore` and `SimDisk`.
 # Deterministic simulation and tests enable it; no production build does.
 sim = ["memory", "logkeeper-keeper/sim", "logkeeper/sim"]
-test-fixtures = ["memory"]
+test-fixtures = ["memory", "logkeeper-keeper/sim"]
 
 [dependencies]
 serde.workspace = true

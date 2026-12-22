@@ -2862,3 +2862,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build and tests of `rtdb-value`, `rtdb-typed`, `rtdb-typed-memory` and `rtdb-tx`, Verus `change_reach` with five new controls, `ordered_selection`, the Lean build of `RTDB`, and the shell gates `expiry-sweep` and `held-image-erasure`.
 - verify(query): aggregates and windows. New Lean `RTDB.Query.Aggregates` (SUM/AVG/COUNT over bags with NULL rules and merge/permutation invariance, one-shot overflow narrowing, MIN/MAX fold laws, DISTINCT, ROW_NUMBER/LEAD/LAG targets); verified `query-operators::extremum::replaces` called by every MIN/MAX site of `reduction.rs`; Verus area `extremum` (2 controls), link area `extremum` (1 control). Nothing was compiled, proved or run.
   Owes `lake build RTDB.Query.Aggregates RTDB.Query.All`, Verus `extremum`, link `--area extremum`, `cargo test --locked -p rtdb-query-operators` (aggregate page tests).
+
+- fix(log)!: pin Logkeeper dfc79942, and let a test keeper sign a drop only after its own checkpoint. Nothing was compiled or run.
+  Owes `cargo check --locked --workspace --all-targets` and the same in `bench` (both locks were edited by hand: the revision, and `zeroize` for `keyhome`), the release and collection tests of `rtdb-log`, `rtdb-reclaim-ledger`, `rtdb-erasure`, `rtdb-cell`, `rtdb-host` and `rtdb-adapter-server`, the Lean build at the pin, and `pin check`.
+  No test covers an embedded cell (`rtdb-ffi`), whose keepers now answer `Erasing` until their own checkpoint.

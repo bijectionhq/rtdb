@@ -502,7 +502,7 @@ impl KeeperPort for InProcessKeeperPort {
                 };
             };
             if let SegRequest::Drop { segment } = request {
-                return self.drop_segment(call, keeper, segment).await;
+                return self.drop_segment(call, segment).await;
             }
             let clock = self.shared.monotonic.as_ref();
             let deadline = clock.now().saturating_add(bound);
@@ -528,23 +528,17 @@ impl KeeperPort for InProcessKeeperPort {
 impl InProcessKeeperPort {
     /// A drop as a keeper connection serves it: the store decides, and names the key that it needs to read first.
     ///
-    /// A real store signs that the records left its files only after its next checkpoint, up to 30 seconds later, and
-    /// nothing here can hasten that. This port gives the answer of that later moment at once. The simulated keepers take the
-    /// checkpoint and sign themselves.
-    async fn drop_segment(
-        &self, call: KeeperCall, keeper: KeeperId, segment: SegmentId,
-    ) -> std::result::Result<SegReply, PortError> {
-        match self.ask_drop(call, segment).await? {
-            SegReply::Refused(SegRefusal::Erasing) => {
-                let store = self.shared.members().into_iter().find(|member| member.keeper == keeper)
-                    .ok_or(PortError::Unreachable)?.store;
-                SignedDrop::sign(
-                    &*self.shared.signers[&keeper], store, segment, DropState::Dropped,
-                    self.shared.wall.now().as_micros(), self.shared.clock_bounds,
-                ).map(SegReply::Dropped).map_err(|_| PortError::Unreachable)
-            }
-            reply => Ok(reply),
+    /// The store signs that the records left its files only after its next checkpoint, up to 30 seconds later, and answers
+    /// `Erasing` until then. A test has the store take that checkpoint and asks it again. An embedded cell passes `Erasing`
+    /// on, and its collector asks again later.
+    async fn drop_segment(&self, call: KeeperCall, segment: SegmentId) -> std::result::Result<SegReply, PortError> {
+        let answer = self.ask_drop(call.clone(), segment).await?;
+        #[cfg(any(test, feature = "sim", feature = "test-fixtures"))]
+        if matches!(answer, SegReply::Refused(SegRefusal::Erasing)) {
+            call.clone().blocking(|store| store.segments.simulate_checkpoint()).await?;
+            return self.ask_drop(call, segment).await;
         }
+        Ok(answer)
     }
 
     async fn ask_drop(&self, call: KeeperCall, segment: SegmentId) -> std::result::Result<SegReply, PortError> {

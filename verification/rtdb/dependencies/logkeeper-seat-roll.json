@@ -42,7 +42,7 @@
         "src/log/genesis.rs"
       ],
       "require": {
-        "prepare waits for the segment key before it can return ready": "(?s)let replication = self\\.verifier\\(\\)\\.replication\\(\\);.*?let key_fut = self\\s*\\.segments\\s*\\.segment_keys\\s*\\.create\\(db, segment\\.id, expected, &data_key\\);.*?let \\(key_res, replies\\) = logkeeper_contract::effects::join2\\(key_fut, keepers_fut\\)\\.await;.*?match\\s+law::genesis_round\\(\\s+key_res\\.is_ok\\(\\),\\s+\\&created,\\s+attempt\\s+\\+\\s+1\\s+==\\s+GENESIS_ATTEMPTS,\\s+replication\\.quorum\\(\\),\\s+\\)\\s+\\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(segment, writer_key, data_key\\)\\);"
+        "prepare waits for the segment key before it can return ready": "(?s)let replication = self\\.verifier\\(\\)\\.replication\\(\\);.*?let key_fut = async \\{.*?let proven = Moment::read\\(clock\\.as_ref\\(\\)\\);\\s*let drawn = data_key;\\s*let stored = tokio::select! \\{\\s*biased;\\s*stored = self\\.segments\\.segment_keys\\.create\\(db, segment\\.id, expected, &drawn\\) => stored,\\s*\\(\\) = proven\\.lapse\\(clock\\.as_ref\\(\\), L_KEY\\) =>.*?let \\(key_res, replies\\) = logkeeper_contract::effects::join2\\(key_fut, keepers_fut\\)\\.await;.*?match\\s+law::genesis_round\\(\\s+key_res\\.is_ok\\(\\),\\s+\\&created,\\s+attempt\\s+\\+\\s+1\\s+==\\s+GENESIS_ATTEMPTS,\\s+replication\\.quorum\\(\\),\\s+\\)\\s+\\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(segment, writer_key, key_res\\?\\)\\);"
       }
     },
     {
