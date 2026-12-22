@@ -646,6 +646,24 @@ fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
 }
 
 #[test]
+fn a_fit_receipt_lists_crossed_groups_in_request_order_not_key_order() {
+    let empty = view(2, "amount", &[]);
+    let group = |scope: &str| BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8(scope.into())] };
+    assert!(AdmittedBoundFit::new(vec![group("a"), group("b"), group("a")]).is_none());
+    let request = Submit {
+        alternative: Some(Alternative {
+            condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![group("c"), group("b"), group("a")]).unwrap()),
+            on_false: vec![put_seat(b"recorded-denial", 0)],
+        }),
+        ..submit(vec![put_group_seat(b"1", 3, "a"), put_group_seat(b"2", 1, "b"), put_group_seat(b"3", 3, "c")])
+    };
+    let Resolution::Append(batch) = decide(&empty, &request).unwrap() else { panic!("the denial arm") };
+    let BatchOutcome::Writes { branch, fit_denials, .. } = batch.outcome() else { panic!("writes") };
+    assert_eq!(*branch, Branch::Alternative);
+    assert_eq!(*fit_denials, vec![group("c"), group("a")]);
+}
+
+#[test]
 fn denial_replay_consumes_each_requested_group_once_in_typed_equality_order() {
     let group = |x| BoundGroup {
         table: seats(), index: "charges".into(),

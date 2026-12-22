@@ -386,4 +386,45 @@ pub fn a_guard_reanchored_at_the_reported_floor_is_retained(floor: u64, head_tim
     assert(!retired);
 }
 
+/// From admission to replay, starting with only the request's own keys.
+/// Each crossed key has its group in the receipt, and no other group enters it.
+pub fn fit_request<T: PartialEq + Clone, K: Ord>(items: &[T], keys: Vec<K>, crossed: &[&K])
+    requires
+        T::obeys_eq_spec(), crate::fit::obeys_clone_comparison::<T>(),
+        vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_concrete_eq::<K>(),
+        keys@.len() == items@.len(),
+{
+    let ghost all = keys@;
+    let Some(index) = crate::fit::index(keys) else {
+        assert(!all.no_duplicates());
+        return;
+    };
+    assert(crate::fit::indexes(all, index@));
+    let Some(selected) = crate::fit::denied(items, &index, crossed) else {
+        assert(crossed@.len() == 0
+            || exists|j: int| 0 <= j < crossed@.len() && !all.contains(*#[trigger] crossed@[j]));
+        return;
+    };
+    proof {
+        let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
+            && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == crossed@.contains(&all[q]);
+        assert forall|q: int| 0 <= q < items@.len() && crossed@.contains(&#[trigger] all[q]) implies
+            exists|j: int| 0 <= j < selected@.len() && items@[q].eq_spec(&#[trigger] selected@[j]) by {
+            assert(at.contains(q));
+            let j = choose|j: int| 0 <= j < at.len() && at[j] == q;
+            assert(items@[at[j]].eq_spec(&selected@[j]));
+        }
+        assert forall|j: int| #![trigger selected@[j]] 0 <= j < selected@.len() implies
+            exists|q: int| 0 <= q < items@.len() && crossed@.contains(&#[trigger] all[q])
+                && items@[q].eq_spec(&selected@[j]) by {
+            let q = at[j];
+            assert(at.contains(q));
+            assert(crossed@.contains(&all[q]));
+        }
+        assert(crate::fit::admitted(items@, selected@));
+    }
+    let accepted = crate::fit::admits_denials(items, &selected);
+    assert(accepted);
+}
+
 }

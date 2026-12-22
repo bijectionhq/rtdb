@@ -422,8 +422,10 @@ impl OrderedWrites<'_> {
         &self, view: &'v AtCommit<'v, V>, fit: Option<&AdmittedBoundFit>, authority: BoundAuthority,
     ) -> Result<Plan<'v, V>, Refusal> {
         let empty = BoundDebits::default();
-        let fit_keys = fit.into_iter().flat_map(AdmittedBoundFit::groups).enumerate()
-            .map(|(i, group)| (group.bound_key(), i)).collect();
+        let fit_keys = match fit {
+            Some(fit) => fit.positions().ok_or(Refusal::EvidenceUnavailable)?,
+            None => BTreeMap::new(),
+        };
         // An evolving declaration can introduce a bound after an earlier edit to the same table.
         let introduced = self.writes.iter().filter_map(|write| match write {
             Write::Define { def, lineage: Lineage::Evolves { .. }, .. } if bound::bounded(def).next().is_some() =>
@@ -543,10 +545,9 @@ pub(super) fn spend<V: Predecessor>(
     }
     let mut failed = Vec::new();
     let mut unread = Vec::new();
-    for group in &plan {
-        let Some(&at) = named.get(&group.key) else { continue };
+    for group in plan.iter().filter(|group| named.contains_key(&group.key)) {
         match group.first_crossing(view) {
-            Ok(Some(_)) => failed.push((at, group)),
+            Ok(Some(_)) => failed.push(group),
             Ok(None) => {}
             Err(Unread::Keys(keys)) => unread.extend(keys),
             Err(Unread::Refused(cause)) => return Err(cause),
@@ -554,10 +555,11 @@ pub(super) fn spend<V: Predecessor>(
     }
     if !unread.is_empty() { return Err(Refusal::BoundUnread { keys: unread }); }
     if let Some(fit) = fit && !failed.is_empty() {
-        for (_, group) in &failed {
+        for group in &failed {
             reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;
         }
-        let denials = fit.denials(&failed).ok_or(Refusal::EvidenceUnavailable)?;
+        let crossed = failed.iter().map(|group| &group.key).collect::<Vec<_>>();
+        let denials = fit.denials(&named, &crossed).ok_or(Refusal::EvidenceUnavailable)?;
         return Ok(Spend::DoesNotFit(denials));
     }
 

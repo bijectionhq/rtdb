@@ -88,7 +88,11 @@
     "proof::fit::denials": "rust/crates/typed/src/submit/fit.rs",
     "proof::fit::project": "rust/crates/typed/src/submit/fit.rs",
     "proof::fit::admits_denials": "rust/crates/typed/src/submit/fit.rs",
-    "proof::laws::fit_replay": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::fit_replay": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::fit::index": "rust/crates/typed/src/submit/fit.rs",
+    "proof::fit::locate": "rust/crates/typed/src/submit/fit.rs",
+    "proof::fit::denied": "rust/crates/typed/src/submit/fit.rs",
+    "proof::laws::fit_request": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -853,6 +857,91 @@
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "projection_inputs",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "fit_repeated_key": {
+      "defect": "Admit a request that names one bound twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "if index.insert(key, rest.len()).is_some() {",
+          "replace": "if index.insert(key, rest.len()).is_some() && false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "index",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "fit_key_position": {
+      "defect": "Record every requested key at the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "index.insert(key, rest.len())",
+          "replace": "index.insert(key, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "index",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "fit_unknown_key": {
+      "defect": "Skip a crossed key outside the request instead of refusing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "let Some(&position) = index.get(key) else {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!index@.contains_key(*crossed@[i as int])); }\n            return None;\n        };",
+          "replace": "let Some(&position) = index.get(key) else { i += 1; continue; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "locate",
+          "category": "loop invariant not satisfied"
+        }
+      ]
+    },
+    "fit_first_crossing_only": {
+      "defect": "Look up the first crossed key for every crossing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "let key = crossed[i];",
+          "replace": "let key = crossed[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "locate",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "fit_wrong_group": {
+      "defect": "Weaken the receipt contract to its nonempty length alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "            && forall|q: int| 0 <= q < items.len() ==> #[trigger] at.contains(q) == crossed.contains(&keys[q])\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "fit_request",
           "category": "assertion failed"
         }
       ]

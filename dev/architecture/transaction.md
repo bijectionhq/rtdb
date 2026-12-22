@@ -327,7 +327,8 @@ The primary arm preserves each tested declaration and table generation.
 The judge collects all target verdicts at the normal ordering cut before choosing an arm.
 If any target denies, the writer discards all proposed primary effects and judges the alternative from the same predecessor.
 The receipt commits with the alternative's effects and lists its failed targets in request order, including for an effect-free denial arm.
-The primary plan records each admitted key's request position.
+Admission and the primary plan index the requested keys with the same function, which refuses a repeated key.
+A crossed key outside that index refuses the decision as unavailable evidence.
 Once all its crossings are known, the judge marks their positions and copies the corresponding submitted groups in one pass.
 A repeated crossing of the same target still contributes one group, and an empty or out-of-range list cannot produce the alternative's receipt.
 Replay walks the submitted groups once, consuming the next denial at its first equal group.

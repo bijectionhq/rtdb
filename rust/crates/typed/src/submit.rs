@@ -22,7 +22,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvid
 use rtdb_value::{id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
-use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
+use crate::{bound::BoundKey, filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
 use rtdb_value::place::row_key;
 
 /// The published speculative generation and position of a new typed decision.
@@ -746,14 +746,19 @@ pub struct AdmittedBoundFit(Vec<BoundGroup>);
 
 impl AdmittedBoundFit {
     pub fn new(groups: Vec<BoundGroup>) -> Option<Self> {
-        let keys = groups.iter().map(BoundGroup::bound_key).collect::<BTreeSet<_>>();
-        (!groups.is_empty() && keys.len() == groups.len()).then_some(Self(groups))
+        let fit = Self(groups);
+        (!fit.0.is_empty() && fit.positions().is_some()).then_some(fit)
+    }
+
+    /// Each requested group's position by its own key. Admission leaves none repeated.
+    pub(crate) fn positions(&self) -> Option<BTreeMap<BoundKey, usize>> {
+        fit::index(self.0.iter().map(BoundGroup::bound_key).collect())
     }
 
     pub fn groups(&self) -> impl ExactSizeIterator<Item = &BoundGroup> { self.0.iter() }
 
-    pub(crate) fn denials<T>(&self, failed: &[(usize, T)]) -> Option<Vec<BoundGroup>> {
-        fit::project(&self.0, failed)
+    pub(crate) fn denials(&self, positions: &BTreeMap<BoundKey, usize>, crossed: &[&BoundKey]) -> Option<Vec<BoundGroup>> {
+        fit::denied(&self.0, positions, crossed)
     }
 
     /// The decoded false arm must name a nonempty subsequence of this request.
