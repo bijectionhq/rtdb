@@ -1036,20 +1036,15 @@ impl DueExecutor for NodeDueExecutor {
                 }
             }
             DuePurpose::ForkEdge { parent, attempt, at_micros } => {
-                if *at_micros > 0 {
-                    let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
-                    if !rtdb_value::lapse::lapsed(
-                        rtdb_value::timestamp::Timestamp(*at_micros),
-                        Some(rtdb_value::timestamp::Timestamp(lo)),
-                    ) {
-                        return Ok(FireOutcome::NotYet);
-                    }
+                let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
+                if !rtdb_value::lapse::lapsed(
+                    rtdb_value::timestamp::Timestamp(*at_micros),
+                    Some(rtdb_value::timestamp::Timestamp(lo)),
+                ) {
+                    return Ok(FireOutcome::NotYet);
                 }
                 self.work.withdraw_late_birth(db).await?;
-                match attempt {
-                    Some(attempt) => self.work.close_fork_edge_attempt(Db(*parent), db, *attempt).await?,
-                    None => self.work.close_fork_edge(Db(*parent), db).await?,
-                }
+                self.work.close_fork_edge_attempt(Db(*parent), db, *attempt).await?;
                 Ok(FireOutcome::Done)
             }
             DuePurpose::ForkStaging { attempt, .. } => {

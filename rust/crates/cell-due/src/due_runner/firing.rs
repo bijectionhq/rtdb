@@ -272,7 +272,7 @@ impl DueRunner {
                 if parts.next().is_some() || marker.id != format!("{}.{}", db()?, attempt.simple()) {
                     return Err(malformed("fork edge payload"));
                 }
-                DuePurpose::ForkEdge { parent, attempt: Some(attempt), at_micros: expires_at }
+                DuePurpose::ForkEdge { parent, attempt, at_micros: expires_at }
             }
             DueKind::ForkStaging => {
                 let attempt = timers.marker_name(claimed).await?.ok_or_else(|| malformed("staging attempt"))?;

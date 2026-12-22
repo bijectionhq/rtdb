@@ -1501,7 +1501,6 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     // Pool-level storage and app work dispatch cleanly.
     assert_eq!(runner.fire_purpose(db, &DuePurpose::Erase { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
     assert_eq!(runner.fire_purpose(db, &DuePurpose::Collect { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkEdge { parent: parent_db.0, attempt: None, at_micros: 0 }).await.unwrap(), FireOutcome::Done);
     let attempt = Uuid::from_u128(77);
     *work.fork_staging_pending.lock() = true;
     assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkStaging { attempt: attempt.to_string(), at_micros: 0 }).await.unwrap(), FireOutcome::NotYet);
@@ -1598,12 +1597,12 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     // Attempt-scoped ForkEdge waits for keeper time >= at_micros and dispatches close_fork_edge_attempt.
     *heads.fork_time_lo.lock() = 4_000;
     assert_eq!(
-        runner.fire_purpose(unborn, &DuePurpose::ForkEdge { parent: parent.0, attempt: Some(attempt), at_micros: 6_000 }).await.unwrap(),
+        runner.fire_purpose(unborn, &DuePurpose::ForkEdge { parent: parent.0, attempt, at_micros: 6_000 }).await.unwrap(),
         FireOutcome::NotYet,
     );
     *heads.fork_time_lo.lock() = 6_000;
     assert_eq!(
-        runner.fire_purpose(unborn, &DuePurpose::ForkEdge { parent: parent.0, attempt: Some(attempt), at_micros: 6_000 }).await.unwrap(),
+        runner.fire_purpose(unborn, &DuePurpose::ForkEdge { parent: parent.0, attempt, at_micros: 6_000 }).await.unwrap(),
         FireOutcome::Done,
     );
     assert!(work.ops.lock().iter().any(|op| op == &format!("close_fork_edge_attempt:{parent}->{unborn}:{attempt}")));

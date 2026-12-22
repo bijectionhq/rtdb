@@ -283,7 +283,7 @@ pub enum DuePurpose {
     /// Pool-level lifecycle hygiene: end an abandoned fork.
     Fork { at_micros: i64 },
     /// Pool-level lifecycle hygiene: close an abandoned fork edge attempt on `parent` once keeper time passes `at_micros`.
-    ForkEdge { parent: Uuid, attempt: Option<Uuid>, at_micros: i64 },
+    ForkEdge { parent: Uuid, attempt: Uuid, at_micros: i64 },
     /// Pool-level lifecycle hygiene: collect an abandoned fork staging attempt (T9a).
     ForkStaging { attempt: String, at_micros: i64 },
     /// Pool-level disposal of a dropped database.
@@ -408,7 +408,7 @@ pub enum DueKey {
     App,
     Unbound,
     Fork,
-    ForkEdge { parent: Uuid, attempt: Option<Uuid> },
+    ForkEdge { parent: Uuid, attempt: Uuid },
     ForkStaging { attempt: String },
     Dispose,
     Awake,
