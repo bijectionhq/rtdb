@@ -27,7 +27,6 @@
         "rust/crates/log/src/held_votes.rs",
         "rust/crates/log/src/scoped_head.rs",
         "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs",
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs",
         "rust/crates/cell/src/head_access/footprint.rs"
       ],

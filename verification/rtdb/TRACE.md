@@ -2739,6 +2739,7 @@ So a feed without a writer epoch ends when its writer is deposed, and does not s
 
 A follower of the pool feed learns of an advance from the owner of a key range, `OwnerStream::read_page` in Logkeeper's `keeper/src/advances/owner.rs`.
 An owner that omits one never hides a commit for good: a head read finds it, and the next one delivers it or says that the history is incomplete (Verus `feed_freshness`).
+A subscription to one database ends with a refusal when two head reads in a row give no head, since none of its events says how far it is complete.
 So the owner's word is relied on for promptness, for replay and for the existence of a database that no page has named.
 
 A lying owner is bounded in time.

@@ -56,7 +56,8 @@ pub const ADVANCE_WAIT: Duration = Duration::from_secs(30);
 
 /// How often a follower reads each followed database's head from its register and its segment's keepers, whatever the
 /// range owners answer. While those reads succeed, an advance no owner reports is delivered by the first read after it
-/// commits, or the follower is told by the second that its history is incomplete.
+/// commits, or the follower is told by the second that its history is incomplete. A subscription to one database ends when
+/// two of them in a row give no head.
 pub const HEAD_READ_PERIOD: Duration = Duration::from_secs(30);
 
 /// Identity of one Logkeeper LKVIEW-v1 stream range: `(interval, birth_view)`.

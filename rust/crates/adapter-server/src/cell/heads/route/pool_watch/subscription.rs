@@ -310,7 +310,8 @@ impl Subscriber {
     }
 
     /// Once every [`HEAD_READ_PERIOD`], reads the database's head and delivers from the log what no range owner did.
-    /// An advance still undelivered one period after it was seen ends the subscription with a rescan.
+    /// An advance still undelivered one period after it was seen ends the subscription with a rescan. A head that two reads
+    /// in a row could not give ends it with their refusal.
     async fn read_head(&mut self, node: &NodeHeads, watch: &PoolWatch) -> Outcome<()> {
         let now = watch.monotonic.now();
         if now < self.head_due {
@@ -322,7 +323,11 @@ impl Subscriber {
         let verifier = node.access.feed_verifier(&watch.pool).await
             .map_err(|error| watch_subscription_refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let change = node.access.read_feed_head(&watch.pool, self.database).await.ok().flatten();
+        let (change, unread) = match node.access.read_feed_head(&watch.pool, self.database).await {
+            Ok(Some(change)) => (Some(change), None),
+            Ok(None) => (None, Some(Reason::Unavailable(Empty {}))),
+            Err(error) => (None, Some(watch_subscription_refusal(&error))),
+        };
         let reserved = self.memory.reserve(2 * CHANGE_BYTES).map_err(|_| watch_bytes_refusal())?;
         let cursors = database_cursors(self.resume.database.iter().cloned().collect());
         let mut changes = PageChanges::default();
@@ -341,6 +346,11 @@ impl Subscriber {
                 return Ok(());
             }
             Err(reason) => return Err(forbidden(reason)),
+        }
+        // Only the range owners answered for a whole period, and an event of a subscription carries no claim of completeness.
+        // The subscriber resumes from its last event, so what is still queued is not lost.
+        if let Some(reason) = unread && self.heads.unread() {
+            return Err(forbidden(reason));
         }
         if let Some(change) = changes.by_database.remove(&self.database_id) {
             self.take(change.value);

@@ -1188,6 +1188,7 @@ entity FollowedDatabase {
     }
     -- The heads are read once every 30 s. An advance that its owner hides is thus delivered by the first read after its commit, or the subscriber is told by the second.
     -- A head that cannot be read delays both, and holds every claim of completeness back until it can.
+    -- An event of a database subscription carries no such claim, so two reads in a row that give no head end that subscription with their refusal (`HeadReads::unread`).
 }
 
 entity NodeAdvanceReads {
@@ -3388,7 +3389,7 @@ rule FollowedHeadIsReadEveryPeriod {
     -- `HEAD_READ_PERIOD` (30 s) after the subscription starts, or at once if it asks for databases by id, and then once a period, whatever the range owners answered.
     -- A head ahead of the cursor is delivered from the log through the ordinary continuity checks, at the feed's own position, which it does not move.
     -- When the writer moved to a new segment, the rest of the held segment is delivered first.
-    -- A head that cannot be read is read again the next period.
+    -- A head that cannot be read is read again the next period. A database subscription ends with the refusal if that read gives no head either.
     when: HeadReadDue(database, version, committed)
 
     ensures:

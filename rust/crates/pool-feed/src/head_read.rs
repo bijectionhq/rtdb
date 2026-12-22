@@ -25,6 +25,8 @@ pub struct FeedPoint {
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct HeadReads {
     seen: Option<FeedPoint>,
+    /// The previous read gave no head.
+    unread: bool,
 }
 
 /// What a keeper range owner said about the completeness of its range, in Unix microseconds. The owner can lie or be
@@ -66,6 +68,8 @@ verus! {
 
 impl HeadReads {
     pub closed spec fn seen(self) -> Option<FeedPoint> { self.seen }
+
+    pub closed spec fn missed(self) -> bool { self.unread }
 }
 
 impl OwnerWord {
@@ -124,8 +128,19 @@ impl Default for HeadReads {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HeadReads {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.seen() is None))]
-    pub fn new() -> Self { Self { seen: None } }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.seen() is None, !out.missed()))]
+    pub fn new() -> Self { Self { seen: None, unread: false } }
+
+    /// Records a read that gave no head. True when the previous one gave none either: nobody but the range owners has
+    /// answered for a whole period, so a follower that no claim of completeness reaches must be told.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == old(self).missed(), final(self).missed(), final(self).seen() == old(self).seen(),
+    ))]
+    pub fn unread(&mut self) -> bool {
+        let before = self.unread;
+        self.unread = true;
+        before
+    }
 
     /// Whether the point the previous read saw is still undelivered. The follower must then be told that its history is
     /// incomplete: it had one whole period, and the log could not supply the advance.
@@ -144,8 +159,10 @@ impl HeadReads {
         ensures
             ahead == !reaches(held, read),
             final(self).seen() == (if ahead { Some(read) } else { None::<FeedPoint> }),
+            !final(self).missed(),
     ))]
     pub fn read(&mut self, held: FeedPoint, read: FeedPoint) -> bool {
+        self.unread = false;
         if covers(held, read) {
             self.seen = None;
             return false;
@@ -317,6 +334,16 @@ mod tests {
         assert!(reads.overdue(at(3, 8)), "part of the advance was delivered");
         assert!(!reads.overdue(at(3, 9)));
         assert!(!reads.overdue(at(4, 12)), "a later head covers it");
+    }
+
+    #[test]
+    fn a_head_unread_twice_in_a_row_is_told() {
+        let mut reads = HeadReads::new();
+        assert!(!reads.unread());
+        assert!(!reads.read(at(3, 7), at(3, 7)));
+        assert!(!reads.unread(), "a read came between");
+        assert!(reads.unread());
+        assert!(!reads.overdue(at(3, 7)), "an unread head shows no advance");
     }
 
     #[test]

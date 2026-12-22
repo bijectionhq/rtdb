@@ -41,6 +41,22 @@ pub fn an_advance_is_delivered_or_the_follower_is_told(
     told
 }
 
+/// A follower whose head could not be read is told at the second read in a row, and an advance seen before stays owed.
+pub fn a_head_that_stays_unread_is_told(reads: &mut HeadReads) -> (told: bool)
+    ensures told, final(reads).seen() == old(reads).seen(),
+{
+    let _first = reads.unread();
+    reads.unread()
+}
+
+/// One read that succeeds between two that do not is no silence.
+pub fn a_head_read_in_between_is_not_told(reads: &mut HeadReads, held: FeedPoint, head: FeedPoint) -> (told: bool)
+    ensures !told,
+{
+    let _ahead = reads.read(held, head);
+    reads.unread()
+}
+
 /// A follower that was given everything is never told that it missed something.
 pub fn a_current_follower_is_not_told(reads: &mut HeadReads, before: FeedPoint, head: FeedPoint, after: FeedPoint) -> (told: bool)
     requires reaches(after, head),
