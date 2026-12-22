@@ -88,6 +88,8 @@ const VALID_FOREVER: &str = "TIMESTAMP '2200-01-01T00:00:00Z'";
 /// Seed-independent inputs only. PreparedSql owns a mutable plan and a node budget,
 /// so each world binds these templates locally and opens a fresh snapshot for each audit.
 struct ModelSql {
+    docs_cuts: [String; CUT_BATCH],
+    balance_cuts: [String; CUT_BATCH],
     accounts: String,
     history: String,
     docs_at: String,
@@ -95,9 +97,23 @@ struct ModelSql {
     search: [String; KEYS as usize],
 }
 
+// Bound the UNION tree and the number of prepared statement shapes per world.
+const CUT_BATCH: usize = 8;
+
+fn cut_queries(columns: &str, table: &str) -> [String; CUT_BATCH] {
+    std::array::from_fn(|last| {
+        (0..=last).map(|i| format!(
+            "SELECT {i} AS cut_no, {columns} FROM {table} FOR SYSTEM_TIME AS OF ${} FOR VALID_TIME AS OF {VALID_FOREVER}",
+            i + 1,
+        )).collect::<Vec<_>>().join(" UNION ALL ")
+    })
+}
+
 fn model_sql() -> &'static ModelSql {
     static SQL: OnceLock<ModelSql> = OnceLock::new();
     SQL.get_or_init(|| ModelSql {
+        docs_cuts: cut_queries("_id, val, n", "docs"),
+        balance_cuts: cut_queries("bal", "acct"),
         accounts: format!(
             "INSERT INTO acct RECORDS {}",
             (1..=ACCOUNTS).map(|id| format!("{{_id: {id}, bal: {OPENING_BALANCE}}}")).collect::<Vec<_>>().join(", ")
@@ -323,6 +339,13 @@ fn text(value: &Value) -> String {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct CutAnswer {
+    at: i64,
+    rows: Vec<Row>,
+    balance: Option<i64>,
+}
+
 /// Retain the session (and its cancellation scope) only for one quiescent cut audit.
 struct AuditSnapshot {
     session: rtdb_session::session::Session,
@@ -369,12 +392,12 @@ impl World {
         Ok(session)
     }
 
-    async fn rows(&self, sql: &'static str, at: Option<i64>) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
-        self.snapshot_rows(sql, at, &mut None).await
+    async fn rows(&self, sql: &'static str) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
+        self.snapshot_rows(sql, &[], &mut None).await
     }
 
     async fn snapshot_rows(
-        &self, sql: &'static str, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>,
+        &self, sql: &'static str, at: &[i64], snapshot: &mut Option<AuditSnapshot>,
     ) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
         if snapshot.is_none() {
             let mut session = self.session().await?;
@@ -382,7 +405,7 @@ impl World {
             *snapshot = Some(AuditSnapshot { session, context });
         }
         let AuditSnapshot { session, context } = snapshot.as_ref().unwrap();
-        let arguments: Vec<_> = at.into_iter().map(|value| Value::Timestamp {
+        let arguments: Vec<_> = at.iter().map(|&value| Value::Timestamp {
             value,
             unit: rtdb_value::logical::TimeUnit::Microsecond,
             timezone: Some("UTC".into()),
@@ -422,11 +445,11 @@ impl World {
 
     /// Reads `sql`, retrying only while the database is between writers.
     async fn read(&self, sql: &'static str, at: Option<i64>) -> Vec<Vec<Value>> {
-        self.read_snapshot(sql, at, &mut None).await
+        self.read_snapshot(sql, at.as_slice(), &mut None).await
     }
 
     async fn read_snapshot(
-        &self, sql: &'static str, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>,
+        &self, sql: &'static str, at: &[i64], snapshot: &mut Option<AuditSnapshot>,
     ) -> Vec<Vec<Value>> {
         let mut last = None;
         // Preserve the roughly 19s recovery window as retries spread out.
@@ -559,17 +582,45 @@ impl World {
         versions
     }
 
-    async fn rows_at(&self, at: Option<i64>) -> Vec<Row> {
-        self.rows_at_snapshot(at, &mut None).await
+    // Each UNION ALL arm performs the actual AS OF scan. The ordinal survives
+    // unordered delivery, and slots for empty answers must still reach the judge.
+    async fn audit_cuts(
+        &self, cuts: &[i64], setup: Option<i64>, snapshot: &mut Option<AuditSnapshot>,
+    ) -> Vec<CutAnswer> {
+        let sql = model_sql();
+        let mut answers: Vec<_> = cuts.iter().map(|&at| CutAnswer {
+            at,
+            rows: Vec::new(),
+            balance: setup.is_some_and(|start| at >= start).then_some(0),
+        }).collect();
+        for row in self.read_snapshot(&sql.docs_cuts[cuts.len() - 1], cuts, snapshot).await {
+            let slot = usize::try_from(int(&row[0])).unwrap();
+            answers[slot].rows.push(Row { id: int(&row[1]), val: text(&row[2]), n: int(&row[3]) });
+        }
+        for answer in &mut answers {
+            answer.rows.sort();
+        }
+
+        let first = answers.partition_point(|answer| answer.balance.is_none());
+        let eligible = &cuts[first..];
+        if !eligible.is_empty() {
+            self.sync_keeper_clock();
+            let balances = &mut answers[first..];
+            for row in self.read_snapshot(&sql.balance_cuts[eligible.len() - 1], eligible, snapshot).await {
+                let slot = usize::try_from(int(&row[0])).unwrap();
+                *balances[slot].balance.as_mut().unwrap() += int(&row[1]);
+            }
+        }
+        answers
     }
 
-    async fn rows_at_snapshot(&self, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>) -> Vec<Row> {
+    async fn rows_at(&self, at: Option<i64>) -> Vec<Row> {
         let sql = match at {
             None => "SELECT _id, val, n FROM docs",
             Some(_) => model_sql().docs_at.as_str(),
         };
         let mut rows: Vec<Row> = self
-            .read_snapshot(sql, at, snapshot)
+            .read(sql, at)
             .await
             .iter()
             .map(|row| Row { id: int(&row[0]), val: text(&row[1]), n: int(&row[2]) })
@@ -932,16 +983,12 @@ impl World {
     }
 
     async fn balance_at(&self, at: Option<i64>) -> i64 {
-        self.balance_at_snapshot(at, &mut None).await
-    }
-
-    async fn balance_at_snapshot(&self, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>) -> i64 {
         self.sync_keeper_clock();
         let sql = match at {
             None => "SELECT bal FROM acct",
             Some(_) => model_sql().balance_at.as_str(),
         };
-        self.read_snapshot(sql, at, snapshot).await.iter().map(|row| int(&row[0])).sum()
+        self.read(sql, at).await.iter().map(|row| int(&row[0])).sum()
     }
 }
 
@@ -1388,26 +1435,29 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str, swar
         }));
         guard.acct_setup_at
     };
-    // Execute both SQL statements at every distinct cut, including after restart and GC.
-    // Only the underlying immutable head is shared. Pins retain per-statement admission.
+    // Pins retain their original per-statement admission and cursor schedule.
+    // Bulk runs share a snapshot only within this quiescent phase.
     let mut snapshot = None;
-    for at in cuts.into_iter().filter(|at| *at > 0) {
-        let rows = if swarm == SwarmProfile::Regression {
-            world.rows_at(Some(at)).await
+    let cuts: Vec<_> = cuts.into_iter().filter(|at| *at > 0).collect();
+    for chunk in cuts.chunks(if swarm == SwarmProfile::Regression { 1 } else { CUT_BATCH }) {
+        let answers = if swarm == SwarmProfile::Regression {
+            let at = chunk[0];
+            let rows = world.rows_at(Some(at)).await;
+            let balance = if acct_setup_at.is_some_and(|setup| at >= setup) {
+                Some(world.balance_at(Some(at)).await)
+            } else {
+                None
+            };
+            vec![CutAnswer { at, rows, balance }]
         } else {
-            world.rows_at_snapshot(Some(at), &mut snapshot).await
-        };
-        let balance = if !acct_setup_at.is_some_and(|setup| at >= setup) {
-            None
-        } else if swarm == SwarmProfile::Regression {
-            Some(world.balance_at(Some(at)).await)
-        } else {
-            Some(world.balance_at_snapshot(Some(at), &mut snapshot).await)
+            world.audit_cuts(chunk, acct_setup_at, &mut snapshot).await
         };
         let mut guard = journal.lock().unwrap();
-        guard.reads.push((format!("{phase}-asof"), Some(at), rows));
-        if let Some(balance) = balance {
-            guard.balances.push((format!("{phase}-asof"), Some(at), balance));
+        for CutAnswer { at, rows, balance } in answers {
+            guard.reads.push((format!("{phase}-asof"), Some(at), rows));
+            if let Some(balance) = balance {
+                guard.balances.push((format!("{phase}-asof"), Some(at), balance));
+            }
         }
     }
     let guard = journal.lock().unwrap();
@@ -1430,7 +1480,7 @@ async fn verify_cold_parquet_corruption_controls(
     table: &str,
     valid_time_sql: &'static str,
 ) -> usize {
-    let clean_rows = world.rows(valid_time_sql, None).await.unwrap_or_else(|err| {
+    let clean_rows = world.rows(valid_time_sql).await.unwrap_or_else(|err| {
         panic!(
             "seed {}: clean cold Parquet read failed before corruption control: {err:?}",
             world.seed
@@ -1556,7 +1606,7 @@ async fn verify_cold_parquet_corruption_controls(
             .overwrite_unit_leaf_bytes(key, bytes::Bytes::from(flipped))
             .await;
     }
-    let bitflip_res = world.rows(valid_time_sql, None).await;
+    let bitflip_res = world.rows(valid_time_sql).await;
     assert!(
         bitflip_res.is_err(),
         "seed {}: cold Parquet read MUST fail closed on bit-flipped sealed object bytes, got {bitflip_res:?}",
@@ -1573,7 +1623,7 @@ async fn verify_cold_parquet_corruption_controls(
             .overwrite_unit_leaf_bytes(key, sealed.slice(..trunc_len))
             .await;
     }
-    let truncated_res = world.rows(valid_time_sql, None).await;
+    let truncated_res = world.rows(valid_time_sql).await;
     assert!(
         truncated_res.is_err(),
         "seed {}: cold Parquet read MUST fail closed on truncated cold Parquet object/footer, got {truncated_res:?}",
@@ -1584,7 +1634,7 @@ async fn verify_cold_parquet_corruption_controls(
     for (key, sealed, _) in &parquet_units {
         world.placed.cell.overwrite_unit_leaf_bytes(key, sealed.clone()).await;
     }
-    let restored_rows = world.rows(valid_time_sql, None).await.unwrap_or_else(|err| {
+    let restored_rows = world.rows(valid_time_sql).await.unwrap_or_else(|err| {
         panic!(
             "seed {}: cold Parquet read failed after restoring clean bytes: {err:?}",
             world.seed
@@ -1978,6 +2028,42 @@ fn shared_fixture_proof_keeps_grants_and_entropy_seed_local() {
         })
     }
     assert_eq!(sample(), sample());
+}
+
+#[test]
+fn batched_cuts_match_single_queries_across_setup_and_first_insert() {
+    let (runtime, clock) = ticking_effects(7);
+    let effects = runtime.effects();
+    runtime.block_on(async move {
+        let world = Arc::new(World {
+            principal: placed::eraser().await,
+            started: Instant::now(),
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
+            keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
+            seed: 7,
+            keyrings: Default::default(),
+            time: Default::default(),
+            lease: Default::default(),
+            edges: Default::default(),
+            reads: Default::default(),
+        });
+        clock.set(Arc::downgrade(&world)).unwrap();
+        let journal = Mutex::new(Journal::default());
+        setup(&world, &journal).await;
+        let setup_at = journal.lock().unwrap().acct_setup_at.unwrap();
+        let inserted = world.history().await[0].from;
+        let cuts = [setup_at - 1, setup_at, inserted - 1, inserted];
+        let mut expected = Vec::new();
+        for at in cuts {
+            let rows = world.rows_at(Some(at)).await;
+            let balance = if at >= setup_at { Some(world.balance_at(Some(at)).await) } else { None };
+            expected.push(CutAnswer { at, rows, balance });
+        }
+        assert_eq!(world.audit_cuts(&cuts, Some(setup_at), &mut None).await, expected);
+        let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("clock retained the world"));
+        world.placed.stop().await;
+    });
 }
 
 #[test]
