@@ -962,7 +962,7 @@ async fn vectorized_top_k_matches_full_stable_sort_across_types_ties_nulls_and_o
                 let dir = Direction::new(desc, nf);
                 let ka = OrderKey::from_value(&full_rows[a][col], zone).unwrap();
                 let kb = OrderKey::from_value(&full_rows[b][col], zone).unwrap();
-                let ord = dir.compare_scalar(&ka, &kb).unwrap();
+                let ord = dir.compare_key(&ka, &kb);
                 if ord != Ordering::Equal {
                     return ord;
                 }

@@ -173,7 +173,6 @@ impl<'a> Rows<'a> {
                 ScalarKey::Text(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Utf8(text.to_owned()))),
                 ScalarKey::Keyword(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory,
                     || Value::Keyword(rtdb_value::id::Keyword::from_name(text)))),
-                ScalarKey::Uri(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Uri(text.to_owned()))),
                 ScalarKey::Bytes(bytes) => Some(state.byte_extremum(bytes, minimum, memory, || Value::Binary(bytes.to_vec()))),
                 _ => None,
             },

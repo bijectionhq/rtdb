@@ -632,7 +632,7 @@ fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> R
         let replace = match &best {
             None => true,
             Some((cur, _)) => {
-                let ord = key.compare_operand(cur)?;
+                let ord = key.cmp(cur);
                 if pick_greater { ord == Ordering::Greater } else { ord == Ordering::Less }
             }
         };

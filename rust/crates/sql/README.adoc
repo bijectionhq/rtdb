@@ -547,7 +547,7 @@ The seven dedicated URI component functions accept one URI argument and return n
 They preserve empty components as empty text, and URI_PORT returns a nullable signed 32-bit integer.
 These dedicated names are unquoted and unqualified, matching the SQL grammar.
 URI equality follows Java object components, while DISTINCT, grouping, set operations and joins retain raw vector hashes for candidate selection.
-MIN/MAX compares raw URI bytes; scalar ordering and ORDER BY report the pinned comparator failure when two nonnull URI values are compared.
+URIs order by the normal form of their equality (scheme and server host case, escape hex case), so `=` holds exactly when `<=` and `>=` do; MIN/MAX, LEAST/GREATEST, ordered predicates and ORDER BY all use it.
 `tests/uri.rs` covers literal and cast paths, extractors, nulls, invalid input, dedicated-name admission, equality, hash candidates and ordering as unexecuted regression source.
 
 SQL bitwise operators `~`, `&`, `|`, `#`, `<<` and `>>` use signed integer dispatch, including types resolved from prepared parameters.

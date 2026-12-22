@@ -498,7 +498,7 @@ Cancellation covers list construction through the query's existing owner and req
 
 URI equality in row deduplication, grouping, set membership, window partitions and DISTINCT aggregates first checks the raw vector key hash.
 Only matching full hashes reach Java URI component equality, matching the pinned relation-map candidate selection.
-URI MIN/MAX compares raw UTF-8 vector bytes independently of the scalar ordering path.
+URI MIN/MAX uses the scalar order, which compares URIs by the normal form of their equality.
 The SQL URI regression source covers these boundaries; execution remains pending.
 EXPLAIN renders URI literals using the shared NFC ASCII encoder under its existing literal allocation bound.
 

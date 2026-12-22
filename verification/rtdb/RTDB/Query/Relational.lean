@@ -16,6 +16,8 @@ A relation is a bag of rows held as a list. Unless a law says otherwise, the ord
 `WHERE` keeps a row exactly when its predicate is true (`select`).
 A comparison with an absent operand is unknown (`compared`), and `IN` is the disjunction of its equalities (`within`).
 Equality is the comparison order's, so a NaN equals a NaN (`nan_equals_nan`).
+Every family has that one comparison semantics (`key_equality_is_order`): a normal form or a conversion orders too
+(`via_eq`), and an equality of its own would break `=` as `<=` and `>=` (`own_equality_breaks_eq_le_ge`).
 IEEE equality is the equality of no reflexive order (`ieee_equality_is_no_order`).
 An index range answers a comparison exactly when it holds the values that compare as asked and no absent value (`index_scan_exact`).
 The as-of read keeps the rows whose valid and system intervals meet the window (`RTDB.Core.Temporal.project`).
@@ -279,6 +281,57 @@ theorem compared_eq_symm (antisymm : ∀ a b, order b a = (order a b).swap) (x y
 
 end Compare
 
+/-! ### One comparison semantics for every family
+
+A family compared through a normal form or a conversion orders by it (`via`), and its `=` is that order's (`via_eq`).
+An `=` of its own that differs from the order's at any pair is not `<=` and `>=` (`own_equality_breaks_eq_le_ge`).
+Rust: URIs order by their normal form (`UriParts::compare`), and a local time beside an instant by the place the
+session zone gives it (`LocalTime::cmp_instant`), both inside `OrderKey::cmp`, by which `OrderKey::sql_eq` decides `=`.
+A skipped local reading equals no instant: no order that keeps two readings apart can let both equal the instant they
+resolve to (`shared_instant_is_no_order`). -/
+
+/-- An order read through a key map: a normal form, or the place a conversion gives. -/
+def via {α β : Type} (key : α → β) (order : β → β → Ordering) (a b : α) : Ordering := order (key a) (key b)
+
+/-- Through an order that ties exactly equal keys, two values are `=` exactly when their keys agree. -/
+theorem via_eq {α β : Type} (key : α → β) (order : β → β → Ordering)
+    (exact : ∀ x y, order x y = .eq ↔ x = y) (a b : α) :
+    compared (via key order) .eq (some a) (some b) = some (decide (key a = key b)) := by
+  show some (Comparison.holds .eq (order (key a) (key b))) = some (decide (key a = key b))
+  cases h : order (key a) (key b) with
+  | eq => rw [decide_eq_true ((exact _ _).mp h)]; rfl
+  | lt => rw [decide_eq_false (fun e => by rw [(exact _ _).mpr e] at h; cases h)]; rfl
+  | gt => rw [decide_eq_false (fun e => by rw [(exact _ _).mpr e] at h; cases h)]; rfl
+
+/-- Lower bound: an `=` of its own, which differs from the order's at a pair, is not `<=` and `>=` there. -/
+theorem own_equality_breaks_eq_le_ge {α : Type} (order : α → α → Ordering) (own : α → α → Bool) (a b : α)
+    (differs : own a b ≠ (order a b == .eq)) :
+    some (own a b) ≠ conj (compared order .le (some a) (some b)) (compared order .ge (some a) (some b)) := by
+  rw [← compared_eq_le_ge]
+  intro h
+  exact differs (Option.some.inj h)
+
+/-- A present `=` that holds reads a tie in the order. -/
+theorem compared_eq_true {α : Type} (order : α → α → Ordering) {a b : α}
+    (h : compared order .eq (some a) (some b) = some true) : order a b = .eq := by
+  have known : (order a b == .eq) = true := Option.some.inj h
+  cases e : order a b with
+  | eq => rfl
+  | lt => rw [e] at known; exact absurd known (by decide)
+  | gt => rw [e] at known; exact absurd known (by decide)
+
+/-- Lower bound: an order whose ties are transitive cannot let two values it keeps apart both equal a third.
+Two readings a zone skipped can resolve to one instant, so an order that keeps readings apart gives a skipped
+reading a place of its own among instants. -/
+theorem shared_instant_is_no_order {α : Type} (order : α → α → Ordering)
+    (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans_eq : ∀ a b c, order a b = .eq → order b c = .eq → order a c = .eq)
+    (a b i : α) (apart : order a b ≠ .eq) :
+    ¬ (compared order .eq (some a) (some i) = some true ∧ compared order .eq (some b) (some i) = some true) := by
+  rintro ⟨ha, hb⟩
+  have back : order i b = .eq := by rw [antisymm b i, compared_eq_true order hb]; rfl
+  exact apart (trans_eq a i b (compared_eq_true order ha) back)
+
 /-- Binary64 as SQL orders it (`rtdb_value::order::TotalF64`, Rust `float_order::cmp_f64`):
 `-inf < finite < +inf < NaN`. Finite values are ordered by `inner`, under which `-0.0` and `0.0` tie. -/
 inductive Extended (α : Type) where
@@ -504,6 +557,13 @@ theorem sorted_swap {α : Type} (descending nullsFirst : Bool) (order : α → �
     show directed descending (order b a) = (directed descending (order a b)).swap
     rw [antisymm a b]
     cases descending <;> rfl
+
+/-- Over keys ranked into families, `=` is `<=` and `>=` for every family: no family has an equality of its own
+(Rust `OrderKey::sql_eq` decides by `OrderKey::cmp`). -/
+theorem key_equality_is_order {β : Type} (rank : β → Nat) (within : β → β → Ordering) (x y : Option β) :
+    compared (ranked rank within) .eq x y =
+      conj (compared (ranked rank within) .le x y) (compared (ranked rank within) .ge x y) :=
+  compared_eq_le_ge (ranked rank within) x y
 
 /-- The order of a predicate's present operands is the ascending one. -/
 theorem sorted_ascending {α : Type} (nullsFirst : Bool) (order : α → α → Ordering) (a b : α) :

@@ -63,7 +63,9 @@ fn sql_uri_literals_validate_during_binding_and_extractors_keep_dedicated_admiss
 async fn sql_uri_equality_and_raw_vector_candidates_keep_their_distinct_contracts() {
     assert_eq!(query("SELECT URI 'HTTP://EXAMPLE.com/%ab' = URI 'http://example.com/%AB', URI 'HTTP://EXAMPLE.com/%ab' <> URI 'http://example.com/%AB', URI 'HTTP://EXAMPLE.com/%ab' IS NOT DISTINCT FROM URI 'http://example.com/%AB'").await.unwrap(),[vec![V::Bool(true),V::Bool(false),V::Bool(true)]]);
     let values = "(VALUES (URI 'HTTP://EXAMPLE.com/%ab'),(URI 'http://example.com/%AB'),(URI 'HTTP://EXAMPLE.com/%ab')) AS t(u)";
-    assert_eq!(query(&format!("SELECT COUNT(DISTINCT u),MIN(u),MAX(u) FROM {values}")).await.unwrap(),[vec![V::I64(2),V::Uri("HTTP://EXAMPLE.com/%ab".into()),V::Uri("http://example.com/%AB".into())]]);
+    assert_eq!(query(&format!("SELECT COUNT(DISTINCT u) FROM {values}")).await.unwrap(),[vec![V::I64(2)]]);
+    // MIN and MAX use the order, whose equality is `=`: every spelling here is one URI.
+    assert_eq!(query(&format!("SELECT MIN(u) = MAX(u) FROM {values}")).await.unwrap(),[vec![V::Bool(true)]]);
     assert_eq!(query(&format!("SELECT DISTINCT u FROM {values}")).await.unwrap().len(),2);
     let groups = query(&format!("SELECT COUNT(*) AS n FROM {values} GROUP BY u ORDER BY n")).await.unwrap();
     assert_eq!(groups,[vec![V::I64(1)],vec![V::I64(2)]]);
@@ -77,14 +79,19 @@ async fn sql_uri_equality_and_raw_vector_candidates_keep_their_distinct_contract
 }
 
 #[tokio::test]
-async fn sql_uri_ordering_reports_the_pinned_comparator_failure_only_when_reached() {
-    for source in [
-        "SELECT URI 'a' < URI 'b'", "SELECT URI 'a' <= URI 'b'", "SELECT URI 'a' > URI 'b'", "SELECT URI 'a' >= URI 'b'",
-        "SELECT LEAST(URI 'a',URI 'b')", "SELECT GREATEST(URI 'a',URI 'b')",
-        "SELECT u FROM (VALUES (URI 'a'),(URI 'b')) AS t(u) ORDER BY u",
-    ] { assert!(query(source).await.is_err(),"{source}"); }
+async fn sql_uri_ordering_uses_the_normal_form_of_equality() {
+    for (source, expected) in [
+        ("SELECT URI 'a' < URI 'b'", true), ("SELECT URI 'a' <= URI 'b'", true), ("SELECT URI 'a' > URI 'b'", false),
+        ("SELECT URI 'a' >= URI 'b'", false),
+        // `=` holds exactly when `<=` and `>=` do: case in the scheme and host and in escapes is no difference.
+        ("SELECT URI 'HTTP://EXAMPLE.com/%ab' <= URI 'http://example.com/%AB'", true),
+        ("SELECT URI 'HTTP://EXAMPLE.com/%ab' >= URI 'http://example.com/%AB'", true),
+        ("SELECT URI 'HTTP://EXAMPLE.com/%ab' < URI 'http://example.com/%AB'", false),
+    ] { assert_eq!(query(source).await.unwrap(), [vec![V::Bool(expected)]], "{source}"); }
+    assert_eq!(query("SELECT LEAST(URI 'b',URI 'a')").await.unwrap(),[vec![V::Uri("a".into())]]);
+    assert_eq!(query("SELECT GREATEST(URI 'b',URI 'a')").await.unwrap(),[vec![V::Uri("b".into())]]);
+    assert_eq!(query("SELECT u FROM (VALUES (URI 'b'),(URI 'a')) AS t(u) ORDER BY u").await.unwrap(),[vec![V::Uri("a".into())],vec![V::Uri("b".into())]]);
     assert_eq!(query("SELECT URI 'a' < NULL").await.unwrap(),[vec![V::Null]]);
-    assert_eq!(query("SELECT u FROM (VALUES (URI 'a')) AS t(u) ORDER BY u").await.unwrap(),[vec![V::Uri("a".into())]]);
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

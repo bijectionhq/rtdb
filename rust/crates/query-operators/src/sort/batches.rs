@@ -925,7 +925,7 @@ impl Key {
     fn compare(&self, other: &Self, plan: &SortPlan) -> Result<Ordering> {
         for (index, order) in plan.order.iter().enumerate() {
             let dir = Direction::new(order.descending, order.nulls_first);
-            let comparison = dir.compare_scalar(&self.cells[index], &other.cells[index])?;
+            let comparison = dir.compare_key(&self.cells[index], &other.cells[index]);
             if !comparison.is_eq() {
                 return Ok(comparison);
             }

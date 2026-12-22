@@ -176,7 +176,7 @@ pub fn try_compare_arrow(
             let result = match relation {
                 Relation::Eq => lhs.sql_eq(&rhs),
                 Relation::NotEq => truth::not(lhs.sql_eq(&rhs)),
-                _ => truth::compared(relation, Some(lhs.compare_operand(&rhs)?.into())),
+                _ => truth::compared(relation, Some(lhs.cmp(&rhs).into())),
             };
             output.append_option(result)?;
         }
@@ -221,7 +221,7 @@ fn compare_buffers(a: &[u8], b: &[u8]) -> Result<i32> {
 fn scalar_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<i32> {
     crate::types::validate_scalar_comparison_types(&a.logical_type(), &b.logical_type())?;
     match (a, b) {
-        (Value::Utf8(a), Value::Utf8(b)) | (Value::Uri(a), Value::Uri(b)) => compare_buffers(a.as_bytes(), b.as_bytes()),
+        (Value::Utf8(a), Value::Utf8(b)) => compare_buffers(a.as_bytes(), b.as_bytes()),
         (Value::Keyword(a), Value::Keyword(b)) => compare_buffers(a.as_str().as_bytes(), b.as_str().as_bytes()),
         (Value::Uuid(a), Value::Uuid(b)) => compare_buffers(a, b),
         (Value::Binary(a) | Value::FixedSizeBinary(a), Value::Binary(b) | Value::FixedSizeBinary(b)) => compare_buffers(a, b),

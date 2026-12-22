@@ -190,7 +190,10 @@ impl<'a> DecimalCoeff<'a> {
 /// A date or local timestamp: the reading as stored, and where the session zone places it.
 ///
 /// A zone can skip a reading. Two skipped readings, or a skipped one and a later one, may then resolve to one instant or
-/// to instants in the other order, so the instant never decides between two readings.
+/// to instants in the other order, so the instant never decides between two readings. Beside an instant a reading
+/// takes its place among instants ([`LocalTime::cmp_instant`]) for sorting, `=` and every other comparison alike:
+/// a skipped reading equals no instant and sits just before its transition. No order that keeps two readings apart can
+/// let both equal the instant they resolve to (Lean `Relational.shared_instant_is_no_order`).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct LocalTime {
     reading: Instant,
@@ -211,6 +214,8 @@ impl LocalTime {
         })
     }
 
+    /// The instant the session zone resolves the reading to. It decides no comparison: a skipped reading resolves past
+    /// its transition, out of order with the readings that follow it.
     pub const fn instant(self) -> Instant {
         self.instant
     }
@@ -405,9 +410,13 @@ impl<'a> OrderKey<'a> {
         }
     }
 
-    /// SQL three-valued equality over two order keys, as PostgreSQL decides it for numbers.
+    /// SQL three-valued equality over two order keys: the equality of the order a predicate compares by
+    /// ([`compare_predicate_values`]: the total order, with byte buffers of different families compared by their bytes).
+    /// So `=` holds exactly when `<=` and `>=` do, for every family (Lean `Relational.compared_eq_le_ge`,
+    /// `Relational.key_equality_is_order`).
     /// Returns `None` if an outer operand is `Null` (or a nested element is `Null` with all other
     /// elements equal). Every NaN equals every other NaN and no number; `-0.0 = 0` yields `Some(true)`.
+    /// URIs are equal when their normal forms are, and a local time meets an instant where the session zone places it.
     pub fn sql_eq(&self, other: &OrderKey<'a>) -> Option<bool> {
         if self.is_null() || other.is_null() {
             return None;
@@ -416,11 +425,6 @@ impl<'a> OrderKey<'a> {
             return Some(left == right);
         }
         match (self, other) {
-            (Self::Uri(left), Self::Uri(right)) => {
-                let left = crate::uri::UriParts::parse(left).ok()?;
-                let right = crate::uri::UriParts::parse(right).ok()?;
-                Some(left.equivalent(&right))
-            }
             (Self::List(a), Self::List(b)) => {
                 if a.len() != b.len() {
                     return Some(false);
@@ -450,8 +454,6 @@ impl<'a> OrderKey<'a> {
                 }
                 equal
             }
-            (Self::Local(local), Self::Instant(instant)) | (Self::Instant(instant), Self::Local(local)) =>
-                Some(local.instant == *instant),
             _ => truth::compared(Relation::Eq, Some(self.cmp(other).into())),
         }
     }
@@ -459,8 +461,8 @@ impl<'a> OrderKey<'a> {
     /// Whether GROUP BY, DISTINCT and set operations put two keys together.
     ///
     /// It is SQL equality with NULL in one group, except that a zoned timestamp never joins a date or a local
-    /// timestamp. Equality compares those at an instant, which two different local readings can share, so grouping by
-    /// it would depend on which row arrived first. This relation is an equivalence.
+    /// timestamp: a group holds values of one kind, so the kind of the value it shows does not depend on which row
+    /// arrived first. Equality is the total order's, so this relation is an equivalence.
     pub fn same_group(&self, other: &OrderKey<'a>) -> bool {
         if let Some(equal) = truth::absent_equality(truth::NullEquality::Grouped, self.is_null(), other.is_null()) {
             return equal == Some(true);
@@ -488,18 +490,6 @@ impl<'a> OrderKey<'a> {
             (Self::Set(a), Self::Set(b)) => pairs(a, b, same),
             (Self::Map(a), Self::Map(b)) => pairs(a, b, |a, b| same(&a.0, &b.0) && same(&a.1, &b.1)),
             _ => true,
-        }
-    }
-
-    /// Orders the operands of a SQL comparison, nulls last.
-    ///
-    /// It differs from the total order only for a local time that the zone skipped beside a zoned timestamp: there a
-    /// predicate uses the instant the local time resolves to.
-    pub fn compare_operand(&self, other: &OrderKey<'a>) -> Result<Ordering> {
-        match (self, other) {
-            (Self::Local(local), Self::Instant(instant)) => Ok(local.instant.cmp(instant)),
-            (Self::Instant(instant), Self::Local(local)) => Ok(instant.cmp(&local.instant)),
-            _ => Direction::ASC_NULLS_LAST.compare_scalar(self, other),
         }
     }
 }
@@ -577,7 +567,7 @@ impl Ord for OrderKey<'_> {
             (Self::Binary(a), Self::Binary(b)) => a.as_ref().cmp(b.as_ref()),
             (Self::Uuid(a), Self::Uuid(b)) => a.cmp(b),
             (Self::Keyword(a), Self::Keyword(b)) => a.as_ref().cmp(b.as_ref()),
-            (Self::Uri(a), Self::Uri(b)) => a.as_ref().cmp(b.as_ref()),
+            (Self::Uri(a), Self::Uri(b)) => compare_uris(a, b),
             (Self::Oid(a), Self::Oid(b)) => a.cmp(b),
             (Self::RegClass(a), Self::RegClass(b)) => a.cmp(b),
             (Self::RegProc(a), Self::RegProc(b)) => a.cmp(b),
@@ -633,7 +623,10 @@ impl Hash for OrderKey<'_> {
             Self::Binary(b) => b.as_ref().hash(state),
             Self::Uuid(u) => u.hash(state),
             Self::Keyword(k) => k.as_ref().hash(state),
-            Self::Uri(u) => u.as_ref().hash(state),
+            Self::Uri(u) => match crate::uri::UriParts::parse(u) {
+                Ok(parts) => Some(parts.java_hash_code()).hash(state),
+                Err(_) => u.as_ref().hash(state),
+            },
             Self::Oid(o) => o.hash(state),
             Self::RegClass(r) => r.hash(state),
             Self::RegProc(r) => r.hash(state),
@@ -672,15 +665,6 @@ impl Direction {
             Some(order) => order.into(),
             None => key_order::directed(self.descending, left.cmp(right).into()).into(),
         }
-    }
-
-    /// Compares reached scalar keys. A URI has a structural key but no scalar order.
-    pub fn compare_scalar<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> Result<Ordering> {
-        if matches!((left, right), (OrderKey::Uri(_), OrderKey::Uri(_))) {
-            return Err(crate::error::Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
-                "Scalar comparison is not applicable to URIs"));
-        }
-        Ok(self.compare_key(left, right))
     }
 
     /// Compares two `(OrderKey, Iid)` pairs under this direction's total order.
@@ -781,6 +765,18 @@ impl OrderBound {
 // ---------------------------------------------------------------------------
 // Exact numeric and temporal comparison helpers
 // ---------------------------------------------------------------------------
+
+/// URIs order by their normal form ([`crate::uri::UriParts::compare`]). A spelling that does not parse orders after
+/// every URI, by its bytes.
+fn compare_uris(left: &str, right: &str) -> Ordering {
+    use crate::uri::UriParts;
+    match (UriParts::parse(left), UriParts::parse(right)) {
+        (Ok(left), Ok(right)) => left.compare(&right),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => left.cmp(right),
+    }
+}
 
 fn compare_day_instant(day: i64, instant: Instant) -> Ordering {
     let day_seconds = i128::from(day) * 86_400;
@@ -1187,7 +1183,7 @@ mod arrow_support {
                 return Ok(left.iter().map(|&byte| byte as i8).cmp(right.iter().map(|&byte| byte as i8)));
             }
         }
-        left.compare_operand(&right)
+        Ok(Direction::ASC_NULLS_LAST.compare_key(&left, &right))
     }
 
     fn interval_unit_name(value: &Value) -> Option<&'static str> {
@@ -1822,18 +1818,19 @@ mod tests {
     fn local_times_compare_as_stored_and_meet_a_zoned_timestamp_in_the_session_zone() {
         let new_york = ZoneId::parse("America/New_York").unwrap();
         let at = |second, zoned| OrderKey::from_timestamp(second, TimeUnit::Second, zoned, new_york).unwrap();
-        // New York skipped 02:00 to 03:00 on 2026-03-08, so 02:30 resolves to the instant of 03:30.
+        // New York skipped 02:00 to 03:00 on 2026-03-08. 02:30 resolves to the instant of 03:30, but it sits just before
+        // the transition, so it equals no instant: `=` is the order's.
         let (skipped, shown, instant) = (at(1_772_937_000, false), at(1_772_940_600, false), at(1_772_955_000, true));
         assert_eq!(skipped.sql_eq(&shown), Some(false));
-        assert_eq!(skipped.compare_operand(&shown).unwrap(), Ordering::Less);
         assert_eq!(skipped.cmp(&shown), Ordering::Less);
-        assert_eq!(skipped.sql_eq(&instant), Some(true));
+        assert_eq!(skipped.sql_eq(&instant), Some(false));
+        assert_eq!(skipped.cmp(&instant), Ordering::Less);
         assert_eq!(instant.sql_eq(&shown), Some(true));
-        // 02:45 resolves after 03:15 does, and is still the earlier reading.
+        // 02:45 resolves after 03:15 does, and still sorts and compares as the earlier reading.
         let (skipped, shown) = (at(1_772_937_900, false), at(1_772_939_700, false));
-        assert_eq!(skipped.compare_operand(&shown).unwrap(), Ordering::Less);
-        assert_eq!(skipped.compare_operand(&instant).unwrap(), Ordering::Greater);
-        assert_eq!(shown.compare_operand(&instant).unwrap(), Ordering::Less);
+        assert_eq!(skipped.cmp(&shown), Ordering::Less);
+        assert_eq!(skipped.cmp(&instant), Ordering::Less);
+        assert_eq!(shown.cmp(&instant), Ordering::Less);
 
         // Samoa skipped 2011-12-30.
         let apia = ZoneId::parse("Pacific/Apia").unwrap();
@@ -1871,8 +1868,7 @@ mod tests {
                 for right in &keys[index..] {
                     assert!(left <= right && right >= left, "{left:?} {right:?}");
                     if left == right { assert_eq!(hash_of(left), hash_of(right), "{left:?} {right:?}"); }
-                    let readings = matches!((left, right), (OrderKey::Local(_), OrderKey::Local(_)) | (OrderKey::Instant(_), OrderKey::Instant(_)));
-                    if readings { assert_eq!(left.compare_operand(right).unwrap(), left.cmp(right)); }
+                    assert_eq!(left.sql_eq(right), Some(left == right), "{left:?} {right:?}");
                 }
             }
         }

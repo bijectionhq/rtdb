@@ -215,10 +215,10 @@ impl ScalarAccumulator {
     pub fn byte_extremum(&mut self, bytes: &[u8], minimum: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>, winner: impl FnOnce() -> Value) -> Result<()> {
         if let Some(previous) = self.accumulator.retained() {
             let previous = match previous {
-                Value::Utf8(text) | Value::Uri(text) => text.as_bytes(),
+                Value::Utf8(text) => text.as_bytes(),
                 Value::Binary(bytes) => bytes,
                 Value::Keyword(keyword) => keyword.as_str().as_bytes(),
-                _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a text, binary, keyword or URI extremum")),
+                _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a text, binary or keyword extremum")),
             };
             if bytes.cmp(previous) != if minimum { Ordering::Less } else { Ordering::Greater } {
                 return Ok(());
@@ -396,13 +396,7 @@ impl ScalarAccumulator {
             self.accumulator.retained()
         };
         if let Some(previous) = previous {
-            let order = match (&value, previous) {
-                (Value::Uri(left), Value::Uri(right)) => left.as_bytes().cmp(right.as_bytes()),
-                _ => {
-                    let zone = ZoneId::parse(timezone)?;
-                    compare_values(&value, previous, Direction::ASC_NULLS_LAST, zone)?
-                }
-            };
+            let order = compare_values(&value, previous, Direction::ASC_NULLS_LAST, ZoneId::parse(timezone)?)?;
             if order != if minimum { Ordering::Less } else { Ordering::Greater } { return Ok(()); }
         }
         self.accumulator = ScalarState::retain(value, state)?;

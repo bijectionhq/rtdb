@@ -996,7 +996,7 @@ pub fn validate_percentile_order_types(ty: &LogicalType) -> Result<()> {
     validate_comparison_types(ty, ty)
 }
 
-/// Validates the possible types of a sort key. URI pairs are refused only if the sort compares them.
+/// Validates the possible types of a sort key. URI pairs order by their normal form.
 pub fn validate_sort_key_types(ty: &LogicalType) -> Result<()> {
     validate_vector_order_family(ty)?;
     validate_comparison_pairs(ty, ty, |left, right| {

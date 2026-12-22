@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use unicode_normalization::UnicodeNormalization;
 use crate::error::{Anomaly, Result};
 
@@ -124,20 +125,40 @@ impl<'a> UriParts<'a> {
     /// Uses the same percent-decoding contract as `query`.
     pub fn fragment(&self) -> Option<Cow<'a, str>> { self.fragment.map(decode) }
 
-    /// Java URI object equality, folding ASCII scheme/host case and raw percent-escape hex case.
-    /// Escapes remain encoded and path segments remain unnormalized; vector hashes have a separate byte contract.
+    /// Java URI object equality: the URIs share a normal form ([`UriParts::compare`]).
     pub fn equivalent(&self, other: &Self) -> bool {
-        if !ascii_equal(self.scheme,other.scheme) || !raw_equal(self.fragment,other.fragment) { return false; }
-        match (self.body,other.body) {
-            (UriBody::Opaque(left),UriBody::Opaque(right)) => raw_equal(Some(left),Some(right)),
-            (UriBody::Hierarchical { authority: left,path: lp,query: lq },UriBody::Hierarchical { authority: right,path: rp,query: rq }) => {
-                raw_equal(Some(lp),Some(rp)) && raw_equal(lq,rq)
-                    && if self.host.is_some() && other.host.is_some() {
-                        raw_equal(self.user_info,other.user_info) && ascii_equal(self.host,other.host) && self.port == other.port
-                    } else { self.host.is_none() && other.host.is_none() && raw_equal(left,right) }
-            }
-            _ => false,
-        }
+        self.compare(other) == Ordering::Equal
+    }
+
+    /// The order of URIs by their normal form, the one order equality, sorting and every comparison use.
+    ///
+    /// The normal form folds ASCII case in the scheme and in a server host, and the hex case of percent escapes in
+    /// every other component. Escapes stay encoded and path segments unnormalized, as in Java URI object equality.
+    /// It compares the scheme, the fragment, then an opaque part before a hierarchical one. A hierarchical URI
+    /// compares its path and query, then a registry authority (raw, absent first) before a server one (user
+    /// information, host, port). Two URIs compare equal exactly when every component Java compares agrees.
+    pub fn compare(&self, other: &Self) -> Ordering {
+        // A registry authority (raw, possibly absent) orders before a server one.
+        let named = |parts: &UriParts<'a>, authority: Option<&'a str>| match parts.host {
+            Some(host) => (true, None, parts.user_info, Some(host), parts.port),
+            None => (false, authority, None, None, None),
+        };
+        ascii_order(self.scheme, other.scheme)
+            .then_with(|| raw_order(self.fragment, other.fragment))
+            .then_with(|| match (self.body, other.body) {
+                (UriBody::Opaque(left), UriBody::Opaque(right)) => raw_order(Some(left), Some(right)),
+                (UriBody::Opaque(_), UriBody::Hierarchical { .. }) => Ordering::Less,
+                (UriBody::Hierarchical { .. }, UriBody::Opaque(_)) => Ordering::Greater,
+                (UriBody::Hierarchical { authority: left, path: lp, query: lq }, UriBody::Hierarchical { authority: right, path: rp, query: rq }) =>
+                    raw_order(Some(lp), Some(rp)).then_with(|| raw_order(lq, rq)).then_with(|| {
+                        let (left, right) = (named(self, left), named(other, right));
+                        left.0.cmp(&right.0)
+                            .then_with(|| raw_order(left.1, right.1))
+                            .then_with(|| raw_order(left.2, right.2))
+                            .then_with(|| ascii_order(left.3, right.3))
+                            .then_with(|| left.4.cmp(&right.4))
+                    }),
+            })
     }
 
     /// Java URI object hash, using UTF-16 components and the same case folding as `equivalent`.
@@ -177,21 +198,27 @@ fn hash_component(hash: i32,value: Option<&str>) -> i32 {
     hash.wrapping_mul(127).wrapping_add(component)
 }
 
-fn ascii_equal(left: Option<&str>,right: Option<&str>) -> bool {
-    match (left,right) { (Some(left),Some(right)) => left.eq_ignore_ascii_case(right), (None,None) => true, _ => false }
-}
-fn raw_equal(left: Option<&str>,right: Option<&str>) -> bool {
-    let (left,right) = match (left,right) { (Some(left),Some(right)) => (left.as_bytes(),right.as_bytes()), (None,None) => return true, _ => return false };
-    if left.len() != right.len() { return false; }
-    let mut index = 0;
-    while index < left.len() {
-        if left[index] != right[index] { return false; }
-        if left[index] == b'%' {
-            if !left[index + 1..index + 3].eq_ignore_ascii_case(&right[index + 1..index + 3]) { return false; }
-            index += 3;
-        } else { index += 1; }
+/// ASCII case folded, absent first.
+fn ascii_order(left: Option<&str>, right: Option<&str>) -> Ordering {
+    match (left, right) {
+        (Some(left), Some(right)) => left.bytes().map(|byte| byte.to_ascii_lowercase()).cmp(right.bytes().map(|byte| byte.to_ascii_lowercase())),
+        (left, right) => left.is_some().cmp(&right.is_some()),
     }
-    true
+}
+
+/// Hex case folded inside percent escapes, absent first. A parsed component holds only complete escapes.
+fn raw_order(left: Option<&str>, right: Option<&str>) -> Ordering {
+    fn folded(text: &str) -> impl Iterator<Item = u8> + '_ {
+        let mut escaped = 0u8;
+        text.bytes().map(move |byte| {
+            if escaped > 0 { escaped -= 1; byte.to_ascii_uppercase() }
+            else { if byte == b'%' { escaped = 2; } byte }
+        })
+    }
+    match (left, right) {
+        (Some(left), Some(right)) => folded(left).cmp(folded(right)),
+        (left, right) => left.is_some().cmp(&right.is_some()),
+    }
 }
 
 #[derive(Clone, Copy)]
