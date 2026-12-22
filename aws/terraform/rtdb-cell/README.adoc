@@ -266,6 +266,15 @@ To give the disk up, first check that every other keeper answers its scrape and 
 Then terminate the instance with the call above, and complete the new action by hand with `aws autoscaling complete-lifecycle-action --instance-id <id> --lifecycle-hook-name logkeeper-drain --auto-scaling-group-name <name>-keepers-<zone> --lifecycle-action-result CONTINUE`.
 The same two calls end the keepers of a cell that you destroy.
 
+Two ways to lose the second copy of a segment stay open, because nothing asks the keeper in them:
+
+- Terminating an instance directly in EC2, in the console or with `aws ec2 terminate-instances`. Always use the Auto Scaling call above.
+- Completing the action of a dead host by hand without the check of `logkeeper_segments_shared` on every other keeper. A keeper that does not answer its scrape is unknown, not 0.
+
+A segment that lost two of its three copies has no quorum.
+Its database then needs a declared loss, and every acknowledged commit after its last durable point is gone for good, even if the third copy holds it.
+Databases that have not written since the first copy went are the ones at risk, so there can be many.
+
 Keepers ship container output to `/ec2/<name>/logkeeper` in CloudWatch Logs and the host monitors the loopback metrics endpoint for container health.
 A stop or restart of the `logkeeper` unit keeps the disk and does not drain, because a keeper that got its permission stays drained for good.
 Set `keepers.packages_prebaked` when the AMI already includes the host packages required by the fleet.
@@ -279,12 +288,36 @@ Do not delete it: without it a keeper on a full disk does not start until space 
 Each start claims the keeper's entry under `hint/<cell>/` before it answers.
 After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start.
 Never start a copy of a keeper's data directory.
-A keeper that finds its disk older than its entry moves the data to `refused-<number>`, exits, and starts again as an empty store.
+A keeper that finds its disk older than its entry moves the data to `refused-<number>` in its data directory, exits, and starts again as an empty store.
+That directory still holds the records of the refused store.
+Delete it before you state with `rtdb destroyed-keeper-store` that this store is destroyed, or the statement is false.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
 Logkeeper authenticates the connecting pool certificate.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
+
+=== Changing the writer silence
+
+`keepers.q_ms` sets the window of the nodes and of the keepers, but a running keeper keeps its value until its instance is replaced.
+A keeper refuses a segment of a node with a longer window, so a node that is ahead of its keepers can start no segment and its databases stop writing.
+The node then logs `its quiet_ms is` with both values.
+
+To raise `q_ms`:
+
+. Apply the cell alone. A node reads the new value only from the `deployment` output, so apply no pool yet. If one configuration holds the cell and its pools, keep the pools out of this apply.
+. Refresh the keepers of every zone, one zone after the other, as described above.
+. Apply the pools, so that the nodes start with the new value.
+
+Lower it in any order.
+No order lets two writers be live, because each segment names its window and everyone keeps to that.
+
+=== Before a declared loss
+
+A keeper that restarts can be silent for `hint_ttl_secs` (30 seconds) plus the time of its start, and its unit allows 240 seconds for both.
+A declared loss can wait for less than that, so a keeper that only restarts may not answer in time to refute it.
+Wait longer than `hint_ttl_secs` plus a start before you name a silent keeper, and establish that its instance is terminated.
+Silence alone is never evidence.
 
 === Keeper metrics
 

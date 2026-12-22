@@ -65,7 +65,9 @@ bytes, then 24 random bytes. A digest is refused. Keep the key before you send. 
 with the same key: it answers the one outcome, for any operator, and never makes a second successor. Each repeated call\n\
 can take the whole wait again. The key refuses a changed statement. If the database has moved on, the call says so and\n\
 declares nothing: look at the database again, and use a new key only if it is still lost.\n\
-Do not declare a database lost only because it is slow. One that can still be read is not lost. The successor holds nothing\n\
+Do not declare a database lost only because it is slow. One that can still be read is not lost. A keeper that restarts is\n\
+silent for up to its hint_ttl_secs (30 s) plus the time of its start, and the call can wait for less. So wait longer than that\n\
+before you name a silent keeper, and name only one whose instance is terminated for good. The successor holds nothing\n\
 that was written after the surviving point. The declaration also ends the lost log for good: soon after the successor has\n\
 its first root, RTDB destroys the keys of that log. RTDB asks for no legal hold here, and a hold does not stop this. A copy\n\
 of the bucket or of a keeper's disk does not help, because it is encrypted and nobody can read it without those keys. So\n\
@@ -100,7 +102,8 @@ Run it with the operator's register and due-signing key-home grants.\n\
 destroyed-keeper-store records for good that the store STORE of keeper KEEPER is destroyed, with a statement of how that\n\
 is known. The cell then stops waiting for that store to confirm that it dropped its segments, and a dropped database may\n\
 be destroyed although only that store could still have served part of its log. It never covers a store the keeper opens\n\
-later, and a store that answers is never taken for destroyed. Run it with the operator's register grants.\n\
+later, and a store that answers is never taken for destroyed. A keeper that refused its disk keeps the old data under\n\
+refused-<number> in its data directory: delete that first, or the statement is false. Run it with the operator's register grants.\n\
 destroyed-region records for good that everything the lost cell CELL stored is destroyed: its objects, its recovery\n\
 images in every region, its log on the keepers and the keys of each. DATABASE is a database of this cell whose family was\n\
 imported by the declared loss UUID. Every erase of a family imported by that loss waits for it, and RTDB cannot check it:\n\

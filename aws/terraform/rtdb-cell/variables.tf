@@ -161,6 +161,8 @@ variable "keepers" {
     - `retained_alarm_topic_arn`: the SNS topic, in the cell's region, that hears when a keeper's instance is retained
       (README, "Keepers"). Null, the default, creates no alarm.
     - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs` and every keeper's `quiet_ms`.
+      To raise it, the keepers of all zones come first and then the nodes (README, "Changing the writer silence").
+      A node with a longer one than its keepers can start no segment. Lower it in any order.
     - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · q.
   EOT
   type = object({

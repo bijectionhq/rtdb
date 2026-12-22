@@ -526,6 +526,7 @@ A silent keeper keeps the disposal waiting, because it can come back with the fr
 Its incident names the segment, the silent keepers with their stores, and what ends the wait.
 It also says when nothing in RTDB can end the wait: the database lost its mark, which also leaves a standing fence instance unsettled.
 Only if that exact store no longer exists, an operator records it with `rtdb destroyed-keeper-store`.
+A keeper that refused its disk moved the store's data to `refused-<number>` in its data directory, so the operator deletes that first.
 The statement is copied into the incident.
 Until the retirement is written, a keeper that answers again outranks the statement.
 After it, a returning keeper can serve nothing: the log has ended, and the key sweep tombstones every key of the log, including those of segments that no keeper described.
