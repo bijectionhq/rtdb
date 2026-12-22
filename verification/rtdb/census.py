@@ -8,7 +8,12 @@ type) gets exactly one status:
                 in a Cargo Verus crate whose in-place body controls are registered
   linked        registered against a Lean reference (generated or proved equal),
                 or a composition unit whose semantic law is named in the scope file
-  glue          manual: makes no decision, covered by a verified caller or types
+  glue          makes no decision: manual (census-classified.tsv, with the caller or
+                type that covers it), or mechanical when the scope enables
+                `mechanical_glue` (see the section of that name below): a body
+                with no branch, loop, early exit, comparison, arithmetic, cast,
+                indexing, closure or boolean literal, whose every call resolves
+                to covered code or to a listed decision-free library operation
   trusted       an explicit TCB entry: external_body, verifier::external,
                 admit() or assume( in the body, or a trusted scope entry
   open          decides something and is not yet covered
@@ -323,6 +328,8 @@ def scan(text: str) -> dict:
                 "unchecked": bool(UNCHECKED_BODY.search(body)) and kind == "fn",
                 "divergent": kind == "fn" and bool(SHIPPED_ONLY.search(body)),
                 "contract": contract,
+                "body": body,
+                "sig": sig,
             })
     return {"items": items, "gated_mods": gated_mods}
 
@@ -608,10 +615,196 @@ def census(repo: Repo):
             rows.append({
                 "path": path, "line": item["line"], "kind": item["kind"], "name": name,
                 "unit": repo.crate_of(path), "tier": "test" if basis == "test code" else rule["tier"],
-                "status": status, "basis": basis,
+                "status": status, "basis": basis, "item": item,
             })
     stale = sorted(set(manual) - used_manual)
+    if repo.scope.get("mechanical_glue"):
+        mechanical_glue(rows, repo.scope["mechanical_glue"], repo.root)
     return rows, stale
+
+
+# ---------------------------------------------------------------- mechanical glue
+#
+# A function is mechanical glue when the scan proves it decides nothing: its body
+# has no branch, loop, early exit, comparison, arithmetic, cast, indexing or
+# closure, every macro it expands is on the trusted list, and every call it makes
+# resolves to covered code (verified, linked or glue) or to a decision-free
+# library operation on the trusted list. Resolution is by name and conservative:
+# a call counts only when EVERY production function of that name in the
+# repository is covered, and a name that std also uses for a deciding operation
+# (comparison, arithmetic, Option/Result/iterator combinators, lookups) never
+# counts. Glue is the greatest fixpoint: a set of branch-free functions that only
+# call each other decides nothing.
+
+# `true` and `false` are rejected too: a constant answer to a question is a decision fixed in code.
+GLUE_KEYWORDS = re.compile(r"\b(?:if|match|while|for|loop|else|unsafe|async|as|continue|break|yield|dyn|impl|true|false)\b")
+USE = re.compile(r"\buse\s+([^;]+);")
+GLUE_OPERATORS = re.compile(r"\?|<|>|\+|-|/|%|\^|\||==|!=|&&")
+TURBOFISH = re.compile(r"::\s*<")
+CALL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*(!\s*)?[\(\[\{]")
+BINDING = re.compile(r"\blet\s+(?:mut\s+)?([a-z_][A-Za-z0-9_]*)|\b([a-z_][A-Za-z0-9_]*)\s*:(?!:)")
+RUST_KEYWORDS = {"return", "let", "mut", "ref", "move", "in", "where", "Self", "self", "crate", "super",
+                 "struct", "enum", "const", "static", "fn", "type", "use", "mod", "pub"}
+# Names std gives to a deciding operation; a call by one of these names is never glue.
+STD_DECIDING = re.compile(
+    r"^(?:min|max|cmp|partial_cmp|eq|ne|lt|le|gt|ge|clamp|abs|pow|signum|sum|product|count|fold|any|all|"
+    r"position|rposition|parse|expect|ok|err|then|then_some|retain|entry|zip|chain|rev|nth|step_by|"
+    r"filter.*|find.*|map.*|flat_map|flatten|and.*|or.*|xor|unwrap.*|checked_.*|saturating_.*|wrapping_.*|"
+    r"overflowing_.*|is_.*|contains.*|starts_with|ends_with|strip_.*|get.*|try_.*|sort.*|dedup.*|"
+    r"binary_search.*|split.*|rsplit.*|min_by.*|max_by.*|take.*|skip.*|first.*|last.*|div.*|rem.*|add.*|"
+    r"sub.*|mul.*|neg|not|bit.*|shl.*|shr.*|insert.*|remove.*|push.*|pop.*|extend.*|truncate|resize.*|"
+    r"swap.*|replace.*|drain.*|copy_from_slice|clone_from_slice|fill.*|chunks.*|windows|lines|trim.*|"
+    r"len|capacity|reserve.*|clear|collect|next.*|peek.*|from_str.*|from_utf8.*|to_string|to_le.*|"
+    r"to_be.*|from_le.*|from_be.*|unwrap|recv.*|send.*|lock|read|write|poll.*|select.*|join.*|spawn.*|"
+    r"wait.*|notify.*|elapsed|now|duration_since)$")
+
+
+def library_imports(code: str, local_roots: tuple[str, ...]) -> set[str]:
+    """Names a file imports from outside the repository (`use std::future::pending;`)."""
+    names: set[str] = set()
+    for m in USE.finditer(code):
+        tree = re.sub(r"\s+", "", m.group(1))
+        root = tree.split("::", 1)[0].lstrip(":")
+        if root in ("crate", "super", "self") or root.startswith(local_roots):
+            continue
+        for leaf in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)(?:as([A-Za-z_][A-Za-z0-9_]*))?(?=[,}]|$)", tree):
+            names.add(leaf[1] or leaf[0])
+    return names
+
+
+def glue_calls(item: dict, config: dict, imported: set[str] = frozenset()):
+    """The calls of a branch-free body as (qualifier, name), or None if the body decides."""
+    body, sig = item["body"], item["sig"]
+    if not body or item["kind"] != "fn" or item.get("divergent"):
+        return None
+    inner = body[1:-1]
+    if "#[cfg" in inner.replace(" ", "") or GLUE_KEYWORDS.search(inner):
+        return None
+    if TURBOFISH.search(inner):
+        return None
+    if GLUE_OPERATORS.search(inner.replace("->", "  ").replace("=>", "  ")):
+        return None
+    for m in re.finditer(r"[*&!\[]", inner):
+        j = m.start() - 1
+        while j >= 0 and inner[j].isspace():
+            j -= 1
+        prev = inner[j] if j >= 0 else "("
+        if m.group(0) == "!":
+            # a macro bang directly follows its name; anything else is negation
+            if not (j == m.start() - 1 and (prev.isalnum() or prev == "_")):
+                return None
+            continue
+        if m.group(0) == "[" and prev in "!#":
+            continue
+        if prev.isalnum() or prev in "_)]'":
+            word = re.search(r"[A-Za-z_][A-Za-z0-9_]*$", inner[:j + 1])
+            if not (word and word.group(0) in {"mut", "return", "in", "let"} and m.group(0) != "["):
+                return None  # binary arithmetic, bit operation or indexing
+    bound = {a or b for a, b in BINDING.findall(sig + " " + inner)}
+    calls = []
+    for m in CALL.finditer(inner):
+        name, bang = m.group(1), m.group(2)
+        if inner[m.end() - 1] != "(" and not bang:
+            continue  # a struct literal or block, not a call
+        if bang:
+            if name not in config.get("macros", []):
+                return None
+            continue
+        if name in RUST_KEYWORDS:
+            continue
+        if name[0].isupper():
+            continue  # a tuple struct or variant constructor
+        j = m.start() - 1
+        while j >= 0 and inner[j].isspace():
+            j -= 1
+        if j >= 0 and inner[j] == ".":
+            calls.append((".", name))
+            continue
+        if j >= 1 and inner[j - 1:j + 1] == "::":
+            q = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*$", inner[:j - 1])
+            q = q.group(1) if q else ""
+            path = inner[max(0, j - 200):j - 1]
+            root = re.search(r"(?:^|[^A-Za-z0-9_:])([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*)*\s*$", path)
+            root = root.group(1) if root else q
+            if root in imported or root in ("std", "core", "alloc") or (
+                    "::" in path[-80:] and root not in ("crate", "super", "self", "Self") and not root.startswith(
+                        tuple(config.get("local_crates", ())))):
+                calls.append(("use:" + q, name))  # a library path
+            else:
+                calls.append((q, name))
+            continue
+        if name in bound or (j >= 0 and inner[j] in ")]"):
+            return None  # a call through a local value
+        calls.append(("use" if name in imported else "", name))
+    if re.search(r"[)\]]\s*\(", inner):
+        return None  # a call through a computed value
+    return calls
+
+
+def mechanical_glue(rows, config: dict, root: Path) -> None:
+    covered_names: dict[str, list] = defaultdict(list)
+    library_names = {r["name"] for r in rows if r["kind"] == "fn" and r["tier"] == "trusted"}
+    local_roots = tuple(config.get("local_crates", []))
+    imports: dict[str, set[str]] = {}
+    for r in rows:
+        if r["kind"] == "fn" and r["tier"] not in ("test", "out-of-scope") and r["status"] != "out-of-scope":
+            if not (r["tier"] == "trusted" and r["status"] == "trusted"):  # library side: see trusted lists
+                covered_names[r["name"]].append(r)
+    trusted_paths = {tuple(entry.split("::")) for entry in config.get("paths", [])}
+    trusted_methods = set(config.get("methods", []))
+    trusted_bare = set(config.get("functions", []))
+    candidates = {}
+    for i, r in enumerate(rows):
+        if r["status"] == "open" and r["kind"] == "fn":
+            if r["path"] not in imports:
+                imports[r["path"]] = library_imports(blank((root / r["path"]).read_text(errors="replace")), local_roots)
+            calls = glue_calls(r["item"], config, imports[r["path"]])
+            if calls is not None:
+                candidates[i] = calls
+    glue = set(candidates)
+
+    def covered(r) -> bool:
+        return r["status"] in ("verified", "linked", "glue") or id(r) in glue_ids
+
+    while True:
+        glue_ids = {id(rows[i]) for i in glue}
+        drop = set()
+        for i in glue:
+            for qualifier, name in candidates[i]:
+                if qualifier.startswith("use:"):
+                    if (qualifier[4:], name) in trusted_paths:
+                        continue
+                    drop.add(i)
+                    break
+                if qualifier and (qualifier, name) in trusted_paths:
+                    continue
+                if STD_DECIDING.match(name):
+                    drop.add(i)
+                    break
+                if qualifier == "use":  # an imported library function
+                    if name in trusted_bare:
+                        continue
+                    drop.add(i)
+                    break
+                if qualifier == "." and name in library_names and name not in trusted_methods:
+                    drop.add(i)  # a vendored library may own the method
+                    break
+                # `into` runs the target's `From::from`; `default()` a type's Default.
+                defs = covered_names.get(name, []) + covered_names.get(config.get("aliases", {}).get(name, ""), [])
+                if not defs:
+                    library = trusted_methods if qualifier == "." else trusted_bare if not qualifier else set()
+                    if name in library:
+                        continue
+                    drop.add(i)
+                    break
+                if not all(covered(d) for d in defs):
+                    drop.add(i)
+                    break
+        if not drop:
+            break
+        glue -= drop
+    for i in glue:
+        rows[i]["status"], rows[i]["basis"] = "glue", "mechanical: no branch, calls only covered code"
 
 
 # ---------------------------------------------------------------- tables
