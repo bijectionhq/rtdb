@@ -3103,7 +3103,14 @@ on a running process (`serving_running`). The writer arm's session decision, rou
    occupant serving under the group's epoch at the applied head); `install_committed`'s progress notice is not a
    correctness decision and stays as it is.
 2. Done: `Final` is linked (`ack_move` = `ackMove`, link area `acknowledged_end`).
-3. The run to the cut: `with_checkpoint_image` leaving the head's material equal. Done, unchecked (round 21): the
+3. The run to the cut: `with_checkpoint_image` leaving the head's material equal. Done, unchecked (round 22):
+   `Compose.HeadImage` models `HeadState` in the parts the install touches (`with_statistics_of`, `with_catalog`,
+   `with_checkpoint_image`, one definition each); under the catalog match the installed head reads the same material
+   and rows (`material_kept`), its planner statistics are the installed catalog's (`consistent_kept`, control
+   `stale_statistics_inconsistent`), and its metadata is compacted at most once below the published floor
+   (`meta_compacted`), judged against the image's own floor when it restatisticks (`compaction_judged_on_the_image`:
+   a missed compaction, never a lost fact). Trusted: `with_published` changes neither material nor statistics
+   (`Parts.Lawful`). Round 21: the
    catalog match is the `Admission` field `imageMatches` (`Admission.read` takes it as `CheckpointReadback.sameImage` of
    the installed image's top and fold digests against the publication's, control `other_image_refused`); `admit_image`
    reads it once, through `matches_publication`, on the image it installs, the existing root's or the one built.
