@@ -1,0 +1,51 @@
+{
+  "summary": "A time series block's value-type byte: tag_of writes each type's byte and read_tag reads it back, so every written tag is read as its own type, every byte read as a type is that type's tag, and every other byte is refused.",
+  "caller_sources": [
+    "rust/crates/format/src/timeseries.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "value_tag"
+  ],
+  "required_functions": {
+    "proof::value_tag::tag_of": "rust/crates/format/src/timeseries/value_tag.rs",
+    "proof::value_tag::read_tag": "rust/crates/format/src/timeseries/value_tag.rs"
+  },
+  "controls": {
+    "utf8_read_as_bytes": {
+      "defect": "A Utf8 column is read back as Bytes, so its strings lose their type.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/value_tag.rs",
+          "find": "        3 => Some(TimeSeriesValueType::Utf8),\n",
+          "replace": "        3 => Some(TimeSeriesValueType::Bytes),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/value_tag.rs",
+          "function": "read_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_tag_is_read_as_bool": {
+      "defect": "A byte no type is stored as is read as Bool instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/value_tag.rs",
+          "find": "        _ => None,\n",
+          "replace": "        _ => Some(TimeSeriesValueType::Bool),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/value_tag.rs",
+          "function": "read_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

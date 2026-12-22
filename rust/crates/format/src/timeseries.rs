@@ -36,6 +36,9 @@ use crate::zone_map::{
 
 mod header_rule;
 mod retraction_cut;
+mod value_tag;
+
+pub use value_tag::TimeSeriesValueType;
 
 const MAGIC: &[u8; 8] = b"RTDBTS03";
 /// Magic (8), row count (4), column count (2), primary value type (1), block flags (1),
@@ -53,27 +56,10 @@ const MAX_DECOMPRESSED_PAYLOAD_BYTES: usize = 256 * 1024 * 1024;
 const MAX_ROARING_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RETRACT_DELTAS: usize = 1_048_576;
 
-/// Discriminant for a typed value column stored in a [`TimeSeriesBlock`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum TimeSeriesValueType {
-    Int64 = 0,
-    Float64 = 1,
-    Bytes = 2,
-    Utf8 = 3,
-    Bool = 4,
-}
-
 impl TimeSeriesValueType {
+    /// The type stored as `tag` ([`value_tag::read_tag`]).
     fn from_byte(tag: u8) -> Result<Self> {
-        match tag {
-            0 => Ok(Self::Int64),
-            1 => Ok(Self::Float64),
-            2 => Ok(Self::Bytes),
-            3 => Ok(Self::Utf8),
-            4 => Ok(Self::Bool),
-            _ => Err(invalid("Unknown TimeSeriesBlock value type tag")),
-        }
+        value_tag::read_tag(tag).ok_or_else(|| invalid("Unknown TimeSeriesBlock value type tag"))
     }
 
     fn arrow_type(self) -> DataType {
@@ -1689,7 +1675,7 @@ impl TimeSeriesBlock {
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&row_count.to_le_bytes());
         out.extend_from_slice(&column_count.to_le_bytes());
-        out.push(self.columns[0].values.value_type() as u8);
+        out.push(value_tag::tag_of(&self.columns[0].values.value_type()));
         out.push(block_flags);
         out.extend_from_slice(&first.to_le_bytes());
         out.extend_from_slice(&last.to_le_bytes());
@@ -1721,7 +1707,7 @@ impl TimeSeriesBlock {
 
             out.extend_from_slice(&name_len.to_le_bytes());
             out.extend_from_slice(name_bytes);
-            out.push(col.values.value_type() as u8);
+            out.push(value_tag::tag_of(&col.values.value_type()));
             out.push(col_flags);
 
             if let Some(validity) = &col.validity {
