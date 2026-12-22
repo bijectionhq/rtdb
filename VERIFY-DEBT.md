@@ -1404,5 +1404,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   regression, wrong-key and missing-row publication cases, serial issuance tests
   and group-commit source mutations remain unexecuted. Verus checks typed key
   comparison and receipt selection for arbitrary ordered waiter requests.
-  Projection of receipt fields, scoped namespace binding before Apply, conversion
-  to a deque and the async delivery of the result remain outside that proof.
+  Projection of receipt fields, conversion to a deque and the async delivery
+  of the result remain outside that proof.
+- fix(writer): bind every staged request to its caller before Apply. Native
+  request comparison and burst publication tests and group-commit source
+  mutations remain unexecuted. Verus checks the pairing loop and comparison
+  on the supplied fields, including failure of the canonical encoder. The
+  caller's projections, namespace selection and the encoder itself remain open.

@@ -3,6 +3,16 @@
 extern crate self as rtdb_log;
 extern crate self as rtdb_value;
 extern crate self as rtdb_history;
+extern crate self as rtdb_tx;
+
+#[path = "../../../rust/crates/tx/src/family/request/canonical.rs"]
+mod canonical;
+mod transact {
+    pub use crate::canonical::CanonicalRequest;
+}
+
+#[path = "../../../rust/crates/writer/src/pipeline/writer/stages/binding.rs"]
+mod binding;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
@@ -50,6 +60,75 @@ use acknowledged::{Cut, Frame, admits_entry, belongs_to, bind, projects};
 use vstd::prelude::*;
 
 verus! {
+
+/// The transaction may be absent from a physical append. Only a staged
+/// transaction carries both request bytes and the original receipt scope.
+struct Staged<'a> {
+    version: u64,
+    basis: cut::Cut,
+    replayed: bool,
+    receipt: binding::Request<'a, Option<&'a canonical::CanonicalRequest>>,
+}
+
+struct Submitted<'a, F> {
+    request: binding::Request<'a, F>,
+    encoded: Ghost<Option<canonical::CanonicalRequest>>,
+}
+
+spec fn encodes<F: Fn() -> Option<canonical::CanonicalRequest>>(waiter: Submitted<F>) -> bool {
+    &&& call_requires(waiter.request.body, ())
+    &&& forall|r: Option<canonical::CanonicalRequest>|
+        #[trigger] call_ensures(waiter.request.body, (), r) ==> r == waiter.encoded@
+}
+
+spec fn attributed<F>(database: [u8; 16], staged: Option<Staged>, waiter: Submitted<F>) -> bool {
+    match staged {
+        None => false,
+        Some(write) => binding::bound(database, write.version, write.basis, write.replayed,
+            write.receipt, waiter.request, waiter.encoded@),
+    }
+}
+
+/// Compose the exact count, writer epoch and end check with the production
+/// pairing loop and scoped request comparison. Encoders may fail independently.
+fn bound_waiters<'a, F: Fn() -> Option<canonical::CanonicalRequest>>(
+    accepted: &acknowledged::Acknowledged<Option<Staged<'a>>>,
+    database: [u8; 16], epoch: u64, through: u64, waiters: &[Submitted<'a, F>],
+)
+    requires forall|i: int| 0 <= i < waiters.len() ==> encodes(#[trigger] waiters@[i]),
+{
+    let test = |write: &Option<Staged<'a>>, waiter: &Submitted<'a, F>| -> (yes: bool)
+        requires encodes(*waiter),
+        ensures yes == attributed(database, *write, *waiter),
+    {
+        let Some(tx) = write else { return false; };
+        binding::matches(database, tx.version, tx.basis, tx.replayed,
+            &tx.receipt, &waiter.request, waiter.encoded)
+    };
+    let ghost relation = |w: Option<Staged<'a>>, q: Submitted<'a, F>| attributed(database, w, q);
+    let confirmed = accepted.confirms(epoch, through, waiters.len());
+    let bound = accepted.for_waiters(waiters, test, Ghost(relation));
+    let ghost frames = accepted.frame_values();
+    assert((confirmed && bound) == (
+        epoch == accepted.cut_value().epoch && through == accepted.cut_value().through
+        && frames.len() == waiters.len()
+        && forall|i: int| 0 <= i < waiters@.len() ==>
+            attributed(database, (#[trigger] frames[i]).write, waiters@[i])));
+    if confirmed && bound {
+        assert forall|i: int| 0 <= i < waiters@.len() implies {
+            let frame = (#[trigger] frames[i]).write;
+            let tx = frame.unwrap();
+            let waiter = waiters@[i];
+            &&& frame.is_some() && !tx.replayed
+            &&& tx.basis.database.0 == database && tx.basis.version.0 == tx.version
+            &&& tx.receipt.key.wire() == waiter.request.key.wire()
+            &&& tx.receipt.namespace == waiter.request.namespace
+            &&& tx.receipt.admission matches Some(a) ==> waiter.request.admission matches Some(b) && a@ == b@
+            &&& tx.receipt.body.is_some() && waiter.encoded@.is_some()
+            &&& tx.receipt.body.unwrap().wire() == waiter.encoded@.unwrap().wire()
+        } by {}
+    }
+}
 
 /// In a confirmed writer interval every waiter consumes exactly one slot.
 /// Prior misses and mismatches cannot change the slot selected by later keys.

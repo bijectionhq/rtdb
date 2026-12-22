@@ -59,6 +59,18 @@ verus! {
             && #[trigger] call_ensures(project, (&frames[i].write,), reply) ==> reply == stamps[i]
     }
 
+    pub(crate) type Relation<W, A> = spec_fn(W, A) -> bool;
+
+    pub(crate) open spec fn compares<W, A, F: Fn(&W, &A) -> bool>(
+        frames: Seq<Frame<W>>, waiters: Seq<A>, test: F, relation: Relation<W, A>,
+    ) -> bool {
+        &&& forall|i: int| 0 <= i < frames.len() && i < waiters.len() ==>
+            #[trigger] call_requires(test, (&frames[i].write, &waiters[i]))
+        &&& forall|i: int, b: bool| 0 <= i < frames.len() && i < waiters.len() &&
+            #[trigger] call_ensures(test, (&frames[i].write, &waiters[i]), b) ==>
+                b == relation(frames[i].write, waiters[i])
+    }
+
     pub(crate) open spec fn contiguous(cut: Cut, stamps: Seq<(u64, u64)>) -> bool {
         &&& 0 < stamps.len() <= cut.through
         &&& forall|i: int| 0 <= i < stamps.len() ==> {
@@ -72,6 +84,44 @@ impl<W> Acknowledged<W> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.frame_values()))]
     pub(crate) fn frames(&self) -> &[Frame<W>] {
         &self.frames
+    }
+
+    /// A frame awaiting Apply still carries its receipt namespace and
+    /// request. Pair every occurrence here, while both are available.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires compares(self.frame_values(), waiters@, test, relation@),
+        ensures out == (self.frame_values().len() == waiters@.len() &&
+            forall|i: int| 0 <= i < waiters@.len() ==>
+                (relation@)((#[trigger] self.frame_values()[i]).write, waiters@[i])),
+    ))]
+    pub(crate) fn for_waiters<A, F: Fn(&W, &A) -> bool>(
+        &self, waiters: &[A], test: F,
+        #[cfg(verus_keep_ghost)] relation: Ghost<Relation<W, A>>,
+    ) -> bool {
+        let frames = self.frames();
+        if frames.len() != waiters.len() { return false; }
+        let mut i = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                frames@ == self.frame_values(),
+                i <= frames@.len() == waiters@.len(),
+                compares(frames@, waiters@, test, relation@),
+                forall|j: int| 0 <= j < i ==> (relation@)((#[trigger] frames@[j]).write, waiters@[j]),
+            decreases frames@.len() - i,
+        ))]
+        while i < frames.len() {
+            let frame = &frames[i].write;
+            let waiter = &waiters[i];
+            let paired = test(frame, waiter);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(call_ensures(test, (frame, waiter), paired));
+                assert((relation@)(*frame, *waiter) == paired);
+            }
+            if !paired { return false; }
+            i += 1;
+        }
+        true
     }
 
     /// The open lower endpoint exists even for a group ending at u64::MAX.

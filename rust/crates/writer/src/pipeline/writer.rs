@@ -491,11 +491,12 @@ impl Work {
         if let Some(timing) = &mut self.timing { timing.dequeue(now); }
     }
 
+    fn receipt_namespace(&self) -> Option<[u8; 32]> {
+        self.request.receipt_namespace(self.origin.transaction().authority().map(|authority| authority.receipt_namespace))
+    }
+
     fn key(&self) -> TxKey {
-        TxKey {
-            namespace: self.request.receipt_namespace(self.origin.transaction().authority().map(|authority| authority.receipt_namespace)),
-            key: self.request.key.clone(),
-        }
+        TxKey { namespace: self.receipt_namespace(), key: self.request.key.clone() }
     }
 
     fn batchable(&self) -> bool {

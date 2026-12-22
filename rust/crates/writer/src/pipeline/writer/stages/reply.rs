@@ -43,8 +43,11 @@ verus! {
         left.valid() && right.valid() && out ==> ((left is Bounded) == (right is Bounded)),
 ))]
 pub(crate) fn same_key(left: &RetryIdentity, right: &RetryIdentity) -> bool {
-    let a = left.as_bytes();
-    let b = right.as_bytes();
+    same_bytes(left.as_bytes(), right.as_bytes())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]
+pub(crate) fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     let same = a == b;
     #[cfg(verus_keep_ghost)]
     proof! { assert(same == (a@ =~= b@)); }

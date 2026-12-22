@@ -1,5 +1,5 @@
 {
-  "summary": "The writer confirms the longest admissible queue prefix and answers every serial or burst waiter at its original position only for that retry identity’s full ledger word.",
+  "summary": "The writer confirms the longest admissible queue prefix, binds every staged request to its caller before Apply and answers each waiter only at its matching original slot.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -7,7 +7,8 @@
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
-    "rust/crates/writer/src/pipeline/writer.rs"
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/tx/src/family/request.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -50,7 +51,13 @@
     "proof::retry_identity::PerpetualIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::retry_identity::BoundedIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::retry_identity::RetryIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::project": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::project": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::reply::same_bytes": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+    "proof::acknowledged::Acknowledged::for_waiters": "rust/crates/writer/src/acknowledged.rs",
+    "proof::binding::matches": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+    "proof::canonical::CanonicalRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
+    "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
+    "proof::bound_waiters": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -857,7 +864,7 @@
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
-        "function": "same_key",
+        "function": "same_bytes",
         "category": "assertion failed"
       }]
     },
@@ -868,6 +875,10 @@
         "replace": "out ==> left.wire() == right.wire(),"
       }],
       "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }, {
         "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
         "function": "unique",
         "category": "assertion failed"
@@ -899,6 +910,250 @@
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "sparse_waiter",
         "category": "assertion failed"
+      }]
+    },
+    "replay_as_fresh": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "if replayed || !basis.is_at",
+        "replace": "if !basis.is_at"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_original_database": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "!basis.is_at(database, version)",
+        "replace": "basis.position() != version"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_original_version": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "!basis.is_at(database, version)",
+        "replace": "basis.database_id() != database"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "reuse_staged_key": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "!same_key(staged.key, waiter.key)",
+        "replace": "!same_key(staged.key, staged.key)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "lose_receipt_scope": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "if staged.namespace != waiter.namespace { return false; }",
+        "replace": "if false { return false; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "drop_admission_bytes": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "!same_bytes(recorded, submitted)",
+        "replace": "recorded.len() != submitted.len()"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "admit_missing_evidence": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "let Some(submitted) = waiter.admission else { return false; };",
+        "replace": "let Some(submitted) = waiter.admission else { return true; };"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "require_unstored_admission": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "if let Some(recorded) = staged.admission {",
+        "replace": "if staged.admission.is_none() && waiter.admission.is_some() { return false; }\n    if let Some(recorded) = staged.admission {"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "admit_missing_request": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "let Some(recorded) = staged.body else { return false; };",
+        "replace": "let Some(recorded) = staged.body else { return true; };"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "admit_encoding_failure": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "let Some(submitted) = (waiter.body)() else { return false; };",
+        "replace": "let Some(submitted) = (waiter.body)() else { return true; };"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "equal_length_bodies": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "same_bytes(recorded.as_bytes(), submitted.as_bytes())",
+        "replace": "recorded.as_bytes().len() == submitted.as_bytes().len()"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "waive_waiter_count": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "if frames.len() != waiters.len() { return false; }",
+        "replace": "if frames.len() > waiters.len() { return false; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "invariant not satisfied before loop"
+      }]
+    },
+    "duplicate_waiter": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "let waiter = &waiters[i];",
+        "replace": "let waiter = &waiters[0];"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+      }, {
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "invariant not satisfied at end of loop body"
+      }, {
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "duplicate_accepted_frame": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "let frame = &frames[i].write;",
+        "replace": "let frame = &frames[0].write;"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+      }, {
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "invariant not satisfied at end of loop body"
+      }, {
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_wrong_waiter": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "if !paired { return false; }",
+        "replace": "if false { return false; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "for_waiters",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "drop_request_equivalence": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "ensures out == bound(database, version, basis, replayed, *staged, *waiter, encoded@),",
+        "replace": "ensures out ==> bound(database, version, basis, replayed, *staged, *waiter, encoded@),"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "bound_waiters",
+        "category": "unable to prove post-condition of closure"
+      }]
+    },
+    "drop_pairing_equivalence": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "ensures out == (self.frame_values().len() == waiters@.len() &&",
+        "replace": "ensures out ==> (self.frame_values().len() == waiters@.len() &&"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "bound_waiters",
+        "category": "assertion failed"
+      }]
+    },
+    "drop_canonical_bytes": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/family/request/canonical.rs",
+        "find": "ensures out@ == self.wire()",
+        "replace": "ensures out@.len() == self.wire().len()"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
       }]
     }
   }

@@ -1,6 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
+use super::stages::binding;
 use crate::acknowledged::Frame;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
@@ -45,10 +46,21 @@ impl Append {
     pub(super) fn matches_request(&self, database: [u8; 16], request: &GuardedWrite, namespace: Option<[u8; 32]>) -> bool {
         let Some(tx) = &self.staged_tx else { return false };
         let original = tx.receipt();
-        original.basis == Basis::new(database, self.version.0)
-            && original.key == request.key && tx.receipt_namespace() == namespace
-            && tx.write_admission().is_none_or(|admission| request.write_admission.as_ref() == Some(admission))
-            && request.canonical_request().is_ok_and(|body| tx.canonical_request() == Some(&body))
+        binding::matches(
+            database, self.version.0, original.basis, original.replayed,
+            &binding::Request {
+                key: &original.key,
+                namespace: tx.receipt_namespace(),
+                admission: tx.write_admission().map(|admission| admission.encoded()),
+                body: tx.canonical_request(),
+            },
+            &binding::Request {
+                key: &request.key,
+                namespace,
+                admission: request.write_admission.as_ref().map(|admission| admission.encoded()),
+                body: || request.canonical_request().ok(),
+            },
+        )
     }
 
     /// Materializes `entry.sections` if its `TxBatch` encoding was deferred off the writer actor.
@@ -770,8 +782,8 @@ impl Writes<'_> {
         let (writer_epoch, accepted, waiters) = logged.into_parts();
         // LoggedGroup proves cardinality and contiguity. Only the transaction still
         // has the receipt namespace, so bind it before Apply consumes the writes.
-        if accepted.batch.frames().iter().zip(&waiters).any(|(Frame { write, .. }, waiter)| {
-            !write.matches_request(self.database.database_id(), &waiter.request, waiter.key().namespace)
+        if !accepted.batch.for_waiters(&waiters, |write, waiter| {
+            write.matches_request(self.database.database_id(), &waiter.request, waiter.receipt_namespace())
         }) {
             return Err((waiters, missing_receipt()));
         }

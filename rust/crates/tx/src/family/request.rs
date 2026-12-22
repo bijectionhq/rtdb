@@ -6,6 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod canonical;
+pub use canonical::CanonicalRequest;
+
 use {
     rtdb_fold_persisted::meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition},
     rtdb_value::labels::Visibility,
@@ -503,11 +506,6 @@ fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
     Ok((Some((rtdb_typed::fence::FenceActor::new(*actor), name)), payload))
 }
 
-/// A [`GuardedWrite`]'s canonical encoding, as its logs record it, digests cover it
-/// and peers forward it inside [`crate::transact::peer`]'s encoding. [`GuardedWrite::decode_canonical_request`] decodes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CanonicalRequest(pub(crate) Vec<u8>);
-
 impl CanonicalRequest {
     /// The place the request anchored its receipt at.
     pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
@@ -529,8 +527,6 @@ impl CanonicalRequest {
         let (_, payload) = split_custody_edep(payload)?;
         Ok(split_client_admission_tag(payload)?.0.copied())
     }
-
-    pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
     pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
 }

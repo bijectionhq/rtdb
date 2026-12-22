@@ -319,6 +319,8 @@ rust/crates/writer/src/acknowledged.rs	retained_watch_ack	verus	merge	eg-multi-h
 rust/crates/writer/src/pipeline/writer/stages/queue.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Safety ordered writer prefix, exact waiter pairing and acknowledgment interval	design	active
 rust/crates/history/src/frame_header/original.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome original receipt on the requesting database and signed version line	design	active
 rust/crates/writer/src/pipeline/writer/stages/reply.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome unique original serial occurrence with the full retry ledger word	design	active
+rust/crates/tx/src/family/request/canonical.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome canonical body bytes of the recorded and submitted requests	design	active
+rust/crates/writer/src/pipeline/writer/stages/binding.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome pre-Apply scope, original cut, key, admission and canonical request binding	design	active
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome one slot per waiter, matching retry ledger word, stable suffix on misses	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired

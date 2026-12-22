@@ -1,6 +1,7 @@
 //! The writer queue pairs each staged decision with its waiting caller.
 //! Log confirmation binds that prefix to the interval released for Apply.
 
+pub(super) mod binding;
 pub(super) mod queue;
 pub(super) mod reply;
 pub(super) mod sparse;
