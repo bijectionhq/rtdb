@@ -199,7 +199,7 @@ impl CutViews {
                 handle.admitted_head(cut.position(), handle.monotonic().now()).await?,
                 rtdb_database::read_selector::ReadSelector::exact(cut),
             ),
-            None => (handle.current_head().await?, rtdb_database::read_selector::ReadSelector::latest()),
+            None => (handle.applied_head().await?, rtdb_database::read_selector::ReadSelector::latest()),
         };
         let masked = view.admission().mask(&head);
         let inflight = InflightBasis::of(&masked);
@@ -305,13 +305,13 @@ mod tests {
         assert_eq!(refused.code, rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL);
         drop(second);
 
-        let fixed = hosted.handle().current_head().await.unwrap();
+        let fixed = hosted.handle().applied_head().await.unwrap();
         assert_eq!(fixed.cut().basis, cut.basis);
         assert!(fixed.contains_table(&TableRef::new("public", "analytics_t")));
         let later = writer.transact(GuardedWrite {
             key: rtdb_value::retry_identity::RetryIdentity::perpetual([8; 16]).unwrap(), ..write.clone()
         }).await.unwrap();
-        assert_eq!(hosted.handle().current_head().await.unwrap().cut().basis, cut.basis);
+        assert_eq!(hosted.handle().applied_head().await.unwrap().cut().basis, cut.basis);
         let ahead = hosted.handle().admitted_head(later.basis.position(), hosted.handle().monotonic().now()).await.unwrap_err();
         assert_eq!(ahead.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
         drop((hosted, view));

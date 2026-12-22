@@ -413,7 +413,7 @@ pub async fn convert_reaction_due(
             return Ok(true);
         }
         let cursor = opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await?;
-        let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).current_head().await?;
+        let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).applied_head().await?;
         let at = head.cut().basis.version();
         let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, |key, lane| {
             head.newest_reaction_cursor(&due.table, place, key, lane)

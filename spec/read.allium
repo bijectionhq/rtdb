@@ -2584,5 +2584,7 @@ entity ReadWithEpoch {
 -- A pending marker carries no answer bytes and can be resumed only after fresh validation.
 -- A conflicting or torn body refuses publication and redemption as InvalidReadWitness.
 -- Embedded publication checks the captured dependencies under the shared family ledger through insertion.
+-- An answer about the present (a table's current definition or that it has none, the kept receipt history, a new row's cell, an erase status) reads a head that the writer confirmed after the request.
+-- A deposed writer refuses it. What it had replayed answers only for a cut that the answer names, and a live feed waiting there ends.
 -- Linearizable head reads confirm and capture their head in a single round, bounded reads reuse their admitted head, and delivery family checks verify durable lineage masks without repeating a floor read.
 -- Flushed `sys.definitions` memos and compact `PointDirectory` cache entries bind to live `DecodedLease`s and cache fill generation so key destruction, lease expiry, unit invalidation, or cache clears force re-verification against storage.

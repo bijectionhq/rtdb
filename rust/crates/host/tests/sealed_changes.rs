@@ -720,7 +720,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let erased = parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]),
         None, DecisionVisibility::unrestricted()).await.unwrap().0.basis;
     let parent = DatabaseHandle::open(Arc::new(parent));
-    let head = parent.current_head().await.unwrap();
+    let head = parent.applied_head().await.unwrap();
     assert!(matches!(parent.erase_status(erased, &head, None).await.unwrap(),
         rtdb_typed::purge::ErasureState::Pending { family_masked: true, .. }));
     let after_erase = sealed_changes(&authorized, sealed_request(child_db, fork_at, None, 1)).await.unwrap();

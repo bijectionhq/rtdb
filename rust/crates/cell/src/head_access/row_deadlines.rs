@@ -386,7 +386,7 @@ impl HeadAccess {
         let Some(read) = self.row_deadline_read(reader, pool, database, false).await? else {
             return Err(SealedChangesError::Gone(NameGone::Unknown));
         };
-        let head = read.view.handle().current_head().await?;
+        let head = read.view.handle().applied_head().await?;
         let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
         let holder = Db(database);
@@ -406,7 +406,7 @@ impl HeadAccess {
         let Some(read) = self.row_deadline_read(reader, pool, database, true).await? else {
             return Err(SealedChangesError::Gone(NameGone::Unknown).into());
         };
-        let head = read.view.handle().current_head().await?;
+        let head = read.view.handle().applied_head().await?;
         let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
         let suspended = !read.terminal && Standing::read_live(&read.log, &read.observed.head).await?.is_suspended();

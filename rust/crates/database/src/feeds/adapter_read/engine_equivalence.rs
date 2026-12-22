@@ -164,7 +164,7 @@ fn run<R, F: Future<Output = ()>>(embedded: R, scenario: impl FnOnce(InMemoryHos
 #[test]
 fn seated_writer_refuses_a_read_ahead_of_genesis() {
     run((), async |pair| {
-        let head = pair.hosted.current_head().await.unwrap();
+        let head = pair.hosted.applied_head().await.unwrap();
         assert_eq!(head.cut().basis.database_id(), *ID.as_bytes());
         let Err(error) = pair.hosted.adapter_read_columnar_bounded(
             vec![scan(1, None, false)], Some(u64::MAX), AdapterReadEvidence::None, &ReaderScope::Unrestricted,
@@ -192,7 +192,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             seat.epoch, [4; 32], request.clone(), None, visibility,
         ).await.unwrap_or_else(|e| panic!("submit {} {e:?}", self.serial));
         let actual = receipt.adapter.unwrap();
-        let captured = self.hosted.current_head().await.unwrap().unmasked();
+        let captured = self.hosted.applied_head().await.unwrap().unmasked();
         // An unrecorded conflict leaves no typed entry, but a flush can publish a control at the same time.
         let predecessor = match &actual {
             Evidence::Applied { head, .. } => head.cut.through.0 - 1,
@@ -340,7 +340,7 @@ pub fn flushed_multi_page_points_with_and_without_recording<R: Reference>() {
         }
         let cut = pair.embedded.cut().basis.position();
         assert!(pair.writer.flush().await.unwrap().is_some());
-        let head = pair.hosted.current_head().await.unwrap().unmasked();
+        let head = pair.hosted.applied_head().await.unwrap().unmasked();
         let (_, stats) = super::read_typed_columnar_with_zone_map_stats(
             &head, pair.hosted.files(), &[scan(2560, None, false)], Some(cut), &ReaderScope::Unrestricted, false, false,
         ).await.unwrap();
@@ -460,7 +460,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
             document(1, "fox", None), document(2, "fox fox owl", Some(expiry.0)), document(3, "owl wren", None),
         ]).await;
 
-        let head = pair.hosted.current_head().await.unwrap();
+        let head = pair.hosted.applied_head().await.unwrap();
         let published = |live_at| crate::ordered_reads::text_statistics(
             head.fold(), head.fold().snapshot().lineage_erasures(), head.cut(), &key, PLACE, &[b"fox".as_slice()],
             rtdb_value::labels::RowAccess::All, live_at, 16,
@@ -533,7 +533,7 @@ fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
             cuts.push(receipt.basis.version());
         }
         pair.writer.flush().await.unwrap();
-        let head = pair.hosted.current_head().await.unwrap().unmasked();
+        let head = pair.hosted.applied_head().await.unwrap().unmasked();
         let series = head.fold().meta.instant_series().series_store(&key).unwrap();
         assert_eq!(series.blocks().len(), 2);
         let zones = ZoneMapQuery::unrestricted();

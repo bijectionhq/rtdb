@@ -46,7 +46,7 @@
         "rust/crates/database/src/lib.rs"
       ],
       "require": {
-        "a cut view and a seat's current head hold the replayed head unopened": "let head = Self::replayed\\(&writes\\)\\.await\\?;\\s*Ok\\(Self::assembled\\(writes, scope, Source::Viewed\\(head\\)\\)\\)[\\s\\S]*?async fn replayed\\(writes: &WriterHandle\\) -> Result<UnopenedHead>[\\s\\S]*?pub async fn current_head\\(&self\\) -> Result<UnopenedHead>"
+        "a cut view and a seat's current head hold the replayed head unopened": "let head = Self::replayed\\(&writes\\)\\.await\\?;\\s*Ok\\(Self::assembled\\(writes, scope, Source::Viewed\\(head\\)\\)\\)[\\s\\S]*?async fn replayed\\(writes: &WriterHandle\\) -> Result<UnopenedHead>[\\s\\S]*?pub async fn applied_head\\(&self\\) -> Result<UnopenedHead>"
       }
     },
     {
@@ -63,6 +63,7 @@
       ],
       "exclude": [
         "rust/crates/database/src/serving.rs",
+        "rust/crates/database/src/confirmed_head.rs",
         "rust/crates/database/src/serving/owner_counters.rs"
       ],
       "forbid": {
@@ -72,10 +73,11 @@
     {
       "paths": [
         "rust/crates/database/src/serving.rs",
+        "rust/crates/database/src/confirmed_head.rs",
         "rust/crates/database/src/serving/owner_counters.rs"
       ],
       "forbid": {
-        "an unopened head gives serving its registers and definitions alone": "\\.registers\\(\\)(?!\\.fold\\(\\)[.;]|\\.state\\(\\)[.;)]|, &self\\.storage, table\\)|, position\\)\\.await)"
+        "an unopened head gives serving its registers and definitions alone": "\\.registers\\(\\)(?!\\.fold\\(\\)[.;]|\\.state\\(\\)[.;)]|\\.fold\\(\\), table, key\\)|, storage, table\\)|, position\\)\\.await)"
       }
     }
   ]

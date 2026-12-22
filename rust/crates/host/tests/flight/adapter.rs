@@ -755,7 +755,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         valid_from: None, valid_to: None, expires: None,
     }}).await.unwrap().0;
     let through = receipt.basis.position();
-    let head = handle.current_head().await.unwrap().unmasked();
+    let head = handle.applied_head().await.unwrap().unmasked();
 
     let oid = head.state().snapshot().table_entry(&table.table_ref()).unwrap().oid;
     let selection = Selection { tables: vec![oid], windows: vec![CellRange::ALL] };
@@ -821,7 +821,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     assert_eq!(verified.version, ceiling.version);
     assert_eq!(verified.owner_page.unwrap().time, Some(receipt.system_time));
     assert_eq!(page.groups[0].events[0].id.as_ref(), b"one");
-    assert_eq!(handle.current_head().await.unwrap().cut(), head.cut());
+    assert_eq!(handle.applied_head().await.unwrap().cut(), head.cut());
     drop((read_client, client, replies, send));
     receiver.stop().await;
     writer.stop().await;
@@ -3485,7 +3485,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let position = applied.cut.unwrap().position;
         let erased = Cut::new(*DATABASE.as_bytes(), position);
         seat.maintenance().retained_root(None).await.unwrap();
-        let head = seat.handle().current_head().await.unwrap();
+        let head = seat.handle().applied_head().await.unwrap();
 
         recovery.hold_updates.store(true, Ordering::SeqCst);
         let collector = cell.collector();

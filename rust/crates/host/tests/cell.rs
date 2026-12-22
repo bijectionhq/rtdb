@@ -3629,7 +3629,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     let log = node.log().database(parent.0);
     let reader = node.storage().recorded_reader_at_head(log.clone(), log.head().await.unwrap()).await.unwrap();
     let reader = DatabaseHandle::open(std::sync::Arc::new(reader));
-    let current = reader.current_head().await.unwrap();
+    let current = reader.applied_head().await.unwrap();
     // `storage_law::SettlementWatch` (`RTDB.System.Sim.settlementWatch`): the purge receipt is the record that waits
     // (`Logkeeper.Settlement`), pending until every line is proved and never pending again once purged.
     let receipt = format!("purge receipt {}@{}", parent.0, erased.position());

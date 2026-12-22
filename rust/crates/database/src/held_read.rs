@@ -89,7 +89,7 @@ impl DatabaseHandle {
         let head = if let Some(mirrored) = self.mirrored_head(at).await? {
             Arc::new(mirrored)
         } else if at.is_linearizable() {
-            Arc::new(self.linearizable_head().await?)
+            Arc::new(self.linearizable_head().await?.into_head())
         } else {
             self.coalesced_head().await?
         };

@@ -2554,6 +2554,27 @@ Its right pages hold at most `per` rows and say when there are more.
 A cursor is bound to the cut, the request and the reader, and at a position inside a left page to that left row.
 That each pair appears exactly once rests on these readings and on the order of the spatial index pages, which has no law here.
 
+## What a head may claim
+
+`DatabaseHandle` gives two kinds of head, and they are two types.
+
+- `ConfirmedHead` holds every commit acknowledged before the request. Only `ConfirmedHead::of` makes one, from the writer's confirmation. A deposed writer refuses with `DATABASE_NOT_HELD`.
+- `applied_head` gives what the source has replayed, as `UnopenedHead`. On a seat whose writer was deposed it ends before the successor's commits. Nothing turns it into a `ConfirmedHead`.
+
+| Answer | What it says | Head |
+|---|---|---|
+| `adapter_definition` | The table's definition now, or that it has none. | Confirmed |
+| `require_keyed_history` | The database keeps the whole receipt history now. | Confirmed |
+| `place_row` | The cell a new row takes now. | Confirmed |
+| `EraseStatus`, the floors, fences and pin registers | What is recorded now, or that nothing is. | Confirmed |
+| A read at the head, or a linearizable SQL statement, also under a scope | Every acknowledged commit. | Confirmed |
+| `adapter_changes`, `adapter_keyed_changes` and SQL changes (`admitted_change_head`) | The changes through the cut that the page names, and nothing about a later one. | Applied |
+| An exact read, or one at or above a cut | The rows at the cut that the answer names. | Applied |
+| A SQL statement that is not linearizable | The rows at the cut that the answer names. It can lag. | Applied |
+
+A live feed waits at a confirmed head on a seat (`feed_head`).
+So a feed without a writer epoch ends when its writer is deposed, and does not stay silent on a log that no longer grows there.
+
 ## The keeper range owner's word
 
 A follower of the pool feed learns of an advance from the owner of a key range, `OwnerStream::read_page` in Logkeeper's `keeper/src/advances/owner.rs`.

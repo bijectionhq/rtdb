@@ -961,7 +961,7 @@ unsafe extern "C" fn database_catalog_status(database: u64, out: *mut u64, error
                     let head = attached
                         .serving()
                         .query()
-                        .current_head(node.cancellation())
+                        .applied_head(node.cancellation())
                         .await?;
                     let cut = head.cut();
                     let key = (cut.basis.position() > 0)

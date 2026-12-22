@@ -340,7 +340,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let cell = head\\.place_row\\(table, key\\)"
+        "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.linearizable_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let cell = head\\.place_row\\(table, key\\)"
       }
     },
     {

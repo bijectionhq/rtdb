@@ -3,6 +3,7 @@
 #![recursion_limit = "256"]
 
 pub mod attached;
+pub mod confirmed_head;
 pub mod errors;
 pub mod feeds;
 pub mod serving;
@@ -42,6 +43,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use self::{
+    confirmed_head::ConfirmedHead,
     read_capture::UnopenedHead,
     read_progress::{AppliedProgress, MirrorEvidence},
     read_selector::{ReadPoint, ReadSelector},
@@ -78,7 +80,7 @@ pub struct DatabaseHandle {
     exact_mirror: ExactQuorumMirror,
     heads: FreshViewCoalescer<Arc<UnopenedHead>>,
     /// A replayed or follower head can never answer a writer confirmation.
-    confirmed_heads: FreshViewCoalescer<UnopenedHead>,
+    confirmed_heads: FreshViewCoalescer<ConfirmedHead>,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     floor_in_force: FreshViewCoalescer<u64>,
     bound: Mutex<BoundTasks>,
@@ -259,25 +261,26 @@ impl DatabaseHandle {
         Ok(self.writes.flush().await?.is_some())
     }
 
-    /// The writer's log-confirmed head, a followed database's replica's applied head, a cut view's fixed head, or a
-    /// read-only seat's uncapped replay head.
-    pub async fn current_head(&self) -> Result<UnopenedHead> {
+    /// The head this handle reads at: the writer's, a followed database's replica's, a cut view's, or what a seat without
+    /// a writer replayed. A deposed writer's head lacks what its successor committed, so an answer from this head names
+    /// its cut and claims nothing after it. A claim about the present takes [`Self::linearizable_head`].
+    pub async fn applied_head(&self) -> Result<UnopenedHead> {
         match &self.source {
             Source::Followed(followed) => return followed.replica.head().map(UnopenedHead::from),
             Source::Viewed(head) => return Ok(head.clone()),
             Source::Seat => {}
         }
-        match self.writes.confirmed_head().await {
+        match ConfirmedHead::of(&self.writes).await {
             Err(error) if error.is(&Kind::Route(RouteRefusal::NoWriter)) => {
                 Self::replayed(&self.writes).await
             }
-            reply => reply.map(UnopenedHead::from),
+            reply => reply.map(ConfirmedHead::into_head),
         }
     }
 
     pub async fn coalesced_head(&self) -> Result<Arc<UnopenedHead>> {
         Box::pin(self.heads.run(false, |_| {
-            Box::pin(async move { self.current_head().await.map(Arc::new) })
+            Box::pin(async move { self.applied_head().await.map(Arc::new) })
         })).await
     }
 
@@ -305,10 +308,20 @@ impl DatabaseHandle {
         self.writes.confirm_read().await.map(drop).map_err(not_held)
     }
 
-    pub async fn linearizable_head(&self) -> Result<UnopenedHead> {
+    /// The head a live feed waits at. A seat that lost its writer refuses, so the reader moves to the successor and does
+    /// not wait for a log that no longer grows here.
+    pub async fn feed_head(&self) -> Result<UnopenedHead> {
+        if self.is_seat() {
+            return self.linearizable_head().await.map(ConfirmedHead::into_head);
+        }
+        self.applied_head().await
+    }
+
+    /// The writer's head, confirmed after the call. Refused `DATABASE_NOT_HELD` where no writer is.
+    pub async fn linearizable_head(&self) -> Result<ConfirmedHead> {
         let start = self.monotonic.now();
         let head = self.confirmed_heads.run(false, |_| async {
-            self.writes.confirmed_head().await.map(UnopenedHead::from).map_err(not_held)
+            ConfirmedHead::of(&self.writes).await.map_err(not_held)
         }).await;
         tracing::debug!(target: "rtdb::session::commit",
             writer_head_us = self.monotonic.now().saturating_duration_since(start).as_micros() as u64);

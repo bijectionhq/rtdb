@@ -44,7 +44,7 @@ async fn an_applied_batch_read_stops_at_its_captured_head() {
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let database = DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await));
-    let head = database.admit_replica_read(None).await.unwrap().mask(&database.current_head().await.unwrap());
+    let head = database.admit_replica_read(None).await.unwrap().mask(&database.applied_head().await.unwrap());
     let after = head.cut().basis.position();
     let files = database.files();
     let batches = read_applied_batches(&head, &files, &cell.memory, &BTreeSet::new(), after, u64::MAX).await.unwrap();

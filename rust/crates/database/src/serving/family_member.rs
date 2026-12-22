@@ -116,7 +116,7 @@ impl HostedDatabase {
                 let birth = Version(birth.source_through);
                 let admission = handle.admit_replica_read(None).await?;
                 let head = match source {
-                    MemberRead::Writer => handle.linearizable_head().await?,
+                    MemberRead::Writer => handle.linearizable_head().await?.into_head(),
                     MemberRead::Dormant => DatabaseHandle::replayed(&handle.writes).await?,
                 };
                 let at = head.cut().basis.version();
@@ -181,7 +181,7 @@ impl HostedDatabase {
                     let head = match source {
                         MemberRead::Writer => {
                             handle.confirm_linearizable().await?;
-                            handle.linearizable_head().await?
+                            handle.linearizable_head().await?.into_head()
                         }
                         MemberRead::Dormant => {
                             DatabaseHandle::replayed(&handle.writes).await?

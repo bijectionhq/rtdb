@@ -2294,7 +2294,7 @@ class WriterShellTests(ShellCase):
              "(self.handle.adapter_submit_ordered("),
             ("the adapter answers erase status under the selected writer lock",
              "let head = self.handle.linearizable_head().await?;\n            let current = head.cut();",
-             "let head = self.current_head().await?;\n            let current = head.cut();"),
+             "let head = self.applied_head().await?;\n            let current = head.cut();"),
             ("the adapter answers erase status under the selected writer lock",
              "self.serve(async {\n            // An erase above this head is denied,",
              "(async {\n            // An erase above this head is denied,"),

@@ -116,11 +116,6 @@ impl UnopenedHead {
         self.0.named_feed_hold(name, after, witnessed)
     }
 
-    /// The cell a new row of `table` takes at `key`, by the declared placement alone.
-    pub fn place_row(&self, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<rtdb_value::cell::Cell> {
-        rtdb_tx::typed::placer::place_row(self.0.fold(), table, key)
-    }
-
     /// The newest cursor of one reaction lane at this head, from the signed row addresses.
     pub fn newest_reaction_cursor(
         &self, table: &TableRef, place: &[u8], key: &rtdb_typed::changes::KeySelector,

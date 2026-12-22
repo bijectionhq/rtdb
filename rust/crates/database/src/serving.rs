@@ -35,6 +35,7 @@ use crate::{
     delivery::cleared::Cleared,
     feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, change_page},
     held_read::HeldRead,
+    confirmed_head::ConfirmedHead,
     read_capture::{CapturedHead, UnopenedHead},
     read_files::DatabaseFiles,
     read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT},
@@ -359,7 +360,7 @@ impl HostedDatabase {
                 let admission = self.handle.admit_replica_read(Some(at)).await?;
                 let admission = &admission;
                 let (interest, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                    self.handle.current_head(), None, None, |head, read_ctx| async move {
+                    self.handle.applied_head(), None, None, |head, read_ctx| async move {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
                         admission.require_cut(cut.basis.position())?;
@@ -483,8 +484,8 @@ impl HostedDatabase {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
-    pub async fn current_head(&self) -> Result<UnopenedHead> {
-        self.handle.current_head().await
+    pub async fn applied_head(&self) -> Result<UnopenedHead> {
+        self.handle.applied_head().await
     }
 
     /// The feed projects from the captured head under its admitted history floor.
@@ -497,7 +498,7 @@ impl HostedDatabase {
     }
 
     pub async fn replay_follower(&self) -> Result<()> {
-        self.current_head().await.map(drop)
+        self.applied_head().await.map(drop)
     }
 
     /// The log stream number of this database when this node is its writer.
@@ -850,7 +851,7 @@ impl HostedDatabase {
                 let capture = async {
                     match captured_head {
                         Some(head) => Ok(head),
-                        None => self.handle.current_head().await,
+                        None => self.handle.applied_head().await,
                     }
                 };
                 let ((cut, choice, custody_edep), delivery) = self.handle.protected_answer(
@@ -971,7 +972,7 @@ impl HostedDatabase {
                 let capture = async {
                     match captured_head {
                         Some(head) => Ok(head),
-                        None => self.handle.current_head().await,
+                        None => self.handle.applied_head().await,
                     }
                 };
                 let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
@@ -1202,7 +1203,7 @@ impl HostedDatabase {
                 let capture = async {
                     match captured_head {
                         Some(head) => Ok(head),
-                        None => self.handle.current_head().await,
+                        None => self.handle.applied_head().await,
                     }
                 };
                 self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, Some(work), |head, read_ctx| async move {
@@ -1605,12 +1606,12 @@ impl HostedDatabase {
     }
 
     /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
-    /// in.
+    /// in. A page is complete through the cut it names, and says nothing of a later commit.
     pub async fn adapter_changes(
         &self, request: crate::feeds::AdapterChangesRequest, _cancellation: &CancellationToken,
     ) -> Result<crate::feeds::AdapterChanges> {
         self.serve(async {
-            let head = self.current_head().await?;
+            let head = self.applied_head().await?;
             let admission = self.handle.admit_replica_read(None).await?;
             let head = admission.mask(&head);
             let page = crate::feeds::read_adapter_changes_from_floor(
@@ -1629,7 +1630,7 @@ impl HostedDatabase {
     ) -> Result<crate::feeds::AdapterChanges> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let head = self.current_head().await?;
+                let head = self.applied_head().await?;
                 let admission = self.handle.admit_replica_read(None).await?;
                 let head = admission.mask(&head);
                 let keyed_basis = InflightBasis::of(&head);
@@ -1670,18 +1671,7 @@ impl HostedDatabase {
 
     /// Admits the signed receipt history needed by a never-placed keyed interest.
     pub async fn require_keyed_history(&self) -> Result<()> {
-        use rtdb_fold_persisted::sections::RowAddresses;
-        use rtdb_value::schema::Schema;
-        self.serve(async {
-            let head = self.current_head().await?;
-            let meta = &head.registers().fold().meta;
-            if meta.placed() || !meta.admitted_schemas().schemas()
-                .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
-            {
-                return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
-            }
-            Ok(())
-        }).await
+        self.serve(async { self.linearizable_head().await?.require_keyed_history() }).await
     }
 
 
@@ -1723,9 +1713,9 @@ impl HostedDatabase {
         Ok(self.admitted_change_head().await?.0)
     }
 
-    /// The SQL change feed's masked head and the live floor governing its cursor.
+    /// The SQL change feed's masked head and the live floor governing its cursor. A page from it ends at the cut it names.
     pub async fn admitted_change_head(&self) -> Result<(CapturedHead, u64)> {
-        let head = self.current_head().await?;
+        let head = self.applied_head().await?;
         let admission = self.handle.admit_replica_read(None).await?;
         Ok((admission.mask(&head), admission.floor_in_force()))
     }
@@ -1800,20 +1790,19 @@ impl HostedDatabase {
         }).await
     }
 
-    /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
+    /// The definition of a typed table at the confirmed head; an undefined table is refused `UNKNOWN_TABLE`.
     pub async fn adapter_definition(
         &self, table: &rtdb_typed::model::TableName, _cancellation: &CancellationToken,
     ) -> Result<rtdb_typed::model::Defined> {
         self.serve(async {
-            let head = self.current_head().await?;
-            crate::feeds::read_definition(head.registers(), &self.storage, table).await
+            self.linearizable_head().await?.definition(&self.storage, table).await
         }).await
     }
 
     /// Takes the initial family mask before the first page of a live feed.
     pub async fn adapter_feed_family_basis(&self) -> Result<Option<FeedFamilyBasis>> {
         self.serve(async {
-            let head = self.current_head().await?;
+            let head = self.applied_head().await?;
             let meta = &head.registers().fold().meta;
             if meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
                 return Ok(None);
@@ -1844,7 +1833,7 @@ impl HostedDatabase {
         family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
     ) -> Result<FeedAdvance> {
         cancellation.run_until_cancelled(async {
-            let opening = self.current_head().await?;
+            let opening = self.applied_head().await?;
             let mut applied = self.handle.watch_applied().await;
             let control_progress = watch.control_progress();
             let watch = watch.applied(opening.registers().state());
@@ -1854,7 +1843,7 @@ impl HostedDatabase {
                 if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {
                     return Ok(FeedAdvance::FamilyMaskAdvanced);
                 }
-                let head = self.current_head().await?;
+                let head = self.handle.feed_head().await?;
                 let fold = head.registers().state();
                 let local = fold.ordering_position().max(head.cut().basis.position());
                 // Let the page report restoration or refuse a regressed witness window.
@@ -2174,7 +2163,7 @@ impl HostedDatabase {
         self.handle.confirm_linearizable().await
     }
 
-    pub async fn linearizable_head(&self) -> Result<UnopenedHead> {
+    pub async fn linearizable_head(&self) -> Result<ConfirmedHead> {
         self.handle.linearizable_head().await
     }
 

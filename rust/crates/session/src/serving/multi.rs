@@ -175,10 +175,10 @@ pub struct WritePort<'a>(&'a Attachment);
 pub struct FeedPort<'a>(&'a Attachment);
 
 impl QueryPort<'_> {
-    pub async fn current_head(&self, cancellation: &CancellationToken) -> Result<UnopenedHead> {
+    pub async fn applied_head(&self, cancellation: &CancellationToken) -> Result<UnopenedHead> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
-                self.0.placed.current_head().await
+                self.0.placed.applied_head().await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -312,7 +312,11 @@ impl QueryPort<'_> {
                           scope: &ServingScope, cancellation: &CancellationToken) -> Result<AdmittedQuery> {
         let placed = &self.0.placed;
         placed.admit_statement_cut(cancellation, || async {
-            let head = placed.current_head().await?;
+            let head = if at.is_linearizable() {
+                placed.linearizable_head().await?.into_head()
+            } else {
+                placed.applied_head().await?
+            };
             let admission = placed.handle().admit_replica_read(None).await?;
             let head = admission.mask(&head);
             let (mut query, raw) = scope.query(&head, placed.files(), placed.memory(), at, now).await?;

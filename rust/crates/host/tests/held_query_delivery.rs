@@ -33,7 +33,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     let db_id = Uuid::from_u128(7);
     cell.create(db_id).await;
     let produced = attach(&node, &cell, "tenant", db_id, 2).await;
-    let captured = rtdb_database::read_progress::InflightBasis::of(&produced.serving().placed().current_head().await.unwrap());
+    let captured = rtdb_database::read_progress::InflightBasis::of(&produced.serving().placed().applied_head().await.unwrap());
     let delivery = |attachment: &Arc<Database>| HeldQueryDelivery::new(
         node.monotonic(), Arc::clone(node.catalog()), attachment, captured.clone(),
     );

@@ -187,7 +187,7 @@ impl DatabaseHandle {
                 "A followed replica serves only a read bounded by a min cut or an exact position; a head read goes to the writer",
             ));
         }
-        self.linearizable_head().await
+        self.linearizable_head().await.map(super::confirmed_head::ConfirmedHead::into_head)
     }
 
     /// Whether this handle follows its database through a replica rather than writing it.
@@ -239,7 +239,7 @@ impl DatabaseHandle {
         if let Some(followed) = self.followed() {
             return followed.replica.admitted(min_cut, until).await.map(UnopenedHead::from);
         }
-        let head = self.current_head().await?;
+        let head = self.applied_head().await?;
         MinCut { position: min_cut, until }.admits_cut(head.cut().basis)?;
         Ok(head)
     }

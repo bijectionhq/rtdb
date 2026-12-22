@@ -4653,7 +4653,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     let kept_put = submit_typed!(&writer, epoch, 3, vec![note_write(b"kept", Some("live"))]).basis.position();
 
     let handle = DatabaseHandle::open(std::sync::Arc::new(writer));
-    let head = handle.current_head().await.unwrap().unmasked();
+    let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = |after, through| AdapterChangesRequest {
         columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
@@ -4709,7 +4709,7 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
         note_write(b"c", Some("first")), note_write(b"a", Some("second")), note_write(b"b", Some("third")),
     ]).basis.position();
     let handle = DatabaseHandle::open(Arc::new(writer));
-    let head = handle.current_head().await.unwrap().unmasked();
+    let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: Vec::new(), after: declared, after_event: None, pinned_rows: Default::default(), scan_events: None,
@@ -4764,7 +4764,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
         after_event: None, pinned_rows: Default::default(), scan_events: None, through: None, scope: ReaderScope::Unrestricted,
     };
     let page = async |request: &AdapterChangesRequest| {
-        let head = seat.handle().current_head().await.unwrap().unmasked();
+        let head = seat.handle().applied_head().await.unwrap().unmasked();
         let AdapterChanges::Touches { touches, through, through_event, .. } =
             read_adapter_changes(&head, &files, request).await.unwrap() else { panic!("the window is retained") };
         (touches, through, through_event)
@@ -5099,7 +5099,7 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
     }
 
     let read = |handle: DatabaseHandle| async move {
-        let head = handle.current_head().await.unwrap().unmasked();
+        let head = handle.applied_head().await.unwrap().unmasked();
         let files = handle.files();
         let cut_at = |time| ReadSelector::as_of(time);
         let interior = rtdb_database::read_capture::resolve(&head, &files, cut_at(undone.system_time)).await.unwrap_err();
@@ -5151,7 +5151,7 @@ async fn a_time_pin_inside_an_undone_interval_keeps_the_floor_at_the_restore_cap
     assert!(raised.floor.position <= cap.position());
 
     let handle = DatabaseHandle::open(Arc::new(cell.reader(db).await));
-    let head = handle.current_head().await.unwrap().unmasked();
+    let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     assert_eq!(rtdb_database::read_capture::exact(&head, &files, cap).await.unwrap().basis, cap);
     let refused = rtdb_database::read_capture::resolve(&head, &files, ReadSelector::as_of(undone.system_time)).await.unwrap_err();

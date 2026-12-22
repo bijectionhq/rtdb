@@ -196,7 +196,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     );
 
     let tenant = after.tenant.as_ref().unwrap();
-    let retained_after = tenant.handle().current_head().await.unwrap().cut().basis.position();
+    let retained_after = tenant.handle().applied_head().await.unwrap().cut().basis.position();
     let definition = typed_definition(TYPED_PUBLIC, TypedVisibility::Public);
     after.commit_data(TENANT_B, data::SubmitRequest {
         database: TENANT.into(),
@@ -214,7 +214,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         }],
         ..Default::default()
     }).await;
-    let row_cut = tenant.handle().current_head().await.unwrap().cut().basis.position();
+    let row_cut = tenant.handle().applied_head().await.unwrap().cut().basis.position();
     assert!(row_cut > retained_after);
     tenant.maintenance().park_cold().await.unwrap();
     after.running.cell.logs().set_time(500_000_000);

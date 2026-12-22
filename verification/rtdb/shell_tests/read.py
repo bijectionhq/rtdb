@@ -265,6 +265,25 @@ class ReadShellTests(ShellCase):
             gate, (gate.replace("(head,", "(other_head,"), ""),
         )
 
+    def test_a_claim_about_the_present_needs_a_confirmed_head(self):
+        for law, original, mutant in (
+            ("only the writer's confirmation makes a confirmed head",
+             "writes.confirmed_head().await.map(|head| Self(UnopenedHead::from(head)))",
+             "writes.replayed_head().await.map(|(_, head)| Self(UnopenedHead::from(head)))"),
+            ("the served definition and keyed history take the confirmed head",
+             "self.linearizable_head().await?.definition(&self.storage, table).await",
+             "crate::feeds::read_definition(self.applied_head().await?.registers(), &self.storage, table).await"),
+            ("a waiting feed ends when its seat lost the writer",
+             "let head = self.handle.feed_head().await?;", "let head = self.applied_head().await?;"),
+            ("a feed waits at a confirmed head on a seat",
+             "        if self.is_seat() {\n            return self.linearizable_head()",
+             "        if self.follows() {\n            return self.linearizable_head()"),
+            ("a scoped linearizable statement takes the confirmed head",
+             "placed.linearizable_head().await?.into_head()", "placed.applied_head().await?"),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("view-cache", law, original, (mutant,))
+
     def test_an_admitted_read_cannot_leave_its_head_cut_or_tables(self):
         for law, original, replacement in (
             ("write preparation and execution both project the session floor",
@@ -302,11 +321,11 @@ class ReadShellTests(ShellCase):
              "            self.coalesced_head().await?\n"),
             ("read admission resolves the cut on the same head",
              "read_capture::admit(&admission.mask(&head), storage, at).await?",
-             "read_capture::admit(&admission.mask(&self.current_head().await?), storage, at).await?"),
+             "read_capture::admit(&admission.mask(&self.applied_head().await?), storage, at).await?"),
             ("the placed handle uses the holder-confirmed head",
              "self.confirmed_heads.run(false, |_| async {", "self.heads.run(false, |_| async {"),
             ("the placed handle uses the holder-confirmed head",
-             "self.writes.confirmed_head().await.map(UnopenedHead::from).map_err(not_held)", "self.current_head().await"),
+             "ConfirmedHead::of(&self.writes).await.map_err(not_held)", "self.applied_head().await"),
             ("direct confirmation requires a durable cut and fresh family masks",
              "self.through >= target", "self.through <= target"),
             ("direct confirmation requires a durable cut and fresh family masks",
@@ -316,9 +335,9 @@ class ReadShellTests(ShellCase):
             ("direct confirmation requires a durable cut and fresh family masks",
              "&& prefix.confirms(cut, current)", "&& true"),
             ("the holder confirms the same settled writer head it returns",
-             "Ok((head, self.planned(mark)))", "Ok((self.current_head().await?, self.planned(mark)))"),
+             "Ok((head, self.planned(mark)))", "Ok((self.applied_head().await?, self.planned(mark)))"),
             ("the holder confirms the same settled writer head it returns",
-             "            None => self.fresh_planned_head().await?,", "            None => (self.current_head().await?, mark),"),
+             "            None => self.fresh_planned_head().await?,", "            None => (self.applied_head().await?, mark),"),
             ("a leased planned head control confirms the same settled writer head it returns",
              "                    if db.seat_lifecycle().confirm_leased().await?.is_none() { return Ok(None) }\n", ""),
             ("an active query carries the captured head and its admission into its admitted read",

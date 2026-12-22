@@ -421,7 +421,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a listed deadline leaves only while its row stands under the family mask in force",
              "if standing.is_empty() || lineage == *db.0.as_bytes() {", "if true {"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
-             "let head = view.admission().mask(&view.handle().current_head().await?);", "let head = view.handle().current_head().await?;"),
+             "let head = view.admission().mask(&view.handle().applied_head().await?);", "let head = view.handle().applied_head().await?;"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
              "source.handle().clear_family(&InflightBasis::of(&head), None, judged).await?.split()", "(judged, ())"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
@@ -1853,8 +1853,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a full subscription page carries no horizon from its undelivered tail",
-                "shard_horizons: Vec::new(),",
-                "shard_horizons: wire_horizons(&feed_page.horizons, sweeps),",
+                "shard_horizons: Vec::new(), owner_counters,",
+                "shard_horizons: wire_horizons(&feed_page.horizons, sweeps), owner_counters,",
             ),
             (
                 "a full subscription page carries no horizon from its undelivered tail",
@@ -4248,7 +4248,7 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutant in (
             ("the fence page captures one committed home head (R84 Section 3.1)",
              "let head = self.linearizable_head().await?;\n        let cut = head.cut();",
-             "let head = self.current_head().await?;\n        let cut = head.cut();"),
+             "let head = self.applied_head().await?;\n        let cut = head.cut();"),
             ("the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)",
              "confirmation.range.namespace == namespace && confirmation.incarnation == incarnation",
              "confirmation.range.namespace == namespace"),

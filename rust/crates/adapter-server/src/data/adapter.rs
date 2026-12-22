@@ -1128,7 +1128,7 @@ impl WriteCall {
         &self, table: &rtdb_typed::model::TableName, key: &[u8],
     ) -> Outcome<rtdb_value::cell::Cell> {
         self.bound_scope().await?;
-        let head = self.attachment().current_head().await.map_err(|error| refusal_of(&error))?;
+        let head = self.attachment().linearizable_head().await.map_err(|error| refusal_of(&error))?;
         let cell = head.place_row(table, key).map_err(|error| refusal_of(&error))?;
         self.bound_scope().await?;
         Ok(cell)
@@ -2891,13 +2891,35 @@ mod tests {
             let (writer, _, _seat) = writer(&cell, &registers).await;
             define(&writer).await;
             let cancellation = CancellationToken::new();
-            let above = writer.handle().current_head().await.unwrap().cut().basis.position() + 1;
+            let above = writer.handle().applied_head().await.unwrap().cut().basis.position() + 1;
             let status = || writer.adapter_lifecycle();
             assert_eq!(status().erase_status(above, 0, &cancellation).await.unwrap_err().code, rtdb_database::errors::UNKNOWN_ERASURE);
 
             let successor = Seat::new(cell.logs().writer(DATABASE, 2).await.unwrap());
             successor.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             assert_eq!(status().erase_status(above, 0, &cancellation).await.unwrap_err().code, rtdb_database::errors::DATABASE_NOT_HELD);
+        }
+
+        /// What a deposed writer replayed answers for its own cut. It says nothing about the present.
+        #[tokio::test]
+        async fn a_deposed_writer_claims_nothing_about_the_present() {
+            let registers = DueStore::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, _, _seat) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let cancellation = CancellationToken::new();
+            let table = rtdb_typed::model::TableName::new("public", "undefined").unwrap();
+            let undefined = writer.adapter_definition(&table, &cancellation).await.unwrap_err();
+            assert_eq!(undefined.code, rtdb_typed::errors::UNKNOWN_TABLE);
+            let held = writer.handle().applied_head().await.unwrap().cut();
+
+            let successor = Seat::new(cell.logs().writer(DATABASE, 2).await.unwrap());
+            successor.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            let not_held = rtdb_database::errors::DATABASE_NOT_HELD;
+            assert_eq!(writer.adapter_definition(&table, &cancellation).await.unwrap_err().code, not_held);
+            assert_eq!(writer.require_keyed_history().await.unwrap_err().code, not_held);
+            assert_eq!(writer.handle().feed_head().await.unwrap_err().code, not_held);
+            assert_eq!(writer.handle().applied_head().await.unwrap().cut().basis, held.basis);
         }
 
         #[tokio::test]
@@ -2920,7 +2942,7 @@ mod tests {
         async fn paused_poll(writer: &Arc<HostedDatabase>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
             use rtdb_typed::{model::TableName, submit as typed};
 
-            let after = writer.handle().current_head().await.unwrap().cut().basis.position();
+            let after = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let change = typed::Submit {
                 fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
@@ -3221,7 +3243,7 @@ mod tests {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
-            let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
+            let defined = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
             let read_on = |request: &ReadRequest| {
@@ -3249,7 +3271,7 @@ mod tests {
             let (writer, _, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
+            let defined = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
             let read_on = |request: &ReadRequest| {

@@ -450,7 +450,7 @@ impl HeadAccess {
         let log = self.logs.of(reader.views.pool()).await?.database(database);
         let (seal, end, mut pinned_floor) = (hold.seal.clone(), hold.terminal, hold.pinned_floor);
         let view = reader.views.open_cut_view(DatabaseId::from(database), HeadSelector::Sealed(hold)).await?;
-        let head = view.admission().mask(&view.handle().current_head().await?);
+        let head = view.admission().mask(&view.handle().applied_head().await?);
         let position = view.admission().floor_in_force();
         if position > pinned_floor.position {
             pinned_floor = RestorableFloor { position, time_micros: None };
@@ -529,7 +529,7 @@ impl HeadAccess {
         if position > floor.position {
             floor = RestorableFloor { position, time_micros: None };
         }
-        let home = view.handle().current_head().await?;
+        let home = view.handle().applied_head().await?;
         let applied = home.applied_version();
         let home = view.admission().mask(&home);
         let source = reader.views.opener().archive_source(database).await?;

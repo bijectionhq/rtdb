@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the place hint rechecks the caller around the catalog capture (R87 R91)": "self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let cell = head\\.place_row\\(table, key\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\?;\\s*Ok\\(cell\\)"
+        "the place hint rechecks the caller around the catalog capture (R87 R91)": "self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.linearizable_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let cell = head\\.place_row\\(table, key\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\?;\\s*Ok\\(cell\\)"
       }
     },
     {

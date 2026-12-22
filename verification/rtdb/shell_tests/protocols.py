@@ -2013,7 +2013,7 @@ class ProtocolsShellTests(ShellCase):
              (("} else { None };\n"
                "                let (admission, captured_head) = match at {\n"
                "                    TypedCut::Head => {\n"
-               "                        let head = self.handle.current_head().await?;"),)),
+               "                        let head = self.handle.applied_head().await?;"),)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
              ("} else { None };\n"
               "                let (admission, captured_head) = match at {\n"
