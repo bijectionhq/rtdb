@@ -16,7 +16,8 @@ descendant learns of an erase from the ledger alone, and of the ledger only the 
 * `skipped_erase`, `unmarked_report`, `unread_mark`, `reopened_mark`, `half_put_back`: one separating history for each guard.
 
 * `opened_enters`: an entry that was opened and says what the record says enters the erase, whoever sealed it, and
-  `entered_units`: so an erase that may be reported has an entry with every unit of its record. `short_entry` separates.
+  `entered_units`: so an erase that may be reported has an entry with every unit and every page of its record.
+  `short_entry` and `short_page` separate.
 
 The premises are named where they are used. `opened` says that the entry was read back before the raise
 (`publish_entry_keys`), and that it stays: an entry is create-only and goes only when it is retired. `before` says that `after` is the newest erase below the one raised, or that the state
@@ -221,46 +222,62 @@ theorem read_is_erase {l : Ledger} {e end_ : Nat} (own : ∀ p, l.stored p → l
 
 /-! ## What the entry says -/
 
-/-- What an erase's record says: its time, its erase operations and the digests of the units it closed. -/
+/-- What an erase's record says: its time, its erase operations, the digests of the units it closed and the digest of each
+page that names its rows, in their order. -/
 @[ext] structure Act where
   time : Nat
   operations : List Nat
   units : List Nat
+  pages : List Nat
 
 /-- The ledger over what its entries say. An erase is stored when its entry says what its record says. -/
 def ledgerOf (erased : Nat → Prop) (entry : Nat → Option Act) (record : Nat → Act) (mark : Option Nat) : Ledger :=
   ⟨erased, fun e => entry e = some (record e), mark⟩
 
-/-- **What the raise checked is what `raised_covers` asks.** `time`, `operations` are what `operations.rs` compares and
-`units` is what `closes_the_record` compares. -/
+/-- **What the raise checked is what `raised_covers` asks.** `time`, `operations` are what `operations.rs` compares.
+`units` and `pages` are what `closes_the_record` compares. That equal digests stand for equal pages is a premise of the
+caller: SHA-256 has no collision. -/
 theorem opened_enters {erased : Nat → Prop} {entry : Nat → Option Act} {record : Nat → Act} {mark : Option Nat}
     {to : Nat} {act : Act} (opened : entry to = some act) (time : (record to).time = act.time)
-    (operations : (record to).operations = act.operations) (units : (record to).units = act.units) :
-    (ledgerOf erased entry record mark).stored to := by
-  have same : act = record to := Act.ext time.symm operations.symm units.symm
+    (operations : (record to).operations = act.operations) (units : (record to).units = act.units)
+    (pages : (record to).pages = act.pages) : (ledgerOf erased entry record mark).stored to := by
+  have same : act = record to := Act.ext time.symm operations.symm units.symm pages.symm
   show entry to = some (record to)
   rw [opened, same]
 
-/-- **An erase that may be reported has an entry that closes every unit of its record**, at or below the mark. -/
+/-- **An erase that may be reported has an entry that closes every unit and names every row of its record**, at or below the
+mark. -/
 theorem entered_units {erased : Nat → Prop} {entry : Nat → Option Act} {record : Nat → Act} {mark owed : Option Nat}
     {e : Nat} (covered : (ledgerOf erased entry record mark).Covered) (was : erased e)
     (newest : ∃ o, owed = some o ∧ e ≤ o) (may : mayTell mark owed e = true) :
-    (∃ act, entry e = some act ∧ act.units = (record e).units) ∧ reachesTo mark e = true := by
+    (∃ act, entry e = some act ∧ act.units = (record e).units ∧ act.pages = (record e).pages) ∧
+      reachesTo mark e = true := by
   obtain ⟨stored, reached⟩ := told_is_read (l := ledgerOf erased entry record mark) covered was newest may
-  exact ⟨⟨record e, stored, rfl⟩, reached⟩
+  exact ⟨⟨record e, stored, rfl, rfl⟩, reached⟩
 
 /-! ## One history for each guard -/
 
 /-- The record at five closed the units one and two. The standing entry has its time and its operations, and closes unit
 one alone. Without the comparison of the units it would be raised, and no reader would learn of unit two. -/
 theorem short_entry :
-    let record : Nat → Act := fun _ => ⟨50, [0], [1, 2]⟩
-    let entry : Nat → Option Act := fun e => if e = 5 then some ⟨50, [0], [1]⟩ else none
+    let record : Nat → Act := fun _ => ⟨50, [0], [1, 2], []⟩
+    let entry : Nat → Option Act := fun e => if e = 5 then some ⟨50, [0], [1], []⟩ else none
     ¬ (ledgerOf (fun e => e = 5) entry record none).stored 5 := by
   intro record entry stored
-  have same : (some ⟨50, [0], [1]⟩ : Option Act) = some ⟨50, [0], [1, 2]⟩ := stored
+  have same : (some ⟨50, [0], [1], []⟩ : Option Act) = some ⟨50, [0], [1, 2], []⟩ := stored
   have units : (some [1] : Option (List Nat)) = some [1, 2] := congrArg (Option.map Act.units) same
   exact absurd units (by decide)
+
+/-- The record at five named rows on two pages. The standing entry agrees in everything else and has the first page alone.
+Without the comparison of the pages it would be raised, and the rows of the second would come back in every descendant. -/
+theorem short_page :
+    let record : Nat → Act := fun _ => ⟨50, [0], [], [1, 2]⟩
+    let entry : Nat → Option Act := fun e => if e = 5 then some ⟨50, [0], [], [1]⟩ else none
+    ¬ (ledgerOf (fun e => e = 5) entry record none).stored 5 := by
+  intro record entry stored
+  have same : (some ⟨50, [0], [], [1]⟩ : Option Act) = some ⟨50, [0], [], [1, 2]⟩ := stored
+  have pages : (some [1] : Option (List Nat)) = some [1, 2] := congrArg (Option.map Act.pages) same
+  exact absurd pages (by decide)
 
 /-- The erases at five and seven committed. The ledger has the entry of seven, and that of five was never written. -/
 def hole (mark : Option Nat) : Ledger := ⟨fun e => e = 5 ∨ e = 7, fun e => e = 7, mark⟩

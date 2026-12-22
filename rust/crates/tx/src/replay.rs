@@ -3265,7 +3265,7 @@ mod stream_index_tests {
             erased: &[], versions: &[], places: &Default::default(), units: &[unit.0], resolves: &[],
             scope: vec![issuer, database], inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         }).await?;
-        let issued = Issued { time: Timestamp(25), ordinals: &Default::default(), units: &[unit.0], resolves: &[] };
+        let issued = Issued { time: Timestamp(25), ordinals: &Default::default(), units: &[unit.0], resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE };
         ledger.publish_and_mark(2, None, issued).await?;
         let mask = LineageMask {
             erases: vec![(issuer.into(), Version(2))], rows: Vec::new(), subjects: Default::default(),

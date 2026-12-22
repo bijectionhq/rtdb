@@ -385,6 +385,7 @@ fn same_digest(issued: &[u8; 32], standing: &[u8; 32]) -> bool {
 
 /// Whether the standing entry closes exactly the units that the log's record of the erase closed. Both are ascending and
 /// name each once. An entry without one of them would be read as the whole erase, and hide less than was acknowledged.
+/// The digests of its pages, in their order, are compared the same way.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == same_digests(issued@, standing@)))]
 pub fn closes_the_record(issued: &[[u8; 32]], standing: &[[u8; 32]]) -> bool {
     if issued.len() != standing.len() { return false; }

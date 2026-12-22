@@ -538,6 +538,7 @@ impl ErasureView<'_> {
         let owed = self.owed_at(position)?;
         let issued = rtdb_erase_ledger::erase_ledger::Issued {
             time: owed.t_e(), ordinals: owed.erase_ordinals(), units: owed.units(), resolves: owed.resolves(),
+            rows: rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() },
         };
         let store = self.database.store.as_ref();
         let issuer = self.database.options.database;

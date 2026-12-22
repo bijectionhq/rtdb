@@ -754,6 +754,23 @@ pub struct Issued<'a> {
     pub units: &'a [[u8; 32]],
     /// The family erases it resolves, each by issuer and position.
     pub resolves: &'a [([u8; 16], u64)],
+    pub rows: Rows<'a>,
+}
+
+/// What an erase names in the pages of its entry.
+#[derive(Clone, Copy)]
+pub struct Rows<'a> {
+    /// Each subject with its erase's event ordinal. One erased twice in the transaction keeps the later.
+    pub erased: &'a [(TableRef, Iid, u64)],
+    /// Each version an erase by unit erased exactly, by its system time and event ordinal.
+    pub versions: &'a [(TableRef, Iid, EraseMark)],
+    /// The place of each erased row, by its keyed digest.
+    pub places: &'a BTreeSet<(TableRef, Iid)>,
+}
+
+impl Rows<'_> {
+    /// An erase that reached no version.
+    pub const NONE: Rows<'static> = Rows { erased: &[], versions: &[], places: &BTreeSet::new() };
 }
 
 /// `items` ascending and each once, as an entry holds them.
@@ -761,7 +778,20 @@ fn each_once<T: Ord + Copy>(items: &[T]) -> Vec<T> {
     items.iter().copied().collect::<BTreeSet<_>>().into_iter().collect()
 }
 
-/// Publishes the keys of a written entry and answers its number in the ledger.
+/// One page of an entry at its place in it. Equal digests stand for equal pages.
+fn page_digest(table: usize, page: u32, bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.erase-ledger-page.v1\0");
+    hash.update((table as u64).to_be_bytes());
+    hash.update(page.to_be_bytes());
+    hash.update(bytes);
+    hash.finalize().into()
+}
+
+/// Publishes the keys of a written entry and answers its number in the ledger. Refused where the entry or a page of it says
+/// anything else than the record: a descendant reads nothing but them, so a row they lack would come back there.
 async fn publish_entry_keys(
     units: &UnitStore, domain: &str, issuer: Uuid, position: u64, issued: Issued<'_>,
 ) -> Result<u64> {
@@ -772,11 +802,25 @@ async fn publish_entry_keys(
     if !closes_the_record(&each_once(issued.units), &written.units) || each_once(issued.resolves) != written.resolves {
         return Err(corrupt("The sealed erase differs from the units or the family erases of its committed record"));
     }
+    let pages = ledger_pages(issued.rows)?;
+    let named = |((table, pages), (standing, count)): (&(TableRef, Vec<Bytes>), &(TableRef, u32))| {
+        table == standing && u32::try_from(pages.len()).is_ok_and(|pages| pages == *count)
+    };
+    if pages.len() != written.tables.len() || !pages.iter().zip(&written.tables).all(named) {
+        return Err(corrupt("The sealed erase names other tables or pages than its committed record"));
+    }
     let mut keys = vec![entry_key(domain, issuer, position)?];
-    for (table, (_, pages)) in written.tables.into_iter().enumerate() {
-        for page in 0..pages {
-            keys.push(page_key(domain, issuer, position, table, page)?);
+    let (mut recorded, mut standing) = (Vec::new(), Vec::new());
+    for (table, (_, pages)) in pages.iter().enumerate() {
+        for (page, bytes) in (0..).zip(pages) {
+            let key = page_key(domain, issuer, position, table, page)?;
+            recorded.push(page_digest(table, page, bytes));
+            standing.push(page_digest(table, page, &units.read_object(&key, ObjectRead::Whole).await?));
+            keys.push(key);
         }
+    }
+    if !closes_the_record(&recorded, &standing) {
+        return Err(corrupt("A page of the sealed erase differs from the rows of its committed record"));
     }
     units.publish_erase_closure(keys).await?;
     Ok(written.number)
@@ -928,6 +972,37 @@ pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSub
     hash.finalize().into()
 }
 
+/// The pages of each table that an entry naming `rows` has, ascending. Every writer of one record forms the same bytes.
+fn ledger_pages(rows: Rows<'_>) -> Result<Vec<(TableRef, Vec<Bytes>)>> {
+    type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>, BTreeSet<Iid>);
+    let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
+    for (table, iid, ordinal) in rows.erased {
+        let latest = by_table.entry(table.clone()).or_default().0.entry(*iid).or_insert(*ordinal);
+        *latest = (*latest).max(*ordinal);
+    }
+    for (table, iid, version) in rows.versions {
+        by_table.entry(table.clone()).or_default().1.insert((*iid, *version));
+    }
+    for (table, place) in rows.places {
+        by_table.entry(table.clone()).or_default().2.insert(*place);
+    }
+    by_table.into_iter().map(|(table, (subjects, exact, places))| {
+        let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
+        let exact: Vec<([u8; 16], i64, u64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)).collect();
+        let places: Vec<[u8; 16]> = places.into_iter().map(|place| place.0).collect();
+        let pages = subjects.chunks(LEDGER_PAGE_SUBJECTS)
+            .map(|chunk| Page { subjects: chunk.to_vec(), versions: Vec::new(), places: Vec::new() })
+            .chain(exact.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: chunk.to_vec(), places: Vec::new() }))
+            .chain(places.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: Vec::new(), places: chunk.to_vec() }))
+            .map(|page| {
+                let mut bytes = Vec::new();
+                ciborium::into_writer(&page, &mut bytes).map_err(corrupt)?;
+                Ok(Bytes::from(bytes))
+            }).collect::<Result<Vec<_>>>()?;
+        Ok((table, pages))
+    }).collect()
+}
+
 /// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
 /// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes, and a
 /// writer that races another to the entry adopts the one sealed first, its own bound and scope unwritten.
@@ -957,33 +1032,11 @@ async fn write_entry(
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>,
 ) -> Result<()> {
-    type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>, BTreeSet<Iid>);
-    let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
-    for (table, iid, ordinal) in erased {
-        let latest = by_table.entry(table.clone()).or_default().0.entry(*iid).or_insert(*ordinal);
-        *latest = (*latest).max(*ordinal);
-    }
-    for (table, iid, version) in versions {
-        by_table.entry(table.clone()).or_default().1.insert((*iid, *version));
-    }
-    for (table, place) in places {
-        by_table.entry(table.clone()).or_default().2.insert(*place);
-    }
     let mut tables = Vec::new();
-    for (index, (table, (subjects, exact, places))) in by_table.into_iter().enumerate() {
-        let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
-        let exact: Vec<([u8; 16], i64, u64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)).collect();
-        let places: Vec<[u8; 16]> = places.into_iter().map(|place| place.0).collect();
-        let pages: Vec<Page> = subjects.chunks(LEDGER_PAGE_SUBJECTS)
-            .map(|chunk| Page { subjects: chunk.to_vec(), versions: Vec::new(), places: Vec::new() })
-            .chain(exact.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: chunk.to_vec(), places: Vec::new() }))
-            .chain(places.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: Vec::new(), places: chunk.to_vec() }))
-            .collect();
+    for (index, (table, pages)) in ledger_pages(Rows { erased, versions, places })?.into_iter().enumerate() {
         let count = u32::try_from(pages.len()).map_err(corrupt)?;
         for (number, page) in (0..count).zip(pages) {
-            let mut bytes = Vec::new();
-            ciborium::into_writer(&page, &mut bytes).map_err(corrupt)?;
-            put_unit(sealing, page_key(domain, issuer, position, index, number)?, Bytes::from(bytes)).await?;
+            put_unit(sealing, page_key(domain, issuer, position, index, number)?, page).await?;
         }
         tables.push((table, count));
     }
@@ -1748,13 +1801,13 @@ mod tests {
             (Timestamp(60), [2, 7, 8].into()),
             (Timestamp(60), [2, 8].into()),
         ] {
-            let issued = Issued { time, ordinals: &ordinals, units: &[[9; 32]], resolves: &[] };
+            let issued = Issued { time, ordinals: &ordinals, units: &[[9; 32]], resolves: &[], rows: Rows::NONE };
             assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
             assert!(!reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
         }
         // Nor may it close other units than the record, or resolve another family erase: every descendant would read
         // that entry as the whole erase.
-        let issued = Issued { time: Timestamp(60), ordinals: &[7, 2].into(), units: &[[9; 32], [9; 32]], resolves: &[] };
+        let issued = Issued { time: Timestamp(60), ordinals: &[7, 2].into(), units: &[[9; 32], [9; 32]], resolves: &[], rows: Rows::NONE };
         for other in [
             Issued { units: &[[8; 32], [9; 32]], ..issued },
             Issued { units: &[[8; 32]], ..issued },
@@ -1767,6 +1820,46 @@ mod tests {
         ledger.publish_and_mark(9, None, issued).await.unwrap();
         assert!(reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
         assert!(!reader.closes_any(issuer, &BTreeSet::from([[8; 32]]), SUBJECT_BYTES).await.unwrap());
+    }
+
+    /// A descendant learns of an erased row from the pages alone. So an entry that names fewer rows than the record, or another
+    /// one, raises no mark, and a repeat over the right record does.
+    #[tokio::test]
+    async fn a_mark_is_raised_only_over_the_pages_of_the_record() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(113);
+        let (_, sealing) = sealing_handle(&units, issuer).await;
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
+        let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
+        let row = |table: &TableRef, number: usize| (table.clone(), Iid((number as u128).to_be_bytes()), 2);
+        let sealed: Vec<_> = (0..=LEDGER_PAGE_SUBJECTS).map(|number| row(&docs, number)).collect();
+        let at = BTreeSet::from([(docs.clone(), Iid([4; 16]))]);
+        ledger.write(sealing.as_ref(), OwedEntry {
+            after: None, erase_ordinals: [2].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &sealed, versions: &[], places: &at, units: &[], resolves: &[],
+            scope: vec![issuer], inflight: EraseInflight::DEFAULT,
+        }).await.unwrap();
+
+        let ordinals = BTreeSet::from([2]);
+        let longer: Vec<_> = (0..=2 * LEDGER_PAGE_SUBJECTS).map(|number| row(&docs, number)).collect();
+        let other: Vec<_> = (1..=LEDGER_PAGE_SUBJECTS + 1).map(|number| row(&docs, number)).collect();
+        let further: Vec<_> = sealed.iter().cloned().chain([row(&notes, 1)]).collect();
+        let (elsewhere, nowhere) = (BTreeSet::from([(docs.clone(), Iid([5; 16]))]), BTreeSet::new());
+        let issued = Issued {
+            time: Timestamp(60), ordinals: &ordinals, units: &[], resolves: &[], rows: Rows { erased: &sealed, versions: &[], places: &at },
+        };
+        for rows in [
+            Rows { erased: &longer, ..issued.rows },
+            Rows { erased: &other, ..issued.rows },
+            Rows { erased: &further, ..issued.rows },
+            Rows { places: &elsewhere, ..issued.rows },
+            Rows { places: &nowhere, ..issued.rows },
+        ] {
+            let refused = ledger.publish_and_mark(9, None, Issued { rows, ..issued }).await.unwrap_err();
+            assert_eq!(refused.code, crate::errors::ERASE_LEDGER);
+            assert_eq!(marks.read(issuer).await.unwrap().erase, None);
+        }
+        assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
     }
 
     #[test]
@@ -1816,7 +1909,7 @@ mod tests {
         assert_eq!(entry(&store, "test", issuer, 5).await.unwrap().scope(), scope);
         assert_eq!(ledger().scope_to_seal(6).await.unwrap().unwrap(), [issuer, child, later]);
         assert!(probe.reads_under(&history) > before);
-        assert_eq!(ledger().publish_and_mark(5, None, Issued { time: Timestamp(50), ordinals: &BTreeSet::new(), units: &[], resolves: &[] }).await.unwrap(), 5);
+        assert_eq!(ledger().publish_and_mark(5, None, Issued { time: Timestamp(50), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: Rows::NONE }).await.unwrap(), 5);
     }
 
     #[tokio::test]
@@ -1855,7 +1948,8 @@ mod tests {
         }).await.unwrap();
         assert_eq!(places(units.as_ref(), "test", issuer, 9).await.unwrap(), at);
         assert_eq!(subjects(units.as_ref(), "test", issuer, 9).await.unwrap().1.table_refs(), BTreeSet::from([docs]), "a place is no subject");
-        let issued = Issued { time: Timestamp(60), ordinals: &[2, 7].into(), units: &[[9; 32], [9; 32]], resolves: &[] };
+        let rows = Rows { erased: &erased, versions: &[], places: &at };
+        let issued = Issued { time: Timestamp(60), ordinals: &[2, 7].into(), units: &[[9; 32], [9; 32]], resolves: &[], rows };
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
         assert_eq!(ledger.listed().await.unwrap(), vec![9]);
         let (standing, subjects) = super::subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
@@ -1887,7 +1981,7 @@ mod tests {
             put_unit(sealing.as_ref(), entry_key("test", issuer, at).unwrap(), Bytes::from(bytes)).await.unwrap();
             keys.publish().await.unwrap();
             assert_eq!(ledger.scope_to_seal(at).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
-            let issued = Issued { time: base.t_e, ordinals: &base.erase_ordinals, units: &base.units, resolves: &[] };
+            let issued = Issued { time: base.t_e, ordinals: &base.erase_ordinals, units: &base.units, resolves: &[], rows: Rows::NONE };
             assert_eq!(ledger.publish_and_mark(at, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         }
     }

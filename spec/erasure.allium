@@ -387,7 +387,8 @@ rule LedgerEntryCreateOnly {
     -- One case is ambiguous: an older writer opened its mark, wrote its first entry and stopped before the raise. The state after a loss with one entry looks the same.
 -- A fork starts from such a root, so it takes no cut at or above an erase whose mark is owed. It finishes that mark first, or it is refused.
 -- While a mark is owed the writer still acknowledges other writes. They say nothing of the erase.
--- The mark is raised over a standing entry only when it says what the erase's record says: its time, its operations, its units and the family erases it resolves, whoever sealed it.
+-- The mark is raised over a standing entry only when it says what the erase's record says: its time, its operations, its units, the family erases it resolves and every page of the rows it names, whoever sealed it.
+-- Each page is read back and compared before the mark moves, so a lost or a different page refuses the erase and no descendant takes a short erase as the whole one.
     -- The pages of whole subjects, exact versions and places are not compared: they are derived from the state that the record was folded on.
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
 -- A reader takes the entries through the mark and no other, and refuses a ledger that lacks any of them.

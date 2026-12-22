@@ -1035,6 +1035,15 @@ class WriterShellTests(ShellCase):
              "!crate::operations::same(issued.time, issued.ordinals, written.t_e, &written.erase_ordinals)", "false"),
             ("the entry supplies its original page names for key publication",
              "!closes_the_record(&each_once(issued.units), &written.units) || ", ""),
+            ("the mask publishes exactly the folded notice for this position",
+             "versions: owed.versions(), places: owed.places() }", "versions: &[], places: owed.places() }"),
+            ("the entry supplies its original page names for key publication",
+             "pages.len() != written.tables.len() || ", ""),
+            ("the entry supplies its original page names for key publication",
+             "if !closes_the_record(&recorded, &standing) {", "if false {"),
+            ("the entry supplies its original page names for key publication",
+             "standing.push(page_digest(table, page, &units.read_object(&key, ObjectRead::Whole).await?));",
+             "standing.push(page_digest(table, page, bytes));"),
             ("a new or recovered ledger entry publishes keys before raising and reading its mark",
              "publish_entry_keys(&self.units, &self.domain, self.database, position, issued).await?;", ""),
             ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
@@ -1105,8 +1114,9 @@ class WriterShellTests(ShellCase):
     def test_erase_entry_publishes_all_original_closure_names(self):
         law = "the entry supplies its original page names for key publication"
         for original, replacement in (
-            ("keys.push(page_key(domain, issuer, position, table, page)?);",
-             "keys.push(page_key(domain, issuer, position, table, 0)?);"),
+            ("let key = page_key(domain, issuer, position, table, page)?;",
+             "let key = page_key(domain, issuer, position, table, 0)?;"),
+            ("            keys.push(key);\n", ""),
             ("let mut keys = vec![entry_key(domain, issuer, position)?];", ""),
             ("units.publish_erase_closure(keys).await?;", ""),
         ):
