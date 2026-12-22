@@ -8,6 +8,7 @@ pub mod ranked_state;
 pub mod relational;
 pub mod text_top_k;
 pub mod top_k;
+mod window_step;
 pub mod vector_top_k;
 
 use std::collections::BTreeMap;

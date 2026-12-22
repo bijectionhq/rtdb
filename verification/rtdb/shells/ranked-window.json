@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/maintained/top_k.rs"
+      ],
+      "require": {
+        "an offered entry goes where the verified step puts it": "let full = self\\.entries\\.len\\(\\) >= self\\.capacity;\\s*let before_last = full && self\\.entries\\.last_key_value\\(\\)\\.is_some_and\\(\\|\\(last, _\\)\\| rank < \\*last\\);\\s*match place\\(self\\.is_before_cutoff\\(&rank\\), full, before_last\\) \\{\\s*Place::Pass => Ok\\(\\(\\)\\),\\s*Place::Admit => self\\.admit\\(rank, row, measure_bytes\\),\\s*Place::Bound => \\{\\s*self\\.cutoff = Some\\(rank\\);",
+        "an evicted entry becomes the cutoff": "(?s)Place::Evict => \\{\\s*if let Some\\(\\(last, old\\)\\) = self\\.entries\\.pop_last\\(\\) \\{\\s*self\\.by_key\\.remove\\(&last\\.key\\);.*?self\\.cutoff = Some\\(last\\);\\s*\\}\\s*self\\.admit\\(rank, row, measure_bytes\\)",
+        "a changed key leaves the window before its new entry is placed": "let was_resident = self\\.retract\\(&key, &measure_bytes\\);",
+        "a batch answers only from a certified window": "if !self\\.is_certified\\(\\) \\{\\s*let reason = if dropped_below_cutoff",
+        "a seed answers only from a certified window": "if !top\\.is_certified\\(\\) \\{\\s*return Err\\(RefillReason::LookaheadExhausted\\);",
+        "certification counts the entries of the window": "fn is_certified\\(&self\\) -> bool \\{ certified\\(self\\.cutoff\\.is_none\\(\\), self\\.entries\\.len\\(\\), self\\.limit\\) \\}"
+      }
+    }
+  ]
+}
