@@ -465,6 +465,8 @@ impl CatalogTrie {
 struct TableTries {
     /// Indexed by level, recency, partition and through version, independent of naming epoch.
     tries: BTreeMap<TrieKey, CatalogTrie>,
+    /// Whether `tries` are the table's live files. An entry made for a cold archive alone lists none of them.
+    listed: bool,
     retired: Option<Timestamp>,
     capped: usize,
     /// Compact cold-manifest archive root for historical runs offloaded out of `tries`.
@@ -493,7 +495,9 @@ impl RestoringIndexes {
 
 impl TrieCatalog {
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
-    pub fn holds(&self, table: &TableRef) -> bool { self.tables.contains_key(table) }
+    /// Whether this view lists the live files of `table`. Its cold archive alone does not: a read that took the entry for the
+    /// whole listing would leave the files out.
+    pub fn holds(&self, table: &TableRef) -> bool { self.tables.get(table).is_some_and(|state| state.listed) }
 
     /// Whether any file in this view is read under a fork's cap.
     pub fn fork_capped(&self) -> bool { self.tables.values().any(|tries| tries.capped > 0) }
@@ -508,7 +512,7 @@ impl TrieCatalog {
     /// Refuses two files at the same trie position.
     pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>) -> Result<Self> {
         let existing_cold = self.tables.get(&table).map(|existing| existing.cold.clone()).unwrap_or_default();
-        let mut state = TableTries { cold: existing_cold, ..TableTries::default() };
+        let mut state = TableTries { cold: existing_cold, listed: true, ..TableTries::default() };
         for trie in tries {
             let position = trie.key.clone().with_epoch(0);
             match state.tries.entry(position) {

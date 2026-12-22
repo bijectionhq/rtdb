@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore. The history floor rises or stays with every record and every image, so no rewrite of the files a catalog holds dropped a version from its floor on.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -26,6 +26,8 @@
     "merge_order",
     "--verify-module",
     "publication_step",
+    "--verify-module",
+    "floor_step",
     "--rlimit",
     "40"
   ],
@@ -108,7 +110,13 @@
     "proof::rebuild_account::RebuildAccount::closes": "rust/crates/catalog/src/rebuild_account.rs",
     "proof::laws::a_rebuilt_table_holds_what_its_sources_held": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_rebuild_forgets_no_source": "verification/verus/compaction_step/laws.rs",
-    "proof::laws::a_version_from_the_floor_on_stays": "verification/verus/compaction_step/laws.rs"
+    "proof::laws::a_version_from_the_floor_on_stays": "verification/verus/compaction_step/laws.rs",
+    "proof::floor_step::floor": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::floor_step::raised": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::floor_step::recorded": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::floor_step::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::laws::no_rewrite_dropped_from_the_floor_on": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::the_floor_never_falls": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
     "copy_a_capped_date": {
@@ -889,6 +897,74 @@
         {
           "file": "verification/verus/compaction_step/laws.rs",
           "function": "a_version_from_the_floor_on_stays",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_wider_window_lowers_the_floor": {
+      "defect": "A root under a wider window takes the floor back below versions that a merge dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "if time > floor(live, recorded) { Some(time) } else { live }",
+          "replace": "Some(time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_forgets_the_raised_floor": {
+      "defect": "An image records the floor of the image before it, so its catalog opens with a lower one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "if live.is_some() { live } else { recorded }",
+          "replace": "recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_passes_the_oldest_pin": {
+      "defect": "The floor rises past the time of a pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "if at < start { at } else { start }",
+          "replace": "start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "trailing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_that_falls_serves_a_pruned_history": {
+      "defect": "A catalog may take a lower floor than one its files were pruned under.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "    &&& forall|i: int| 0 <= i && i + 1 < floors.len() ==> #[trigger] floors[i] <= floors[i + 1]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "no_rewrite_dropped_from_the_floor_on",
           "category": "assertion failed"
         }
       ]

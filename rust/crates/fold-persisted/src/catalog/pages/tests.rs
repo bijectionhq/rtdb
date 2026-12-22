@@ -1938,6 +1938,19 @@ fn a_raise_lifts_the_history_floor_above_the_window_and_no_later_publish_lowers_
     assert_eq!(fold.read_floor(), Timestamp(micros(8)), "a later publish, pinned below, keeps the raised floor");
 }
 
+#[test]
+fn an_image_records_the_floor_raised_since_the_last_one() {
+    let mut fold = FoldImage::default();
+    fold.fold_raise(Timestamp(7));
+    assert!(!fold.records_floor(), "a raised floor is on no page yet");
+    fold.checkpoint_floor();
+    assert!(fold.records_floor());
+    assert_eq!((fold.readable_from, fold.read_floor()), (Some(7), Timestamp(7)));
+    fold.fold_raise(Timestamp(4));
+    fold.checkpoint_floor();
+    assert_eq!(fold.read_floor(), Timestamp(7), "neither a lower raise nor an image lowers it");
+}
+
 fn holds(bytes: &[u8], needle: &str) -> bool { bytes.windows(needle.len()).any(|window| window == needle.as_bytes()) }
 
 #[tokio::test]

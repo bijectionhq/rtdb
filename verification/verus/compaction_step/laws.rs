@@ -2,6 +2,7 @@ use crate::account::{Accounted, Grants, Reason, Tally, Written, closed, count_of
 use crate::coord::DatabaseId;
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
+use crate::floor_step::{floor, floor_is, later, raised, recorded, trailing};
 use crate::horizon_step::cell_closed_by_horizon;
 use crate::mask_step::{Slot, grown, reads};
 use crate::page_statement::{defined_by, keeps_newest, newest};
@@ -575,6 +576,39 @@ proof fn a_masked_version_never_comes_back(op: EventOp, slot: Option<Slot>, clos
         reads(op, slot, closed) is None ==> reads(op, later, later_closed) is None,
         (slot is Some || closed) ==> !(reads(op, later, later_closed) matches Some(shown) && shown is Put),
 {
+}
+
+/// The floors of one catalog in the order it took them. `kept` is the bound that a publication there was admitted under,
+/// where one was, and it is never above the floor of its catalog.
+pub open spec fn floors_follow(floors: Seq<i64>, kept: Seq<Option<i64>>) -> bool {
+    &&& kept.len() == floors.len()
+    &&& forall|i: int| 0 <= i && i + 1 < floors.len() ==> #[trigger] floors[i] <= floors[i + 1]
+    &&& forall|i: int| 0 <= i < floors.len() && (#[trigger] kept[i]) is Some ==> kept[i]->0 <= floors[i]
+}
+
+/// No rewrite of the files a catalog holds dropped a version that was still readable at or above its floor. This is the
+/// premise `floor` of `RTDB.Read.MaintenanceStep.an_admitted_run_keeps_every_version_from_the_floor`.
+pub proof fn no_rewrite_dropped_from_the_floor_on(floors: Seq<i64>, kept: Seq<Option<i64>>, at: int, last: int, time: i64)
+    requires floors_follow(floors, kept), 0 <= at <= last < floors.len(), kept[at] is Some, floors[last] <= time,
+    ensures kept[at]->0 <= time,
+    decreases last - at,
+{
+    if at < last {
+        assert(floors[last - 1] <= floors[last - 1 + 1]);
+        no_rewrite_dropped_from_the_floor_on(floors, kept, at, last - 1, time);
+    }
+}
+
+/// One root and one raise after it, then the image of them: the floor is at least what it was, and the image opens with it.
+fn the_floor_never_falls(live: Option<i64>, image: Option<i64>, start: i64, pin: Option<i64>, raise: i64) {
+    let before = floor(live, image);
+    let published = raised(live, image, trailing(start, pin));
+    let moved = raised(published, image, raise);
+    let next = recorded(moved, image);
+    let opened = floor(None, next);
+    assert(opened >= before);
+    assert(opened >= raise);
+    assert(pin is Some && pin->Some_0 >= before && raise <= before ==> opened <= pin->Some_0);
 }
 
 }

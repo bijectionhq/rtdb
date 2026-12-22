@@ -167,6 +167,80 @@
       "require": {
         "a feed drops a page by its keys only when each of its leaves rules it out": "(?s)async fn retain_feed_keys\\((?:(?!\\n    \\}).)*?let possible = stats\\.root_column\\(\"_id\"\\)\\.and_then\\(\\|column\\| column\\.byte_bounds\\(\\)\\)\\s*\\.is_none_or\\(\\|bounds\\| keys\\.iter\\(\\)\\.any\\(\\|&\\(lo, hi\\)\\| rtdb_format::metadata::byte_bounds_meet\\(bounds, lo, hi\\)\\)\\);\\s*\\*admitted\\.entry\\(\\*data_page_index\\)\\.or_insert\\(false\\) \\|= possible;\\s*\\}\\s*self\\.pages\\.retain\\(\\|page, _\\| admitted\\.get\\(page\\)\\.copied\\(\\)\\.unwrap_or\\(true\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages.rs"
+      ],
+      "require": {
+        "the history floor moves only by the verified step": "pub fn read_floor\\(&self\\) -> Timestamp \\{ Timestamp\\(floor_step::floor\\(self\\.live_floor, self\\.readable_from\\)\\) \\}\\s*fn advance_floor\\(&mut self, time: i64\\) \\{\\s*self\\.live_floor = floor_step::raised\\(self\\.live_floor, self\\.readable_from, time\\);\\s*\\}\\s*fn checkpoint_floor\\(&mut self\\) \\{\\s*self\\.readable_from = floor_step::recorded\\(self\\.live_floor, self\\.readable_from\\);\\s*self\\.live_floor = None;\\s*\\}",
+        "a rebuilt catalog takes the fold of its source, and no other crate installs one": "pub fn with_history_of\\(&self, source: &BoundedCatalog\\) -> Self \\{ self\\.with_fold\\(source\\.root\\.fold\\.clone\\(\\)\\) \\}\\s*pub\\(crate\\) fn with_fold\\(",
+        "a catalog refuses to forget a live file": "if let Some\\(name\\) = names\\.iter\\(\\)\\.find\\(\\|name\\| cat\\.live_file\\(name\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Decision::RemovedLive\\(\\*name\\)\\.into\\(\\)\\);\\s*\\}",
+        "no production step retires a table": "#\\[cfg\\(test\\)\\]\\s*fn retire_table\\("
+      },
+      "forbid": {
+        "no other code assigns the history floor": "live_floor = (?!floor_step::raised\\(|None;)|readable_from = (?!floor_step::recorded\\()|live_floor\\.(take|insert|replace|get_or)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "no root is stored without its history floor": "pub\\(in crate::catalog\\) fn require_openable\\(&self\\) -> Result<\\(\\)> \\{\\s*if !self\\.root\\.fold\\.records_floor\\(\\) \\{\\s*return Err\\(",
+        "a fork child keeps the fold of the image it is made from": "pub fn reincarnate\\(&self, child: SpaceId, basis: Version\\) -> Result<Self> \\{[^}]*\\}\\s*let mut next = self\\.clone\\(\\);\\s*next\\.tables\\.clear_pruning_frontiers\\(\\);\\s*next\\.root\\.database_id = child;\\s*next\\.root\\.version_line = child;\\s*next\\.root\\.next_page = 0;\\s*next\\.root\\.at = basis;\\s*Ok\\(next\\)"
+      },
+      "forbid": {
+        "no root code assigns the history floor or replaces the fold": "live_floor|readable_from|root\\.fold = "
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
+      ],
+      "require": {
+        "a merged catalog has the later floor of its two sources": "next\\.root\\.fold\\.fold_raise\\(giver\\.root\\.fold\\.read_floor\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork/projection.rs"
+      ],
+      "require": {
+        "a rebuilt image keeps the history floor of its source": "empty\\.with_history_of\\(head\\.catalog\\(\\)\\)\\.step\\(birth_version, &CatalogEvent::Advance\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/catalog/src/publish.rs"
+      ],
+      "require": {
+        "a publication takes a file from the live ones only as an input that it accounted for": "match self\\.decide\\(at, own, record, fence\\) \\{\\s*Decision::Applied => \\{\\}\\s*other => return Err\\(CatalogRefusal\\(other\\)\\),\\s*\\}[\\s\\S]*?for input in &p\\.inputs \\{\\s*next\\.leaves\\.edit\\(input, \\|leaf\\| \\{\\s*leaf\\.live\\.remove\\(input\\);",
+        "a publication that leaves a row without a reason is refused": "\\n        self\\.unaccounted\\(own, record, \\|_, _\\| Grants::every\\(\\)\\)\\.unwrap_or\\(Decision::Applied\\)\\n    \\}",
+        "a catalog names the partition of each live file, and none has two": "if leaf\\.live\\.iter\\(\\)\\.any\\(\\|\\(name, file\\)\\| !leaf\\.life\\.contains_key\\(name\\) \\|\\| file\\.meta\\(\\)\\.part != \\*prefix\\) \\{\\s*return Err\\("
+      },
+      "forbid": {
+        "no other code takes a file from the live ones": "\\.live\\.remove\\((?!&name\\);\\s*leaf\\.masks\\.remove\\(&name\\);\\s*\\}\\);\\s*\\}\\s*self\\.by_name\\.insert|input\\);)|\\.live\\.(retain|extract|split|without)|\\.live = "
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "a head that is restored keeps its catalog and caps each of its files": "let catalog = Arc::new\\(self\\.catalog\\(\\)\\.resident_step\\(Version\\(restore\\.at\\), &CatalogEvent::Advance\\)\\?[\\s\\S]*?let mut view = TrieCatalog::default\\(\\)\\.with_cataloged_retirements\\(self\\.catalog\\(\\)\\.retired_tables\\(\\)\\);\\s*for table in self\\.catalog\\(\\)\\.tables\\(\\) \\{\\s*if self\\.catalog\\(\\)\\.retirement\\(table\\)\\.is_some\\(\\) \\{ continue; \\}\\s*if let Some\\(tries\\) = self\\.catalog\\(\\)\\.resident_tries\\(table\\) \\{\\s*view = view\\.with_live_tries\\(table\\.clone\\(\\), scan_tries\\(&tries, &meta\\)\\?\\)\\?;",
+        "a view takes every file of a listing, each under its cap": "fn scan_tries\\(tries: &TableTries, meta: &DbHead\\) -> Result<Vec<CatalogTrie>> \\{\\s*tries\\.files\\(\\)\\.iter\\(\\)\\.map\\(\\|file\\| \\{",
+        "a table whose files the view does not list is read from its catalog first": "pub fn unresident<[\\s\\S]*?&& !self\\.snapshot\\(\\)\\.trie_catalog\\(\\)\\.holds\\(table\\)\\)\\s*\\.cloned\\(\\)\\.collect\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/catalog/src/trie_catalog.rs"
+      ],
+      "require": {
+        "a view holds a table only when it lists its live files": "pub fn holds\\(&self, table: &TableRef\\) -> bool \\{ self\\.tables\\.get\\(table\\)\\.is_some_and\\(\\|state\\| state\\.listed\\) \\}[\\s\\S]*?let mut state = TableTries \\{ cold: existing_cold, listed: true, \\.\\.TableTries::default\\(\\) \\};",
+        "a view refuses a second file at one position": "Entry::Occupied\\(_\\) => return Err\\(invalid\\(format!\\(\"Two live files share the trie position of \\{\\}\", trie\\.key\\)\\)\\),"
+      }
     }
   ]
 }

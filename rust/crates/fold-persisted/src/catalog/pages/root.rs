@@ -692,7 +692,12 @@ impl BoundedCatalog {
     ///
     /// An opener asks more, which this does not: that the table, sketch and census pages read, that the head stays within
     /// the node's own limits, that it matches the publication, and that every bound's parent row lies at its place.
+    ///
+    /// A floor raised since the last image is on no page, so an image that leaves it out would open with a lower one.
     pub(in crate::catalog) fn require_openable(&self) -> Result<()> {
+        if !self.root.fold.records_floor() {
+            return Err(corrupt("A root records the history floor its files were pruned under"));
+        }
         let (schema, stats) = (&self.root.schema_page.bytes, &self.root.stats_page.bytes);
         named_tables(
             if schema.is_empty() { SchemaPage::default() } else { decode_schema(schema)? },

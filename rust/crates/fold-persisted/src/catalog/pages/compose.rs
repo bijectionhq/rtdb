@@ -54,6 +54,8 @@ impl BoundedCatalog {
         }
         let mut next = self.clone();
         next.root.at = at;
+        // The giver pruned its files under its own floor.
+        next.root.fold.fold_raise(giver.root.fold.read_floor());
         let tables: BTreeSet<TableRef> = self.tables.keys().chain(giver.tables.keys()).cloned().collect();
         next.require_registered(tables.iter())?;
         let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();

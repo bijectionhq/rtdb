@@ -34,8 +34,7 @@ impl<'a> FeedReader<'a> {
         head: &crate::HeadState, storage: &'a Arc<BufferPool>, table: &'a TableRef, admission: &'a mut Admission,
         requested: Option<&BTreeSet<String>>,
     ) -> Result<Self> {
-        // A cold-only catalog entry also satisfies TrieCatalog::holds. Reopen the authoritative
-        // warm leaf even on a resident hit so neither pass can silently lose its closed files.
+        // Reopen the authoritative warm leaf even on a resident hit so neither pass can silently lose its closed files.
         let resident;
         let head = if head.catalog().flushed(table).is_some() && head.catalog().retirement(table).is_none() {
             resident = head.make_resident(std::slice::from_ref(table)).await?;

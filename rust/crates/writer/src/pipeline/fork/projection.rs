@@ -93,7 +93,7 @@ impl<'a> Projection<'a> {
         use rtdb_catalog::CatalogEvent;
 
         let empty = head.with_live_registry()?.empty_projection(self.units.store()).await?;
-        let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(birth_version, &CatalogEvent::Advance)
+        let mut catalog = empty.with_history_of(head.catalog()).step(birth_version, &CatalogEvent::Advance)
             .map_err(|error| Anomaly::from_code(crate::errors::FORK_CATALOG, format!("The fork catalog could not start at its cut: {error:?}")))?;
         let batches = batches_table();
         let tables: BTreeSet<_> = head.catalog().tables().chain(head.live().table_names()).chain([&batches]).cloned().collect();

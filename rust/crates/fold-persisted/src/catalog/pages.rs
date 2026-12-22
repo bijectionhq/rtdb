@@ -54,6 +54,7 @@ use rtdb_domain::cell::CellMask;
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
+mod floor_step;
 mod publication_step;
 pub mod publication_view;
 pub mod read;
@@ -274,19 +275,22 @@ impl FoldImage {
 
     /// The history floor: the earliest system time from which the database's files still hold every version, and so
     /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
-    /// This is the only place the floor is read, and [`FoldImage::fold_publish`] and [`FoldImage::fold_raise`] the only
-    /// places it moves.
+    /// This is the only place the floor is read. It moves only by `floor_step`, which never lowers it.
     /// It is a function of `RootPublish`, `HistoryWindow` and `HistoryFloorRaised` records alone, never of a clock or a
     /// replica's retained log, so writer, followers and roots agree on it. Compaction's drop test is to read it too.
-    pub fn read_floor(&self) -> Timestamp { self.live_floor.or(self.readable_from).map_or(Timestamp::MIN, Timestamp) }
+    pub fn read_floor(&self) -> Timestamp { Timestamp(floor_step::floor(self.live_floor, self.readable_from)) }
 
     fn advance_floor(&mut self, time: i64) {
-        if time > self.read_floor().0 { self.live_floor = Some(time); }
+        self.live_floor = floor_step::raised(self.live_floor, self.readable_from, time);
     }
 
     fn checkpoint_floor(&mut self) {
-        self.readable_from = self.live_floor.take().or(self.readable_from);
+        self.readable_from = floor_step::recorded(self.live_floor, self.readable_from);
+        self.live_floor = None;
     }
+
+    /// Whether an image of this fold records its whole floor. The floor raised since the last image is on no page.
+    fn records_floor(&self) -> bool { self.live_floor.is_none() }
 
     /// Folds the `RootPublish` of a root through `t_through` under the history window `window` and the oldest pin `pin`
     /// then in force: the floor rises to `t_through - window`, or to the pin when that is lower, and never falls, so
@@ -294,8 +298,7 @@ impl FoldImage {
     /// pin's time.
     pub fn fold_publish(&mut self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) {
         let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
-        let floor = t_through.0.saturating_sub(window).min(pin.map_or(i64::MAX, |pin| pin.0));
-        self.advance_floor(floor);
+        self.advance_floor(floor_step::trailing(t_through.0.saturating_sub(window), pin.map(|pin| pin.0)));
     }
 
     /// Folds a `HistoryFloorRaised` whose batch's system time is `time`: the floor rises to `time` and never falls, so
@@ -615,7 +618,11 @@ impl BoundedCatalog {
     pub fn at(&self) -> Version { self.root.at }
     pub fn fold(&self) -> &FoldImage { &self.root.fold }
     pub fn table_catalog(&self) -> &Arc<TableCatalog> { &self.schema }
-    pub fn with_fold(&self, fold: FoldImage) -> Self {
+    /// This catalog with the history floor and the reclaimed bound of `source`, whose rows its files are rebuilt from: they
+    /// hold no version that the files of `source` had dropped.
+    pub fn with_history_of(&self, source: &BoundedCatalog) -> Self { self.with_fold(source.root.fold.clone()) }
+
+    pub(crate) fn with_fold(&self, fold: FoldImage) -> Self {
         let mut next = self.clone();
         next.root.fold = fold;
         next

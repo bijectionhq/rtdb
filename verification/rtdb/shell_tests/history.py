@@ -2595,6 +2595,56 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_the_history_floor_never_falls_and_no_live_file_is_dropped(self):
+        for law, original, replacement in (
+            ("the history floor moves only by the verified step",
+             "self.live_floor = floor_step::raised(self.live_floor, self.readable_from, time);", "self.live_floor = Some(time);"),
+            ("the history floor moves only by the verified step",
+             "self.readable_from = floor_step::recorded(self.live_floor, self.readable_from);\n", ""),
+            ("a rebuilt catalog takes the fold of its source, and no other crate installs one",
+             "pub(crate) fn with_fold(", "pub fn with_fold("),
+            ("a catalog refuses to forget a live file",
+             "return Err(Decision::RemovedLive(*name).into());", "continue;"),
+            ("no production step retires a table",
+             "    #[cfg(test)]\n    fn retire_table(", "    fn retire_table("),
+            ("no root is stored without its history floor", "if !self.root.fold.records_floor() {", "if false {"),
+            ("a fork child keeps the fold of the image it is made from",
+             "        next.root.at = basis;\n        Ok(next)", "        next.root.at = basis;\n        next.root.fold = FoldImage::default();\n        Ok(next)"),
+            ("a merged catalog has the later floor of its two sources",
+             "        next.root.fold.fold_raise(giver.root.fold.read_floor());\n", ""),
+            ("a rebuilt image keeps the history floor of its source", "empty.with_history_of(head.catalog())", "empty.clone()"),
+            ("a publication takes a file from the live ones only as an input that it accounted for",
+             "            other => return Err(CatalogRefusal(other)),\n        }\n        if record.is_derived()",
+             "            _ => {}\n        }\n        if record.is_derived()"),
+            ("a publication that leaves a row without a reason is refused",
+             "        self.unaccounted(own, record, |_, _| Grants::every()).unwrap_or(Decision::Applied)\n", "        Decision::Applied\n"),
+            ("a catalog names the partition of each live file, and none has two",
+             "!leaf.life.contains_key(name) || file.meta().part != *prefix", "!leaf.life.contains_key(name)"),
+            ("a head that is restored keeps its catalog and caps each of its files",
+             "            if let Some(tries) = self.catalog().resident_tries(table) {\n                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?)?;",
+             "            if let Some(tries) = self.catalog().resident_tries(table) {\n                view = view.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?)?;"),
+            ("a view takes every file of a listing, each under its cap",
+             "    tries.files().iter().map(|file| {", "    tries.files().iter().skip(1).map(|file| {"),
+            ("a table whose files the view does not list is read from its catalog first",
+             "                && !self.snapshot().trie_catalog().holds(table))", "                && false)"),
+            ("a view holds a table only when it lists its live files",
+             "self.tables.get(table).is_some_and(|state| state.listed)", "self.tables.contains_key(table)"),
+            ("a view refuses a second file at one position",
+             "Entry::Occupied(_) => return Err(invalid(format!(\"Two live files share the trie position of {}\", trie.key))),",
+             "Entry::Occupied(_) => {}"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+        for law, original, replacement in (
+            ("no other code assigns the history floor",
+             "        self.live_floor = None;\n", "        self.live_floor = None;\n        self.live_floor = Some(0);\n"),
+            ("no root code assigns the history floor or replaces the fold",
+             "        next.root.fold.checkpoint_floor();\n", "        next.root.fold.checkpoint_floor();\n        next.root.fold = FoldImage::default();\n"),
+            ("no other code takes a file from the live ones",
+             "            next.leaves.admit(file.clone(), Life { admitted: at, removed: None, first, producer: own, source_catalog });\n",
+             "            next.leaves.edit(&file.meta().object.name, |leaf| { leaf.live.remove(&file.meta().object.name); });\n"),
+        ):
+            self.check_forbidden_replacements("sealed-changes", law, original, (replacement,))
+
     def test_durable_cursor_pin_generation_progress_and_expiry(self):
         law = "a durable cursor pin moves a live generation forward without changing its deadline"
         for original, replacement in (
