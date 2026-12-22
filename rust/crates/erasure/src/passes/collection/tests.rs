@@ -2245,6 +2245,44 @@ mod erase_retirement {
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
     }
 
+    /// A birth attempt outlived its fork edge. Its parent is dropped and swept, and then it asks for the link. The parent's
+    /// masking mark still names the erase, so a fork without the entry could not be read, and one that missed an older
+    /// entry would show the erased row.
+    #[tokio::test]
+    async fn a_fork_is_linked_before_the_sweep_and_keeps_the_ledger_or_after_it_and_is_refused() {
+        for early in [true, false] {
+            let (cell, ledger, _) = retirement_fixture();
+            let store = cell.store.as_ref();
+            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            for position in [4, 8] {
+                let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position);
+                let (keys, writer) = store.clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+                publish_erase(&ledger, &writer, position, &[[1; 32]], Default::default()).await;
+                keys.publish().await.unwrap();
+            }
+            let link = || lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None);
+            if early { link().await.unwrap(); }
+
+            CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
+            let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+            let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
+            let swept = reclamation.sweep_disposed(&mut family, DATABASE).await.unwrap();
+            let left = erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap();
+            if early {
+                assert!(!swept.gone);
+                assert_eq!(left, [4, 8], "the linked fork still reads both erases");
+            } else {
+                assert_eq!(left, Vec::<u64>::new());
+                // The attempt took its reference before the sweep. This fixture stores no catalog page for one to name.
+                lineage::reference_birth_root(store, DATABASE, CHILD, 1, [7; 32]).await.unwrap();
+                let refused = link().await.unwrap_err();
+                assert_eq!(refused.code, rtdb_lineage::errors::LINEAGE_UNLINKED);
+                assert!(!lineage::has_child(store, DATABASE, CHILD).await.unwrap());
+                assert!(lineage::refuse_birth(store, DATABASE, CHILD).await.unwrap(), "nothing keeps the parent's catalog for it");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn custody_without_a_manifest_cannot_supply_a_shared_cut() {
         let (cell, ledger, writer) = retirement_fixture();

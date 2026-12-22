@@ -254,6 +254,17 @@ class StorageShellTests(ShellCase):
              "pub fn birth_refused(&self) -> bool { self.unlinked && !self.placed_ever }"),
         ):
             self.check_rejected_replacements("placed-ever", law, original, (mutant,))
+        for law, original, mutant in (
+            ("a database closed to children takes no child and no fork edge", "closed: self.closed,", "closed: false,"),
+            ("a database closed to children takes no child and no fork edge",
+             "if !lineage.membership().admits() { return Err(unlinked()); }", "if lineage.unlinked { return Err(unlinked()); }"),
+            ("a database closed to children takes no child and no fork edge",
+             "if !current.membership().admits() { return Err(unlinked()); }", ""),
+            ("a database closed to children takes no child and no fork edge", "lineage.closed |= closes;", ""),
+            ("a disposal closes the database to children before it takes the erase ledger",
+             " || !lineage::close_to_children(store, db_id).await?;", ";"),
+        ):
+            self.check_rejected_replacements("placed-ever", law, original, (mutant,))
 
     def test_regional_reader_wait_covers_every_policy_rate_and_uses_directional_bounds(self):
         law = "regional retirement covers the slowest reader from the settlement upper bound"

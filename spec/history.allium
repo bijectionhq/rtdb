@@ -282,6 +282,8 @@
 -- A finished disposal leaves that manifest as a permanent tombstone, for a database that never had one too, so an attempt that outlived the disposal cannot bear the id again.
 -- A database with children or open edges keeps its manifest, and a spent id takes neither, from its disposal's unlink on.
 -- A disposal that decided before a child joined leaves the id unspent and waits for that child.
+-- Before it deletes the first object of the database's erase ledger, a disposal closes the database to children in that register, unless something is linked to it.
+-- A closed database takes no child and no fork edge, for good. So a linked child still reads every erase of its ancestors, and an attempt that comes after the closing is refused and its child id ended (RTDB.Erase.ClosedLineage).
 -- The id of a database that records a parent is spent only under an unlink on that parent's manifest, linked or not, so no late link counts a child that has ended.
 -- The child's manifest keeps the refusal of an unlink that found it held, so every helper of that unlink finishes it alike.
 -- A link or unlink that stopped halfway is finished by whoever touches the parent next, and a link whose child ended meanwhile is withdrawn, so no stopped attempt holds a parent for ever.

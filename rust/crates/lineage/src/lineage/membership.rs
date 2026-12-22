@@ -24,6 +24,8 @@ pub struct Membership {
     pub editing: bool,
     /// A fork edge is open.
     pub edges: bool,
+    /// The database takes no further child: its disposal began to delete what one would read.
+    pub closed: bool,
 }
 
 /// What an attempt to bear the database finds.
@@ -114,6 +116,17 @@ impl Membership {
         }
     }
 
+    /// Whether a child may still be linked, or an edge opened. An unlink may still count a child that never was linked
+    /// ([`Self::join`]), since it takes that child off again.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!self.spent && !self.closed)))]
+    pub fn admits(self) -> bool { !self.spent && !self.closed }
+
+    /// Whether the database is closed to further children, or may be closed now. One that something links to is not.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.closed || self.spent || unheld(self.children as nat, self.editing, self.edges)),
+    ))]
+    pub fn closes(self) -> bool { self.closed || self.spent || !self.held() }
+
     /// Whether something links to the database. Then it is alive, and neither a settled birth nor a disposal spends its id.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !unheld(self.children as nat, self.editing, self.edges)))]
     pub fn held(self) -> bool { self.children != 0 || self.editing || self.edges }
@@ -150,7 +163,7 @@ impl Membership {
 mod tests {
     use super::*;
 
-    const FRESH: Membership = Membership { born: false, spent: false, children: 0, editing: false, edges: false };
+    const FRESH: Membership = Membership { born: false, spent: false, children: 0, editing: false, edges: false, closed: false };
 
     #[test]
     fn a_spent_id_is_never_borne_and_takes_no_child() {
@@ -165,6 +178,18 @@ mod tests {
             assert_eq!(Membership { born, spent: true, ..FRESH }.join(), Joining::Spent);
         }
         assert_eq!(Membership { children: u64::MAX, ..FRESH }.join(), Joining::Full);
+    }
+
+    #[test]
+    fn a_register_closes_only_when_nothing_links_to_it_and_then_takes_no_child() {
+        assert!(FRESH.admits() && FRESH.closes());
+        for held in [Membership { children: 1, ..FRESH }, Membership { editing: true, ..FRESH }, Membership { edges: true, ..FRESH }] {
+            assert!(held.admits() && !held.closes());
+        }
+        for over in [Membership { closed: true, ..FRESH }, Membership { spent: true, ..FRESH }] {
+            assert!(!over.admits() && over.closes());
+        }
+        assert_eq!(Membership { closed: true, ..FRESH }.end(), Ending::End, "a closed database still has to end");
     }
 
     #[test]

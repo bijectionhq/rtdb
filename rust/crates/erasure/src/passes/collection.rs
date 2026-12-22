@@ -2973,8 +2973,9 @@ impl Reclamation<'_> {
         }
         let mut listed = inventory.objects_and_claims;
         let mut patches = BTreeSet::new();
-        // A descendant can read the erase ledger and progress through the lineage's live fork edges.
-        let mut ledger_kept = self.has_lineage_holds(db_id).await?;
+        // A descendant can read the erase ledger and progress through the lineage's live fork edges. A birth attempt that
+        // outlived its edge can still link one, so the database is closed to children before the first of these objects goes.
+        let mut ledger_kept = self.has_lineage_holds(db_id).await? || !lineage::close_to_children(store, db_id).await?;
         if !ledger_kept {
             // A declared loss's successor patches the files of forks taken before the loss, which are no children of its
             // own. Such a fork follows its patches only while it stays linked to the lost database, and a kept patch

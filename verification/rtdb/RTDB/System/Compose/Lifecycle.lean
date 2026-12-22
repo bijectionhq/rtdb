@@ -25,7 +25,8 @@ Each guard is needed. `a_forgotten_id_is_born_again` deletes the register of an 
 together. That an entry of an unspent child is exact is by reading `finish_child_edit`: it writes the entry before the link
 is finished and deletes it before the unlink is. A `promise` reads its child earlier than it writes, so it is allowed for
 a child that has ended since. An unlink starts for a child read unspent. The model
-leaves that out, which only allows more runs. The premises are a compare-and-swap that loses to any other write of the register and a fresh
+leaves that out, which only allows more runs. So does the closing of a database to children, which only refuses links and
+edges (`RTDB.Erase.ClosedLineage`). The premises are a compare-and-swap that loses to any other write of the register and a fresh
 id for each edit (`refused ≠ some id`). `Manifest::swap` is the one write of a register, and each write carries a fresh
 id, so no two revisions have the same bytes. That each closure given to `edit` is the step named here is by reading.
 -/

@@ -148,6 +148,9 @@ pub struct Lineage {
     unlink_refused: Option<Uuid>,
     #[serde(rename = "placed_ever", default, skip_serializing_if = "std::ops::Not::not")]
     placed_ever: bool,
+    /// No further child joins and no edge opens ([`close_to_children`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    closed: bool,
 }
 
 impl Lineage {
@@ -165,6 +168,7 @@ impl Lineage {
         Membership {
             born: self.born_of.is_some(), spent: self.unlinked, children: self.live_children,
             editing: self.child_edit.is_some(), edges: !self.edges.is_empty(),
+            closed: self.closed,
         }
     }
 
@@ -314,7 +318,7 @@ pub async fn open_birth_edge(
     let child = edge_key(child);
     let owner = EdgeOwner::BirthAttempt { attempt, expires_at };
     edit(store, parent, |lineage| {
-        if lineage.unlinked { return Err(unlinked()); }
+        if !lineage.membership().admits() { return Err(unlinked()); }
         if let Some(existing) = lineage.edges.get_mut(&child) {
             let EdgeOwner::BirthAttempt { attempt: current, .. } = existing.owner;
             if current == attempt { return Ok(false); }
@@ -888,7 +892,13 @@ async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<(
             Bearing::Record => { lineage.born_of = Some(born); Ok(true) }
         }
     }).await?;
-    change_child(store, accepted.database, child, ChildChange::Link(accepted)).await.map(drop)
+    let linked = change_child(store, accepted.database, child, ChildChange::Link(accepted)).await.map(drop);
+    // A closed parent never linked this child and never will, so the birth is over. Its catalog reference would otherwise
+    // keep the parent's files for a child that nothing bears.
+    if let Err(refused) = &linked && refused.code == crate::errors::LINEAGE_UNLINKED && lineage(store, accepted.database).await?.closed {
+        forget_child(store, accepted.database, child).await?;
+    }
+    linked
 }
 
 fn parent_conflict() -> Anomaly {
@@ -908,6 +918,24 @@ fn unlinked() -> Anomaly {
 /// before that one joined, and has to wait for it.
 pub async fn forget_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<bool> {
     change_child(store, parent, child, ChildChange::Unlink).await
+}
+
+/// Closes `database` to every further child and fork edge, unless something is linked to it. Answers whether it is closed,
+/// which lasts.
+/// The disposal calls it before it deletes the first object of the erase ledger. A child reads its ancestors' ledgers, so
+/// one that a stalled attempt linked during or after that deletion could read a row whose erase is no longer listed. The
+/// link and this are writes of one register: either the child is counted first and the ledger stays, or it is refused.
+pub async fn close_to_children(store: &UnitStore, database: Uuid) -> Result<bool> {
+    settle_child_edit(store, database).await?;
+    let mut closed = false;
+    edit(store, database, |lineage| {
+        let found = lineage.membership();
+        closed = found.closes();
+        let closes = closed && found.admits();
+        lineage.closed |= closes;
+        Ok(closes)
+    }).await?;
+    Ok(closed)
 }
 
 /// Spends the id of a database whose disposal found nothing linked to it, before its keys go: from here no child joins it
@@ -992,6 +1020,7 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
             ChildChange::Link(born) => {
                 if born.database != parent || !recorded.joins(born) { return Err(unlinked()); }
                 if !present {
+                    if !current.membership().admits() { return Err(unlinked()); }
                     current.live_children = match current.membership().join() {
                         Joining::Join(children) => children,
                         Joining::Spent => return Err(unlinked()),
@@ -1830,6 +1859,44 @@ mod tests {
         let recorded = lineage(&store, parent).await.unwrap();
         assert_eq!((recorded.live_children, recorded.child_edit), (1, None));
         assert_eq!(children(&store, parent).await.unwrap(), BTreeSet::from([sibling]));
+    }
+
+    /// Unrun. A disposal closes its database before it deletes the erase ledger that a child would read.
+    #[tokio::test]
+    async fn a_closed_database_takes_no_child_and_no_edge_and_one_with_a_child_is_never_closed() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, child, late, attempt] = [1, 2, 3, 4].map(Uuid::from_u128);
+        record_child(&store, parent, child, FORK, None).await.unwrap();
+        assert!(!close_to_children(&store, parent).await.unwrap(), "a linked child holds it open");
+        assert!(forget_child(&store, parent, child).await.unwrap());
+        open_birth_edge(&store, parent, late, 7, attempt, 9, None).await.unwrap();
+        assert!(!close_to_children(&store, parent).await.unwrap(), "an open edge holds it open");
+        close_edge(&store, parent, late).await.unwrap();
+        reference_birth_root(&store, parent, late, 7, [9; 32]).await.unwrap();
+
+        assert!(close_to_children(&store, parent).await.unwrap());
+        assert!(close_to_children(&store, parent).await.unwrap(), "a retried disposal finds its own mark");
+        for refused in [
+            open_birth_edge(&store, parent, late, 7, attempt, 9, None).await.unwrap_err(),
+            record_child(&store, parent, late, FORK, None).await.unwrap_err(),
+        ] {
+            assert_eq!(refused.code, crate::errors::LINEAGE_UNLINKED);
+        }
+        assert!(!has_child(&store, parent, late).await.unwrap());
+        assert_eq!(lineage(&store, parent).await.unwrap().live_children, 0);
+        assert!(refuse_birth(&store, parent, late).await.unwrap(), "the refused child has ended, so its reference goes");
+        assert_eq!(birth_root_reference(&store, parent, late).await.unwrap(), None);
+        assert!(spend(&store, parent).await.unwrap());
+    }
+
+    /// Unrun. The link and the closing meet on one register, so exactly one of them wins.
+    #[tokio::test]
+    async fn a_link_that_races_the_closing_is_counted_or_refused() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, child] = [1, 2].map(Uuid::from_u128);
+        let (closed, linked) = futures::join!(close_to_children(&store, parent), record_child(&store, parent, child, FORK, None));
+        assert_ne!(closed.unwrap(), linked.is_ok());
+        assert_eq!(has_child(&store, parent, child).await.unwrap(), linked.is_ok());
     }
 
     /// Unrun. One helper finds the child held and stops. The child is free by the time another helper looks.
