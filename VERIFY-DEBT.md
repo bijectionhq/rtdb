@@ -2171,3 +2171,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `segment_collection` (baseline + stored_unvalidated, stored_refuses_consistent), Lean `RTDB.System.Multi.NativeOpening`, `cargo test --locked -p rtdb-reclaim-ledger`.
 - verify(query): add the relational reference of the query core (Lean RTDB.Query.Relational).
   Owes `lake build RTDB.Query.Relational` and `RTDB.Query.All` in verification/rtdb (risks: `decide` over the local `forallTruth` instance, `simp_all` in `select_conj`, `omega` after `simp` in `select_partition`, `select_cross` simp order). Nothing was built.
+- fix(writer): an anchored status reports a key still being decided as pending. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-writer`, including `every_status_reports_a_key_still_being_decided_as_pending`, and the `window-pending`, `multi-replay` and `anchored-receipts` shell gates with their mutants.

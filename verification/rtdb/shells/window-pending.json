@@ -131,7 +131,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "pending identity includes the receipt namespace and key": "let namespace = scope\\.map\\(\\|scope\\| scope\\.receipt_namespace\\);\\s*let deciding = self\\.database\\.seat\\.phase\\.serving\\(\\)\\s*\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&TxKey \\{ namespace, key: key\\.clone\\(\\) \\}\\)\\);\\s*self\\.durable_lookup\\(BTreeSet::new\\(\\), \\|state, set\\| inquiry::answer\\(\\s*deciding, state, &namespace, \\(set, key\\),\\s*\\|state, namespace, \\(set, key\\)\\| state\\.tx_status\\(set, key, \\*namespace\\),\\s*\\|\\| Err\\(crate::speculation::pending_error\\(\\)\\),"
+        "pending identity includes the receipt namespace and key": "let namespace = scope\\.map\\(\\|scope\\| scope\\.receipt_namespace\\);\\s*let applied = self\\.database\\.applied_prefix\\(\\);\\s*let deciding = self\\.is_deciding\\(namespace, key\\);\\s*let found = self\\.durable_lookup\\(BTreeSet::new\\(\\), \\|state, set\\| inquiry::answer\\(\\s*deciding, state, &namespace, \\(set, key\\),\\s*\\|state, namespace, \\(set, key\\)\\| state\\.tx_status\\(set, key, \\*namespace\\),\\s*\\|\\| Err\\(crate::speculation::pending_error\\(\\)\\),\\s*\\)\\)\\.await[\\s\\S]*?fn is_deciding\\(&self, namespace: Option<\\[u8; 32\\]>, key: &rtdb_value::retry_identity::RetryIdentity\\) -> bool \\{\\s*self\\.database\\.seat\\.phase\\.serving\\(\\)\\s*\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&TxKey \\{ namespace, key: key\\.clone\\(\\) \\}\\)\\)"
       }
     },
     {

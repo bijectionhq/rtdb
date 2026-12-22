@@ -1736,6 +1736,36 @@ async fn maintenance_reopens_after_each_control_and_speculative_write_lands() {
     assert!(db.flush_read().job_root().is_none());
 }
 
+/// The durable state cannot name a write that is still being decided. A status that missed there would call it unknown to
+/// the log while its row may already be stored.
+#[tokio::test]
+async fn every_status_reports_a_key_still_being_decided_as_pending() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut db = cell.writer(DATABASE, 1).await;
+    let epoch = db.settled_prefix().unwrap().authority;
+    let request = put(1, 1, "deciding");
+    let Planned::Append(write) = db.writes().decide_one(
+        &request, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE,
+    ).await.unwrap() else { panic!("expected a fresh decision") };
+    let queries = || [ReceiptMatch::Key, ReceiptMatch::AdapterFingerprint([7; 32])];
+    for wanted in queries() {
+        let error = db.writes().anchored_receipt(&request.key, None, Place::Home, wanted).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::TRANSACTION_PENDING);
+    }
+    db.writes().commit_one(epoch, write).await.unwrap();
+    for wanted in queries() {
+        if let Err(error) = db.writes().anchored_receipt(&request.key, None, Place::Home, wanted).await {
+            assert_ne!(error.code, crate::errors::TRANSACTION_PENDING);
+        }
+    }
+    assert!(db.writes().tx_status(&request.key).await.unwrap().replayed);
+}
+
 #[tokio::test]
 async fn a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_withdrawal() {
     use crate::test_support::{Cell, DATABASE};

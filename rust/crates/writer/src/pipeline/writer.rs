@@ -3086,6 +3086,7 @@ impl Writes<'_> {
             return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }
         let current = self.database.refresh_receipts().await?;
+        if self.database.write_view().is_deciding(namespace, key) { return Err(crate::speculation::pending_error()); }
         // Only a live key needs the point read. A failed refresh cannot certify even expiry.
         let applied = self.database.applied_prefix();
         let found = self.database.write_view()
@@ -3482,14 +3483,19 @@ impl WriteView<'_> {
     pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Recorded<Result<Receipt>> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let applied = self.database.applied_prefix();
-        let deciding = self.database.seat.phase.serving()
-            .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }));
+        let deciding = self.is_deciding(namespace, key);
         let found = self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(
             deciding, state, &namespace, (set, key),
             |state, namespace, (set, key)| state.tx_status(set, key, *namespace),
             || Err(crate::speculation::pending_error()),
         )).await.map(|(receipt, _)| receipt);
         Recorded::at(applied, found)
+    }
+
+    /// Whether this serving writer is still deciding the key, at any anchor. A lookup of the durable state cannot say.
+    fn is_deciding(&self, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> bool {
+        self.database.seat.phase.serving()
+            .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }))
     }
 
     pub(super) async fn project_receipt(
