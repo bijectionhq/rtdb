@@ -101,7 +101,7 @@ These names come from the current area manifests and their matching equivalence 
 | `register_edit` | `link_cuts_kept` |
 | `codec` | `link_supported_codec` |
 | `compaction_heap` | `link_all_heads` |
-| `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon` |
+| `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon`, `link_balanced` |
 | `contributor_page` | `link_initial`, `link_through`, `link_progress`, `link_spend` |
 | `dated_file` | `link_meets` |
 | `fold` | `link_may_acknowledge`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_readiness_code`, `link_following`, `link_admits_checkpoint`, `link_admits_entry`, `link_admits_page_position`, `link_page_limit`, `link_page_start`, `link_observed_head`, `link_retained_span`, `link_retained_next`, `link_retained_retry`, `link_deliver`, `link_resume`, `link_anchor_matches`, `link_after_page`, `link_after_trim` |

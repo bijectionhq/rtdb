@@ -114,14 +114,14 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         (TableRef::new("public", "docs"), RecencyMode::Partition),
     ] {
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-        let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+        let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
         let job = CompactionJob {
             table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
             absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
         };
         let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
-        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
         let [current] = output.as_slice() else { panic!("expected one current output") };
         let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
         let [page] = pages.batches.as_slice() else { panic!("expected one page") };
@@ -170,7 +170,7 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
         source_precedence: vec![0],
     };
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32] }];
+    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32], rows: Some(rows.len() as u64) }];
     let mut job = CompactionJob {
         table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -184,7 +184,7 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
         positions: EventPositionLayout::from_schema(batch.schema_ref()), redacted_leg: false,
     };
     let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
-    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
     let [current] = output.as_slice() else { panic!("expected one current output") };
     let MergePages::Retained(pages) = &current.pages else { return Ok(Vec::new()) };
     let mut events = Vec::new();
@@ -263,7 +263,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     // Pass 1: erasure redacts both receipts while floor < 100; bounded row keeps its `_retry_horizon`.
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32] }];
+    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32], rows: None }];
     let job = CompactionJob {
         table: table.clone(), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -276,7 +276,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         positions: EventPositionLayout::Positioned, redacted_leg: false,
     }.with_unit_redaction(&job);
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-    let redacted_out = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
+    let redacted_out = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
     let redacted_normalized = redacted_out.into_iter().next().unwrap()
         .finish(&memory, &CancellationToken::new())?
         .normalize(&table, &MergeConfig::default(), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
@@ -289,7 +289,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     // Pass 2: once witnessed floor reaches 100, the redacted bounded receipt reclaims while the redacted perpetual stays.
     let data2 = PrimaryReader { _opening: memory.reserve(redacted_bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&redacted_bytes), None)?) };
-    let mut inputs2 = vec![InputSegment { data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32] }];
+    let mut inputs2 = vec![InputSegment { data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32], rows: None }];
     let job2 = CompactionJob {
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: inputs2[0].key.clone().with_epoch(1), recency_mode: RecencyMode::Preserve,
@@ -302,7 +302,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         positions: EventPositionLayout::Positioned, redacted_leg: true,
     };
     let initial2 = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema2);
-    let reclaimed_out = compactor.merge_tasks(&job2, &mut inputs2, &plan, initial2, None, &CancellationToken::new()).await?;
+    let reclaimed_out = compactor.merge_tasks(&job2, &mut inputs2, &plan, initial2, None, &CancellationToken::new()).await?.outputs;
     let reclaimed_normalized = reclaimed_out.into_iter().next().unwrap()
         .finish(&memory, &CancellationToken::new())?
         .normalize(&table, &MergeConfig::default(), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
@@ -366,7 +366,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
     let erased = Arc::new(erased);
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
     let job = CompactionJob {
         table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -379,7 +379,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     }.with_unit_redaction(&job);
     let mut initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     initial.start_spill(&memory, &cancellation)?;
-    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?;
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
     let current = current.finish(&memory, &cancellation)?;
     let normalized = current.normalize(&job.table, &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
@@ -455,14 +455,14 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
     assert!(input.admitted() < Version(5), "the input is tainted by the erase");
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
     let job = CompactionJob {
         table, base: Version(5), inputs: vec![input], part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
         absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, retry_floor: None, mask: Some(Arc::new(erased)), purge: None,
     };
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
     let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
     let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
@@ -934,7 +934,7 @@ fn unique_ordered_l0_events_keep_their_original_intervals() {
     };
     let mut input = page(&[event(1, 10, 20), event(2, 20, 30)]);
     assert!(!needs_same_time_resolution(&input));
-    let (resolved, _charges) = resolve_same_time(&input, &MemoryBudget::new(1 << 20)).unwrap();
+    let (resolved, _charges) = resolve_same_time(&input, &MemoryBudget::new(1 << 20), &mut Tally::default()).unwrap();
     assert_eq!(
         input.iter().map(EncodedEvent::header).collect::<Vec<_>>(),
         resolved.iter().map(EncodedEvent::header).collect::<Vec<_>>(),
@@ -1479,7 +1479,7 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
     });
     let fields = StructFields::from([("value".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))]);
     let input = EventBatch::new(build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
-    let (surviving, _charges) = resolve_same_time(&input.page_events().unwrap(), &memory).unwrap();
+    let (surviving, _charges) = resolve_same_time(&input.page_events().unwrap(), &memory, &mut Tally::default()).unwrap();
     assert_eq!(surviving.iter().map(EncodedEvent::header).collect::<Vec<_>>(), events.map(|event| event.header()));
 }
 
@@ -1694,7 +1694,7 @@ fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time()
             }).collect();
             let input = build_event_batch(&commands, Some(fields.clone()), None).unwrap();
             let input = EventBatch::new(input).unwrap().page_events().unwrap();
-            let (resolved, charges) = resolve_same_time(&input, &memory).unwrap();
+            let (resolved, charges) = resolve_same_time(&input, &memory, &mut Tally::default()).unwrap();
 
             for instant in -1..=4 {
                 let expected = commands.iter().find(|row| contains(row.valid_time, instant)).map(|row| match &row.operation {
@@ -1732,12 +1732,12 @@ fn same_time_compaction_resolves_a_lone_event_with_only_its_output_row() {
     }]);
     let output = row_bytes(&input[0]).unwrap() * 2;
     let memory = MemoryBudget::new(output - 1);
-    let error = resolve_same_time(&input, &memory).err().unwrap();
+    let error = resolve_same_time(&input, &memory, &mut Tally::default()).err().unwrap();
     assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.used_bytes(), 0);
 
     let memory = MemoryBudget::new(output);
-    let (rows, charges) = resolve_same_time(&input, &memory).unwrap();
+    let (rows, charges) = resolve_same_time(&input, &memory, &mut Tally::default()).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].header(), input[0].header());
     assert_eq!(memory.used_bytes(), output);
@@ -1762,7 +1762,7 @@ fn same_time_compaction_admits_the_ceiling_before_cloning_a_second_events_row() 
     let output = row_bytes(&input[0]).unwrap() * 2;
     let limit = output + ceiling - 1;
     let memory = MemoryBudget::new(limit);
-    let error = resolve_same_time(&input, &memory).err().unwrap();
+    let error = resolve_same_time(&input, &memory, &mut Tally::default()).err().unwrap();
     let expected = format!("Cannot reserve {ceiling} bytes from budget {limit} with {output} retained");
     assert_eq!(error.message.as_deref(), Some(expected.as_str()));
     assert_eq!(memory.used_bytes(), 0);
@@ -1963,6 +1963,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         cap: None,
         owned: None,
         data_digest: [1; 32],
+        rows: None,
     };
     let seg_arrow = InputSegment {
         key: TrieKey::new(1, Some(old_day), Vec::new(), Version(2))?,
@@ -1973,6 +1974,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         cap: None,
         owned: None,
         data_digest: [2; 32],
+        rows: None,
     };
     let mut inputs = vec![seg_parquet, seg_arrow];
     let plan = MergePlan {
@@ -2024,7 +2026,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         assert_eq!(target.row_group_rows, expected_rg_rows);
 
         let initial = MergeOutput::pending(spill_region(u64::MAX), Some(old_day), &[], schema.clone());
-        let mut outputs = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?;
+        let mut outputs = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
         assert_eq!(outputs.len(), 1);
         let merged = outputs.pop().unwrap().finish(&memory, &cancellation)?;
         let normalized = merged.normalize_with_target(&table, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;

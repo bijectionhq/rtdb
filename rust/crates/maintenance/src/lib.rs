@@ -50,6 +50,10 @@ fn invalid(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(rtdb_unit_store::errors::INVALID_STATE, message.to_string())
 }
 
+fn unaccounted(message: String) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(errors::UNACCOUNTED, message)
+}
+
 fn closed() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(rtdb_unit_store::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")
 }

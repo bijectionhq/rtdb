@@ -28,6 +28,8 @@ pub(super) struct InputSegment {
     pub(super) cap: Option<ForkCap>,
     pub(super) owned: Option<Arc<rtdb_domain::cell::CellMask>>,
     pub(super) data_digest: [u8; 32],
+    /// The rows the file records that it holds.
+    pub(super) rows: Option<u64>,
 }
 
 impl InputSegment {

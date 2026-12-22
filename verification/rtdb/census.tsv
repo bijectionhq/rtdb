@@ -1417,6 +1417,7 @@ rust/crates/log/src/writer_seal/codec.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	pa
 rust/crates/log/tests/r88.rs	rust/crates/log	test	13	0	0	0	0	0	13	-
 rust/crates/log/tests/recording_keeper.rs	rust/crates/log	test	8	0	0	0	0	0	8	-
 rust/crates/maintenance/src/allocation.rs	rust/crates/maintenance	kernel	1	0	0	0	0	1	0	-
+rust/crates/maintenance/src/compact/account.rs	rust/crates/maintenance	kernel	3	3	0	0	0	0	0	compaction_step
 rust/crates/maintenance/src/compact/cold_tier.rs	rust/crates/maintenance	kernel+test	49	0	0	6	0	29	14	-
 rust/crates/maintenance/src/compact/decision_step.rs	rust/crates/maintenance	kernel	9	6	0	0	0	3	0	compaction_step
 rust/crates/maintenance/src/compact/decision_step/differential.rs	rust/crates/maintenance	test	3	0	0	0	0	0	3	-

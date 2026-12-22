@@ -20,14 +20,14 @@ use rtdb_value::id::{Iid, StatsSeed};
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
 use rtdb_unit_store::allocation::ObjectAllocator;
-use crate::{CompactionJob, RecencyMode, merge::{MergeOutput, SegmentCompactor, layout::Normalized}};
+use crate::{CompactionJob, RecencyMode, merge::{Merged, SegmentCompactor, layout::Normalized}};
 
 impl SegmentCompactor {
     pub(crate) async fn publish_outputs(
         &self,
         job: &CompactionJob,
         entry: &TableEntry,
-        outputs: Vec<MergeOutput>,
+        merged: Merged,
         stats_seed: StatsSeed,
         cancellation: &CancellationToken,
     ) -> Result<PublishRecord> {
@@ -35,6 +35,11 @@ impl SegmentCompactor {
             RecencyMode::Partition => None,
             RecencyMode::Preserve => job.output.recency(),
         };
+        let Merged { outputs, accounted } = merged;
+        let written: usize = outputs.iter().flat_map(|output| &output.leaves).map(|leaf| leaf.rows).sum();
+        if !accounted.covers(job.inputs.len() as u64, written as u64) {
+            return Err(crate::unaccounted(format!("A rewrite of {} inputs writes {written} rows and accounts for {accounted:?}", job.inputs.len())));
+        }
         let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
         // A file emptied by the system-time horizon or receipt reclamation is dropped rather than published,
         // or the next plan would offer it again.

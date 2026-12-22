@@ -215,6 +215,7 @@ rust/crates/log/src/segment_log/retained.rs	fold	verus	keep	r-w2-fold	Caller of 
 rust/crates/log/src/segment_log/scan.rs	fold	verus	keep	r-w2-fold	Caller of bounded page requests, admission, record delivery and maximum evidence retention in the ordered stream	design	active
 rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
+rust/crates/maintenance/src/compact/account.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (nothing_lost, a_lost_row_is_seen, an_unexplained_row_is_seen): a rewrite publishes only when each row it read is in its outputs or left out for a reason its job was granted (link compaction_step) [spec/compaction.allium]	design	active
 rust/crates/maintenance/src/compact/kept_date.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
@@ -1762,6 +1763,7 @@ verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean	-	lean	keep	r-w5-compac
 verification/rtdb/RTDB/Repr/Layout/WirePaths.lean	-	lean	keep	r-w5-compaction	RTDB.Repr.Layout.WirePaths (nibbles_reconstruct_a_byte, nibble_depth_matches_byte_depth) [spec/ordered-index.allium; rtdb-index]	design	active
 verification/rtdb/RTDB/Repr/Layout.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Layout import composition [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Lookup.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Lookup (filter_no_false_negative, lookup_mem_iff) [spec/catalog.allium; rtdb-fold-persisted]	design	active
+verification/rtdb/RTDB/Repr/Account.lean	-	lean	keep	r-w5-compaction	RTDB.Repr.Account (nothing_lost, a_lost_row_is_seen, an_unexplained_row_is_seen): a rewrite publishes only when each row it read is in its outputs or left out for a reason its job was granted (link compaction_step) [spec/compaction.allium]	design	active
 verification/rtdb/RTDB/Repr/Merge.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Merge (clipped_writes_cover_exactly_unblocked_points, clipped_write_is_disjoint) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/OrderedPack.lean	-	lean	keep	r-w2-fold	RTDB.Repr.OrderedPack (checked_chain_tiles, endpoints_ordered) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/PointTrace.lean	-	lean	keep	r-w2-fold	RTDB.Repr.PointTrace (SamePoint.trans, SameInContext.refl) [spec/catalog.allium; rtdb-fold-persisted]	design	active

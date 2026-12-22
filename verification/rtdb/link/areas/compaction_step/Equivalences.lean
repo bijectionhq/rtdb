@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Repr.Account
 import RTDB.Repr.Exec.MergeStream
 import RTDB.Repr.Merge
 
@@ -34,7 +35,14 @@ theorem link_precedes (leftIid : Nat) (leftSystem : Int) (leftOrdinal : Nat) (le
   simp only [precedes, RTDB.Repr.keyFieldsBefore, RTDB.Repr.Prec.before, RTDB.Repr.Prec.mk.injEq,
     eq_comm (a := rightSystem), and_or_left, and_assoc, or_assoc] <;> rfl
 
+/-- `account::balanced`, the count `Accounted::settle` checks, is `Account.balanced`. -/
+theorem link_balanced (read split kept capped unowned overwritten expired masked marked superseded : Int) :
+    balanced read split kept capped unowned overwritten expired masked marked superseded ↔
+      RTDB.Repr.Account.balanced read split kept capped unowned overwritten expired masked marked superseded := by
+  rfl
+
 #print axioms link_earlier
+#print axioms link_balanced
 #print axioms link_below_erase_position
 #print axioms link_cell_closed_by_horizon
 #print axioms link_marker_may_elide

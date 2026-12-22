@@ -19,7 +19,7 @@ use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{CompactionJob, RecencyMode, SnapshotSource};
-use crate::compact::{key::same_time_key, step::{MergeStep, needs_same_time_resolution, resolve_same_time}};
+use crate::compact::{account::{Accounted, Grants, Tally}, key::same_time_key, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, primary_data_budget};
 use input_io::{InputMetadata, InputSegment, RETAINED_INPUT_METADATA_BYTES, decoded_bound, open_metadata};
@@ -171,6 +171,12 @@ struct RetainedPages {
     bytes: usize,
 }
 
+/// The outputs of a merge, and the account of the rows of every input ([`crate::compact::account`]).
+pub(crate) struct Merged {
+    pub(crate) outputs: Vec<MergeOutput>,
+    pub(crate) accounted: Accounted,
+}
+
 struct MergePlan {
     tasks: Vec<planner::Task>,
     source_precedence: Vec<usize>,
@@ -218,7 +224,7 @@ impl SegmentCompactor {
         };
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
         let basis = snapshot.snapshot();
-        let outputs = loop {
+        let merged = loop {
             let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
             match self.merge_inputs(job, &basis, label_column.as_deref(), &spill, &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted))
@@ -233,11 +239,11 @@ impl SegmentCompactor {
         if rtdb_effects::buggify!("maintenance.merge.yield_before_publish", 120_000) {
             self.monotonic.yield_now().await;
         }
-        self.publish_outputs(job, &entry, outputs, basis.stats_seed(), cancellation).await
+        self.publish_outputs(job, &entry, merged, basis.stats_seed(), cancellation).await
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,
-        retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
+        retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Merged> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
         for input in &job.inputs {
@@ -267,6 +273,7 @@ impl SegmentCompactor {
             let data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await?;
             inputs.push(InputSegment {
                 key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
+                rows: input.trie().metadata.as_ref().and_then(|metadata| metadata.row_count).and_then(|rows| u64::try_from(rows).ok()),
             });
         }
         let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
@@ -347,33 +354,41 @@ impl SegmentCompactor {
 
     fn masked_page(
         &self, job: &CompactionJob, input: &mut InputSegment, page: usize, path: &[u8],
-        positions: EventPositionLayout, charges: &mut Vec<Arc<MemoryReservation>>,
+        positions: EventPositionLayout, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let batch = read_event_page(&mut input.data.reader, page, &self.memory)?;
         let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
         let mut events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
+        // The task of another path takes the page's other rows.
+        events.retain(|event| planner::matches_path(event.iid, path));
+        tally.read += events.len() as u64;
         // A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
         // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
         // capped event.
         if let Some(cap) = input.cap {
+            let met = events.len();
             events = events.into_iter().filter_map(|event| cap.clip_page_event(event)).collect();
+            tally.capped += (met - events.len()) as u64;
         }
         // A masked input's rows outside its mask are another file's (SHARD-v2 R60 P1 §5): dropped before every
         // other rule, erases included, so the output carries no mask and no masked-out row needs an erase witness.
         if let Some(owned) = &input.owned {
+            let met = events.len();
             events.retain(|event| owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())));
+            tally.unowned += (met - events.len()) as u64;
         }
         if input.key.level() == 0 && needs_same_time_resolution(&events) {
-            let (resolved, reservations) = resolve_same_time(&events, &self.memory)?;
+            let (resolved, reservations) = resolve_same_time(&events, &self.memory, tally)?;
             events = resolved;
             charges.extend(reservations);
         }
-        events.retain(|event| planner::matches_path(event.iid, path));
+        let resolved = events.len();
         if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) {
             for event in &mut events {
                 event.retry_horizon = rtdb_fold_persisted::live::receipt_horizon(event)?;
             }
             rtdb_value::retry_identity::retain_unexpired(&mut events, job.retry_floor, |event| event.retry_horizon);
+            tally.expired += (resolved - events.len()) as u64;
         }
         if let Some(mask) = &job.mask {
             let mut retained = 0;
@@ -387,6 +402,7 @@ impl SegmentCompactor {
                 events.swap(row, retained);
                 retained += 1;
             }
+            tally.masked += (events.len() - retained) as u64;
             events.truncate(retained);
         }
         if positions == EventPositionLayout::Mixed {
@@ -399,11 +415,13 @@ impl SegmentCompactor {
     }
 
     async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut Vec<InputSegment>, plan: &MergePlan, initial: MergeOutput,
-        rebuild: Option<&OutputProjections<'_>>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
+        rebuild: Option<&OutputProjections<'_>>, cancellation: &CancellationToken) -> Result<Merged> {
         let historical_ceiling = initial.recency.map(|date| {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
         let mut outputs = vec![initial];
+        let mut tallies = vec![Tally::default(); inputs.len()];
+        let mut marker = false;
         let read_job = Arc::new(job.clone());
         for task in &plan.tasks {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -420,17 +438,20 @@ impl SegmentCompactor {
             let token = cancellation.clone();
             let (returned, result) = run_offloaded(self.monotonic.as_ref(), move || {
                 let mut charges = Vec::new();
+                let mut tallies = tallies;
                 let pages = requests.into_iter().map(|page| {
                     if token.is_cancelled() { return Err(crate::closed()); }
                     let input = &mut readers[page.segment];
-                    let events = executor.masked_page(&read_job, input, page.page, &path, positions, &mut charges)?;
+                    let events = executor.masked_page(&read_job, input, page.page, &path, positions, &mut charges, &mut tallies[page.segment])?;
                     Ok((page.segment, events))
                 }).collect::<Result<Vec<_>>>();
-                (readers, pages.map(|pages| (pages, charges)))
+                (readers, pages.map(|pages| (pages, charges, tallies)))
             }).await;
             *inputs = returned;
-            let (pages, _charges) = result?;
+            let (pages, _charges, read) = result?;
+            tallies = read;
             for (segment, events) in pages {
+                marker |= events.iter().any(|event| event.header().op == EventOp::Erase);
                 if job.recency_mode == RecencyMode::Partition || job.horizon.is_some() {
                     for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
                         if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
@@ -450,7 +471,13 @@ impl SegmentCompactor {
             let mut bucket_charges = Vec::new();
             while let Some((stream, row)) = heap.next() {
                 let event = &rows[stream].events[row];
-                let Some(recency) = step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)? else { continue; };
+                let tally = &mut tallies[task.pages[stream].segment];
+                let recency = match step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)? {
+                    Fate::Keep(recency) => recency,
+                    Fate::Marked => { tally.marked += 1; continue; }
+                    Fate::Superseded => { tally.superseded += 1; continue; }
+                };
+                tally.kept += 1;
                 let date = if job.recency_mode == RecencyMode::Partition {
                     historical_partition(recency, self.config.recency_partition)?
                 } else {
@@ -504,7 +531,15 @@ impl SegmentCompactor {
             }
             self.monotonic.yield_now().await;
         }
-        Ok(outputs)
+        let accounted = inputs.iter().zip(tallies).try_fold(Accounted::none(), |accounted, (input, tally)| {
+            let grants = Grants {
+                cap: input.cap.is_some(), cells: input.owned.is_some(), level_zero: input.key.level() == 0,
+                retry_floor: job.retry_floor.is_some(), mask: job.mask.is_some(), marker, horizon: job.horizon.is_some(),
+            };
+            accounted.settle(tally, grants, input.rows).ok_or_else(|| crate::unaccounted(
+                format!("A rewrite does not account for the rows of {}: {tally:?} under {grants:?}, of {:?} recorded", input.key, input.rows)))
+        })?;
+        Ok(Merged { outputs, accounted })
     }
 
     /// Pruning establishes a new history across the task's recency outputs.

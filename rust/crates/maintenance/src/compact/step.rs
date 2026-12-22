@@ -5,8 +5,19 @@ use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_value::{time::{EventOp, Interval}, id::Iid, error::Result, timestamp::Timestamp};
 
-use super::{decision_step::{Disposition, emission}, horizon_step::system_cell_closed};
+use super::{account::Tally, decision_step::{Disposition, emission}, horizon_step::system_cell_closed};
 use crate::merge::row_bytes;
+
+/// What a merge does with one event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fate {
+    /// It goes to an output, current until this instant.
+    Keep(Timestamp),
+    /// An erase the merge read covers it.
+    Marked,
+    /// Versions before the horizon superseded it whole.
+    Superseded,
+}
 
 pub(crate) struct MergeStep {
     states: EntityState<AdmittedPolygonCalculator>,
@@ -25,7 +36,7 @@ impl MergeStep {
         event: &PageEvent,
         same_time_erase: impl FnOnce() -> bool,
         memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<Timestamp>> {
+    ) -> Result<Fate> {
         let calculator = self.states.get(event.iid, || {
             AdmittedPolygonCalculator::new(None, Arc::clone(memory))
         });
@@ -38,7 +49,7 @@ impl MergeStep {
             Ok((polygon.recency(), superseded))
         })?
         else {
-            return Ok(None);
+            return Ok(Fate::Marked);
         };
         let marker = event.op == EventOp::Erase || same_time_erase();
         // A same-time cohort needs one output while file precedence resolves its operation order.
@@ -48,9 +59,9 @@ impl MergeStep {
         // The merge has no marker-elision authority. Its inputs already carry the applied lineage mask.
         let visible = (!superseded || marker).then_some(if marker { i64::MAX } else { recency.0 });
         Ok(match emission(event.op == EventOp::Erase, event.header().version().transaction_version().0, None, false, visible) {
-            Disposition::Current => Some(Timestamp::MAX),
-            Disposition::RouteAt(time) => Some(Timestamp(time)),
-            Disposition::MarkerBelow | Disposition::Masked | Disposition::Invisible => None,
+            Disposition::Current => Fate::Keep(Timestamp::MAX),
+            Disposition::RouteAt(time) => Fate::Keep(Timestamp(time)),
+            Disposition::MarkerBelow | Disposition::Masked | Disposition::Invisible => Fate::Superseded,
         })
     }
 }
@@ -88,9 +99,11 @@ pub(crate) fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
         })
 }
 
+/// `tally` counts the events that leave no row, and the rows an event leaves beyond its own.
 pub(crate) fn resolve_same_time(
     events: &[PageEvent],
     memory: &Arc<MemoryBudget>,
+    tally: &mut Tally,
 ) -> Result<(Vec<PageEvent>, Vec<Arc<MemoryReservation>>)> {
     let mut result = Vec::new();
     let mut charges = Vec::new();
@@ -102,6 +115,7 @@ pub(crate) fn resolve_same_time(
             erased: false,
         });
         if state.erased {
+            tally.marked += 1;
             continue;
         }
         let header = event.header();
@@ -124,6 +138,7 @@ pub(crate) fn resolve_same_time(
             result.push(marker);
             continue;
         }
+        let before = result.len();
         state.calculator.visit(&header, |polygon| {
             if header.position.is_some()
                 || header.commit_position != 0
@@ -155,6 +170,10 @@ pub(crate) fn resolve_same_time(
             }
             Ok(())
         })?;
+        match result.len() - before {
+            0 => tally.overwritten += 1,
+            rows => tally.split += rows as u64 - 1,
+        }
     }
     Ok((result, charges))
 }

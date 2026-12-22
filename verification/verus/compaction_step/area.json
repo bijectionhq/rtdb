@@ -1,6 +1,20 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers.",
-  "flags": ["--no-external-by-default", "--verify-module", "decision_step", "--verify-module", "horizon_step", "--verify-module", "kept_date", "--verify-module", "laws", "--rlimit", "40"],
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "decision_step",
+    "--verify-module",
+    "horizon_step",
+    "--verify-module",
+    "kept_date",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "account",
+    "--rlimit",
+    "40"
+  ],
   "required_functions": {
     "proof::decision_step::advance": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::erase_masks": "rust/crates/maintenance/src/compact/decision_step.rs",
@@ -12,99 +26,181 @@
     "proof::kept_date::KeptDate::bound": "rust/crates/maintenance/src/compact/kept_date.rs",
     "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
     "proof::laws::ordered_keys_are_transitive": "verification/verus/compaction_step/laws.rs",
-    "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs"
+    "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs",
+    "proof::account::Accounted::none": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Accounted::settle": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Accounted::covers": "rust/crates/maintenance/src/compact/account.rs"
   },
   "controls": {
     "copy_a_capped_date": {
       "defect": "A rewrite copies the date of a capped source, so a row the cap made current again is skipped past it.",
-      "mutate": [{
-        "file": "rust/crates/maintenance/src/compact/kept_date.rs",
-        "find": "    if !capped && bound <= output { Some(KeptDate { bound }) } else { None }",
-        "replace": "    if bound <= output { Some(KeptDate { bound }) } else { None }"
-      }],
-      "expect": [{
-        "file": "rust/crates/maintenance/src/compact/kept_date.rs",
-        "function": "kept",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/kept_date.rs",
+          "find": "    if !capped && bound <= output { Some(KeptDate { bound }) } else { None }",
+          "replace": "    if bound <= output { Some(KeptDate { bound }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/kept_date.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "drop_on_valid_time_end": {
       "defect": "A finite valid-time end is treated as system supersession.",
-      "mutate": [{
-        "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
-        "find": "    lower >= upper || (system_to < i64::MAX && system_to <= horizon)",
-        "replace": "    lower >= upper || (system_to.min(upper) <= horizon)"
-      }],
-      "expect": [{
-        "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
-        "function": "system_cell_closed",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "find": "    lower >= upper || (system_to < i64::MAX && system_to <= horizon)",
+          "replace": "    lower >= upper || (system_to.min(upper) <= horizon)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "function": "system_cell_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ignore_ordinal": {
       "defect": "Distinct same-time events ignore their ordinal when determining order.",
-      "mutate": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "find": "prior.2 > current.2",
-        "replace": "false"
-      }],
-      "expect": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "function": "advance",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "find": "prior.2 > current.2",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "accept_duplicate": {
       "defect": "Equal keys reuse the last fragment as a new occurrence.",
-      "mutate": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "find": "prior.3 < current.3",
-        "replace": "prior.3 <= current.3"
-      }],
-      "expect": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "function": "advance",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "find": "prior.3 < current.3",
+          "replace": "prior.3 <= current.3"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "route_erase_to_history": {
       "defect": "A retained erase can be placed in a historical output.",
-      "mutate": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "find": "return Disposition::Current;",
-        "replace": "return Disposition::RouteAt(0);"
-      }],
-      "expect": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "function": "emission",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "find": "return Disposition::Current;",
+          "replace": "return Disposition::RouteAt(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "function": "emission",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ignore_erase_before_bound": {
       "defect": "A bounded erase drops eligible rows at or above its exclusive history position.",
-      "mutate": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "find": "Some(bound) => position < bound,",
-        "replace": "Some(_) => true,"
-      }],
-      "expect": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "function": "erase_masks",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "find": "Some(bound) => position < bound,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "function": "erase_masks",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "retain_cell_at_floor": {
       "defect": "A cell ending at the floor is retained as visible.",
-      "mutate": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "find": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start < end",
-        "replace": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start <= end"
-      }],
-      "expect": [{
-        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "function": "retains_cell",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "find": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start < end",
+          "replace": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+          "function": "retains_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prune_without_a_horizon": {
+      "defect": "A superseded version is left out of a rewrite that has no horizon.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "find": "(tally.superseded == 0 || grants.horizon)",
+          "replace": "(tally.superseded == 0 || true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_a_row_for_no_reason": {
+      "defect": "A row read is neither kept nor left out for a reason.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "find": "met != tally.kept as u128 + left",
+          "replace": "met < tally.kept as u128 + left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_a_page": {
+      "defect": "A file records more rows than the rewrite read.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "find": "rows == tally.read",
+          "replace": "rows >= tally.read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

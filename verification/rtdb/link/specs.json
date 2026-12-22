@@ -218,6 +218,9 @@
     }
   },
   "compaction_step": {
+    "rust/crates/maintenance/src/compact/account.rs": {
+      "balanced": "RTDB.Repr.Account.balanced"
+    },
     "rust/crates/maintenance/src/compact/horizon_step.rs": {
       "cell_closed_by_horizon": "RTDB.Repr.Merge.closedByHorizon"
     },
