@@ -405,7 +405,7 @@ message FenceCensusMember {
   // True once a disposal bound its caller label but has not settled; a retry with the same label completes it.
   bool disposal_pending = 7;
   // Present while the member is suspended and waits for the decision of the owner of its legal holds. No other member
-  // waits for it.
+  // waits for it. It stays suspended as long as a hold stands, and drops with the call that carries the decision.
   FrozenFenceMember frozen = 8;
 }
 
@@ -460,7 +460,8 @@ message DisposeFenceRebuildMemberRequest {
   bytes database_id = 2;
   // Opaque caller label, 1 to 256 bytes, echoed by the receipt.
   bytes caller_label = 3;
-  // Absent in the call that freezes the member. The Drop records it, and a retry keeps the decision the first one recorded.
+  // Absent in the call that freezes the member. That call stops its writer, so never make it for a database that shall
+  // go on serving. The Drop records it, and a retry keeps the decision the first one recorded.
   rtdb.admission.v1.HoldDecision holds = 4;
   // The epoch of `frozen` in the member's answer. It comes with holds, and never without.
   uint64 frozen_writer_epoch = 5;

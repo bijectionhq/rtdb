@@ -1377,7 +1377,9 @@ The owner of the legal holds reads them after that, because the live writer coul
 The second call carries the decision and the frozen epoch, and every retry replays the scoped lifecycle Drop under the receipt key fixed by the rebuild, the database and the issuance of that order.
 A frozen member waits for its decision alone and `ReadFenceRebuild` shows it; the other members go on.
 If somebody resumes the member, the Drop is refused `WriterEpochStale`, and both calls are made again.
-A member that keeps a hold stays suspended until somebody resumes it.
+The first call starts a deletion, so it is never made for a database that shall go on serving: it stops the writer, and the disposal has no call that wakes it.
+A member that keeps a hold stays suspended, and is dropped once the hold has ended and the second call is made.
+An operator sees the wait in `ReadFenceRebuild`: `frozen` names the epoch and since when the member waits for a decision about its holds.
 A routed, unrouted or since-born member is dropped at its frozen writer epoch in the pool that routes it; an ended member records `AlreadyEnded`, also after a Drop refused as gone, but only when its head is ended; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
 The first receipt (`Disposed`) is retained with the census for the life of the Cell, and terminal disposal of the database removes only its directory entries.
 A retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
