@@ -1,18 +1,22 @@
 //! The one way to arm a due that follows its database.
 //!
 //! Only the node of the pool that holds a database's head can run such a due, and a caller can sit in another pool: a fork
-//! arms the erase of its ancestor. So the pool is never the caller's to choose. The due is written where the database's
-//! route names, and it counts as armed only when the route, read again after the write, is the same. A move retires its
+//! arms the erase of its ancestor. So the pool is never the caller's to choose. The due is armed where the database's
+//! route names, and it counts as armed only when the route, read again after that, is the same. A move retires its
 //! source's queue after it published the route, so it lists every due that was armed there
 //! (`RTDB.Erase.MovedCopies.Followed.an_armed_due_reaches_its_database`).
+//!
+//! A node writes its own pool's queue and asks a node of any other pool ([`PoolDues`]): the policy of a node grants it no
+//! other queue. A store without that port, as a test has it, writes them all.
 //!
 //! A write that was not confirmed can stay behind where its process stopped. The runner of that pool hands it over
 //! ([`crate::due_runner::DuePlace::Elsewhere`]).
 
-use rtdb_cell_records::records::RouteRecord;
+use rtdb_cell_records::records::RouteStamp;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
+use crate::asked_dues::{AskedDues, AskedWork, WORKS_PER_REQUEST};
 use crate::due_queue::{ArmSchedule, DueMarker, MarkerBody};
 use crate::due_store::DueStore;
 
@@ -20,6 +24,7 @@ use crate::due_store::DueStore;
 const PLACEMENTS: usize = 4;
 
 /// A due that follows its database, not yet armed. The pool of its marker is replaced by the database's.
+#[derive(Clone)]
 pub struct DatabaseDue {
     pub(crate) marker: DueMarker,
     pub(crate) body: MarkerBody,
@@ -37,33 +42,92 @@ impl DatabaseDue {
         Self { marker, body, schedule: ArmSchedule::Keep }
     }
 
+    /// The follow-up that an [`crate::due_queue::DueKind::AfterErase`] carries.
+    pub(crate) fn after_erase(&self) -> Result<crate::due::AfterErase> {
+        let invalid = || Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("{} carries no follow-up", self.marker.key()));
+        crate::due::AfterErase::decode_invitation(self.body.name().ok_or_else(invalid)?).ok().flatten().ok_or_else(invalid)
+    }
+
     /// An earlier time replaces the one that stands.
     pub(crate) fn advancing(self) -> Self { Self { schedule: ArmSchedule::Advance, ..self } }
 }
 
 impl DueStore {
-    /// Arms `dues`, all of one database, in the pool that its route in `cell` names, and answers that pool.
+    /// Arms `dues`, all of one database, in the pool that its route in `cell` names, and answers that pool. `asker` is the
+    /// database that the caller acts for: the same one, or a relative whose head this node's pool holds.
     ///
-    /// `unrouted` is the pool for a database without a route: one that is being born, or that ended. `None` refuses then.
+    /// A database without a route is being born or has ended. Its dues go to the pool that holds its head, and before it
+    /// has one to `unrouted`. `None` refuses then.
     /// An error says that nothing is armed for certain, so the caller still owes the dues. Arming them again arms the same.
-    pub async fn arm_database_dues(&self, cell: &Cell, unrouted: Option<&Pool>, dues: &[DatabaseDue]) -> Result<Pool> {
+    pub async fn arm_database_dues(&self, cell: &Cell, asker: Db, unrouted: Option<&Pool>, dues: &[DatabaseDue]) -> Result<Pool> {
         let db = one_database(dues)?;
-        let records = self.control_records();
-        let timers = self.timers();
-        let mut route = records.read_route(cell, db).await?.map(|route| route.value);
+        let mut placed = self.placed(cell, db, unrouted).await?;
         for _ in 0..PLACEMENTS {
-            let pool = match (&route, unrouted) {
-                (Some(route), _) => route.pool.clone(),
-                (None, Some(pool)) => pool.clone(),
-                (None, None) => return Err(unsettled(db)),
-            };
-            for due in dues { timers.arm_database_due(&pool, due).await?; }
-            let after = records.read_route(cell, db).await?.map(|route| route.value);
-            if after.as_ref().map(RouteRecord::stamp) == route.as_ref().map(RouteRecord::stamp) { return Ok(pool); }
-            route = after;
+            match self.peers() {
+                Some(peers) if peers.own() != (cell, &placed.pool) => {
+                    if peers.own().0 != cell {
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("{db} is of another cell")));
+                    }
+                    for asked in asked_dues(db, asker, dues)? { peers.ask(&placed.pool, &asked).await?; }
+                }
+                _ => self.write_dues(&placed.pool, dues).await?,
+            }
+            let after = self.placed(cell, db, unrouted).await?;
+            if after == placed { return Ok(placed.pool); }
+            placed = after;
         }
         Err(unsettled(db))
     }
+
+    /// Arms `dues`, all of one database, in `own`, the pool of this node, and nowhere else: a request from another pool is
+    /// never passed on. An error says that nothing is armed for certain.
+    pub async fn arm_asked_dues(&self, cell: &Cell, own: &Pool, dues: &[DatabaseDue]) -> Result<()> {
+        let db = one_database(dues)?;
+        let placed = self.placed(cell, db, None).await?;
+        if placed.pool != *own { return Err(unsettled(db)); }
+        self.write_dues(own, dues).await?;
+        if self.placed(cell, db, None).await? == placed { Ok(()) } else { Err(unsettled(db)) }
+    }
+
+    /// The pool that a due of `db` goes to: the one its route names, and without a route the one that holds its head.
+    /// `None` before the database has either, and for a store without peers, which reads no head.
+    pub async fn placed_pool(&self, cell: &Cell, db: Db) -> Result<Option<Pool>> {
+        if let Some(route) = self.control_records().read_route(cell, db).await? { return Ok(Some(route.value.pool)); }
+        match self.peers() {
+            Some(peers) if peers.own().0 == cell => peers.holder(db).await,
+            _ => Ok(None),
+        }
+    }
+
+    async fn write_dues(&self, pool: &Pool, dues: &[DatabaseDue]) -> Result<()> {
+        let timers = self.timers();
+        for due in dues { timers.arm_database_due(pool, due).await?; }
+        Ok(())
+    }
+
+    async fn placed(&self, cell: &Cell, db: Db, unrouted: Option<&Pool>) -> Result<Placed> {
+        if let Some(route) = self.control_records().read_route(cell, db).await? {
+            return Ok(Placed { pool: route.value.pool.clone(), route: Some(route.value.stamp()) });
+        }
+        let pool = self.placed_pool(cell, db).await?.or_else(|| unrouted.cloned()).ok_or_else(|| unsettled(db))?;
+        Ok(Placed { pool, route: None })
+    }
+}
+
+/// Where a database's dues go, and the route that said so.
+#[derive(PartialEq, Eq)]
+struct Placed {
+    pool: Pool,
+    route: Option<RouteStamp>,
+}
+
+/// The requests that ask for `dues`, each work once.
+fn asked_dues(database: Db, asker: Db, dues: &[DatabaseDue]) -> Result<Vec<AskedDues>> {
+    let mut works: Vec<AskedWork> = Vec::new();
+    for due in dues {
+        if let Some(work) = due.asked()? && !works.contains(&work) { works.push(work); }
+    }
+    Ok(works.chunks(WORKS_PER_REQUEST).map(|works| AskedDues { database, asker, works: works.to_vec() }).collect())
 }
 
 fn one_database(dues: &[DatabaseDue]) -> Result<Db> {
@@ -96,7 +160,7 @@ mod tests {
         let ancestor = Db(Uuid::from_u128(7));
         registers.control_records().publish_unnamed_route(&cell, &there, ancestor).await.unwrap();
         let reporter = CellDueReporter::new(registers.clone(), cell, here.clone(), "n");
-        reporter.arm_erase(ancestor.0).await.unwrap();
+        reporter.arm_erase(ancestor.0, Uuid::from_u128(8)).await.unwrap();
         let timers = registers.timers();
         assert_eq!(
             timers.markers_of(&there, &ancestor.to_string()).await.unwrap(),
@@ -115,7 +179,7 @@ mod tests {
         let awake = DueMarker::of_db(pool.clone(), 0, DueKind::Awake, db);
         registers.timers().arm(&awake, "n").await.unwrap();
         let mixed = [DatabaseDue::new(erasure, "n"), DatabaseDue::new(awake, "n")];
-        assert!(registers.arm_database_dues(&Cell::new("cell"), Some(&pool), &mixed).await.is_err());
+        assert!(registers.arm_database_dues(&Cell::new("cell"), db, Some(&pool), &mixed).await.is_err());
     }
 
     /// The route decides, whichever pool the caller sits in.
@@ -134,9 +198,9 @@ mod tests {
         ).await.unwrap() else { panic!("expected a selected move") };
         let due = [DatabaseDue::new(DueMarker::of_db(from.clone(), 0, DueKind::Collect, db), "n")];
         // Until the move publishes its route, the source accepts dues, and its retirement carries them over.
-        assert_eq!(registers.arm_database_dues(&cell, Some(&from), &due).await.unwrap(), from);
+        assert_eq!(registers.arm_database_dues(&cell, db, Some(&from), &due).await.unwrap(), from);
         records.publish_route_move(&cell, &from, db, &order).await.unwrap();
-        assert_eq!(registers.arm_database_dues(&cell, Some(&from), &due).await.unwrap(), to);
+        assert_eq!(registers.arm_database_dues(&cell, db, Some(&from), &due).await.unwrap(), to);
         assert!(registers.timers().armed(&DueMarker::of_db(to, 0, DueKind::Collect, db)).await.unwrap());
     }
 }

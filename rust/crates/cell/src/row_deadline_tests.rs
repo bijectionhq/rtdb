@@ -500,7 +500,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let payload = serde_json::to_string(&after).unwrap();
     let follow_up = DueMarker::after_erase(from.clone(), db, &after);
     let due = [rtdb_cell_due::database_dues::DatabaseDue::named(follow_up.clone(), "test", payload.clone())];
-    assert_eq!(registers.arm_database_dues(&cell_name, None, &due).await.unwrap(), from);
+    assert_eq!(registers.arm_database_dues(&cell_name, db, None, &due).await.unwrap(), from);
     assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
     assert!(destination.adopt(db, Some(&orders), from.clone(), &authority).await.is_err());
     assert_eq!(to_db.head().await.unwrap().pool, from_db.db.pool);
@@ -527,7 +527,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert!(matches!(first, LifecycleOutcome::Moved { .. }));
     assert_eq!(retry.unwrap(), first);
     assert_eq!(to_db.observe_head().await.unwrap().last_seal.0, head.version.0 + 2);
-    assert_eq!(timers.marker_name(&copied_follow_up).await.unwrap(), Some(payload));
+    assert!(!timers.armed(&copied_follow_up).await.unwrap(), "the adoption reads no queue of another pool");
     assert!(timers.due(&to, &staged.prefix(), pacing_millis(armed.at_micros), 8).await.unwrap().iter().any(|work| work.marker == staged));
     assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &ready)).await.unwrap());
     let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
@@ -537,10 +537,6 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert_eq!(registers.fired_dues().of_database(&to, db, 8).await.unwrap().len(), 1);
     assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap().is_some());
     assert!(!records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
-    let copied = timers.markers_of(&to, &db.to_string()).await.unwrap().into_iter()
-        .filter(|marker| matches!(marker.kind, rtdb_cell_due::due_queue::DueKind::AfterErase))
-        .collect::<Vec<_>>();
-    assert_eq!(copied, [copied_follow_up]);
     let reader = sealed_reader(&to, &to_log, cell.storage());
     let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
         crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), None, 4);
@@ -548,6 +544,11 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     for _ in 0..2 {
         source.mark_moved(db, Some(&orders), to.clone(), &authority).await.unwrap();
     }
+    let copied = timers.markers_of(&to, &db.to_string()).await.unwrap().into_iter()
+        .filter(|marker| matches!(marker.kind, rtdb_cell_due::due_queue::DueKind::AfterErase))
+        .collect::<Vec<_>>();
+    assert_eq!(copied, [copied_follow_up.clone()], "the source hands over what the head does not name");
+    assert_eq!(timers.marker_name(&copied_follow_up).await.unwrap(), Some(payload));
     let pending_before = pending().await.expect("expected the adopted database's Exact pending page");
     assert!(!pending_before.terminal);
     assert_eq!(opened_version(&pending_before), pending_before.cut);
@@ -569,7 +570,8 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     // Its two arms and its fired entry pass the check, and the look after the last write finds the move finished.
     let finished = FinishedAfter(std::sync::atomic::AtomicUsize::new(3));
     let stalled = rtdb_cell_due::selected_move::SelectedMove::new(&guard, &finished);
-    assert!(stage_move(&registers, &stalled, &to_db, stale, "late", &cell.memory).await.is_err());
+    let owed = rtdb_cell_due::due_runner::row_deadlines::OwedAtMove { roots: stale, set: Default::default(), index_stages: Vec::new() };
+    assert!(stage_move(&registers, &stalled, &to_db, &owed, "late", &cell.memory).await.is_err());
     assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &erased)).await.unwrap(), "the head names no such row");
     assert!(timers.armed(&staged).await.unwrap(), "a deadline that the head names keeps its timer");
     assert_eq!(registers.fired_dues().of_database(&to, db, 8).await.unwrap().len(), 1);

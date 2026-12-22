@@ -3,7 +3,7 @@
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use super::*;
-use rtdb_cell_due::due::{Disposition, DueSet};
+use rtdb_cell_due::due::Disposition;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
 use super::verbs::quarantined_during;
@@ -44,10 +44,11 @@ impl LifecycleActs {
         guard.check().await?;
         let version = source_version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
         let after = self.heads.derive(db, Disposition::Parked).await?;
-        let plan = SealPlan::bracketed(
-            &DueSet::empty(),
-            after,
+        // No cover: the route still names the source, so a report before the seal would arm in its queue. The selected move
+        // in the head stands for the dues until the adoption armed them here.
+        let plan = SealPlan::unbracketed(
             SealOp::Adopt { expected_version: source_version, from_pool: from_pool.clone(), authority: authority.clone() },
+            after,
             version,
         );
         let records = name.map(|name| PostSealRecord::Name(NameWrite::Adopt {

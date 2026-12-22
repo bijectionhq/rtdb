@@ -429,54 +429,49 @@ pub(crate) async fn report_due(
             registers.timers().arm(&marker, armed_by).await?;
         }
     }
-    if !followed.is_empty() { registers.arm_database_dues(cell, Some(pool), &followed).await?; }
+    if !followed.is_empty() { registers.arm_database_dues(cell, db, Some(pool), &followed).await?; }
     for purpose in &set.entries {
         match purpose {
-            DuePurpose::AfterErase(after) => arm_after_erase(registers, cell, pool, db, after, armed_by).await?,
-            DuePurpose::ScopeJob { due, at_micros } => arm_scope_job(registers, cell, pool, db, due, *at_micros, armed_by).await?,
+            DuePurpose::AfterErase(after) => arm_after_erase(registers, cell, pool, db, after, db, armed_by).await?,
+            DuePurpose::ScopeJob { due, at_micros } => arm_scope_job(registers, cell, pool, db, due, *at_micros, db, armed_by).await?,
             _ => {}
         }
     }
     registers.control_records().apply_due_report(pool, db, position, set).await
 }
 
-/// Arms `after`, a follow-up the erase of `issuer` owes, as one item keyed by the erase, what is owed, the owner and the
-/// placement version, its payload in the body (SHARD-v2 R52, R53).
+/// Arms `after`, a follow-up the erase of `issuer` owes, for `asker`, the database that the caller acts for.
+#[allow(clippy::too_many_arguments)]
 async fn arm_after_erase(
-    registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, armed_by: &str,
+    registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, asker: Db, armed_by: &str,
 ) -> Result<()> {
     use crate::due::AfterErasePurpose;
     if after.issuer() != issuer.0 {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The erase follow-up report names another issuer"));
     }
-    let payload = serde_json::to_string(after)
-        .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("An erase follow-up does not encode: {error}")))?;
-    let target = Db(after.database);
-    let due = [DatabaseDue::named(DueMarker::after_erase(pool.clone(), target, after), armed_by, payload)];
+    let due = [DatabaseDue::follow_up(pool, after, armed_by)?];
     match &after.purpose {
         AfterErasePurpose::ReviewArchive { .. }
         | AfterErasePurpose::RouterRetirement | AfterErasePurpose::DestroyFrames { .. } => {
-            registers.arm_database_dues(cell, Some(pool), &due).await.map(drop)
+            registers.arm_database_dues(cell, asker, Some(pool), &due).await.map(drop)
         }
         // The reader can belong to another cell. Without a route there, nothing says which pool could run its rewrite.
         AfterErasePurpose::RewriteCondemned { cell, .. } => {
-            registers.arm_database_dues(&Cell::new(cell), None, &due).await.map(drop)
+            registers.arm_database_dues(&Cell::new(cell), asker, None, &due).await.map(drop)
         }
     }
 }
 
-/// Arms the hold-close invitation on the issuer timer.
+/// Arms the hold-close invitation of `issuer` for `asker`, the database that the caller acts for.
+#[allow(clippy::too_many_arguments)]
 async fn arm_scope_job(
-    registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, scope: &crate::due::ScopeJobDue, at_micros: i64, armed_by: &str,
+    registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, scope: &crate::due::ScopeJobDue, at_micros: i64, asker: Db, armed_by: &str,
 ) -> Result<()> {
-    let payload = serde_json::to_string(scope)
-        .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}")))?;
-    let marker = DueMarker::scope_job(pool.clone(), crate::pacing::pacing_millis(at_micros), scope);
-    if marker.db() != Some(issuer) {
+    let due = DatabaseDue::close_hold(pool, at_micros, scope, armed_by)?;
+    if due.marker.db() != Some(issuer) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its report database"));
     }
-    let due = [DatabaseDue::named(marker, armed_by, payload).advancing()];
-    registers.arm_database_dues(cell, Some(pool), &due).await.map(drop)
+    registers.arm_database_dues(cell, asker, Some(pool), &[due]).await.map(drop)
 }
 
 /// In-memory, non-persisted node work owned by [`DueRunner`] (T18, T39a).
@@ -911,8 +906,9 @@ impl CellDueReporter {
         Arc::new(Self { registers, cell, pool, armed_by: armed_by.into() })
     }
 
-    async fn arm(&self, due: DatabaseDue) -> Result<()> {
-        self.registers.arm_database_dues(&self.cell, Some(&self.pool), &[due]).await.map(drop)
+    /// Arms a due that `database`'s own code owes.
+    async fn arm(&self, database: Uuid, due: DatabaseDue) -> Result<()> {
+        self.registers.arm_database_dues(&self.cell, Db(database), Some(&self.pool), &[due]).await.map(drop)
     }
 }
 
@@ -935,7 +931,7 @@ impl DueReporter for CellDueReporter {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             let marker = DueMarker::reaction_conversion(self.pool.clone(), Db(database), enrollment, generation);
-            self.arm(DatabaseDue::new(marker, &self.armed_by)).await
+            self.arm(database, DatabaseDue::new(marker, &self.armed_by)).await
         })
     }
 
@@ -946,13 +942,20 @@ impl DueReporter for CellDueReporter {
             let marker = DueMarker::index_expiry(self.pool.clone(), Db(database), &expiry);
             let name = serde_json::to_string(&expiry)
                 .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, error.to_string()))?;
-            self.arm(DatabaseDue::named(marker, &self.armed_by, name)).await
+            self.arm(database, DatabaseDue::named(marker, &self.armed_by, name)).await
         })
     }
 
     fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            self.arm(DatabaseDue::new(DueMarker::of_db(self.pool.clone(), 0, DueKind::Collect, Db(issuer)), &self.armed_by)).await
+            self.arm(issuer, DatabaseDue::now(&self.pool, Db(issuer), DueKind::Collect, &self.armed_by)).await
+        })
+    }
+
+    fn arm_erase(&self, issuer: Uuid, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            let due = [DatabaseDue::now(&self.pool, Db(issuer), DueKind::Erasure, &self.armed_by)];
+            self.registers.arm_database_dues(&self.cell, Db(asker), Some(&self.pool), &due).await.map(drop)
         })
     }
 
@@ -966,17 +969,33 @@ impl DueReporter for CellDueReporter {
     fn arm_row_expiry(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             let marker = DueMarker::of_db(self.pool.clone(), crate::pacing::pacing_millis(at_micros), DueKind::RowExpiry, Db(database));
-            self.arm(DatabaseDue::new(marker, &self.armed_by)).await
+            self.arm(database, DatabaseDue::new(marker, &self.armed_by)).await
         })
     }
 
-    fn arm_after_erase(&self, issuer: Uuid, after: crate::due::AfterErase) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move { arm_after_erase(&self.registers, &self.cell, &self.pool, Db(issuer), &after, &self.armed_by).await })
+    fn arm_after_erase(&self, issuer: Uuid, after: crate::due::AfterErase, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            arm_after_erase(&self.registers, &self.cell, &self.pool, Db(issuer), &after, Db(asker), &self.armed_by).await
+        })
     }
 
-    fn arm_hold_fence_close(&self, due: crate::due::HoldFenceClose) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn arm_hold_fence_close(&self, due: crate::due::HoldFenceClose, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            arm_scope_job(&self.registers, &self.cell, &self.pool, Db(due.0), &crate::due::ScopeJobDue::HoldFenceClose(due), 0, &self.armed_by).await
+            let scope = crate::due::ScopeJobDue::HoldFenceClose(due);
+            arm_scope_job(&self.registers, &self.cell, &self.pool, Db(due.0), &scope, 0, Db(asker), &self.armed_by).await
+        })
+    }
+
+    /// The adoption armed the set under its move, before the route names this pool. So only the record is written.
+    fn record_adopted<'a>(
+        &'a self, database: Uuid, position: ReportPosition, set: &'a DueSet,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        let owned = set.clone();
+        Box::pin(async move {
+            match self.registers.control_records().apply_due_report(&self.pool, Db(database), position, owned).await? {
+                ApplyReportOutcome::Applied { .. } | ApplyReportOutcome::Ignored => Ok(()),
+                ApplyReportOutcome::Contended => Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended")),
+            }
         })
     }
 

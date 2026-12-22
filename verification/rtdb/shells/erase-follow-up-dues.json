@@ -54,7 +54,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the issuer arms Home router retirement for a ledger entry naming a router model": "(?s)let model_table = rtdb_tx::typed::routers::router_models_table\\(\\);\\s*if entry\\.tables\\.iter\\(\\)\\.any\\(\\|\\(table, _\\)\\| \\*table == model_table\\) \\{\\s*reporter\\.arm_after_erase\\(issuer, AfterErase::router_retirement\\(issuer, position\\)\\)\\.await\\?;"
+        "the issuer arms Home router retirement for a ledger entry naming a router model": "(?s)let model_table = rtdb_tx::typed::routers::router_models_table\\(\\);\\s*if entry\\.tables\\.iter\\(\\)\\.any\\(\\|\\(table, _\\)\\| \\*table == model_table\\) \\{\\s*reporter\\.arm_after_erase\\(issuer, AfterErase::router_retirement\\(issuer, position\\), issuer\\)\\.await\\?;"
       }
     },
     {

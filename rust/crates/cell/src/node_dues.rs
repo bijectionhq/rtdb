@@ -171,18 +171,18 @@ fn certified_predecessor(db: Db, subject: &HotWriter, fenced: QuorumFenced) -> R
     }
 }
 
-/// The pool `member` is placed in, where that is not `here`.
+/// The pool `member` is placed in, or the one that holds its head where it has no route, when that is not `here`.
 async fn member_pool(registers: &DueStore, cell: &Cell, here: &Pool, member: Db) -> Result<Option<Pool>> {
-    let route = registers.control_records().read_route(cell, member).await?;
-    Ok(route.map(|route| route.value.pool).filter(|pool| pool != here))
+    Ok(registers.placed_pool(cell, member).await?.filter(|pool| pool != here))
 }
 
 /// Arms the passes that retry `member`'s drops, and that flush and drop at its writer wherever it is seated, in the pool
-/// that holds `member`, or in `here` where it has no route. Both are keyed by `member`, so they follow it if it moves.
-async fn arm_member_drops(registers: &DueStore, cell: &Cell, here: &Pool, member: Db, kinds: &[DueKind]) -> Result<()> {
+/// that holds `member`, or in `here` where nothing says which. Both are keyed by `member`, so they follow it if it moves.
+/// `asker` is the database whose work this is: `member` itself or a relative that `here` holds.
+async fn arm_member_drops(registers: &DueStore, cell: &Cell, here: &Pool, member: Db, asker: Db, kinds: &[DueKind]) -> Result<()> {
     let dues: Vec<_> = kinds.iter()
         .map(|&kind| DatabaseDue::new(DueMarker::of_db(here.clone(), 0, kind, member), "erase-frames")).collect();
-    registers.arm_database_dues(cell, Some(here), &dues).await.map(drop)
+    registers.arm_database_dues(cell, asker, Some(here), &dues).await.map(drop)
 }
 
 pub(crate) async fn restore_segment_collections(
@@ -212,7 +212,7 @@ pub(crate) async fn restore_segment_collections(
             {
                 return Ok(());
             }
-            arm_member_drops(registers, cell, pool, db, &[DueKind::Collect]).await
+            arm_member_drops(registers, cell, pool, db, db, &[DueKind::Collect]).await
         };
         // Cleanup is fenced by both tags. Fire checks its own current claim.
         match tokio::time::timeout(BUCKET_REVIEW_EVERY, restore).await {
@@ -241,10 +241,10 @@ impl NodePoolDueWork {
     /// dropped. A hot member's current writer flushes and drops what it already rolled. Nothing rolls it early, so its
     /// lease and sessions stand, and the open segment leaves at its own roll within a segment's lifetime.
     /// A member placed in another pool is driven there: the obligations follow it, and the issuer's next review reads
-    /// the journal they leave. An ended member has no route and is driven here.
-    async fn drive_frame_drops(&self, member: Db) -> Result<()> {
+    /// the journal they leave. An ended member is driven in the pool that holds its head.
+    async fn drive_frame_drops(&self, issuer: Db, member: Db) -> Result<()> {
         if member_pool(&self.registers, &self.cell, &self.pool, member).await?.is_some() {
-            return arm_member_drops(&self.registers, &self.cell, &self.pool, member, &[DueKind::Collect, DueKind::Maintenance]).await;
+            return arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Collect, DueKind::Maintenance]).await;
         }
         // A restore that was not finished hides the head from the reads below.
         self.acts.settle_hidden_restore(member).await?;
@@ -256,24 +256,24 @@ impl NodePoolDueWork {
         };
         match (&head.value, &self.family_peers) {
             (Head::Cold(..), Some(mover)) => mover.prune_parked_history(member).await,
-            (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, &[DueKind::Maintenance]).await,
+            (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await,
             _ => Ok(()),
         }
     }
 
     /// Passes `done` on. Where the newest root of a relative of `db` does not open, it first arms the collection of each such
-    /// relative, which replaces the root: nothing else visits a quiet one.
-    async fn arming_damaged<T>(&self, db: Db, done: Result<T>) -> Result<T> {
+    /// relative, which replaces the root: nothing else visits a quiet one. This pool holds `asker`.
+    async fn arming_damaged<T>(&self, asker: Db, db: Db, done: Result<T>) -> Result<T> {
         let damaged = matches!(&done, Err(error) if error.code == rtdb_erasure::errors::ROOT_DAMAGED);
-        if damaged && let Err(error) = self.arm_damaged(db).await {
+        if damaged && let Err(error) = self.arm_damaged(asker, db).await {
             tracing::warn!(%db, code = %error.code.name, "The collection of a database with a damaged root was not armed; the next pass retries it");
         }
         done
     }
 
-    async fn arm_damaged(&self, db: Db) -> Result<()> {
+    async fn arm_damaged(&self, asker: Db, db: Db) -> Result<()> {
         for member in self.databases.collection().damaged_members(self.databases.opener(), db.0).await? {
-            arm_member_drops(&self.registers, &self.cell, &self.pool, Db(member), &[DueKind::Collect]).await?;
+            arm_member_drops(&self.registers, &self.cell, &self.pool, Db(member), asker, &[DueKind::Collect]).await?;
         }
         Ok(())
     }
@@ -358,7 +358,7 @@ impl PoolDueWork for NodePoolDueWork {
         if matches!(work, MaintenanceWork::Pass) {
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.databases.opener().store().as_ref());
             if !records.retired_key_leases(db.0).await?.pending_segments.is_empty() {
-                arm_member_drops(&self.registers, &self.cell, &self.pool, db, &[DueKind::Collect]).await?;
+                arm_member_drops(&self.registers, &self.cell, &self.pool, db, db, &[DueKind::Collect]).await?;
             }
             self.log.wake_retirements(db.0)?;
         }
@@ -371,7 +371,7 @@ impl PoolDueWork for NodePoolDueWork {
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
         let erased = self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop);
-        self.arming_damaged(db, erased).await
+        self.arming_damaged(db, db, erased).await
     }
 
     async fn resume_archive(&self, issuer: Db, position: u64, turn: u64) -> Result<rtdb_erasure::ArchiveVisit> {
@@ -486,7 +486,7 @@ impl PoolDueWork for NodePoolDueWork {
             collector.paging(issuer.0, position, frames.and_then(|frames| Ok((frames, images?, regions?)))).await
         };
         let reviewed = review().await;
-        let (frames, images, regions) = self.arming_damaged(member, reviewed).await?;
+        let (frames, images, regions) = self.arming_damaged(issuer, member, reviewed).await?;
         let reviews = [
             match regions { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
             match frames { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
@@ -501,7 +501,7 @@ impl PoolDueWork for NodePoolDueWork {
             // The same work starts a day before the incident, so that what a wake can finish raises none.
             let due = matches!(frames, Standing::Owed { drive: true, .. }) || matches!(images, Standing::Owed { drive: true, .. });
             if (lapsed || due)
-                && let Err(error) = self.drive_frame_drops(member).await
+                && let Err(error) = self.drive_frame_drops(issuer, member).await
             {
                 tracing::warn!(%issuer, position, %member, code = %error.code.name,
                     "The work that a member still owes an erase did not finish; the next review retries it");
@@ -514,7 +514,7 @@ impl PoolDueWork for NodePoolDueWork {
         let driven = if matches!((&frames, &images), (Standing::Settled, Standing::Settled)) {
             Ok(())
         } else {
-            self.drive_frame_drops(member).await
+            self.drive_frame_drops(issuer, member).await
         };
         let code = driven.err().map(|error| error.code.name.to_owned());
         let mut held_late = Vec::new();
@@ -562,7 +562,7 @@ impl PoolDueWork for NodePoolDueWork {
         // follow. Neither acceptance nor an empty drop journal pays a lease.
         let wake = self.log.wake_retirements(db.0);
         let collected = collection.collect_parked(opener, &self.log, db.0).await;
-        let collected = self.arming_damaged(db, collected).await?;
+        let collected = self.arming_damaged(db, db, collected).await?;
         wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
             let log = self.log.database(db.0);
@@ -579,7 +579,7 @@ impl PoolDueWork for NodePoolDueWork {
                         // Only the writer can reconstruct pre-barrier authority.
                         #[cfg(feature = "test-support")]
                         self.databases.collection().observed_live_registration(db.0, segment);
-                        arm_member_drops(&self.registers, &self.cell, &self.pool, db, &[DueKind::Maintenance]).await?;
+                        arm_member_drops(&self.registers, &self.cell, &self.pool, db, db, &[DueKind::Maintenance]).await?;
                         break;
                     }
                 }
@@ -603,7 +603,7 @@ impl PoolDueWork for NodePoolDueWork {
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>> {
         let db = Db(ended.db());
         let disposed = self.disposal.dispose_until(ended).await;
-        self.arming_damaged(db, disposed).await
+        self.arming_damaged(db, db, disposed).await
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -1339,7 +1339,7 @@ mod tests {
 
         let kinds = [DueKind::Collect, DueKind::Maintenance];
         for _ in 0..2 {
-            arm_member_drops(&registers, &cell, &here, far, &kinds).await.unwrap();
+            arm_member_drops(&registers, &cell, &here, far, near, &kinds).await.unwrap();
         }
         let timers = registers.timers();
         let armed: BTreeSet<_> = timers.markers_of(&there, &far.to_string()).await.unwrap().into_iter()
@@ -1382,7 +1382,7 @@ mod tests {
 
         let close = HoldFenceClose(issuer);
         let marker = DueMarker::scope_job(pool.clone(), 0, &ScopeJobDue::HoldFenceClose(close));
-        reporter.arm_hold_fence_close(close).await.unwrap();
+        reporter.arm_hold_fence_close(close, close.0).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
 

@@ -48,7 +48,7 @@ use rtdb_cell_records::standing::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SealPlan<S> {
     /// Pre-seal cover report written at `(successor_version, Cover)`. Omitted when it would add
-    /// nothing to the standing set (e.g. wake/takeover/resume over the same state, or move-out).
+    /// nothing to the standing set (e.g. wake/takeover/resume over the same state, or move-out), and for an adoption, which arms its dues itself.
     pub cover: Option<DueSet>,
     /// The seal transition to apply on the head register.
     pub seal: S,
@@ -645,6 +645,7 @@ impl LifecycleActs {
         mut post_seal_records: Vec<PostSealRecord>,
     ) -> Result<SealOutcome> {
         let dropped = matches!(plan.seal, SealOp::Drop { .. } | SealOp::DropUnderRestore { .. });
+        let adopted = matches!(plan.seal, SealOp::Adopt { .. });
         let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DropUnderRestore { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });
 
         // 1. Pre-seal cover report (when needed).
@@ -683,7 +684,11 @@ impl LifecycleActs {
         self.write_post_seal_records(db, post_seal_records).await?;
 
         // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
-        self.due_reporter.report(db.0, exact_position, &plan.exact).await?;
+        if adopted {
+            self.due_reporter.record_adopted(db.0, exact_position, &plan.exact).await?;
+        } else {
+            self.due_reporter.report(db.0, exact_position, &plan.exact).await?;
+        }
 
         // 5. Hygiene (read errors propagate; I05-07, I05-08).
         self.heads.run_hygiene(db).await?;

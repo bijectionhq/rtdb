@@ -410,7 +410,7 @@ impl Seats {
         &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead,
     ) -> Result<()> {
         if registered.fork().filtered.is_none() { return Ok(()); }
-        self.databases.opener().arm_birth_erasures(registered.database(), folded.descent()).await
+        self.databases.opener().arm_birth_erasures(registered.database(), registered.fork().parent, folded.descent()).await
     }
 
     /// The deadline roots a fork is born with: every duty live at the cut for a child that continues the database, none for

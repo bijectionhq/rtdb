@@ -29,8 +29,8 @@
         "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
-        "stage keeps exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*self\\.move_subject\\(guard, db, &subject, &operation\\)\\.await\\?;\\s*let root = [^\\n]*;\\s*let prefix = format!\\(\\\"\\{root\\}\\{subject\\}-\\\"\\);[\\s\\S]*?self\\.move_subject\\(guard, db, subject, &operation\\)\\.await\\?;",
-        "stage waits for source claims and arms the same obligation before retirement": "if entry\\.body\\.claim\\.is_some\\(\\) \\{\\s*return Err\\(rtdb_log::log_error\\(logkeeper_contract::Refusal::Busy\\)\\);\\s*\\}\\s*let destination = marker\\.moved_to\\(to, entry\\.body\\.deadline\\);\\s*self\\.arm_indexed\\(&destination, entry\\.body, ArmSchedule::Keep, Some\\(guard\\)\\)\\.await\\?;\\s*\\}\\s*MoveInvitations::RetireFromSource\\(to\\) => \\{\\s*let destination = marker\\.moved_to\\(to, entry\\.body\\.deadline\\);\\s*(?://[^\\n]*\\s*)*let body = MarkerBody \\{ claim: None, \\.\\.entry\\.body \\};\\s*self\\.arm_indexed\\(&destination, body, ArmSchedule::Advance, Some\\(guard\\)\\)\\.await\\?;\\s*guard\\.check\\(\\)\\.await\\?;\\s*if let Cleared::Removed\\(shard\\) = self\\.clear_generation\\(&marker, entry\\.generation, Clearing::Dispose\\)\\.await\\?",
+        "a source hands over and clears exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*let key = subject_key\\(pool, &subject\\)\\?;[\\s\\S]*?if marker\\.moving_database\\(\\) != Some\\(db\\) \\{ continue; \\}[\\s\\S]*?async fn retire_moved_deadlines\\([\\s\\S]*?let prefix = format!\\(\"\\{root\\}\\{db\\}-\"\\);[\\s\\S]*?guard\\.check\\(\\)\\.await\\?;\\s*if let Cleared::Removed\\(shard\\) = self\\.clear_generation\\(&marker, entry\\.generation, Clearing::Dispose\\)\\.await\\?",
+        "a handed over due is removed only at the generation that was listed": "for LeftDue \\{ marker, generation, \\.\\. \\} in listed \\{\\s*if let Cleared::Removed\\(shard\\) = self\\.clear_generation\\(marker, \\*generation, Clearing::Dispose\\)\\.await\\?",
         "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Erasure \\| Self::Collect \\| Self::Maintenance \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::ReactionConversion \\| Self::RowExpiry \\| Self::AfterErase \\| Self::ScopeJob \\| Self::IndexExpiry => true,\\s*Self::Awake \\| Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::LateBirth \\| Self::Dispose \\| Self::RegisterDisposal \\| Self::Restore => false,"
       }
     },
@@ -47,7 +47,7 @@
         "rust/crates/cell-due/src/database_dues.rs"
       ],
       "require": {
-        "a due that follows its database is written where the route names, and is armed only while the route stays": "let pool = match \\(&route, unrouted\\) \\{\\s*\\(Some\\(route\\), _\\) => route\\.pool\\.clone\\(\\),\\s*\\(None, Some\\(pool\\)\\) => pool\\.clone\\(\\),\\s*\\(None, None\\) => return Err\\(unsettled\\(db\\)\\),\\s*\\};\\s*for due in dues \\{ timers\\.arm_database_due\\(&pool, due\\)\\.await\\?; \\}\\s*let after = records\\.read_route\\(cell, db\\)\\.await\\?\\.map\\(\\|route\\| route\\.value\\);\\s*if after\\.as_ref\\(\\)\\.map\\(RouteRecord::stamp\\) == route\\.as_ref\\(\\)\\.map\\(RouteRecord::stamp\\) \\{ return Ok\\(pool\\); \\}"
+        "a due that follows its database is written where the route names, and is armed only while the route stays": "let mut placed = self\\.placed\\(cell, db, unrouted\\)\\.await\\?;\\s*for _ in 0\\.\\.PLACEMENTS \\{\\s*match self\\.peers\\(\\) \\{\\s*Some\\(peers\\) if peers\\.own\\(\\) != \\(cell, &placed\\.pool\\) => \\{[\\s\\S]*?peers\\.ask\\(&placed\\.pool, &asked\\)\\.await\\?; \\}\\s*\\}\\s*_ => self\\.write_dues\\(&placed\\.pool, dues\\)\\.await\\?,\\s*\\}\\s*let after = self\\.placed\\(cell, db, unrouted\\)\\.await\\?;\\s*if after == placed \\{ return Ok\\(placed\\.pool\\); \\}"
       }
     },
     {
@@ -63,7 +63,7 @@
         "rust/crates/cell-due/src/due_runner/firing.rs"
       ],
       "require": {
-        "a due whose database is elsewhere ends here only after it is armed there": "async fn hand_over\\([\\s\\S]*?let placed = self\\.registers\\.arm_database_dues\\(&self\\.cell, Some\\(pool\\), &\\[due\\]\\)\\.await\\?;\\s*Ok\\(if placed == self\\.pool \\{ FireOutcome::NotYet \\} else \\{ FireOutcome::HandedOver \\}\\)"
+        "a due whose database is elsewhere ends here only after it is armed there": "async fn hand_over\\([\\s\\S]*?let placed = self\\.registers\\.arm_database_dues\\(&self\\.cell, db, Some\\(pool\\), &\\[due\\]\\)\\.await\\?;\\s*Ok\\(if placed == self\\.pool \\{ FireOutcome::NotYet \\} else \\{ FireOutcome::HandedOver \\}\\)"
       }
     },
     {
@@ -71,7 +71,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a finisher checks its move again after its last write and takes back what a finished move left": "pub async fn retire_move\\([\\s\\S]*?let current = guard\\.check\\(\\)\\.await;\\s*if retired\\.is_err\\(\\) \\|\\| current\\.is_err\\(\\) \\{\\s*clear_unselected\\("
+        "the source of a move arms what it holds in the destination, checks the move, and then removes the generation it read": "let left = timers\\.left_dues\\(guard\\.source\\(\\), db\\)\\.await\\?;\\s*if left\\.is_empty\\(\\) \\{ break; \\}[\\s\\S]*?if registers\\.arm_database_dues\\(cell, db, None, &dues\\)\\.await\\? != \\*guard\\.destination\\(\\) \\{[\\s\\S]*?\\}\\s*guard\\.check\\(\\)\\.await\\?;\\s*timers\\.clear_left\\(&left\\)\\.await\\?;"
       }
     },
     {

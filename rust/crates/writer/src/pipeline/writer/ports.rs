@@ -884,6 +884,25 @@ impl WriterHandle {
         Ok(self.call_control(WriterControl::AppliedHead).await?.frontier())
     }
 
+    /// The leases of every staged index that the applied head defines, live or not: each stands until its expiry ran. They
+    /// hold no row of the application.
+    pub async fn applied_index_stages(
+        &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Vec<rtdb_typed::model::IndexStageExpiry>> {
+        let head = self.call_control(WriterControl::AppliedHead).await?;
+        let registry = rtdb_tx::typed::cells::definitions();
+        if !head.catalog().tables().chain(head.live().table_names()).any(|table| *table == registry) { return Ok(Vec::new()); }
+        let cut = head.cut();
+        let stored = rtdb_fold_persisted::persisted::whole_rows_at_cut(
+            &head, buffers, memory, &registry, cut.basis.position(), cut.system_time,
+        ).await?;
+        let mut expiries = Vec::new();
+        for defined in rtdb_tx::typed::derive::registry_live_definitions(&stored.rows)?.into_values() {
+            for stage in &defined.staged { expiries.push(stage.expiry(&defined.def.table)?); }
+        }
+        Ok(expiries)
+    }
+
     /// The census definitions of the applied head. They hold no row.
     pub async fn applied_census_register(&self) -> Result<rtdb_format::census::CensusRegister> {
         Ok(self.call_control(WriterControl::AppliedHead).await?.meta.census_register().clone())

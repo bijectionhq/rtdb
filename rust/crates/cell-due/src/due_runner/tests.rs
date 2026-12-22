@@ -152,15 +152,15 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
     let issuer = Db(Uuid::from_u128(90));
     let after = AfterErase::router_retirement(issuer.0, 0x2a);
     let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "n");
-    reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
-    reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+    reporter.arm_after_erase(issuer.0, after.clone(), issuer.0).await.unwrap();
+    reporter.arm_after_erase(issuer.0, after.clone(), issuer.0).await.unwrap();
     let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
     assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
     assert_eq!(marker.db(), Some(issuer));
     assert_ne!(DueMarker::after_erase(pool.clone(), issuer, &AfterErase::router_retirement(issuer.0, 0x2b)).id, marker.id);
     let foreign = AfterErase::router_retirement(Uuid::from_u128(91), after.position);
     assert!(!marker.names_after_erase(issuer, &foreign));
-    assert_eq!(reporter.arm_after_erase(issuer.0, foreign).await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
+    assert_eq!(reporter.arm_after_erase(issuer.0, foreign, issuer.0).await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
 
     let timers = registers.timers();
     let armed: Vec<_> = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
@@ -184,7 +184,7 @@ async fn frame_destruction_is_one_due_per_member_at_the_issuer() {
     let after = |member| AfterErase::destroy_frames(issuer.0, 0x2a, Uuid::from_u128(member), Timestamp(25_001));
     let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "n");
     for member in [90, 91, 91] {
-        reporter.arm_after_erase(issuer.0, after(member)).await.unwrap();
+        reporter.arm_after_erase(issuer.0, after(member), issuer.0).await.unwrap();
     }
     let marker = DueMarker::after_erase(pool.clone(), issuer, &after(91));
     assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
@@ -212,8 +212,8 @@ async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
     registers.control_records().publish_unnamed_route(&cell, &reader_pool, reader).await.unwrap();
     let after = AfterErase::rewrite_condemned(issuer.0, 0x2a, reader.0, "cell".into(), Timestamp(25_001));
     let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), issuer_pool.clone(), "n");
-    reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
-    reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+    reporter.arm_after_erase(issuer.0, after.clone(), issuer.0).await.unwrap();
+    reporter.arm_after_erase(issuer.0, after.clone(), issuer.0).await.unwrap();
 
     let marker = DueMarker::after_erase(reader_pool.clone(), reader, &after);
     assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
@@ -673,7 +673,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
 
     let archive = AfterErase::review_archive(issuer.0, 8);
     let marker = DueMarker::after_erase(pool.clone(), issuer, &archive);
-    reporter.arm_after_erase(issuer.0, archive.clone()).await.unwrap();
+    reporter.arm_after_erase(issuer.0, archive.clone(), issuer.0).await.unwrap();
     let old = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
     let claim = timers.retime(&old, 10, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
     drop(first);
@@ -724,7 +724,7 @@ async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns(
     let issuer = Db(Uuid::from_u128(97));
     let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "n");
     let archive = AfterErase::review_archive(issuer.0, 8);
-    reporter.arm_after_erase(issuer.0, archive.clone()).await.unwrap();
+    reporter.arm_after_erase(issuer.0, archive.clone(), issuer.0).await.unwrap();
     let timers = registers.timers();
     let mut stale = Vec::new();
     for turn in 1..=6 {
@@ -735,7 +735,7 @@ async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns(
         assert_eq!(work.len(), 1);
         let at = 100 * turn as i64;
         let claim = timers.retime(&work[0], at, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
-        reporter.arm_after_erase(issuer.0, archive.clone()).await.unwrap();
+        reporter.arm_after_erase(issuer.0, archive.clone(), issuer.0).await.unwrap();
         let held = timers.retime(&claim.work, at + 1, Attempt::Renew).await.unwrap().unwrap();
         stale.push(claim.work);
         let successor = if turn % 2 == 0 {
@@ -770,7 +770,7 @@ async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_
     let member = AfterErase::destroy_frames(issuer.0, 8, Uuid::from_u128(98), rtdb_value::timestamp::Timestamp(0));
     for after in [archive.clone(), member] {
         let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
-        reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+        reporter.arm_after_erase(issuer.0, after.clone(), issuer.0).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
             .find(|work| work.marker == marker).unwrap();
         let gate = exec.gate.acquire().await.unwrap();
@@ -782,7 +782,7 @@ async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_
         let queued = timers.due(&pool, &waiting.prefix(), Millis::MAX, 8).await.unwrap().into_iter()
             .find(|work| &work.marker == waiting).unwrap();
         let claim = timers.retime(&queued, 100, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
-        reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+        reporter.arm_after_erase(issuer.0, after.clone(), issuer.0).await.unwrap();
         let renewed = timers.retime(&claim.work, 110, Attempt::Renew).await.unwrap().unwrap();
         let name = timers.current_marker_name(&renewed.work).await.unwrap().unwrap();
         let current = AfterErase::decode_invitation(&name).unwrap().unwrap();

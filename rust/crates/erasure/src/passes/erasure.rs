@@ -875,6 +875,16 @@ fn paging_from(erase_by: Timestamp) -> Timestamp {
     Timestamp(erase_by.0.saturating_sub(i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX)))
 }
 
+/// When the rewrite of the files that a reader still names is due, for an erase due at `erase_by`.
+pub fn rewrite_due(erase_by: Timestamp) -> Timestamp { paging_from(erase_by) }
+
+/// When the frames and images of a member are reviewed, for an erase committed at `erased` and due at `erase_by`. No purge
+/// target armed (past the timestamp range) leaves the paging deadline as the review: liveness only.
+pub fn frame_review_due(erased: Timestamp, erase_by: Timestamp) -> Timestamp {
+    let due = paging_from(erase_by);
+    rtdb_history::erasure_time::purge_target(erased).map_or(due, |target| due.min(target))
+}
+
 /// When a review of an erase due at `erase_by` starts the work that a member still owes.
 fn driving_from(erase_by: Timestamp) -> Timestamp {
     Timestamp(paging_from(erase_by).0.saturating_sub(i64::try_from(DRIVE_LEAD.as_micros()).unwrap_or(i64::MAX)))
@@ -1114,9 +1124,8 @@ impl Collector {
                 }
             };
             if let Some(follow_ups) = &self.follow_ups {
-                let due = paging_from(entry.erase_by);
-                // No purge target armed (past the timestamp range) leaves the paging deadline as the review: liveness only.
-                let review = rtdb_history::erasure_time::purge_target(entry.t_e).map_or(due, |target| due.min(target));
+                let due = rewrite_due(entry.erase_by);
+                let review = frame_review_due(entry.t_e, entry.erase_by);
                 // Armed before coverage is recorded, so no covered member lacks the review of its frames and images.
                 let mut reviews = outcome.reached.clone();
                 // A failed pass may have registered another target after the previous review ended.

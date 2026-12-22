@@ -139,11 +139,11 @@ async fn a_filtered_birth_arms_the_erase_job_of_each_issuer_of_its_chain_that_er
     let (cell, _parent, _child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
     let storage = cell.storage.reattached(|ports| ports.due_reporter = Some(due.clone()));
-    storage.arm_birth_erasures(CHILD, rtdb_lineage::lineage::Descent::folded(vec![DATABASE], None)).await.unwrap();
+    storage.arm_birth_erasures(CHILD, DATABASE, rtdb_lineage::lineage::Descent::folded(vec![DATABASE], None)).await.unwrap();
     assert!(due.has(DATABASE, &crate::due::DueKey::Erase), "the ancestor's job may have run before the birth was listed");
     assert!(due.set(CHILD).is_none(), "the child has erased nothing");
     due.failing.store(true, Ordering::SeqCst);
-    assert!(storage.arm_birth_erasures(CHILD, rtdb_lineage::lineage::Descent::folded(vec![DATABASE], None)).await.is_err(), "a birth whose jobs cannot be armed is not adopted");
+    assert!(storage.arm_birth_erasures(CHILD, DATABASE, rtdb_lineage::lineage::Descent::folded(vec![DATABASE], None)).await.is_err(), "a birth whose jobs cannot be armed is not adopted");
 }
 
 #[tokio::test(start_paused = true)]

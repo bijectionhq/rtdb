@@ -1,6 +1,7 @@
 //! Fences and hands off a writer during a pool move.
 
 use super::*;
+use rtdb_cell_due::due_runner::row_deadlines::OwedAtMove;
 use rtdb_cell_due::selected_move::{AdoptedHead, SelectedMove};
 
 impl Seats {
@@ -152,8 +153,17 @@ impl Seats {
             return Err(log_error(Refusal::InvalidBasis));
         };
         let head = AdoptedHead::new(destination, id);
+        // The move froze the head and parked it at a complete checkpoint, so its newest root holds all that it owes.
+        let reader = self.databases.reader_database(DatabaseId::from(guard.database().0)).await?;
+        reader.load_newest_root().await?;
+        let opener = self.databases.opener();
+        let owed = OwedAtMove {
+            roots,
+            set: reader.due_report(Disposition::Parked).await?.1,
+            index_stages: reader.applied_index_stages(&opener.buffers(), &opener.settings().memory).await?,
+        };
         rtdb_cell_due::due_runner::row_deadlines::stage_move(
-            &self.registers, &SelectedMove::new(guard, &head), destination, roots, self.node.as_str(), &self.databases.opener().settings().memory,
+            &self.registers, &SelectedMove::new(guard, &head), destination, &owed, self.node.as_str(), &self.databases.opener().settings().memory,
         ).await
     }
 
@@ -266,7 +276,8 @@ impl Seats {
         Ok(SealOutcome::Sealed { version: cut.version.0, lsn: cut.value.recorded().0, writer_epoch })
     }
 
-    /// Retires source dues and releases the freeze only after the selected route is published.
+    /// Empties this pool's queue of the moved database and releases the freeze, only after the selected route is published.
+    /// What only this queue holds is asked for in the destination first, on a request that the destination judges.
     pub(in crate::lifecycle) async fn retire_moved_dues(&self, guard: &MoveGuard<'_>, destination: &PoolLog) -> Result<()> {
         let db = guard.database();
         let destination = destination.database(db.0);
@@ -285,7 +296,7 @@ impl Seats {
         let head = AdoptedHead::new(&destination, id);
         let selected = SelectedMove::new(guard, &head);
         rtdb_cell_due::due_runner::row_deadlines::retire_move(
-            &self.registers, &selected, &destination, &self.databases.opener().settings().memory,
+            &self.registers, &self.cell, &selected,
         ).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })

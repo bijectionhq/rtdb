@@ -378,7 +378,7 @@ class HistoryShellTests(ShellCase):
              "let record = retirement::publish(store, domain, eligible).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
              "retirement::remove(store, objects, domain, issuer, position).await?;\n            let record = retirement::publish(store, domain, eligible).await?;"),
             ("hosted status answers with the published receipt and arms its exact review before publication",
-             "dues.arm_after_erase(site.database, review)", "dues.arm_erase_collection(site.database)"),
+             "dues.arm_after_erase(site.database, review, site.database)", "dues.arm_erase_collection(site.database)"),
             ("hosted status answers with the published receipt and arms its exact review before publication",
              "dues.arm_erase_collection(site.database).await?;", ""),
             ("hosted status answers with the published receipt and arms its exact review before publication",

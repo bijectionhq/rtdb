@@ -712,6 +712,13 @@ pub trait DueReporter: Send + Sync {
         set: &'a DueSet,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
+    /// Records what an adopted head owes. The adoption armed it already, while the route still named the pool it came from.
+    fn record_adopted<'a>(
+        &'a self, database: Uuid, position: ReportPosition, set: &'a DueSet,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        self.report(database, position, set)
+    }
+
     /// Wakes `database`'s pool to seat a successor over a writer whose family hold lease outlived `HOLD_ARM_WAIT`
     /// (§2.10-H.19 G6): the silent-writer `Awake` check, due now, whose failover wake seals the head onward and so fences
     /// the old tenure. Arming it again arms the same due.
@@ -721,7 +728,12 @@ pub trait DueReporter: Send + Sync {
     }
 
     /// Arms `issuer`'s erase job now, for a root its own timer does not know exists. Arming it again arms the same due.
-    fn arm_erase(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    ///
+    /// `asker` is the database that the caller acts for, here and in the methods below: `issuer` itself, or a relative whose
+    /// head the caller's pool holds. The issuer's pool can be another one, which arms the due only if its own records show
+    /// the two in one family.
+    fn arm_erase(&self, issuer: Uuid, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let _ = asker;
         let evidence = rtdb_reclaim::DueEvidence {
             database: issuer,
             owed_erases: vec![(issuer, Timestamp(0))],
@@ -741,13 +753,15 @@ pub trait DueReporter: Send + Sync {
 
     /// Arms `after`, a follow-up the erase of `issuer` owes, as a due of `issuer` targeted at its owner (SHARD-v2 R52,
     /// R53). Arming it again arms the same due.
-    fn arm_after_erase(&self, issuer: Uuid, after: AfterErase) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn arm_after_erase(&self, issuer: Uuid, after: AfterErase, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let _ = asker;
         let set = DueSet::from_iter([DuePurpose::AfterErase(after)]);
         Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
     }
 
     /// Wakes the issuer to judge the standing legal-hold fences it issued.
-    fn arm_hold_fence_close(&self, due: HoldFenceClose) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn arm_hold_fence_close(&self, due: HoldFenceClose, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let _ = asker;
         let set = DueSet::from_iter([DuePurpose::ScopeJob { due: ScopeJobDue::HoldFenceClose(due), at_micros: 0 }]);
         Box::pin(async move { self.report(due.0, ReportPosition::cover(0), &set).await })
     }

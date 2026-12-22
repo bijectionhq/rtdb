@@ -18,7 +18,7 @@ use crate::selected_move::SelectedMove;
 
 /// `pool` is the caller's, for a database that has no route yet.
 pub async fn arm(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
-    registers.arm_database_dues(cell, Some(pool), &[row_due(pool, db, row, armed_by)?]).await.map(drop)
+    registers.arm_database_dues(cell, db, Some(pool), &[row_due(pool, db, row, armed_by)?]).await.map(drop)
 }
 
 fn row_due(pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<DatabaseDue> {
@@ -59,7 +59,7 @@ pub(super) async fn reconcile_timers(
         desired.insert((marker.id, marker.at));
         dues.push(row_due(pool, db, row, armed_by)?);
     }
-    if !dues.is_empty() { registers.arm_database_dues(cell, Some(pool), &dues).await?; }
+    if !dues.is_empty() { registers.arm_database_dues(cell, db, Some(pool), &dues).await?; }
     let timers = registers.timers();
     for listed in stored {
         let ordinary = listed.payload.as_deref().and_then(|payload| serde_json::from_str::<RowDeadlineTimer>(payload).ok())
@@ -108,8 +108,10 @@ pub async fn arm_fork(
     Ok(())
 }
 
-/// Arms in the destination what an adopted head owes: its invitations and its fired entries. The deadline index belongs to
-/// the database, so nothing of it moves. `log` is the destination's.
+/// Arms in the destination what an adopted head owes: its invitations and its fired entries. All of it comes from the head
+/// and the catalog that it names, and the source's queue is not read: a node may not list another pool's. What only the
+/// source's queue holds, a follow-up of an erase, comes when the source empties it ([`retire_move`]). The deadline index
+/// belongs to the database, so nothing of it moves. `log` is the destination's.
 ///
 /// The selected move in the head is the durable record of both pools. It stands before anything is written here, and it is
 /// taken off only once the source's copies are gone. So a move that ends before the adoption leaves nothing in the
@@ -119,10 +121,10 @@ pub async fn arm_fork(
 /// stayed. So the move is checked once more after the last write, against the head that must still select it, and when it is
 /// over this pool gives back what the head does not name.
 pub async fn stage_move(
-    registers: &DueStore, guard: &SelectedMove<'_>, log: &DatabaseLog, roots: RowDeadlineRoots, armed_by: &str,
+    registers: &DueStore, guard: &SelectedMove<'_>, log: &DatabaseLog, owed: &OwedAtMove, armed_by: &str,
     memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
-    let staged = stage_copies(registers, guard, log, roots, armed_by, memory).await;
+    let staged = stage_copies(registers, guard, log, owed, armed_by, memory).await;
     let current = guard.check().await;
     if staged.is_err() || current.is_err() {
         clear_unselected(registers, log, guard.destination(), guard.database(), memory).await?;
@@ -130,34 +132,58 @@ pub async fn stage_move(
     staged.and(current)
 }
 
-/// Empties the source of a published move: what is owed goes to the destination first
-/// ([`crate::due_queue::DueRegisters::retire_database_move`]). `log` is the destination's.
+/// Empties the source of a published move. This node is the source's: it reads and clears only its own pool's queue, and asks
+/// the destination for what the head does not name ([`DueStore::arm_database_dues`]).
 ///
-/// A caller that was suspended can write in the destination after another one finished the move and the database left this
-/// pool too. So it looks again after its last write, as [`stage_move`] does, and gives back what the head does not name.
-pub async fn retire_move(
-    registers: &DueStore, guard: &SelectedMove<'_>, log: &DatabaseLog, memory: &Arc<MemoryBudget>,
-) -> Result<()> {
+/// The order is: arm in the destination, check the move, remove by the generation that was read. A caller that was
+/// suspended fails the check, so it removes nothing of a later stay (`RTDB.Erase.MovedCopies.Handover`). What it asked for
+/// went to the pool that the route names, which arms only its own work, so nothing is to be taken back there.
+///
+/// The route names the destination by now, so later arms go there. One that read the route before writes here, and it
+/// reads the route again after that. So this ends once a read of the subject finds nothing.
+pub async fn retire_move(registers: &DueStore, cell: &Cell, guard: &SelectedMove<'_>) -> Result<()> {
     let db = guard.database();
-    let mut retired = registers.timers().retire_database_move(guard, db).await;
-    if retired.is_ok() { retired = registers.fired_dues().retire_database_move(guard, db).await; }
-    let current = guard.check().await;
-    if retired.is_err() || current.is_err() {
-        clear_unselected(registers, log, guard.destination(), db, memory).await?;
+    let timers = registers.timers();
+    loop {
+        let left = timers.left_dues(guard.source(), db).await?;
+        if left.is_empty() { break; }
+        let dues: Vec<DatabaseDue> = left.iter().map(|left| left.due.clone()).collect();
+        if registers.arm_database_dues(cell, db, None, &dues).await? != *guard.destination() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, format!("The route of {db} left the pool of this move")));
+        }
+        guard.check().await?;
+        timers.clear_left(&left).await?;
     }
-    retired.and(current)
+    timers.retire_moved_deadlines(guard).await?;
+    registers.fired_dues().retire_database_move(guard, db).await?;
+    guard.check().await
+}
+
+/// What the adopted head and the catalog under it owe.
+pub struct OwedAtMove {
+    pub roots: RowDeadlineRoots,
+    /// The set of the newest root, as a report of the parked database has it.
+    pub set: crate::due::DueSet,
+    pub index_stages: Vec<rtdb_typed::model::IndexStageExpiry>,
 }
 
 async fn stage_copies(
-    registers: &DueStore, guard: &SelectedMove<'_>, log: &DatabaseLog, roots: RowDeadlineRoots, armed_by: &str,
+    registers: &DueStore, guard: &SelectedMove<'_>, log: &DatabaseLog, owed: &OwedAtMove, armed_by: &str,
     memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
+    let roots = owed.roots;
     let db = guard.database();
     let to = guard.destination();
     let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, log.db.cell.as_str(), db);
     let timers = registers.timers();
     let timers = &timers;
-    timers.stage_database_move(guard, db).await?;
+    for due in crate::due::due_commit(&owed.set) {
+        timers.arm_at_move(&DueMarker::of_db(to.clone(), due.at, due.kind, db), armed_by, None, guard).await?;
+    }
+    for expiry in &owed.index_stages {
+        let payload = serde_json::to_string(expiry).map_err(|error| invalid(error.to_string()))?;
+        timers.arm_at_move(&DueMarker::index_expiry(to.clone(), db, expiry), armed_by, Some(&payload), guard).await?;
+    }
     index.visit_armed(roots, |row| async move {
         let payload = serde_json::to_string(&row).map_err(|error| invalid(error.to_string()))?;
         let marker = DueMarker::of_row_deadline(to.clone(), db, &row);

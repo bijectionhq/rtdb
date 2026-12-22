@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use rtdb_blob::RegisterSpace;
 
+use crate::asked_dues::PoolDues;
 use crate::due_queue::{DueBucketMaps, DueRegisters};
 use crate::due_runner::LocalTimerNotices;
 use crate::fired_dues::FiredDues;
@@ -17,6 +18,7 @@ pub struct DueStore {
     entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     timer_maps: Arc<DueBucketMaps>,
     timer_notices: Arc<LocalTimerNotices>,
+    peers: Option<Arc<dyn PoolDues>>,
 }
 
 impl DueStore {
@@ -25,8 +27,13 @@ impl DueStore {
     pub fn in_memory() -> Self { Self::on(Registers::in_memory(), rtdb_effects::system::entropy()) }
 
     pub fn on(directory: Registers, entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
-        Self { directory, entropy, timer_maps: Arc::default(), timer_notices: Arc::default() }
+        Self { directory, entropy, timer_maps: Arc::default(), timer_notices: Arc::default(), peers: None }
     }
+
+    /// A node's store: it writes its own pool's queue and asks the others through `peers`.
+    pub fn with_peers(self, peers: Arc<dyn PoolDues>) -> Self { Self { peers: Some(peers), ..self } }
+
+    pub(crate) fn peers(&self) -> Option<&dyn PoolDues> { self.peers.as_deref() }
 
     pub fn directory(&self) -> &Registers { &self.directory }
 

@@ -8,7 +8,7 @@
         "every deadline copy is listed before the head is read": "let\\s+stored\\s+=\\s+index\\.list_stored\\(\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+copies\\s+=\\s+StoredCopies::list\\(registers,\\s+\\&pool,\\s+db\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+observed\\s+=\\s+log\\.head\\(\\)\\.await",
         "only a head that moved after the listing lets the sweep delete": "if\\s+!rtdb_row_deadlines::fences_publication\\(before\\.0,\\s+moved\\.version\\.0\\)\\s+\\{\\s+return\\s+Ok\\(EndedCopies::Stored\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;",
         "a pending reservation is settled before any copy is judged ended": "if\\s+annex\\.has_pending_row_deadline_append\\(\\)\\s+\\{\\s+if\\s+ended\\s+\\{\\s+return\\s+Ok\\(EndedCopies::Stored\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+match\\s+log\\.settle_row_deadline_append\\(observed\\)\\.await",
-        "a stager checks its move again after its last write and takes back what a finished move left": "let staged = stage_copies\\(registers, guard, log, roots, armed_by, memory\\)\\.await;\\s*let current = guard\\.check\\(\\)\\.await;\\s*if staged\\.is_err\\(\\) \\|\\| current\\.is_err\\(\\) \\{\\s*clear_unselected\\(",
+        "a stager checks its move again after its last write and takes back what a finished move left": "let staged = stage_copies\\(registers, guard, log, owed, armed_by, memory\\)\\.await;\\s*let current = guard\\.check\\(\\)\\.await;\\s*if staged\\.is_err\\(\\) \\|\\| current\\.is_err\\(\\) \\{\\s*clear_unselected\\(",
         "what a late stager left is judged against the head that was read after the listing": "async fn clear_unselected\\([\\s\\S]*?let copies = StoredCopies::list\\(registers, pool, db\\)\\.await\\?;\\s*let observed = log\\.head\\(\\)\\.await[\\s\\S]*?let named = NamedCopies::read\\(&index, pool, db, annex\\.row_deadlines, false\\)\\.await\\?;[\\s\\S]*?move_control\\(&observed\\)[^{]*\\.is_none\\(\\) \\{[\\s\\S]*?fences_publication\\([\\s\\S]*?let \\(timers, fired\\) = named\\.unnamed\\(&copies\\);\\s*if clear_unnamed\\(registers, &timers, &fired\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}",
         "a review waits until no move is selected": "if log\\.move_control\\(&observed\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?\\.is_some\\(\\) \\{ return Ok\\(EndedCopies::Stored\\); \\}",
         "a whole index goes only on a record that nothing reads this database again": "CopyBasis::Unread\\(unread\\) => \\{\\s*if unread\\.database\\(\\) != db\\.0 \\{ return Err\\([^;]*\\)\\); \\}[\\s\\S]*?forget_copies\\(registers, &pool, cell, unread, memory\\)\\.await\\?;",
@@ -68,7 +68,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a move is taken off the head only after the source's copies are gone": "row_deadlines::retire_move\\(\\s*&self\\.registers, &selected, &destination, &self\\.databases\\.opener\\(\\)\\.settings\\(\\)\\.memory,\\s*\\)\\.await\\?;[\\s\\S]*?selected\\.check\\(\\)\\.await\\?;\\s*let Err\\(error\\) = destination\\.finish_move\\(&adopted,"
+        "a move is taken off the head only after the source's copies are gone": "row_deadlines::retire_move\\(\\s*&self\\.registers, &self\\.cell, &selected,\\s*\\)\\.await\\?;[\\s\\S]*?selected\\.check\\(\\)\\.await\\?;\\s*let Err\\(error\\) = destination\\.finish_move\\(&adopted,"
       }
     },
     {
@@ -139,8 +139,8 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a quiet member is driven past a lapsed turn before the deadline margin": "if\\s+!late\\s+\\{\\s+(?://[^\\n]*\\s+)*let\\s+lapsed\\s+=\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+held:\\s+rtdb_erasure::ImagesHeld::Turns\\s+\\{\\s+current:\\s+true\\s+\\},\\s+\\.\\.\\s+\\}\\);[\\s\\S]*?if\\s+\\(lapsed\\s+\\|\\|\\s+due\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(member\\)\\.await",
-        "the work a member still owes an erase starts before the incident": "if\\s+!late\\s+\\{[\\s\\S]*?let\\s+due\\s+=\\s+matches!\\(frames,\\s+Standing::Owed\\s+\\{\\s+drive:\\s+true,\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+drive:\\s+true,\\s+\\.\\.\\s+\\}\\);\\s+if\\s+\\(lapsed\\s+\\|\\|\\s+due\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(member\\)\\.await"
+        "a quiet member is driven past a lapsed turn before the deadline margin": "if\\s+!late\\s+\\{\\s+(?://[^\\n]*\\s+)*let\\s+lapsed\\s+=\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+held:\\s+rtdb_erasure::ImagesHeld::Turns\\s+\\{\\s+current:\\s+true\\s+\\},\\s+\\.\\.\\s+\\}\\);[\\s\\S]*?if\\s+\\(lapsed\\s+\\|\\|\\s+due\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(issuer, member\\)\\.await",
+        "the work a member still owes an erase starts before the incident": "if\\s+!late\\s+\\{[\\s\\S]*?let\\s+due\\s+=\\s+matches!\\(frames,\\s+Standing::Owed\\s+\\{\\s+drive:\\s+true,\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+drive:\\s+true,\\s+\\.\\.\\s+\\}\\);\\s+if\\s+\\(lapsed\\s+\\|\\|\\s+due\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(issuer, member\\)\\.await"
       }
     },
     {

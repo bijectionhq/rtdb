@@ -396,6 +396,8 @@ impl MarkerBody {
     pub(crate) fn new(marker: &DueMarker, armed_by: &str, name: Option<String>) -> Self {
         Self { failures: 0, failing_since: None, name, deadline: marker.at, armed_by: armed_by.into(), claim: None }
     }
+
+    pub(crate) fn name(&self) -> Option<&str> { self.name.as_deref() }
 }
 
 /// The claim a fire holds on the invitation it indexed: the node whose [`DueRegisters::retime`] won the claim, and the
@@ -689,9 +691,11 @@ pub struct DueRegisters<'a> {
 
 pub(crate) const REPAIR_PAGE: usize = 128;
 
-enum MoveInvitations<'a> {
-    StageIn(&'a Pool),
-    RetireFromSource(&'a Pool),
+/// A due that a pool still holds of a database that left it.
+pub(crate) struct LeftDue {
+    pub(crate) due: DatabaseDue,
+    marker: DueMarker,
+    generation: uuid::Uuid,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1382,77 +1386,65 @@ impl DueRegisters<'_> {
         Ok(ArmedDeadlinePage { deadlines, resume: None })
     }
 
-    /// Stages the queue of a sealed database or shard database before its destination is published.
-    pub async fn stage_database_move(&self, guard: &SelectedMove<'_>, db: Db) -> Result<()> {
-        self.move_invitations(guard, db, MoveInvitations::StageIn(guard.destination())).await
-    }
-
-    /// Retires source invitations after the route names the destination. Each is armed there before it goes, because the
-    /// source accepts dues until then, and one accepted after [`Self::stage_database_move`] read this queue is in no other
-    /// place (`RTDB.Erase.MovedCopies.Handover.every_accepted_due_is_kept`). A due that the destination already ran is
-    /// armed there once more, and that fire finds nothing to do. The earlier of the two times stands.
-    ///
-    /// An arm that reads the route again after its write and still finds the source has its due listed here. A later arm
-    /// finds another route and goes there ([`crate::due_store::DueStore::arm_database_dues`]).
-    ///
-    /// Each source invitation goes by the generation that was read before the move was checked, and no later arm uses a
-    /// generation again.
-    pub async fn retire_database_move(&self, guard: &SelectedMove<'_>, db: Db) -> Result<()> {
-        self.move_invitations(guard, db, MoveInvitations::RetireFromSource(guard.destination())).await
-    }
-
-    async fn move_invitations(&self, guard: &SelectedMove<'_>, db: Db, operation: MoveInvitations<'_>) -> Result<()> {
-        let from = guard.source();
+    /// The dues of `db`'s own subject that `pool` still holds, with the generation of each: what follows the database and is
+    /// not a row deadline. A claim is a node's of that pool, and its fire ends nothing elsewhere.
+    pub(crate) async fn left_dues(&self, pool: &Pool, db: Db) -> Result<Vec<LeftDue>> {
         let subject = db.to_string();
-        self.move_subject(guard, db, &subject, &operation).await?;
+        let key = subject_key(pool, &subject)?;
+        let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(Vec::new()) };
+        let mut left = Vec::new();
+        for (item, entry) in index.value {
+            let marker = DueMarker::from_index(pool, &subject, &item).ok_or_else(|| invalid_key(&key))?;
+            if marker.moving_database() != Some(db) { continue; }
+            let due = DatabaseDue {
+                marker: marker.moved_to(pool, entry.body.deadline),
+                body: MarkerBody { claim: None, ..entry.body },
+                schedule: ArmSchedule::Advance,
+            };
+            left.push(LeftDue { due, marker, generation: entry.generation });
+        }
+        Ok(left)
+    }
+
+    /// Removes the dues that `listed` names, each only at the generation that was read. No later arm uses one again.
+    pub(crate) async fn clear_left(&self, listed: &[LeftDue]) -> Result<()> {
+        for LeftDue { marker, generation, .. } in listed {
+            if let Cleared::Removed(shard) = self.clear_generation(marker, *generation, Clearing::Dispose).await? {
+                self.refresh_summary(&marker.pool, &shard, marker.at.max(0)).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes the row deadlines of a moved database from the pool that it left. The adopted head names every one that
+    /// stands, and its adoption armed those in the destination, so these are only copies.
+    pub(crate) async fn retire_moved_deadlines(&self, guard: &SelectedMove<'_>) -> Result<()> {
+        let (from, db) = (guard.source(), guard.database());
         let root = ControlFamily::DueItemState.prefix(from.as_str(), &[])?.into_string();
-        let prefix = format!("{root}{subject}-");
+        let prefix = format!("{root}{db}-");
         let mut after = None;
         loop {
             let keys = self.store.list(&prefix, after.as_deref(), REPAIR_PAGE).await?;
             for key in &keys {
                 let subject = key.strip_prefix(&root).ok_or_else(|| invalid_key(key))?;
-                self.move_subject(guard, db, subject, &operation).await?;
-            }
-            if keys.len() < REPAIR_PAGE { return Ok(()); }
-            after = keys.into_iter().last();
-        }
-    }
-
-    async fn move_subject(&self, guard: &SelectedMove<'_>, db: Db, subject: &str, operation: &MoveInvitations<'_>) -> Result<()> {
-        let from = guard.source();
-        let key = subject_key(from, subject)?;
-        while let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
-            let mut found = false;
-            for (item, entry) in index.value {
-                let marker = DueMarker::from_index(from, subject, &item).ok_or_else(|| invalid_key(&key))?;
-                if marker.moving_database() != Some(db) { continue; }
-                found = true;
-                match operation {
-                    MoveInvitations::StageIn(to) => {
-                        if entry.body.claim.is_some() {
-                            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
-                        }
-                        let destination = marker.moved_to(to, entry.body.deadline);
-                        self.arm_indexed(&destination, entry.body, ArmSchedule::Keep, Some(guard)).await?;
-                    }
-                    MoveInvitations::RetireFromSource(to) => {
-                        let destination = marker.moved_to(to, entry.body.deadline);
-                        // A claim is a source node's, and its fire ends nothing in the destination.
-                        let body = MarkerBody { claim: None, ..entry.body };
-                        self.arm_indexed(&destination, body, ArmSchedule::Advance, Some(guard)).await?;
+                let register = subject_key(from, subject)?;
+                while let Some(index) = read_env::<MarkerIndex>(self.store, &register, DUE_FORMAT).await? {
+                    let mut found = false;
+                    for (item, entry) in index.value {
+                        let marker = DueMarker::from_index(from, subject, &item).ok_or_else(|| invalid_key(&register))?;
+                        if marker.moving_database() != Some(db) { continue; }
+                        found = true;
                         guard.check().await?;
                         if let Cleared::Removed(shard) = self.clear_generation(&marker, entry.generation, Clearing::Dispose).await? {
                             self.refresh_summary(from, &shard, marker.at.max(0)).await?;
                         }
                     }
+                    if !found { break; }
                 }
             }
-            if !found || matches!(operation, MoveInvitations::StageIn(_)) {
-                break;
-            }
+            if keys.len() < REPAIR_PAGE { return Ok(()); }
+            after = keys.into_iter().last();
         }
-        Ok(())
     }
 
     /// Retires `work`'s generation and indexes its successor at `at` under a fresh generation, in one CAS of the
@@ -2131,11 +2123,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_pool_move_copies_one_occurrence_and_waits_out_a_source_claim() {
+    async fn the_source_of_a_move_hands_over_what_it_holds_and_only_while_the_head_selects_the_move() {
         let registers = DueStore::in_memory();
         let timers = registers.timers();
         let (from, to) = (Pool::new("source"), Pool::new("destination"));
-        let (home, shard, other) = (db(1), db(2), db(3));
+        let (home, other) = (db(1), db(3));
         let cell = rtdb_store::register::Cell::new("c1");
         let records = registers.control_records();
         let order = rtdb_cell_records::records::Relocation::Balance(uuid::Uuid::from_u128(99));
@@ -2145,60 +2137,36 @@ mod tests {
             rtdb_cell_records::records::MoveAdmission::Order { name: None },
         ).await.unwrap() else { panic!("expected a selected move") };
         let authority = rtdb_cell_records::records::MoveAuthority::Route(stamp);
-        let guard = MoveGuard::new(
-            &records, &cell, home, &from, &to, &authority, rtdb_cell_records::records::MovePhase::Adopt,
-        );
-        let head = FixedHead(std::sync::atomic::AtomicBool::new(true));
-        let guard = SelectedMove::new(&guard, &head);
+        let head = FixedHead(std::sync::atomic::AtomicBool::new(false));
         let collect = DueMarker::of_db(from.clone(), 20, DueKind::Collect, home);
         let awake = DueMarker::of_db(from.clone(), 20, DueKind::Awake, home);
-        let family = DueMarker::of_db(from.clone(), 17, DueKind::RowExpiry, shard);
         let elsewhere = DueMarker::of_db(from.clone(), 20, DueKind::PinExpiry, other);
-        for marker in [&collect, &awake, &family, &elsewhere] {
+        for marker in [&collect, &awake, &elsewhere] {
             timers.arm_in_pool(marker, "source", None).await.unwrap();
         }
         let work = timers.due(&from, &collect.prefix(), collect.at, 8).await.unwrap()
             .into_iter().find(|work| work.marker == collect).unwrap();
         let owner = NodeId::new("source");
         let claimed = timers.retime(&work, 100, Attempt::Claim { by: &owner }).await.unwrap().unwrap();
-        let destination_collect = DueMarker::of_db(to.clone(), 20, DueKind::Collect, home);
-        assert!(timers.stage_database_move(&guard, home).await.is_err());
-        assert!(!timers.armed(&destination_collect).await.unwrap());
-        let retimed = timers.retime(&claimed.work, 120, Attempt::Wait).await.unwrap().unwrap();
-
-        for _ in 0..2 {
-            timers.stage_database_move(&guard, home).await.unwrap();
-            timers.stage_database_move(&guard, shard).await.unwrap();
-        }
-        assert_eq!(timers.markers_of(&to, collect.subject()).await.unwrap(), [destination_collect]);
-        assert_eq!(timers.markers_of(&to, family.subject()).await.unwrap(), [DueMarker::of_db(to.clone(), 17, DueKind::RowExpiry, shard)]);
-        assert!(timers.markers_of(&to, elsewhere.subject()).await.unwrap().is_empty());
-        assert!(timers.armed(&retimed.work.marker).await.unwrap());
-
         assert_eq!(records.publish_route_move(&cell, &from, home, &order).await.unwrap(), Some(stamp));
         let guard = MoveGuard::new(
             &records, &cell, home, &from, &to, &authority, rtdb_cell_records::records::MovePhase::MarkSource,
         );
         let guard = SelectedMove::new(&guard, &head);
         // The route still admits a move that its head no longer selects. What the pool holds then is not the move's.
-        head.0.store(false, std::sync::atomic::Ordering::SeqCst);
-        assert!(timers.retire_database_move(&guard, home).await.is_err());
-        assert!(timers.armed(&retimed.work.marker).await.unwrap());
+        assert!(crate::due_runner::row_deadlines::retire_move(&registers, &cell, &guard).await.is_err());
+        assert!(timers.armed(&claimed.work.marker).await.unwrap());
         head.0.store(true, std::sync::atomic::Ordering::SeqCst);
-        // The source accepted this one after the destination read its queue. The first retirement carries it over.
         let late = DueMarker::of_db(from.clone(), 30, DueKind::PinExpiry, home);
-        let carried = DueMarker::of_db(to.clone(), 30, DueKind::PinExpiry, home);
-        timers.arm_in_pool(&late, "another pool", None).await.unwrap();
-        assert!(!timers.armed(&carried).await.unwrap());
+        timers.arm_in_pool(&late, "a caller that read the route before", None).await.unwrap();
         for _ in 0..2 {
-            timers.retire_database_move(&guard, home).await.unwrap();
-            timers.retire_database_move(&guard, shard).await.unwrap();
+            crate::due_runner::row_deadlines::retire_move(&registers, &cell, &guard).await.unwrap();
         }
-        assert!(!timers.armed(&retimed.work.marker).await.unwrap());
+        assert!(!timers.armed(&claimed.work.marker).await.unwrap());
         assert!(!timers.armed(&late).await.unwrap());
-        assert!(timers.armed(&carried).await.unwrap(), "no due is in neither pool");
-        assert_eq!(timers.markers_of(&to, collect.subject()).await.unwrap().len(), 2, "a staged due stays one item");
-        assert!(!timers.armed(&family).await.unwrap());
+        assert!(timers.armed(&DueMarker::of_db(to.clone(), 20, DueKind::Collect, home)).await.unwrap(), "at the time it was armed for");
+        assert!(timers.armed(&DueMarker::of_db(to.clone(), 30, DueKind::PinExpiry, home)).await.unwrap(), "no due is in neither pool");
+        assert_eq!(timers.markers_of(&to, collect.subject()).await.unwrap().len(), 2, "a repeated hand-over stays one item");
         assert!(timers.armed(&awake).await.unwrap());
         assert!(timers.armed(&elsewhere).await.unwrap());
     }
@@ -2291,8 +2259,8 @@ mod tests {
         };
         timers.arm_database_due(&pool, &DatabaseDue::named(prior.clone(), "old", payload.to_owned()).advancing()).await.unwrap();
 
-        reporter.arm_hold_fence_close(HoldFenceClose(issuer.0)).await.unwrap();
-        reporter.arm_hold_fence_close(HoldFenceClose(issuer.0)).await.unwrap();
+        reporter.arm_hold_fence_close(HoldFenceClose(issuer.0), issuer.0).await.unwrap();
+        reporter.arm_hold_fence_close(HoldFenceClose(issuer.0), issuer.0).await.unwrap();
 
         let now = DueMarker { at: 0, ..prior };
         assert_eq!(timers.markers_of(&pool, now.subject()).await.unwrap(), [now.clone()]);

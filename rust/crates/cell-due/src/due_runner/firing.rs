@@ -394,11 +394,14 @@ impl DueRunner {
     /// Arms the due in the pool that holds its database. It ends here only after that, and under the claim: a move that
     /// brings the database back arms its dues here again and marks the claim, and then the settlement keeps the due.
     ///
-    /// A failure is an attempt that failed, so it backs off and is told ([`FireOutcome::NotHandedOver`]). The due of a pool
-    /// that this node may not write stays here until an operator acts.
+    /// This node asks a node of that pool, which arms the due from its own records. What the head of the database names is
+    /// armed there already, by the adoption that moved the head, so it ends here at once ([`crate::asked_dues`]).
+    ///
+    /// A failure is an attempt that failed, so it backs off and is told ([`FireOutcome::NotHandedOver`]).
     async fn hand_over(&self, claimed: &DueMarker, pool: &Pool) -> Result<FireOutcome> {
         let Some(due) = self.registers.timers().claimed_due(claimed).await? else { return Ok(FireOutcome::NotYet) };
-        let placed = self.registers.arm_database_dues(&self.cell, Some(pool), &[due]).await?;
+        let db = claimed.moving_database().ok_or_else(|| malformed(claimed, "database"))?;
+        let placed = self.registers.arm_database_dues(&self.cell, db, Some(pool), &[due]).await?;
         Ok(if placed == self.pool { FireOutcome::NotYet } else { FireOutcome::HandedOver })
     }
 }

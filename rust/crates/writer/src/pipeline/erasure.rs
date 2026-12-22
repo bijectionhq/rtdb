@@ -343,7 +343,7 @@ impl ErasureWork<'_> {
             // No serving writer may remain to report this fold. An early fire sees a
             // prepared suffix and must retry until publication succeeds.
             if let Some(reporter) = &self.database.options.due_reporter {
-                reporter.arm_erase(self.database.options.database).await?;
+                reporter.arm_erase(self.database.options.database, self.database.options.database).await?;
             }
             if let Err(error) = erasure.publish_mask_in(&ledger, position, Some(hot)).await {
                 // A publication whose mark another publisher raised is released here: nothing else of an ended database
@@ -356,7 +356,7 @@ impl ErasureWork<'_> {
             }
         } else if let Some(reporter) = &self.database.options.due_reporter {
             // The writer may have stopped between the mark and its due report.
-            reporter.arm_erase(self.database.options.database).await?;
+            reporter.arm_erase(self.database.options.database, self.database.options.database).await?;
         }
         // The mark may have risen after this reader opened, by this call or by another publisher.
         self.refresh_ledgers_now().await
@@ -372,7 +372,7 @@ impl ErasureWork<'_> {
         self.database.retire_staged_payload_keys_below(epoch, &rtdb_log::KeeperTime::new(log)).await?;
         erasure.record_owed_entry(&ledger, epoch, position).await?;
         if let Some(reporter) = &self.database.options.due_reporter {
-            reporter.arm_erase(self.database.options.database).await?;
+            reporter.arm_erase(self.database.options.database, self.database.options.database).await?;
         }
         erasure.publish_mask_in(&ledger, position, None).await.map(drop)
     }
@@ -505,7 +505,7 @@ impl ErasureView<'_> {
             None => self.database.retire_staged_payload_keys_below(epoch, &rtdb_log::KeeperTime::new(&seat.log)).await?,
         }
         self.record_owed_entry(&ledger, epoch, position).await?;
-        if let Some(reporter) = &options.due_reporter { reporter.arm_erase(options.database).await?; }
+        if let Some(reporter) = &options.due_reporter { reporter.arm_erase(options.database, options.database).await?; }
         self.publish_mask(&ledger, position).await?;
         Ok(true)
     }
@@ -629,7 +629,7 @@ impl ErasureView<'_> {
         ).await?;
         let model_table = rtdb_tx::typed::routers::router_models_table();
         if entry.tables.iter().any(|(table, _)| *table == model_table) {
-            reporter.arm_after_erase(issuer, AfterErase::router_retirement(issuer, position)).await?;
+            reporter.arm_after_erase(issuer, AfterErase::router_retirement(issuer, position), issuer).await?;
         }
         Ok(())
     }
@@ -904,7 +904,7 @@ impl ErasureView<'_> {
     /// via [`rtdb_reclaim::due_items`]. Answers whether the control plane accepted it.
     pub(super) async fn arm_erasure(&self, issuer: Uuid) -> bool {
         let Some(reporter) = self.database.options.due_reporter.clone() else { return false };
-        match reporter.arm_erase(issuer).await {
+        match reporter.arm_erase(issuer, self.database.options.database).await {
             Ok(()) => true,
             Err(error) => {
                 tracing::error!(code = %error.code, %issuer, database = %self.database.options.database,

@@ -249,6 +249,7 @@ impl rtdb_erasure::DeadlineCopies for PoolDeadlineCopies {
     }
 }
 
+/// Arms what the erase job of an issuer leaves to do. The job runs in the pool that holds the issuer, so it asks as it.
 struct FollowUpDues {
     reporter: Arc<dyn rtdb_writer::due::DueReporter>,
     cell: String,
@@ -258,12 +259,12 @@ struct FollowUpDues {
 impl rtdb_erasure::EraseFollowUpDues for FollowUpDues {
     async fn arm_rewrite(&self, work: rtdb_erasure::RewriteCondemned) -> Result<()> {
         let due = rtdb_writer::due::AfterErase::rewrite_condemned(work.issuer, work.position, work.reader, self.cell.clone(), work.due);
-        self.reporter.arm_after_erase(work.issuer, due).await
+        self.reporter.arm_after_erase(work.issuer, due, work.issuer).await
     }
 
     async fn arm_frames(&self, work: rtdb_erasure::DestroyFrames) -> Result<()> {
         let due = rtdb_writer::due::AfterErase::destroy_frames(work.issuer, work.position, work.member, work.due);
-        self.reporter.arm_after_erase(work.issuer, due).await
+        self.reporter.arm_after_erase(work.issuer, due, work.issuer).await
     }
 }
 

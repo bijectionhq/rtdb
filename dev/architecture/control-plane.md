@@ -594,18 +594,21 @@ The source seals the database's Home head, fencing new writer work and stopping 
 Pool adoption retains the source's checked cut time and frame digest from the same head observation.
 It checks the signed inherited version against the ancestry folded at that head and bounds the birth frame by the recorded LSN.
 An in-flight due keeps its claim until it returns or the claim expires.
-The destination first adopts the single Home head, and only then arms the database's pending invitations under their original identities and deadlines and records its pending fires.
+The destination first adopts the single Home head, and only then arms what that head and its catalog owe and records its pending fires: the set of the newest root, the row deadlines, the reaction conversions and the leases of staged indexes.
+It reads no queue of the source, because a node may list only its own pool's.
+The adoption arms before the route names the destination, so its reports do not go through the route: it writes no cover, and its exact report writes only the record of its own pool.
 A move that is given up before the adoption therefore leaves no row key in the destination.
 The head's selected move names both pools until the source's copies are gone, so without one only the head's pool holds timers and fired entries (`RTDB.Erase.MovedCopies`).
 A stager checks its move again after its last write, against the head that must still select it.
 When the move is over, the stager clears from its pool what the head does not name.
 A finisher reads a source copy, checks that the head still selects the move, and removes only the write it read.
 The call that ends a move empties the source first, and only then takes the move off the head.
-The source accepts dues until the route names the destination, also after the destination read its queue, so that call arms in the destination each due that it finds before it removes it.
+The source accepts dues until the route names the destination, and its queue alone holds the follow-ups of erases.
+So that call has the destination arm each due that it finds before it removes it (`retire_move`): arm, check the move, remove the generation that was read.
+A copy of what the head names is only removed.
 No due that the source accepted is absent from both pools (`RTDB.Erase.MovedCopies.Handover.every_accepted_due_is_kept`).
-A finisher looks at its move once more after its last write, as a stager does.
 A due that follows its database is armed only through `DueStore::arm_database_dues`, by callers in any pool: a fork arms the erase of its ancestor, which can be in another pool.
-It writes the due in the pool that the database's route names, reads the route again, and reports the due as armed only when the route is the same.
+It arms the due in the pool that the database's route names, or without a route in the pool that holds its head, reads the route again, and reports the due as armed only when the route is the same.
 So a due that was reported as armed is in the pool that holds the database, or in the source of a move that still carries it there (`RTDB.Erase.MovedCopies.Followed.an_armed_due_reaches_its_database`).
 Each arm costs two reads of the route.
 A process that stops between its write and the second read can leave a due in a pool that does not hold the database.

@@ -237,7 +237,7 @@ impl DatabaseHandle {
                 let review = rtdb_writer::due::AfterErase::review_archive(site.database, position);
                 records.archive_settled(position, &committed, live, async {
                     let Some(dues) = dues else { return Ok(()) };
-                    dues.arm_after_erase(site.database, review).await
+                    dues.arm_after_erase(site.database, review, site.database).await
                 }).await?
             }
         };

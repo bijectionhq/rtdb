@@ -16,14 +16,15 @@ the database again, and never because no head was found (`Unread`). The deadline
 stored by database, so a move copies no page.
 
 A stager can stop at any point before the database leaves its pool. The premise that remains is `dies`: one that is
-suspended until its pool was left, writes, and then stops before it looks again, leaves its last copy. The same is true
-of a finisher, which writes in the destination and looks again after that (`retire_move`). Such a timer runs nothing where
+suspended until its pool was left, writes, and then stops before it looks again, leaves its last copy. A finisher writes
+no such copy: it asks the destination only for work that holds no row key (`retire_move`). Such a timer runs nothing where
 it is, because the database is elsewhere. When its time comes, the runner of that pool hands it over to the pool that
 holds the database (`Followed`). Until that time it stays, and with it the row key it carries: no review lists that pool.
 A reader forgets such a fired entry.
 
-The call that ends a move first empties the source, and takes the move off the head after that (`Generations`). It arms in
-the destination what it takes from the source, so a due that the source accepted late is kept (`Handover`). A caller in any
+The call that ends a move first empties the source, and takes the move off the head after that (`Generations`). It has the
+destination arm what it takes from the source, so a due that the source accepted late is kept (`Handover`). The adoption
+reads no queue of the source: it arms what the head and its catalog name. A caller in any
 pool arms a due where the route of its database names, and reads the route again after the write (`Followed`). A listing
 that is the last one waits for the last write of the writer that was fenced (`Settled`).
 -/

@@ -131,7 +131,7 @@ impl WriterCore {
                 Ok(RestoreParty::Taken) => return Ok(RestoreHoldParty { store, family, issuer }),
                 Ok(RestoreParty::Busy { issuer: standing }) => {
                     if let Some(dues) = &self.options.due_reporter
-                        && let Err(error) = dues.arm_hold_fence_close(crate::due::HoldFenceClose(standing)).await
+                        && let Err(error) = dues.arm_hold_fence_close(crate::due::HoldFenceClose(standing), issuer).await
                     {
                         tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
                     }

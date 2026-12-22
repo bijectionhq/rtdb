@@ -506,11 +506,13 @@ impl DatabaseOpener {
     /// `child`'s birth object names files of its own. A job that ran before that object was listed passed the child
     /// over, and the issuer's own timer does not know the child exists. A domain with no due reporter arms no erase
     /// job at all.
-    pub async fn arm_birth_erasures(&self, child: Uuid, descent: rtdb_lineage::lineage::Descent) -> Result<()> {
+    ///
+    /// `child` has no head and maybe no record yet, so its birth asks as `parent`, whose head this pool holds.
+    pub async fn arm_birth_erasures(&self, child: Uuid, parent: Uuid, descent: rtdb_lineage::lineage::Descent) -> Result<()> {
         let Some(reporter) = self.due_reporter() else { return Ok(()) };
         for issuer in rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), child, descent).await? {
             if !rtdb_erase_ledger::erase_ledger::listed(self.store.as_ref(), self.domain_name(), issuer).await?.is_empty() {
-                reporter.arm_erase(issuer).await?;
+                reporter.arm_erase(issuer, parent).await?;
             }
         }
         Ok(())
