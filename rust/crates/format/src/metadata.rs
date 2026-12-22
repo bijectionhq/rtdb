@@ -245,28 +245,25 @@ impl<'a> ColumnStatistics<'a> {
 
     /// The column's `numbers`, `date-times`, `times-of-day` or `durations` on the page, on the summary's scale.
     pub fn numeric(self, flavour: &str) -> Held<f64> {
-        if let Some(held) = self.unrecorded_kind(flavour) { return held; }
-        match (self.bound(flavour, "min"), self.bound(flavour, "max")) {
-            (Some(min), Some(max)) => Held::Within(min, max),
-            _ => Held::Unbounded,
-        }
+        self.kind(flavour, self.bound(flavour, "min").zip(self.bound(flavour, "max")))
     }
 
     /// The column's byte-backed values on the page, as their prefixes of `BYTE_BOUND_PREFIX` bytes.
-    pub fn bytes(self) -> Held<&'a [u8]> {
-        if let Some(held) = self.unrecorded_kind("bytes") { return held; }
-        self.byte_bounds().map_or(Held::Unbounded, |(min, max)| Held::Within(min, max))
-    }
+    pub fn bytes(self) -> Held<&'a [u8]> { self.kind("bytes", self.byte_bounds()) }
 
-    /// What the summary says of a kind without reading its bounds: a summary that records some kind records them all.
-    fn unrecorded_kind<B>(self, flavour: &str) -> Option<Held<B>> {
-        if self.count() == Some(0) { return Some(Held::Absent); }
-        if self.0.field(flavour).is_some_and(StatisticCell::is_present) { return None; }
-        Some(if self.any_kind(|_| true) { Held::Absent } else { Held::Unbounded })
+    /// What the summary says of a kind with the kind's recorded `bounds`, by the verified rule
+    /// [`kind_summary::kind_held`](crate::kind_summary::kind_held): a summary that records some kind records them all.
+    fn kind<B>(self, flavour: &str, bounds: Option<(B, B)>) -> Held<B> {
+        crate::kind_summary::kind_held(
+            self.count() == Some(0),
+            self.0.field(flavour).is_some_and(StatisticCell::is_present),
+            self.any_kind(|_| true),
+            bounds,
+        )
     }
 
     /// Whether the column may hold a value of the kind on the page.
-    pub fn may_hold(self, flavour: &str) -> bool { !matches!(self.unrecorded_kind::<()>(flavour), Some(Held::Absent)) }
+    pub fn may_hold(self, flavour: &str) -> bool { !matches!(self.kind::<()>(flavour, None), Held::Absent) }
 
     /// Whether every value of the column on the page is of one kind, so that the kind's summary covers all of them.
     pub fn holds_only(self, flavour: &str) -> bool { !self.any_kind(|kind| kind != flavour) }

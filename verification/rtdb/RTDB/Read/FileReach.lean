@@ -381,4 +381,70 @@ theorem a_match_from_a_past_page_is_stale :
 #print axioms scan_reads_the_row
 #print axioms index_reads_the_row
 
+/-! ### Kind summaries
+
+A page's column summary records each kind of value the column holds on the page (numbers, date-times, times of day,
+durations, bytes) and, where it can, the kind's bounds (`format/src/metadata.rs` `LeafMetadata::measure`). A reader
+asks what the summary says of one kind through `rtdb_format::kind_summary::kind_held` (Verus area `kind_summary`):
+an empty column holds nothing; a recorded kind holds its bounds, or is unbounded without them; a kind the summary
+omits holds nothing when the summary records another kind; a summary that records no kind bounds nothing.
+`kindHeld_covers` discharges, for the kind decision, the premise above that zone maps are sound: given only that the
+writer records every present kind with bounds that hold (`Complete`), the answer covers every value of the kind.
+`incomplete_summary_misses` is the control: without `Complete`, the omitted-kind rule loses a value. -/
+
+inductive Held where
+  | absent
+  | unbounded
+  | within (low high : Int)
+
+def Held.Covers : Held → Int → Prop
+  | .absent, _ => False
+  | .unbounded, _ => True
+  | .within low high, value => low ≤ value ∧ value ≤ high
+
+def kindHeld (empty recorded recordsSome : Bool) (bounds : Option (Int × Int)) : Held :=
+  if empty then .absent
+  else if recorded then
+    match bounds with
+    | some (low, high) => .within low high
+    | none => .unbounded
+  else if recordsSome then .absent
+  else .unbounded
+
+/-- What the writer records: every kind present on the page is recorded, and its bounds, when recorded, hold its
+values. `summary kind = none` means the kind is not recorded; `some none` means recorded without bounds. -/
+def Complete {Kind : Type} (values : List (Kind × Int)) (summary : Kind → Option (Option (Int × Int))) : Prop :=
+  ∀ kind value, (kind, value) ∈ values →
+    ∃ bounds, summary kind = some bounds ∧ ∀ low high, bounds = some (low, high) → low ≤ value ∧ value ≤ high
+
+/-- The summary's answer for `kind` covers every value of that kind on the page, whatever `recordsSome` says. -/
+theorem kindHeld_covers {Kind : Type} {values : List (Kind × Int)} {summary : Kind → Option (Option (Int × Int))}
+    {empty recordsSome : Bool} (complete : Complete values summary) (emptyExact : empty = true → values = [])
+    {kind : Kind} {value : Int} (member : (kind, value) ∈ values) :
+    (kindHeld empty (summary kind).isSome recordsSome ((summary kind).bind id)).Covers value := by
+  obtain ⟨bounds, recorded, within⟩ := complete kind value member
+  have notEmpty : empty = false := by
+    cases empty with
+    | false => rfl
+    | true => simp [emptyExact rfl] at member
+  rw [recorded]
+  cases bounds with
+  | none => simp [kindHeld, notEmpty, Held.Covers]
+  | some pair =>
+    obtain ⟨low, high⟩ := pair
+    simp [kindHeld, notEmpty, Held.Covers, within low high rfl]
+
+/-- Where the summary records no kind but `kind`, every value on the page is of that kind (`holds_only`). -/
+theorem holdsOnly_sound {Kind : Type} {values : List (Kind × Int)} {summary : Kind → Option (Option (Int × Int))}
+    (complete : Complete values summary) {kind : Kind} (only : ∀ other, (summary other).isSome → other = kind)
+    {other : Kind} {value : Int} (member : (other, value) ∈ values) : other = kind := by
+  obtain ⟨bounds, recorded, _⟩ := complete other value member
+  exact only other (by simp [recorded])
+
+/-- Control: a summary that records one present kind and omits another answers `absent` for a value it holds. -/
+theorem incomplete_summary_misses :
+    ¬ (kindHeld false ((fun kind : Bool => if kind then some (none : Option (Int × Int)) else none) false).isSome true
+        (((fun kind : Bool => if kind then some (none : Option (Int × Int)) else none) false).bind id)).Covers 1 := by
+  simp [kindHeld, Held.Covers]
+
 end RTDB.Read.FileReach

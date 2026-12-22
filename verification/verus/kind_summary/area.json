@@ -1,0 +1,116 @@
+{
+  "summary": "Every page skip reads what a column's summary says of one kind by one rule: an empty column holds nothing, a recorded kind holds its bounds or is unbounded, a kind omitted beside a recorded one is absent, and a summary recording no kind bounds nothing; the answer is absent only for an empty column or an omitted kind (RTDB Read.FileReach kindHeld; kindHeld_covers proves every value of the kind is covered given only that the writer records each present kind with bounds that hold).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "kind_summary",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::kind_summary::kind_held": "rust/crates/format/src/kind_summary.rs",
+    "proof::laws::an_empty_column_holds_nothing": "verification/verus/kind_summary/laws.rs",
+    "proof::laws::a_recorded_kind_holds_its_bounds": "verification/verus/kind_summary/laws.rs",
+    "proof::laws::a_recorded_kind_without_bounds_is_unbounded": "verification/verus/kind_summary/laws.rs",
+    "proof::laws::an_omitted_kind_beside_a_recorded_one_is_absent": "verification/verus/kind_summary/laws.rs",
+    "proof::laws::a_summary_recording_no_kind_bounds_nothing": "verification/verus/kind_summary/laws.rs",
+    "proof::laws::absent_only_where_proved": "verification/verus/kind_summary/laws.rs"
+  },
+  "controls": {
+    "an_omitted_kind_is_unbounded": {
+      "defect": "A kind the summary omits is read as unbounded, so no page is ever skipped for holding no value of the kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/kind_summary.rs",
+          "find": "    } else if records_some {\n        Held::Absent\n",
+          "replace": "    } else if records_some {\n        Held::Unbounded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/kind_summary.rs",
+          "function": "kind_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_count_is_ignored": {
+      "defect": "A column the summary counts as empty is read by its kinds, so a page of nulls is not skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/kind_summary.rs",
+          "find": "    if empty {\n        Held::Absent\n",
+          "replace": "    if false {\n        Held::Absent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/kind_summary.rs",
+          "function": "kind_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_kind_without_bounds_is_absent": {
+      "defect": "A recorded kind whose bounds are missing is read as absent, so a page holding the kind is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/kind_summary.rs",
+          "find": "            Some((low, high)) => Held::Within(low, high),\n            None => Held::Unbounded,\n        }\n    } else if records_some",
+          "replace": "            Some((low, high)) => Held::Within(low, high),\n            None => Held::Absent,\n        }\n    } else if records_some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/kind_summary.rs",
+          "function": "kind_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The kind rule promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/kind_summary.rs",
+          "find": "verus_spec(held => ensures held == kind_held_of(empty, recorded, records_some, bounds))",
+          "replace": "verus_spec(held => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "function": "an_empty_column_holds_nothing",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "function": "a_recorded_kind_holds_its_bounds",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "function": "a_recorded_kind_without_bounds_is_unbounded",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "function": "an_omitted_kind_beside_a_recorded_one_is_absent",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "function": "a_summary_recording_no_kind_bounds_nothing",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/kind_summary/laws.rs",
+          "function": "absent_only_where_proved",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
