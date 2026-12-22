@@ -1,5 +1,6 @@
 //! What the lost regions of an imported fork family still owe its erases: each holds its own copies until an operator's
-//! signed statement that its storage is destroyed is on record here.
+//! statement that its storage is destroyed is on record here, under a signature of this Cell's Control that the reading
+//! node checks.
 
 use rtdb_lineage::lineage_secrets::{ReplacedRegion, region_destruction, replaced_regions};
 use rtdb_typed::purge::DestroyedLostRegion;
@@ -26,8 +27,8 @@ impl LostRegions {
                     cell: lost.cell().to_owned(),
                     region: lost.region().to_owned(),
                     loss: lost.loss().into_bytes(),
-                    recorded_at: recorded.recorded_at,
-                    statement: Sha256::digest(serde_json::to_vec(&recorded.statement).expect("a signed statement serializes")).into(),
+                    recorded_at: recorded.recorded_at(),
+                    statement: Sha256::digest(serde_json::to_vec(recorded.statement().signed()).expect("a signed statement serializes")).into(),
                 }),
             }
         }

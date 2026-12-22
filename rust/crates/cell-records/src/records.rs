@@ -42,7 +42,7 @@ mod drop;
 mod fork;
 mod fork_step;
 mod founder_authority;
-pub use founder_authority::{FounderRaise, OpenedFounder};
+pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
 mod domain_media;
 mod keeper_release;
 pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};

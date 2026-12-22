@@ -311,8 +311,8 @@ impl RegionalRecovery for RecoveryLifecycle {
 
     async fn record_destroyed(&self, request: DestroyedRegionRequest) -> Result<RegionDestruction> {
         let DestroyedRegionRequest { database, source_cell, loss, statement } = request;
-        let destroyed = DestroyedRegion { source_cell, loss, replacement_cell: self.cell.clone(), statement };
-        self.partner.record_destroyed(database, destroyed.sign(self.installer.control_signer())?).await
+        let destroyed = DestroyedRegion { source_cell, loss, replacement_cell: self.cell.clone(), statement, carried_from: None };
+        self.partner.record_destroyed(database, self.installer.sign_destroyed(destroyed).await?).await
     }
 
     async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth> {

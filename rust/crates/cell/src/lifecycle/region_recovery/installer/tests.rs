@@ -103,6 +103,10 @@ impl ReplacementHistory for History {
         Ok(Sha256::digest(intent.replacement.as_bytes()).into())
     }
 
+    async fn sign_destroyed(&self, _: DestroyedRegion) -> Result<SignedDestroyedRegion> {
+        unreachable!("no installer test states a region destroyed")
+    }
+
     async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()> {
         assert_eq!(source.basis, rtdb_value::coord::Cut::new(SOURCE.into_bytes(), 11));
         assert_eq!(source.system_time, Timestamp(14));

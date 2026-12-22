@@ -189,6 +189,7 @@ pub(in crate::lifecycle) mod tests {
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
             founder: FounderBound::Declared(0),
             replaced: Default::default(),
+            destroyed: Vec::new(),
         }.encode().unwrap();
         let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
             locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,

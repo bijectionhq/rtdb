@@ -17,6 +17,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
+use rtdb_keys::family_head::recovery::replaced::ControlStatements;
 use rtdb_keys::keyrings::{Keyring, KeyringCommit, RangeLease};
 use rtdb_layout::{PageLayout, Paging};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
@@ -223,6 +224,7 @@ pub(super) struct RecoveryDigest {
 pub struct UnitStore {
     inner: Arc<ProviderBackend>,
     recovery_history: Option<Arc<dyn RecoveryCopies>>,
+    control_statements: Option<Arc<dyn ControlStatements>>,
     recovery_digests: Option<Arc<HashMap<ObjectKey, RecoveryDigest>>>,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
@@ -262,6 +264,7 @@ impl UnitStore {
                 inner: backend,
                 local_io: rtdb_blob::IoRegion::new(Arc::clone(keys.monotonic())),
                 recovery_history: None,
+                control_statements: None,
                 recovery_digests: None,
                 keys,
                 sealing: None,
@@ -277,6 +280,15 @@ impl UnitStore {
     /// Attaches the recovery history medium to the node that publishes and retires closures.
     pub fn with_recovery_history(self, recovery_history: impl RecoveryCopies + 'static) -> Self {
         Self { recovery_history: Some(Arc::new(recovery_history)), ..self }
+    }
+
+    /// Names the Control whose signed statements this node acts on. A node without one acts on none.
+    pub fn with_control_statements(self, statements: Arc<dyn ControlStatements>) -> Self {
+        Self { control_statements: Some(statements), ..self }
+    }
+
+    pub fn control_statements(&self) -> Option<&dyn ControlStatements> {
+        self.control_statements.as_deref()
     }
 
     /// This store's ephemeral custody: the one writer of the lease space, holding read witnesses without a barrier and

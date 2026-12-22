@@ -23,7 +23,7 @@ use rtdb_keys::family_head::recovery::{
         verify_fenced_database_cut,
     },
     image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageClass},
-    replaced::{ReplacedRegion, SignedDestroyedRegion},
+    replaced::{DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
 use logkeeper_contract::OnlineBounds;
 use rtdb_log::database_scope::PoolLog;
@@ -119,6 +119,9 @@ pub struct PartnerBirth {
     /// The inherited fork family's founder and the stale-work bound the checked image certified for it.
     pub founder: Uuid,
     pub founder_bound: PartnerFounder,
+    /// The statements of destroyed regions that the checked image carries. They end no wait here before this Cell's Control
+    /// signed them.
+    pub destroyed: Vec<DestroyedRegion>,
 }
 
 /// [`FounderBound`] on the peer channel.
@@ -212,16 +215,15 @@ impl ReplacementPlane {
             statement: image.birth().statement,
             founder: lineage.founder(),
             founder_bound: image.base().founder.into(),
+            destroyed: image.base().destroyed.clone(),
         })
     }
 
-    /// Records Control's signed statement that a region this family was imported from is destroyed.
+    /// Records Control's signed statement that a region this family was imported from is destroyed. The record owner checks
+    /// the signature and that it is this Cell's Control.
     pub async fn record_destroyed(
         &self, database: Uuid, statement: SignedDestroyedRegion, recorded_at: Timestamp,
     ) -> Result<RegionDestruction> {
-        if statement.destroyed.replacement_cell != self.cell.as_str() {
-            return Err(out_of_scope("A destroyed region is recorded by the Cell that replaced it"));
-        }
         record_region_destruction(&self.units, database, statement, recorded_at).await
     }
 

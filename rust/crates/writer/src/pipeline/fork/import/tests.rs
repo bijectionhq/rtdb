@@ -82,6 +82,7 @@ async fn image_objects(
         deadlines: exported.deadlines.clone(),
         founder: FounderBound::Unregistered,
         replaced: Default::default(),
+        destroyed: Vec::new(),
         birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
     }.encode().unwrap();

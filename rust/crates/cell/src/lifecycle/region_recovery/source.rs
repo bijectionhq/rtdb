@@ -34,7 +34,7 @@ use rtdb_keys::{
         },
     },
 };
-use rtdb_lineage::lineage_secrets::replaced_regions;
+use rtdb_lineage::lineage_secrets::{region_destruction, replaced_regions};
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_tx::founder_authority::StaleWorkBound;
@@ -162,7 +162,12 @@ impl WriterImageSource {
         let CaptureAuthority { family, bucket, bucket_time, certified, retired_effects } = authority;
         let birth = self.birth(bucket.database).await?;
         let founder = self.founder(bucket.founder).await?;
-        let replaced = replaced_regions(self.databases.opener().store(), bucket.database).await?;
+        let store = self.databases.opener().store();
+        let replaced = replaced_regions(store, bucket.database).await?;
+        let mut destroyed = Vec::new();
+        for lost in replaced.iter() {
+            destroyed.extend(region_destruction(store, lost).await?.map(|stated| stated.statement().destroyed().clone()));
+        }
         let base = ImageBase {
             database: bucket.database,
             position: base.position,
@@ -175,6 +180,7 @@ impl WriterImageSource {
             birth,
             founder,
             replaced,
+            destroyed,
         };
         let image = ImageCapture { bucket, bucket_time, writer_epoch, certified, base, suffix };
         Ok(SourceCapture { family, writer, image })

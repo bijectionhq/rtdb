@@ -321,10 +321,12 @@ A sibling output with the same unit has its own scope, so a compartment label al
 - That wait ends when an operator states that everything the lost Cell stored is destroyed: its objects, its recovery images in every region, its log on the keepers and the keys of each.
   `rtdb destroyed-region` gives Control the statement for one declared loss. Control signs it, and the designated recovery node records it once for the storage domain (`record_region_destruction`). It covers every family that the loss brought here, for good.
   This is also the only discharge of a region that returned. Its writer is retired for good, so it can accept no erase from the replacement.
-  RTDB cannot check the statement, and a false one makes erase receipts false. So each receipt names the lost Cell and the digest of the signed statement (`PurgeReceipt.lost_regions`), and is never dated before the statement was recorded.
+  Every storage node checks the signature before it ends a wait, against the trust history that the founder entries use (`ControlStatementCheck`). Only that check forms the value that ends a wait (`CheckedDestruction`).
+  RTDB cannot check that the statement is true, and a false one makes erase receipts false. So each receipt names the lost Cell and the digest of the signed statement (`PurgeReceipt.lost_regions`), and is never dated before the statement was recorded.
 - An erase that waits for a lost region past its deadline is a missed legal deadline, so it pages. The issuer's frame follow-up reviews the lost regions every hour, and from seven days before the deadline it raises `rtdb_erasure_lost_region_held_total` with each lost Cell and declared loss.
   A drop raises the same incident on each pass of its disposal. The disposal does not wait for the lost region, and `Dropped.unreadable_by_micros` says nothing about it.
-- A second loss forgets nothing. The certified image carries the lost regions of its own source, and the import adds the source to them. Each needs its own statement, also one that the source had already recorded: the image does not carry statements.
+- A second loss forgets nothing. The certified image carries the lost regions of its own source, and the import adds the source to them. Each needs its own statement.
+  The image also carries the statements that the source's Control had taken. The importing Control signs each for its own Cell and records it before the birth (`ImportedHistory::take_over_destroyed`). A statement that the source took after the image was made is not carried, and the operator repeats it.
 
 Not built, and each blocks the activation of regional recovery:
 

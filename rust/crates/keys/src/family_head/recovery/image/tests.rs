@@ -37,6 +37,7 @@ fn base() -> ImageBase {
         birth: birth(),
         founder: FounderBound::Declared(30),
         replaced: ReplacedRegions::default(),
+        destroyed: Vec::new(),
     }
 }
 

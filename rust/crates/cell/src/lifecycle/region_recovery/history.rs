@@ -21,7 +21,7 @@ use rtdb_cell_records::records::{ControlFamily, ControlRecords, NamedRecord, Poo
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
-use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}};
+use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}, replaced::{DestroyedRegion, SignedDestroyedRegion}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
 use rtdb_tx::founder_authority::StaleWorkBound;
 use rtdb_value::{
@@ -129,6 +129,18 @@ impl ImportedHistory {
         self.records.inherit_founder_authority(&self.cell, Db(founder), pool, certified, control).await?;
         Ok(())
     }
+
+    /// Takes over what the source's Control was told: the regions of the family whose destruction the checked image
+    /// carries. Each is signed for this Cell and recorded before the birth is, so no erase of an admitted replacement waits
+    /// for a region that is known to be gone. A statement recorded after the image was made is not carried, and its region
+    /// stays outstanding here until the operator repeats it.
+    async fn take_over_destroyed(&self, replacement: Uuid, destroyed: Vec<DestroyedRegion>) -> Result<()> {
+        for stated in destroyed {
+            let signed = self.sign_destroyed(stated.carried_to(self.cell.as_str())).await?;
+            self.partner.record_destroyed(replacement, signed).await?;
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -154,11 +166,16 @@ impl ReplacementHistory for ImportedHistory {
             return settled(&held.value, &record);
         }
         self.inherit_founder(born.founder, born.founder_bound).await?;
+        self.take_over_destroyed(intent.replacement, born.destroyed).await?;
         if let CasOutcome::Conflict = self.births.create(&key, &record).await? {
             let held = self.births.read(&key).await?.ok_or_else(unsettled)?;
             return settled(&held.value, &record);
         }
         Ok(record.committed_birth_digest)
+    }
+
+    async fn sign_destroyed(&self, destroyed: DestroyedRegion) -> Result<SignedDestroyedRegion> {
+        self.records.sign_destroyed_region(&self.cell, destroyed, &self.founders.control).await
     }
 
     async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()> {

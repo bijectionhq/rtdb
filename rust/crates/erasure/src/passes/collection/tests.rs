@@ -213,12 +213,26 @@ fn fixture() -> (Fixture, Arc<UnitStore>) {
     fixture_with_keyrings(keyrings)
 }
 
+/// Takes the signature `[1]` for Control's.
+struct SignsAsOne;
+
+#[async_trait::async_trait]
+impl rtdb_lineage::lineage_secrets::ControlStatements for SignsAsOne {
+    fn cell(&self) -> &str { "here" }
+
+    async fn verify(&self, statement: &rtdb_lineage::lineage_secrets::SignedDestroyedRegion) -> rtdb_value::error::Result<()> {
+        if statement.signature == [1] { return Ok(()); }
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_lineage::errors::BIRTH_RECORD, "The statement is not Control's"))
+    }
+}
+
 fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (Fixture, Arc<UnitStore>) {
     let blob = MemoryBlobStore::new("ns-collection");
     let (opened, retirement) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
     let keys = Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()));
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
+    let units = units.with_control_statements(Arc::new(SignsAsOne));
     let store = Arc::new(units.clone());
     let unit_store: Arc<UnitStore> = Arc::new(units.clone());
     let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
@@ -2684,7 +2698,7 @@ mod erase_retirement {
     /// `ReplacedRegionIsOutstanding`. Control: the same evidence purges the erase of a family founded here.
     #[tokio::test]
     async fn an_erase_of_an_imported_family_names_each_lost_region_until_it_is_stated_destroyed() {
-        use rtdb_keys::family_head::recovery::replaced::{DestroyedRegion, SignedDestroyedRegion};
+        use rtdb_lineage::lineage_secrets::{CertifiedControl, DestroyedRegion, SignedDestroyedRegion};
         use crate::settlement::ErasureRecords;
         use rtdb_typed::purge::ErasureState;
 
@@ -2750,8 +2764,10 @@ mod erase_retirement {
                 let statement = SignedDestroyedRegion {
                     destroyed: DestroyedRegion {
                         source_cell: format!("{region}-cell"), loss: Uuid::from_u128(loss), replacement_cell: "here".into(), statement: "Closed.".into(),
+                        carried_from: None,
                     },
                     signature: vec![1],
+                    control: CertifiedControl { trust_revision: std::num::NonZeroU64::MIN, certificate_chain: Vec::new(), spki: Vec::new() },
                 };
                 lineage_secrets::record_region_destruction(&cell.store, DATABASE, statement, Timestamp(at)).await.unwrap();
                 records.state(erased, &committed, None, |_| 0).await.unwrap()

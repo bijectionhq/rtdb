@@ -13,7 +13,39 @@
         "rust/crates/cell/src/lifecycle/region_recovery/source.rs"
       ],
       "require": {
-        "an image carries every region its source was imported from": "let replaced = replaced_regions\\(self\\.databases\\.opener\\(\\)\\.store\\(\\), bucket\\.database\\)\\.await\\?;[\\s\\S]*?founder,\\s*replaced,\\s*\\};"
+        "an image carries every region its source was imported from": "let replaced = replaced_regions\\(store, bucket\\.database\\)\\.await\\?;[\\s\\S]*?founder,\\s*replaced,\\s*destroyed,\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/source.rs"
+      ],
+      "require": {
+        "an image carries the checked statements about those regions": "destroyed\\.extend\\(region_destruction\\(store, lost\\)\\.await\\?\\.map\\(\\|stated\\| stated\\.statement\\(\\)\\.destroyed\\(\\)\\.clone\\(\\)\\)\\);[\\s\\S]*?replaced,\\s*destroyed,\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/history.rs"
+      ],
+      "require": {
+        "an import signs and records the carried statements before its birth record": "self\\.take_over_destroyed\\(intent\\.replacement, born\\.destroyed\\)\\.await\\?;\\s*if let CasOutcome::Conflict = self\\.births\\.create\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage_secrets.rs"
+      ],
+      "require": {
+        "a statement ends a wait only after this node checked its signature": "Ok\\(Some\\(CheckedRegionDestruction \\{ recorded_at, statement: checked_statement\\(store, statement\\)\\.await\\? \\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/family_head/recovery/replaced.rs"
+      ],
+      "require": {
+        "only a checked signature of this Cell's Control forms a checked statement": "if self\\.destroyed\\.replacement_cell != statements\\.cell\\(\\) \\{[\\s\\S]{0,160}?\\}\\s*self\\.destroyed\\.check\\(\\)\\?;\\s*statements\\.verify\\(&self\\)\\.await\\?;\\s*Ok\\(CheckedDestruction\\(self\\)\\)"
       }
     },
     {

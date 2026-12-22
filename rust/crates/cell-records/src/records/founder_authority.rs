@@ -4,7 +4,7 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, StaleWorkBound, signing_bytes};
-use rtdb_lineage::lineage_secrets;
+use rtdb_lineage::lineage_secrets::{self, CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}};
 use rtdb_domain::{names::CellName};
@@ -40,17 +40,8 @@ impl SignedFounder {
     }
 
     fn verify(&self, cell: &Cell, db: Db, trust: &FounderTrust) -> Result<FounderAuthority> {
-        let chain: Vec<_> = self.control_certificate_chain.iter()
-            .map(|der| CertificateDer::from(der.as_slice()))
-            .collect();
-        let signer = trust.at(self.trust_revision)?.trust()?.historical_client(&chain)
-            .map_err(|_| integrity("The founder signature has no certified Control signer at its trust revision"))?;
-        let key = rtdb_crypto::PublicKey::from_spki(&self.signer_spki)
-            .map_err(|_| integrity("The founder signer key is malformed"))?;
-        if !signer.scope.is_control() || signer.scope.cell.as_str() != cell.as_str()
-            || signer.role != PoolRole::Control || signer.key != key.digest()
-            || !key.verify_der_signature(&signing_bytes(&self.canonical_body, self.trust_revision), &self.control_signature)
-        {
+        let key = trust.control_key(cell, self.trust_revision, &self.control_certificate_chain, &self.signer_spki)?;
+        if !key.verify_der_signature(&signing_bytes(&self.canonical_body, self.trust_revision), &self.control_signature) {
             return Err(integrity("Unable to verify the Control-signed founder entry"));
         }
         let value = FounderAuthority::from_canonical_body(&self.canonical_body)
@@ -130,9 +121,25 @@ impl FounderTrust {
         self.revisions.last().ok_or_else(|| integrity("The founder trust history is empty"))
     }
 
+    /// The key of a signer that `revision` certified as a Control of `cell`.
+    fn control_key(
+        &self, cell: &Cell, revision: NonZeroU64, certificate_chain: &[Vec<u8>], spki: &[u8],
+    ) -> Result<rtdb_crypto::PublicKey> {
+        let chain: Vec<_> = certificate_chain.iter().map(|der| CertificateDer::from(der.as_slice())).collect();
+        let signer = self.at(revision)?.trust()?.historical_client(&chain)
+            .map_err(|_| integrity("The signature has no certified Control signer at its trust revision"))?;
+        let key = rtdb_crypto::PublicKey::from_spki(spki).map_err(|_| integrity("The Control signer key is malformed"))?;
+        if !signer.scope.is_control() || signer.scope.cell.as_str() != cell.as_str()
+            || signer.role != PoolRole::Control || signer.key != key.digest()
+        {
+            return Err(integrity("The signer was certified for another role, Cell or key"));
+        }
+        Ok(key)
+    }
+
     fn at(&self, revision: NonZeroU64) -> Result<&TrustRevision> {
         usize::try_from(revision.get() - 1).ok().and_then(|index| self.revisions.get(index))
-            .ok_or_else(|| integrity("The signed founder names an unrecorded trust revision"))
+            .ok_or_else(|| integrity("The signature names an unrecorded trust revision"))
     }
 }
 
@@ -210,6 +217,27 @@ impl OpenedFounder {
     }
 }
 
+/// How a storage node of `cell` checks its Control's statements: against the trust history in the Control records.
+pub struct ControlStatementCheck {
+    records: ControlRecords,
+    cell: Cell,
+}
+
+impl ControlStatementCheck {
+    pub fn new(records: ControlRecords, cell: Cell) -> Self { Self { records, cell } }
+}
+
+#[async_trait::async_trait]
+impl ControlStatements for ControlStatementCheck {
+    fn cell(&self) -> &str { self.cell.as_str() }
+
+    async fn verify(&self, statement: &SignedDestroyedRegion) -> Result<()> {
+        let CertifiedControl { trust_revision, certificate_chain, spki } = &statement.control;
+        let trust = self.records.require_founder_trust(&self.cell).await?;
+        statement.verify(&trust.control_key(&self.cell, *trust_revision, certificate_chain, spki)?)
+    }
+}
+
 impl ControlRecords {
     fn founders(&self) -> Register<FounderRegister> {
         self.store().family(ControlFamily::FounderAuthority.declaration())
@@ -250,6 +278,22 @@ impl ControlRecords {
             CasOutcome::Applied(_) => Ok(fresh),
             CasOutcome::Conflict => self.require_founder_trust(cell).await,
         }
+    }
+
+    /// Signs an operator's statement that a lost region is destroyed, as this Cell's Control, under the current revision
+    /// of the trust history that every storage node of the Cell reads.
+    pub async fn sign_destroyed_region(
+        &self, cell: &Cell, destroyed: DestroyedRegion, control: &NodeIdentity,
+    ) -> Result<SignedDestroyedRegion> {
+        let trust = self.commission_founder_trust(cell, control).await?;
+        let current = trust.current()?;
+        let chain = current.require_signer(cell, control)?;
+        let signer = control.signer();
+        destroyed.sign(signer.as_ref(), CertifiedControl {
+            trust_revision: current.revision,
+            certificate_chain: chain.iter().map(|der| der.as_ref().to_vec()).collect(),
+            spki: signer.spki(),
+        })
     }
 
     pub async fn rotate_founder_trust(
@@ -659,9 +703,24 @@ mod tests {
             assert!(error.is(&Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity)));
             assert!(records.founder_authority(&cell, other).await.unwrap_err().is(&Kind::NotFound(NotFoundKind::FounderUndeclared)));
 
+            // A statement that a region is destroyed is read for good, so the rotation leaves it readable too.
+            let statement = async |control: &NodeIdentity| records.sign_destroyed_region(&cell, DestroyedRegion {
+                source_cell: "lost".into(), loss: Uuid::from_u128(9), replacement_cell: "c1".into(), statement: "Closed.".into(),
+                carried_from: None,
+            }, control).await;
+            let check = ControlStatementCheck::new(records.clone(), cell.clone());
+            let before = statement(&old).await.unwrap();
+            assert!(statement(&new).await.is_err(), "the trust history does not name this Control yet");
+
             let roots: Vec<_> = new.trust().anchors().iter().map(|anchor| anchor.as_ref().to_vec()).collect();
             let rotated = records.rotate_founder_trust(&cell, NonZeroU64::MIN, roots.clone(), &old).await.unwrap();
             assert_eq!(rotated.get(), 2);
+            check.verify(&before).await.unwrap();
+            check.verify(&statement(&new).await.unwrap()).await.unwrap();
+            assert!(statement(&old).await.is_err());
+            let mut promoted = before.clone();
+            promoted.control.trust_revision = rotated;
+            assert!(check.verify(&promoted).await.is_err(), "the later revision did not certify the old Control");
             assert_eq!(records.rotate_founder_trust(&cell, NonZeroU64::MIN, roots.clone(), &old).await.unwrap(), rotated);
             assert_eq!(records.rotate_founder_trust(&cell, NonZeroU64::MIN, roots, &new).await.unwrap(), rotated);
             assert_eq!(records.founder_authority(&cell, founder).await.unwrap(), first);

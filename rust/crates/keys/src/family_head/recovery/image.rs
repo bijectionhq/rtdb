@@ -42,12 +42,12 @@ use super::{
     Bucket, CertificateBody, CertifiedShipment, HeadIdentity, Object, RecoveryActivation, RecoveryAuthority,
     RecoveryCustody, RecoveryImage, RecoveryImageBuilder, cell::DatabaseCut,
     cose::{array, fixed, list, uuid},
-    fault, prepare_shipment, replaced::ReplacedRegions,
+    fault, prepare_shipment, replaced::{DestroyedRegion, ReplacedRegions},
 };
 use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v8";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v9";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -154,6 +154,9 @@ pub struct ImageBase {
     pub founder: FounderBound,
     /// The lost regions the source's own family was imported from, whose copies the replacement's erases wait for as well.
     pub replaced: ReplacedRegions,
+    /// What the source's Control took of those regions: each is stated destroyed, in the order of `replaced`. The Control
+    /// that imports the image signs each for its own Cell.
+    pub destroyed: Vec<DestroyedRegion>,
 }
 
 /// The family founder's stale-work authority as the source Cell's Control held it when the image was captured.
@@ -235,6 +238,7 @@ impl ImageBase {
             || self.root_publish.is_empty()
             || self.deadlines.is_empty()
             || !self.birth.check()
+            || !self.replaced.admits(&self.destroyed)
         {
             return Err(fault("Recovery image base has invalid coordinates or ordering"));
         }
@@ -242,7 +246,7 @@ impl ImageBase {
     }
 
     fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(12)?
+        out.array(13)?
             .str(BASE_DOMAIN)?
             .bytes(self.database.as_bytes())?
             .u64(self.position)?;
@@ -258,11 +262,13 @@ impl ImageBase {
         out.bytes(&self.deadlines)?;
         write_birth(out, &self.birth)?;
         write_founder(out, self.founder)?;
-        self.replaced.write(out)
+        self.replaced.write(out)?;
+        out.array(self.destroyed.len() as u64)?;
+        self.destroyed.iter().try_for_each(|stated| stated.write(out))
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 12)?;
+        array(input, 13)?;
         (input.str().ok()? == BASE_DOMAIN).then_some(())?;
         Some(Self {
             database: uuid(input)?,
@@ -283,6 +289,7 @@ impl ImageBase {
             birth: read_birth(input)?,
             founder: read_founder(input)?,
             replaced: ReplacedRegions::read(input)?,
+            destroyed: list(input, DestroyedRegion::read)?,
         })
     }
 }

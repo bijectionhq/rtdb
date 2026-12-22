@@ -65,6 +65,15 @@ pub struct PoolSeat<'a> {
     pub cell: rtdb_store::register::Cell,
 }
 
+impl PoolSeat<'_> {
+    /// Every reader of these units ends a wait for a lost region only on a statement that this Cell's Control signed.
+    fn checking_statements(&self, units: UnitStore) -> UnitStore {
+        units.with_control_statements(Arc::new(
+            rtdb_cell_records::records::ControlStatementCheck::new(self.registers.control_records(), self.cell.clone()),
+        ))
+    }
+}
+
 /// A node's storage domain, assembled over its provider: the writer's opener of its databases, the cell's collection
 /// of its objects, its job planning, and its multi-tenant QoS governor.
 pub struct NodeDomain {
@@ -112,6 +121,7 @@ pub fn node_domain(
     if let Some(history) = recovery_history {
         opened.units = opened.units.with_recovery_history(rtdb_reclaim_ledger::recovery::RecoveryArchive(history));
     }
+    opened.units = seat.checking_statements(opened.units);
     let reach = ByReachability::new(retirement);
     let collection = Arc::new(DomainCollection::new(reach, CollectionParts {
         domain: domain.clone(),
@@ -242,7 +252,8 @@ pub(crate) fn follower_opener(
     if retirement.is_some() {
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A read follower never deletes objects and takes no provider retirement handle"));
     }
-    let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    let mut opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    opened.units = seat.checking_statements(opened.units);
     let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     DatabaseOpener::new(OpenerParts {
         replication: seat.replication,
@@ -276,7 +287,8 @@ pub(crate) fn analytical_reader_opener(
     let StorageMedia { domain, objects, keys, keyrings, .. } = media;
     let keys = Arc::clone(keys.service());
     let OpenedObjects { opened, retirement: _ } = objects;
-    let opened = open_domain(configuration, &domain, opened, keyrings, analytical_memory, cache, effects)?;
+    let mut opened = open_domain(configuration, &domain, opened, keyrings, analytical_memory, cache, effects)?;
+    opened.units = seat.checking_statements(opened.units);
     let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     DatabaseOpener::new(OpenerParts {
         replication: seat.replication,

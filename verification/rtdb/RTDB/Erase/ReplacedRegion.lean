@@ -61,7 +61,8 @@ theorem a_receipt_of_one_region_leaves_the_other :
 
 /-! ## Several losses, and the statement that ends the wait for one of them
 
-`lineage_secrets::replaced_regions` is `recorded`, and `region_destruction` answers for each whether it is in `stated`. -/
+`lineage_secrets::replaced_regions` is `recorded`, and `region_destruction` answers for each whether it is in `stated`. It
+answers only with a statement whose signature by this Cell's Control the asking node checked (`CheckedDestruction`). -/
 
 section Losses
 

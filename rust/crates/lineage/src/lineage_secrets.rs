@@ -7,10 +7,10 @@ use rtdb_store::ObjectRead;
 use std::sync::{Arc, Mutex};
 
 use rtdb_unit_store::passthrough::{framed, unframed};
-pub use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
-use rtdb_keys::{
-    family_head::recovery::replaced::SignedDestroyedRegion, keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId,
+pub use rtdb_keys::family_head::recovery::replaced::{
+    CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion,
 };
+use rtdb_keys::{keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::passthrough::{Passthrough, Register};
 use rtdb_blob::key::ObjectKey;
@@ -119,14 +119,37 @@ pub struct RegionDestruction {
     pub statement: SignedDestroyedRegion,
 }
 
-const DESTROYED_FORMAT: u8 = 1;
+/// A record whose signature this node checked. Only [`region_destruction`] forms one, so no reader ends a wait on a
+/// record that it only read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckedRegionDestruction {
+    recorded_at: Timestamp,
+    statement: CheckedDestruction,
+}
+
+impl CheckedRegionDestruction {
+    pub fn recorded_at(&self) -> Timestamp { self.recorded_at }
+    pub fn statement(&self) -> &CheckedDestruction { &self.statement }
+    pub fn into_record(self) -> RegionDestruction {
+        RegionDestruction { recorded_at: self.recorded_at, statement: self.statement.signed().clone() }
+    }
+}
+
+async fn checked_statement(store: &UnitStore, statement: SignedDestroyedRegion) -> Result<CheckedDestruction> {
+    let statements = store.control_statements().ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD,
+        "This node knows no Control whose statement of a destroyed region it could check".to_owned()))?;
+    statement.checked(statements).await
+}
+
+const DESTROYED_FORMAT: u8 = 2;
 
 fn destruction_record(loss: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::register_entry(Register::Lineage, &format!("lost-regions/{}", loss.simple()))?)
 }
 
-/// The record that the lost Cell of `lost` is destroyed, for that exact declared loss.
-pub async fn region_destruction(store: &UnitStore, lost: &ReplacedRegion) -> Result<Option<RegionDestruction>> {
+/// The record that the lost Cell of `lost` is destroyed, for that exact declared loss, once this node checked that its
+/// Cell's Control signed it.
+pub async fn region_destruction(store: &UnitStore, lost: &ReplacedRegion) -> Result<Option<CheckedRegionDestruction>> {
     let malformed = || Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("The destruction record of loss {} is malformed", lost.loss()));
     let bytes = match store.read_object(destruction_record(lost.loss())?.key(), ObjectRead::Fresh).await {
         Ok(bytes) => bytes,
@@ -137,11 +160,12 @@ pub async fn region_destruction(store: &UnitStore, lost: &ReplacedRegion) -> Res
     let recorded: RegionDestruction = serde_json::from_slice(body).map_err(|_| malformed())?;
     let named = &recorded.statement.destroyed;
     if named.loss != lost.loss() || named.source_cell != lost.cell() { return Err(malformed()); }
-    Ok(Some(recorded))
+    let RegionDestruction { recorded_at, statement } = recorded;
+    Ok(Some(CheckedRegionDestruction { recorded_at, statement: checked_statement(store, statement).await? }))
 }
 
-/// Records `statement` for good, for a loss that the family of `database` was imported from. The first statement about a
-/// loss stands, and a repeat returns it.
+/// Records `statement` for good, for a loss that the family of `database` was imported from, once this node checked its
+/// signature. The first statement about a loss stands, and a repeat returns it.
 pub async fn record_region_destruction(
     store: &UnitStore, database: Uuid, statement: SignedDestroyedRegion, recorded_at: Timestamp,
 ) -> Result<RegionDestruction> {
@@ -152,11 +176,12 @@ pub async fn record_region_destruction(
         return Err(Anomaly::from_code(crate::errors::LOST_REGION_UNKNOWN,
             format!("The fork family of {database} was not imported from {} by the loss {}", named.source_cell, named.loss)));
     };
+    let statement = checked_statement(store, statement).await?.signed().clone();
     let recorded = RegionDestruction { recorded_at, statement };
     let body = serde_json::to_vec(&recorded).expect("a destruction record serializes");
     match destruction_record(lost.loss())?.write(store, framed(DESTROYED_FORMAT, &body)).await {
         Ok(()) => Ok(recorded),
-        Err(StorageError::ConflictingObject(_)) => region_destruction(store, lost).await?.ok_or_else(|| Anomaly::from_code(
+        Err(StorageError::ConflictingObject(_)) => region_destruction(store, lost).await?.map(CheckedRegionDestruction::into_record).ok_or_else(|| Anomaly::from_code(
             crate::errors::BIRTH_RECORD, format!("The destruction record of loss {} was not readable after it was written", lost.loss()))),
         Err(error) => Err(error.into()),
     }
@@ -597,29 +622,45 @@ mod tests {
     /// A statement covers the one loss it names, for a family that was imported from it, and the first one stands.
     #[tokio::test]
     async fn a_destruction_is_recorded_for_a_loss_of_the_family_and_covers_no_other() {
-        use rtdb_keys::family_head::recovery::replaced::DestroyedRegion;
+        struct SignsAsOne;
 
-        let store = rtdb_unit_store::memory::units();
+        #[async_trait::async_trait]
+        impl ControlStatements for SignsAsOne {
+            fn cell(&self) -> &str { "here" }
+            async fn verify(&self, statement: &SignedDestroyedRegion) -> Result<()> {
+                if statement.signature == [1] { Ok(()) } else { Err(unnamed_region(CHILD)) }
+            }
+        }
+
+        let bare = rtdb_unit_store::memory::units();
+        let store = bare.clone().with_control_statements(Arc::new(SignsAsOne));
         let east = lost_from("east", 1, 17);
         let both = east.followed_by(ReplacedRegion::new("west-cell", Uuid::from_u128(2), "west", Timestamp(30)).unwrap()).unwrap();
         inherit_birth(&store, CHILD, ROOT, &both).await.unwrap();
         write_birth(&store, OTHER, OTHER).await.unwrap();
         let statement = |cell: &str, loss: u128, text: &str| SignedDestroyedRegion {
             destroyed: DestroyedRegion {
-                source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: "here".into(), statement: text.into(),
+                source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: "here".into(), statement: text.into(), carried_from: None,
             },
             signature: vec![1],
+            control: CertifiedControl { trust_revision: std::num::NonZeroU64::MIN, certificate_chain: Vec::new(), spki: Vec::new() },
         };
         for (database, cell, loss) in [(CHILD, "east-cell", 2), (CHILD, "west-cell", 1), (CHILD, "north-cell", 3), (OTHER, "east-cell", 1)] {
             assert_eq!(record_region_destruction(&store, database, statement(cell, loss, "gone"), Timestamp(40)).await.unwrap_err().code,
                 crate::errors::LOST_REGION_UNKNOWN);
         }
+        let forged = SignedDestroyedRegion { signature: vec![2], ..statement("east-cell", 1, "gone") };
+        assert!(record_region_destruction(&store, CHILD, forged, Timestamp(40)).await.is_err());
+        assert!(record_region_destruction(&bare, CHILD, statement("east-cell", 1, "gone"), Timestamp(40)).await.is_err());
         let first = record_region_destruction(&store, CHILD, statement("east-cell", 1, "gone"), Timestamp(40)).await.unwrap();
         assert_eq!(record_region_destruction(&store, CHILD, statement("east-cell", 1, "again"), Timestamp(50)).await.unwrap(), first);
-        let destroyed = async |lost: &ReplacedRegion| region_destruction(&store, lost).await.unwrap();
+        let destroyed = async |lost: &ReplacedRegion| {
+            region_destruction(&store, lost).await.unwrap().map(CheckedRegionDestruction::into_record)
+        };
         let regions: Vec<_> = both.iter().collect();
         assert_eq!(destroyed(regions[0]).await, Some(first));
         assert_eq!(destroyed(regions[1]).await, None, "the later region still holds its copies");
+        assert!(region_destruction(&bare, regions[0]).await.is_err(), "a node that cannot check the signature ends no wait");
     }
 
     #[tokio::test]

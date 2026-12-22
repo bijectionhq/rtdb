@@ -17,7 +17,7 @@ use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
     cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
     image::{CertifiedImage, ImageBinding},
-    replaced::ReplacedRegion,
+    replaced::{DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
 use rtdb_keys::keyrings::LineageKey;
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, RegisterStore, Tagged};
@@ -35,6 +35,9 @@ pub trait ReplacementHistory: Send + Sync {
     /// re-establish its family founder. The born replacement stays unservable until [`Self::admit`].
     /// An exact retry for the same replacement, source and point returns the committed birth digest of the first.
     async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]>;
+
+    /// Sign an operator's statement that a replaced Cell is destroyed, as this Cell's Control.
+    async fn sign_destroyed(&self, destroyed: DestroyedRegion) -> Result<SignedDestroyedRegion>;
 
     /// Let the born replacement serve once its signed receipt is durable. Idempotent.
     async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()>;
@@ -207,8 +210,8 @@ impl RegionalReplacementInstaller {
         Self { imports, history, signer }
     }
 
-    pub(super) fn control_signer(&self) -> &dyn Signer {
-        self.signer.as_ref()
+    pub(super) async fn sign_destroyed(&self, destroyed: DestroyedRegion) -> Result<SignedDestroyedRegion> {
+        self.history.sign_destroyed(destroyed).await
     }
 
     pub(super) fn control_key(&self) -> &rtdb_crypto::PublicKey {

@@ -6,10 +6,13 @@
 //!
 //! The wait ends by a person's statement. A lost Cell's writer is retired for good, so it can accept no erase and send no
 //! receipt; what it can still do, in that region or through its account, is to be destroyed. The operator who saw to it
-//! says so for one declared loss, and Control signs the statement with the key that signs its replacement births.
+//! says so for one declared loss, and Control signs the statement under the trust history of its Cell. No storage node acts
+//! on a statement before it checked that signature ([`CheckedDestruction`]). The certified image of a replacement carries the
+//! statements of its Cell, and the Control that imports the image signs each again for its own Cell.
 
-use std::convert::Infallible;
+use std::{convert::Infallible, num::NonZeroU64};
 
+use async_trait::async_trait;
 use minicbor::{Decoder, Encoder, encode::Error};
 use rtdb_crypto::{PublicKey, Signer, signed::{Signable, Signed}};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp};
@@ -56,6 +59,20 @@ impl ReplacedRegions {
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
     pub fn iter(&self) -> std::slice::Iter<'_, ReplacedRegion> { self.0.iter() }
+
+    /// The place of the one loss `destroyed` speaks of.
+    fn place_of(&self, destroyed: &DestroyedRegion) -> Option<usize> {
+        self.0.iter().position(|lost| lost.loss == destroyed.loss && lost.cell == destroyed.source_cell)
+    }
+
+    /// Whether each statement is complete, speaks of a region of this list, and follows the list's order.
+    pub(super) fn admits(&self, destroyed: &[DestroyedRegion]) -> bool {
+        let places: Option<Vec<_>> = destroyed.iter().map(|stated| {
+            stated.check().ok()?;
+            self.place_of(stated)
+        }).collect();
+        places.is_some_and(|places| places.windows(2).all(|pair| pair[0] < pair[1]))
+    }
 
     /// Whether both lists name the same losses. The certified cuts of two databases of one family differ, so `since` does
     /// not take part.
@@ -112,12 +129,21 @@ pub struct DestroyedRegion {
     pub replacement_cell: String,
     /// How the operator knows, for the audit.
     pub statement: String,
+    /// The Cell whose certified image carried the statement here, where the operator told it to an earlier replacement.
+    pub carried_from: Option<String>,
 }
 
 impl DestroyedRegion {
+    /// The statement as the Control of `cell` takes it over from the image of the Cell that held it.
+    pub fn carried_to(self, cell: &str) -> Self {
+        let held_by = self.replacement_cell;
+        Self { replacement_cell: cell.to_owned(), carried_from: Some(held_by), ..self }
+    }
+
     pub fn check(&self) -> Result<()> {
         if self.source_cell.is_empty() || self.loss.is_nil() || self.replacement_cell.is_empty()
             || self.source_cell == self.replacement_cell || self.statement.trim().is_empty()
+            || self.carried_from.as_ref().is_some_and(|cell| cell.is_empty() || *cell == self.replacement_cell)
             || self.statement.len() > MAX_DESTROYED_REGION_STATEMENT
         {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), format!(
@@ -127,24 +153,86 @@ impl DestroyedRegion {
         Ok(())
     }
 
-    pub fn sign(self, signer: &dyn Signer) -> Result<SignedDestroyedRegion> {
+    /// `control` names `signer` by the trust history of the replacement Cell.
+    pub fn sign(self, signer: &dyn Signer, control: CertifiedControl) -> Result<SignedDestroyedRegion> {
         self.check()?;
         let signature = Signed::sign(&self, signer)?.into_detached()?;
-        Ok(SignedDestroyedRegion { destroyed: self, signature })
+        Ok(SignedDestroyedRegion { destroyed: self, signature, control })
+    }
+
+    pub(super) fn write(&self, out: &mut Encoder<Vec<u8>>) -> std::result::Result<(), Error<Infallible>> {
+        out.array(5)?.str(&self.source_cell)?.bytes(self.loss.as_bytes())?.str(&self.replacement_cell)?.str(&self.statement)?;
+        match &self.carried_from {
+            Some(cell) => out.str(cell)?,
+            None => out.null()?,
+        };
+        Ok(())
+    }
+
+    pub(super) fn read(input: &mut Decoder<'_>) -> Option<Self> {
+        array(input, 5)?;
+        Some(Self {
+            source_cell: input.str().ok()?.to_owned(),
+            loss: uuid(input)?,
+            replacement_cell: input.str().ok()?.to_owned(),
+            statement: input.str().ok()?.to_owned(),
+            carried_from: match input.datatype().ok()? {
+                minicbor::data::Type::Null => { input.null().ok()?; None }
+                _ => Some(input.str().ok()?.to_owned()),
+            },
+        })
     }
 }
 
-/// The statement under the signature of the replacement Cell's Control. The stored record keeps both, so that whoever
-/// holds that key can check later who took it.
+/// Which Control signed: its key and certificates, and the revision of the Cell's trust history that certified it. A
+/// later rotation of the roots leaves the revision readable, so a statement outlives the key that signed it.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CertifiedControl {
+    pub trust_revision: NonZeroU64,
+    pub certificate_chain: Vec<Vec<u8>>,
+    pub spki: Vec<u8>,
+}
+
+/// What a storage node knows of its Cell's Control.
+#[async_trait]
+pub trait ControlStatements: Send + Sync {
+    fn cell(&self) -> &str;
+    /// Checks the signature under a key that the Cell's trust history certified as a Control of this Cell.
+    async fn verify(&self, statement: &SignedDestroyedRegion) -> Result<()>;
+}
+
+/// A statement that this Cell's Control signed. Only [`SignedDestroyedRegion::checked`] forms one.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CheckedDestruction(SignedDestroyedRegion);
+
+impl CheckedDestruction {
+    pub fn signed(&self) -> &SignedDestroyedRegion { &self.0 }
+    pub fn destroyed(&self) -> &DestroyedRegion { &self.0.destroyed }
+}
+
+/// The statement under the signature of the replacement Cell's Control. The stored record keeps both and names the
+/// signer, so that every storage node of the Cell can check who took it.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedDestroyedRegion {
     pub destroyed: DestroyedRegion,
     /// Canonical detached COSE_Sign1 over the statement.
     pub signature: Vec<u8>,
+    pub control: CertifiedControl,
 }
 
 impl SignedDestroyedRegion {
+    /// Admits a statement that the Control of this node's own Cell took and signed.
+    pub async fn checked(self, statements: &dyn ControlStatements) -> Result<CheckedDestruction> {
+        if self.destroyed.replacement_cell != statements.cell() {
+            return Err(fault("A destroyed region is stated by the Control of the Cell that replaced it"));
+        }
+        self.destroyed.check()?;
+        statements.verify(&self).await?;
+        Ok(CheckedDestruction(self))
+    }
+
     pub fn verify(&self, key: &PublicKey) -> Result<()> {
         self.destroyed.check()?;
         Signed::<DestroyedRegion>::attach(&self.destroyed, &self.signature)
@@ -155,26 +243,18 @@ impl SignedDestroyedRegion {
 }
 
 impl Signable for DestroyedRegion {
-    const DOMAIN: &'static str = "rtdb/recovery/destroyed-region/v1";
+    const DOMAIN: &'static str = "rtdb/recovery/destroyed-region/v2";
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut out = Encoder::new(Vec::new());
-        out.array(4)
-            .and_then(|out| out.str(&self.source_cell)?.bytes(self.loss.as_bytes())?.str(&self.replacement_cell)?.str(&self.statement))
-            .expect("Vec write");
+        self.write(&mut out).expect("Vec write");
         out.into_writer()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Decoder::new(bytes);
-        array(&mut input, 4)?;
-        let destroyed = Self {
-            source_cell: input.str().ok()?.to_owned(),
-            loss: uuid(&mut input)?,
-            replacement_cell: input.str().ok()?.to_owned(),
-            statement: input.str().ok()?.to_owned(),
-        };
+        let destroyed = Self::read(&mut input)?;
         (input.position() == bytes.len()).then_some(destroyed)
     }
 }
@@ -204,14 +284,65 @@ mod tests {
         assert!(ReplacedRegions::decode(&trailing).is_none());
     }
 
+    struct OneControl(PublicKey);
+
+    #[async_trait]
+    impl ControlStatements for OneControl {
+        fn cell(&self) -> &str { "b" }
+        async fn verify(&self, statement: &SignedDestroyedRegion) -> Result<()> { statement.verify(&self.0) }
+    }
+
+    struct ControlKey(aws_lc_rs::signature::Ed25519KeyPair, PublicKey);
+
+    impl ControlKey {
+        fn of(seed: u8) -> Self {
+            use aws_lc_rs::signature::KeyPair as _;
+            let key = aws_lc_rs::signature::Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap();
+            let public = PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap();
+            Self(key, public)
+        }
+    }
+
+    impl Signer for ControlKey {
+        fn sign(&self, message: &[u8]) -> Result<Vec<u8>> { Ok(self.0.sign(message).as_ref().to_vec()) }
+        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> { Ok(self.0.sign(message).as_ref().try_into().unwrap()) }
+        fn public_key(&self) -> &PublicKey { &self.1 }
+    }
+
+    /// Control: the same statement passes under the key that signed it.
+    #[tokio::test]
+    async fn a_statement_counts_only_under_the_signature_of_this_cells_control() {
+        let (signer, other) = (ControlKey::of(1), ControlKey::of(2));
+        let sign = |cell: &str| DestroyedRegion {
+            source_cell: "a".into(), loss: Uuid::from_u128(1), replacement_cell: cell.into(), statement: "Closed.".into(), carried_from: None,
+        }.sign(&signer, CertifiedControl { trust_revision: NonZeroU64::MIN, certificate_chain: Vec::new(), spki: Vec::new() }).unwrap();
+        let ours = OneControl(signer.public_key().clone());
+        assert_eq!(sign("b").checked(&ours).await.unwrap().signed(), &sign("b"));
+        assert!(sign("c").checked(&ours).await.is_err(), "the Control of another Cell took it");
+        assert!(sign("b").checked(&OneControl(other.public_key().clone())).await.is_err());
+        let mut altered = sign("b");
+        altered.destroyed.statement = "Open.".into();
+        assert!(altered.checked(&ours).await.is_err());
+    }
+
     #[test]
     fn a_statement_names_its_loss_and_how_it_is_known() {
         let destroyed = DestroyedRegion {
             source_cell: "a".into(), loss: Uuid::from_u128(1), replacement_cell: "b".into(), statement: "The account was closed.".into(),
+            carried_from: None,
         };
         destroyed.check().unwrap();
         assert_eq!(DestroyedRegion::decode_cbor(&destroyed.encode_cbor()).unwrap(), destroyed);
+        let carried = destroyed.clone().carried_to("c");
+        assert_eq!((carried.replacement_cell.as_str(), carried.carried_from.as_deref()), ("c", Some("b")));
+        assert_eq!(DestroyedRegion::decode_cbor(&carried.encode_cbor()).unwrap(), carried);
+        let regions = ReplacedRegions::default().followed_by(lost("a", 1)).unwrap().followed_by(lost("d", 2)).unwrap();
+        let later = DestroyedRegion { source_cell: "d".into(), loss: Uuid::from_u128(2), ..destroyed.clone() };
+        assert!(regions.admits(&[]) && regions.admits(&[destroyed.clone(), later.clone()]));
+        assert!(!regions.admits(&[later, destroyed.clone()]) && !regions.admits(&[destroyed.clone(), destroyed.clone()]));
+        assert!(!regions.admits(&[DestroyedRegion { loss: Uuid::from_u128(2), ..destroyed.clone() }]), "a statement names its own loss");
         for refused in [
+            DestroyedRegion { carried_from: Some("b".into()), ..destroyed.clone() },
             DestroyedRegion { statement: " ".into(), ..destroyed.clone() },
             DestroyedRegion { statement: "x".repeat(MAX_DESTROYED_REGION_STATEMENT + 1), ..destroyed.clone() },
             DestroyedRegion { loss: Uuid::nil(), ..destroyed.clone() },

@@ -63,11 +63,13 @@ fn restricted() -> ImageAccess {
 }
 
 async fn image(class: ImageClass, access: ImageAccess) -> Arc<CertifiedImage> {
-    image_of(class, access, [3; 32], ReplacedRegions::default()).await
+    image_of(class, access, [3; 32], ReplacedRegions::default(), Vec::new()).await
 }
 
 /// An image of the same cut whose base object, and so its inventoried digest, differs with `catalog_root`.
-async fn image_of(class: ImageClass, access: ImageAccess, catalog_root: [u8; 32], replaced: ReplacedRegions) -> Arc<CertifiedImage> {
+async fn image_of(
+    class: ImageClass, access: ImageAccess, catalog_root: [u8; 32], replaced: ReplacedRegions, destroyed: Vec<DestroyedRegion>,
+) -> Arc<CertifiedImage> {
     let base = ImageBase {
         database: SOURCE,
         position: 4,
@@ -80,6 +82,7 @@ async fn image_of(class: ImageClass, access: ImageAccess, catalog_root: [u8; 32]
         birth: ImageBirth { realm: realm("source"), class, access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
         founder: CERTIFIED_BOUND,
         replaced,
+        destroyed,
     }.encode().unwrap();
     let suffix = ImageSuffix {
         database: SOURCE,
@@ -196,7 +199,9 @@ async fn fixture() -> Fixture {
     let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).unwrap();
     let records = ControlRecords::new(opened.registers.clone());
     let (units, _) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).unwrap();
-    let units = Arc::new(units);
+    let units = Arc::new(units.with_control_statements(Arc::new(
+        rtdb_cell_records::records::ControlStatementCheck::new(records.clone(), Cell::new("partner")),
+    )));
     let families = KeyHomeLineageSecrets::new(Arc::clone(&units), Arc::clone(units.keys().lineages()));
     let root = Arc::new(CountingRoot { units: Arc::clone(&units), born: Mutex::new(BTreeSet::new()) });
     let plane = ReplacementPlane::new(
@@ -299,24 +304,51 @@ async fn a_second_loss_keeps_the_first_region_until_each_is_stated_destroyed() {
     let fixture = fixture().await;
     let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5)).unwrap();
     let carried = ReplacedRegions::default().followed_by(earlier.clone()).unwrap();
-    let image = image_of(ImageClass::Data, ImageAccess::Open, [3; 32], carried.clone()).await;
+    let image = image_of(ImageClass::Data, ImageAccess::Open, [3; 32], carried.clone(), Vec::new()).await;
     fixture.bear(birth(&image), &intent()).await.unwrap();
     let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", point(&image).cut.system_time).unwrap();
     let regions = replaced_regions(&fixture.units, REPLACEMENT).await.unwrap();
     assert_eq!(regions, carried.followed_by(source.clone()).unwrap());
 
-    let statement = |cell: &str, loss, replacement: &str| SignedDestroyedRegion {
-        destroyed: DestroyedRegion {
-            source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: replacement.into(), statement: "Closed.".into(),
-        },
-        signature: vec![1],
+    let statement = async |cell: &str, loss| fixture.history.sign_destroyed(DestroyedRegion {
+        source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: "partner".into(), statement: "Closed.".into(),
+        carried_from: None,
+    }).await.unwrap();
+    let foreign = DestroyedRegion {
+        source_cell: "source".into(), loss: Uuid::from_u128(4), replacement_cell: "partner".into(), statement: "Closed.".into(),
+        carried_from: None,
     };
-    assert!(fixture.node.record_destroyed(REPLACEMENT, statement("source", 4, "elsewhere")).await.is_err());
-    fixture.node.record_destroyed(REPLACEMENT, statement("source", 4, "partner")).await.unwrap();
+    let stranger = partner_control().await;
+    let elsewhere = ControlRecords::on(RegisterStore::in_memory());
+    let forged = elsewhere.sign_destroyed_region(&Cell::new("partner"), foreign, &stranger).await.unwrap();
+    assert!(fixture.node.record_destroyed(REPLACEMENT, forged).await.is_err(), "the Cell's trust history certified another Control");
+    let mut altered = statement("source", 4).await;
+    altered.destroyed.statement = "Seen to be open.".into();
+    assert!(fixture.node.record_destroyed(REPLACEMENT, altered).await.is_err());
+    assert!(region_destruction(&fixture.units, &source).await.unwrap().is_none());
+    fixture.node.record_destroyed(REPLACEMENT, statement("source", 4).await).await.unwrap();
     assert!(region_destruction(&fixture.units, &source).await.unwrap().is_some());
     assert!(region_destruction(&fixture.units, &earlier).await.unwrap().is_none(), "the first region still holds its copies");
-    fixture.node.record_destroyed(REPLACEMENT, statement("first", 3, "partner")).await.unwrap();
+    fixture.node.record_destroyed(REPLACEMENT, statement("first", 3).await).await.unwrap();
     assert!(region_destruction(&fixture.units, &earlier).await.unwrap().is_some());
+}
+
+/// The source's Control was told that its own source is destroyed. The second import keeps that, under its own signature.
+#[tokio::test]
+async fn an_import_takes_over_the_statements_that_its_image_carries() {
+    let fixture = fixture().await;
+    let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5)).unwrap();
+    let told = DestroyedRegion {
+        source_cell: "first".into(), loss: Uuid::from_u128(3), replacement_cell: "source".into(), statement: "Closed.".into(),
+        carried_from: None,
+    };
+    let carried = ReplacedRegions::default().followed_by(earlier.clone()).unwrap();
+    let image = image_of(ImageClass::Data, ImageAccess::Open, [3; 32], carried, vec![told.clone()]).await;
+    fixture.bear(birth(&image), &intent()).await.unwrap();
+    let held = region_destruction(&fixture.units, &earlier).await.unwrap().expect("the statement came with the image");
+    assert_eq!(held.statement().destroyed(), &told.carried_to("partner"));
+    let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", point(&image).cut.system_time).unwrap();
+    assert!(region_destruction(&fixture.units, &source).await.unwrap().is_none(), "nobody spoke of the source itself");
 }
 
 #[tokio::test]
@@ -445,7 +477,7 @@ async fn a_retry_from_another_base_or_certificate_is_fenced() {
     let image = image(ImageClass::Data, ImageAccess::Open).await;
     fixture.bear(birth(&image), &intent()).await.unwrap();
 
-    let rebased = image_of(ImageClass::Data, ImageAccess::Open, [4; 32], ReplacedRegions::default()).await;
+    let rebased = image_of(ImageClass::Data, ImageAccess::Open, [4; 32], ReplacedRegions::default(), Vec::new()).await;
     assert_eq!(rebased.cut(), image.cut());
     let refused = fixture.bear(birth(&rebased), &intent()).await.unwrap_err();
     assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
