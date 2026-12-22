@@ -1065,6 +1065,42 @@ fn a_kept_total_define_admits_a_count_and_refuses_erasable_inputs() {
 }
 
 #[test]
+fn covered_totals_preserve_projection_and_validation_precedence() {
+    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};
+    let total = |name: &str, sum: &str, keeps_erased, on_expire| IndexDef {
+        name: name.into(),
+        kind: IndexKind::Total {
+            group_by: vec!["owner".into()], sums: vec![sum.into()], keeps_erased,
+            overflow: Default::default(), on_expire, bound: None,
+        },
+    };
+    let declare = |indexes, uncovered: &[&str]| {
+        let mut table = def();
+        table.expires = true;
+        table.indexes = indexes;
+        Mutation::DefineWithCoverage {
+            def: table, visibility: None,
+            uncovered_fields: uncovered.iter().map(|name| (*name).to_owned()).collect(),
+        }
+    };
+    let missing = total("invalid", "missing", true, OnExpire::Drop);
+    let folded = total("folded", "balance", false, OnExpire::Fold);
+    let refuse = |op| decide(&View::default(), &submit(vec![op])).unwrap_err();
+    assert_eq!(refuse(declare(vec![missing.clone()], &[])), Refusal::InvalidMutation { mutation: 0 });
+    for indexes in [
+        vec![missing.clone(), folded.clone()],
+        vec![folded.clone(), missing],
+        vec![folded.clone()],
+    ] {
+        for names in [&["owner"][..], &["balance"][..]] {
+            assert_eq!(refuse(declare(indexes.clone(), names)), Refusal::ErasedAggregateField);
+        }
+    }
+    let complete = declare(vec![folded], &["owner", "balance"]);
+    assert!(matches!(outcome(&View::default(), &submit(vec![complete])), BatchOutcome::Writes { .. }));
+}
+
+#[test]
 fn a_decimal_total_define_admits_only_supported_measures_and_refuses_covered_carries() {
     use rtdb_typed::model::{IndexDef, IndexKind};
     let total = |ty, keeps_erased| {

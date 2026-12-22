@@ -1436,7 +1436,7 @@ fn materialize<'v, V: Predecessor>(
                     (_, None) => BTreeSet::new(),
                 };
                 if uncovered_fields.iter().any(|field| def.column(field).is_none()) { return Err(invalid()); }
-                crate::index_projection::admit_kept_totals(def, &uncovered_fields).map_err(|_| Refusal::ErasedAggregateField)?;
+                if crate::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }
                 def.validate().map_err(|_| invalid())?;
                 match (op, committed) {
                     (Mutation::PrepareIndex { lease, .. }, committed) => {

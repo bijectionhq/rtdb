@@ -14,6 +14,77 @@ use vstd::prelude::*;
 verus! {
 
 use crate::{coord::Version, erasure::{erasure_at, erasure_bytes, erasure_id, erasure_of, fields}};
+use crate::coverage::{self, ErasedColumns, SumColumn};
+use std::collections::BTreeSet;
+
+pub open spec fn overlap(uncovered: Set<Seq<char>>, fields: Seq<String>) -> bool {
+    exists|i: int| 0 <= i < fields.len() && !uncovered.contains(#[trigger] fields[i]@)
+}
+
+// A decimal's precision and scale affect its encoding, never the field it reads.
+pub open spec fn sum_name(sum: SumColumn) -> Seq<char> {
+    match sum {
+        SumColumn::Int64(s) => s@,
+        SumColumn::Decimal { column, .. } => column@,
+    }
+}
+
+/// Binding a typed total as a projection adds no filter or partition.
+/// Expiry folding checks the same names even when erase carries are off.
+pub fn typed_total(
+    uncovered: &BTreeSet<String>, keep: bool, fold: bool, groups: &[String], names: &[String],
+    sums: &[SumColumn],
+)
+    requires
+        coverage::column_order(),
+        vstd::std_specs::btree::btree_set_inv(uncovered),
+        sums.len() == names.len(),
+        forall|i: int| 0 <= i < names.len() ==> sum_name(#[trigger] sums@[i]) == names@[i]@,
+{
+    let erased = ErasedColumns::Except(uncovered);
+    let refuses = erased.covers_declaration(keep, fold, groups, names);
+    let projected = erased.covers_projection(&[], groups, &[], sums);
+    assert(refuses == ((keep || fold) &&
+        (overlap(uncovered.deep_view(), groups@) || overlap(uncovered.deep_view(), names@))));
+    assert forall|i: int| 0 <= i < sums.len() implies
+        #[trigger] coverage::measure(sums@[i]) == names@[i]@ by {}
+    proof {
+        if overlap(uncovered.deep_view(), names@) {
+            let i = choose|i: int| 0 <= i < names.len() && !uncovered.deep_view().contains(#[trigger] names@[i]@);
+            assert(coverage::measure(sums@[i]) == names@[i]@);
+            assert(coverage::measures(erased, sums@));
+        }
+    }
+    assert(refuses == ((keep || fold) && projected));
+}
+
+/// The general index layer also reads partition and filter fields.
+pub fn projection_inputs(
+    uncovered: &BTreeSet<String>, partitions: &[String], groups: &[String], filters: &[String], sums: &[SumColumn],
+)
+    requires
+        coverage::column_order(),
+        vstd::std_specs::btree::btree_set_inv(uncovered),
+{
+    let erased = ErasedColumns::Except(uncovered);
+    let refuses = erased.covers_projection(partitions, groups, filters, sums);
+    let ghost outside = uncovered.deep_view();
+    proof {
+        if coverage::measures(erased, sums@) {
+            let i = choose|i: int| 0 <= i < sums.len()
+                && coverage::covered(erased, #[trigger] coverage::measure(sums@[i]));
+            assert(coverage::measure(sums@[i]) == sum_name(sums@[i]));
+        }
+        if exists|i: int| 0 <= i < sums.len() && !outside.contains(#[trigger] sum_name(sums@[i])) {
+            let i = choose|i: int| 0 <= i < sums.len() && !outside.contains(#[trigger] sum_name(sums@[i]));
+            assert(coverage::measure(sums@[i]) == sum_name(sums@[i]));
+            assert(coverage::measures(erased, sums@));
+        }
+    }
+    assert(refuses == (overlap(outside, partitions@) || overlap(outside, groups@)
+        || overlap(outside, filters@) || (exists|i: int| 0 <= i < sums.len()
+            && !outside.contains(#[trigger] sum_name(sums@[i])))));
+}
 
 // The encoder accepts the initial coordinate. Only a positive position
 // can come back as an operation on a committed batch.

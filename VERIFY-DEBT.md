@@ -1588,3 +1588,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   also remain unexecuted. Verus checks the production serial loop against the supplied
   clone and fold contracts. Proving the native transaction fold, transaction state copy,
   actor projections and cache handling remains open.
+- `refactor(index): check kept declarations without constructing section keys`.
+  Unexecuted checks include `cargo test --locked -p rtdb-index kept_total`,
+  `cargo test --locked -p rtdb-tx covered_totals_preserve_projection_and_validation_precedence`,
+  `python3.14 -B verification/rtdb/shell_gate.py kept-total-erasure` and
+  `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Direct Verus checked the production name scans with standard string ordering and valid sets.
+  The definition walk, resolution of sum names and types, generation selection and error routing remain open.

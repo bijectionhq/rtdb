@@ -1,31 +1,13 @@
 //! Admissions and payload-free contributions retained by total indexes on erase.
 
-use std::collections::BTreeSet;
-
 use rtdb_value::index_key::{ordered_place, retained_field};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 
 use super::{encoding::hash_field, projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn, VersionId}, section::Summary};
 
-/// What data the table's erasable units cover.
-/// A typed row with whole-row unit membership covers every application column.
-#[derive(Clone, Copy)]
-pub enum ErasedColumns<'a> {
-    WholeRow,
-    Columns(&'a BTreeSet<String>),
-    Except(&'a BTreeSet<String>),
-}
-
-impl ErasedColumns<'_> {
-    fn covers(self, column: &str) -> bool {
-        match self {
-            Self::WholeRow => true,
-            Self::Columns(columns) => columns.contains(column),
-            Self::Except(columns) => !columns.contains(column),
-        }
-    }
-}
+pub(crate) mod coverage;
+pub use coverage::ErasedColumns;
 
 /// A total projection admitted to survive removal of its contributing row payloads.
 /// Construct this from the table's unit coverage at declaration admission.
@@ -41,9 +23,7 @@ impl<'a> AdmittedKeptTotal<'a> {
         let ProjectionKind::Ordered(Ordered::KeptTotal { group_by } | Ordered::ExpiryFoldedTotal { group_by, .. }) = &projection.kind else {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Only a total can keep erased contributions"));
         };
-        let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters).map(String::as_str)
-            .chain(projection.sums.iter().map(SumColumn::name));
-        if reads.into_iter().any(|column| erased.covers(column)) {
+        if erased.covers_projection(&projection.partitions, group_by, &projection.filters, &projection.sums) {
             let kind = Kind::Incorrect(IncorrectKind::ErasedAggregateField);
             return Err(Anomaly::from_code(kind.code(), "A kept total reads a field covered by erasable units"));
         }
@@ -177,6 +157,7 @@ impl KeptEvent {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use super::*;
     use crate::projection::VersionId;
     use rtdb_value::index_key::FieldValue;

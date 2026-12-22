@@ -1344,8 +1344,8 @@ class TransactionShellTests(ShellCase):
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(
             "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
-            "crate::index_projection::admit_kept_totals(def, &uncovered_fields).map_err(|_| Refusal::ErasedAggregateField)?;",
-            ("", "crate::index_projection::admit_kept_totals(def, &uncovered_fields).ok();"),
+            "if crate::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }",
+            ("", "let _ = crate::index_projection::reads_erased_field(def, &uncovered_fields);"),
         )
         self.check_rejected_replacements(
             "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
@@ -1359,8 +1359,19 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "kept-total-erasure", "typed kept totals use only the immutable uncovered inputs",
-            "AdmittedKeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;",
-            ("", "AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&Default::default()))?;"),
+            "let erased = ErasedColumns::Except(uncovered);",
+            ("", "let erased = ErasedColumns::Columns(uncovered);"),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "typed kept totals use only the immutable uncovered inputs",
+            "erased.covers_declaration(*keeps_erased, *on_expire == OnExpire::Fold, group_by, sums)",
+            ("erased.covers_declaration(*keeps_erased, false, group_by, sums)",
+             "erased.covers_declaration(*keeps_erased, *on_expire == OnExpire::Fold, sums, sums)"),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "typed kept totals use only the immutable uncovered inputs",
+            "sums.iter().all(|name| def.column(name).is_some_and(|c| matches!(c.ty, ColumnType::Int64 | ColumnType::Decimal { .. })))",
+            ("true",),
         )
         for law, original, replacement in (
             ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
@@ -1390,21 +1401,13 @@ class TransactionShellTests(ShellCase):
             ("", "meta = meta.keep_total_count(table, key, projection, 1, floor)?;",
              "meta = meta.keep_total_count(table, place, projection, 2, floor)?;"),
         )
-        kept_reads = (
-            "let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters).map(String::as_str)\n"
-            "            .chain(projection.sums.iter().map(SumColumn::name));"
-        )
+        kept_reads = "if erased.covers_projection(&projection.partitions, group_by, &projection.filters, &projection.sums) {"
         self.check_rejected_replacements(
             "kept-total-erasure", "kept totals exclude every field covered by erasable units, including keys",
             kept_reads,
-            (
-                kept_reads.replace(".chain(group_by)", ""),
-                kept_reads.replace("\n            .chain(projection.sums.iter().map(SumColumn::name))", ""),
-            ),
-        )
-        self.check_rejected_replacements(
-            "kept-total-erasure", "whole-row unit coverage includes every application field",
-            "Self::WholeRow => true,", ("Self::WholeRow => false,",),
+            tuple(kept_reads.replace(field, "&[]") for field in (
+                "&projection.partitions", "group_by", "&projection.filters", "&projection.sums",
+            )),
         )
         self.check_forbidden_replacements(
             "kept-total-erasure", "a carry never reads the erased row identity",

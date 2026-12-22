@@ -99,14 +99,16 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
 
 pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time() || def.expires }
 
-/// Kept totals may read only fields outside the table generation's unit coverage.
-pub fn admit_kept_totals(def: &TableDef, uncovered: &BTreeSet<String>) -> Result<()> {
-    for (_, projection, _) in section_keys(def, 0) {
-        if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. })) {
-            AdmittedKeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;
-        }
-    }
-    Ok(())
+/// Check only the names used by declarations that can retain contributions.
+/// A total with an unresolved sum has no projection. Leave its diagnosis
+/// to TableDef::validate while checking every other total for coverage.
+pub(crate) fn reads_erased_field(def: &TableDef, uncovered: &BTreeSet<String>) -> bool {
+    let erased = ErasedColumns::Except(uncovered);
+    def.indexes.iter().any(|index| {
+        let IndexKind::Total { group_by, sums, keeps_erased, on_expire, .. } = &index.kind else { return false };
+        erased.covers_declaration(*keeps_erased, *on_expire == OnExpire::Fold, group_by, sums)
+            && sums.iter().all(|name| def.column(name).is_some_and(|c| matches!(c.ty, ColumnType::Int64 | ColumnType::Decimal { .. })))
+    })
 }
 
 /// Every maintained index of `def`, by name, with its section key under the table's `generation`.

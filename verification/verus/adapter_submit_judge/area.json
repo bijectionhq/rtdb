@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds.",
   "caller_sources": [
     "rust/crates/typed/src/judge.rs",
     "rust/crates/tx/src/transact/receipts.rs",
@@ -11,7 +11,10 @@
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
     "rust/crates/adapter-api/src/typed/purge.rs",
-    "rust/crates/tx/src/transact/state.rs"
+    "rust/crates/tx/src/transact/state.rs",
+    "rust/crates/index/src/kept_total.rs",
+    "rust/crates/index/src/projection.rs",
+    "rust/crates/typed/src/index_projection.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -72,7 +75,14 @@
     "proof::laws::erasure_replay": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::erasure::erasure_bytes": "rust/crates/typed/src/submit/erasure.rs",
     "proof::erasure::erasure_at": "rust/crates/typed/src/submit/erasure.rs",
-    "proof::laws::erasure_receipt": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::erasure_receipt": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::coverage::ErasedColumns::covers": "rust/crates/index/src/kept_total/coverage.rs",
+    "proof::coverage::ErasedColumns::covers_any": "rust/crates/index/src/kept_total/coverage.rs",
+    "proof::coverage::ErasedColumns::covers_declaration": "rust/crates/index/src/kept_total/coverage.rs",
+    "proof::coverage::ErasedColumns::covers_projection": "rust/crates/index/src/kept_total/coverage.rs",
+    "proof::coverage::SumColumn::name": "rust/crates/index/src/kept_total/coverage.rs",
+    "proof::laws::projection_inputs": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::typed_total": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "erasure_width": {
@@ -420,6 +430,237 @@
           "file": "rust/crates/typed/src/judge/judge_step.rs",
           "function": "earliest_conflict",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_whole_hole": {
+      "defect": "Whole-row coverage lets a key survive.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "Self::WholeRow => true,",
+          "replace": "Self::WholeRow => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_except_inverted": {
+      "defect": "An uncovered set is treated as the covered set.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "Self::Except(columns) => !columns.contains(column),",
+          "replace": "Self::Except(columns) => columns.contains(column),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_covered_inverted": {
+      "defect": "Explicit covered names are treated as exceptions.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "Self::Columns(columns) => columns.contains(column),",
+          "replace": "Self::Columns(columns) => !columns.contains(column),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_fold": {
+      "defect": "Expiry folding no longer checks fields when erasure carries are off.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "(keep || fold) && (self.covers_any",
+          "replace": "keep && (self.covers_any"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_erase": {
+      "defect": "A drop-on-expiry total escapes the erasure field check.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "(keep || fold) && (self.covers_any",
+          "replace": "fold && (self.covers_any"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_group": {
+      "defect": "Only measures are checked on declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "(self.covers_any(group_by) || self.covers_any(sums))",
+          "replace": "self.covers_any(sums)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_names": {
+      "defect": "Only groups are checked on declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "(self.covers_any(group_by) || self.covers_any(sums))",
+          "replace": "self.covers_any(group_by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_partition": {
+      "defect": "A retained routing key escapes the check.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "self.covers_any(partitions) || self.covers_any(group_by)",
+          "replace": "self.covers_any(group_by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_projection_key": {
+      "defect": "A projected grouping column escapes the check.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "self.covers_any(group_by) || self.covers_any(filters)",
+          "replace": "self.covers_any(filters)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_filter": {
+      "defect": "A projected filter escapes the check.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "self.covers_any(group_by) || self.covers_any(filters)",
+          "replace": "self.covers_any(group_by)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_amount": {
+      "defect": "All sum columns are skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "while i < sums.len()",
+          "replace": "while false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_skip_last": {
+      "defect": "The final read column escapes the check.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "while i < fields.len()",
+          "replace": "while i < fields.len() && i + 1 < fields.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_except_and_spec": {
+      "defect": "The decision and its local specification both invert the uncovered set.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "Self::Except(columns) => !columns.contains(column),",
+          "replace": "Self::Except(columns) => columns.contains(column),"
+        },
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "ErasedColumns::Except(names) => !names.deep_view().contains(name),",
+          "replace": "ErasedColumns::Except(names) => names.deep_view().contains(name),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "typed_total",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "projection_inputs",
+          "category": "assertion failed"
         }
       ]
     }

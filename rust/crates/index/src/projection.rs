@@ -220,19 +220,9 @@ const VECTOR_RECIPE: &[u8] = b"place-ivf-v1/one-bit-sign-v1";
 /// The widest vector a projection and its router can encode.
 pub const MAX_DIMENSIONS: u16 = 4096;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SumColumn {
-    Int64(String),
-    Decimal { column: String, precision: u8, scale: u8 },
-}
+pub use super::kept_total::coverage::SumColumn;
 
 impl SumColumn {
-    pub(super) fn name(&self) -> &str {
-        match self {
-            Self::Int64(column) | Self::Decimal { column, .. } => column,
-        }
-    }
-
     pub(super) fn unscaled(&self, row: &dyn RowImage) -> i128 {
         match (self, row.field(self.name())) {
             (Self::Int64(_), FieldValue::Int64(value)) => i128::from(value),

@@ -11,6 +11,9 @@ pub mod coord;
 #[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
 mod erasure;
 
+#[path = "../../../rust/crates/index/src/kept_total/coverage.rs"]
+mod coverage;
+
 mod laws;
 
 fn main() {}
