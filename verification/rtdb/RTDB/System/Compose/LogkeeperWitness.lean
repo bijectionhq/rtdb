@@ -172,7 +172,7 @@ theorem quiet_genesis (s : Keeper V) (S : Nat) (g : Genesis Nat Nat) (pre : Nat 
   split
   · next same =>
     subst same
-    exact absurd fresh declared
+    exact absurd fresh declared.2
   · rfl
 
 /-! ## The keeper states -/

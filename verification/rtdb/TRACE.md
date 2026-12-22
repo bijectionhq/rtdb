@@ -2476,6 +2476,18 @@ No `assume(`, `admit(`, `external_body`, `external_fn_specification` or `assume_
 | Seal obligations of `Heads::seal` (`SealObligations`) | `verification/rtdb/RTDB/System/SuccessorCut.lean:486` (`converges`, `lk`) | Logkeeper `replace_across_crash`; Phase 2 states it as the narrowest Logkeeper interface and proves Logkeeper's Verus results refine it. |
 | A protected checkpoint verifies (`cp.Verified`) | `verification/rtdb/RTDB/System/Multi/RecoveredImage.lean:1461` (`Protected.verified`) | Logkeeper checkpoint judgment; as above. |
 
+### A real execution as a log trace
+
+Bijection's lost-acknowledgement theorem quantifies over a `LogRun`.
+`RTDB.System.Compose.KeeperRun.Execution.realizes` builds its fields from the three facts below, so no act has to be exhibited.
+A replaced writer's late write to its own old segment is a quiet step (`late_write`), and an epoch is the register version the step ran under.
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| Every change of the log is one ideal Logkeeper step from a database born cold | `verification/rtdb/RTDB/System/Compose/KeeperRun.lean` (`Execution.born`, `Execution.next`) | Logkeeper: its keeper, writer, seal and key-home code refines `Ideal.Step`. |
+| Every record written to the head's segment is an RTDB frame (`Framed`) | `rust/crates/log/src/seat.rs` (`send_on`) | RTDB: make the seat's production send take a sealed frame. `send_on` takes any record and compares the segment only of those that parse as frames. |
+| The released floor starts at zero and rises only to a covered checkpoint | `rust/crates/reclaim-ledger/src/collection/trim.rs` (`TrimBasis`) | RTDB: `TrimBasis` holds Logkeeper's `NamedCheckpoint`. What is owed is that its judgment implies the model's `CheckpointCovers`. |
+
 ### Recovery premises still supplied by a caller
 
 | Premise | Where | Owner and what would discharge it |
