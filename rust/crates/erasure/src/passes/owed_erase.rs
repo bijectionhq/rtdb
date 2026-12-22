@@ -3,16 +3,16 @@
 //! A writer that stops between the commit of an erase and its mark leaves the erase owed. The next writer publishes it, but a
 //! drop can end the log first. The disposal is then the last one that can: once the mark is closed, the erase reaches nobody.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::BoxFuture;
-use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::MarkStanding};
-use rtdb_lineage::lineage::owed_erase::OwedErase;
+use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, masking_mark::MarkStanding};
+use rtdb_lineage::lineage::owed_erase::{NamedErase, OwedErase};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, unread::{Accounting, Asked}};
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, ordered_hex::hex_bytes};
 use uuid::Uuid;
 
 use super::{
@@ -65,6 +65,29 @@ impl Collector {
         // A fork whose edge stands before its birth is registered needs the erase as well, and no flag can name it yet.
         if let Some(relatives) = &relatives { staging |= unborn_fork(store, &records, database, relatives).await?; }
         Ok(Family { relatives: relatives.filter(|_| !staging), staging })
+    }
+
+    /// The erases of `database` past `published` that the ledger describes. An entry is written before its mark rises, so an
+    /// erase can be named here although the log that committed it is lost.
+    async fn named_erases(&self, database: Uuid, published: u64) -> Result<Vec<NamedErase>> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let mut named = Vec::new();
+        for position in erase_ledger::listed(store, domain, database).await?.into_iter().filter(|&position| position > published) {
+            let (entry, subjects) = erase_ledger::subjects(store, domain, database, position).await?;
+            let mut rows: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            let whole = subjects.tables.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
+            let exact = subjects.versions.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
+            for (table, iid) in whole.chain(exact) {
+                rows.entry(format!("{}.{}", table.schema, table.table)).or_default().insert(hex_bytes(&iid.0));
+            }
+            named.push(NamedErase {
+                position,
+                erase_ids: entry.erase_ordinals.iter()
+                    .map(|&ordinal| hex_bytes(&rtdb_typed::submit::erasure_id(Version(position), ordinal))).collect(),
+                rows, units: entry.units.iter().map(|unit| hex_bytes(unit)).collect(),
+            });
+        }
+        Ok(named)
     }
 
     fn keeps_open(&self, database: Uuid, wait: UnreadWait) -> Anomaly {
@@ -127,6 +150,7 @@ impl Collector {
         if owed_verdict(database, &facts) == OwedVerdict::Record {
             let incident = OwedErase {
                 database, end, erased_through, last_masking: ended.last_masking().0, unreadable: lost, refusal: refusal.clone(),
+                named: self.named_erases(database, erased_through.unwrap_or(0).max(rooted)).await?,
                 relatives: family.relatives.clone().unwrap_or_default(),
             };
             incident.record(store).await?;

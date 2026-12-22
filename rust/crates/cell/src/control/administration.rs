@@ -18,7 +18,7 @@ pub(crate) fn operation(request: &Request) -> OperatorOperation {
         Request::Fork { parent, child, .. } => OperatorTarget::Fork { parent: parent.clone(), child: child.clone() },
         Request::Drop { name, .. } | Request::Restore { name, .. } | Request::DeclareLoss { name, .. }
         | Request::SetHistoryWindow { name, .. } | Request::EditCensusRegister { name, .. }
-        | Request::RestorePoints { name } | Request::Resolve { name } => database(name),
+        | Request::RestorePoints { name } | Request::Resolve { name } | Request::ReadLostErases { name } => database(name),
         Request::ReadQuarantine { name } => OperatorTarget::Quarantine { name: name.clone(), database: None },
         Request::AcceptQuarantine { name, db, .. } =>
             OperatorTarget::Quarantine { name: name.clone(), database: Some(*db.0.as_bytes()) },

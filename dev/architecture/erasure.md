@@ -523,8 +523,14 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
   Then every living relative carries the record `lineage/<relative>/owed-erases/<dropped>`, the incident `lineage/<dropped>/owed-erase` follows, and only then the mark closes.
   The family is read again before and after the flags are stored, so that a fork taken during a long attempt gets one too. A fork of a relative taken after the last read gets none of its own, and its parent carries the flag.
   `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
+  The record names every owed erase whose ledger entry was written: its erase ids, its row ids and the digests of its units, all without plaintext.
+  An owed erase without an entry cannot be described any more. Its caller got no answer, and its erase id would start with a position in the lost range.
+  The admin request `read_lost_erases` answers, for one living database, these records and those of disposed unread ranges.
 - If the members of the family are unknown, nobody can be flagged, and such a database is kept.
   A fork whose edge or link stands before its birth is registered counts as unknown: the erase is published for it, and an uncertified range waits for it.
+
+A pass that waits can replay the whole log. So each deferred pass in a row doubles the wait before the next, from 30 seconds to at most 15 minutes.
+Something that ends the wait, such as a keeper that answers again, is seen up to 15 minutes later.
 
 A published erase is still owed until every relative purged it.
 A child keeps the ledger of the dropped database through its lineage link.

@@ -6,8 +6,22 @@
 
 use super::{*, unread::{UnreadableRange, read_record, write_record}};
 
-const RECORD_FORMAT: u8 = 1;
+const RECORD_FORMAT: u8 = 2;
 pub(super) const OWED_ERASES: &str = "owed-erases";
+
+/// An owed erase whose ledger entry was written before the database ended. It holds no plaintext: each value is what a
+/// caller can compute from the row or unit that it asked to erase.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedErase {
+    pub position: u64,
+    /// The erase ids as the caller of each operation got them, or would have, in hex.
+    pub erase_ids: Vec<String>,
+    /// The row ids (iids) that the erase removed, in hex, by `schema.table`.
+    pub rows: BTreeMap<String, BTreeSet<String>>,
+    /// The digests of the units that the erase closed (`rtdb_value::unit_digest::UnitDigest`), in hex.
+    pub units: Vec<String>,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,7 +34,12 @@ pub struct OwedErase {
     pub last_masking: u64,
     /// The parts of the log above its newest stored root that are lost for good. Where this is empty, the erase can still be
     /// read in the log until the disposal destroys it.
+    ///
+    /// An erase that stood there without a ledger entry is not in `named`, and nothing can describe it any more. Its caller
+    /// got no answer. An erase id starts with its position (eight bytes, big-endian), so an id is compared with these ranges.
     pub unreadable: Vec<UnreadableRange>,
+    /// The owed erases that the ledger still describes.
+    pub named: Vec<NamedErase>,
     /// The code of the refusal that ended the last attempt to publish the erase.
     pub refusal: String,
     /// Every other member of the fork family that was not itself being disposed.
@@ -72,6 +91,10 @@ async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_th
     let (dropped, relative) = (Uuid::from_u128(1), Uuid::from_u128(2));
     let owed = OwedErase {
         database: dropped, end: 9, erased_through: Some(2), last_masking: 7, unreadable: Vec::new(),
+        named: vec![NamedErase {
+            position: 5, erase_ids: vec!["05".into()], rows: BTreeMap::from([("public.docs".into(), BTreeSet::from(["07".into()]))]),
+            units: vec!["09".into()],
+        }],
         refusal: "refused".into(), relatives: BTreeSet::from([relative]),
     };
     owed.record(&store).await.unwrap();

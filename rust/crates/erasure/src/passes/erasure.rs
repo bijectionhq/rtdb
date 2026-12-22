@@ -661,6 +661,7 @@ impl ErasureIncident {
             Self::OwedErase { incident } => {
                 tracing::error!(metric = IncidentKind::OwedErase.metric(), database = %incident.database, end = incident.end,
                     erased_through = ?incident.erased_through, last_masking = incident.last_masking, lost = ?incident.unreadable,
+                    named = ?incident.named.iter().map(|erase| (erase.position, &erase.erase_ids)).collect::<Vec<_>>(),
                     refusal = %incident.refusal, relatives = ?incident.relatives,
                     "A dropped database committed an erase that can never reach its relatives. An operator has to repeat it there");
                 (IncidentKind::OwedErase, Some(incident.database))

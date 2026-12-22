@@ -93,6 +93,8 @@ pub enum Request {
     RotateFounderTrust { expected_revision: NonZeroU64, roots_der: Vec<Vec<u8>> },
     /// Read the equivocation that quarantined the database without waking it.
     ReadQuarantine { name: String },
+    /// Read what `name` never got from its dropped relatives: the erases that an operator has to repeat on it.
+    ReadLostErases { name: String },
     /// Accept the verified held seal for a particular database.
     AcceptQuarantine { name: String, db: Db, seal: Vec<u8> },
     /// The pool-signer entry of `pool`'s current grant root set, which verifies the pool's signed births, restore
@@ -114,7 +116,7 @@ impl Request {
     pub(crate) fn mutates(&self) -> bool {
         match self {
             Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
-            | Self::ReadStaleWorkBound { .. } | Self::Members { .. } => false,
+            | Self::ReadStaleWorkBound { .. } | Self::Members { .. } | Self::ReadLostErases { .. } => false,
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
@@ -158,6 +160,7 @@ pub enum Reply {
         db: Db,
         incident: Option<rtdb_cell_records::records::QuarantineRecord>,
     },
+    LostErases { db: Db, lost: crate::lifecycle::desk::LostErases },
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.
     PoolSigner { name: String, pool_signer: PublishedPoolSigner },
     /// The control pool and every data pool of the Cell that holds or has published members.

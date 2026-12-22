@@ -3158,8 +3158,10 @@ impl rtdb_erasure::OwedErases for OpenerPublisher<'_> {
 
 /// A parent commits an erase, its writer stops before the mark rises, and the parent is dropped while a fork lives. The
 /// disposal keeps the mark open until somebody publishes the erase. Then the fork loses the row and the mark closes.
-#[tokio::test]
-async fn a_dropped_parent_publishes_its_owed_erase_to_a_living_fork_before_its_mark_closes() {
+///
+/// `quarantined` ends the log as the drop of a quarantined database does: nobody installs a segment first, and the End names
+/// the held batch of the last one, which is the batch of the erase.
+async fn dropped_with_an_owed_erase(quarantined: bool) {
     use logkeeper_contract::{Ending, Next, SealEnvelope};
     use rtdb_erasure::DropOrder;
     use rtdb_erase_ledger::masking_mark::MarkStanding;
@@ -3183,11 +3185,19 @@ async fn a_dropped_parent_publishes_its_owed_erase_to_a_living_fork_before_its_m
 
     let log = cell.logs.observer(DATABASE);
     let hot = log.head().await.unwrap();
-    let fenced = log.heads.seal(SealEnvelope::new(&log.db, hot.version, Next::Hot { checkpoint: None, last_allowed: None }))
-        .await.unwrap().into_head();
-    let end = fenced.value.segment().unwrap().genesis.predecessor_end();
-    let next = Next::End(Ending::Terminal { expected_end: end, memo: bytes::Bytes::new() });
-    let dropped = log.heads.seal(SealEnvelope::new(&log.db, fenced.version, next)).await.unwrap().into_head();
+    let ending = |end| Next::End(Ending::Terminal { expected_end: end, memo: bytes::Bytes::new() });
+    let dropped = if quarantined {
+        let held = log.segments.latest_seal(&hot.value.segment().unwrap()).await.unwrap().expect("the batch of the erase");
+        let drop = SealEnvelope::new(&log.db, hot.version, ending(held.last)).recovering(held);
+        let dropped = log.heads.seal(drop).await.unwrap().into_head();
+        assert!(dropped.value.matches_held_terminal(&log.db, &held));
+        dropped
+    } else {
+        let fenced = log.heads.seal(SealEnvelope::new(&log.db, hot.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .await.unwrap().into_head();
+        let end = fenced.value.segment().unwrap().genesis.predecessor_end();
+        log.heads.seal(SealEnvelope::new(&log.db, fenced.version, ending(end))).await.unwrap().into_head()
+    };
     let ended = rtdb_log::ended::LogEnded::checked(DATABASE, rtdb_log::ended::EndWitness::Drop(&dropped.value)).unwrap();
 
     let storage = cell.erasure();
@@ -3204,6 +3214,16 @@ async fn a_dropped_parent_publishes_its_owed_erase_to_a_living_fork_before_its_m
     assert_eq!(rtdb_lineage::lineage::owed_erase::OwedErase::of(cell.store.as_ref(), DATABASE).await.unwrap(), None);
     cell.past_lease();
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 0, "the fork inherits the erase");
+}
+
+#[tokio::test]
+async fn a_dropped_parent_publishes_its_owed_erase_to_a_living_fork_before_its_mark_closes() {
+    dropped_with_an_owed_erase(false).await;
+}
+
+#[tokio::test]
+async fn a_quarantined_drop_publishes_the_owed_erase_of_its_held_batch_before_its_mark_closes() {
+    dropped_with_an_owed_erase(true).await;
 }
 
 #[tokio::test]

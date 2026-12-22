@@ -1126,6 +1126,17 @@ impl ControlPlane {
                 };
                 Ok(Reply::Quarantine { db, incident })
             }
+            Request::ReadLostErases { name } => {
+                let db_name = DatabaseName::parse(&name)?;
+                let pool = self.edge.route(&name).await?;
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                match self.desk.read_until(caller, LifecycleReadRequest {
+                    name: db_name, pool, read: LifecycleRead::LostErases { db },
+                }, budget).await? {
+                    LifecycleReadAnswer::LostErases(lost) => Ok(Reply::LostErases { db, lost }),
+                    other => Err(unexpected_read(&other)),
+                }
+            }
             Request::AcceptQuarantine { name, db, seal } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;

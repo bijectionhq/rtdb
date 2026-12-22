@@ -28,7 +28,7 @@ use rtdb_cell_records::records::{
     MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
-use crate::lifecycle::desk::HeadView;
+use crate::lifecycle::desk::{HeadView, LostErases};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::peer::node::HostLifecycleRead;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
@@ -320,6 +320,8 @@ pub trait HeadAuthority: Send + Sync {
     async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()>;
     /// The readable floor and restorable range, read on the writer this node holds of `db`.
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
+    /// The erases of dropped relatives that `db` never got, as their disposals flagged them on it. Wakes nothing.
+    async fn lost_erases(&self, db: Db) -> Result<LostErases>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
     /// Reopens an already admitted prepared-fork attachment during its own adoption.

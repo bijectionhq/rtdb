@@ -17,7 +17,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_format::census::CensusRegister;
 
 use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
-use super::desk::HeadView;
+use super::desk::{HeadView, LostErases};
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use super::pool_heads::{PoolHeads, RetireOutcome};
@@ -243,6 +243,15 @@ impl HeadAuthority for NodeHeads {
 
     async fn restore_points(&self, db: Db) -> Result<RestorePoints> {
         self.seats.restore_points(db).await
+    }
+
+    async fn lost_erases(&self, db: Db) -> Result<LostErases> {
+        use rtdb_lineage::lineage::{owed_erase::OwedErase, unread::DisposedUnread};
+
+        let store = self.seats.opener().store();
+        Ok(LostErases {
+            owed: OwedErase::flagged(store.as_ref(), db.0).await?, unread: DisposedUnread::flagged(store.as_ref(), db.0).await?,
+        })
     }
 
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {

@@ -36,6 +36,7 @@ impl LifecycleActs {
                 LifecycleReadAnswer::RestoreTime { writer_epoch, cut }
             }
             LifecycleRead::ReplayTerminal { db } => LifecycleReadAnswer::Terminal(self.replay_terminal(db).await?),
+            LifecycleRead::LostErases { db } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
         })
     }
 

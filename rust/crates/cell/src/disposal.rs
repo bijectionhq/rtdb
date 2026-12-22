@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use logkeeper_contract::{EndCause, Head, Versioned};
 use rtdb_log::{DeadlineVerdict, KeeperTime, PoolLog, WitnessedDeadline, log_error};
@@ -18,6 +18,8 @@ pub(crate) struct DisposalRunner {
     registers: DueStore,
     log: PoolLog,
     databases: Arc<dyn WriterDatabases>,
+    /// How many passes in a row each database's disposal was deferred here. A restarted node counts from zero again.
+    deferred: parking_lot::Mutex<HashMap<uuid::Uuid, u32>>,
 }
 
 /// The operator's records of destroyed keeper stores, as the disposal of one cell reads them.
@@ -112,7 +114,7 @@ impl DisposalRunner {
         wall: Arc<dyn WallClock>, cell: Cell, pool: Pool, registers: DueStore,
         log: PoolLog, databases: Arc<dyn WriterDatabases>,
     ) -> Self {
-        Self { wall, cell, pool, registers, log, databases }
+        Self { wall, cell, pool, registers, log, databases, deferred: Default::default() }
     }
 
     /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.
@@ -251,6 +253,19 @@ impl DisposalRunner {
         }
     }
 
+    /// The deferred passes of `db` in a row before `step`, which counts too if it is deferred.
+    fn deferrals(&self, db: uuid::Uuid, step: DisposalStep) -> u32 {
+        let mut deferred = self.deferred.lock();
+        if step != DisposalStep::Deferred {
+            deferred.remove(&db);
+            return 0;
+        }
+        let count = deferred.entry(db).or_insert(0);
+        let before = *count;
+        *count = count.saturating_add(1);
+        before
+    }
+
     async fn dispose_step(&self, ended: LogEnded, selected: &SelectedOrder) -> Result<Option<Millis>> {
         let records = self.registers.control_records();
         let holds = match records.dropped(&self.pool, Db(ended.db())).await {
@@ -265,7 +280,7 @@ impl DisposalRunner {
         let order = DropOrder { holds, destroyed: &destroyed, owed: &owed };
         let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let next = disposal_retry(step, now);
+        let next = disposal_retry(step, self.deferrals(ended.db(), step), now);
         // A whole-database destroy can lift the hold before the expiry in the terminal register.
         if let DisposalStep::Remaining { until } = step
             && ended.retain_until() == Some(until)
@@ -296,6 +311,9 @@ async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Poo
 /// How long a deferred disposal waits before its `dispose` marker fires again.
 pub(crate) const DISPOSAL_RETRY_MS: Millis = 30_000;
 
+/// The longest wait between two deferred passes. A pass can replay the whole log, and what it waits for can take days.
+const DEFERRED_RETRY_MAX_MS: Millis = 15 * 60_000;
+
 /// Collects the deadline after the completed drop's final retry window, as judged by the keepers.
 pub(super) async fn collect_drop_record(
     registers: &DueStore, pool: &Pool, db: Db, now: Millis, time: &KeeperTime,
@@ -320,10 +338,11 @@ pub(super) async fn collect_drop_record(
     Ok(None)
 }
 
-pub(crate) fn disposal_retry(step: DisposalStep, now: Millis) -> Option<Millis> {
+/// `deferrals` is how many passes in a row were deferred before this one. Each doubles the wait.
+pub(crate) fn disposal_retry(step: DisposalStep, deferrals: u32, now: Millis) -> Option<Millis> {
     match step {
         DisposalStep::Gone => None,
-        DisposalStep::Deferred => Some(now + DISPOSAL_RETRY_MS),
+        DisposalStep::Deferred => Some(now + (DISPOSAL_RETRY_MS << deferrals.min(5)).min(DEFERRED_RETRY_MAX_MS)),
         DisposalStep::Remaining { until } => Some(until.0.div_euclid(1_000).max(now + 1_000)),
     }
 }
@@ -362,10 +381,11 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
 #[cfg(test)]
 #[test]
 fn disposal_retry_uses_the_collection_outcome() {
-    assert_eq!(disposal_retry(DisposalStep::Gone, 1_000), None);
-    assert_eq!(disposal_retry(DisposalStep::Deferred, 1_000), Some(31_000));
-    assert_eq!(disposal_retry(DisposalStep::Remaining { until: Timestamp(900_000) }, 1_000), Some(2_000));
-    assert_eq!(disposal_retry(DisposalStep::Remaining { until: Timestamp(9_000_000) }, 1_000), Some(9_000));
+    assert_eq!(disposal_retry(DisposalStep::Gone, 0, 1_000), None);
+    let waits = [0, 1, 4, 5, u32::MAX].map(|deferrals| disposal_retry(DisposalStep::Deferred, deferrals, 1_000));
+    assert_eq!(waits, [Some(31_000), Some(61_000), Some(481_000), Some(901_000), Some(901_000)]);
+    assert_eq!(disposal_retry(DisposalStep::Remaining { until: Timestamp(900_000) }, 0, 1_000), Some(2_000));
+    assert_eq!(disposal_retry(DisposalStep::Remaining { until: Timestamp(9_000_000) }, 0, 1_000), Some(9_000));
 }
 
 #[cfg(test)]

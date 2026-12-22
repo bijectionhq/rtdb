@@ -249,6 +249,7 @@ impl HeadAuthority for FakeHeads {
 
     async fn append_history_window(&self, _db: Db, _window: Duration) -> Result<u64> { Ok(1) }
     async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> { Ok(()) }
+    async fn lost_erases(&self, _db: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { Ok(Default::default()) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
             readable_floor: ReadableFloor { system_time_micros: 0, history_window_secs: 60 },

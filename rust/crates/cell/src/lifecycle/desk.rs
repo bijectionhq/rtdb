@@ -726,6 +726,8 @@ pub enum LifecycleRead {
     RestoreTime { db: Db, as_of_micros: i64 },
     /// Replays whatever terminal decision stands for `db` without mutating state or writing a receipt.
     ReplayTerminal { db: Db },
+    /// The erases of dropped relatives that `db` never got.
+    LostErases { db: Db },
 }
 
 /// What [`LifecycleRead::ReplayTerminal`] answers for a database.
@@ -752,11 +754,20 @@ impl LifecycleRead {
     pub fn db(&self) -> Option<&Db> {
         match self {
             Self::Head { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
-            | Self::ReplayTerminal { db } => Some(db),
+            | Self::ReplayTerminal { db } | Self::LostErases { db } => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
             Self::ForkTime { .. } => None,
         }
     }
+}
+
+/// The records that disposed relatives left on a living database. An operator repeats what they name, on that database.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LostErases {
+    /// Relatives that committed an erase and could never publish it.
+    pub owed: Vec<rtdb_lineage::lineage::owed_erase::OwedErase>,
+    /// Relatives destroyed with a part of their log proven lost. An erase may have stood there.
+    pub unread: Vec<rtdb_lineage::lineage::unread::DisposedUnread>,
 }
 
 /// The committed head of a database as a [`LifecycleRead::Head`] answers it.
@@ -785,6 +796,7 @@ pub enum LifecycleReadAnswer {
     },
     RestoreTime { writer_epoch: u64, cut: rtdb_value::coord::TerminalCut },
     Terminal(TerminalReplay),
+    LostErases(LostErases),
 }
 
 impl LifecycleReadAnswer {

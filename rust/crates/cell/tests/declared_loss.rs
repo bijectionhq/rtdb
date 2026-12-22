@@ -116,6 +116,7 @@ impl HeadAuthority for QuietHeads {
     async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
     async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
+    async fn lost_erases(&self, _: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
             version: v,

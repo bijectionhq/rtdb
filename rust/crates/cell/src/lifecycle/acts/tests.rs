@@ -318,6 +318,7 @@ impl HeadAuthority for Trace {
     }
 
 
+    async fn lost_erases(&self, _db: Db) -> Result<crate::lifecycle::desk::LostErases> { Ok(Default::default()) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         self.events.lock().push("points".into());
         Ok(RestorePoints {
@@ -1704,6 +1705,7 @@ async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_
         effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
     });
     assert_eq!(acts.read(LifecycleRead::ForkBirth { child: db, log_cut: None }).await.unwrap(), LifecycleReadAnswer::ForkBirth(None));
+    assert_eq!(acts.read(LifecycleRead::LostErases { db }).await.unwrap(), LifecycleReadAnswer::LostErases(Default::default()));
     assert_eq!(
         acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap(),
         LifecycleReadAnswer::RestoreTime { writer_epoch: 3, cut: TerminalCut { position: 7, time_micros: Some(55) } }
