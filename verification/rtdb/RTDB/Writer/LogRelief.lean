@@ -1,0 +1,164 @@
+import RTDB.Writer.LogHeadroom
+
+/-!
+# Releasing retained log under pressure
+
+`LogLoad::relief` (rust/crates/writer/src/pipeline/log_pressure.rs) picks the next step from the applied prefix, and
+`Writer::run` runs it and asks again. `Load` keeps its byte comparisons as facts: `full` is
+`segment >= roll_bytes(quota)`, `share` is `segment >= max(quota / 16, 1)`, and `heavy` is
+`retained >= roll_bytes(quota)`.
+
+`after` is what a step does when its checkpoint completes and nothing holds the sealed segments. It leaves the three
+comparisons alone: a fresh segment holds upkeep only (`work = false`), and no decision reads them without work or a
+sealed segment, so no bound on the upkeep's size is assumed.
+
+* `settles`: six steps leave no step but the probe, so the path ends.
+* `releases`: pressure on a segment worth rolling ends with no sealed segment and no work in the log.
+* `client_admitted`: then a client append that fits the ceiling beside the upkeep is admitted.
+* `held_rolls_only_full`: while a sealed segment is held, only a full segment rolls. A roll leaves no work, so none
+  follows it before new work fills the next segment.
+* `Log.step_safe`: every step keeps each acknowledged position in the log or under a published root. A roll moves
+  neither, and a drop reaches only below the root.
+
+A step that fails, a drop that is refused, and writes admitted between steps are outside `after`. `ReliefSchedule` repeats
+such a step after a delay; that it is run again is an assumption on the writer's clock, not a result here.
+-/
+
+namespace RTDB.Writer.LogRelief
+
+/-- `LogLoad`. `below` is its `sealed`. -/
+structure Load where
+  work : Bool
+  below : Bool
+  cut : Bool
+  live : Bool
+  flushed : Bool
+  crowded : Bool
+  noted : Bool
+  full : Bool
+  share : Bool
+  heavy : Bool
+  deriving DecidableEq, Repr
+
+/-- `Relief`. -/
+inductive Step where
+  | publish
+  | cut
+  | roll
+  | drop
+  | probe
+  deriving DecidableEq, Repr
+
+def Load.pressed (l : Load) : Bool := l.noted || l.crowded
+
+/-- `LogLoad::due`. -/
+def Load.due (l : Load) : Bool := l.work && l.full
+
+/-- `LogLoad::worth_rolling`. -/
+def Load.worth (l : Load) : Bool := l.work && (l.crowded || l.share)
+
+/-- `LogLoad::relief`. -/
+def relief (l : Load) : Option Step :=
+  if l.cut then
+    if l.pressed || l.due || l.below then some .publish else none
+  else if l.pressed && (l.due || l.worth) && l.live && !l.flushed then some .cut
+  else if l.due then some .roll
+  else if l.below && (l.pressed || l.heavy) then some .drop
+  else if l.pressed && l.worth then some .roll
+  else if l.crowded then some .probe
+  else none
+
+/-- The step completes, and no hold keeps a covered segment. A roll's boundary cut freezes every live row. -/
+def after (l : Load) : Step → Load
+  | .publish => { l with cut := false, flushed := true }
+  | .cut => { l with cut := true, live := false }
+  | .roll => { l with below := true, cut := true, live := false, work := false }
+  | .drop => { l with below := false }
+  | .probe => l
+
+def next (l : Load) : Load :=
+  match relief l with
+  | some s => after l s
+  | none => l
+
+def steps : Nat → Load → Load
+  | 0, l => l
+  | n + 1, l => steps n (next l)
+
+/-- The path ends: after a pending cut, an early cut, its root, the roll, the boundary root and the drop, nothing but the
+probe of crowded keepers is left. -/
+theorem settles (l : Load) :
+    relief (steps 6 l) = none ∨ relief (steps 6 l) = some .probe := by
+  rcases l with ⟨work, below, cut, live, flushed, crowded, noted, full, share, heavy⟩
+  cases work <;> cases below <;> cases cut <;> cases live <;> cases flushed <;> cases crowded <;> cases noted <;>
+    cases full <;> cases share <;> cases heavy <;> first | exact .inl rfl | exact .inr rfl
+
+/-- Pressure on a segment worth rolling releases every sealed segment, the one that held the work included. -/
+theorem releases (l : Load) (pressed : l.pressed = true) (worth : l.worth = true) :
+    (steps 6 l).below = false ∧ (steps 6 l).work = false := by
+  revert pressed worth
+  rcases l with ⟨work, below, cut, live, flushed, crowded, noted, full, share, heavy⟩
+  cases work <;> cases below <;> cases cut <;> cases live <;> cases flushed <;> cases crowded <;> cases noted <;>
+    cases full <;> cases share <;> cases heavy <;> decide
+
+/-- With only `upkeep` bytes left, a client append that fits beside them is admitted, so it is not refused forever. -/
+theorem client_admitted (T upkeep bytes : Nat) (fits : upkeep + bytes ≤ LogHeadroom.ceiling T .client) :
+    LogHeadroom.run T upkeep [(.client, bytes)] = some (upkeep + bytes) := by
+  simp only [LogHeadroom.run, if_pos fits]
+
+/-- While a sealed segment stays, a segment that is not full does not roll, whatever the pressure. -/
+theorem held_rolls_only_full (l : Load) (held : l.below = true) (rolls : relief l = some .roll) : l.due = true := by
+  revert held rolls
+  rcases l with ⟨work, below, cut, live, flushed, crowded, noted, full, share, heavy⟩
+  cases work <;> cases below <;> cases cut <;> cases live <;> cases flushed <;> cases crowded <;> cases noted <;>
+    cases full <;> cases share <;> cases heavy <;> decide
+
+/-- No roll follows a roll before new work arrives. -/
+theorem no_roll_without_work (l : Load) (idle : l.work = false) : relief l ≠ some .roll := by
+  revert idle
+  rcases l with ⟨work, below, cut, live, flushed, crowded, noted, full, share, heavy⟩
+  cases work <;> cases below <;> cases cut <;> cases live <;> cases flushed <;> cases crowded <;> cases noted <;>
+    cases full <;> cases share <;> cases heavy <;> decide
+
+/-- Where acknowledged records are kept: the log from `floor` through `head`, and the published root through `root`.
+`base` is the first position of the active segment. -/
+structure Log where
+  floor : Nat
+  base : Nat
+  head : Nat
+  root : Nat
+
+/-- Every acknowledged position is in the log or under the root. -/
+def Log.Safe (g : Log) : Prop := ∀ p, p ≤ g.head → p ≤ g.root ∨ g.floor ≤ p
+
+/-- What a step may do to the log. -/
+inductive Log.Moves : Log → Log → Prop where
+  /-- Appends: the commit of any record, a cut and a Beacon included. -/
+  | append (g : Log) (n : Nat) : Moves g { g with head := g.head + n }
+  /-- The fresh segment starts after the head the fence recovered. -/
+  | roll (g : Log) : Moves g { g with base := g.head + 1 }
+  /-- A newer root covers more. -/
+  | publish (g : Log) (through : Nat) (newer : g.root ≤ through) : Moves g { g with root := through }
+  /-- `drop_covered` releases sealed segments whose end `to - 1` the root covers, and never the active segment. -/
+  | drop (g : Log) (to : Nat) (under : to ≤ g.base) (covered : to ≤ g.root + 1) : Moves g { g with floor := to }
+
+/-- No step of the relief path loses an acknowledged record. -/
+theorem Log.step_safe {g h : Log} (safe : g.Safe) (moves : Log.Moves g h) (fresh : g.floor ≤ g.head + 1) : h.Safe := by
+  cases moves with
+  | append n =>
+    intro p _
+    by_cases old : p ≤ g.head
+    · exact safe p old
+    · exact .inr (by show g.floor ≤ p; omega)
+  | roll => exact safe
+  | publish through newer =>
+    intro p le
+    rcases safe p le with under | kept
+    · exact .inl (Nat.le_trans under newer)
+    · exact .inr kept
+  | drop to under covered =>
+    intro p _
+    show p ≤ g.root ∨ to ≤ p
+    omega
+
+end RTDB.Writer.LogRelief

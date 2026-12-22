@@ -2100,3 +2100,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-typed -p rtdb-tx -p rtdb-format -p rtdb-fold-persisted -p rtdb-writer -p rtdb-database -p rtdb-adapter-server`,
   the `r79-applied`, `staged-publication`, `seal-evidence` and `anchored-receipts` shell gates with their mutants, and Verus `retained_watch_ack`.
   Nothing was compiled or run.
+
+- verify(lean): the relief path ends, releases what it can and loses no acknowledged record. Unbuilt.
+  Owes Lean `RTDB.Writer.LogRelief` (risks: `rfl` and `decide` over 1024 Boolean cases in four theorems, `cases moves` argument names).
+  It assumes that each step's checkpoint completes, and says nothing of writes admitted between two steps. It is a hand model of
+  `LogLoad::relief`, checked against the code by reading only.
