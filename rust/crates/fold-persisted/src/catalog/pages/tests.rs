@@ -1035,6 +1035,31 @@ async fn a_home_catalog_writes_a_top_page_that_ends_after_its_positional_fields(
     assert!(decode_top(&trailing).is_err(), "an empty tail is not canonical");
 }
 
+#[test]
+fn the_first_publication_spends_one_name_per_stored_child() -> Result<()> {
+    let store = rtdb_unit_store::memory::writer();
+    let mut empty = BoundedCatalog::empty(
+        database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)),
+    );
+    let full = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
+    let publish = flush(0, 1, 100);
+    empty.root.next_page = full - 2;
+    assert_eq!(empty.step(Version(2), &publish).unwrap_err(), CatalogRefusal(BoundedCatalogDecision::PageSpaceExhausted));
+    assert_eq!(empty.root.next_page, full - 2);
+    assert_eq!(empty.tables().count(), 0);
+
+    // Registry, one unmasked leaf, and the table containing that leaf.
+    empty.root.next_page = full - 3;
+    let ready = empty.step(Version(2), &publish).unwrap();
+    assert_eq!(ready.root.next_page, full);
+    let delta = ready.write_delta(&empty, Lsn(1))?;
+    let mut issued: Vec<_> = delta.pages.iter().filter(|(name, _)| !is_top(name)).map(|(name, _)| name.seq).collect();
+    issued.sort_unstable();
+    assert_eq!(issued, [TOP_PAGE_SEQ - 3, TOP_PAGE_SEQ - 2, TOP_PAGE_SEQ - 1]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_full_catalog_reopens_but_never_allocates_a_top_page_as_a_child() -> Result<()> {
     let store = rtdb_unit_store::memory::writer();

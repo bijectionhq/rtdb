@@ -252,7 +252,6 @@ impl TopTables {
     pub(super) fn put_table(
         &mut self, table: &TableRef, cat: TableCat, root: &mut RootImage, store: &PageStore, cache: &PageCache,
     ) -> PageAllocation<()> {
-        self.ensure_table(table, root)?;
         let previous = match self.lookup_resident(table, store, cache) {
             ResidentTable::Hit(body) => Some(body),
             ResidentTable::Absent | ResidentTable::Miss => None,
@@ -281,15 +280,16 @@ impl TopTables {
             });
         }
         let page = root.name_bytes(&encode_table(&TablePage::of(&leaves)))?;
-        let slot = self.slots.get_mut(table).expect("ensured table");
-        slot.scalars = Scalars {
+        // On first publication only the final table page is addressable.
+        let pruned_through = self.slots.get(table).and_then(|slot| slot.scalars.pruned_through);
+        let scalars = Scalars {
             flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
-            l0: cat.l0_count(), retiring: cat.retiring() as u64, pruned_through: slot.scalars.pruned_through,
+            l0: cat.l0_count(), retiring: cat.retiring() as u64, pruned_through,
             masked: cat.masked_files() as u64,
         };
-        slot.page = page;
-        slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
-        slot.body = Some(Arc::new(TableBody::indexed(cat, leaves, masks, previous.as_deref())));
+        let references = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
+        let body = Arc::new(TableBody::indexed(cat, leaves, masks, previous.as_deref()));
+        self.slots.insert(table.clone(), TableSlot { scalars, page, masks: references, body: Some(body) });
         Ok(())
     }
 }
