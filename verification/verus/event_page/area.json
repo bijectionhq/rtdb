@@ -1,0 +1,75 @@
+{
+  "summary": "The event columns of a data page read back as they were written: each row's operation from its union tag, each put's own document from its offset, and each position from its sixteen bytes.",
+  "caller_sources": [
+    "rust/crates/format/src/batch.rs",
+    "rust/crates/value/src/time.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::legs::leg": "rust/crates/format/src/batch/legs.rs",
+    "proof::legs::Legs::new": "rust/crates/format/src/batch/legs.rs",
+    "proof::legs::Legs::place": "rust/crates/format/src/batch/legs.rs",
+    "proof::legs::Legs::columns": "rust/crates/format/src/batch/legs.rs",
+    "proof::legs::rank_grows": "rust/crates/format/src/batch/legs.rs",
+    "proof::position_bytes::encode": "rust/crates/value/src/time/position_bytes.rs",
+    "proof::position_bytes::decode": "rust/crates/value/src/time/position_bytes.rs",
+    "proof::laws::a_page_names_each_rows_operation": "verification/verus/event_page/laws.rs",
+    "proof::laws::a_put_reads_its_own_document": "verification/verus/event_page/laws.rs",
+    "proof::laws::a_position_reads_back": "verification/verus/event_page/laws.rs"
+  },
+  "controls": {
+    "a_redacted_row_reads_as_a_put": {
+      "defect": "A page without puts reads its redacted rows as puts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "        2 => Some(if has_put { Leg::Put } else { Leg::Redacted }),",
+          "replace": "        2 => Some(Leg::Put),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "function": "leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_puts_share_a_document": {
+      "defect": "A put does not advance its leg, so the next one reads its document.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "            Leg::Put => self.puts = at + 1,",
+          "replace": "            Leg::Put => self.puts = at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordinal_loses_a_byte": {
+      "defect": "The last byte of an ordinal is read twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "find": "(bytes[14] as u64) << 8 | bytes[15] as u64",
+          "replace": "(bytes[15] as u64) << 8 | bytes[15] as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

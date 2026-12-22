@@ -2722,3 +2722,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): the test keepers sign a drop, and a replaced store no longer answers for the one it replaced. Nothing was compiled or run.
   Owes the tests of `rtdb-log`, `rtdb-erasure`, `rtdb-writer`, `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`.
   The in-process keepers on disk sign `Dropped` in place of `Erasing`, because the real store signs only after its 30 s checkpoint and has no setting for it. Only the simulated keepers take that checkpoint and sign themselves.
+- verify(format,value): a data page decodes to what was written or is refused. Nothing was compiled, proved or run.
+  Owes Verus `event_page` with its controls, Lean `RTDB.Read.PageBytes`, the generated census, and `cargo test --locked -p rtdb-format batch`, `-p rtdb-value time` and `-p rtdb-fold-persisted`.

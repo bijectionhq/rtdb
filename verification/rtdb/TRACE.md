@@ -2275,7 +2275,13 @@ Bijection's `A-rtdb` stands for the running program realizing the modelled run, 
 | Which row an instant shows | `Timeline::take` | Verus `visible_slices` | The versions arrive newest first. |
 | A receipt by key | `selection::select`, `selected_receipt`, `recorded` | Verus `receipt_visibility` | The receipt's stored key names its row. The history is the key's whole one, since a receipt holds over all valid time. |
 | An index page | `ordered_merge`, `page` | Verus `ordered_selection` | The index holds an entry for each visible slice. Hydration is one function of the cut and the candidate. |
-| Bytes to rows | the page and row decoders | none for a page | A page decodes to what was written. |
+| Bytes to rows | `PageDirectory::verify`, `legs::leg`, `Legs::place`, `position_bytes` | Lean `read_is_written_or_refused`, Verus `event_page` | The Arrow decoder reads back what RTDB's own writer encoded, and the value columns do too (`RoundTrips`). See below. |
+
+A page read through its file's directory is decoded only when the digest of its bytes is the published one, so the digest settles which bytes are decoded and X-1 is all that takes.
+The codec then owes one thing, that it reads back what the writer encoded, and nothing about any other bytes.
+Of that, Verus `event_page` proves the operation of each row, the document each put reads and the position.
+Still owed by the codec: Arrow's decoder over `ipc/canonical.rs`, and the value columns of `rtdb_columnar` that build and read a document's cells.
+Two reads have no digest: a file opened without its published directory (`PageReader::open_layout`) and a Parquet file. Their bytes are the store's word (X-2), and a sealed object also authenticates them.
 
 `pages_cover_the_range` composes pages at one cut, given ranges that cover the read's.
 Verus `some_page_delivers_each_slice` and `no_two_pages_deliver_a_slice` give the cover for a primary page, and `every_chain_of_pages_is_one_read` for an ordered one.

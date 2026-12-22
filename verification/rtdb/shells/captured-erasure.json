@@ -79,7 +79,7 @@
       ],
       "require": {
         "redactions require their original position or origin and a nonempty slice": "if op == EventOp::Redacted && \\(\\(origin\\.is_none\\(\\) && position\\.is_none\\(\\)\\) \\|\\| valid\\.is_empty\\(\\)\\) \\{\\s*return Err\\(invalid\\(",
-        "encoded redactions carry the original coordinates and null payload": "EventOp::Redacted => \\{\\s*EventBatch::require_redacted_position\\(header\\.op, event\\.origin\\(\\), header\\.position, header\\.valid_time\\)\\?;[\\s\\S]*?if include_redacted \\{\\s*children\\.push\\(Arc::new\\(NullArray::new\\(redacted\\)\\)\\);"
+        "encoded redactions carry the original coordinates and null payload": "EventBatch::require_redacted_position\\(header\\.op, event\\.origin\\(\\), header\\.position, header\\.valid_time\\)\\?;\\s*placed\\.place\\(op_leg\\(header\\.op\\)\\)[\\s\\S]*?if include_redacted \\{\\s*children\\.push\\(nulls\\(redacted\\)\\?\\);"
       }
     },
     {

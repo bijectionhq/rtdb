@@ -1164,7 +1164,8 @@ What the claim still takes on trust:
 - the library orders byte slices as the verified order does ([`lex_native`](../../rust/crates/value/src/lex_native.rs));
 - the planner reads each conjunct on an id as the comparison it states;
 - resolving a key hands the timeline every version its shown slices depend on, newest first, and each version's header says what the version stored;
-- a page decodes to what was written, and the residual predicate means what Lean says it means.
+- the Arrow decoder and the value columns read back what the writer encoded, from bytes that the page's digest settles (Lean `RTDB.Read.PageBytes`, Verus `event_page`);
+- the residual predicate means what Lean says it means.
 
 A full second pass over the keys remains possible as a sampled audit.
 It is not approved, it is not built and no production read runs one.

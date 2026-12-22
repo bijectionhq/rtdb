@@ -1,6 +1,7 @@
 //! Arrow event batch construction, projection, copy, spill, and compaction layouts.
 
 mod columns;
+mod legs;
 mod selected;
 
 use std::sync::Arc;
@@ -29,6 +30,8 @@ use rtdb_value::{
     timestamp::Timestamp,
     value::Value,
 };
+
+use legs::{Leg, Legs, Unplaced};
 
 use crate::event::{
     COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD,
@@ -86,6 +89,8 @@ pub struct EventBatch {
     valid_from: usize,
     valid_to: usize,
     op: usize,
+    /// Its operation union has a put leg, which fixes the tag of each leg ([`legs::leg`]).
+    has_put: bool,
     recency: Option<usize>,
     entity_keys: Option<usize>,
     commit_positions: Option<usize>,
@@ -96,6 +101,24 @@ pub struct EventBatch {
     retry_horizons: Option<usize>,
     /// The put leg's logical type, derived from its field on the first put read.
     put_type: std::sync::Arc<std::sync::OnceLock<LogicalType>>,
+}
+
+fn leg_op(leg: Leg) -> EventOp {
+    match leg {
+        Leg::Delete => EventOp::Delete,
+        Leg::Erase => EventOp::Erase,
+        Leg::Put => EventOp::Put,
+        Leg::Redacted => EventOp::Redacted,
+    }
+}
+
+fn op_leg(op: EventOp) -> Leg {
+    match op {
+        EventOp::Delete => Leg::Delete,
+        EventOp::Erase => Leg::Erase,
+        EventOp::Put => Leg::Put,
+        EventOp::Redacted => Leg::Redacted,
+    }
 }
 
 pub(crate) fn event_arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
@@ -193,12 +216,14 @@ impl EventBatch {
             }
         }
         let mut next_tag = 2;
+        let mut has_put = false;
         if operations.peek().is_some_and(|(_, field)| field.name() == "put") {
             let (id, field) = operations.next().expect("a put field was found");
             if id != next_tag || !matches!(field.data_type(), DataType::Struct(_)) {
                 return Err(invalid("A put operation requires the canonical tag and a document struct"));
             }
             next_tag += 1;
+            has_put = true;
         }
         if let Some((id, field)) = operations.next()
             && (id != next_tag || field.name() != "redacted" || field.data_type() != &DataType::Null
@@ -206,7 +231,7 @@ impl EventBatch {
         {
             return Err(invalid("The final event operation must be redacted with a null payload"));
         }
-        let view = Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, admissions, units, retry_horizons, put_type: Default::default() };
+        let view = Self { batch, iid, system_from, valid_from, valid_to, op, has_put, recency, entity_keys, commit_positions, origins, event_positions, admissions, units, retry_horizons, put_type: Default::default() };
         if let Some(admissions) = view.admissions() {
             for (row, admission) in admissions.iter().enumerate() {
                 if let Some(admission) = admission
@@ -257,6 +282,7 @@ impl EventBatch {
             valid_from: self.valid_from,
             valid_to: self.valid_to,
             op: self.op,
+            has_put: self.has_put,
             recency: self.recency,
             entity_keys: self.entity_keys,
             commit_positions: self.commit_positions,
@@ -313,8 +339,8 @@ impl EventBatch {
     /// Binds a page once so callers can validate or project rows without retaining descriptors.
     pub fn prepare_page_events(&self) -> Result<impl Fn(usize) -> Result<PageEvent> + '_> {
         let union = self.operations()?;
-        let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
-        let put = match legs.iter().find(|(_, leg)| leg.name() == "put") {
+        let DataType::Union(fields, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
+        let put = match fields.iter().find(|(_, leg)| leg.name() == "put") {
             Some((id, leg)) => {
                 let array = union.child(id).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Put operations must contain document structs"))?.clone();
                 let LogicalType::Struct(types) = rtdb_columnar::from_field(leg)? else { return Err(invalid("A put operation must contain a document struct")) };
@@ -324,9 +350,8 @@ impl EventBatch {
         };
         let page = Arc::new(EventPage { put, keys: self.keys().cloned(), admissions: self.admissions().cloned(), units: self.units().cloned() });
         let mut ops = [None; 128];
-        for (id, leg) in legs.iter() {
-            let op = match leg.name().as_str() { "put" => EventOp::Put, "delete" => EventOp::Delete, "erase" => EventOp::Erase, "redacted" => EventOp::Redacted, name => return Err(invalid(format!("Unknown event operation: {name}"))) };
-            if let Ok(id) = usize::try_from(id) { ops[id] = Some(op); }
+        for (id, _) in fields.iter() {
+            if let Ok(at) = usize::try_from(id) { ops[at] = legs::leg(id, self.has_put).map(leg_op); }
         }
         let iids = IidView::new(self.batch.column(self.iid).as_ref())?;
         let times = |index: usize| self.batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>().map(|array| array.values()).ok_or_else(|| invalid("Event timestamp array type changed"));
@@ -496,10 +521,9 @@ impl EventBatch {
 
     pub fn header(&self, row: usize) -> Result<EventHeader> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
-        let op = match self.operation(row)?.0.name().as_str() {
-            "put" => EventOp::Put, "delete" => EventOp::Delete, "erase" => EventOp::Erase, "redacted" => EventOp::Redacted,
-            name => return Err(invalid(format!("Unknown event operation: {name}"))),
-        };
+        self.operation(row)?;
+        let op = legs::leg(self.operations()?.type_id(row), self.has_put).map(leg_op)
+            .ok_or_else(|| invalid("Event operation type ID has no leg"))?;
         let valid_time = Interval::new(self.timestamp(self.valid_from, row)?, self.timestamp(self.valid_to, row)?)?;
         let position = self.event_position(row)?;
         if op == EventOp::Redacted {
@@ -1021,39 +1045,25 @@ fn put_batch(
 /// A batch has a `put` leg when it holds a put or declares document columns, as the reference's relation gains one.
 fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool, positions: Option<EventPositionLayout>) -> Result<RecordBatch> {
     let mut puts = Vec::new();
-    let mut deletes = 0usize;
-    let mut erases = 0usize;
-    let mut redacted = 0usize;
-    let mut ids = Vec::with_capacity(events.len());
-    let mut offsets = Vec::with_capacity(events.len());
     let put_fields = put_fields.filter(|fields| !fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));
     let has_put = put_fields.is_some();
-    let redacted_id = if has_put { 3 } else { 2 };
+    let mut placed = Legs::new(has_put, events.len());
     let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
     for (event, header) in events.iter().zip(&headers) {
         if positions == Some(EventPositionLayout::Mixed) && header.position.is_none() && event.origin().is_none() {
             return Err(invalid("A missing event position in a mixed page requires an event origin"));
         }
-        let (id, offset) = match header.op {
-            EventOp::Put => {
-                if !has_put { return Err(invalid("Put event has no declared put schema")); }
-                let offset = puts.len();
-                puts.push(event);
-                (2, offset)
-            }
-            EventOp::Delete => { let offset = deletes; deletes += 1; (0, offset) }
-            EventOp::Erase => { let offset = erases; erases += 1; (1, offset) }
-            EventOp::Redacted => {
-                EventBatch::require_redacted_position(header.op, event.origin(), header.position, header.valid_time)?;
-                let offset = redacted;
-                redacted += 1;
-                (redacted_id, offset)
-            }
-        };
-        ids.push(id);
-        offsets.push(i32::try_from(offset).map_err(invalid)?);
+        EventBatch::require_redacted_position(header.op, event.origin(), header.position, header.valid_time)?;
+        placed.place(op_leg(header.op)).map_err(|unplaced| match unplaced {
+            Unplaced::NoPutLayout => invalid("Put event has no declared put schema"),
+            Unplaced::Full => event_size(),
+        })?;
+        // The put leg holds the puts in page order, as their offsets say.
+        if header.op == EventOp::Put { puts.push(event); }
     }
-    let mut children: Vec<ArrayRef> = vec![Arc::new(NullArray::new(deletes)), Arc::new(NullArray::new(erases))];
+    let (ids, offsets, deletes, erases, redacted) = placed.columns();
+    let nulls = |rows: i32| usize::try_from(rows).map(|rows| Arc::new(NullArray::new(rows)) as ArrayRef).map_err(invalid);
+    let mut children: Vec<ArrayRef> = vec![nulls(deletes)?, nulls(erases)?];
     let put_type = if let Some(fields) = put_fields {
         let documents = put_columns(&puts, fields, copy, memory)?;
         let data_type = documents.data_type().clone();
@@ -1064,7 +1074,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     };
     let include_redacted = redacted > 0 || redacted_leg;
     if include_redacted {
-        children.push(Arc::new(NullArray::new(redacted)));
+        children.push(nulls(redacted)?);
     }
     let op_fields = operation_fields(put_type, include_redacted);
     let op: ArrayRef = Arc::new(UnionArray::try_new(op_fields, ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(invalid)?);

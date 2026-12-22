@@ -2,6 +2,7 @@ use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, interval_st
 use serde::{Deserialize, Serialize};
 
 mod event_order;
+mod position_bytes;
 
 /// Exclusive log cutoff bound to the exact clock certificate that authorized it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,18 +108,12 @@ impl EventPosition {
     pub const WIDTH: i32 = 16;
 
     pub fn to_bytes(self) -> [u8; Self::WIDTH as usize] {
-        let mut bytes = [0; Self::WIDTH as usize];
-        bytes[..8].copy_from_slice(&self.transaction.0.to_be_bytes());
-        bytes[8..].copy_from_slice(&self.ordinal.to_be_bytes());
-        bytes
+        position_bytes::encode(self.transaction.0, self.ordinal)
     }
 
     pub fn from_bytes(bytes: [u8; Self::WIDTH as usize]) -> Self {
-        let (transaction, ordinal) = bytes.split_first_chunk::<8>().expect("fixed position width");
-        Self {
-            transaction: crate::position::TxId(i64::from_be_bytes(*transaction)),
-            ordinal: u64::from_be_bytes(ordinal.try_into().expect("fixed ordinal width")),
-        }
+        let (transaction, ordinal) = position_bytes::decode(bytes);
+        Self { transaction: crate::position::TxId(transaction), ordinal }
     }
 }
 
