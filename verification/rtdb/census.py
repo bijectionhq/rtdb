@@ -870,6 +870,16 @@ STD_DECIDING = re.compile(
     r"wait.*|notify.*|elapsed|now|duration_since)$")
 
 
+# Building a std collection (22 Dec coordinator ruling): growing or filtering one by
+# `extend`, `insert`, `push`, `push_back`, `push_front` or `retain` decides nothing of its own.
+# A `retain` predicate must be a named covered function (a closure is rejected already);
+# retain through a local value decides. A repository method of these names counts only by
+# its own coverage (resolved by type or file, or by name when unresolved).
+STD_BUILDING = {"extend", "insert", "push", "push_back", "push_front", "retain"}
+STD_COLLECTIONS = {"Vec", "VecDeque", "BTreeSet", "BTreeMap", "HashSet", "HashMap", "BinaryHeap", "String"}
+PREDICATE = re.compile(r"\s*((?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*)([A-Za-z_][A-Za-z0-9_]*)\s*$")
+
+
 # A std::sync lock guard: `.lock()`, `.read()` or `.write()` with no argument, then
 # `.unwrap()`, `.expect("...")` or `?` on the poison result. Taking the guard is a
 # trusted library call (assumptions: lock semantics). The shape is std's: tokio's
@@ -964,6 +974,13 @@ def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_lo
             j -= 1
         if j >= 0 and inner[j] == ".":
             calls.append((".", name, receiver(inner, j)))
+            if name == "retain":
+                # its argument is the predicate it runs: a named function, called like one
+                arg = inner[m.end():matching(inner, m.end() - 1)]
+                if (p := PREDICATE.fullmatch(arg)):
+                    segs = [x for x in re.split(r"\s*::\s*", p.group(1)) if x]
+                    local = not segs and p.group(2) in bound
+                    calls.append(("pred:" + ("" if local else segs[-1] if segs else "."), p.group(2), None))
             continue
         if j >= 1 and inner[j - 1:j + 1] == "::":
             q = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*$", inner[:j - 1])
@@ -1051,7 +1068,8 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
                 locked[r["path"]] = std_locks(code)
             calls = glue_calls(r["item"], config, imports[r["path"]], is_local, locked[r["path"]])
             if calls is not None:
-                candidates[i] = [(q, n, recv, resolve(r, q, n, recv)) for q, n, recv in calls]
+                candidates[i] = [(q, n, recv, resolve(r, q[5:].replace(".", ""), n, None) if q.startswith("pred:")
+                                  else resolve(r, q, n, recv)) for q, n, recv in calls]
     for calls in candidates.values():
         for q, n, recv, found in calls:
             if found is not None:
@@ -1063,11 +1081,23 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
     def covered(r) -> bool:
         return r["status"] in ("verified", "linked", "glue") or id(r) in glue_ids
 
+    def r_fields(i: int) -> dict:
+        return rows[i]["item"].get("fields", {})
+
     while True:
         glue_ids = {id(rows[i]) for i in glue}
         drop = set()
         for i in glue:
-            for qualifier, name, _, found in candidates[i]:
+            retained = None  # the retain call a `pred:` entry passes its argument to
+            for qualifier, name, recv, found in candidates[i]:
+                if qualifier.startswith("pred:"):
+                    if retained is not None:
+                        continue  # a repository retain: its argument is a value it takes
+                    if qualifier == "pred:":
+                        drop.add(i)  # std retain through a local predicate
+                        break
+                    qualifier = qualifier[5:].replace(".", "")
+                retained = found if name == "retain" and qualifier == "." else None
                 if qualifier.startswith("use:"):
                     if path_trusted(qualifier[4:], name):
                         continue
@@ -1082,6 +1112,14 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
                     continue
                 if qualifier and (qualifier, name) in trusted_paths:
                     continue
+                if qualifier == "." and name in STD_BUILDING:
+                    # a std collection field, or no repository method of the name but covered ones
+                    if r_fields(i).get((recv or "")[6:]) in STD_COLLECTIONS and (recv or "").startswith("field:"):
+                        continue
+                    if name not in library_names and all(covered(d) for d in covered_names.get(name, [])):
+                        continue
+                    drop.add(i)
+                    break
                 if STD_DECIDING.match(name):
                     drop.add(i)
                     break
