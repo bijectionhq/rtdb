@@ -1,0 +1,111 @@
+{
+  "summary": "Which process may write (X-23). A certificate states a role only by exactly the names that an issued certificate of that role has, only a data pool's member states the writer's access, and a node or a worker runs only under a member's certificate.",
+  "caller_sources": [
+    "rust/crates/identity/src/subject.rs",
+    "rust/crates/identity/src/node.rs",
+    "rust/crates/host/src/assemble.rs",
+    "rust/crates/cell-records/src/records/members.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::of_pool": "rust/crates/identity/src/pool_role.rs",
+    "proof::production::held_in": "rust/crates/identity/src/pool_role.rs",
+    "proof::production::access": "rust/crates/identity/src/pool_role.rs",
+    "proof::production::stated": "rust/crates/identity/src/pool_role.rs",
+    "proof::production::may_write": "rust/crates/identity/src/pool_role.rs",
+    "proof::production::runs": "rust/crates/identity/src/pool_role.rs",
+    "proof::production::an_issued_role_is_read_back": "rust/crates/identity/src/pool_role.rs",
+    "proof::production::only_a_member_runs_a_writer": "rust/crates/identity/src/pool_role.rs"
+  },
+  "controls": {
+    "an_unstated_access_is_the_writers": {
+      "defect": "A data-pool certificate that states no access makes a member.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "find": "(PoolKind::Data, None, StatedAccess::Known(Access::Writer)) =>",
+          "replace": "(PoolKind::Data, None, _) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_follower_may_state_the_writers_access": {
+      "defect": "A certificate that names a follower and states the writer's access is read as a follower's, and a keeper then takes its writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "find": "(PoolKind::Data, Some(PoolRole::Follower), StatedAccess::Known(Access::Reader)) =>",
+          "replace": "(PoolKind::Data, Some(PoolRole::Follower), StatedAccess::Known(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_is_certified_as_a_writer": {
+      "defect": "The certificate of a follower or an analytical reader states the writer's access.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "find": "        PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Reader),\n        PoolRole::Control | PoolRole::Ingress | PoolRole::Keeper => None,\n    }\n}\n\n/// The role a certificate",
+          "replace": "        PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Writer),\n        PoolRole::Control | PoolRole::Ingress | PoolRole::Keeper => None,\n    }\n}\n\n/// The role a certificate"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "function": "access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_analytical_reader_may_write": {
+      "defect": "A process under an analytical reader's certificate gets the right to write.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "find": "matches!(role, PoolRole::Member)",
+          "replace": "matches!(role, PoolRole::Member | PoolRole::AnalyticalReader)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "function": "may_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_runs_as_a_follower": {
+      "defect": "A node starts under a follower's certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "find": "(ProcessKind::Node | ProcessKind::Worker, PoolRole::Member) => true,",
+          "replace": "(ProcessKind::Node | ProcessKind::Worker, PoolRole::Member | PoolRole::Follower) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "function": "runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

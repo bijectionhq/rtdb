@@ -475,7 +475,7 @@ mod tests {
             node.clone(),
             "z1".into(),
             role.clone(),
-            role.certified_as(),
+            rtdb_identity::PoolRole::Member,
             cfg,
             records.clone(),
             drain.clone(),
@@ -508,7 +508,7 @@ mod tests {
         let paused = Arc::new(RecordingDrain(AtomicBool::new(false)));
         let start = |at_millis: i64, drain: Arc<dyn DisplacedDrain>| Arc::new(MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::manual::FixedWall::at_micros(at_millis * 1_000),
-            pool.clone(), node.clone(), "z1".into(), role.clone(), role.certified_as(),
+            pool.clone(), node.clone(), "z1".into(), role.clone(), rtdb_identity::PoolRole::Follower,
             MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(), records.clone(), drain,
         ).unwrap());
         let agent = start(1_000, paused.clone());
@@ -538,7 +538,7 @@ mod tests {
         };
         let agent = MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::manual::FixedWall::at_micros(1_000_000),
-            pool.clone(), node.clone(), "z1".into(), role.clone(), role.certified_as(),
+            pool.clone(), node.clone(), "z1".into(), role.clone(), rtdb_identity::PoolRole::Follower,
             MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(), records.clone(),
             Arc::new(StatelessDrain),
         ).unwrap();
@@ -681,7 +681,7 @@ mod tests {
             node.clone(),
             "z1".into(),
             role.clone(),
-            role.certified_as(),
+            rtdb_identity::PoolRole::Member,
             cfg,
             records.clone(),
             drain.clone(),
@@ -827,7 +827,7 @@ mod tests {
             node.clone(),
             "z1".into(),
             role.clone(),
-            role.certified_as(),
+            rtdb_identity::PoolRole::Member,
             cfg,
             records.clone(),
             drain.clone(),

@@ -179,7 +179,7 @@ impl NodeIdentity {
     /// This process's right to write its pool's databases, which its certificate gives it only as a data pool's member. A renewal
     /// keeps the certificate's names ([`Self::install`]), so the right holds for the life of the process.
     pub fn member(&self) -> Option<MemberCertificate> {
-        (self.role() == crate::PoolRole::Member).then(|| MemberCertificate(self.key_digest()))
+        crate::pool_role::may_write(self.role()).then(|| MemberCertificate(self.key_digest()))
     }
 
     pub fn not_before(&self) -> SystemTime {

@@ -7,6 +7,8 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
 use uuid::Uuid;
 
+use crate::pool_role::{self, Access, PoolKind, PoolRole, StatedAccess};
+
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
 /// operator requests to a pool's nodes. No database lives in it.
 pub const CONTROL_POOL: &str = "control";
@@ -25,6 +27,16 @@ pub enum NodePool {
 }
 
 impl NodePool {
+    /// What the pool's processes are.
+    const fn kind(&self) -> PoolKind {
+        match self {
+            Self::Data(_) => PoolKind::Data,
+            Self::Control => PoolKind::Control,
+            Self::Ingress => PoolKind::Ingress,
+            Self::Keeper => PoolKind::Keeper,
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         match self {
             Self::Control => CONTROL_POOL,
@@ -153,41 +165,10 @@ impl fmt::Display for ClientDomain {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(formatter) }
 }
 
-/// What a certificate's holder is to its pool. A member holds, moves or compacts its data pool's databases (a node or a
-/// worker, which no certificate tells apart); a read follower serves the reads its pool's nodes relay to it and writes
-/// nothing; an analytical reader serves cut views of its pool's databases to its own clients, writes nothing and
-/// sends no cell act. The processes of the three reserved pools are kinds of their own, so no check that admits a member
-/// admits one of them. The issuance function decides the role from the caller's platform identity, so a process never
-/// takes it from its own configuration.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum PoolRole {
-    /// The one role that may write customer data. Its certificate says so (`urn:logkeeper:role:writer`).
-    Member,
-    Follower,
-    AnalyticalReader,
-    Control,
-    Ingress,
-    Keeper,
-}
-
 impl PoolRole {
     /// The role of a pool's own process: the member of a data pool, or the single kind of a reserved pool.
     pub const fn of_pool(pool: &NodePool) -> Self {
-        match pool {
-            NodePool::Data(_) => Self::Member,
-            NodePool::Control => Self::Control,
-            NodePool::Ingress => Self::Ingress,
-            NodePool::Keeper => Self::Keeper,
-        }
-    }
-
-    fn held_in(self, pool: &NodePool) -> bool {
-        match self {
-            Self::Member | Self::Follower | Self::AnalyticalReader => matches!(pool, NodePool::Data(_)),
-            Self::Control => matches!(pool, NodePool::Control),
-            Self::Ingress => matches!(pool, NodePool::Ingress),
-            Self::Keeper => matches!(pool, NodePool::Keeper),
-        }
+        pool_role::of_pool(pool.kind())
     }
 
     /// The RTDB role URI this role's certificate carries. Only the two reading roles of a data pool have one.
@@ -199,33 +180,32 @@ impl PoolRole {
         }
     }
 
-    /// The Logkeeper access this role's certificate states. A reserved pool's certificate states none.
-    const fn access(self) -> Option<&'static str> {
-        match self {
-            Self::Member => Some(WRITER_ACCESS),
-            Self::Follower | Self::AnalyticalReader => Some(READER_ACCESS),
-            Self::Control | Self::Ingress | Self::Keeper => None,
-        }
-    }
-
-    /// The role a certificate of `pool` states. Nothing is read from an absent URI: a data-pool certificate that states no
-    /// access, or an access and a role that disagree, names no role.
-    fn stated(pool: &NodePool, named: Option<Self>, access: Option<&str>) -> Option<Self> {
-        match (pool, named, access) {
-            (NodePool::Data(_), None, Some(WRITER_ACCESS)) => Some(Self::Member),
-            (NodePool::Data(_), Some(role @ (Self::Follower | Self::AnalyticalReader)), Some(READER_ACCESS)) => Some(role),
-            (NodePool::Control, None, None) => Some(Self::Control),
-            (NodePool::Ingress, None, None) => Some(Self::Ingress),
-            (NodePool::Keeper, None, None) => Some(Self::Keeper),
-            _ => None,
-        }
-    }
-
     fn from_uri_value(value: &str) -> Option<Self> {
         match value {
             FOLLOWER_ROLE => Some(Self::Follower),
             ANALYTICAL_READER_ROLE => Some(Self::AnalyticalReader),
             _ => None,
+        }
+    }
+}
+
+impl Access {
+    /// The value of the Logkeeper role URI that states this access.
+    const fn uri_value(self) -> &'static str {
+        match self {
+            Self::Writer => "writer",
+            Self::Reader => "reader",
+        }
+    }
+}
+
+impl StatedAccess {
+    fn from_uri_value(value: Option<&str>) -> Self {
+        match value {
+            None => Self::Absent,
+            Some("writer") => Self::Known(Access::Writer),
+            Some("reader") => Self::Known(Access::Reader),
+            Some(_) => Self::Unknown,
         }
     }
 }
@@ -286,7 +266,7 @@ impl NodeSubject {
 
     /// The subject `role` names for `node` in `scope`, refused when `scope`'s pool has no such role.
     pub fn of_role(node: NodeId, scope: PoolAddress, role: PoolRole) -> Result<Self> {
-        if !role.held_in(&scope.pool) {
+        if !pool_role::held_in(role, scope.pool.kind()) {
             return Err(invalid("The pool has no process of this role"));
         }
         Ok(Self { node, scope, role, placement: None })
@@ -329,10 +309,6 @@ pub struct UrnSubjectCodec(());
 const PREFIX: &str = "urn:logkeeper:";
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
-/// The value of a writing member's Logkeeper role URI.
-const WRITER_ACCESS: &str = "writer";
-/// The value of a read-only certificate's Logkeeper role URI.
-const READER_ACCESS: &str = "reader";
 
 impl UrnSubjectCodec {
     pub const fn logkeeper() -> Self {
@@ -350,8 +326,8 @@ impl SubjectCodec for UrnSubjectCodec {
         if let Some(role) = subject.role.uri_value() {
             names.push(format!("{ROLE_PREFIX}{role}"));
         }
-        if let Some(access) = subject.role.access() {
-            names.push(format!("{PREFIX}role:{access}"));
+        if let Some(access) = pool_role::access(subject.role) {
+            names.push(format!("{PREFIX}role:{}", access.uri_value()));
         }
         match &subject.placement {
             Some(CertificatePlacement::StorageDomain(domain)) => names.push(format!("{PREFIX}domain:{domain}")),
@@ -405,7 +381,7 @@ impl SubjectCodec for UrnSubjectCodec {
             return Err(invalid("The certificate lacks a node, cell or pool URI"));
         };
         let scope = PoolAddress::new(cell, pool)?;
-        let role = PoolRole::stated(&scope.pool, named, access)
+        let role = pool_role::stated(scope.pool.kind(), named, StatedAccess::from_uri_value(access))
             .ok_or_else(|| invalid("The certificate must state its Logkeeper access exactly as its pool role has it"))?;
         if scope.pool == NodePool::Keeper {
             let zone = zone.and_then(AvailabilityZoneId::parse)

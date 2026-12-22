@@ -310,7 +310,7 @@ A read follower and a stateless analytical reader are two roles, not one.
 A follower runs under a `PoolRole::Follower` certificate and serves the reads its pool's nodes relay to it.
 It writes nothing: a node of its pool keeps its served claims, and it starts only once one can ([log](log.md)).
 A reader runs under a `PoolRole::AnalyticalReader` certificate, and only Flight SQL tickets planned by a read-write node reach it (see [Stateless analytical readers](#stateless-analytical-readers)).
-`MembershipAgent::new` takes the role the process's certificate names and refuses `rtdb.cell/member-certificate-role` unless `MemberRole::certified_as` gives the same `PoolRole`: a `Member` certificate cannot advertise `AnalyticalReader`, and an `AnalyticalReader` certificate cannot advertise `Follower`.
+`MembershipAgent::new` takes the role the process's certificate names and refuses `rtdb.cell/member-certificate-role` unless that role runs the kind of process that the member role names (`PoolRole::runs`): a `Member` certificate cannot advertise `AnalyticalReader`, and an `AnalyticalReader` certificate cannot advertise `Follower`.
 `PoolView` holds readers apart from its followers, so no relay ranking, follower count, read placement or scaling ever sees a reader.
 `PoolView` keeps the pool's followers beside its nodes, and `PoolView::followers` ranks the live, undrained ones for a database by headroom-weighted rendezvous (`rank::follower_order`), as `placement_order` ranks nodes, so every node relays one database's reads to the same followers.
 Followers serve caller-bounded reads and writer-certified head reads after they apply the required cut.

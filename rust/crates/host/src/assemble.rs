@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rtdb_identity::PoolRole;
+use rtdb_identity::ProcessKind;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::driver::HostDriver;
@@ -86,15 +86,16 @@ fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
         Providers::Ingress(providers) => &providers.identity,
     };
     let certified = identity.role();
-    let required = match (role, providers) {
-        (Role::Node(sections), Providers::Node(_)) if sections.configuration.is_stateless_analytical_reader() => PoolRole::AnalyticalReader,
-        (Role::Node(_), Providers::Node(_)) | (Role::Worker(_), Providers::Worker(_)) => PoolRole::Member,
-        (Role::Follower(_), Providers::Follower(_)) => PoolRole::Follower,
-        (Role::Control(_), Providers::Control(_)) => PoolRole::Control,
-        (Role::Ingress(_), Providers::Ingress(_)) => PoolRole::Ingress,
+    let process = match (role, providers) {
+        (Role::Node(sections), Providers::Node(_)) if sections.configuration.is_stateless_analytical_reader() => ProcessKind::AnalyticalReader,
+        (Role::Node(_), Providers::Node(_)) => ProcessKind::Node,
+        (Role::Worker(_), Providers::Worker(_)) => ProcessKind::Worker,
+        (Role::Follower(_), Providers::Follower(_)) => ProcessKind::Follower,
+        (Role::Control(_), Providers::Control(_)) => ProcessKind::Control,
+        (Role::Ingress(_), Providers::Ingress(_)) => ProcessKind::Ingress,
         (role, providers) => return Err(mismatched(role, providers)),
     };
-    if certified != required {
+    if !certified.runs(process) {
         return Err(Anomaly::from_code(
             crate::errors::CERTIFICATE_ROLE,
             format!("A {} process cannot run under a {certified:?} certificate", role.name()),

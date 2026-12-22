@@ -1485,3 +1485,24 @@ class TrustShellTests(ShellCase):
              "self.clients.client(chain, now)?", "self.clients.client(chain, SystemTime::now())?"),
         ):
             self.check_rejected_replacements("peer-io-lifetime", law, original, (mutant,))
+
+    def test_a_process_runs_and_writes_only_as_its_certificate_says(self):
+        for law, original, mutant in (
+            ("a process starts only under the role that its kind requires",
+             "certified_as(&spec.role, &providers)?;", "let _ = certified_as(&spec.role, &providers);"),
+            ("the check of a start reads the certificate and refuses",
+             "if !certified.runs(process) {", "if false {"),
+            ("a node and a worker start as writers",
+             "(Role::Worker(_), Providers::Worker(_)) => ProcessKind::Worker,",
+             "(Role::Worker(_), Providers::Worker(_)) => ProcessKind::Follower,"),
+            ("a certificate's role is the one that its names state",
+             "pool_role::stated(scope.pool.kind(), named, StatedAccess::from_uri_value(access))",
+             "named.or(Some(PoolRole::of_pool(&scope.pool)))"),
+            ("an issued certificate states the access of its role",
+             "if let Some(access) = pool_role::access(subject.role) {", "if let Some(access) = Some(Access::Writer) {"),
+            ("the right to write comes from the certificate's role",
+             "crate::pool_role::may_write(self.role()).then(", "true.then("),
+            ("a process advertises only what its certificate lets it run as",
+             "if !certified.runs(self.process()) {", "if false {"),
+        ):
+            self.check_rejected_replacements("certificate-role", law, original, (mutant,))

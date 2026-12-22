@@ -1,0 +1,39 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/host/src/assemble.rs"
+      ],
+      "require": {
+        "a process starts only under the role that its kind requires": "certified_as\\(&spec\\.role, &providers\\)\\?;",
+        "the check of a start reads the certificate and refuses": "let certified = identity\\.role\\(\\);[\\s\\S]*?if !certified\\.runs\\(process\\) \\{\\s*return Err\\(",
+        "a node and a worker start as writers": "\\(Role::Node\\(_\\), Providers::Node\\(_\\)\\) => ProcessKind::Node,\\s*\\(Role::Worker\\(_\\), Providers::Worker\\(_\\)\\) => ProcessKind::Worker,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity/src/subject.rs"
+      ],
+      "require": {
+        "a certificate's role is the one that its names state": "let role = pool_role::stated\\(scope\\.pool\\.kind\\(\\), named, StatedAccess::from_uri_value\\(access\\)\\)\\s*\\.ok_or_else\\(",
+        "an issued certificate states the access of its role": "if let Some\\(access\\) = pool_role::access\\(subject\\.role\\) \\{\\s*names\\.push\\(format!\\(\\\"\\{PREFIX\\}role:\\{\\}\\\", access\\.uri_value\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity/src/node.rs"
+      ],
+      "require": {
+        "the right to write comes from the certificate's role": "pub fn member\\(&self\\) -> Option<MemberCertificate> \\{\\s*crate::pool_role::may_write\\(self\\.role\\(\\)\\)\\.then\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records/members.rs"
+      ],
+      "require": {
+        "a process advertises only what its certificate lets it run as": "if !certified\\.runs\\(self\\.process\\(\\)\\) \\{\\s*return Err\\("
+      }
+    }
+  ]
+}

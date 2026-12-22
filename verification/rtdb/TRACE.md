@@ -3003,8 +3003,8 @@ RTDB can say that it keeps its promises when every row has a theorem for a whole
 
 **None of the 34 promises is closed.** No theorem, contract or link that this table names has been checked at this revision.
 - 19 have a theorem that speaks of a whole run. 12 have a theorem or a contract for a part. 3 have none.
-- The table names 114 premises: 44 have a contract on a production function, 38 are read in the source, 22 are missing, 10 are accepted assumptions.
-- 18 promises have at least one missing premise.
+- The table names 114 premises: 45 have a contract on a production function, 38 are read in the source, 21 are missing, 10 are accepted assumptions.
+- 17 promises have at least one missing premise.
 - Only Q30 has a theorem for a whole run and nothing but contracts under it.
 
 A row counts a premise once. Most rows also need Q1 and Q2, which are not counted again.
@@ -3045,7 +3045,7 @@ A premise has one of four states.
 | Q26 | Each producer finishes its part of a purge within a bound. | B5, B6 | no | None | **missing**: a bound for each producer in RTDB. RTDB retires no erase by default |
 | Q27 | A destroyed key opens nothing. | B5 | yes | `SegmentKeyCopies.no_use_after_the_lease`, `Keys.key_never_recreated` | **read**: each use of a key reads the clock and refuses past its lease (Logkeeper's `KeyLease::apply`)<br>**read**: a copy is taken only from a live key<br>**assumed**: clocks count a suspension and stay in rate (X-5) |
 | Q28 | A signature of RTDB's writer shows only what the log holds. | `truthful`, `voted`, `own` | yes | `CommitEvidence.shown_in_journal`, `CommitEvidence.votes_need_no_writer` | **contract**: the votes are for this batch: `shown`, called by `CommitProof`. That they are a quorum is Logkeeper's `Stamps::judge_sealed`<br>**contract**: a signed cut answers for what it reaches: `reaches`, Verus `answer_evidence`<br>**read**: a writer's certified commit is the one that it counted. Logkeeper derives it, and no theorem hands it to `Faithful`<br>**missing**: a signature commits to the contents of a table at its cut |
-| Q29 | RTDB alone decides whether a client of a keeper is a writer. | X-23 | no | None | **missing**: a contract on the check of the certificate's role at a process start<br>**read**: the issuance function gives a follower no writer's role (`identity/src/subject.rs`) |
+| Q29 | RTDB alone decides whether a client of a keeper is a writer. | X-23 | no | None | **contract**: a process starts, advertises itself and gets the right to write only as its certificate's role allows, and only a member's certificate states the writer's access: `runs`, `may_write`, `stated` and `access`, Verus `pool_role`<br>**read**: the issuance function certifies a follower's task as a follower (`identity-aws/src/issuance.rs`) |
 | Q30 | A token above the log is refused as a regression. | `regressedTokenDetected` | yes | `ReadNode.a_token_above_the_log_is_never_answered` | **contract**: a cut above the head is refused: `cut_ahead`, Verus `cut_view` |
 | Q31 | Each claim of a writer has a fresh ticket. | `claimTicketsFresh` | yes | `Provenance.claim_tickets_are_fresh` | **read**: production takes its ticket as the model's step does. Follows from Q1 once `Realizes.step` holds |
 | Q32 | A detached name never binds the same incarnation again. | `detachTerminal`, B19 | yes | `Control.detach_terminal` | **read**: the catalog of production folds a detach as `applyOp` does |

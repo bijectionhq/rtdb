@@ -64,14 +64,14 @@ pub enum MemberRole {
 }
 
 impl MemberRole {
-    /// The certificate role a process must hold to advertise this role: a node or worker is a pool
-    /// `Member`, a control process `Control`, a read follower a `Follower`, and a stateless analytical reader an `AnalyticalReader`.
-    pub fn certified_as(&self) -> rtdb_identity::PoolRole {
+    /// The kind of process that advertises this role.
+    fn process(&self) -> rtdb_identity::ProcessKind {
         match self {
-            Self::Node { .. } | Self::Worker { .. } => rtdb_identity::PoolRole::Member,
-            Self::Control { .. } => rtdb_identity::PoolRole::Control,
-            Self::Follower { .. } => rtdb_identity::PoolRole::Follower,
-            Self::AnalyticalReader { .. } => rtdb_identity::PoolRole::AnalyticalReader,
+            Self::Node { .. } => rtdb_identity::ProcessKind::Node,
+            Self::Worker { .. } => rtdb_identity::ProcessKind::Worker,
+            Self::Control { .. } => rtdb_identity::ProcessKind::Control,
+            Self::Follower { .. } => rtdb_identity::ProcessKind::Follower,
+            Self::AnalyticalReader { .. } => rtdb_identity::ProcessKind::AnalyticalReader,
         }
     }
 
@@ -79,7 +79,7 @@ impl MemberRole {
     /// names, is the one this role requires: a member cannot advertise an analytical reader, and an analytical reader
     /// cannot advertise a follower.
     pub fn require_certified(&self, certified: rtdb_identity::PoolRole) -> Result<()> {
-        if self.certified_as() != certified {
+        if !certified.runs(self.process()) {
             return Err(Anomaly::from_code(
                 crate::errors::MEMBER_CERTIFICATE_ROLE,
                 format!("A {certified:?} certificate cannot advertise this member role"),
