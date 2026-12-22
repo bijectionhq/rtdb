@@ -12,7 +12,7 @@ import tempfile
 from types import SimpleNamespace
 
 from gate import ERRORS, ROOT, changed_paths, git, guarded, print_probe, probe, tool_environment, wait_for_disk
-from proof_cache import compute_key, get_cached_result, host_platform_id, put_cached_result
+from proof_cache import cache_config, compute_key, get_cached_result, host_platform_id, put_cached_result
 
 sys.path.insert(0, str(ROOT / "verification"))
 import run
@@ -117,7 +117,11 @@ def main():
     parser.add_argument("--profile", nargs="?", const="", metavar="FUNCTION",
                         help="explain what the named areas' baselines spend Z3 on: FUNCTION, or the costliest functions")
     parser.add_argument("--no-cache", action="store_true", help="bypass S3 proof cache reads and writes")
+    parser.add_argument("--cached-only", action="store_true",
+                        help="print the selected areas without a recorded pass and run no proof")
     args = parser.parse_args()
+    if args.cached_only and (args.no_cache or args.evidence or args.profile is not None or cache_config() is None):
+        parser.error("--cached-only reads the proof cache: configure it, and ask for no evidence or profile")
     if args.no_cache:
         os.environ["BIJECTION_PROOF_CACHE_DISABLE"] = "1"
     if args.profile is not None and not args.areas:
@@ -198,6 +202,10 @@ def main():
                     print(f"[CACHE HIT] rtdb verus/{name} (S3)", flush=True)
                 else:
                     uncached.add(name)
+            if args.cached_only:
+                for name in sorted(uncached):
+                    print(f"[CACHE MISS] {name}")
+                return 1 if uncached else 0
             if uncached:
                 run.verify_verus(options, scratch, areas=uncached, dependencies=dependencies)
                 for name in sorted(uncached):
