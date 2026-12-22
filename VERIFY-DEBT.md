@@ -2390,3 +2390,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Owes Verus `purge_window` and `retained_images` (baselines and 3 controls each; risks: the closed specs of `Retained` across the module boundary, the existential in its loop invariant),
   `lake build RTDB.Erase.Images RTDB.Erase.Review`, `cargo test --locked -p rtdb-erasure`, the `purge-receipt` shell gate with its mutants, and a regenerated `census.tsv`.
   `images_through` still assembles the roots, claims and records itself, so no contract covers the order it reads them in.
+- fix(restore, cold): the caps of a restore or fork are dropped by one decision over the live head, its catalog files and its cold archive (`history/settlement/decision.rs`).
+  Owes Verus `cap_settlement` (baseline + 5 controls), link `--area cap_settlement` (2 controls), `lake build RTDB.System.Compose.CapSettlement`, a regenerated `census.tsv`,
+  `cargo test --locked -p rtdb-fold-persisted settlement -p rtdb-maintenance -p rtdb-writer pipeline`, and the `owned-mask` shell gate with its mutants. Nothing was compiled, proved or run.

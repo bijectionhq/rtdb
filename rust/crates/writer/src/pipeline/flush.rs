@@ -3235,6 +3235,67 @@ mod publication_tests {
         }
     }
 
+    /// A restore below an offloaded run rewrites no archive, so the archive still needs the restore's cap after every hot
+    /// file was rewritten. The run holds the end of row 1's first version, which the restore undid.
+    #[tokio::test]
+    async fn a_restore_below_an_offloaded_run_keeps_its_cap_once_the_hot_files_are_rewritten() {
+        use crate::pipeline::tests::visible_docs;
+
+        const DAY: i64 = 86_400_000_000;
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+        cell.at(10 * DAY);
+        writer.apply_transaction(&put(1, 1, "v1")).await.unwrap();
+        let kept = writer.head().cut();
+        cell.at(11 * DAY);
+        writer.apply_transaction(&put(2, 1, "v2")).await.unwrap();
+        let undone = writer.head().cut();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        cell.at(40 * DAY);
+        writer.apply_transaction(&put(3, 2, "fresh")).await.unwrap();
+        cell.at(40 * DAY + 120_000_000);
+        writer.flush_writer().flush().await.unwrap().unwrap();
+
+        let token = tokio_util::sync::CancellationToken::new();
+        let compact = async |writer: &mut WriterCore| {
+            for _ in 0..8 {
+                let root = writer.flush_read().job_root().unwrap();
+                let requests = cell.jobs.compaction_requests(DATABASE, root).await.unwrap();
+                if requests.is_empty() { return; }
+                for request in requests {
+                    let reply = cell.jobs.build_reply(&request, &token).await.unwrap();
+                    writer.flush_writer().accept_job(&request, reply).await.unwrap();
+                }
+            }
+            panic!("compaction did not run out");
+        };
+        compact(&mut writer).await;
+        let root = writer.flush_read().job_root().unwrap();
+        let request = cell.jobs.cold_offload_requests(DATABASE, root).await.unwrap().into_iter()
+            .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if *offered == table())).unwrap();
+        let reply = cell.jobs.build_reply(&request, &token).await.unwrap();
+        assert_eq!(writer.flush_writer().accept_job(&request, reply).await.unwrap(), Some(Decision::Applied));
+        let archive = writer.head().cold_archive(&table()).cloned().expect("the ended version is archived");
+
+        writer.forks().restore_to(kept.system_time).await.unwrap();
+        let marker = writer.head().meta.last_restore_marker().unwrap();
+        compact(&mut writer).await;
+        let hot = writer.head().catalog().tries(&table()).await.unwrap();
+        assert!(hot.files().iter().all(|file| file.capped_at > marker), "no hot file needs the cap");
+        assert_eq!(writer.head().cold_archive(&table()), Some(&archive));
+
+        assert!(writer.forks().settle_fork_caps().await.unwrap(), "the archived run needs it");
+        writer.erasure_work().reclaim_keys().await.unwrap();
+        for reader in [writer, cell.reader(DATABASE).await] {
+            assert_eq!(reader.head().meta.fork_caps().len(), 1);
+            assert_eq!(visible_docs(&reader).await, 1, "row 1 as it was, and not the later row 2");
+            let refused = rtdb_fold_persisted::read::read(&reader.head(), None, undone).unwrap_err();
+            assert_eq!(refused.code.name, rtdb_value::error::CUT_UNDONE);
+        }
+    }
+
     #[tokio::test]
     async fn live_job_pass_graduates_aged_runs_to_cold_parquet_and_offloads_cold_manifest_onto_head() {
         const DAY: i64 = 86_400_000_000;

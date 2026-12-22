@@ -523,6 +523,7 @@ impl DomainJobs {
             }
             let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor)?
                 .with_first(file.first);
+            if head.offload_awaits_settlement(trie.key.through()) { continue; }
             if let Some(unit) = file.descriptor.cold_compartment()? {
                 let actual = self.store.seal_of(&trie.data_key()).await?;
                 if file.descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|s| s.seal()) != Some(actual) {

@@ -1894,7 +1894,9 @@ class HistoryShellTests(ShellCase):
             ("a masked file's rewrite ranks below K11's removals and above every compaction (SHARD-v2 R60 P1 §5)",
              "else if self.is_mask_rewrite() { JobRank::Unmask }", "else if false { JobRank::Unmask }"),
             ("ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)",
-             "if masked || held.iter().any(needed)", "if held.iter().any(needed)"),
+             "if masked { return Settlement::Waiting; }", "if false { return Settlement::Waiting; }"),
+            ("everything a head can open includes its cold archive",
+             "self.held_archive().collect()", "Vec::new()"),
             ("the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)",
              "any(|slot| slot.scalars.masked > 0) }", "any(|slot| slot.scalars.masked > 1) }"),
         ):

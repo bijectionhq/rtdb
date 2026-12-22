@@ -1,0 +1,176 @@
+//! Whether anything a head can open still needs its caps, over the coordinates of its files and archived manifests.
+//!
+//! `verification/verus/cap_settlement` mounts this file. Its law is `RTDB.System.Compose.CapSettlement`: dropping the
+//! caps changes no read of a run that needs none of them (`settled_run`, `settled_manifest`).
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Something a head opens: a file of its catalog, or a manifest of its cold archive.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Held {
+    /// The coordinate a cap compares. A manifest gives the highest of its runs.
+    pub capped_at: u64,
+    /// Whether it is the parent's.
+    pub inherited: bool,
+}
+
+/// Leave to drop every cap of one head, and its birth edge. [`decide`] alone forms one.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Settled {
+    at: u64,
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Settlement {
+    /// The head has no cap and no unsettled birth edge.
+    Free,
+    /// Something is still read under a cap or a mask, or is still the parent's.
+    Waiting,
+    Settled(Settled),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The cap reaches a run of this coordinate.
+pub open spec fn reached(capped_at: nat, cap: Option<nat>) -> bool {
+    match cap { Some(marker) => capped_at <= marker, None => false }
+}
+
+/// A run of this coordinate still needs the highest cap or the birth edge.
+pub open spec fn needs(capped_at: nat, inherited: bool, cap: Option<nat>, edged: bool) -> bool {
+    reached(capped_at, cap) || (edged && inherited)
+}
+
+pub open spec fn natural(at: Option<u64>) -> Option<nat> {
+    match at { Some(at) => Some(at as nat), None => None }
+}
+
+/// `top` is the highest of the first `upto` caps, and is absent only when there are none.
+pub open spec fn highest(top: Option<u64>, caps: Seq<u64>, upto: int) -> bool {
+    match top {
+        None => upto == 0,
+        Some(top) => (exists|i: int| 0 <= i < upto && #[trigger] caps[i] == top)
+            && forall|i: int| 0 <= i < upto ==> (#[trigger] caps[i]) <= top,
+    }
+}
+
+impl Held {
+    pub open spec fn waits(self, cap: Option<u64>, edge: Option<u64>) -> bool {
+        needs(self.capped_at as nat, self.inherited, natural(cap), edge is Some)
+    }
+}
+
+/// None of the first `upto` needs a cap or the edge.
+pub open spec fn clear(held: Seq<Held>, upto: int, cap: Option<u64>, edge: Option<u64>) -> bool {
+    forall|i: int| 0 <= i < upto ==> !(#[trigger] held[i]).waits(cap, edge)
+}
+
+impl Settled {
+    pub closed spec fn marker(self) -> u64 { self.at }
+}
+
+}
+
+impl Settled {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.marker()))]
+    pub fn at(&self) -> u64 { self.at }
+}
+
+impl Held {
+    /// Whether this still needs the highest cap or the birth edge.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.waits(cap, edge)))]
+    pub fn needs(self, cap: Option<u64>, edge: Option<u64>) -> bool {
+        let reached = match cap { Some(marker) => self.capped_at <= marker, None => false };
+        reached || (edge.is_some() && self.inherited)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures highest(out, caps@, caps@.len() as int)))]
+pub fn top(caps: &[u64]) -> Option<u64> {
+    let mut top: Option<u64> = None;
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= caps@.len(), highest(top, caps@, i as int),
+        decreases caps@.len() - i,
+    ))]
+    while i < caps.len() {
+        let cap = caps[i];
+        let higher = match top { Some(top) => top < cap, None => true };
+        if higher {
+            top = Some(cap);
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(caps@[i as int] == cap); }
+        }
+        i += 1;
+    }
+    top
+}
+
+/// Settles a head with these caps and birth edge over everything it can open. `held` names every file and every archived
+/// manifest: one left out would lose its cap unseen.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    exists|top: Option<u64>| #[trigger] highest(top, caps@, caps@.len() as int) && match out {
+        Settlement::Free => top is None && edge is None,
+        Settlement::Waiting => (top is Some || edge is Some) && (masked || !clear(held@, held@.len() as int, top, edge)),
+        Settlement::Settled(settled) => !masked && clear(held@, held@.len() as int, top, edge)
+            && (top matches Some(cap) ==> cap <= settled.marker())
+            && (edge matches Some(birth) ==> birth <= settled.marker())
+            && (top == Some(settled.marker()) || edge == Some(settled.marker())),
+    },
+))]
+pub fn decide(caps: &[u64], edge: Option<u64>, masked: bool, held: &[Held]) -> Settlement {
+    let top = top(caps);
+    let at = match (top, edge) {
+        (None, None) => return Settlement::Free,
+        (Some(cap), None) => cap,
+        (None, Some(birth)) => birth,
+        (Some(cap), Some(birth)) => if cap < birth { birth } else { cap },
+    };
+    if masked { return Settlement::Waiting; }
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= held@.len(), clear(held@, i as int, top, edge),
+        decreases held@.len() - i,
+    ))]
+    while i < held.len() {
+        let next = held[i];
+        if next.needs(top, edge) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(held@[i as int].waits(top, edge)); }
+            return Settlement::Waiting;
+        }
+        i += 1;
+    }
+    Settlement::Settled(Settled { at })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn own(capped_at: u64) -> Held { Held { capped_at, inherited: false } }
+
+    #[test]
+    fn caps_wait_for_everything_at_or_below_the_highest() {
+        assert_eq!(decide(&[], None, false, &[own(1)]), Settlement::Free);
+        for caps in [[9, 5], [5, 9]] {
+            assert_eq!(decide(&caps, None, false, &[own(12), own(9)]), Settlement::Waiting);
+            assert_eq!(decide(&caps, None, false, &[own(12), own(10)]), Settlement::Settled(Settled { at: 9 }));
+        }
+        assert_eq!(decide(&[9], None, true, &[]), Settlement::Waiting, "a masked file");
+    }
+
+    #[test]
+    fn a_birth_edge_waits_for_what_is_the_parents_with_or_without_a_cap() {
+        let parents = Held { capped_at: 4, inherited: true };
+        assert_eq!(decide(&[], Some(7), false, &[parents]), Settlement::Waiting);
+        assert_eq!(decide(&[], Some(7), false, &[own(8)]), Settlement::Settled(Settled { at: 7 }));
+        assert_eq!(decide(&[4], Some(7), false, &[own(8)]), Settlement::Settled(Settled { at: 7 }));
+        assert_eq!(decide(&[9], Some(7), false, &[own(10)]), Settlement::Settled(Settled { at: 9 }));
+    }
+}

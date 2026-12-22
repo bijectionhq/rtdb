@@ -1,89 +1,70 @@
 //! When a database may drop the caps of the forks and restores behind it.
 //!
-//! A restore, or a fork below its basis root, leaves the files it kept as they are and reads them under a cap. The
-//! `ForkMaterialized` record drops the caps, so every row a cap still hides from a file would read again after it. The
-//! record is formed here alone, from the live head: its own caps, never those the last root recorded, since a restore is
-//! in the log before any root names its cap.
+//! A restore, or a fork below its basis root, leaves what it kept as it is and reads it under a cap: the files of the
+//! catalog, and the runs its cold archive names, which left the catalog. The `ForkMaterialized` record drops the caps, so
+//! every row a cap still hides would read again after it. The record is formed here alone, from the live head: its own
+//! caps, never those the last root recorded, since a restore is in the log before any root names its cap, and everything
+//! it can open ([`HeadState::held`]).
+//!
+//! A manifest is judged by the highest coordinate of its runs. One that was in the archive when a cap was born lies wholly
+//! at or below the cap, so it waits. One offloaded later holds no run that needed a cap
+//! ([`HeadState::check_cold_archive`]), so it hides nothing whatever its coordinates.
 
 use rtdb_history::{Entry, lineage::ForkMaterialized};
 use rtdb_value::{coord::Version, error::Result, schema::Framed};
 
 use crate::HeadState;
 
-/// Leave to drop every cap of one head, and its birth edge: no file it reads needs them.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Settled {
-    at: Version,
-}
+mod decision;
+pub use decision::{Held, Settled, Settlement};
 
 impl Settled {
-    /// The record that drops them. It holds for the head it was decided on, so nothing may be ordered in between.
+    /// The record that drops the caps. It holds for the head it was decided on, so nothing may be ordered in between.
     pub fn record(&self) -> Result<Entry> {
-        Entry::new(vec![Framed::encode(&ForkMaterialized { at: self.at })?])
+        Entry::new(vec![Framed::encode(&ForkMaterialized { at: Version(self.at()) })?])
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Settlement {
-    /// The head has no cap and no unsettled birth edge.
-    Free,
-    /// Some file is still read under a cap or a mask, or is still the parent's.
-    Waiting,
-    Settled(Settled),
-}
-
-/// The coordinates of one file: the one a cap compares, and whether the parent of a fork admitted it.
-#[derive(Clone, Copy, Debug)]
-struct Held {
-    capped_at: u64,
-    inherited: bool,
-}
-
-/// The caps and the birth edge that `held` still waits on.
-fn decide(caps: &[u64], edge: Option<u64>, masked: bool, held: &[Held]) -> Settlement {
-    let top = caps.iter().copied().max();
-    let Some(at) = top.max(edge) else { return Settlement::Free };
-    let needed = |file: &Held| top.is_some_and(|cap| file.capped_at <= cap) || edge.is_some() && file.inherited;
-    if masked || held.iter().any(needed) { return Settlement::Waiting; }
-    Settlement::Settled(Settled { at: Version(at) })
-}
-
 impl HeadState {
-    /// Whether this head's caps and birth edge may be dropped. It loads every table's leaf pages while a cap or an edge
-    /// remains, and nothing after.
-    pub async fn settlement(&self) -> Result<Settlement> {
-        let caps: Vec<u64> = self.meta.fork_caps().iter().map(|cap| cap.at).collect();
-        let edge = self.meta.fork_edge().map(|edge| edge.through.0);
-        if caps.is_empty() && edge.is_none() { return Ok(Settlement::Free); }
+    fn caps(&self) -> Vec<u64> { self.meta.fork_caps().iter().map(|cap| cap.at).collect() }
+
+    fn birth(&self) -> Option<u64> { self.meta.fork_edge().map(|edge| edge.through.0) }
+
+    /// An archived run or manifest that reaches `through`. It is the parent's while it ends at or below the birth version.
+    fn archived(&self, through: Version) -> Held {
+        let inherited = self.meta.inherited_birth_version().is_some_and(|birth| through <= birth);
+        Held { capped_at: through.0, inherited }
+    }
+
+    fn held_archive(&self) -> impl Iterator<Item = Held> + '_ {
+        self.meta.cold_index().iter().flat_map(|(_, archive)| &archive.manifests)
+            .map(|manifest| self.archived(manifest.max_through))
+    }
+
+    /// Everything this head can open: each file of its catalog and each manifest of its cold archive. It loads every
+    /// table's leaf pages.
+    async fn held(&self) -> Result<Vec<Held>> {
         let catalog = self.catalog();
-        let mut held = Vec::new();
+        let mut held: Vec<Held> = self.held_archive().collect();
         for table in catalog.tables() {
             held.extend(catalog.tries(table).await?.files().iter()
                 .map(|file| Held { capped_at: file.capped_at.0, inherited: file.admitted == Version(0) }));
         }
-        Ok(decide(&caps, edge, catalog.holds_masked_files(), &held))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn own(capped_at: u64) -> Held { Held { capped_at, inherited: false } }
-
-    #[test]
-    fn caps_wait_for_every_file_at_or_below_the_highest() {
-        assert_eq!(decide(&[], None, false, &[own(1)]), Settlement::Free);
-        assert_eq!(decide(&[9, 5], None, false, &[own(12), own(9)]), Settlement::Waiting);
-        assert_eq!(decide(&[9, 5], None, false, &[own(12), own(10)]), Settlement::Settled(Settled { at: Version(9) }));
-        assert_eq!(decide(&[9], None, true, &[]), Settlement::Waiting, "a masked file");
+        Ok(held)
     }
 
-    #[test]
-    fn a_birth_edge_waits_for_the_parents_files_with_or_without_a_cap() {
-        let parents = Held { capped_at: 4, inherited: true };
-        assert_eq!(decide(&[], Some(7), false, &[parents]), Settlement::Waiting);
-        assert_eq!(decide(&[], Some(7), false, &[own(8)]), Settlement::Settled(Settled { at: Version(7) }));
-        assert_eq!(decide(&[4], Some(7), false, &[own(8)]), Settlement::Settled(Settled { at: Version(7) }));
+    /// Whether this head's caps and birth edge may be dropped.
+    pub async fn settlement(&self) -> Result<Settlement> {
+        let (caps, edge) = (self.caps(), self.birth());
+        if caps.is_empty() && edge.is_none() { return Ok(Settlement::Free); }
+        Ok(decision::decide(&caps, edge, self.catalog().holds_masked_files(), &self.held().await?))
+    }
+
+    /// Whether offloading a run that reaches `through` should wait for the caps to be dropped. A rewritten file needs no
+    /// cap, but an archived run is judged by its coordinates alone, so offloading it first would hold the caps for as long
+    /// as the archive names it. Once the archive holds them anyway, waiting gains nothing.
+    pub fn offload_awaits_settlement(&self, through: Version) -> bool {
+        let (top, edge) = (decision::top(&self.caps()), self.birth());
+        self.archived(through).needs(top, edge) && !self.held_archive().any(|held| held.needs(top, edge))
     }
 }

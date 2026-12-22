@@ -331,6 +331,12 @@
       "owes_none": "RTDB.System.Multi.SuccessionTokens.owesNone"
     }
   },
+  "cap_settlement": {
+    "rust/crates/fold-persisted/src/history/settlement/decision.rs": {
+      "reached": "RTDB.System.Compose.CapSettlement.reachedBy",
+      "needs": "RTDB.System.Compose.CapSettlement.needsCap"
+    }
+  },
   "root_cover": {
     "rust/crates/fold-persisted/src/live/coverage.rs": {
       "lives": "RTDB.System.Compose.CutCoverage.liveThrough",

@@ -68,10 +68,19 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/history/settlement/decision.rs"
+      ],
+      "require": {
+        "ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)": "if\\s*masked\\s*\\{\\s*return\\s*Settlement::Waiting;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/history/settlement.rs"
       ],
       "require": {
-        "ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)": "if\\s*masked\\s*\\|\\|[\\s\\S]*?return\\s*Settlement::Waiting;[\\s\\S]*?decide\\(&caps,\\s*edge,\\s*catalog\\.holds_masked_files\\(\\),\\s*&held\\)"
+        "the settling decision reads the live head's masks and everything it can open": "decision::decide\\(&caps,\\s*edge,\\s*self\\.catalog\\(\\)\\.holds_masked_files\\(\\),\\s*&self\\.held\\(\\)\\.await\\?\\)",
+        "everything a head can open includes its cold archive": "let\\s*mut\\s*held:\\s*Vec<Held>\\s*=\\s*self\\.held_archive\\(\\)\\.collect\\(\\);"
       }
     },
     {

@@ -1,0 +1,109 @@
+{
+  "summary": "When a head may drop the caps of the forks and restores behind it. The decision returns its token only when nothing the head can open, a file of the catalog or a manifest of the cold archive, lies at or below the highest cap, belongs to the parent of an unsettled birth edge or is read masked, and the token's marker is at or above every cap and the edge. RTDB.System.Compose.CapSettlement: dropping the caps then changes no read.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "decision"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/settlement.rs",
+    "rust/crates/writer/src/pipeline/fork.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/maintenance/src/jobs/domain.rs"
+  ],
+  "required_functions": {
+    "proof::decision::decide": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::top": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::Held::needs": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::Settled::at": "rust/crates/fold-persisted/src/history/settlement/decision.rs"
+  },
+  "controls": {
+    "a_run_at_the_cap_is_free": {
+      "defect": "A run exactly at the highest cap is taken to need none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "Some(marker) => self.capped_at <= marker, None => false };",
+          "replace": "Some(marker) => self.capped_at < marker, None => false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_parents_run_is_free_without_a_cap": {
+      "defect": "A run of the parent is free once no cap names it, though the birth edge stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "        reached || (edge.is_some() && self.inherited)\n",
+          "replace": "        reached\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "masked_files_do_not_wait": {
+      "defect": "The caps go while a file is still read masked.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "    if masked { return Settlement::Waiting; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_marker_is_the_edge": {
+      "defect": "The marker is the birth edge although a restore's cap lies above it, so the cap stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "if cap < birth { birth } else { cap }",
+          "replace": "birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "something_open_is_ignored": {
+      "defect": "Something the head can open that needs a cap does not stop the decision, as when only the catalog's files were asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "            return Settlement::Waiting;\n        }\n        i += 1;",
+          "replace": "            break;\n        }\n        i += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
