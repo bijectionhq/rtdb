@@ -52,6 +52,7 @@ mod director;
 mod firing;
 mod ranges;
 pub mod row_deadlines;
+mod tenure;
 
 /// What a control replica answered a node's register disposal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

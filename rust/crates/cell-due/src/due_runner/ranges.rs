@@ -1,6 +1,12 @@
 //! Ownership and reconciliation of the due queue ranges assigned to this process.
 
+use std::collections::VecDeque;
+
+use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
+
+use super::tenure::{Tenure, TenureAct, TenureNews, TenureSource};
 use super::*;
+use crate::due_queue::{DueRegisters, DueRepairCursor};
 
 impl DueRunner {
     /// Return the exact child to the director even on revocation. A later
@@ -60,247 +66,283 @@ impl DueRunner {
     ///
     /// [`DueRegisters::repair_page`]: crate::due_queue::DueRegisters::repair_page
     async fn run_bucket(
-        self: &Arc<Self>, shard: DueBucket, mut split: bool, stop: &CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
+        self: &Arc<Self>, shard: DueBucket, split: bool, stop: &CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
         standby: &mut Option<Standby>, lease: &Arc<WorkerLease>,
         hints: &mut Rotation,
     ) {
-        let timers = self.registers.timers();
-        let notices = self.registers.timer_notices();
-        let mut subscription = notices.subscribe(&self.pool, &shard);
-        let invitations = subscription.receiver.as_mut().expect("live subscription");
-        let rank_key = shard.rank_key(&self.pool);
-        let mut deadlines: BTreeMap<String, DueWork> = BTreeMap::new();
-        let children = shard.children();
-        let revisions = |ranges: &RangeRevisions| {
-            (ranges.get(&shard).copied(), children.as_ref().map(|children| children.each_ref().map(|child| ranges.get(child).copied())))
-        };
-        let mut seen = revisions(&review_range.borrow_and_update());
-        let mut repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
-        let mut scan = QueueScan::Acquire;
-        let mut rescan = false;
-        let mut cursor = None;
-        let mut continuations = rtdb_blob::object::ListingCursors::default();
-        let mut listed = BTreeSet::new();
-        let mut merge = false;
         let Rotation { fire_after, announcement_after, extra_intervals } = hints;
-        let mut prefer_repair = false;
-        let mut retry_repair = false;
-        let pressure = self.pressure(*extra_intervals);
-        tokio::pin!(pressure);
-        let mut scanned = false;
-        let mut sweeping = false;
-        while !stop.is_cancelled() {
-            if !sweeping && merge && split && cursor.is_none() && deadlines.is_empty() {
-                let merged = tokio::select! {
-                    biased;
-                    _ = stop.cancelled() => break,
-                    () = &mut pressure => break,
-                    result = timers.merge_if_empty(&self.pool, &shard) => result,
-                };
-                if let Err(error) = merged {
-                    tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
-                    repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
-                }
-            }
-            merge = false;
-            if let Some(child) = standby.as_ref() {
-                deadlines.remove(&child.key);
-            }
-            let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
-            // Freeze the cache itself. Nothing can replenish it during the sweep.
-            if sweeping && next.is_none_or(|at| at > rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {
-                break;
-            }
-            let repair_due = prefer_repair && repair_at.is_some_and(|at| at <= Instant::from_std(self.monotonic.now().into_std()));
-            prefer_repair = true;
-            tokio::select! {
-                biased;
-                _ = stop.cancelled() => break,
-                () = &mut pressure, if !sweeping => {
-                    sweeping = true;
-                    continue;
-                }
-                () = std::future::ready(()), if !sweeping && repair_due => (),
-                () = Standby::joined(standby) => {
-                    *standby = None;
-                    rescan |= cursor.is_some();
-                    repair_at = Some(Instant::from_std(self.monotonic.now().into_std()));
-                    continue;
-                }
-                () = async { if !sweeping { self.until_wall(next).await; } } => {
-                    let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                    if !self.ownership.owns(&rank_key, now) {
-                        break;
-                    }
-                    let ready = take_ready(&mut deadlines, fire_after, now);
-                    if sweeping && ready.is_empty() { break; }
-                    if !sweeping && !split && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now) {
-                        split = tokio::select! {
-                            biased;
-                            _ = stop.cancelled() => break,
-                            () = &mut pressure => {
-                                sweeping = true;
-                                false
-                            }
-                            result = timers.split(&self.pool, &shard) => result.unwrap_or_else(|error| {
-                                tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not split a due shard");
-                                false
-                            }),
-                        };
-                    }
-                    let mut ranks_first = true;
-                    for work in ready {
-                        if stop.is_cancelled() {
-                            break;
-                        }
-                        if !self.ownership.owns(&rank_key, rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {
-                            ranks_first = false;
-                            break;
-                        }
-                        let runner = Arc::clone(self);
-                        let key = work.key();
-                        let director = Arc::clone(&lease._director);
-                        let mut fire = Box::pin(async move {
-                            let _director = director;
-                            if let Err(error) = runner.fire_work(&work, split).await {
-                                tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
-                                return false;
-                            }
-                            true
-                        });
-                        tokio::select! {
-                            biased;
-                            returned = &mut fire => {
-                                if !returned {
-                                    repair_at.get_or_insert_with(|| Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
-                                }
-                            }
-                            charge = self.promotion_after_join(standby) => {
-                                let mut task = JoinSet::new();
-                                let held = Arc::clone(&charge);
-                                task.spawn(async move {
-                                    let _charge = held;
-                                    fire.await;
-                                });
-                                *standby = Some(Standby { key, _charge: charge, task });
-                            }
-                        }
-                    }
-                    // Removal can leave the summary early, including when a stale
-                    // generation was simply deleted without a revision change.
-                    // Finish any in-flight scan, then recompute from page one.
-                    rescan |= cursor.is_some();
-                    repair_at.get_or_insert_with(|| tokio::time::Instant::from_std(self.monotonic.now().into_std()));
-                    merge = true;
-                    if !ranks_first {
-                        break;
-                    }
-                    continue;
-                }
-                changed = async {
-                    review_range.wait_for(|ranges| revisions(ranges) != seen).await.map(|ranges| revisions(&ranges))
-                } => {
-                    let Ok(latest) = changed else { break; };
-                    if latest.0 != seen.0 {
-                        rescan |= cursor.is_some();
-                        repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
-                    }
-                    merge |= latest.1 != seen.1;
-                    seen = latest;
-                    continue;
-                },
-                event = invitations.recv() => match event {
-                    Ok((work, armed)) => {
-                        let key = work.key();
-                        if armed {
-                            if cursor.is_some() {
-                                listed.insert(key.clone());
-                            }
-                            deadlines.insert(key, work);
-                        } else {
-                            deadlines.remove(&key);
-                            merge = true;
-                        }
-                        continue;
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
-                        rescan |= cursor.is_some();
-                        repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
-                        continue;
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                },
-                () = async {
-                    match repair_at {
-                        Some(at) => tokio::time::sleep_until(at).await,
-                        None => std::future::pending().await,
-                    }
-                } => (),
-            }
-            prefer_repair = false;
-            let repaired = tokio::select! {
-                biased;
-                _ = stop.cancelled() => break,
-                () = &mut pressure => {
-                    sweeping = true;
-                    continue;
-                }
-                result = timers.repair_page(&self.pool, &shard, cursor.clone(), scan, announcement_after) => result,
-            };
-            match repaired {
-                Ok(page) => {
-                    if let Err(error) = continuations.observe(page.through.as_ref().map(|next| &next.continuation), None) {
-                        tracing::warn!(code = %rtdb_value::error::Anomaly::from(error).code.name, shard = shard.as_str(), "A due queue continuation repeated");
-                        cursor = None;
-                        continuations = Default::default();
-                        listed.clear();
-                        repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
-                        continue;
-                    }
-                    retry_repair |= page.retry_repair;
-                    cursor = page.through;
-                    rescan |= page.rescan;
-                    for work in page.work {
-                        let key = work.key();
-                        listed.insert(key.clone());
-                        deadlines.insert(key, work);
-                    }
-                    scanned |= cursor.is_none();
-                    merge = cursor.is_none();
-                    repair_at = (cursor.is_some() || rescan).then(|| tokio::time::Instant::from_std(self.monotonic.now().into_std()));
-                    if cursor.is_none() {
-                        // Provider order is opaque. Only a complete, unchanged scan
-                        // can drop cached nominations missing from the listing.
-                        if !rescan {
-                            deadlines.retain(|key, _| listed.contains(key));
-                        }
-                        listed.clear();
-                        continuations = Default::default();
-                        if retry_repair {
-                            scan = QueueScan::Acquire;
-                            repair_at = Some(Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
-                            retry_repair = false;
-                        } else {
-                            scan = QueueScan::Repair;
-                        }
-                        rescan = false;
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
-                    cursor = None;
-                    continuations = Default::default();
-                    listed.clear();
-                    repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
-                }
-            }
-        }
+        let subscription = self.registers.timer_notices().subscribe(&self.pool, &shard);
+        let family = Family { rank_key: shard.rank_key(&self.pool), children: shard.children(), shard };
+        let seen = family.revisions(&review_range.borrow_and_update());
+        let mut desk = ShardDesk {
+            runner: self, timers: self.registers.timers(), family, subscription, review_range, seen, standby,
+            director: &lease._director, deadlines: BTreeMap::new(), batch: VecDeque::new(), cursor: None,
+            continuations: Default::default(), listed: BTreeSet::new(), fire_after, announcement_after,
+        };
+        let mut interrupts = Interrupts { stop, pressure: self.pressure(*extra_intervals).boxed() };
+        let tenure = drive_exclusive(Tenure::new(split), &mut desk, &mut interrupts).await;
         // A fixed timeout can starve even a returning first scan. Budget
         // another interval on each interrupted acquisition of this prefix.
-        if scanned {
+        if tenure.scanned() {
             *extra_intervals = 0;
-        } else if sweeping {
+        } else if tenure.swept() {
             *extra_intervals = extra_intervals.saturating_add(1);
         }
+    }
+}
+
+/// A shard and the names that follow from it.
+struct Family {
+    shard: DueBucket,
+    rank_key: String,
+    children: Option<[DueBucket; 2]>,
+}
+
+/// The announced revision of a shard, and those of its halves.
+type Revisions = (Option<u64>, Option<[Option<u64>; 2]>);
+
+impl Family {
+    fn revisions(&self, ranges: &RangeRevisions) -> Revisions {
+        let children = self.children.as_ref().map(|children| children.each_ref().map(|child| ranges.get(child).copied()));
+        (ranges.get(&self.shard).copied(), children)
+    }
+}
+
+/// What ends a tenure or its acts from outside.
+struct Interrupts<'a> {
+    stop: &'a CancellationToken,
+    pressure: BoxFuture<'a, ()>,
+}
+
+enum ShardNews {
+    Stop,
+    Pressure,
+    RepairDue,
+    ChildEnded,
+    Woke,
+    /// `None`: the director is gone.
+    Ranges(Option<Revisions>),
+    Invitation(std::result::Result<(DueWork, bool), broadcast::error::RecvError>),
+    Batch,
+}
+
+impl Sources<Tenure<Instant>, ShardNews> for Interrupts<'_> {
+    fn sources(&mut self, _: &Tenure<Instant>) -> Vec<(TenureSource, BoxFuture<'_, ShardNews>)> {
+        vec![
+            (TenureSource::Stop, self.stop.cancelled().map(|()| ShardNews::Stop).boxed()),
+            (TenureSource::Pressure, self.pressure.as_mut().map(|()| ShardNews::Pressure).boxed()),
+        ]
+    }
+}
+
+/// The queue and the cached invitations of one shard, worked on by the acts of its [`Tenure`].
+struct ShardDesk<'a> {
+    runner: &'a Arc<DueRunner>,
+    timers: DueRegisters<'a>,
+    family: Family,
+    subscription: Subscription<'a>,
+    review_range: watch::Receiver<RangeRevisions>,
+    seen: Revisions,
+    standby: &'a mut Option<Standby>,
+    director: &'a Arc<tokio::sync::OwnedSemaphorePermit>,
+    deadlines: BTreeMap<String, DueWork>,
+    /// Taken out of `deadlines` to be fired. What a tenure leaves here is still queued.
+    batch: VecDeque<DueWork>,
+    /// Where the open listing goes on.
+    cursor: Option<DueRepairCursor>,
+    continuations: rtdb_blob::object::ListingCursors,
+    /// What the open listing showed, and what was armed since it began.
+    listed: BTreeSet<String>,
+    fire_after: &'a mut String,
+    announcement_after: &'a mut String,
+}
+
+impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
+    fn sources(&mut self, tenure: &Tenure<Instant>) -> Vec<(TenureSource, BoxFuture<'_, ShardNews>)> {
+        if let Some(child) = self.standby.as_ref() {
+            self.deadlines.remove(&child.key);
+        }
+        let next = self.deadlines.first_key_value().map(|(_, work)| work.marker.at);
+        let repair_at = tenure.repair_at().copied();
+        let Self { runner, family, subscription, review_range, seen, standby, .. } = self;
+        let (family, seen) = (&*family, &*seen);
+        let invitations = subscription.receiver.as_mut().expect("live subscription");
+        vec![
+            (TenureSource::Repair, async move {
+                if let Some(at) = repair_at { tokio::time::sleep_until(at).await; }
+                ShardNews::RepairDue
+            }.boxed()),
+            (TenureSource::Child, Standby::joined(standby).map(|()| ShardNews::ChildEnded).boxed()),
+            (TenureSource::Dues, runner.until_wall(next).map(|()| ShardNews::Woke).boxed()),
+            (TenureSource::Sweep, future::ready(ShardNews::Woke).boxed()),
+            (TenureSource::Ranges, async move {
+                let changed = review_range.wait_for(|ranges| family.revisions(ranges) != *seen).await;
+                ShardNews::Ranges(changed.map(|ranges| family.revisions(&ranges)).ok())
+            }.boxed()),
+            (TenureSource::Invitations, invitations.recv().map(ShardNews::Invitation).boxed()),
+            (TenureSource::Batch, future::ready(ShardNews::Batch).boxed()),
+        ]
+    }
+}
+
+impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
+    fn hear(&mut self, news: ShardNews) -> TenureNews<Instant> {
+        match news {
+            ShardNews::Stop => TenureNews::Stop,
+            ShardNews::Pressure => TenureNews::Pressure,
+            ShardNews::RepairDue => TenureNews::RepairDue,
+            ShardNews::ChildEnded => {
+                *self.standby = None;
+                TenureNews::ChildEnded
+            }
+            ShardNews::Woke => {
+                let now = self.now();
+                let ranks = self.ranks_first(now);
+                if ranks {
+                    self.batch = take_ready(&mut self.deadlines, self.fire_after, now).into();
+                }
+                let more = self.deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now);
+                TenureNews::Woke { ranks, taken: !self.batch.is_empty(), more }
+            }
+            ShardNews::Ranges(None) => TenureNews::Unlinked,
+            ShardNews::Ranges(Some(latest)) => {
+                let seen = std::mem::replace(&mut self.seen, latest);
+                TenureNews::Ranges { own: latest.0 != seen.0, children: latest.1 != seen.1, empty: self.deadlines.is_empty() }
+            }
+            ShardNews::Invitation(Ok((work, true))) => {
+                let key = work.key();
+                if self.cursor.is_some() {
+                    self.listed.insert(key.clone());
+                }
+                self.deadlines.insert(key, work);
+                TenureNews::Armed
+            }
+            ShardNews::Invitation(Ok((work, false))) => {
+                self.deadlines.remove(&work.key());
+                TenureNews::Removed { empty: self.deadlines.is_empty() }
+            }
+            ShardNews::Invitation(Err(broadcast::error::RecvError::Lagged(_))) => TenureNews::Missed,
+            ShardNews::Invitation(Err(broadcast::error::RecvError::Closed)) => TenureNews::Unlinked,
+            ShardNews::Batch => {
+                if self.batch.is_empty() {
+                    TenureNews::BatchDone { empty: self.deadlines.is_empty() }
+                } else if self.ranks_first(self.now()) {
+                    TenureNews::Next
+                } else {
+                    TenureNews::Outranked
+                }
+            }
+        }
+    }
+
+    async fn carry_out(&mut self, act: TenureAct) -> TenureNews<Instant> {
+        match act {
+            TenureAct::Merge => {
+                let merged = self.timers.merge_if_empty(&self.runner.pool, &self.family.shard).await;
+                TenureNews::Merged {
+                    retry: merged.err().map(|error| {
+                        tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not merge an empty due shard");
+                        self.next_review()
+                    }),
+                }
+            }
+            TenureAct::Split => {
+                let split = self.timers.split(&self.runner.pool, &self.family.shard).await.unwrap_or_else(|error| {
+                    tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not split a due shard");
+                    false
+                });
+                TenureNews::Split { split }
+            }
+            TenureAct::Fire { split } => TenureNews::Fired { retry: (!self.fire(split).await).then(|| self.next_review()) },
+            TenureAct::ReadPage { acquire } => {
+                let scan = if acquire { QueueScan::Acquire } else { QueueScan::Repair };
+                self.read_page(scan).await
+            }
+            TenureAct::CloseListing { prune } => {
+                // Provider order is opaque. Only a complete, unchanged scan
+                // can drop cached nominations missing from the listing.
+                if prune {
+                    self.deadlines.retain(|key, _| self.listed.contains(key));
+                }
+                self.leave_listing();
+                TenureNews::Closed { empty: self.deadlines.is_empty(), retry: self.next_review() }
+            }
+        }
+    }
+}
+
+impl ShardDesk<'_> {
+    fn now(&self) -> Millis {
+        rtdb_cell_records::timing::wall_millis(self.runner.wall.as_ref())
+    }
+
+    fn ranks_first(&self, now: Millis) -> bool {
+        self.runner.ownership.owns(&self.family.rank_key, now)
+    }
+
+    fn next_review(&self) -> Instant {
+        Instant::from_std(self.runner.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY
+    }
+
+    /// Fires the next invitation of the batch, or parks it as the standby once it holds the shard up for too long.
+    /// `false`: it failed.
+    async fn fire(&mut self, split: bool) -> bool {
+        let work = self.batch.pop_front().expect("a batch with an invitation left");
+        let runner = Arc::clone(self.runner);
+        let key = work.key();
+        let director = Arc::clone(self.director);
+        let mut fire = Box::pin(async move {
+            let _director = director;
+            if let Err(error) = runner.fire_work(&work, split).await {
+                tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
+                return false;
+            }
+            true
+        });
+        tokio::select! {
+            biased;
+            returned = &mut fire => returned,
+            charge = self.runner.promotion_after_join(self.standby) => {
+                let mut task = JoinSet::new();
+                let held = Arc::clone(&charge);
+                task.spawn(async move {
+                    let _charge = held;
+                    fire.await;
+                });
+                *self.standby = Some(Standby { key, _charge: charge, task });
+                true
+            }
+        }
+    }
+
+    async fn read_page(&mut self, scan: QueueScan) -> TenureNews<Instant> {
+        let shard = &self.family.shard;
+        let page = match self.timers.repair_page(&self.runner.pool, shard, self.cursor.clone(), scan, self.announcement_after).await {
+            Ok(page) => page,
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
+                self.leave_listing();
+                return TenureNews::PageFailed { retry: self.next_review() };
+            }
+        };
+        if let Err(error) = self.continuations.observe(page.through.as_ref().map(|next| &next.continuation), None) {
+            tracing::warn!(code = %rtdb_value::error::Anomaly::from(error).code.name, shard = shard.as_str(), "A due queue continuation repeated");
+            self.leave_listing();
+            return TenureNews::PageFailed { retry: self.next_review() };
+        }
+        self.cursor = page.through;
+        for work in page.work {
+            let key = work.key();
+            self.listed.insert(key.clone());
+            self.deadlines.insert(key, work);
+        }
+        TenureNews::Page { more: self.cursor.is_some(), rescan: page.rescan, retry: page.retry_repair }
+    }
+
+    /// The next page is the first one of a new listing.
+    fn leave_listing(&mut self) {
+        self.cursor = None;
+        self.continuations = Default::default();
+        self.listed.clear();
     }
 }

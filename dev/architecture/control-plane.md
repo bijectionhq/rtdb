@@ -1181,7 +1181,8 @@ If at most q other deliveries intervene before each local delivery, (b + 1)(q + 
 Rank must still hold at pop and dispatch.
 A queued acquisition survives unrelated review and join events, but cancellation and an empty pending queue withdraw it.
 
-One pinned sleep in `run_bucket` spans the tenure including the initial summary, page continuations, splits and merges.
+`Tenure` (`due_runner/tenure.rs`) decides what a tenure of a shard does next, `ShardDesk` carries it out, and `rtdb_effects::actor::drive_exclusive` is their loop.
+One wait for pressure in `run_bucket` spans the tenure including the initial summary, page continuations, splits and merges.
 The first budget is five seconds.
 Each scanner registers one waiter before sampling both pools.
 A delivery that observes zero remaining scanner or promotion permits broadcasts to current registrations, including on a stale scanner pop.

@@ -1,0 +1,70 @@
+{
+  "summary": "One tenure of a due shard: a stop ends it from every state that hears one, pressure leaves it a sweep that reads, merges and splits nothing, an owed page is dropped by nothing but reading it and goes first after another turn, and what was cached is dropped only after a listing that nothing changed under. `rank` and `posture` have no contract here: the order of the sources and the act of a state are checked over the exported states in `verification/tla/Tenure`.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner/ranges.rs",
+    "rust/crates/effects/src/actor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::exclusive::every_turn_keeps_the_invariant": "rust/crates/effects/src/actor/exclusive.rs",
+    "proof::tenure::Tenure::turn": "rust/crates/cell-due/src/due_runner/tenure.rs",
+    "proof::laws::no_sweep_works_on_the_queue": "verification/verus/due_tenure/laws.rs"
+  },
+  "controls": {
+    "a_changed_listing_drops_what_is_cached": {
+      "defect": "A listing under which something changed drops the invitations that it did not show.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "Phase::Closing { prune: !rescan }",
+          "replace": "Phase::Closing { prune: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sweep_splits_the_shard": {
+      "defect": "A tenure under pressure starts to split its shard.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "more && !self.split && !self.sweeping",
+          "replace": "more && !self.split"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_page_waits_behind_every_notice": {
+      "defect": "A notice does not let the owed page go first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "(Phase::Waiting, TenureNews::Armed) => Self { repair_first: true, ..self }",
+          "replace": "(Phase::Waiting, TenureNews::Armed) => Self { repair_first: false, ..self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
