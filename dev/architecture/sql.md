@@ -18,8 +18,11 @@ A `WHERE` conjunct on one side of a join moves below it exactly when `join_push:
 An `ON` conjunct moves into a side exactly when `join_push::condition_pushes_into` says so (`on_left_moves_iff`, `on_right_moves_iff`): the join must not keep that side whole.
 `optimize.rs` `join` consults it for every kind but the single-row join, whose build must not evaluate rows past its second match.
 `RTDB.Query.IndexBounds` proves that a covering index scan, rechecked and then cut, is the ordered page, and that the early stop of `bound_cutoff::precedes` keeps every row of the page.
+`RTDB.Query.Windows` proves that a window keeps every row, needs only the bag of its input under a total order, and lets a selection on its partition key move below it.
+Any other selection may renumber the rows it keeps (`a_row_selection_renumbers`).
+The positions that `window_target` computes inside the one sorted run read the same rows as that denotation (`lead_in_place`, `lag_in_place`).
 Scalar evaluation is total in these laws, so failure, volatility and memory admission stay separate obligations of each rule.
-Both modules are outside `RTDB.Query.All` until a Lean build has checked them.
+These modules are outside `RTDB.Query.All` until a Lean build has checked them.
 
 ## Ordered slices
 
