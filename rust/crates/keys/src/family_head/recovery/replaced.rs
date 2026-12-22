@@ -14,7 +14,7 @@ use std::{convert::Infallible, num::NonZeroU64};
 
 use async_trait::async_trait;
 use minicbor::{Decoder, Encoder, encode::Error};
-use rtdb_crypto::{PublicKey, Signer, signed::{Signable, Signed}};
+use rtdb_crypto::{PublicKey, Signer, signed::{Signable, Signed, SigningDomain}};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -243,7 +243,7 @@ impl SignedDestroyedRegion {
 }
 
 impl Signable for DestroyedRegion {
-    const DOMAIN: &'static str = "rtdb/recovery/destroyed-region/v2";
+    const DOMAIN: SigningDomain = SigningDomain::DestroyedRegion;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

@@ -4,6 +4,7 @@ use minicbor::{Decoder, Encoder, data::Tag};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{PublicKey, SignatureAlgorithm, Signer, sign::p256_der_to_raw};
+pub use crate::signing_domain::SigningDomain;
 
 const SIGN1: Tag = Tag::new(18);
 const COSE_ES256: i32 = -7;
@@ -11,7 +12,7 @@ const COSE_EDDSA: i32 = -8;
 const MAX_ENVELOPE_OVERHEAD: usize = 256;
 
 pub trait Signable: Sized {
-    const DOMAIN: &'static str;
+    const DOMAIN: SigningDomain;
     const MAX_PAYLOAD_BYTES: usize;
 
     fn encode_cbor(&self) -> Vec<u8>;
@@ -195,13 +196,13 @@ impl<T: Signable> PartialEq for Signed<T> {
 
 impl<T: Signable> Eq for Signed<T> {}
 
-fn protected(algorithm: SignatureAlgorithm, domain: &str) -> Vec<u8> {
+fn protected(algorithm: SignatureAlgorithm, domain: SigningDomain) -> Vec<u8> {
     let alg = match algorithm {
         SignatureAlgorithm::EcdsaP256Sha256 => COSE_ES256,
         SignatureAlgorithm::Ed25519 => COSE_EDDSA,
     };
     let mut buffer = Encoder::new(Vec::new());
-    buffer.map(2).and_then(|b| b.u8(1)?.i32(alg)?.u8(3)?.str(domain)).expect("Vec write");
+    buffer.map(2).and_then(|b| b.u8(1)?.i32(alg)?.u8(3)?.str(domain.as_str())).expect("Vec write");
     buffer.into_writer()
 }
 
@@ -291,7 +292,7 @@ mod tests {
     struct Statement(u8);
 
     impl Signable for Statement {
-        const DOMAIN: &'static str = "rtdb.identity/test-statement/v1";
+        const DOMAIN: SigningDomain = SigningDomain::TestStatement;
         const MAX_PAYLOAD_BYTES: usize = 2;
 
         fn encode_cbor(&self) -> Vec<u8> {
@@ -308,7 +309,7 @@ mod tests {
     struct OtherDomain;
 
     impl Signable for OtherDomain {
-        const DOMAIN: &'static str = "rtdb.identity/other-test-statement/v1";
+        const DOMAIN: SigningDomain = SigningDomain::OtherTestStatement;
         const MAX_PAYLOAD_BYTES: usize = 2;
 
         fn encode_cbor(&self) -> Vec<u8> { vec![1] }

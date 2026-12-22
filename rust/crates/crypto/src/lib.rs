@@ -2,6 +2,7 @@ pub mod errors;
 pub mod row_iid;
 mod sign;
 pub mod signed;
+mod signing_domain;
 pub mod symmetric;
 
 pub use sign::{ConnectionProof, KeyDigest, PublicKey, SignatureAlgorithm, Signer};

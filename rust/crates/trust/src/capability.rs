@@ -9,7 +9,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use minicbor::{Decoder, Encoder, encode};
 use rtdb_crypto::{
     KeyDigest, PublicKey, SignatureAlgorithm, Signer,
-    signed::{Signable, Signed},
+    signed::{Signable, Signed, SigningDomain},
 };
 use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, labels::{BoundAuthority, DecisionVisibility, LabelScope, ReaderScope, WriteLabels}, timestamp::Timestamp};
 use rtdb_domain::admission::{AuthorityPosition};
@@ -949,7 +949,7 @@ pub struct Delegation {
 }
 
 impl Signable for Delegation {
-    const DOMAIN: &'static str = "rtdb.trust/capability-delegation/v3";
+    const DOMAIN: SigningDomain = SigningDomain::CapabilityDelegation;
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -1013,7 +1013,7 @@ impl Leaf {
 }
 
 impl Signable for Leaf {
-    const DOMAIN: &'static str = "rtdb.trust/capability-leaf/v3";
+    const DOMAIN: SigningDomain = SigningDomain::CapabilityLeaf;
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -1443,7 +1443,7 @@ impl Chain {
     /// has one digest however many signatures it carries.
     pub fn link_digest<T: Signable>(content: &T) -> [u8; 32] {
         let mut hash = Sha256::new();
-        hash.update(T::DOMAIN.as_bytes());
+        hash.update(T::DOMAIN.as_str().as_bytes());
         hash.update([0u8]);
         hash.update(content.encode_cbor());
         hash.finalize().into()
@@ -1547,7 +1547,7 @@ fn access_narrows(assigned: bool, parent: Option<Access>, link: Option<Access>) 
 }
 
 pub trait Attestable: Sized {
-    const DOMAIN: &'static str;
+    const DOMAIN: SigningDomain;
     const MAX_PAYLOAD_BYTES: usize;
 
     fn encode_cbor(&self) -> Vec<u8>;
@@ -1562,7 +1562,7 @@ pub struct Attestation<S> {
 }
 
 impl<S: Attestable> Signable for Attestation<S> {
-    const DOMAIN: &'static str = S::DOMAIN;
+    const DOMAIN: SigningDomain = S::DOMAIN;
     const MAX_PAYLOAD_BYTES: usize = S::MAX_PAYLOAD_BYTES.saturating_add(32);
 
     fn encode_cbor(&self) -> Vec<u8> {

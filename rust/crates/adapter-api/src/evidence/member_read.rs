@@ -2,7 +2,7 @@
 
 use minicbor::{Decoder, Encoder};
 use prost::Message;
-use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}};
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
@@ -19,7 +19,7 @@ struct Statement {
 }
 
 impl Signable for Statement {
-    const DOMAIN: &'static str = "rtdb.data.v1/member-read/v2";
+    const DOMAIN: SigningDomain = SigningDomain::MemberRead;
     const MAX_PAYLOAD_BYTES: usize = 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

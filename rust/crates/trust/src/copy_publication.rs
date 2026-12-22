@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use minicbor::{Decoder, Encoder, data::Type};
-use rtdb_crypto::{KeyDigest, PublicKey, signed::{Signable, Signed}};
+use rtdb_crypto::{KeyDigest, PublicKey, signed::{Signable, Signed, SigningDomain}};
 use rtdb_domain::{
     names::CellName,
     tenant::{AccountIncarnation, ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors},
@@ -42,7 +42,7 @@ impl CopyPublication {
 }
 
 impl Signable for CopyPublication {
-    const DOMAIN: &'static str = "rtdb.cell.v1/copy-publication/v1";
+    const DOMAIN: SigningDomain = SigningDomain::CopyPublication;
     const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

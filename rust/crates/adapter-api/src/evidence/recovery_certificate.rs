@@ -9,7 +9,7 @@
 use std::num::NonZeroU64;
 
 use bytes::Bytes;
-use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_crypto::PublicKey;
 use rtdb_keys::{
@@ -38,7 +38,7 @@ struct RegionalHead {
 }
 
 impl Signable for RegionalHead {
-    const DOMAIN: &'static str = "rtdb.cell.v1/regional-head/v1";
+    const DOMAIN: SigningDomain = SigningDomain::RegionalHead;
     const MAX_PAYLOAD_BYTES: usize = 64;
 
     fn encode_cbor(&self) -> Vec<u8> {

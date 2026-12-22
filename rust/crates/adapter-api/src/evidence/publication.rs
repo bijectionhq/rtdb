@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
 use prost::Message as _;
-use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use sha2::{Digest as _, Sha256};
@@ -35,7 +35,7 @@ pub struct PublicationReplySeal {
 }
 
 impl Signable for PublicationReplySeal {
-    const DOMAIN: &'static str = "rtdb.data.v1/publication-reply/v1";
+    const DOMAIN: SigningDomain = SigningDomain::PublicationReply;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
 use prost::Message as _;
-use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_history::certificate::{Invalid, Selection};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_typed::read::{ReadBinding, RowCell, point_keys};
@@ -23,7 +23,7 @@ struct ReadSelectionSeal {
 }
 
 impl Signable for ReadSelectionSeal {
-    const DOMAIN: &'static str = "rtdb.data.v1/read-selection/v1";
+    const DOMAIN: SigningDomain = SigningDomain::ReadSelection;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

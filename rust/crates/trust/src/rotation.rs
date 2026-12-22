@@ -1,6 +1,6 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use minicbor::{Decoder, Encoder};
-use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_domain::names::{CellName, RootId};
 use serde::{Deserialize, Serialize};
 
@@ -75,7 +75,7 @@ pub struct RotationStatement {
 }
 
 impl Signable for RotationStatement {
-    const DOMAIN: &'static str = "rtdb.trust/root-rotation/v4";
+    const DOMAIN: SigningDomain = SigningDomain::RootRotation;
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

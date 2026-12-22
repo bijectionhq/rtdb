@@ -7,7 +7,7 @@
 
 use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
-use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use sha2::{Digest as _, Sha256};
@@ -28,7 +28,7 @@ pub struct FloorsSeal {
 }
 
 impl Signable for FloorsSeal {
-    const DOMAIN: &'static str = "rtdb.data.v1/restorable-floors/v1";
+    const DOMAIN: SigningDomain = SigningDomain::RestorableFloors;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -148,7 +148,7 @@ pub struct RaiseSeal {
 }
 
 impl Signable for RaiseSeal {
-    const DOMAIN: &'static str = "rtdb.data.v1/raised-floor/v1";
+    const DOMAIN: SigningDomain = SigningDomain::RaisedFloor;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -218,7 +218,7 @@ pub struct RetainedFloorSeal {
 }
 
 impl Signable for RetainedFloorSeal {
-    const DOMAIN: &'static str = "rtdb.data.v1/retained-floor/v1";
+    const DOMAIN: SigningDomain = SigningDomain::RetainedFloor;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

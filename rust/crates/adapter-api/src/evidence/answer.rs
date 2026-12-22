@@ -12,7 +12,7 @@
 use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
 use prost::Message;
-use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_history::certificate::Invalid;
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::Result;
@@ -49,7 +49,7 @@ pub struct Origin<'a> {
 }
 
 impl Signable for AnswerClaim {
-    const DOMAIN: &'static str = "rtdb.data.v1/answer/v1";
+    const DOMAIN: SigningDomain = SigningDomain::Answer;
     const MAX_PAYLOAD_BYTES: usize = 256;
 
     fn encode_cbor(&self) -> Vec<u8> {

@@ -12,7 +12,7 @@
 
 use bytes::Bytes;
 use minicbor::{Decoder, Encoder, data::Type};
-use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
@@ -46,7 +46,7 @@ impl ClockBoundsSeal {
 }
 
 impl Signable for ClockBoundsSeal {
-    const DOMAIN: &'static str = "rtdb.data.v1/clock-bounds/v1";
+    const DOMAIN: SigningDomain = SigningDomain::ClockBounds;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

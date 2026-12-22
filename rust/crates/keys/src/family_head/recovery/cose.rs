@@ -3,7 +3,7 @@
 use std::{convert::Infallible, num::NonZeroU64};
 
 use minicbor::{Decoder, Encoder, encode::Error};
-use rtdb_crypto::signed::Signable;
+use rtdb_crypto::signed::{Signable, SigningDomain};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ use super::{
 type Cbor = Encoder<Vec<u8>>;
 
 impl Signable for CertificateBody {
-    const DOMAIN: &'static str = "rtdb/recovery/database-certificate/v6";
+    const DOMAIN: SigningDomain = SigningDomain::DatabaseCertificate;
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -158,7 +158,7 @@ pub(super) fn decode_mark(input: &mut Decoder<'_>) -> Option<IssuerMark> {
 }
 
 impl Signable for BirthBinding {
-    const DOMAIN: &'static str = "rtdb/recovery/declared-loss-birth/v3";
+    const DOMAIN: SigningDomain = SigningDomain::DeclaredLossBirth;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

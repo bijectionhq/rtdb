@@ -1,4 +1,5 @@
 use minicbor::{Decoder, Encoder, data::Type};
+use rtdb_crypto::signed::SigningDomain;
 use rtdb_trust::capability::Attestable;
 use rtdb_value::id::TableRef;
 
@@ -19,7 +20,7 @@ pub struct RowDueStatement {
 }
 
 impl Attestable for RowDueStatement {
-    const DOMAIN: &'static str = "rtdb.adapter.v1/row-due/v1";
+    const DOMAIN: SigningDomain = SigningDomain::RowDue;
     const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

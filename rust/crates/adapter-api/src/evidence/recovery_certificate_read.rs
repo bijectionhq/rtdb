@@ -4,7 +4,7 @@ use std::{convert::Infallible, num::NonZeroU64};
 
 use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
-use rtdb_crypto::{SignatureAlgorithm, signed::{Signable, Signed}};
+use rtdb_crypto::{SignatureAlgorithm, signed::{Signable, Signed, SigningDomain}};
 use rtdb_keys::family_head::{HeadIdentity, recovery::{CertificateReadReport, VerifiedCertificateRead}};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
@@ -135,7 +135,7 @@ impl Statement {
 }
 
 impl Signable for Statement {
-    const DOMAIN: &'static str = "rtdb.data.v1/recovery-certificate-read/v2";
+    const DOMAIN: SigningDomain = SigningDomain::RecoveryCertificateRead;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
