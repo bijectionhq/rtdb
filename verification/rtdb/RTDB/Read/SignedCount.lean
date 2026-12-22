@@ -73,8 +73,8 @@ theorem over_one {Version : Type} [DecidableEq Version]
       have parts := List.nodup_cons.mp once
       by_cases same : held = version
       · subst same
-        simp only [over, ite_eq_left (rfl : held = held), over_absent held value rest parts.1]
-        all_goals omega
+        simp only [over, ite_true, over_absent held value rest parts.1]
+        omega
       · have later : held ∈ rest := by
           rcases List.mem_cons.mp present with here | there
           · exact absurd here same
@@ -169,9 +169,9 @@ theorem a_count_is_the_number_of_standing_versions {Version : Type} [DecidableEq
         rw [here, later]
         cases stands : (lives version).stands cut with
         | true =>
-            simp [List.filter_cons, stands]
-            all_goals omega
-        | false => simp [List.filter_cons, stands]
+            simp [stands]
+            omega
+        | false => simp [stands]
   exact counted versions (fun _ held => held)
 
 /-- Compaction may drop a pair written at or below the oldest cut a reader takes. -/

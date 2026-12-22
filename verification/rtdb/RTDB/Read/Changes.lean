@@ -562,7 +562,7 @@ theorem none_seen_after (cut v : Nat) (late : cut < v) :
     have later : v < w := above w (by simp)
     have unseen : ¬ w ≤ cut := by omega
     have tail := none_seen_after cut v late ws (fun x member => above x (by simp [member]))
-    simp [List.filter_cons, unseen, tail]
+    simp [unseen, tail]
 
 /-- On ascending versions, the prefix a read at `cut` takes is exactly the deltas committed at or before `cut`. -/
 theorem seen_prefix_is_filter (cut : Nat) :
@@ -573,9 +573,9 @@ theorem seen_prefix_is_filter (cut : Nat) :
     have parts := List.pairwise_cons.mp ascending
     by_cases seen : v ≤ cut
     · have tail := seen_prefix_is_filter cut rest parts.2
-      simp [seenAt, seen, List.filter_cons, tail]
+      simp [seenAt, seen, tail]
     · have none := none_seen_after cut v (by omega) rest parts.1
-      simp [seenAt, seen, List.filter_cons, none]
+      simp [seenAt, seen, none]
 
 /-- Control: without ascending versions the prefix misses a delta the cut should see. -/
 theorem seen_needs_ascending :

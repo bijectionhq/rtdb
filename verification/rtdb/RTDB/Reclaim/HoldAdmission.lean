@@ -78,7 +78,8 @@ theorem step_keeps_the_order (step : Step state updated) (ordered : Ordered stat
     refine ⟨holds, ?_, fun key deleted => Or.inr (deletions key deleted)⟩
     intro key planned
     rcases planned with same | earlier
-    · exact same ▸ Nat.lt_of_lt_of_le below current
+    · subst same
+      exact Nat.lt_of_lt_of_le below current
     · exact plans key earlier
   | delete version planned =>
     refine ⟨holds, plans, ?_⟩

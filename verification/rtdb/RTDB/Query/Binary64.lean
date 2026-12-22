@@ -339,21 +339,21 @@ def against (n : Int) : Extended Nat → Ordering
 theorem intFloat_decode (n : Int) (bits : Nat) : intFloat n bits = against n (decode bits) := by
   unfold intFloat decode
   by_cases nan : isNan bits
-  · rw [if_pos nan, if_pos nan] <;> rfl
-  · rw [if_neg nan, if_neg nan]
+  · rw [ite_eq_left nan, ite_eq_left nan] <;> rfl
+  · rw [ite_eq_right nan, ite_eq_right nan]
     by_cases inf : magnitude bits = 9218868437227405312
-    · rw [if_pos inf, if_pos inf]
+    · rw [ite_eq_left inf, ite_eq_left inf]
       by_cases low : bits < 9223372036854775808
-      · rw [if_pos low, if_pos low] <;> rfl
-      · rw [if_neg low, if_neg low] <;> rfl
-    · rw [if_neg inf, if_neg inf] <;> rfl
+      · rw [ite_eq_left low, ite_eq_left low] <;> rfl
+      · rw [ite_eq_right low, ite_eq_right low] <;> rfl
+    · rw [ite_eq_right inf, ite_eq_right inf] <;> rfl
 
 /-- An integer ties a finite value exactly when it is that value: nothing is rounded. -/
 theorem intFloat_eq_iff (n : Int) (bits : Nat) (number : ¬ isNan bits)
     (bounded : magnitude bits ≠ 9218868437227405312) :
     intFloat n bits = .eq ↔ n * (scale 1074 : Int) = scaled bits := by
   unfold intFloat
-  rw [if_neg number, if_neg bounded]
+  rw [ite_eq_right number, ite_eq_right bounded]
   generalize n * (scale 1074 : Int) = a
   generalize scaled bits = b
   unfold byValue
@@ -362,8 +362,10 @@ theorem intFloat_eq_iff (n : Int) (bits : Nat) (number : ¬ isNan bits)
 /-- A NaN is above every integer, as it is above every number in the key relation. -/
 theorem intFloat_nan (n : Int) (bits : Nat) (nan : isNan bits) : intFloat n bits = .lt := by
   unfold intFloat
-  rw [if_pos nan]
+  rw [ite_eq_left nan]
 
+set_option exponentiation.threshold 2048 in
+set_option maxRecDepth 4096 in
 /-- Control: `2^53 + 1` rounds to the double `2^53` (bits `0x4340_0000_0000_0000`), so an order through binary64
 would tie them; `intFloat` orders it above, and `2^53` itself equal. The least subnormal (bits `1`) is above zero. -/
 theorem exact_above_2_53 :

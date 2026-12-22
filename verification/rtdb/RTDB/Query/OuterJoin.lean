@@ -256,7 +256,7 @@ theorem carried_filter {Left X : Type} (predicate : Left → Truth) (row : Left)
   | pair :: rest, carries => by
     have first : pair.1 = row := carries pair (by simp)
     have ih := carried_filter predicate row rest (fun other found => carries other (by simp [found]))
-    cases accepted : accepts (predicate row) <;> simp [List.filter_cons, first, accepted] at ih ⊢ <;> simp [ih]
+    cases accepted : accepts (predicate row) <;> simp [first, accepted, ih]
 
 /-- A selection on a side commutes with any join that emits, for each row of the side, pairs carrying that row. -/
 theorem select_pushes_into_carried {Left X : Type} (predicate : Left → Truth) (emit : Left → List (Left × X))

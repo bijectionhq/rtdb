@@ -163,9 +163,9 @@ theorem a_page_reads_its_values [DecidableEq D] (c : Column V W C) (fits : V →
     (reads : Reads c fits norm) (arrow : Codec C) (keeps : Keeps c.cell arrow) (digest : List UInt8 → D)
     (vs : List V) (all : ∀ v ∈ vs, fits v) (returned : List UInt8)
     (distinct : Distinct digest (arrow.enc (c.build vs)) returned) (page : C)
-    (opened : read arrow digest (digest (arrow.enc (c.build vs))) returned = some page) (i : Nat) (v : V)
+    (opened : PageBytes.read arrow digest (digest (arrow.enc (c.build vs))) returned = some page) (i : Nat) (v : V)
     (at_i : vs[i]? = some v) : c.cell page i = some (norm v) := by
-  unfold read at opened
+  unfold PageBytes.read at opened
   by_cases same : digest returned = digest (arrow.enc (c.build vs))
   · rw [ite_eq_left same, distinct same] at opened
     obtain ⟨decoded, is_decoded, alike⟩ := keeps (c.build vs)

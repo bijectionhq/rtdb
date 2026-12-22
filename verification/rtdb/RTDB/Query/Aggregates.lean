@@ -139,7 +139,7 @@ theorem sum_none_iff (xs : List (Option Int)) : sum xs = none ↔ count xs = 0 :
   · rw [ite_eq_left e]
     exact ⟨fun _ => e, fun _ => rfl⟩
   · rw [ite_eq_right e]
-    exact ⟨fun h => nomatch h, fun h => absurd h e⟩
+    exact ⟨(fun h => nomatch h), fun h => absurd h e⟩
 
 theorem sum_perm {xs ys : List (Option Int)} (h : xs.Perm ys) : sum xs = sum ys := by
   have p := present_perm h
@@ -196,7 +196,7 @@ theorem average_none_iff (xs : List (Option Int)) : average xs = none ↔ count 
   · rw [ite_eq_left e]
     exact ⟨fun _ => e, fun _ => rfl⟩
   · rw [ite_eq_right e]
-    exact ⟨fun h => nomatch h, fun h => absurd h e⟩
+    exact ⟨(fun h => nomatch h), fun h => absurd h e⟩
 
 theorem average_perm {xs ys : List (Option Int)} (h : xs.Perm ys) : average xs = average ys := by
   unfold average

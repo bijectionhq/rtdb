@@ -42,13 +42,13 @@ theorem ceilDiv_eq (n d : Nat) (pos : 0 < d) : ceilDiv n d = (n + d - 1) / d := 
   · rw [ite_eq_left exact, Nat.add_zero]
     apply Nat.div_eq_of_lt_le
     · omega
-    · simp only [Nat.succ_mul, Nat.add_mul, Nat.one_mul]
+    · simp only [Nat.succ_mul]
       omega
   · rw [ite_eq_right exact]
     apply Nat.div_eq_of_lt_le
     · simp only [Nat.add_mul, Nat.one_mul]
       omega
-    · simp only [Nat.succ_mul, Nat.add_mul, Nat.one_mul]
+    · simp only [Nat.succ_mul]
       omega
 
 /-- **The writer's width is the balanced split** of Bijection's `Theory.CowLayout.splitWidth`. -/
