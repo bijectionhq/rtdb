@@ -181,7 +181,7 @@
     "proof::reclaim::run": "verification/verus/restore_spans/reclaim.rs",
     "proof::reclaim::uninterrupted": "verification/verus/restore_spans/reclaim.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::lost": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::admits": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::reclaim::release": "verification/verus/restore_spans/reclaim.rs",
     "proof::reclaim::landed": "verification/verus/restore_spans/reclaim.rs",
