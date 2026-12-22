@@ -229,11 +229,11 @@ impl CompactionJob {
             )
     }
 
-    /// Where the planner orders this job, `indexed` saying whether its table declares an accelerated index.
-    pub fn rank(&self, indexed: bool) -> JobRank {
+    /// Where the planner orders this job, `first` saying whether its table is rid of its caps before ordinary compaction.
+    pub fn rank(&self, first: bool) -> JobRank {
         if self.absorbs_erase.is_some() || self.purge.is_some() { JobRank::Erasure }
         else if self.is_mask_rewrite() { JobRank::Unmask }
-        else if self.is_cap_rewrite() { if indexed { JobRank::RestoreIndexes } else { JobRank::Materialize } }
+        else if self.is_cap_rewrite() { if first { JobRank::RestoreIndexes } else { JobRank::Materialize } }
         else if self.is_horizon_rewrite() { JobRank::Horizon }
         else if self.is_receipt_reclamation_rewrite() { JobRank::ReceiptReclamation }
         else if self.is_drop_rewrite() { JobRank::DroppedTable }
@@ -277,8 +277,8 @@ pub enum JobRank {
     /// A rewrite of one masked file (SHARD-v2 R60 P1 §5): below K11's removals, above every compaction, at a bounded rate
     /// ([`MASK_REWRITES_PER_PLAN`]).
     Unmask,
-    /// A cap rewrite of a table that declares an accelerated index: its partition's accelerators stand aside until the
-    /// last capped file is gone.
+    /// A cap rewrite that goes before ordinary compaction ([`DbHead::uncaps_first`]): of a table whose accelerators stand
+    /// aside until its last capped file is gone, or of unit index entries under a restore, which every erase by unit reads.
     RestoreIndexes,
     Compaction,
     Horizon,
@@ -291,17 +291,17 @@ pub enum JobRank {
     /// A rewrite of one aged warm historical (`r<date>`) Arrow IPC file to graduate it to cold Parquet,
     /// below ordinary compaction, horizon pruning, and receipt reclamation, and withheld when closed-unit removal is behind.
     ColdGraduation,
-    /// A cap rewrite of a table no accelerator answers for.
+    /// Any other cap rewrite.
     Materialize,
 }
 
-/// A rewrite of one file a fork ancestor's cap covers, or of every file of its slot ([`redate_capped`]), by whether its
-/// table declares an accelerated index.
+/// A rewrite of one file a fork ancestor's cap covers, or of every file of its slot ([`redate_capped`]), by whether it goes
+/// before ordinary compaction ([`DbHead::uncaps_first`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CapRewrite { Indexed, Unindexed }
+pub enum CapRewrite { First, Last }
 
 /// For a publication that rewrites one file a fork ancestor's cap covers in `catalog`, under `meta`, or every file of that
-/// file's slot, whether its table declares an accelerated index at the head of `meta`: the publications of the jobs
+/// file's slot, whether it goes before ordinary compaction at the head of `meta`: the publications of the jobs
 /// [`CompactionJob::is_cap_rewrite`] names. A re-seal, which copies its file under the same trie key, is not one.
 pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &DbHead, record: &PublishRecord) -> Result<Option<CapRewrite>> {
     let publication = record.publication();
@@ -323,7 +323,7 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &DbHead, record: &Publi
             .collect::<Result<Vec<_>>>()?;
         if !keys.iter().all(|key| same_slot(key, &keys[0])) { return Ok(None) }
     }
-    Ok(Some(if meta.declares_accelerators(table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
+    Ok(Some(if meta.uncaps_first(table) { CapRewrite::First } else { CapRewrite::Last }))
 }
 
 /// Plans over the bounded catalog, loading one table's leaf pages at a time; tainted files wait for a planner with a
@@ -393,10 +393,10 @@ pub(crate) async fn plan_catalog_tables<'a>(
         .filter(|floor| horizon.is_some_and(|horizon| floor.time <= horizon))
         .map(|floor| floor.time);
     let mut jobs = Vec::new();
-    let mut indexed = BTreeSet::new();
+    let mut first = BTreeSet::new();
     for table in tables {
         let tries = catalog.tries(table).await?;
-        if meta.as_ref().is_some_and(|meta| meta.declares_accelerators(table)) { indexed.insert(table.clone()); }
+        if meta.as_ref().is_some_and(|meta| meta.uncaps_first(table)) { first.insert(table.clone()); }
         let witness = match (tries.last_erase(), oldest_tainted(&tries)) {
             (Some(witness), Some(_)) if mask.as_ref().is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)) => Some(witness),
             _ => None,
@@ -454,7 +454,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
             }
         }
     }
-    Ok(offer(jobs, &indexed, exclusive))
+    Ok(offer(jobs, &first, exclusive))
 }
 
 /// The files a further job may not take: those `jobs` take, and those withheld.
@@ -539,11 +539,11 @@ fn redate_capped(
 /// The jobs in the order they are offered: those that remove closed units first, earliest rewrite deadline first, then every other
 /// job by [`JobRank`]. While the database's removal is reprioritized (`exclusive`) and some job removes a closed unit, only those
 /// jobs are offered, so that every worker the database has goes to its removal.
-pub(crate) fn offer(mut jobs: Vec<CompactionJob>, indexed: &BTreeSet<TableRef>, exclusive: bool) -> Vec<CompactionJob> {
+pub(crate) fn offer(mut jobs: Vec<CompactionJob>, first: &BTreeSet<TableRef>, exclusive: bool) -> Vec<CompactionJob> {
     if exclusive && jobs.iter().any(|job| job.purge.is_some()) {
         jobs.retain(|job| job.purge.is_some());
     }
-    jobs.sort_by_key(|job| (job.rank(indexed.contains(&job.table)), job.purge.is_none(), job.purge));
+    jobs.sort_by_key(|job| (job.rank(first.contains(&job.table)), job.purge.is_none(), job.purge));
     jobs
 }
 

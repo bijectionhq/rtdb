@@ -385,7 +385,7 @@ async fn the_publication_of_a_slots_rewrite_is_a_cap_rewrite() {
             drop_markers_below: None, absorbs_erase: None, horizon: None };
         PublishRecord::fixture(&publication, vec![output]).unwrap()
     };
-    assert_eq!(crate::cap_rewrite(&capped, &fold, &published(job.output().clone())).await.unwrap(), Some(crate::CapRewrite::Unindexed));
+    assert_eq!(crate::cap_rewrite(&capped, &fold, &published(job.output().clone())).await.unwrap(), Some(crate::CapRewrite::Last));
     let above = TrieKey::new(2, None, Vec::new(), Version(3)).unwrap();
     assert_eq!(crate::cap_rewrite(&capped, &fold, &published(above)).await.unwrap(), None);
 }

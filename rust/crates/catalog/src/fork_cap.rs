@@ -47,6 +47,22 @@ impl ForkCap {
     pub open spec fn reaches(self, at: int) -> bool {
         match self.valid_time { Some(limit) => at <= limit.0, None => true }
     }
+
+    /// The valid time that is left of a row recorded at `(time, position)` and valid in `[lower, upper)`.
+    pub open spec fn left(self, erase: bool, time: Timestamp, position: u64, lower: i64, upper: i64) -> Option<(i64, i64)> {
+        if erase { Some((lower, upper)) } else if !self.admits(time, position) { None } else { self.clipped(lower, upper) }
+    }
+
+    pub open spec fn clipped(self, lower: i64, upper: i64) -> Option<(i64, i64)> {
+        match self.valid_time {
+            None => Some((lower, upper)),
+            Some(limit) => {
+                let end = if limit.0 == i64::MAX { i64::MAX } else { (limit.0 + 1) as i64 };
+                let end = if upper < end { upper } else { end };
+                if lower < end { Some((lower, end)) } else { None }
+            }
+        }
+    }
 }
 
 /// Over a line whose times never go back, a cap made at one of its versions admits exactly the rows at or below that
@@ -59,6 +75,20 @@ pub proof fn admits_its_prefix(cap: ForkCap, times: spec_fn(u64) -> Timestamp, p
     ensures
         cap.admits(times(position), position) <==> position <= cap.position,
 {
+}
+
+/// Over such a line, a merge keeps no row that a restore back to the cut undid: whatever its valid time, a row above the
+/// cut has nothing left ([`ForkCap::leaves`]). It is what lets an erase by unit search only the files that a cap still
+/// covers (`RTDB.Erase.UndoneRows`, premise `merged`). An erase is no such row.
+pub proof fn an_undone_row_is_left_out(cap: ForkCap, times: spec_fn(u64) -> Timestamp, position: u64, lower: i64, upper: i64)
+    requires
+        forall|at: u64| at <= cap.position ==> (#[trigger] times(at)).0 <= cap.system_time.0,
+        forall|at: u64| at > cap.position ==> (#[trigger] times(at)).0 >= cap.system_time.0,
+        position > cap.position,
+    ensures
+        cap.left(false, times(position), position, lower, upper) is None,
+{
+    admits_its_prefix(cap, times, position);
 }
 
 /// Every one of the first `n` caps that holds a file admitted at `capped_at` admits the row.
@@ -114,6 +144,7 @@ impl ForkCap {
     /// What the valid-time bound leaves of `[lower, upper)`, or `None` where it leaves nothing. An upper bound at the last
     /// timestamp stands for no end.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.clipped(lower, upper),
         self.valid_time is None ==> out == Some((lower, upper)),
         out matches Some(kept) ==> forall|at: int| (kept.0 <= at && at < kept.1)
             <==> (lower <= at && at < upper && #[trigger] self.reaches(at)),
@@ -128,6 +159,22 @@ impl ForkCap {
                 let end = if upper < end { upper } else { end };
                 if lower < end { Some((lower, end)) } else { None }
             }
+        }
+    }
+
+    /// What the cap leaves of the valid time `[lower, upper)` of a row recorded at `(time, position)`, or `None` where the
+    /// cap hides the row. An erase stays whole: it applies through a fork and a restore. A row without a position is judged
+    /// by its time alone, so one recorded in the instant of the cut counts as below it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.left(erase, time, match position { Some(at) => at, None => 0 }, lower, upper),
+    ))]
+    pub fn leaves(self, erase: bool, time: Timestamp, position: Option<u64>, lower: i64, upper: i64) -> Option<(i64, i64)> {
+        if erase {
+            Some((lower, upper))
+        } else if self.includes(time, position) {
+            self.clip(lower, upper)
+        } else {
+            None
         }
     }
 

@@ -105,7 +105,8 @@ entity Compactor {
 
 rule PlanAvailableJob {
     -- Unit purge jobs run first, earliest rewrite deadline first, followed by other erasure rewrites.
-    -- Masked file rewrites run next at a bounded rate, followed by indexed cap rewrites, L0/L1/Ln compactions, horizon rewrites, and other cap rewrites.
+    -- Masked file rewrites run next at a bounded rate, followed by the cap rewrites that go first, L0/L1/Ln compactions, horizon rewrites, and other cap rewrites.
+    -- A cap rewrite goes first for an indexed table, and for unit index entries once a restore in place undid versions, since every erase by unit reads each such capped file whole.
     -- Without an L0 roll-up or current split, standard compaction may take one contiguous window of four historical files in full scan precedence per table.
     -- No file may have been filtered out for taint.
     -- Inputs agree on level, recency date and IID partition, and the largest data length is at most twice the smallest.

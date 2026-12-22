@@ -581,6 +581,14 @@ impl DbHead {
         self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.side_indexes.is_empty())
     }
 
+    /// Whether the files of `table` that a cap still covers are rewritten before ordinary compaction. A partition's
+    /// accelerators stand aside until its last capped file is gone. And after a restore in place every erase by unit reads
+    /// each capped file of unit index entries whole, since such a file carries no unit filter: behind compaction, which a busy
+    /// database never finishes, that would have no end.
+    pub fn uncaps_first(&self, table: &TableRef) -> bool {
+        self.declares_accelerators(table) || self.undid_versions() && rtdb_typed::seek::is_units(table)
+    }
+
     pub fn ancestors(&self) -> &[Ancestor] { self.index.lineage.ancestors() }
 
     /// What this fold says of the descent of its own database: what [`rtdb_lineage::lineage::chain_of`] asks for.

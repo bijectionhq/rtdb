@@ -18,61 +18,38 @@ impl ForkCap {
         rtdb_value::time::Interval::between(Timestamp::MIN, valid_time).ok()
     }
 
-    /// Whether an inherited event with `valid_time` overlaps this fork's valid-time cap.
-    pub fn includes_valid(self, valid_time: rtdb_value::time::Interval) -> bool {
-        self.clip(valid_time.lower().0, valid_time.upper().0).is_some()
-    }
-
-    /// Clips an inherited event's valid interval to this fork's valid-time cap, returning `None` if disjoint.
-    pub fn clip_valid_time(self, valid_time: rtdb_value::time::Interval) -> Option<rtdb_value::time::Interval> {
-        let (lower, upper) = self.clip(valid_time.lower().0, valid_time.upper().0)?;
+    /// The valid time this cap leaves an inherited row, or `None` where it hides the row ([`Self::leaves`]).
+    fn left_of(self, header: &rtdb_value::time::EventHeader) -> Option<rtdb_value::time::Interval> {
+        let position = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
+        let erase = header.op == rtdb_value::time::EventOp::Erase;
+        let valid = header.valid_time;
+        let (lower, upper) = self.leaves(erase, header.system_from, position, valid.lower().0, valid.upper().0)?;
         Some(rtdb_value::time::Interval::from_micros(lower, upper).expect("a clipped interval keeps its order"))
     }
 
     /// Clips an inherited event header against this cap's `(valid_time, system_time)` coordinates, returning `None`
     /// when hidden. Ancestral erases pass through unclipped.
     pub fn clip_header(self, mut header: rtdb_value::time::EventHeader) -> Option<rtdb_value::time::EventHeader> {
-        if self.hides(&header) {
-            return None;
-        }
-        if header.op != rtdb_value::time::EventOp::Erase {
-            header.valid_time = self.clip_valid_time(header.valid_time)?;
-        }
+        header.valid_time = self.left_of(&header)?;
         Some(header)
     }
 
     /// Clips an inherited stored event against this cap's `(valid_time, system_time)` coordinates, returning `None`
     /// when hidden. Ancestral erases pass through unclipped.
     pub fn clip_event(self, mut event: rtdb_format::event::StoredEvent) -> Option<rtdb_format::event::StoredEvent> {
-        let header = event.header();
-        if self.hides(&header) {
-            return None;
-        }
-        if header.op != rtdb_value::time::EventOp::Erase {
-            event.valid_time = self.clip_valid_time(event.valid_time)?;
-        }
+        event.valid_time = self.left_of(&event.header())?;
         Some(event)
     }
 
     /// Clips an inherited page event against this cap's `(valid_time, system_time)` coordinates, returning `None`
     /// when hidden. Ancestral erases pass through unclipped.
     pub fn clip_page_event(self, mut event: rtdb_format::event::PageEvent) -> Option<rtdb_format::event::PageEvent> {
-        let header = rtdb_format::event::EncodedEvent::header(&event);
-        if self.hides(&header) {
-            return None;
-        }
-        if header.op != rtdb_value::time::EventOp::Erase {
-            event.valid_time = self.clip_valid_time(event.valid_time)?;
-        }
+        event.valid_time = self.left_of(&rtdb_format::event::EncodedEvent::header(&event))?;
         Some(event)
     }
 
     /// An ancestral erase still applies through a fork or restore.
-    pub fn hides(self, header: &rtdb_value::time::EventHeader) -> bool {
-        let position = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
-        header.op != rtdb_value::time::EventOp::Erase
-            && (!self.includes(header.system_from, position) || !self.includes_valid(header.valid_time))
-    }
+    pub fn hides(self, header: &rtdb_value::time::EventHeader) -> bool { self.left_of(header).is_none() }
 }
 
 #[derive(Clone, Debug, PartialEq)]

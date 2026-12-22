@@ -1,8 +1,9 @@
 {
-  "summary": "The tests that let a read skip a file or a page. A historical file whose date passes the last coordinate of each version is never skipped while one of them can answer. A scan reads each page that may show a version and may hold a match or supersede one, and each page that may show a version once it reads one that shows nothing.",
+  "summary": "The tests that let a read skip a file or a page. A historical file whose date passes the last coordinate of each version is never skipped while one of them can answer. A scan reads each page that may show a version and may hold a match or supersede one, and each page that may show a version once it reads one that shows nothing. A filter finds every value that was added to it, so an erase by unit leaves no file unread that holds the unit.",
   "caller_sources": [
     "rust/crates/format/src/table_keys.rs",
-    "rust/crates/format/src/trie/metadata.rs"
+    "rust/crates/format/src/trie/metadata.rs",
+    "rust/crates/format/src/bloom.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -14,7 +15,10 @@
     "proof::reach_step::may_show": "rust/crates/format/src/trie/reach_step.rs",
     "proof::reach_step::may_supersede": "rust/crates/format/src/trie/reach_step.rs",
     "proof::dated_file::date_end": "rust/crates/format/src/dated_file.rs",
-    "proof::laws::a_skipped_file_answers_nothing": "verification/verus/dated_file/laws.rs"
+    "proof::laws::a_skipped_file_answers_nothing": "verification/verus/dated_file/laws.rs",
+    "proof::probe_step::mark_all": "rust/crates/format/src/bloom/probe_step.rs",
+    "proof::probe_step::all_marked": "rust/crates/format/src/bloom/probe_step.rs",
+    "proof::laws::an_added_value_is_found": "verification/verus/dated_file/laws.rs"
   },
   "controls": {
     "an_undated_file_is_skipped": {
@@ -109,6 +113,45 @@
           "file": "rust/crates/format/src/dated_file.rs",
           "function": "date_end",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_probe_is_not_marked": {
+      "defect": "A filter leaves out one probe of a value it was given, so an erase skips the file that holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "    while i < K {\n        marks.mark(places[i]);",
+          "replace": "    while i + 1 < K {\n        marks.mark(places[i]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "function": "mark_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_answers_no_for_a_marked_value": {
+      "defect": "A lookup asks for a place that no probe names.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "if !marks.is_marked(places[i]) { return false; }",
+          "replace": "if marks.is_marked(places[i]) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "function": "all_marked",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "function": "all_marked",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

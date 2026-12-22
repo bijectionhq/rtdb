@@ -1948,11 +1948,11 @@ fn a_horizon_rewrite_is_admitted_after_a_compaction() {
 #[test]
 fn an_indexed_tables_cap_rewrite_is_admitted_after_erasures_and_before_compactions_and_an_unindexed_one_last() {
     let mut waiting = Waiting::default();
-    offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Unindexed));
+    offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Last));
     offer(&mut waiting, record(2, None), None);
     let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
     offer(&mut waiting, Box::new(PublishRecord::fixture(&expired, Vec::new()).unwrap()), None);
-    offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Indexed));
+    offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::First));
     offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(10)));
     let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
     assert_eq!(classes, [

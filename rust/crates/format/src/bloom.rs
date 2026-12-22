@@ -6,6 +6,15 @@ use roaring::RoaringBitmap;
 use rtdb_columnar::ArrowCell;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::StatsSeed, value::Value};
 
+mod probe_step;
+
+use probe_step::{Marks, all_marked, mark_all};
+
+impl Marks for RoaringBitmap {
+    fn mark(&mut self, place: u32) { self.insert(place); }
+    fn is_marked(&self, place: u32) -> bool { self.contains(place) }
+}
+
 pub const BLOOM_BITS: u32 = 22;
 pub const BLOOM_K: u32 = 5;
 const RADIX_DIGIT_BITS: u32 = BLOOM_BITS.div_ceil(2);
@@ -50,7 +59,7 @@ impl BloomFilter {
     }
 
     pub fn insert_hashes(&mut self, hash1: i32, hash2: i32) {
-        for hash in hashes(hash1, hash2) { self.bitmap.insert(hash); }
+        mark_all(&mut self.bitmap, &hashes(hash1, hash2));
     }
 
     /// The bit positions `insert_value` sets for `value` under `seed`.
@@ -104,7 +113,7 @@ impl BloomFilter {
     }
 
     pub fn contains_positions(&self, positions: &[u32; BLOOM_K as usize]) -> bool {
-        positions.iter().all(|&position| self.bitmap.contains(position))
+        all_marked(&self.bitmap, positions)
     }
 
     pub fn contains_serialized_positions(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Result<bool> {

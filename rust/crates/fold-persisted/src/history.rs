@@ -1589,6 +1589,22 @@ mod tests {
         assert_eq!(committed.index().cut(), TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(25) });
     }
 
+    /// Every erase by unit reads a capped file of unit index entries whole. Its rows' table has a unit filter, and before any
+    /// restore no version is undone.
+    #[test]
+    fn only_a_restore_puts_the_caps_of_unit_index_entries_before_compaction() {
+        let rows = TableRef::new("app", "docs");
+        let units = rtdb_typed::seek::Index::Units.of(&rows);
+        let head = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap();
+        assert!(!head.uncaps_first(&units));
+        let restored = head.restored(RestoreRecord {
+            position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32],
+            kept: None, scope_change: None, previous_marker: None,
+        }).unwrap();
+        assert!(restored.uncaps_first(&units));
+        assert!(!restored.uncaps_first(&rows));
+    }
+
     #[test]
     fn index_head_folds_a_restore_as_the_installed_fold_does_and_snapshots_every_register() {
         let inventory = crate::catalog::roots::base_inventory();

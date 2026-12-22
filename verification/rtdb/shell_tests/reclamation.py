@@ -98,6 +98,17 @@ class ReclamationShellTests(ShellCase):
                 "        let found = content.locate(erased).await?;",
             ))
 
+    def test_a_filter_finds_what_was_added_and_a_capped_unit_file_does_not_wait(self):
+        for law, original, mutant in (
+            ("a filter adds and seeks a value at the same places",
+             "self.contains_positions(&hashes(hash1, hash2))", "self.contains_positions(&hashes(hash2, hash1))"),
+            ("after a restore the files of unit index entries are rid of their caps before compaction",
+             " || self.undid_versions() && rtdb_typed::seek::is_units(table)", ""),
+            ("the planner and the writer order a cap rewrite by one answer",
+             "if meta.uncaps_first(table) { CapRewrite::First }", "if meta.declares_accelerators(table) { CapRewrite::First }"),
+        ):
+            self.check_rejected_replacements("segment-unit-filter", law, original, (mutant,))
+
     def test_segment_purge_matches_are_shared_by_view_and_keep_section_evidence(self):
         shell = "segment-unit-filter"
         for law, original, mutants in (

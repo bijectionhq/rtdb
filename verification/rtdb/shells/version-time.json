@@ -208,7 +208,7 @@
         "rust/crates/catalog/src/trie_catalog.rs"
       ],
       "require": {
-        "a fork cap includes positioned assertions only through its time and version": "(?s)let position = header\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\);.*?header\\.op != rtdb_value::time::EventOp::Erase\\s*&& \\(!self\\.includes\\(header\\.system_from, position\\) \\|\\| !self\\.includes_valid\\(header\\.valid_time\\)\\)"
+        "a fork cap includes positioned assertions only through its time and version": "let position = header\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\);\\s+let erase = header\\.op == rtdb_value::time::EventOp::Erase;\\s+let valid = header\\.valid_time;\\s+let \\(lower, upper\\) = self\\.leaves\\(erase, header\\.system_from, position, valid\\.lower\\(\\)\\.0, valid\\.upper\\(\\)\\.0\\)\\?;"
       }
     },
     {

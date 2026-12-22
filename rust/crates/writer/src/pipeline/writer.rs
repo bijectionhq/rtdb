@@ -2673,8 +2673,8 @@ impl DerivedClass {
             Self::Erasure { deadline }
         } else if let Some(rewrite) = rewrite {
             match rewrite {
-                CapRewrite::Indexed => Self::RestoreIndexes,
-                CapRewrite::Unindexed => Self::Materialize,
+                CapRewrite::First => Self::RestoreIndexes,
+                CapRewrite::Last => Self::Materialize,
             }
         } else if publication.horizon.is_some() && publication.tail.is_none() && publication.inputs.len() == 1
             && publication.outputs.is_empty()

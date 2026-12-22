@@ -1,6 +1,6 @@
 //! `TrieKey::may_hold_at` over the date a file's key spells.
 
-use crate::dated_file::{date_end, last_end, may_hold};
+use crate::{dated_file::{date_end, last_end, may_hold}, probe_step::{Marks, all_marked, mark_all}};
 use vstd::prelude::*;
 
 verus! {
@@ -19,6 +19,15 @@ fn a_skipped_file_answers_nothing(days: Option<i64>, floor: i64) -> (reads: bool
                 ==> !(#[trigger] within(valid, system, valid_to, closed)),
 {
     may_hold(date_end(days), floor)
+}
+
+/// UNIT-FILTER-1: a filter finds a value that was added to it, whatever was in it before and whatever is added later.
+fn an_added_value_is_found<M: Marks, const K: usize>(marks: &mut M, added: &[u32; K], later: &[u32; K]) -> (found: bool)
+    ensures found,
+{
+    mark_all(marks, added);
+    mark_all(marks, later);
+    all_marked(marks, added)
 }
 
 }

@@ -4,7 +4,7 @@ Spec: [compaction.allium](../../spec/compaction.allium) · Lean namespace: `RTDB
 
 ## Scope and invariants
 
-`rtdb-maintenance` selects jobs via `available_jobs` in priority order: erasure rewrites first, then cap rewrites of indexed tables, standard L0/L1/Ln compactions, horizon rewrites, and remaining cap rewrites.
+`rtdb-maintenance` selects jobs via `available_jobs` in priority order: erasure rewrites first, then the cap rewrites that go first (`DbHead::uncaps_first`: of indexed tables, and after a restore in place of unit index entries), standard L0/L1/Ln compactions, horizon rewrites, and remaining cap rewrites.
 The history floor fold stages one replacement manifest before retiring feed edits.
 Inline runs join each original slot to its origin, sample and first displacement before sorting distinct starts.
 Packing and partial purge both emit through `from_slots`, assigning each bitmap index as the corresponding row is emitted.

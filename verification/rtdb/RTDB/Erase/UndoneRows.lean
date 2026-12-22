@@ -16,9 +16,15 @@ compared with, at or above every version of the file.
 * `every_stored_row_is_named_or_searched`: together with the entry, no stored version with a closed unit is left out.
 * `the_entry_alone_misses_an_undone_row`: the entry alone is not enough, whatever the decision finds.
 
-Premises, read in the source: a file admitted before the marker carries a cap at most the restore's (`ForkCap::tightest`), a
-merge drops what a cap hides, so a file admitted from the marker on holds no undone version, and the first and last version of
-a file bound its rows. The unit evidence of a base file has no false negative. `standing` is the seek of the postings.
+Two premises are contracts of production code. Verus `decided_once` proves `tight`, that the one cap of a file admits only what
+the restore's cap admits (`ForkCap::tightest`), and the step of `merged`, that a cap leaves nothing of a row above its cut
+(`ForkCap::leaves`, `an_undone_row_is_left_out`). `compaction_step` proves that a merge writes no row that was found hidden
+(`row_fate::judge`). So a file admitted from the marker on holds no undone version. And a unit filter has no false negative:
+Verus `dated_file` proves that a filter finds each value that was added to it (`an_added_value_is_found`).
+
+Premises, read in the source: a row above the cut carries its position, the first and last version of a file bound its rows,
+each writer of a base file adds the unit of every row it writes, and the bitmap of a filter is a set and survives its encoding.
+`standing` is the seek of the postings.
 -/
 
 namespace RTDB.Erase.UndoneRows
