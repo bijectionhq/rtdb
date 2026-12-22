@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use super::*;
 use crate::due::DueKey;
 use rtdb_row_deadlines::EventTimer;
@@ -1359,11 +1361,10 @@ fn test_lease(runner: &DueRunner) -> Arc<WorkerLease> {
 
 #[test]
 fn split_merge_and_repeated_reviews_keep_survivors_ahead_of_new_arrivals() {
-    let (_, runner) = runner(Arc::new(MockExecutor::default()));
     let roots = DueBucket::roots();
     let [left, right] = roots[0].children().unwrap();
     let mut pending = VecDeque::new();
-    let mut rotations = BTreeMap::new();
+    let mut hints = BTreeMap::new();
     let held = BTreeMap::new();
     let target = roots[15].clone();
     let parent = roots[0].clone();
@@ -1371,14 +1372,14 @@ fn split_merge_and_repeated_reviews_keep_survivors_ahead_of_new_arrivals() {
         (target.clone(), false), (target.clone(), false)];
     pending.push_back((target.clone(), false));
     for _ in 0..3 {
-        runner.review_buckets(split.clone(), &held, &mut pending, &mut rotations);
+        director::review(&held, &mut pending, &mut hints, split.clone());
         assert_eq!(pending.len(), 4);
         assert_eq!(pending.front(), Some(&(target.clone(), false)));
     }
-    rotations.insert(left, Rotation::default());
-    runner.review_buckets(vec![(parent.clone(), false), (target.clone(), false)], &held, &mut pending, &mut rotations);
+    hints.insert(left, Rotation::default());
+    director::review(&held, &mut pending, &mut hints, vec![(parent.clone(), false), (target.clone(), false)]);
     assert_eq!(pending, VecDeque::from([(target, false), (parent, false)]));
-    assert!(rotations.is_empty());
+    assert!(hints.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -1751,7 +1752,8 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
     let (shard, _, child, returned) = tokio::time::timeout(BUCKET_REVIEW_EVERY * 3,
         due.clone().serve_bucket(marker.prefix(), grant, ranges, lease, Rotation::default(), None)
     ).await.unwrap();
-    let mut parked = BTreeMap::from([(shard, child.unwrap())]);
+    let parked = Parked::default();
+    parked.park(shard, child.unwrap());
     drop(returned);
     assert_eq!(due.capacity.available_permits(), 1);
     assert_eq!(due.director.available_permits(), 0);
@@ -1762,8 +1764,8 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
         }
     }).await.unwrap();
     assert_eq!(due.promotions.available_permits(), 0);
-    Standby::reap(&mut parked).await;
-    assert!(parked.is_empty());
+    parked.reap_through(std::future::ready(())).await;
+    assert!(parked.children.lock().is_empty());
     assert_eq!(due.promotions.available_permits(), 1);
 }
 

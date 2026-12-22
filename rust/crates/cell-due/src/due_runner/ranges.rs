@@ -3,35 +3,6 @@
 use super::*;
 
 impl DueRunner {
-    /// Revoke admission, never outstanding fires, on a rank or split change.
-    pub(super) fn review_buckets(
-        &self, shards: Vec<(DueBucket, bool)>, held: &BTreeMap<DueBucket, HeldBucket>,
-        pending: &mut VecDeque<(DueBucket, bool)>, rotations: &mut BTreeMap<DueBucket, Rotation>,
-    ) {
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let mut owned: BTreeMap<DueBucket, bool> = shards
-            .into_iter()
-            .filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))
-            .collect();
-        for (shard, bucket) in held {
-            if owned.remove(shard) != Some(bucket.grant.split) {
-                bucket.grant.stop.cancel();
-            }
-        }
-        rotations.retain(|shard, _| owned.contains_key(shard));
-        // Keep surviving nominations in FIFO order. A split updates permission
-        // in place. Removed children cannot survive as queued duplicates.
-        pending.retain_mut(|(shard, split)| {
-            let Some(current) = owned.remove(shard) else { return false };
-            *split = current;
-            true
-        });
-        pending.extend(owned);
-        if pending.capacity() > pending.len().max(PROCESS_LIMIT).saturating_mul(2) {
-            pending.shrink_to_fit();
-        }
-    }
-
     /// Return the exact child to the director even on revocation. A later
     /// acquisition takes it back before subscribing or scanning from page one.
     pub(super) async fn serve_bucket(

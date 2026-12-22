@@ -1160,12 +1160,15 @@ Concurrent calls on that runner queue at one director permit, also retained by i
 Across all runners in the process, `direct` uses separate FIFO semaphores for 64 directory cycles, 64 scanner slots and 64 promoted fires.
 The worker budget accommodates four unsplit 16-root inventories, with larger inventories sharing turns.
 These limits leave the standard sixteen wake permits per runner unchanged.
+`Director` (`due_runner/director.rs`) decides which shards are read, waited for, served and revoked, `DirectorDesk` carries that out, and `rtdb_effects::actor::drive` is their loop.
 One outstanding directory future reads revisions then topology, independently of local parks, worker joins and one persistent worker acquisition.
+A review that falls due during a read starts one more read after it.
 A slow cycle cannot indefinitely overtake a ready join or consume a worker slot.
 It can prevent discovery of new work, including re-entry of a worker that yielded.
 A failed topology read leaves the previous queue intact.
 
-`review_buckets` filters the observed map by rank, cancels changed grants, and removes every held prefix before updating pending work.
+A directory read answers the observed map filtered by rank, and `review` names the changed grants to cancel and removes every held prefix before updating pending work.
+A worker that returned but was not joined when a review was taken up still holds its prefix, which then waits for the next review.
 A draining parent and two admitted children therefore cost three slots even if the parent later merges them.
 A grant is single-use.
 Review cannot renew a draining worker in place, even when rank returns before join.
@@ -1219,9 +1222,9 @@ A join carries forward the last selected fire and announcement keys so rotating 
 These are hints until rank or topology loss, never authority to skip listing or claim validation.
 
 `serve_bucket` returns the exact standby with the scanner result.
-The director parks it by prefix until join or transfers it to the next scanner for that prefix.
+`Parked` keeps it by prefix until join or gives it to the next scanner for that prefix.
 Rank loss and pruning hints never prune live children.
-The director polls at most 64 parked handles per turn, independently of directory reads.
+`Parked::reap_through` polls at most 64 parked handles, independently of directory reads.
 After five seconds with empty standby the same unfinished foreground races a queued promotion acquisition.
 A foreground return withdraws the acquisition.
 With an occupied standby the foreground races its join followed by a fresh FIFO acquisition.
@@ -1236,7 +1239,7 @@ A return can mean stale selection, refusal or failed settlement.
 Neither release nor a keeper wake acknowledges collection.
 
 One foreground per scanner plus one child per promotion gives at most 128 unfinished local fires across all directors.
-The held entry, worker and successful worker result share the scanner charge.
+The future that joins a worker, the worker and its successful result share the scanner charge.
 The promoted future retains the director and shares a separate charge with its handle through join, including completed unjoined tasks.
 Normal shutdown stops admission, cancels grants and joins workers and parked children alongside outstanding directory I/O without a deadline.
 A forced task drop aborts local children asynchronously.

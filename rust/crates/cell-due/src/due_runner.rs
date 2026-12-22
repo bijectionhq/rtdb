@@ -17,7 +17,7 @@
 //!   by this runner before handing bare [`PendingRelease`] to pass F's core dispatch, X7-r'),
 
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,9 +25,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures::{StreamExt, stream::{self, FuturesUnordered}};
+use futures::{FutureExt, StreamExt, future::{self, BoxFuture}, stream};
 use parking_lot::Mutex;
-use rtdb_effects::actor::run_passes;
+use rtdb_effects::actor::{drive, run_passes};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::{Anomaly, Result};
@@ -46,7 +46,9 @@ use crate::due_queue::{Attempt, DueKind, DueMarker, QueueScan, DueBucket, DueWor
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords, DueItemState};
 use crate::due_store::DueStore;
+use director::{Director, DirectorNews, DirectorStart};
 
+mod director;
 mod firing;
 mod ranges;
 pub mod row_deadlines;
@@ -543,17 +545,54 @@ impl Standby {
             None => std::future::pending().await,
         }
     }
+}
 
-    async fn reap(parked: &mut BTreeMap<DueBucket, Self>) {
-        let shard = std::future::poll_fn(|cx| {
-            for (shard, child) in parked.iter_mut() {
-                if child.task.poll_join_next(cx).is_ready() {
-                    return std::task::Poll::Ready(shard.clone());
+/// The children whose worker returned before they ended. Each keeps its charge until it is joined here or a next worker
+/// of its shard takes it back.
+#[derive(Default)]
+struct Parked {
+    children: Mutex<BTreeMap<DueBucket, Standby>>,
+    parked: Notify,
+}
+
+impl Parked {
+    fn park(&self, shard: DueBucket, child: Standby) {
+        self.children.lock().insert(shard, child);
+        self.parked.notify_one();
+    }
+
+    fn take(&self, shard: &DueBucket) -> Option<Standby> { self.children.lock().remove(shard) }
+
+    /// Joins one parked child that ended.
+    async fn reap(&self) {
+        std::future::poll_fn(|cx| {
+            let mut children = self.children.lock();
+            let ended = children.iter_mut()
+                .find_map(|(shard, child)| child.task.poll_join_next(cx).is_ready().then(|| shard.clone()));
+            match ended {
+                Some(shard) => {
+                    children.remove(&shard);
+                    std::task::Poll::Ready(())
                 }
+                None => std::task::Poll::Pending,
             }
-            std::task::Poll::Pending
         }).await;
-        parked.remove(&shard);
+    }
+
+    /// Runs `parking`, which parks and takes back, and joins every child that ends. Returns when `parking` has ended and
+    /// no child is left.
+    async fn reap_through(&self, parking: impl Future<Output = ()>) {
+        let mut parking = std::pin::pin!(parking);
+        let mut parks = true;
+        while parks || !self.children.lock().is_empty() {
+            tokio::select! {
+                biased;
+                () = &mut parking, if parks => parks = false,
+                () = self.reap() => (),
+                // The new child has no waker of this task yet.
+                () = self.parked.notified() => (),
+            }
+        }
     }
 }
 
@@ -570,17 +609,129 @@ struct WorkerLease {
     _slot: tokio::sync::OwnedSemaphorePermit,
 }
 
-/// Keep the worker indexed through rank loss until its join, including any draining fire.
-struct HeldBucket {
-    grant: BucketGrant,
-    task: tokio::task::Id,
-    _lease: Arc<WorkerLease>,
-}
-
 #[derive(Clone)]
 struct BucketGrant {
     split: bool,
     stop: CancellationToken,
+}
+
+type Slot = tokio::sync::OwnedSemaphorePermit;
+
+/// Carries out what the [`Director`] of one run decides, and holds what a decision does not depend on.
+struct DirectorDesk<'a> {
+    runner: &'a Arc<DueRunner>,
+    cancellation: &'a CancellationToken,
+    director: Arc<tokio::sync::OwnedSemaphorePermit>,
+    review_ranges: watch::Sender<RangeRevisions>,
+    range_tag: Mutex<Option<rtdb_blob::Tag>>,
+    /// Cancelled to withdraw the wait for a process slot.
+    waiting: Mutex<CancellationToken>,
+    /// The stop of each running worker.
+    grants: Mutex<BTreeMap<DueBucket, CancellationToken>>,
+    parked: Parked,
+}
+
+impl DirectorDesk<'_> {
+    /// The tokens change here, before the future is polled, so a revocation finds the grant of every earlier start.
+    fn carry_out(&self, start: DirectorStart<DueBucket, Rotation, Slot>) -> BoxFuture<'_, DirectorNews<DueBucket, Rotation, Slot>> {
+        match start {
+            DirectorStart::Read => self.read().map(DirectorNews::Listed).boxed(),
+            DirectorStart::Admit => {
+                let withdrawn = self.cancellation.child_token();
+                *self.waiting.lock() = withdrawn.clone();
+                self.admit(withdrawn).boxed()
+            }
+            DirectorStart::Withdraw => {
+                self.waiting.lock().cancel();
+                future::ready(DirectorNews::Carried).boxed()
+            }
+            DirectorStart::Revoke(shard) => {
+                if let Some(stop) = self.grants.lock().get(&shard) { stop.cancel(); }
+                future::ready(DirectorNews::Carried).boxed()
+            }
+            DirectorStart::Serve { shard, split, slot, hints } => {
+                let grant = BucketGrant { split, stop: self.cancellation.child_token() };
+                self.grants.lock().insert(shard.clone(), grant.stop.clone());
+                async move {
+                    let hints = self.serve(&shard, grant, slot, hints).await;
+                    self.grants.lock().remove(&shard);
+                    DirectorNews::Returned { shard, hints }
+                }.boxed()
+            }
+        }
+    }
+
+    /// Reads the range revisions and then the shards, and answers the shards that this node owns. A read that started goes
+    /// on to its end through a cancellation.
+    async fn read(&self) -> Option<Vec<(DueBucket, bool)>> {
+        let runner = self.runner;
+        let _read = tokio::select! {
+            biased;
+            _ = self.cancellation.cancelled() => return None,
+            permit = DIRECTORY_READS.acquire() => permit.expect("directory capacity open"),
+        };
+        let timers = runner.registers.timers();
+        let known = self.range_tag.lock().clone();
+        let revisions = timers.range_revisions(&runner.pool, known.as_ref()).await;
+        if self.cancellation.is_cancelled() { return None; }
+        let shards = timers.buckets(&runner.pool).await;
+        match revisions {
+            Ok(RegisterRead::Changed(observed)) => {
+                *self.range_tag.lock() = Some(observed.tag);
+                self.review_ranges.send_replace(observed.value);
+            }
+            Ok(RegisterRead::Missing) => {
+                if self.range_tag.lock().take().is_some() { self.review_ranges.send_replace(RangeRevisions::new()); }
+            }
+            Ok(RegisterRead::Unchanged) => {}
+            Err(error) => tracing::warn!(pool = %runner.pool, code = %error.code, "Could not read the due range directory"),
+        }
+        match shards {
+            Ok(shards) => {
+                let now = rtdb_cell_records::timing::wall_millis(runner.wall.as_ref());
+                Some(shards.into_iter().filter(|(shard, _)| runner.ownership.owns(&shard.rank_key(&runner.pool), now)).collect())
+            }
+            Err(error) => {
+                tracing::warn!(code = %error.code.name, "Could not read the due queue's shards");
+                None
+            }
+        }
+    }
+
+    /// Waits for one process slot. The wait keeps its FIFO position until `withdrawn`.
+    async fn admit(&self, withdrawn: CancellationToken) -> DirectorNews<DueBucket, Rotation, Slot> {
+        tokio::select! {
+            biased;
+            _ = withdrawn.cancelled() => DirectorNews::Withdrawn,
+            slot = Arc::clone(&self.runner.capacity).acquire_owned() => {
+                self.runner.observe_delivery(&self.runner.capacity);
+                DirectorNews::Admitted(slot.expect("worker capacity open"))
+            }
+        }
+    }
+
+    /// Runs one worker of `shard` to its join and parks the child that it leaves. The slot is held until then, whether or
+    /// not the worker panics.
+    async fn serve(&self, shard: &DueBucket, grant: BucketGrant, slot: Slot, hints: Rotation) -> Rotation {
+        let runner = self.runner;
+        let now = rtdb_cell_records::timing::wall_millis(runner.wall.as_ref());
+        if !runner.ownership.owns(&shard.rank_key(&runner.pool), now) { return hints; }
+        let lease = Arc::new(WorkerLease { _director: Arc::clone(&self.director), _slot: slot });
+        let mut worker = JoinSet::new();
+        worker.spawn(Arc::clone(runner).serve_bucket(
+            shard.clone(), grant, self.review_ranges.subscribe(), Arc::clone(&lease), hints, self.parked.take(shard),
+        ));
+        match worker.join_next().await.expect("one worker") {
+            Ok((shard, hints, standby, _lease)) => {
+                if let Some(child) = standby { self.parked.park(shard, child); }
+                hints
+            }
+            Err(error) => {
+                tracing::error!(panicked = error.is_panic(), "A due shard worker failed");
+                Rotation::default()
+            }
+        }
+    }
 }
 
 impl DueRunner {
@@ -739,121 +890,21 @@ impl DueRunner {
     ) {
         let mut review = tokio::time::interval(BUCKET_REVIEW_EVERY);
         review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let (review_ranges, _) = watch::channel(RangeRevisions::new());
-        let mut range_tag: Option<rtdb_blob::Tag> = None;
-        let mut held: BTreeMap<DueBucket, HeldBucket> = BTreeMap::new();
-        let mut pending = VecDeque::new();
-        let mut rotations = BTreeMap::new();
-        let mut parked = BTreeMap::new();
-        let mut workers = JoinSet::<(DueBucket, Rotation, Option<Standby>, Arc<WorkerLease>)>::new();
-        // Keep both futures across unrelated events. Recreating acquire loses FIFO position.
-        let mut reads = FuturesUnordered::new();
-        let mut admission = FuturesUnordered::new();
-        let mut start_review = false;
-        loop {
-            if start_review {
-                start_review = false;
-                let known = range_tag.clone();
-                reads.push(async move {
-                    let _read = tokio::select! {
-                        biased;
-                        _ = cancellation.cancelled() => return None,
-                        permit = DIRECTORY_READS.acquire() => permit.expect("directory capacity open"),
-                    };
-                    let timers = self.registers.timers();
-                    let revisions = timers.range_revisions(&self.pool, known.as_ref()).await;
-                    if cancellation.is_cancelled() { return None; }
-                    Some((revisions, timers.buckets(&self.pool).await))
-                });
-            }
-            if pending.is_empty() {
-                if !admission.is_empty() { admission.clear(); }
-            } else if admission.is_empty() {
-                admission.push(Arc::clone(&self.capacity).acquire_owned());
-            }
+        let news = stream::unfold(review, |mut review| async move {
             tokio::select! {
                 biased;
-                _ = cancellation.cancelled() => break,
-                Some(ended) = workers.join_next(), if !workers.is_empty() => {
-                    match ended {
-                        Ok((shard, rotation, standby, _lease)) => {
-                            if let Some(child) = standby {
-                                parked.insert(shard.clone(), child);
-                            }
-                            held.remove(&shard);
-                            rotations.insert(shard, rotation);
-                        }
-                        Err(error) => {
-                            tracing::error!(panicked = error.is_panic(), "A due shard worker failed");
-                            held.retain(|_, bucket| bucket.task != error.id());
-                        }
-                    }
-                }
-                () = Standby::reap(&mut parked) => (),
-                Some(slot) = admission.next(), if !admission.is_empty() => {
-                    self.observe_delivery(&self.capacity);
-                    let (shard, split): (DueBucket, bool) = pending.pop_front().expect("pending admission");
-                    let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                    if !self.ownership.owns(&shard.rank_key(&self.pool), now) { continue; }
-                    let lease = Arc::new(WorkerLease {
-                        _director: Arc::clone(&director), _slot: slot.expect("worker capacity open"),
-                    });
-                    let grant = BucketGrant { split, stop: cancellation.child_token() };
-                    let task = workers.spawn(Arc::clone(self).serve_bucket(
-                        shard.clone(), grant.clone(), review_ranges.subscribe(), Arc::clone(&lease),
-                        rotations.remove(&shard).unwrap_or_default(), parked.remove(&shard),
-                    ));
-                    held.insert(shard, HeldBucket { grant, task: task.id(), _lease: lease });
-                }
-                Some(Some((revisions, shards))) = reads.next(), if !reads.is_empty() => {
-                    match revisions {
-                        Ok(RegisterRead::Changed(observed)) => {
-                            range_tag = Some(observed.tag);
-                            review_ranges.send_replace(observed.value);
-                        }
-                        Ok(RegisterRead::Missing) if range_tag.take().is_some() => {
-                            review_ranges.send_replace(RangeRevisions::new());
-                        }
-                        Ok(RegisterRead::Missing | RegisterRead::Unchanged) => {}
-                        Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "Could not read the due range directory"),
-                    }
-                    match shards {
-                        Ok(shards) => self.review_buckets(shards, &held, &mut pending, &mut rotations),
-                        Err(error) => tracing::warn!(code = %error.code.name, "Could not read the due queue's shards"),
-                    }
-                }
-                _ = async {
-                    tokio::select! {
-                        biased;
-                        _ = review.tick() => (),
-                        _ = self.registers.timer_notices().topology().notified() => (),
-                    }
-                }, if reads.is_empty() => {
-                    start_review = true;
-                }
+                _ = review.tick() => (),
+                _ = self.registers.timer_notices().topology().notified() => (),
             }
-        }
-        drop(admission);
-        drop(held);
-        drop(pending);
-        drop(rotations);
-        // Keep polling a started directory read even while workers drain.
-        futures::join!(
-            async {
-                while !workers.is_empty() || !parked.is_empty() {
-                    tokio::select! {
-                        biased;
-                        result = workers.join_next(), if !workers.is_empty() => {
-                            if let Some(Ok((shard, _, Some(child), _))) = result {
-                                parked.insert(shard, child);
-                            }
-                        }
-                        () = Standby::reap(&mut parked) => (),
-                    }
-                }
-            },
-            async { let _ = reads.next().await; },
-        );
+            Some((DirectorNews::Review, review))
+        }).take_until(cancellation.cancelled()).chain(stream::once(future::ready(DirectorNews::Stop)));
+        let desk = DirectorDesk {
+            runner: self, cancellation, director, review_ranges: watch::channel(RangeRevisions::new()).0,
+            range_tag: Mutex::default(), waiting: Mutex::default(), grants: Mutex::default(), parked: Parked::default(),
+        };
+        desk.parked.reap_through(async {
+            drive(Director::new(), news, |start| desk.carry_out(start)).await;
+        }).await;
     }
 
     /// Sleeps until the wall-clock instant `at`, or forever when nothing is due.

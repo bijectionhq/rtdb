@@ -1,0 +1,404 @@
+//! Which due shards a node serves: when the directory is read, which shard waits for a process slot, and which worker is
+//! revoked.
+//!
+//! One directory read runs at a time, and what asks for one meanwhile is answered by the next. One wait for a process slot
+//! runs while a shard is pending, and it is withdrawn when none is. A shard has one worker from the slot it was given
+//! until that worker returned: a revoked worker keeps its shard, so no second one starts beside a fire that still drains.
+//! After a stop nothing is read, waited for or served anew.
+//!
+//! `verification/verus/due_director` proves those counts. [`review`] is outside that proof and has no contract there: the
+//! step checks again that a shard is free before it serves it. `verification/tla/Director` checks that an owned shard keeps
+//! being served and that a stop drains, over the transitions that this file is run for.
+
+#![allow(unexpected_cfgs)]
+
+use std::collections::{BTreeMap, VecDeque};
+
+use rtdb_effects::actor::{contract::ActorCore, passes::{PassNews, Passes}};
+#[cfg(verus_keep_ghost)]
+use rtdb_effects::actor::contract::Law;
+#[cfg(verus_keep_ghost)]
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, multiset::Multiset, prelude::*, std_specs::btree::*};
+
+/// The wait for a process slot.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+enum Admission {
+    Idle,
+    Waiting,
+    /// Its withdrawal started, and its answer is still to come.
+    Withdrawing,
+}
+
+/// `K` names a shard, and `H` is what its last worker leaves for its next one.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+pub(super) struct Director<K, H> {
+    reads: Passes,
+    admission: Admission,
+    /// The shards with a worker, revoked or not, and whether each was given out as one that may split.
+    held: BTreeMap<K, bool>,
+    /// The owned shards without a worker, in the order in which they get one.
+    pending: VecDeque<(K, bool)>,
+    hints: BTreeMap<K, H>,
+}
+
+/// `S` is a process slot.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+pub(super) enum DirectorNews<K, H, S> {
+    /// It is time to read the directory.
+    Review,
+    /// The directory read ended with the shards that this node owns, or without an answer.
+    Listed(Option<Vec<(K, bool)>>),
+    Admitted(S),
+    /// The wait for a slot ended without one.
+    Withdrawn,
+    /// The worker of `shard` ended, however it did.
+    Returned { shard: K, hints: H },
+    /// A withdrawal or a revocation was carried out.
+    Carried,
+    Stop,
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub(super) enum DirectorStart<K, H, S> {
+    Read,
+    Admit,
+    Withdraw,
+    Serve { shard: K, split: bool, slot: S, hints: H },
+    /// Tell the worker of the shard to start no further fire.
+    Revoke(K),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    broadcast use {
+        vstd::multiset::group_multiset_axioms, vstd::seq_lib::group_to_multiset_ensures,
+        lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq, lemma_btree_map_remove_ensures_if_obeys_cmp_concrete_eq,
+        lemma_btree_map_contains_key_ensures_if_obeys_cmp_concrete_eq,
+    };
+
+    /// The premise about the type of a shard's name: its order is a total order whose equality is equality, and a clone is
+    /// equal to what it was cloned from.
+    pub(super) open spec fn named<K: Ord + Clone>() -> bool {
+        &&& obeys_cmp::<K>()
+        &&& obeys_cmp_concrete_eq::<K>()
+        &&& forall|a: K, b: K| #[trigger] cloned(a, b) ==> a == b
+    }
+
+    pub(super) open spec fn one(is: bool) -> int { if is { 1 } else { 0 } }
+
+    /// How many of `effects` are of the kind `f`.
+    pub(super) open spec fn tally<E>(effects: Multiset<E>, f: spec_fn(E) -> bool) -> int { effects.filter(f).len() as int }
+
+    pub(super) open spec fn reads<K, H, S>() -> spec_fn(DirectorStart<K, H, S>) -> bool {
+        |e: DirectorStart<K, H, S>| e is Read
+    }
+
+    pub(super) open spec fn admits<K, H, S>() -> spec_fn(DirectorStart<K, H, S>) -> bool {
+        |e: DirectorStart<K, H, S>| e is Admit
+    }
+
+    pub(super) open spec fn serves<K, H, S>(k: K) -> spec_fn(DirectorStart<K, H, S>) -> bool {
+        |e: DirectorStart<K, H, S>| e matches DirectorStart::Serve { shard, .. } && shard == k
+    }
+
+    pub(super) open spec fn returns<K, H, S>(message: DirectorNews<K, H, S>, k: K) -> bool {
+        message matches DirectorNews::Returned { shard, .. } && shard == k
+    }
+
+    broadcast proof fn tally_of_none<E>(f: spec_fn(E) -> bool)
+        ensures #[trigger] tally(Seq::<E>::empty().to_multiset(), f) == 0,
+    {
+        assert(Seq::<E>::empty().to_multiset().len() == 0);
+        assert(Seq::<E>::empty().to_multiset().filter(f) =~= Multiset::empty()) by {
+            assert forall|e: E| Seq::<E>::empty().to_multiset().filter(f).count(e) == 0 by {
+                assert(Seq::<E>::empty().to_multiset().count(e) <= Seq::<E>::empty().to_multiset().len());
+            }
+        }
+    }
+
+    broadcast proof fn tally_of_sum<E>(a: Multiset<E>, b: Multiset<E>, f: spec_fn(E) -> bool)
+        ensures #[trigger] tally(a.add(b), f) == tally(a, f) + tally(b, f),
+    {
+        assert(a.add(b).filter(f) =~= a.filter(f).add(b.filter(f)));
+    }
+
+    proof fn tally_without<E>(a: Multiset<E>, e: E, f: spec_fn(E) -> bool)
+        requires a.count(e) > 0,
+        ensures tally(a.remove(e), f) == tally(a, f) - one(f(e)),
+    {
+        if f(e) {
+            assert(a.remove(e).filter(f) =~= a.filter(f).remove(e));
+            assert(Multiset::singleton(e).subset_of(a.filter(f)));
+        } else {
+            assert(a.remove(e).filter(f) =~= a.filter(f));
+        }
+    }
+
+    broadcast proof fn tally_of_push<E>(s: Seq<E>, e: E, f: spec_fn(E) -> bool)
+        ensures #[trigger] tally(s.push(e).to_multiset(), f) == tally(s.to_multiset(), f) + one(f(e)),
+    {
+        assert(s.push(e).to_multiset() =~= s.to_multiset().insert(e));
+        let m = s.to_multiset().insert(e);
+        assert(m.count(e) > 0);
+        tally_without(m, e, f);
+        assert(m.remove(e) =~= s.to_multiset());
+    }
+
+    impl<K: Ord + Clone, H> Director<K, H> {
+        pub(super) closed spec fn sound(&self) -> bool {
+            &&& named::<K>()
+            &&& btree_map_inv(&self.held)
+            &&& self.reads.ending() ==> self.pending@.len() == 0
+        }
+
+        pub(super) closed spec fn at_first(&self) -> bool {
+            self.reads.runs() == 0 && self.admission is Idle && self.held@ == Map::<K, bool>::empty()
+        }
+
+        /// What is known of the state when `message` answers a running effect.
+        pub(super) closed spec fn expects<S>(&self, message: DirectorNews<K, H, S>) -> bool {
+            &&& message is Listed ==> self.reads.runs() == 1
+            &&& message is Admitted || message is Withdrawn ==> !(self.admission is Idle)
+            &&& message matches DirectorNews::Returned { shard, .. } ==> self.held@.contains_key(shard)
+        }
+
+        /// `started` and the answer in `message` make up the difference between the two states.
+        pub(super) closed spec fn balances<S>(
+            &self, message: DirectorNews<K, H, S>, after: &Self, started: Multiset<DirectorStart<K, H, S>>,
+        ) -> bool {
+            &&& after.reads.runs() == self.reads.runs() - one(message is Listed) + tally(started, reads())
+            &&& one(!(after.admission is Idle))
+                == one(!(self.admission is Idle)) - one(message is Admitted || message is Withdrawn) + tally(started, admits())
+            &&& forall|k: K| tally(started, #[trigger] serves(k))
+                == one(after.held@.contains_key(k)) - one(self.held@.contains_key(k)) + one(returns(message, k))
+        }
+    }
+
+    impl<K: Ord + Clone, H: Default, S> Law<DirectorNews<K, H, S>, DirectorStart<K, H, S>> for Director<K, H> {
+        closed spec fn holds(&self, running: Multiset<DirectorStart<K, H, S>>) -> bool {
+            &&& self.sound()
+            &&& tally(running, reads()) == self.reads.runs()
+            &&& tally(running, admits()) == one(!(self.admission is Idle))
+            &&& forall|k: K| tally(running, #[trigger] serves(k)) == one(self.held@.contains_key(k))
+        }
+
+        closed spec fn arrives(message: DirectorNews<K, H, S>) -> bool { message is Review || message is Stop }
+
+        closed spec fn answers(effect: DirectorStart<K, H, S>, message: DirectorNews<K, H, S>) -> bool {
+            match effect {
+                DirectorStart::Read => message is Listed,
+                DirectorStart::Admit => message is Admitted || message is Withdrawn,
+                DirectorStart::Withdraw | DirectorStart::Revoke(_) => message is Carried,
+                DirectorStart::Serve { shard, .. } => returns(message, shard),
+            }
+        }
+    }
+
+    pub(super) proof fn nothing_runs_at_first<K: Ord + Clone, H: Default, S>(director: &Director<K, H>)
+        requires director.sound(), director.at_first(),
+        ensures <Director<K, H> as Law<DirectorNews<K, H, S>, DirectorStart<K, H, S>>>::holds(director, Multiset::empty()),
+    {
+        assert forall|f: spec_fn(DirectorStart<K, H, S>) -> bool| #[trigger] tally(Multiset::empty(), f) == 0 by {
+            assert(Multiset::<DirectorStart<K, H, S>>::empty().filter(f) =~= Multiset::empty());
+        }
+    }
+
+    /// What the invariant is for: one directory read, one wait for a slot and one worker for each shard at a time.
+    pub(super) proof fn one_of_each<K: Ord + Clone, H: Default, S>(
+        director: &Director<K, H>, running: Multiset<DirectorStart<K, H, S>>,
+    )
+        requires director.holds(running),
+        ensures
+            tally(running, reads()) <= 1,
+            tally(running, admits()) <= 1,
+            forall|k: K| tally(running, #[trigger] serves(k)) <= 1,
+    {
+    }
+}
+
+/// Takes up the shards that this node owns now, and answers the held ones whose grant they do not match any more.
+///
+/// A pending shard keeps its place and takes the split bit that was read. A new or returning one goes behind it.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verifier::external_body)]
+pub(super) fn review<K: Ord + Clone, H>(
+    held: &BTreeMap<K, bool>, pending: &mut VecDeque<(K, bool)>, hints: &mut BTreeMap<K, H>, listed: Vec<(K, bool)>,
+) -> Vec<K> {
+    // As many entries as a process has slots are worth keeping room for.
+    const ROOM: usize = 64;
+    let mut owned: BTreeMap<K, bool> = listed.into_iter().collect();
+    let mut revoked = Vec::new();
+    for (shard, split) in held {
+        if owned.remove(shard) != Some(*split) {
+            revoked.push(shard.clone());
+        }
+    }
+    hints.retain(|shard, _| owned.contains_key(shard));
+    pending.retain_mut(|(shard, split)| {
+        let Some(current) = owned.remove(shard) else { return false };
+        *split = current;
+        true
+    });
+    pending.extend(owned);
+    pending.shrink_to(pending.len().max(ROOM).saturating_mul(2));
+    revoked
+}
+
+/// A directory read where one starts, and then a revocation of each shard.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        tally(out@.to_multiset(), reads()) == one(read),
+        tally(out@.to_multiset(), admits()) == 0,
+        forall|k: K| tally(out@.to_multiset(), #[trigger] serves(k)) == 0,
+))]
+fn starts<K, H, S>(read: bool, revoked: Vec<K>) -> Vec<DirectorStart<K, H, S>> {
+    #[cfg(verus_keep_ghost)]
+    proof! { broadcast use {tally_of_none, tally_of_push}; }
+    let mut revoked = revoked;
+    let mut started = Vec::new();
+    if read {
+        started.push(DirectorStart::Read);
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            tally(started@.to_multiset(), reads()) == one(read),
+            tally(started@.to_multiset(), admits()) == 0,
+            forall|k: K| tally(started@.to_multiset(), #[trigger] serves(k)) == 0,
+        decreases revoked.len(),
+    ))]
+    while !revoked.is_empty() {
+        #[cfg(verus_keep_ghost)]
+        proof! { broadcast use tally_of_push; }
+        let shard = revoked.pop().unwrap();
+        started.push(DirectorStart::Revoke(shard));
+    }
+    started
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<K: Ord + Clone, H: Default> Director<K, H> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            named::<K>() ==> out.sound(),
+            out.at_first(),
+    ))]
+    pub(super) fn new() -> Self {
+        Self {
+            reads: Passes::Resting, admission: Admission::Idle,
+            held: BTreeMap::new(), pending: VecDeque::new(), hints: BTreeMap::new(),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            self.sound() && self.expects(message)
+                ==> out.0.sound() && self.balances(message, &out.0, out.1@.to_multiset()),
+            self.sound() && self.reads.ending() ==> out.0.reads.ending(),
+    ))]
+    fn told<S>(self, message: DirectorNews<K, H, S>) -> (Self, Vec<DirectorStart<K, H, S>>) {
+        #[cfg(verus_keep_ghost)]
+        proof! { broadcast use {tally_of_none, tally_of_push}; }
+        let Self { mut reads, mut admission, mut held, mut pending, mut hints } = self;
+        let mut started = Vec::new();
+        match message {
+            DirectorNews::Review => {
+                let (next, read) = reads.turn(PassNews::Due);
+                reads = next;
+                started = starts(read, Vec::new());
+            }
+            DirectorNews::Listed(listed) => {
+                let (next, read) = reads.turn(PassNews::Ended);
+                reads = next;
+                let mut revoked = Vec::new();
+                if !reads.is_ending() {
+                    if let Some(listed) = listed {
+                        revoked = review(&held, &mut pending, &mut hints, listed);
+                    }
+                }
+                started = starts(read, revoked);
+            }
+            DirectorNews::Admitted(slot) => {
+                admission = Admission::Idle;
+                if let Some((shard, split)) = pending.pop_front() {
+                    if !held.contains_key(&shard) {
+                        let hints = hints.remove(&shard).unwrap_or_default();
+                        let name = shard.clone();
+                        #[cfg(verus_keep_ghost)]
+                        proof! { if named::<K>() { assert(cloned(shard, name)); } }
+                        held.insert(name, split);
+                        started.push(DirectorStart::Serve { shard, split, slot, hints });
+                    }
+                }
+            }
+            DirectorNews::Withdrawn => admission = Admission::Idle,
+            DirectorNews::Returned { shard, hints: left } => {
+                held.remove(&shard);
+                hints.insert(shard, left);
+            }
+            DirectorNews::Carried => {}
+            DirectorNews::Stop => {
+                let (next, _) = reads.turn(PassNews::Stop);
+                reads = next;
+                pending.clear();
+            }
+        }
+        #[allow(clippy::len_zero)]
+        let wanted = pending.len() != 0;
+        admission = match (admission, wanted) {
+            (Admission::Idle, true) => {
+                started.push(DirectorStart::Admit);
+                Admission::Waiting
+            }
+            (Admission::Waiting, false) => {
+                started.push(DirectorStart::Withdraw);
+                Admission::Withdrawing
+            }
+            (Admission::Idle, false) => Admission::Idle,
+            (Admission::Waiting, true) => Admission::Waiting,
+            (Admission::Withdrawing, _) => Admission::Withdrawing,
+        };
+        (Self { reads, admission, held, pending, hints }, started)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<K: Ord + Clone, H: Default, S> ActorCore<DirectorNews<K, H, S>, DirectorStart<K, H, S>> for Director<K, H> {
+    fn step(self, message: DirectorNews<K, H, S>) -> (Self, Vec<DirectorStart<K, H, S>>) {
+        let out = self.told(message);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            broadcast use tally_of_sum;
+            let started = out.1@.to_multiset();
+            assert forall|running: Multiset<DirectorStart<K, H, S>>|
+                #[trigger] self.holds(running) && Self::arrives(message) implies out.0.holds(running.add(started)) by {
+                assert(self.expects(message));
+                assert forall|k: K| tally(running.add(started), #[trigger] serves(k)) == one(out.0.held@.contains_key(k)) by {
+                    assert(tally(running, serves(k)) == one(self.held@.contains_key(k)));
+                }
+            }
+            assert forall|running: Multiset<DirectorStart<K, H, S>>, done: DirectorStart<K, H, S>|
+                #[trigger] self.holds(running) && running.count(done) > 0 && #[trigger] Self::answers(done, message)
+                implies out.0.holds(running.remove(done).add(started)) by {
+                tally_without(running, done, reads());
+                tally_without(running, done, admits());
+                match message {
+                    DirectorNews::Returned { shard, .. } => {
+                        tally_without(running, done, serves(shard));
+                        assert(tally(running, serves(shard)) == one(self.held@.contains_key(shard)));
+                    }
+                    _ => {}
+                }
+                assert(self.expects(message));
+                assert forall|k: K| tally(running.remove(done).add(started), #[trigger] serves(k))
+                    == one(out.0.held@.contains_key(k)) by {
+                    tally_without(running, done, serves(k));
+                    assert(tally(running, serves(k)) == one(self.held@.contains_key(k)));
+                }
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests;

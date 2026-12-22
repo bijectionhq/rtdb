@@ -72,7 +72,16 @@ verus! {
 }
 
 impl Passes {
-    /// The next state, and whether a pass starts.
+    /// Whether a stop was told: no pass starts any more.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ending()))]
+    pub fn is_ending(&self) -> bool {
+        match self {
+            Self::Resting | Self::Passing { again: _ } => false,
+            Self::Stopping | Self::Stopped => true,
+        }
+    }
+
+    /// The next state, and whether a pass starts. An actor with other work beside its passes takes this turn in its own step.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             !(news is Ended) ==> out.0.runs() == self.runs() + (if out.1 { 1nat } else { 0nat }),
@@ -81,7 +90,7 @@ impl Passes {
             news is Due && !self.ending() ==> out.1 || out.0 == (Passes::Passing { again: true }),
             news is Ended && self == (Passes::Passing { again: true }) ==> out.1,
     ))]
-    fn turn(self, news: PassNews) -> (Self, bool) {
+    pub fn turn(self, news: PassNews) -> (Self, bool) {
         match (self, news) {
             (Self::Resting, PassNews::Due) => (Self::Passing { again: false }, true),
             (Self::Resting, PassNews::Ended) => (Self::Resting, false),
