@@ -3405,3 +3405,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build and tests of `rtdb-adapter-server` (new: `only_a_refusal_says_that_a_pool_does_not_admit_the_caller`). No test fails the register read of a served call.
 - fix(cell): the receipt of a discarded fork records the fence as its type. It recorded raw bytes for an unborn child and JSON for a born one, and the reply took bytes that did not parse for the proof of an unborn child.
   Owes the build and tests of `rtdb-cell-records`, `rtdb-cell`, `rtdb-host` and `rtdb-adapter-server`. Receipts written before this change do not decode.
+- fix(log): `lost_end` refuses a database whose register holds no head. It answered `None`, "not lost", and the disposal of a declared-loss successor then went on without releasing the roots of the database it succeeds.
+  Owes the build and tests of `rtdb-log`, `rtdb-erasure`, `rtdb-host` and `rtdb-writer` (extended: the loss chain test asks for a database without a head), and the gate `lost-roots` with its two new mutants.

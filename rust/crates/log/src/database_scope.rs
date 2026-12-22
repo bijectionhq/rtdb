@@ -597,6 +597,13 @@ pub struct PoolLog {
 
 use crate::clock_envelope::ClockEnvelope;
 
+/// What the head register says about the loss of one database. No head is its own answer: it says neither lost nor kept.
+enum LossRead {
+    Lost(crate::lost_end::LostEnd),
+    NotLost,
+    NoHead,
+}
+
 impl PoolLog {
     pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
 
@@ -730,26 +737,36 @@ impl PoolLog {
     /// Who keeps what this process serves from the pool's unended tails ([`crate::served`]).
     pub fn claims(&self) -> &ClaimKeeper { &self.claims }
 
-    /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
+    /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor. Only a head
+    /// that was read says that a database is not lost. A register that holds no head refuses.
     pub async fn lost_end(&self, db: Uuid) -> Result<Option<crate::lost_end::LostEnd>> {
+        match self.read_loss(db).await? {
+            LossRead::Lost(lost) => Ok(Some(lost)),
+            LossRead::NotLost => Ok(None),
+            LossRead::NoHead => Err(crate::no_head()),
+        }
+    }
+
+    async fn read_loss(&self, db: Uuid) -> Result<LossRead> {
         let log = self.database(db);
         let head = match log.head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Refusal::NotFound) => return Ok(LossRead::NoHead),
             Err(error) => return Err(crate::log_error(error)),
         };
         crate::checked_head(&log, &head.value)?;
-        let Ok(lost) = crate::lost_end::LostEnd::checked(db, &head.value) else { return Ok(None); };
+        let Ok(lost) = crate::lost_end::LostEnd::checked(db, &head.value) else { return Ok(LossRead::NotLost); };
         log.require_end_envelope(&head).await.map_err(crate::log_error)?;
-        Ok(Some(lost))
+        Ok(LossRead::Lost(lost))
     }
 
     /// The declared losses that lead from `db` to the database that continues its history, or `None` when `db` did not end
-    /// in one that names a successor. A successor can be lost in its turn.
+    /// in one that names a successor. A successor can be lost in its turn. The chain ends at a successor with no head here:
+    /// no loss of it is declared here, and whoever opens it finds it missing.
     pub async fn loss_chain(&self, db: Uuid) -> Result<Option<crate::lost_end::LossChain>> {
         let Some(first) = self.lost_end(db).await? else { return Ok(None) };
         let mut chain = crate::lost_end::LossChain::begin(first)?;
-        while let Some(next) = self.lost_end(chain.successor()).await? {
+        while let LossRead::Lost(next) = self.read_loss(chain.successor()).await? {
             chain = chain.followed_by(next)?;
         }
         Ok(Some(chain))

@@ -548,6 +548,10 @@ class LogShellTests(ShellCase):
              ")) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
              ")) => self.collect_after_head(log.database(), false, Some(head), Some(log)).await,\n"
              "                Err(error) => Err(error.into_anomaly(log.database())),"),
+            ("a database without a head is not told as kept",
+             "LossRead::NoHead => Err(crate::no_head()),", "LossRead::NoHead => Ok(None),"),
+            ("a database without a head is not told as kept",
+             "Err(Refusal::NotFound) => return Ok(LossRead::NoHead),", "Err(Refusal::NotFound) => return Ok(LossRead::NotLost),"),
             ("the collector locates the declared predecessor and obtains its checked log witness",
              "let Some(ended) = pool.lost_end(lost).await? else { return Ok(collected) };",
              "let Some(ended) = pool.lost_end(db).await? else { return Ok(collected) };"),

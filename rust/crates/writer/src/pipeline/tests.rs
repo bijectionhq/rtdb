@@ -4384,6 +4384,8 @@ async fn a_successor_answers_only_the_receipts_that_survived_the_declared_loss()
     lost.apply_serial_transaction(&put(2, 2, "lost"), order(), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
     let pool = cell.logs.pool_log(Arc::new(cell.logs.handle(1)));
     assert!(pool.loss_chain(DATABASE).await.unwrap().is_none(), "no loss is declared yet");
+    let unknown = pool.lost_end(uuid::Uuid::from_u128(0xabad)).await.unwrap_err();
+    assert_eq!(unknown.code, rtdb_log::errors::UNKNOWN_DATABASE, "a database without a head is not known to be kept");
     cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
 
     let chain = pool.loss_chain(DATABASE).await.unwrap().unwrap();
