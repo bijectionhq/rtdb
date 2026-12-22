@@ -349,20 +349,19 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
     assert_eq!(split.children[1].filter_digest.as_ref(), &[2; 32]);
 }
 
-#[tokio::test]
-async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exporter() {
-    use rtdb_cell_records::records::NamedRecord;
+/// The hosted caller of the assigned key `seed`, under a leaf of the cell's assignment root.
+fn assigned(
+    api: &Arc<LifecycleApi>, seed: u8, rights: rtdb_trust::rights::RightSet, access: rtdb_trust::access::Access,
+    coverage: rtdb_trust::capability::Coverage,
+) -> super::super::BoundLifecycle {
     use rtdb_crypto::signed::Signed;
-    use rtdb_database::attached::TenantAccess;
-    use rtdb_domain::{names::{PoolName, RootId}, tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors}};
+    use rtdb_domain::names::{PoolName, RootId};
     use rtdb_trust::{
-        access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
-        capability::{Chain, Coverage, LabelCoverage, Leaf, PoolCeiling, PoolRoots, PoolSigner, RootRef, RootRule, RootSet, RootTransition},
-        rights::{Right, RightSet}, trust_roots::TrustRootFreshness,
+        access::{ASSIGNMENT_ROOT, AssignmentRoot},
+        capability::{Chain, Leaf, PoolCeiling, PoolRoots, PoolSigner, RootRef, RootRule, RootSet, RootTransition},
+        trust_roots::TrustRootFreshness,
     };
-    use super::super::{BoundLifecycle, Verb};
 
-    let (api, _, records) = api_harness();
     let realm = api.installation_realm().unwrap();
     let pool = PoolName::try_from(api.pool.as_str().to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[19; 32]);
@@ -373,21 +372,40 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     let monotonic = rtdb_effects::system::monotonic();
     let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     fresh.install(PoolRoots::new(realm.clone(), pool.clone(), roots, None), rtdb_effects::HeldSince::now(&monotonic));
-    let source = Db(Uuid::from_u128(7));
-    let other = Db(Uuid::from_u128(8));
     let now = api.wall.now();
     let leaf = Leaf {
         pool_ceiling: PoolCeiling::only(pool), cell: realm.clone(), root: RootRef::Operator(root), root_version: 1,
-        parent_digest: [0; 32], subject_key: [8; 32],
-        rights: RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export),
-        access: Some(Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT)),
-        coverage: Coverage::Database { id: source.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All },
+        parent_digest: [0; 32], subject_key: [seed; 32], rights, access: Some(access), coverage,
         expires_at: rtdb_value::timestamp::Timestamp(now.as_micros() + 10_000_000),
     };
     let chain = Chain::single_leaf(realm.clone(), leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap();
     let capability = fresh.admit(&chain, leaf.subject_key, now).unwrap();
     let member = capability.tenant_member_key().unwrap();
-    let actor = TenantSelector::CapabilityKey { cell: realm, key_digest: member };
+    let creator = TenantSelector::CapabilityKey { cell: realm, key_digest: member };
+    super::super::BoundLifecycle {
+        api: api.clone(), wall: api.wall.clone(), capability: Some(capability),
+        caller: CallerScope::Pool { principal: rtdb_trust::actor::lifecycle_principal(member, &creator), pool: api.pool.clone() },
+        creator,
+    }
+}
+
+#[tokio::test]
+async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exporter() {
+    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelectors};
+    use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+    use super::super::Verb;
+
+    let (api, _, records) = api_harness();
+    let source = Db(Uuid::from_u128(7));
+    let other = Db(Uuid::from_u128(8));
+    let bound = assigned(
+        &api, 8, RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export),
+        Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT),
+        Coverage::Database { id: source.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All },
+    );
+    let (capability, actor) = (bound.capability.clone().unwrap(), bound.creator.clone());
     let audience = TenantSelectors::provision(actor.clone(), None).unwrap();
     let ceilings = ExplicitCeilings::declared(vec![ExplicitCeiling {
         identity: actor.clone(), rights: ExtendedRights { erase: false, export: true },
@@ -400,10 +418,6 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
         records.create_named(api.desk.cell(), db, &birth).await.unwrap();
         records.publish_unnamed_route(api.desk.cell(), &api.pool, db).await.unwrap();
     }
-    let bound = BoundLifecycle {
-        api: api.clone(), wall: api.wall.clone(), creator: actor.clone(), capability: Some(capability.clone()),
-        caller: CallerScope::Pool { principal: rtdb_trust::actor::lifecycle_principal(member, &actor), pool: api.pool.clone() },
-    };
     assert!(bound.admit(Verb::Fork).is_ok());
     assert!(bound.admit(Verb::CopyAttach).is_ok());
     assert!(bound.admit(Verb::Attach).is_err());
