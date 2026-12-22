@@ -4,6 +4,7 @@
 //! An erase follow-up's token is its 16-digit hex position and then `-a` (review archive), `-r-u-` and sixteen zeros
 //! (router retirement), or `-c-` / `-l-` and a 32-digit hex database (rewrite condemned, destroy frames). A hold-close
 //! invitation's id is its 32-digit hex issuer, `.h`, sixteen zeros, `-s`, eight zeros, `-` and the issuer again.
+//! `token_dot` is where every id splits into its subject and its token.
 //! `erase_token` and `scope_job_id` accept exactly these bytes, and each accepted token is the encoding of what it is
 //! read as (the round trip, both ways). `verification/verus/due_marker` mounts this file; there is no Lean rule (a
 //! wire grammar).
@@ -322,6 +323,33 @@ pub fn scope_job_id(id: &[u8]) -> bool {
         }
     }
     read
+}
+
+/// Where a marker id's token starts: the index of its first `.`. The subject is every byte before it, and the token
+/// every byte after it; an id with no `.` is all subject. Every reading and key of a marker splits its id here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match out {
+            Some(dot) => dot < id@.len() && id@[dot as int] == 46u8
+                && forall|i: int| 0 <= i < dot ==> #[trigger] id@[i] != 46u8,
+            None => forall|i: int| 0 <= i < id@.len() ==> #[trigger] id@[i] != 46u8,
+        },
+))]
+pub fn token_dot(id: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= id@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] id@[i] != 46u8,
+        decreases id@.len() - at,
+    ))]
+    while at < id.len() {
+        if id[at] == 46 {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
 }
 
 #[test]

@@ -1,5 +1,5 @@
 {
-  "summary": "A due marker's token grammar: erase_token reads an erase follow-up's token as the kind whose encoding it is (a 16-digit hex position, then -a, -r-u- and sixteen zeros, or -c- / -l- and a 32-digit hex database) and refuses every other byte string, and scope_job_id accepts exactly a hold-close id (a 32-digit hex issuer, .h, sixteen zeros, -s, eight zeros, - and the same issuer). Round trip both ways: every well-formed encoding is read as its kind, and every token read as a kind is that kind's encoding of its own fields.",
+  "summary": "A due marker's token grammar: erase_token reads an erase follow-up's token as the kind whose encoding it is (a 16-digit hex position, then -a, -r-u- and sixteen zeros, or -c- / -l- and a 32-digit hex database) and refuses every other byte string, and scope_job_id accepts exactly a hold-close id (a 32-digit hex issuer, .h, sixteen zeros, -s, eight zeros, - and the same issuer). Round trip both ways: every well-formed encoding is read as its kind, and every token read as a kind is that kind's encoding of its own fields. token_dot is where every marker id splits into its subject and its token: its first '.', or none.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -16,7 +16,8 @@
     "proof::marker_token::erase_token": "rust/crates/cell-due/src/marker_token.rs",
     "proof::marker_token::scope_job_id": "rust/crates/cell-due/src/marker_token.rs",
     "proof::marker_token::erase_shape": "rust/crates/cell-due/src/marker_token.rs",
-    "proof::marker_token::scope_shape": "rust/crates/cell-due/src/marker_token.rs"
+    "proof::marker_token::scope_shape": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::token_dot": "rust/crates/cell-due/src/marker_token.rs"
   },
   "controls": {
     "condemn_read_as_destroy": {
@@ -66,6 +67,23 @@
         {
           "file": "rust/crates/cell-due/src/marker_token.rs",
           "function": "scope_job_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_dot_splits_the_id": {
+      "defect": "The id splits at a later dot, so a token holding a dot is cut and its subject grows.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": "        if id[at] == 46 {\n            return Some(at);\n        }\n",
+          "replace": "        if id[at] == 46 && at + 1 == id.len() {\n            return Some(at);\n        }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "token_dot",
           "category": "postcondition not satisfied"
         }
       ]

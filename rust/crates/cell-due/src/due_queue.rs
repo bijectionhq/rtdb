@@ -257,7 +257,7 @@ impl DueMarker {
     /// Whether this is an erase follow-up whose token is one `after_erase` writes ([`marker_token::erase_token`]).
     fn is_after_erase(&self) -> bool {
         self.kind == DueKind::AfterErase
-            && self.id.split_once('.').is_some_and(|(_, token)| marker_token::erase_token(token.as_bytes()).is_some())
+            && self.token().is_some_and(|token| marker_token::erase_token(token.as_bytes()).is_some())
     }
 
     /// One hold-close invitation per issuer.
@@ -284,8 +284,7 @@ impl DueMarker {
 
     pub(crate) fn reaction_conversion_subject(&self) -> Option<(Db, uuid::Uuid, rtdb_value::coord::Version)> {
         if self.kind != DueKind::ReactionConversion { return None; }
-        let (_, token) = self.id.split_once('.')?;
-        let (enrollment, generation) = token.split_once('-')?;
+        let (enrollment, generation) = self.token()?.split_once('-')?;
         if !marker_token::hex_token(enrollment.as_bytes(), 32) || !marker_token::hex_token(generation.as_bytes(), 16) {
             return None;
         }
@@ -323,11 +322,19 @@ impl DueMarker {
 
     pub fn prefix(&self) -> DueBucket { DueBucket(format!("{:04b}", root_digits(self.hash()))) }
 
-    pub fn subject(&self) -> &str { self.id.split_once('.').map_or(&self.id, |(subject, _)| subject) }
+    /// The id before its first `.` ([`marker_token::token_dot`]), or all of it.
+    pub fn subject(&self) -> &str {
+        marker_token::token_dot(self.id.as_bytes()).map_or(&self.id, |dot| &self.id[..dot])
+    }
+
+    /// The id after its first `.` ([`marker_token::token_dot`]), when it has one.
+    fn token(&self) -> Option<&str> {
+        marker_token::token_dot(self.id.as_bytes()).map(|dot| &self.id[dot + 1..])
+    }
 
     fn index_key(&self) -> String {
-        match self.id.split_once('.') {
-            Some((_, token)) => format!("{:020}/{}/{token}", self.at.max(0), self.kind.as_str()),
+        match self.token() {
+            Some(token) => format!("{:020}/{}/{token}", self.at.max(0), self.kind.as_str()),
             None => format!("{:020}/{}", self.at.max(0), self.kind.as_str()),
         }
     }
