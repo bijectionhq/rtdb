@@ -63,8 +63,9 @@ pub enum Request {
     /// without a receipt. The service that runs the installation suspends it first and then restores it. RTDB cannot tell such a
     /// database from another one, so it does not refuse the order, and it takes a false `no_installation` for it.
     ///
-    /// The request has no retry key, so each one is a new order. After a lost answer `restore_points` comes first: an order with a
-    /// newer `last_commit` undoes what was committed since.
+    /// The request has no retry key, so each one is a new order. After a lost answer the unchanged request can be sent again:
+    /// a restore is a commit, so once it landed the old `last_commit` refuses the order. One with a newer `last_commit` undoes
+    /// what was committed since.
     Restore {
         name: String,
         as_of_micros: i64,

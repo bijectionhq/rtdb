@@ -113,6 +113,8 @@ class HistoryShellTests(ShellCase):
              "self.kind == DueKind::ScopeJob && marker_token::scope_job_id(self.id.as_bytes())",
              "self.kind == DueKind::ScopeJob"),
             ("Retired erase jobs refuse during queue selection",
+             "marker_token::erase_token(token.as_bytes()).is_some()", "!token.is_empty()"),
+            ("Retired erase jobs refuse during queue selection",
              "&& !marker.is_after_erase()", "&& false"),
             ("A retired critical wire field refuses before Prost can discard it",
              "if schema.critical.contains(&tag) {",

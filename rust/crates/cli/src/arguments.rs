@@ -71,15 +71,17 @@ which suspends it first. RTDB cannot tell such a database from another one, so i
 that: it is false, and it hides the holds that the restore undoes. Its\n\
 name is installation-domain- and 32 hexadecimal digits, and the ledger of its holds is ledger- and an id. A branch can have\n\
 another name, so another name proves nothing. If you do not know who created the database, ask before you restore it.\n\
-When a restore gave no answer, do not send it again before you know what became of it. Each restore command is a new order,\n\
-and one with a new last_commit undoes everything that was committed since. Ask restore_points first. If its last_commit is\n\
-still N, nothing was undone, and the same request with the same N can be sent. If it is another, the restore landed or somebody\n\
-committed: look at the data, and at the holds, before you order anything. If it is refused with rtdb.multi/log-refused-busy, the\n\
+When a restore gave no answer, the same request can be sent again, unchanged. It cannot undo anything twice: a restore is a\n\
+commit itself, so once it landed, the request with its old N is refused with rtdb/head-moved. That refusal means that the\n\
+restore landed or that somebody committed. Then look at the data, and at the holds, before you order anything. Never only put\n\
+the new last_commit into the request: that is another order, and it undoes everything that was committed since. If a request\n\
+or restore_points is refused with rtdb.multi/log-refused-busy, the\n\
 restore can still stand halfway. The database does not open then, and RTDB finishes the restore or takes it back by itself,\n\
 five minutes after it began. While that fails, RTDB tries again after at most a minute, without an end. The refusal\n\
 stays. After an hour the alert RtdbRestoreUnfinished names the database, and from the fifth failure on each try writes the warning \"A due item escalated\" to the log of a node of\n\
 the pool, with the key of a restore due, which names the database, and the error code. The usual cause is that the keepers of the\n\
-restore do not answer. Bring them back. If they are lost for good, declare_loss gives the restore up, as described below.\n\
+restore do not answer, before it stored its receipt. Bring them back. If they are lost for good, declare_loss gives the\n\
+restore up, as described below. A restore that stored its receipt is finished without them.\n\
 A suspended database answers no restore_points. Never send its restore again with a new suspension before you looked at the data.\n\
 declare_loss needs a retry_key, a JSON array of 32 bytes: first the time you make it, in Unix milliseconds as 8 big-endian\n\
 bytes, then 24 random bytes. A digest is refused. Keep the key before you send. When no answer came, repeat the same request\n\
@@ -100,10 +102,13 @@ checkpoint, so commits above it that callers saw as committed are lost too. Star
 member of that segment is enough to keep them. The outcome is final.\n\
 When only a pending restore lost its keepers, name those keepers: the call gives that restore up, declares nothing and answers\n\
 rtdb.multi/loss-refuted. The database is as it was before the restore. Order a new restore under a new\n\
-key, with the last_commit that restore_points answers now. One case is refused with rtdb/restore-evidence: the restore had\n\
-already stored its receipt when its keepers were lost. It is decided then, and only those keepers can finish it. Bring back at\n\
-least a quorum of them with their disks. No RTDB command ends this state. Until then the database does not open, and every erase\n\
-that needs it stays owed. So never destroy the disks of those keepers while that refusal stands.\n\
+key, with the last_commit that restore_points answers now. If the restore had stored its receipt before, it is decided and\n\
+cannot be given up. RTDB then finishes it from the receipt without those keepers, and declare_loss does that too. When it cannot, the\n\
+call is refused with rtdb/restore-evidence, and the code in the log of the restore due says why. If an erase ledger lost an\n\
+entry, only drop ends the database. If the receipt cannot be read, or if the restore undid nothing and only recorded a\n\
+dependency of the hosted service, no RTDB command ends this state. The second kind goes on when a quorum of those keepers is back with\n\
+their disks. Until then the database does not open, and every erase that needs it stays owed. So never destroy the disks of\n\
+those keepers while that refusal stands.\n\
 members prints every process advertised in the Cell's pools with the RTDB commit it was built from, as one JSON object.\n\
 A process whose lease lapsed is listed, because it may still run. One that is missing is not known to have stopped.\n\
 settle_member states that a lapsed process ended, by the pool, node and instance that members prints, and because says how\n\
