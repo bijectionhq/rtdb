@@ -99,6 +99,7 @@ Lost replies, lost requests and a writer rotation leave the record owing every u
 Every other identity on every holder survives, so pages that certified holds read stay present throughout.
 It assumes no later admission re-creates the identity, and it shows that `BlobRetirement::erase`, which deletes every version at one key, is exact only when no other version shares that key.
 For root objects (`KeyFamily::RootOfPositions`) the admission register supplies that premise, because `RetirementProbe::close` closes only an open register with no outstanding send and nothing is admitted after close.
+The [admission transition](../../rust/crates/unit-store/src/retirement/admission.rs) selects each attempted replacement and the [store](../../rust/crates/unit-store/src/retirement.rs) submits it against the sampled tag.
 Root collection grants keys through the ranking of the [root retention model](../../verification/rtdb/RTDB/Reclaim/RootRetention.lean), and the retirement probe fixes the version, so the released campaign ranking, the probe, the certificate and the removal form one chain there.
 
 * **Authority.** Logkeeper `src/log/heads/seal.rs` (`seal_steps`, `seal_attempt`) checks scope and predecessor, relinquishes the old writer for fencing and reads back a lost comparison without retrying over a new version.

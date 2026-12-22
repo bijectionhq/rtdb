@@ -6,6 +6,9 @@
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
 
+mod admission;
+use admission::{Admission, Change, Closing, RecoveryTarget};
+
 use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
@@ -156,21 +159,6 @@ fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
     ObjectKey::new("collection/object-admission")?.join(object)
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-enum RecoveryTarget {
-    Local,
-    Bucket(String),
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-enum Admission {
-    Open { revision: u64, sends: u64, target: RecoveryTarget },
-    Closed { target: RecoveryTarget },
-    Settled,
-}
-
 impl Admission {
     fn encode(&self, key: &ObjectKey) -> StorageResult<Bytes> {
         serde_json::to_vec(self).map(Bytes::from).map_err(|_| Error::ConflictingObject(key.to_string()))
@@ -198,7 +186,7 @@ impl RetirementProbe {
             return Err(Error::InvalidKey(object.to_string()));
         }
         let register = admission_key(object)?;
-        let initial = Admission::Open { revision: 0, sends: 0, target: RecoveryTarget::Local };
+        let initial = Admission::initial();
         let observed = match store.admission_mount().create(&register, initial.encode(&register)?).await? {
             CreateOutcome::Created(tag) => (initial, tag),
             CreateOutcome::Occupied => Admission::read(store, &register).await?
@@ -210,7 +198,7 @@ impl RetirementProbe {
     pub fn object(&self) -> &ObjectKey { &self.object }
 
     pub fn has_pending_send(&self) -> bool {
-        matches!(self.observed.0, Admission::Open { sends, .. } if sends != 0)
+        self.observed.0.pending()
     }
 
     pub async fn close(self, store: &UnitStore) -> StorageResult<bool> {
@@ -218,18 +206,17 @@ impl RetirementProbe {
         if !store.shares_admission_mount(&self.mount) {
             return Err(Error::InvalidKey(self.object.to_string()));
         }
-        match self.observed {
-            (Admission::Closed { .. } | Admission::Settled, _) => Ok(true),
-            (Admission::Open { sends: 0, target, .. }, tag) => {
+        let (state, tag) = self.observed;
+        match state.closing() {
+            Closing::AlreadyClosed => Ok(true),
+            Closing::Pending => Ok(false),
+            Closing::Compare(target) => {
                 let bytes = Admission::Closed { target }.encode(&self.register)?;
                 Ok(matches!(mount.replace(&self.register, &tag, bytes).await?, ReplaceOutcome::Replaced(_)))
             }
-            (Admission::Open { .. }, _) => Ok(false),
         }
     }
 }
-
-enum Change<'a> { Admit, Send, Answer, Ship(&'a str) }
 
 /// One permit per physical create. Cancellation, process loss and unknown
 /// replies leave the count outstanding. A later successful retry accounts
@@ -349,22 +336,11 @@ impl UnitStore {
         let mut backoff = self.cas_backoff();
         loop {
             backoff.wait().await;
-            let (revision, sends, target, tag) = match Admission::read(self, &key).await? {
-                None => (0, 0, RecoveryTarget::Local, None),
-                Some((Admission::Closed { .. } | Admission::Settled, _)) => return Err(conflict()),
-                Some((Admission::Open { revision, sends, target }, tag)) => (revision, sends, target, Some(tag)),
+            let (current, tag) = match Admission::read(self, &key).await? {
+                None => (Admission::initial(), None),
+                Some((state, tag)) => (state, Some(tag)),
             };
-            let (sends, target) = match change {
-                Change::Admit => (sends, target),
-                Change::Send => (sends.checked_add(1).ok_or_else(conflict)?, target),
-                Change::Answer => (sends.checked_sub(1).ok_or_else(conflict)?, target),
-                Change::Ship(bucket) => match target {
-                    RecoveryTarget::Local => (sends, RecoveryTarget::Bucket(bucket.to_owned())),
-                    RecoveryTarget::Bucket(name) if name == bucket => (sends, RecoveryTarget::Bucket(name)),
-                    RecoveryTarget::Bucket(_) => return Err(conflict()),
-                },
-            };
-            let next = Admission::Open { revision: revision.checked_add(1).ok_or_else(conflict)?, sends, target };
+            let next = current.changed(change).ok_or_else(conflict)?;
             let bytes = next.encode(&key)?;
             let mount = self.admission_mount();
             let installed = match tag {
