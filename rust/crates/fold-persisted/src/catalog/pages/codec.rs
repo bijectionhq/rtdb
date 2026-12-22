@@ -26,7 +26,7 @@ pub(super) struct TopPage {
     pub(super) extension_refs: Option<Bytes>,
 }
 
-/// Legacy format 27 always writes both absent flags when it writes a tail.
+/// Both retired flags are written absent whenever a tail is written.
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct TopTail {
     pub(super) frontier: Option<u64>,

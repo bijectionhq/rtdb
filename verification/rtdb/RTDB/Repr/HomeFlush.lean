@@ -1,7 +1,7 @@
 import RTDB.Repr.Flush
 
 /-! A retained Home catalog has a physical identity and an authenticated
-logical frontier. Image completeness is judged at that frontier.
+logical frontier. That no table is flushed past it is judged at that frontier.
 
 The product binding is `Catalog::image_complete` in
 `rust/crates/fold-persisted/src/catalog/pages/tables.rs`, used by
@@ -17,7 +17,6 @@ variable {Table H L : Type}
 structure RootImage (Tab : Type) where
   frontier : Version
   tables : List Tab
-  lastWrite : Tab → Version
   flushed : Tab → Version
 
 structure Flushed (Tab Head : Type) where
@@ -27,17 +26,17 @@ structure Flushed (Tab Head : Type) where
 
 /-- `catalog.image_complete(frontier)` decides `imageComplete` against the frontier the root records. -/
 def Judges (judged : Bool) (root : RootImage Table) : Prop :=
-  judged = true ↔ imageComplete root.tables root.lastWrite root.flushed root.frontier
+  judged = true ↔ imageComplete root.tables root.flushed root.frontier
 
 /-- The checked Home publication selects the rebased head and appended log only after judging the image. -/
 def flushHome (judged : Bool) (root : RootImage Table) (head rebased : H) (log appended : L) : Flushed Table H × L :=
   if judged then (⟨some root, true, rebased⟩, appended) else (⟨none, false, head⟩, log)
 
-/-- A published candidate is complete against its recorded frontier. -/
+/-- A published candidate names no table flushed past its recorded frontier. -/
 theorem a_published_home_root_is_complete {judged : Bool} {root published : RootImage Table} {head rebased : H}
     {log appended : L} (judges : Judges judged root)
     (returned : (flushHome judged root head rebased log appended).1.published = some published) :
-    imageComplete published.tables published.lastWrite published.flushed published.frontier := by
+    imageComplete published.tables published.flushed published.frontier := by
   cases hj : judged
   · rw [hj] at returned
     simp [flushHome] at returned
@@ -56,13 +55,13 @@ namespace Controls
 
 /-- An image through physical position 4 may be complete at authenticated frontier 5. -/
 theorem judging_against_the_position_misjudges :
-    imageComplete [0] (fun _ : Nat => (⟨5⟩ : Version)) (fun _ => ⟨5⟩) ⟨5⟩ ∧
-      ¬ imageComplete [0] (fun _ : Nat => (⟨5⟩ : Version)) (fun _ => ⟨5⟩) ⟨4⟩ := by
+    imageComplete [0] (fun _ : Nat => (⟨5⟩ : Version)) ⟨5⟩ ∧
+      ¬ imageComplete [0] (fun _ : Nat => (⟨5⟩ : Version)) ⟨4⟩ := by
   refine ⟨?_, ?_⟩
   · intro table _
-    exact ⟨Version.le_def.mpr (Nat.le_refl 5), Version.le_def.mpr (Nat.le_refl 5)⟩
+    exact Version.le_def.mpr (Nat.le_refl 5)
   · intro complete
-    have late := (complete 0 (List.mem_singleton.mpr rfl)).2
+    have late := complete 0 (List.mem_singleton.mpr rfl)
     exact absurd (Version.le_def.mp late) (by decide)
 
 end Controls

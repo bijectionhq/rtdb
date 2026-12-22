@@ -6,7 +6,6 @@ structure State where
   live : List File := []
   life : List Life := []
   flushed : Pos := 0
-  lastWrite : Pos := 0
   lastErase : Option Pos := none
   floor : Pos := 0
   retired : Option Pos := none

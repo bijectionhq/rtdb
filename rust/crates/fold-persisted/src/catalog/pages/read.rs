@@ -66,7 +66,7 @@ impl PageStore {
         }
         let cat = TableCat {
             leaves: super::TableLeaves::from_pages(partitions)?,
-            flushed: slot.scalars.flushed, last_write: slot.scalars.last_write, last_erase: slot.scalars.last_erase,
+            flushed: slot.scalars.flushed, last_erase: slot.scalars.last_erase,
             floor: slot.scalars.floor, retired: slot.scalars.retired,
         };
         if cat.masked_files() as u64 != slot.scalars.masked {

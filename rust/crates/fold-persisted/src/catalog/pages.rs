@@ -79,7 +79,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 pub use super::readback::LEAF_PAGE_SEQ;
 #[cfg(test)]
 use super::readback::TOP_PAGE_SEQ;
-const PAGE_FORMAT: u32 = 27;
+const PAGE_FORMAT: u32 = 30;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
@@ -525,7 +525,7 @@ impl BoundedCatalog {
         let at = self.at();
         let life = Life { admitted: at, removed: None, first: Version(1), producer: self.database_id(), source_catalog: self.root.version_line };
         let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life), masks: OrdMap::new() };
-        let cat = TableCat { leaves: TableLeaves::from_pages(OrdMap::unit(Vec::new(), Arc::new(leaf)))?, flushed: at, last_write: at, ..TableCat::default() };
+        let cat = TableCat { leaves: TableLeaves::from_pages(OrdMap::unit(Vec::new(), Arc::new(leaf)))?, flushed: at, ..TableCat::default() };
         next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
         Ok(next)
     }
@@ -887,9 +887,9 @@ impl BoundedCatalog {
                 Err(refusal) => return Ok(Err(refusal.into())),
             };
             let slot = next.tables.get_mut(table).expect("loaded table");
-            let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
+            let Scalars { flushed, last_erase, floor, retired, .. } = slot.scalars;
             slot.body = Some(body);
-            next.tables.put_table(table, TableCat { flushed, last_write, last_erase, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache)?;
+            next.tables.put_table(table, TableCat { flushed, last_erase, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache)?;
         }
         next.root.at = at;
         Ok(Ok(next))

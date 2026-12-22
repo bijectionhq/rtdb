@@ -47,7 +47,10 @@ For a fixed query and policy, compare successful reads at a budget covering the 
 Packing can increase the largest decoded block even when the visible rows, cursor and custody agree.
 
 A single-stream database's explicit floor raise offers a complete-table horizon rewrite even if ordinary compaction would leave one or more live files untouched.
-The pruning publication consumes every live file while the table has no unflushed writes and uses the existing answer-preserving horizon merge.
+The pruning publication consumes every live file and uses the existing answer-preserving horizon merge.
+Its horizon is the raised floor its planning root records, and that root was published only with every row through its cut in a file.
+A row after the cut starts at or after the floor, so it closes no version before the horizon.
+A file flushed after the root was planned refuses the publication with `HorizonInputMissing`.
 The catalog persists the resulting per-table horizon in its root and stops offering that rewrite once the horizon covers the raise.
 Collection still has to settle the superseded copies and the log.
 Ordinary compaction never picks an input admitted before the table's latest erase; erasure rewrites apply recorded erase masks and witness the latest erase.

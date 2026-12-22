@@ -133,7 +133,7 @@
 -- A moved issuer mark can leave only staging protection.
 -- Even with a winning register and a surviving top, opening requires the full delivered reference, table index and named file.
 -- Installation and publication-delta checking authenticate the top's digest and physical catalog name.
--- Format 27 retains its ordinary byte layout.
+-- Format 30 is the one written layout. A table records the version its files reach and none for its last write.
 -- The top stores its register entry inline through 64 KiB, otherwise in an ordered nonempty sequence of child references.
 -- Each child carries its exact eight-byte little-endian vector length and between 1 byte and 256 KiB of payload.
 -- Only the last child can be short and a sole child must exceed the inline limit.
@@ -144,7 +144,7 @@
 -- Each census child expands as a census node and each table leaf terminates after its name is reported.
 -- Every census edge consumes one of the 32 row key bytes, including an edge into another space.
 -- Publication, installation and the streaming walk refuse a branch at depth 32.
--- Format 29 and the retired placement reference layouts in formats 27 and 28 refuse as unsupported.
+-- Every other format refuses as unsupported, the retired placement layouts of 27, 28 and 29 among them.
 -- An authenticated checkpoint with a retired lazy family refuses before any register opens.
 -- At first open, replay checks the readable inventory of a tail admission before folding it.
 -- An unavailable family fails BehindSchema even when its admission survives only in the tail.
@@ -449,7 +449,7 @@ invariant CoveredArtefactMatchesOwnerView {
                 implies rec.format_generation >= 0
 }
 
--- Home checkpoints keep format 27 and its existing positional encoding.
+-- Home checkpoints are written in format 30, positionally encoded.
 -- The catalog reader refuses a retired anchor-table reference with the unsupported-format anomaly.
 -- A published file descriptor may carry an optional salted directory audit commitment (`dir_commitment`) whose 32-byte salts live strictly inside the erasure-puncturable page directory so cryptographic erasure leaves un-erased catalog pages computationally hiding.
 -- Aged historical `r<date>` runs (level > 0) offload out of the hot `TrieCatalog` into immutable copy-on-write `ColdManifest` objects (`rtdb.cold-manifest.v3`, up to 256 `ColdRunEntry` entries per manifest, supporting `.parquet`, `.arrow`, and content-addressed object keys and optional compartment `UnitDigest`; a run reads through its source descriptor's page view and carries none of its own).

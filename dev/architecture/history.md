@@ -78,13 +78,13 @@ A failed callback can consume its event, so discarding the staged result require
 
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.
-The installed `HeadState` holds the rows it reads (`IndexRows`: the live index over the resident files of the folded catalog, and that catalog) beside the head at the same cut; a holder whose metadata runs ahead of the installed rows (speculation, a candidate, a staged or pending cut, a flush command, a shard's home, an image reader) holds a rowless head at its own cut.
-`DbHead = Head<HostRegisters>` adds the host census, the base dedicated-turn journal and an optional opaque head arm to the index head.
+The installed `HeadState` holds the rows it reads (`IndexRows`: the live index over the resident files of the folded catalog, and that catalog) beside the head at the same cut; a holder whose metadata runs ahead of the installed rows (speculation, a candidate, a staged or pending cut, a flush command, an image reader) holds a rowless head at its own cut.
+`DbHead = Head<HostRegisters>` adds the host census and the dedicated-turn journal to the index head.
 The fold driver installs the census alongside the transition that names its persisted root.
 For an inherited mask, it reads the ordered issuer suffixes above the applied predecessor's represented prefixes and checks the replacement root against the canonically encoded derived fold before publishing.
-The installed shard runtime owns the placement and Mark folds and interprets their checkpoint descriptors and anchor page.
-Base code obtains ownership and scope decisions through head ports and validates carried row addresses with the arm's epoch token.
-An aligned checkpoint carries no head arm, and the dedicated-turn journal retains its own section and byte budget.
+No shard runtime exists: `BaseHead` is the one installed `HeadExtension`.
+It refuses a checkpoint that carries a placement, purge or other placed family with `BehindSchema` before a register opens.
+The dedicated-turn journal retains its own section and byte budget.
 
 At a fork, `rtdb-fold-persisted` records the inherited catalog boundary in `catalog::publish::ForkEdge`, carrying the predecessor's space, version and evidence digest.
 `rtdb-unit-store` records the pending or opened fork's collection pins in `crypt::lineage::ForkEdge`, keyed by child name in the parent's lineage manifest.
@@ -150,7 +150,6 @@ Joining observations takes the maximum of present values, with zero preserved as
 A checkpoint writes `rtdb.fold.CustodyEdepHistory` when enrolled and authenticates schema admission before it installs the retained increases.
 A fork or restore caps the selected register at its data cut, and a raised floor keeps the value in force at that floor.
 A stamped head restore binds the scalar and retry digest to one non-rewinding Beacon.
-An ordinary split carries its giver's observation at Place, and ordinary merge carries the selected giver's final installed value at Adopted.
 A family mask advances on its own authenticated line and contributes even to a read at an older data cut.
 D5 retires the R123 coverage floor, survivor prefixes, signature admission and cover history families.
 
@@ -228,12 +227,12 @@ A projected restorable floor uses the applied logical frontier as its upper boun
 Its time bound uses History's first surviving version at or after the floor time, with the authenticated Restore marker as the first surviving version across an undone interval.
 Pool adoption independently authenticates the Home anchor and bounds its LSN by the moved cut, while collection checks that the recovery floor version still has an authenticated archived frame.
 Seal history uses the signed logical version of every physical boundary when checking for undo, including a frame outside the Home line.
-For a catalog-admitted parent whose fork cut precedes the first Place, the shard runtime resolves the signed Home anchor at the requested version from live or archived frames.
-A newer Control frame supplies no coordinate for that fork.
+The signed Home frame at a requested version is found by `sealed_frame::find_home_frame`, in the live log or in an archived pack.
+A newer Control frame supplies no coordinate for a fork at an earlier version.
 Fork birth inherits the parent's raised version floor so an earlier exact version at that timestamp stays retired across birth and checkpoint reload.
 Fork and restore caps retain the resolved time and version in the catalog.
 The fork-root opener receives the physical root LSN independently of the exact cut version.
-The opened image supplies the inherited version bound for a one-stream fork, including after a merge has offset the parent's log positions.
+The opened image supplies the inherited version bound for a fork, also where the parent's versions are offset from its log positions.
 An inherited fork restore proof uses the signed selected version and must agree with the fold's immediate ancestor version.
 Cold restore admission uses that inherited version before the child writes its first frame.
 If the signed birth is read from the log, its physical position immediately follows the pinned root.

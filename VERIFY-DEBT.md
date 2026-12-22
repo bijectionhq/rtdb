@@ -2452,3 +2452,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was proved. Owes `lake build RTDB.Log.Logkeeper RTDB.System.Compose.LogkeeperJournal`. Risks: `cases step` naming the pre-state `a`, the `(same rfl).elim` arms (every Step constructor other than `sealTo .hot` and `wake` must keep `installed` definitionally), `show` through `extendNewEpoch`'s `let`, and defeq of `numberedRun` at `t + 1` in `Timeline.ofHistory`'s step argument.
 - fix(terraform): the serving recovery bucket admits a put without encryption headers, by the storage buckets' rule.
   Nothing was planned, applied or run. Owes the `rtdb-cell` module checks named above; run `every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket` holds the new assertion.
+- refactor(catalog)!: no table records a last write, and `Decision::HorizonUnflushed` is gone. No fold ever set the last write apart from the flushed version, so neither decided anything.
+  The top page is format 30 and the fold encoder 3; stored databases must be reset.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-catalog -p rtdb-fold-persisted -p rtdb-maintenance -p rtdb-writer`, the `image-frontier` shell gate with its mutants,
+  Verus `fold_encoder`, and `lake build` of `RTDB.Repr.Flush`, `RTDB.Repr.HomeFlush`, `RTDB.Repr.Catalog.Bounded`, `RTDB.System.Multi.GuardedClock`, `RTDB.System.Multi.ExplicitCompaction` and `RTDB.System.Multi.AdvanceRoot`.
+  The writer does not itself check a worker's pruning certificate against the floor of the root it was planned from: it trusts the planner.

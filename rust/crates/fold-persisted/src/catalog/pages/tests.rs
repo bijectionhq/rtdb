@@ -184,9 +184,10 @@ async fn a_pruning_frontier_requires_a_complete_rewrite_and_survives_root_instal
     assert_eq!(before.step(Version(8), &CatalogEvent::Publish(rewrite(6, &[1]))).unwrap_err(),
         CatalogRefusal::from(Decision::HorizonInputMissing(output(2).name)));
 
-    let mut unflushed = before.step(Version(8), &CatalogEvent::Advance).unwrap();
-    unflushed.tables.edit_scalars(&table(), |scalars| Scalars { last_write: Version(8), ..scalars });
-    assert_eq!(unflushed.decide(Version(9), &rewrite(7, &[1, 2])), BoundedCatalogDecision::Table(Decision::HorizonUnflushed));
+    let later = before.step(Version(8), &flush(6, 7, 4)).unwrap();
+    assert_eq!(later.decide(Version(9), &rewrite(7, &[1, 2])),
+        BoundedCatalogDecision::Table(Decision::HorizonInputMissing(output(4).name)),
+        "a file flushed after the job was planned is one its rewrite did not read");
 
     let after = before.step(Version(8), &CatalogEvent::Publish(rewrite(7, &[1, 2]))).unwrap();
     let root = written(&after, &empty, &store).await;
@@ -923,9 +924,7 @@ async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_change
     let delta = second.write_delta(&installed, Lsn(4)).unwrap();
     assert_eq!(delta.pages.len(), 3, "one changed leaf, its table page and the top page");
     assert!(second.image_complete(Version(4)));
-    let mut unflushed = second.step(Version(5), &CatalogEvent::Advance).unwrap();
-    unflushed.tables.edit_scalars(&table(), |scalars| Scalars { last_write: Version(5), ..scalars });
-    assert!(!unflushed.image_complete(Version(5)));
+    assert!(!second.image_complete(Version(2)), "a root covers no version its files pass");
 }
 
 #[tokio::test]

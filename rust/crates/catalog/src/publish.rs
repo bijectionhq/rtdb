@@ -239,13 +239,12 @@ impl TableLeaves {
     }
 }
 
-/// `TableCat := { live, life, flushed, last_write, last_erase, floor, retired }`, with `live` and `life`
+/// `TableCat := { live, life, flushed, last_erase, floor, retired }`, with `live` and `life`
 /// partitioned into leaves by IID partition prefix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCat {
     pub leaves: TableLeaves,
     pub flushed: Version,
-    pub last_write: Version,
     pub last_erase: Option<Version>,
     pub floor: Version,
     pub retired: Option<TableRetirement>,
@@ -499,13 +498,10 @@ impl TableCat {
                 return Decision::IncompleteBelow(name);
             }
         }
-        if record.pruning_horizon().is_some() {
-            if self.last_write > self.flushed {
-                return Decision::HorizonUnflushed;
-            }
-            if let Some(name) = self.live().map(|file| file.object.name).filter(|name| !p.inputs.contains(name)).min() {
-                return Decision::HorizonInputMissing(name);
-            }
+        if record.pruning_horizon().is_some()
+            && let Some(name) = self.live().map(|file| file.object.name).filter(|name| !p.inputs.contains(name)).min()
+        {
+            return Decision::HorizonInputMissing(name);
         }
         Decision::Applied
     }
@@ -642,8 +638,8 @@ impl TableCat {
     ///   the listing that admitted it lower, so every file stays a file this child inherited and today's taint rule holds;
     /// - a masked file's `mask_at` is `basis`, the child's first position: every publication the child plans is planned at
     ///   or above it, so none is refused `InputMaskChanged` for a mask it was born with;
-    /// - `last_erase` and the history floor are the highest of the listings', and `flushed` and `last_write` too, the
-    ///   listings' versions being one line's.
+    /// - `last_erase` and the history floor are the highest of the listings', and `flushed` too, the listings'
+    ///   versions being one line's.
     ///
     /// Removed lifetimes are not carried: the files a listing retired are that listing's database's to collect. A listing
     /// whose table is retired gives nothing.
@@ -652,7 +648,6 @@ impl TableCat {
         let mut cells: BTreeMap<ObjectName, CellMask> = BTreeMap::new();
         for (listing, share) in listings.iter().filter(|(listing, _)| listing.retired.is_none()) {
             next.flushed = next.flushed.max(listing.flushed);
-            next.last_write = next.last_write.max(listing.last_write);
             next.floor = next.floor.max(listing.floor);
             next.last_erase = next.last_erase.max(listing.last_erase);
             for file in listing.live_files() {

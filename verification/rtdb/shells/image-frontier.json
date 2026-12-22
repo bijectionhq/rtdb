@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/tables.rs"
       ],
       "require": {
-        "image_complete compares versions against the root's frontier": "pub\\s+fn\\s+image_complete\\(\\&self,\\s*frontier:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.slots\\.values\\(\\)\\.all\\(\\|slot\\|\\s*slot\\.scalars\\.last_write\\s*<=\\s*slot\\.scalars\\.flushed\\s*\\&\\&\\s*slot\\.scalars\\.flushed\\s*<=\\s*frontier\\)\\s*\\}"
+        "image_complete compares versions against the root's frontier": "pub\\s+fn\\s+image_complete\\(\\&self,\\s*frontier:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.slots\\.values\\(\\)\\.all\\(\\|slot\\|\\s*slot\\.scalars\\.flushed\\s*<=\\s*frontier\\)\\s*\\}"
       }
     },
     {

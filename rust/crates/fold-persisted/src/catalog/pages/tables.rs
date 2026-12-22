@@ -15,7 +15,6 @@ use crate::catalog::decision::PageAllocation;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {
     pub(super) flushed: Version,
-    pub(super) last_write: Version,
     pub(super) last_erase: Option<Version>,
     pub(super) floor: Version,
     pub(super) retired: Option<TableRetirement>,
@@ -108,7 +107,7 @@ pub(super) struct TopTables {
 
 impl TopTables {
     /// Only changes to the table and mask pages affect reachability. Scalar
-    /// edits such as a new last-write position are encoded on the top page.
+    /// edits such as a raised floor are encoded on the top page.
     pub(super) fn changed_pages<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = &'a TableRef> {
         use imbl::ordmap::DiffItem;
         self.slots.diff(&next.slots).filter_map(|change| match change {
@@ -130,7 +129,7 @@ impl TopTables {
         let tables = entries.into_iter().map(|wire| {
             let table = by_oid.get(&wire.oid).cloned().ok_or_else(|| corrupt("A catalog table's oid is not in its schema page"))?;
             let scalars = Scalars {
-                flushed: Version(wire.flushed), last_write: Version(wire.last_write), last_erase: wire.last_erase.map(Version),
+                flushed: Version(wire.flushed), last_erase: wire.last_erase.map(Version),
                 floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
                 l0: wire.l0, retiring: wire.retiring, pruned_through: None, masked: 0,
             };
@@ -143,7 +142,7 @@ impl TopTables {
         self.slots.iter().map(|(table, slot)| Ok(TopTable {
             oid: schema.entry(table).map(|entry| entry.oid)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
-            flushed: slot.scalars.flushed.0, last_write: slot.scalars.last_write.0,
+            flushed: slot.scalars.flushed.0,
             last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
             retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
             l0: slot.scalars.l0, retiring: slot.scalars.retiring,
@@ -277,8 +276,8 @@ impl TopTables {
     pub(super) fn table_cat(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> std::result::Result<TableCat, CatalogRefusal> {
         let Some(slot) = self.slots.get(table) else { return Ok(TableCat::default()); };
         let leaves = self.resident(table, store, cache)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
-        let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
-        Ok(TableCat { leaves, flushed, last_write, last_erase, floor, retired })
+        let Scalars { flushed, last_erase, floor, retired, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_erase, floor, retired })
     }
 
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) -> PageAllocation<()> {
@@ -334,7 +333,7 @@ impl TopTables {
         // On first publication only the final table page is addressable.
         let pruned_through = self.slots.get(table).and_then(|slot| slot.scalars.pruned_through);
         let scalars = Scalars {
-            flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
+            flushed: cat.flushed, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
             l0: cat.l0_count(), retiring: cat.retiring() as u64, pruned_through,
             masked: cat.masked_files() as u64,
         };
@@ -377,7 +376,6 @@ impl PublicationPages {
 impl BoundedCatalog {
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
     pub fn flushed(&self, table: &TableRef) -> Option<Version> { self.tables.get(table).map(|slot| slot.scalars.flushed) }
-    pub fn last_write(&self, table: &TableRef) -> Option<Version> { self.tables.get(table).map(|slot| slot.scalars.last_write) }
     pub fn last_erase(&self, table: &TableRef) -> Option<Version> { self.tables.get(table)?.scalars.last_erase }
 
     pub fn history_floor(&self, table: &TableRef) -> Option<Version> {
@@ -404,10 +402,11 @@ impl BoundedCatalog {
         Ok(true)
     }
 
-    /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `frontier`, the
-    /// version the root covers.
+    /// `image_complete` (FL-3(a)): no table is flushed past `frontier`, the version the root covers. That no row at or
+    /// below it is in no file is not read off the catalog, which holds no row: the root's own admission says so
+    /// (`live::coverage::Covered`).
     pub fn image_complete(&self, frontier: Version) -> bool {
-        self.tables.slots.values().all(|slot| slot.scalars.last_write <= slot.scalars.flushed && slot.scalars.flushed <= frontier)
+        self.tables.slots.values().all(|slot| slot.scalars.flushed <= frontier)
     }
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
@@ -503,8 +502,8 @@ impl BoundedCatalog {
     pub(super) async fn loaded_cat(&self, table: &TableRef) -> Result<TableCat> {
         let Some(slot) = self.tables.get(table) else { return Ok(TableCat::default()) };
         let leaves = self.load_resident(table).await?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
-        let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
-        Ok(TableCat { leaves, flushed, last_write, last_erase, floor, retired })
+        let Scalars { flushed, last_erase, floor, retired, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_erase, floor, retired })
     }
 
     /// Physical erase walks include the original source of each offloaded file.
@@ -575,7 +574,6 @@ impl BoundedCatalog {
 pub(super) struct TopTable {
     pub(super) oid: u32,
     flushed: u64,
-    last_write: u64,
     last_erase: Option<u64>,
     floor: u64,
     retired: Option<(u64, Timestamp)>,

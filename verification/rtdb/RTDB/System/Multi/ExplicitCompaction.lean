@@ -90,8 +90,8 @@ theorem redecided (old tail digest : Nat) :
     c.live = (l0Hot old tail).live ∧ c.life = (l0Hot old tail).life ∧
     Bounded.step c 58 (.publication (job digest)) =
       ({ c with live := (after old tail digest).live, life := (after old tail digest).life },
-       .applied) ∧ c.lastWrite = 0 ∧ c.flushed = 48 :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+       .applied) ∧ c.flushed = 48 :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 theorem stale (old tail digest : Nat) :
     let c := resident old tail

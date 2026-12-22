@@ -179,7 +179,7 @@ theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
     (r.readTable r.thirteen).map (fun e =>
       (Repr.Catalog.publish (CheckpointMaterial.before old) 53 e.2).1.live) =
         some ((inventory old tail).map Input.descriptor) ∧
-    c.lastWrite = 0 ∧ built = some (job d, bytes) ∧
+    built = some (job d, bytes) ∧
     built.map Prod.fst = rollup 53 (inventory old tail) [file d] [] ∧
     Repr.Catalog.Bounded.step c 58 (.publication (job d)) =
       ({ c with
@@ -214,7 +214,7 @@ theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
     rw [ite_eq_left same, read]
     change (submit c s d checked (receipts s d) ends).bind (fun p => some (p, bytes)) = _
     rw [ready] <;> rfl
-  refine ⟨?_, registered, safe _ reached, (FrozenClock.submitted r).2.2, rfl, result, ?_, rfl, ?_⟩
+  refine ⟨?_, registered, safe _ reached, (FrozenClock.submitted r).2.2, result, ?_, rfl, ?_⟩
   · rw [← scope]
     exact grant.publication
   · rw [result]

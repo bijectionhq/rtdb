@@ -24,7 +24,6 @@ pub enum Decision {
     FloorBeyondCut { floor: Version, at: Version },
     IncompleteBelow(ObjectName),
     HorizonInputMissing(ObjectName),
-    HorizonUnflushed,
     /// A `Removed` record names a file that is still live.
     RemovedLive(ObjectName),
     /// SHARD-v2 R60 P1 (R1): an input admitted before the `Place` of a merge still pending at this version reads cells the

@@ -16,7 +16,8 @@ use vstd::prelude::*;
 /// Advance it with every change to either, also where no page or section format changes. Such a change replaces the stored
 /// logs and roots.
 /// Encoder 1 wrote receipt rows without the write admission their decision committed.
-pub const FOLD_ENCODER: u64 = 2;
+/// Encoder 2 wrote a last-write version, which no fold set apart from the flushed one, into each table of the top page.
+pub const FOLD_ENCODER: u64 = 3;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

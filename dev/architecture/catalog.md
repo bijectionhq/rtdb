@@ -110,7 +110,7 @@ The authenticated checkpoint is refused when it requires a retired catalog inter
 The format-29 top binds the interpreter's critical section to the physical catalog space, the logical version line, the publication's physical position, and its version frontier.
 The section supplies owner roots and table mask references to the common walks.
 A table page names its ordinary leaf pages, and its mask associations come from the authenticated section.
-The writer retains format 27 and its positional encoding.
+The writer writes format 30, positionally encoded.
 The top page holds register entries up to 64 KiB inline and names one or more children for a larger entry.
 Every child starts with the eight-byte little-endian length of its payload.
 Each payload occupies 256 KiB except for a possibly shorter nonempty last payload.
@@ -203,7 +203,7 @@ Every branch consumes one byte, even when it points into an inherited space.
 A branch at depth 32 fails publication, installation and streaming before the child is visited.
 The full walk schedules every direct child slot in the publication graph.
 The file-index walk skips sketch slots while retaining every other reference, including a page that appears in both roles.
-Readers refuse retired placed variants of format 27, format 28 and format 29 before using their graph.
+Readers refuse every format but 30, and a format 30 page that names retired placed references, before using its graph.
 
 ## Hierarchical cold manifests
 
