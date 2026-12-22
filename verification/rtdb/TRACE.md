@@ -1690,6 +1690,12 @@ Only a missing token on a successful page releases the cursor and a partial trac
 `follow` runs the token guard and `consume` on each accepted page, including empty pages and the final one.
 Success returns the least cursor covering every observed raw child and the source.
 `fresh` excludes every entry of every consumed page from any subsequent successful allocation.
+`follow` also returns the exact number of consumed rows capped at the largest unsigned 64-bit integer.
+`after_scan` feeds both results into `retry::attempts`.
+If the retry budget expires before the page space does, the number of moves equals the *uncapped* number of observed rows.
+The saturation point exceeds the length of every possible strictly advancing run.
+For any child moved after a refusal, its encoded destination differs from every observed row, including those from previous pages.
+These statements concern the returned names even when the listing is incomplete relative to concurrent publications.
 The proof counts each raw observation on fully accepted pages, including those after the cursor saturates.
 A failed page can take additional work before its accumulated state is discarded.
 The [unit store](../../rust/crates/unit-store/src/retirement.rs) holds the provisional cursor inside the listing future and returns it only at explicit exhaustion.

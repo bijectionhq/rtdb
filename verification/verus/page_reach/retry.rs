@@ -6,11 +6,11 @@ use crate::readback;
 use vstd::prelude::*;
 
 verus! {
-spec fn step(base: u64, next: u64) -> int {
+pub(super) open spec fn step(base: u64, next: u64) -> int {
     if base == next { 1 } else { next as int - base as int }
 }
 
-spec fn finish(base: u64, next: u64, observed: u64, i: int) -> int {
+pub(super) open spec fn finish(base: u64, next: u64, observed: u64, i: int) -> int {
     if i == 0 { next as int }
     else {
         readback::restart(base, next, next, observed) + next as int - base as int +
@@ -36,7 +36,7 @@ proof fn successor(base: u64, next: u64, observed: u64, i: int, after: u64)
     }
 }
 
-enum End {
+pub(super) enum End {
     Complete,
     Full,
     Unlisted(u64),
@@ -44,10 +44,12 @@ enum End {
 
 // A run of any length consists of a prefix of terminal refusals,
 // followed, if reachable, by success or an ordinary hard failure.
-fn attempts(base: u64, next: u64, observed: u64, rows: u64, terminals: u64) -> (out: (u64, u64, End))
+pub(super) fn attempts(base: u64, next: u64, observed: u64, rows: u64, terminals: u64) -> (out: (u64, u64, End))
     requires base <= next <= 0x4000_0000_0000_0000u64,
     ensures
         out.0 <= terminals && out.0 <= rows,
+        out.0 <= out.1 as int - next as int,
+        out.0 > 0 ==> observed as int <= base as int + out.1 as int - next as int,
         next <= out.1 <= 0x4000_0000_0000_0000u64,
         out.1 as int == finish(base, next, observed, out.0 as int),
         match out.2 {
@@ -65,6 +67,8 @@ fn attempts(base: u64, next: u64, observed: u64, rows: u64, terminals: u64) -> (
         invariant
             base <= next <= after <= 0x4000_0000_0000_0000u64,
             i <= terminals, inventory.0 == observed,
+            i <= after as int - next as int,
+            i > 0 ==> observed as int <= base as int + after as int - next as int,
             inventory.1 as int + i as int == rows as int,
             after as int == finish(base, next, observed, i as int),
         decreases terminals - i,

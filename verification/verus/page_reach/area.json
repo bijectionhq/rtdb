@@ -153,9 +153,62 @@
     "proof::readback::retry": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::retry::successor": "verification/verus/page_reach/retry.rs",
     "proof::retry::attempts": "verification/verus/page_reach/retry.rs",
-    "proof::retry::tops": "verification/verus/page_reach/retry.rs"
+    "proof::retry::tops": "verification/verus/page_reach/retry.rs",
+    "proof::pagination::absent": "verification/verus/page_reach/pagination.rs",
+    "proof::pagination::after_scan": "verification/verus/page_reach/pagination.rs"
   },
   "controls": {
+    "terminal_charge": {
+      "defect": "Return no retry credits on the final page.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "return (i, Some(Ok((next, billed))), Ghost(work));",
+          "replace": "return (i, Some(Ok((next, 0))), Ghost(work));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_scan": {
+      "defect": "Discard all observed credits before the first retry.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "retry::attempts(base, next, cursor, billed, terminals)",
+          "replace": "retry::attempts(base, next, cursor, 0, terminals)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "after_scan",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_prior_count": {
+      "defect": "Reset the observed row count for each page.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "names::consume(directory, next, &page.entries, bound, billed)",
+          "replace": "names::consume(directory, next, &page.entries, bound, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "free_move": {
       "defect": "Authorize another upload without consuming a row.",
       "mutate": [
@@ -366,7 +419,7 @@
         {
           "file": "verification/verus/page_reach/pagination.rs",
           "find": "    (i, None, Ghost(work))\n}",
-          "replace": "    (i, Some(Ok(next)), Ghost(work))\n}"
+          "replace": "    (i, Some(Ok((next, billed))), Ghost(work))\n}"
         }
       ],
       "expect": [
@@ -383,7 +436,7 @@
         {
           "file": "verification/verus/page_reach/pagination.rs",
           "find": "let Some(page) = &pages[i] else { return (i, Some(Err(())), Ghost(work)); };",
-          "replace": "let Some(page) = &pages[i] else { return (i, Some(Ok(next)), Ghost(work)); };"
+          "replace": "let Some(page) = &pages[i] else { return (i, Some(Ok((next, billed))), Ghost(work)); };"
         }
       ],
       "expect": [
@@ -399,8 +452,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/pagination.rs",
-          "find": "let Some(token) = page.next.as_ref() else { return (i, Some(Ok(next)), Ghost(work)); };",
-          "replace": "let Some(token) = page.next.as_ref() else { return (i, Some(Ok(base)), Ghost(work)); };"
+          "find": "let Some(token) = page.next.as_ref() else { return (i, Some(Ok((next, billed))), Ghost(work)); };",
+          "replace": "let Some(token) = page.next.as_ref() else { return (i, Some(Ok((base, billed))), Ghost(work)); };"
         }
       ],
       "expect": [
@@ -433,8 +486,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/pagination.rs",
-          "find": "let (now, count) = names::consume(directory, next, &page.entries, bound);",
-          "replace": "let (now, count) = names::consume(directory, base, &page.entries, bound);"
+          "find": "let (now, count, total) = names::consume(directory, next, &page.entries, bound, billed);",
+          "replace": "let (now, count, total) = names::consume(directory, base, &page.entries, bound, billed);"
         }
       ],
       "expect": [
