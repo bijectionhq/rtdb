@@ -57,6 +57,9 @@ pub enum Request {
     /// the database it decided about, and RTDB refuses the order for another database. A serving database takes
     /// `no_installation` or `released`, each with the `last_commit` that `restore_points` answered before the holds were
     /// looked at. A later commit refuses the order, so a database that is written all the time is suspended first. A suspended one takes `none_stands` with exactly its suspension, which the restore ends.
+    ///
+    /// The request has no retry key, so each one is a new order. After a lost answer `restore_points` comes first: an order with a
+    /// newer `last_commit` undoes what was committed since.
     Restore {
         name: String,
         as_of_micros: i64,

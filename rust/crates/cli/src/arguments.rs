@@ -63,6 +63,16 @@ last_commit from restore_points before you look at the holds. If anything was co
 rtdb/head-moved: ask again and look again, or suspend a database that is written all the time. A suspended\n\
 database takes only {\"none_stands\":{\"writer_epoch\":E,\"retry_key\":[bytes],\"fence\":{\"position\":P,\"time_micros\":T}}}\n\
 with the values of its suspension receipt: no hold stood while that suspension stood, and the restore ends it.\n\
+When a restore gave no answer, do not send it again before you know what became of it. Each restore command is a new order,\n\
+and one with a new last_commit undoes everything that was committed since. Ask restore_points first. If its last_commit is\n\
+still N, nothing was undone, and the same request with the same N can be sent. If it is another, the restore landed or somebody\n\
+committed: look at the data, and at the holds, before you order anything. If it is refused with rtdb.multi/log-refused-busy, the\n\
+restore can still stand halfway. The database does not open then, and RTDB finishes the restore or takes it back by itself,\n\
+five minutes after it began. While that fails, RTDB tries again after at most a minute, without an end. No metric or alert says\n\
+so: the refusal stays, and from the fifth failure on each try writes the warning \"A due item escalated\" to the log of a node of\n\
+the pool, with the key of a restore due, which names the database, and the error code. The usual cause is that the keepers of the\n\
+restore do not answer. Bring them back. If they are lost for good, declare_loss gives the restore up, as described below.\n\
+A suspended database answers no restore_points. Never send its restore again with a new suspension before you looked at the data.\n\
 declare_loss needs a retry_key, a JSON array of 32 bytes: first the time you make it, in Unix milliseconds as 8 big-endian\n\
 bytes, then 24 random bytes. A digest is refused. Keep the key before you send. When no answer came, repeat the same request\n\
 with the same key: it answers the one outcome, for any operator, and never makes a second successor. Each repeated call\n\
@@ -106,6 +116,9 @@ has none recorded is at generation 0 and admits every build. `set` records gener
 generation that lists the earlier build again. A node whose build is not listed stops writing, hands its databases\n\
 off and exits. Repeat the same `set` until `floor` reaches the generation: from then on the keepers refuse every new\n\
 append a node began under an older one, even a node that was paused. Every node must run a build that has this command.\n\
+It does not make two builds fit for one pool. Builds from RTDB db6e56b1 on put a new kind of due, restore, into the queue of the\n\
+pool, and an older build cannot read its key. So stop every older node of a pool before the first such node starts there, and\n\
+start no older node in it afterwards.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
 destroyed-keeper-store records for good that the store STORE of keeper KEEPER is destroyed, with a statement of how that\n\

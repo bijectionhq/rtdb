@@ -201,6 +201,10 @@ So no mark stands without its due, and no clock is part of that argument.
 The five minutes only keep another node's due from ending a live restore that has not reserved its segment.
 A finished restore leaves its due in place, because a clear could take the due of the next restore. It fires once, reads the head, writes it once if it is parked, and is gone.
 A pool move does not take this due along, because the move ends the restore first.
+A node of a build before this kind of due cannot read its key, so nodes of both builds cannot share the queue of a pool. Every older node of a pool stops before the first newer one starts there.
+While the due fails, the database does not open, and a read of its head answers `rtdb.multi/log-refused-busy`. The due comes again after at most a minute, without an end. From the fifth failure on, each one writes the warning `A due item escalated` with the key and the error code.
+That log line is all that tells an operator. `TimerFailureCounters` counts the failures of each kind of due, but no metric exports them and no alert watches them.
+An operator's restore carries no retry key, so each one is a new order. After a lost answer the operator reads `restore_points` first: at the same `last_commit` nothing was undone, and an order with a newer one undoes what was committed since.
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.
 A declared loss whose evidence names those keepers gives the restore up (`HeadAuthority::give_up_lost_restore`), answers `rtdb.multi/loss-refuted` because no database was lost, and leaves the database as it was before the restore.
 The operator finds those keepers in the refusal of a declaration that names others.
