@@ -4,4 +4,4 @@ pub mod accounts;
 mod errors;
 mod pool_domain;
 
-pub use pool_domain::PoolDomainRecord;
+pub use pool_domain::{MediaNames, PoolDomainRecord};

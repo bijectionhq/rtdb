@@ -20,7 +20,8 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::effects::{WallClock, WallTime};
 use rtdb_format::census::CensusRegister;
 use rtdb_identity::{Certified, network_caps::CellChannel};
-use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
+use rtdb_identity::issuer_records::PoolDomainRecord;
+use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}};
 use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
@@ -263,7 +264,7 @@ pub struct ControlPlane {
 }
 
 impl ControlPlane {
-    async fn choose_pool(&self, desired: &PoolClass, db: Db, domain: Option<&Domain>, exclude: Option<&Pool>) -> Result<Pool> {
+    async fn choose_pool(&self, desired: &PoolClass, db: Db, domain: Option<&PoolDomainRecord>, exclude: Option<&Pool>) -> Result<Pool> {
         let records = self.desk.records();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let mut open = Vec::new();
@@ -1497,10 +1498,14 @@ mod tests {
         let registers = DueStore::in_memory();
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
         let records = ControlRecords::on(registers.directory().shared().objects().clone());
-        records.bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
-        records.bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
-        records.bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
+        records.bind_pool_domain(&blue, &rtdb_identity::issuer_records::PoolDomainRecord::in_memory("d1")).await.unwrap();
+        records.bind_pool_domain(&also_blue, &rtdb_identity::issuer_records::PoolDomainRecord::in_memory("d1")).await.unwrap();
+        records.bind_pool_domain(&green, &rtdb_identity::issuer_records::PoolDomainRecord::in_memory("d2")).await.unwrap();
         records.require_same_move_domain(&blue, &also_blue).await.unwrap();
+        let (elsewhere, mut binding) = (Pool::new("blue3"), PoolDomainRecord::in_memory("d1"));
+        binding.media.objects = "another bucket".into();
+        records.bind_pool_domain(&elsewhere, &binding).await.unwrap();
+        assert_eq!(records.require_same_move_domain(&blue, &elsewhere).await.unwrap_err().code.name, "rtdb.multi/move-domain");
         assert_eq!(records.require_same_move_domain(&blue, &green).await.unwrap_err().code.name, "rtdb.multi/move-domain");
         let unknown = records.require_same_move_domain(&blue, &unstarted).await.unwrap_err();
         assert_eq!((unknown.category(), unknown.code.name), (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown"));

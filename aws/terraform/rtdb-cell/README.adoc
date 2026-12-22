@@ -101,6 +101,9 @@ Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control rol
 Use the cell's existing `pool_contract` for the pool root.
 The issuer verifies that each data pool has a durable binding to `storage.domain` before issuing its certificate.
 Head grants use that same cell domain and the member account and pool role conditions, so adding or retiring a pool leaves the cell policy and existing pool roles unchanged.
+The binding also names the domain's object store and both key buckets, and a process whose configuration names others does not start.
+To move a bucket, stop every process of every pool of the domain, copy the objects and both sets of keys, then run `rtdb move-domain-media --from OLD_FILE --config NEW_FILE --pools POOL[,POOL...]` under the home control role with `allow_domain_rebind` set.
+Start the pools with the new configuration and unset `allow_domain_rebind`.
 For a break-glass domain rebind, drain the pool and revoke grants using the old binding before deleting it or admitting the pool under another binding.
 `cargo test --locked -p rtdb-deploy --lib iam::tests` checks that the checked-in policy matches the IAM owner's rendering.
 

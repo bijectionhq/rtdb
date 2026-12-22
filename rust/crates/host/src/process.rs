@@ -866,6 +866,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let session_state = session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
+    let opened = domain.storage.opened.clone();
     let ((server, server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, memory, session_state,
@@ -1031,7 +1032,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases,
+        logs: settings.logs, databases, opened,
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         store_admitted: settings.store_admitted,
         options: agent_options,
@@ -1410,6 +1411,7 @@ async fn stateless_analytical_node(
     ));
     let session_state = staged_session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
+    let opened = domain.storage.opened.clone();
     let ((server, server_driver), (heads, views, roots)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, Arc::clone(&settings.memory), session_state,
@@ -1577,7 +1579,7 @@ async fn stateless_analytical_node(
         )?,
         settings.registers.control_records(),
         Arc::new(rtdb_cell_membership::membership::agent::StatelessDrain),
-    )?);
+    )?.with_opened(opened));
     {
         let member = Arc::clone(&member);
         driver.drain_with(settings.drain_within, Box::pin(async move {

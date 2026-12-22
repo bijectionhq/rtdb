@@ -32,7 +32,7 @@ mod registers;
 
 pub use keepers::{KeeperTransport, keeper_zones};
 pub use recovery::{DeclaredLossReader, DeclaredLossSource};
-pub use registers::{bind_pool_domain, pool_domains};
+pub use registers::{bind_pool_domain, move_domain_media, pool_domains};
 
 #[cfg(test)]
 mod tests;
@@ -124,11 +124,7 @@ async fn node_providers(
     let effects = bound.effects().clone();
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
     let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
-    let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
-    if pool.domain.as_str() != deployment.domain() {
-        return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
-    }
-    let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
+    let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
     let segment_keys = key_home.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
@@ -166,7 +162,8 @@ async fn worker_providers(bound: &Bound<'_>) -> Result<Providers> {
     let effects = bound.effects().clone();
     let (identity, certification) = identity(bound).await?;
     let registers = register_store(bound).await?;
-    let key_home = key_home(bound).await?;
+    let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
+    let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
     let storage = worker_storage_media(bound, &key_home, &identity.scope()).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Worker(WorkerProviders {
@@ -189,11 +186,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     let (identity, certification) = identity(bound).await?;
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
     let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
-    let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
-    if pool.domain.as_str() != deployment.domain() {
-        return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
-    }
-    let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
+    let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
     let segment_keys = key_home.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
@@ -418,6 +411,16 @@ pub async fn key_home(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
     key_home::open(bound).await
 }
 
+/// The key home of `scope`'s pool, opened only where the pool is bound to the domain and the media this deployment names.
+/// Media under another name can be empty, and a process over an empty store finds nothing owed and records it as done.
+async fn bound_key_home(
+    bound: &Bound<'_>, records: &rtdb_cell_records::records::ControlRecords, scope: &PoolAddress,
+) -> Result<KeyHomeMedia> {
+    let pool = rtdb_cell_records::pool_name::data_pool(scope.pool.as_str())?;
+    records.confirm_pool_domain(&pool, &bound.deployment().binding()).await?;
+    key_home(bound).await
+}
+
 /// The media of the deployment's storage domain for a node of `scope`'s pool: its objects (opened at the
 /// deployment's provider leaf with its retirement handle) and the services of its key home, `key_home`.
 pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &PoolAddress) -> Result<DomainMedia> {
@@ -436,6 +439,7 @@ pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &Po
     Ok(DomainMedia {
         storage: StorageMedia {
             domain,
+            opened: bound.deployment().binding(),
             objects,
             recovery_history,
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
@@ -461,6 +465,7 @@ pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, sc
     };
     Ok(StorageMedia {
         domain,
+        opened: bound.deployment().binding(),
         objects,
         recovery_history: None,
         keys: Keys::Shared(Arc::new(key_home::key_service(bound).await?)),

@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use logkeeper_contract::Replication;
+use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord};
 use rtdb_log::keeper::Zones;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
@@ -395,6 +396,39 @@ impl Deployment {
             Self::Cloud(cloud) => &cloud.domain,
             Self::Local(local) => &local.domain,
         }
+    }
+
+    /// The storage domain with the names of its media, which must be the binding of the pool that a process serves.
+    ///
+    /// A local cell keeps its registers beside its objects, so its names are relative to the directory of both, and the
+    /// cell can be moved as a whole.
+    pub fn binding(&self) -> PoolDomainRecord {
+        let place = |scheme: &str, parts: &[&str], prefix: Option<&str>| {
+            let mut name = format!("{scheme}://{}", parts.join("/"));
+            if let Some(prefix) = prefix.map(|prefix| prefix.trim_matches('/')).filter(|prefix| !prefix.is_empty()) {
+                name.push('/');
+                name.push_str(prefix);
+            }
+            name
+        };
+        let media = match self {
+            Self::Cloud(cloud) => MediaNames {
+                objects: match &cloud.objects {
+                    CloudObjects::S3(s3) => place("s3", &[&s3.bucket], s3.prefix.as_deref()),
+                    CloudObjects::Azure { storage_account, container, prefix, .. } =>
+                        place("azure", &[storage_account, container], prefix.as_deref()),
+                    CloudObjects::Gcs { bucket, prefix, .. } => place("gs", &[bucket], prefix.as_deref()),
+                },
+                primary_keys: place("s3", &[&cloud.keys.primary_bucket], None),
+                replica_keys: place("s3", &[&cloud.keys.replica_bucket], None),
+            },
+            Self::Local(local) => {
+                let keys = local.keys.directory.strip_prefix(&local.directory).unwrap_or(&local.keys.directory);
+                let copy = |name: &str| format!("file:{}", keys.join(name).display());
+                MediaNames { objects: "file:objects".into(), primary_keys: copy("primary"), replica_keys: copy("secondary") }
+            }
+        };
+        PoolDomainRecord { domain: rtdb_store::register::Domain::new(self.domain()), media }
     }
 
     /// The cell CA's anchors.

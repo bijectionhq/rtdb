@@ -39,9 +39,17 @@ const fn cell_family(family: RegisterFamily) -> RegisterAccess {
     RegisterAccess { family, reach: Reach::Scope, selection: RegisterSelection::Descendants }
 }
 
+/// A worker reads its pool's binding before it opens any medium. Its class grants give it nothing of the family.
+pub(super) fn worker() -> Statement {
+    let own = RegisterAccess { reach: Reach::OwnPool, ..POOL_BINDING };
+    Statement::allow("WorkerReadPoolDomain".into(), vec!["s3:GetObject"], vec![own.resource()], None)
+}
+
 pub(super) fn control() -> Vec<Statement> {
     [
         ("ReadPoolDomain", &["s3:GetObject"][..], POOL_BINDING.resource(), None),
+        // The discovery of pools lists the scope of all pools at once, which no grant of a class within a pool covers.
+        ("ControlPoolList", &["s3:ListBucket"][..], Resource::Bucket, Some(Condition::Prefixes(vec![Resource::Root("registers/rtdb/pool/")]))),
         ("BindPoolDomain", &["s3:PutObject"][..], POOL_BINDING.resource(), Some(Condition::CreateOnly)),
         ("ControlFenceLineage", &["s3:GetObject", "s3:PutObject", "s3:DeleteObject"][..],
             cell_family(ControlFamily::FenceLineage.declaration()).resource(), None),

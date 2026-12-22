@@ -369,6 +369,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
             ));
         }
     }
+    if principal == Principal::Worker { statements.push(register_access::worker()); }
     if principal == Principal::Node {
         statements.push(Statement::allow(
             "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CreateOnly),

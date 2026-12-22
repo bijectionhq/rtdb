@@ -54,7 +54,7 @@
         "rust/crates/deploy/src/providers/registers.rs"
       ],
       "require": {
-        "pool domain inspection reads the durable binding": "let\\ domain\\ =\\ records\\.pool_domain\\(\\&pool\\)\\.await\\?\\.ok_or_else\\(\\|\\|"
+        "pool domain inspection reads the durable binding": "let\\ binding\\ =\\ records\\.pool_domain\\(\\&pool\\)\\.await\\?\\.ok_or_else\\(\\|\\|"
       }
     },
     {
@@ -87,6 +87,30 @@
       },
       "forbid": {
         "a rendered pool allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/providers.rs"
+      ],
+      "require": {
+        "no medium of a domain opens before the pool is bound to the names in the document": "records\\.confirm_pool_domain\\(&pool, &bound\\.deployment\\(\\)\\.binding\\(\\)\\)\\.await\\?;\\s*key_home\\(bound\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-membership/src/membership/agent.rs"
+      ],
+      "require": {
+        "a process confirms its media after it advertised itself": "let state = self\\.renew_once\\(\\)\\.await;\\s*(?://[^\\n]*\\n\\s*)*if matches!\\(state, PresenceState::Active \\{ \\.\\. \\}\\) && let Some\\(opened\\) = unconfirmed \\{\\s*match self\\.records\\.confirm_pool_domain"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records/domain_media.rs"
+      ],
+      "require": {
+        "the old names are gone before the processes are listed, and the new ones are bound last": "bindings\\.delete_tagged\\([\\s\\S]*?self\\.require_stopped\\(pool\\)[\\s\\S]*?self\\.bind_pool_domain\\(pool, from\\)[\\s\\S]*?self\\.bind_pool_domain\\(pool, to\\)\\.await\\?; \\}\\s*Ok\\(\\(\\)\\)"
       }
     }
   ]

@@ -367,7 +367,7 @@ async fn one_node_reads_foreign_segments_in_domain_and_refuses_foreign_birth() {
     let (hot, capability) = wake_as(&writer, birth.version).await;
     capability.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"row"), [0; 32])]).unwrap().await.unwrap();
 
-    reader.records.bind_pool_domain(&Pool::new("pool"), &rtdb_store::register::Domain::new(logkeeper_testkit::TEST_DOMAIN)).await.unwrap();
+    reader.records.bind_pool_domain(&Pool::new("pool"), &rtdb_identity::issuer_records::PoolDomainRecord::in_memory(logkeeper_testkit::TEST_DOMAIN)).await.unwrap();
     let reader = reader.of(&Pool::new("pool")).await.unwrap();
     let foreign = reader.database(writer.database());
     let segment = hot.value.segment().unwrap();

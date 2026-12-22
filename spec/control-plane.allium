@@ -1463,6 +1463,12 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Customer workloads use separate per-member sandbox VPCs outside the trusted list and transit.
 -- Routed reachability gives no lifecycle or peer authority: the existing protocol checks still authenticate process, cell and pool where required.
 -- On AWS the home control role creates each deployed pool's PoolDomain binding before the pool starts.
+-- PoolDomain names the storage domain, its object store and its two key stores.
+-- A node, worker or follower whose deployment differs from it in any name opens no medium and does not start.
+-- After its first advertisement it reads the binding once more and stops when the binding differs or is gone.
+-- MoveDomainMedia removes the bindings of all pools of the domain, requires that no process of them is advertised or that each is stated as ended, and binds the new names.
+-- While a process may still run it binds the old names again.
+-- Pools share a storage domain for moves, forks and balancing only where the whole bindings are equal.
 -- The cell bucket and pool task roles scope head access to the cell's configured storage domain.
 -- The generated policies take their typed register scope, class and family addresses from the storage declarations.
 -- Resource matches for descendants and conditions for exact list operands retain their separate reach.

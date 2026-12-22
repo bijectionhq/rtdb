@@ -24,7 +24,7 @@
         "an own record is this node and instance without a statement that it ended (shell)": "fn\\s+owns\\(\\&self,\\s*record:\\s*\\&MemberRecord\\)\\s*->\\s*bool\\s*\\{\\s*owns_record\\(record\\.node\\s*==\\s*self\\.node,\\s*record\\.instance\\s*==\\s*self\\.instance,\\s*record\\.evidence\\.is_some\\(\\)\\)\\s*\\}",
         "the record expires one TTL after the renewal": "expires_at_millis:\\s*now_millis\\.saturating_add\\(self\\.config\\.ttl\\.as_millis\\(\\)\\s*as\\s*i64\\),",
         "both the TTL and the displaced park deadline are non-zero": "if\\s*ttl\\.is_zero\\(\\)\\s*\\|\\|\\s*displaced_park_deadline\\.is_zero\\(\\)\\s*\\{\\s*return\\s*Err\\(",
-        "a displaced agent drains under its park deadline and exits": "if\\s*matches!\\(self\\.renew_once\\(\\)\\.await,\\s*PresenceState::Displaced\\)\\s*\\{\\s*let\\s*_\\s*=\\s*tokio::time::timeout\\(\\s*self\\.config\\.displaced_park_deadline,\\s*self\\.drain\\.stop_admitting_and_park_all\\(self\\.config\\.displaced_park_deadline\\),\\s*\\)\\s*\\.await;\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*rtdb_cell_records::errors::MEMBER_DISPLACED,"
+        "a displaced agent drains under its park deadline and exits": "if\\s*matches!\\(state,\\s*PresenceState::Displaced\\)\\s*\\{\\s*let\\s*_\\s*=\\s*tokio::time::timeout\\(\\s*self\\.config\\.displaced_park_deadline,\\s*self\\.drain\\.stop_admitting_and_park_all\\(self\\.config\\.displaced_park_deadline\\),\\s*\\)\\s*\\.await;\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*rtdb_cell_records::errors::MEMBER_DISPLACED,"
       }
     },
     {

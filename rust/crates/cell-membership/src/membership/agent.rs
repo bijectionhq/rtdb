@@ -22,10 +22,11 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use logkeeper_contract::effects::WallClock;
 use rtdb_log::append_capacity::AppendCapacity;
+use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_blob::Tag;
 use rtdb_store::register::CasOutcome;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_records::records::{
@@ -129,6 +130,8 @@ pub struct MembershipAgent {
     config: MembershipConfig,
     records: ControlRecords,
     drain: Arc<dyn DisplacedDrain>,
+    /// The storage domain and media this process opened, which its pool must still be bound to once it is advertised.
+    opened: Option<PoolDomainRecord>,
     state: Mutex<PresenceState>,
     /// One advertisement write at a time, so none sends a record built before a later one landed. `true` once this
     /// process withdrew its record: it never advertises again.
@@ -169,9 +172,16 @@ impl MembershipAgent {
             config,
             records,
             drain,
+            opened: None,
             state: Mutex::new(PresenceState::Starting),
             withdrawn: tokio::sync::Mutex::new(false),
         })
+    }
+
+    /// Has [`Self::run`] confirm, after the first advertisement, that the pool is still bound to what this process opened.
+    pub fn with_opened(mut self, opened: PoolDomainRecord) -> Self {
+        self.opened = Some(opened);
+        self
     }
 
     pub fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
@@ -411,8 +421,26 @@ impl MembershipAgent {
     /// the drain hook ran. A displaced process ends: it may serve nothing more under a name it no longer holds.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) -> Result<()> {
         let interval = self.config.heartbeat_interval();
+        let mut unconfirmed = self.opened.as_ref();
         loop {
-            if matches!(self.renew_once().await, PresenceState::Displaced) {
+            let state = self.renew_once().await;
+            // An operator who moves the media takes the binding away before he lists the members. So this read comes after
+            // the advertisement: he saw this process, or it sees what he did.
+            if matches!(state, PresenceState::Active { .. }) && let Some(opened) = unconfirmed {
+                match self.records.confirm_pool_domain(&self.pool, opened).await {
+                    Ok(()) => unconfirmed = None,
+                    Err(error) if error.category() == AnomalyCategory::Incorrect => {
+                        let _ = tokio::time::timeout(
+                            self.config.displaced_park_deadline,
+                            self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
+                        ).await;
+                        self.withdraw().await;
+                        return Err(error);
+                    }
+                    Err(error) => tracing::warn!(code = %error.code.name, "Could not confirm the pool's storage domain"),
+                }
+            }
+            if matches!(state, PresenceState::Displaced) {
                 let _ = tokio::time::timeout(
                     self.config.displaced_park_deadline,
                     self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
@@ -450,6 +478,23 @@ mod tests {
         async fn stop_admitting_and_park_all(&self, _deadline: Duration) {
             self.0.store(true, Ordering::SeqCst);
         }
+    }
+
+    #[tokio::test]
+    async fn a_process_stops_where_the_media_it_opened_are_no_longer_its_pools() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (pool, node, opened) = (Pool::new("p1"), NodeId::new("n1"), PoolDomainRecord::in_memory("d1"));
+        let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
+        let agent = Arc::new(MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), pool.clone(), node.clone(), "z1".into(),
+            MemberRole::Follower { addr: "[fd00::1]:1".into(), cache: None, schemas: Default::default(), draining: false },
+            rtdb_identity::PoolRole::Follower, MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
+            records.clone(), drain.clone(),
+        ).unwrap().with_opened(opened));
+        let refused = agent.run(CancellationToken::new()).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::POOL_DOMAIN);
+        assert!(drain.0.load(Ordering::SeqCst));
+        assert!(records.read_member(&pool, &node).await.unwrap().is_none(), "it withdrew its advertisement");
     }
 
     #[tokio::test]

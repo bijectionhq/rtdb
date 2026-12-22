@@ -254,7 +254,7 @@ impl SegmentKeys for FaultySegmentKeys {
 }
 
 fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process: &ProcessIdentity) -> StorageMedia {
-    let StorageMedia { domain, objects, keys, keyrings, key_home, recovery_history } = storage;
+    let StorageMedia { domain, opened, objects, keys, keyrings, key_home, recovery_history } = storage;
     let OpenedObjects { opened, retirement } = objects;
     let objects = OpenedObjects {
         opened: opened.faulty(consultation.clone(), process.clone()),
@@ -268,7 +268,7 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
         ))),
         Keys::Retiring(retirement) => Keys::Retiring(retirement.faulty(consultation, process.clone())),
     };
-    StorageMedia { domain, objects, keys, keyrings, key_home, recovery_history }
+    StorageMedia { domain, opened, objects, keys, keyrings, key_home, recovery_history }
 }
 
 /// Wraps every port handle of `providers` in its decorator consulting `consultation` as `process`.

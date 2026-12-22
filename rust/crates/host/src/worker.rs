@@ -66,6 +66,7 @@ fn telemetry(
 pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let WorkerSections { configuration, memory, peer, advertise_host, zone, member_ttl } = sections;
     let WorkerProviders { effects, identity, certification, registers: store, storage, network } = providers;
+    let opened = storage.opened.clone();
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let job_endpoint = network_caps::bind(JobServer, &network, &MemberContext {
         identity: identity.clone(), wall: Arc::clone(effects.wall()),
@@ -169,7 +170,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         MembershipConfig::new(member_ttl, Duration::from_secs(5))?,
         ControlRecords::new(store),
         Arc::new(StatelessDrain),
-    )?);
+    )?.with_opened(opened));
     {
         let cancellation = cancellation.clone();
         driver.spawn(agent.run(cancellation));

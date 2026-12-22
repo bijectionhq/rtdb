@@ -16,7 +16,7 @@ fn db(n: u128) -> Db { Db(Uuid::from_u128(n)) }
 async fn due_recovery_releases_a_recorded_move_loser_without_a_client_retry() {
     let (records, cell) = records();
     let (source, destination) = (Pool::new("p1"), Pool::new("p2"));
-    let domain = rtdb_store::register::Domain::new("storage");
+    let domain = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("storage");
     records.bind_pool_domain(&source, &domain).await.unwrap();
     records.bind_pool_domain(&destination, &domain).await.unwrap();
     let database = db(79);
@@ -551,7 +551,7 @@ async fn closing_a_pool_blocks_new_admission_and_keeps_source_moves_and_disposal
     let database = db(1);
     records.bind_name(&cell, &source, "orders", database, RouteClaim::Claim).await.unwrap();
     for pool in [&source, &destination] {
-        records.bind_pool_domain(pool, &rtdb_store::register::Domain::new("one")).await.unwrap();
+        records.bind_pool_domain(pool, &rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one")).await.unwrap();
     }
     let draining = records.drain_route_pool(&cell, &source).await.unwrap();
     assert_eq!(draining, appender::JournalReply::Draining(RoutePosition(2)));
@@ -652,7 +652,7 @@ async fn pool_retirement_loses_the_cas_to_a_concurrent_destination_admission() {
     };
 
     for pool in [&from, &to] {
-        records.bind_pool_domain(pool, &rtdb_store::register::Domain::new("one")).await.unwrap();
+        records.bind_pool_domain(pool, &rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one")).await.unwrap();
     }
     let retry = retry();
     records.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: None }).await.unwrap();

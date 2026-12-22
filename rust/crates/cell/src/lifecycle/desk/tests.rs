@@ -77,7 +77,7 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     let cell = Cell::new("c1");
     let (source, destination) = (Pool::new("source"), Pool::new("destination"));
     let class = rtdb_cell_records::pool_class::PoolClass::parse("data").unwrap();
-    let domain = rtdb_store::register::Domain::new("one");
+    let domain = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one");
     for pool in [&source, &destination] {
         records.bind_pool_domain(pool, &domain).await.unwrap();
         records.bind_pool_class(pool, &class).await.unwrap();
@@ -730,7 +730,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
             dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
         records.bind_name(&cell, &source, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
         for pool in [&source, &destination] {
-            records.bind_pool_domain(pool, &rtdb_store::register::Domain::new("one")).await.unwrap();
+            records.bind_pool_domain(pool, &rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one")).await.unwrap();
         }
         let receipt_register = records.receipt_key(&source, &key).unwrap();
         let relocation = Relocation::Lifecycle(key.clone());
@@ -1371,7 +1371,7 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
     let (source, destination) = (Pool::new("p1"), Pool::new("p2"));
     let cell = Cell::new("c1");
     let db = Db(Uuid::from_u128(77));
-    let domain = rtdb_store::register::Domain::new("one");
+    let domain = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one");
     records.bind_pool_domain(&source, &domain).await.unwrap();
     records.bind_pool_domain(&destination, &domain).await.unwrap();
     records.publish_unnamed_route(&cell, &source, db).await.unwrap();
@@ -1422,7 +1422,7 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let (source, destination) = (Pool::new("p1"), Pool::new("p2"));
-    let domain = rtdb_store::register::Domain::new("storage");
+    let domain = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("storage");
     records.bind_pool_domain(&source, &domain).await.unwrap();
     records.bind_pool_domain(&destination, &domain).await.unwrap();
     let cell = Cell::new("c1");

@@ -17,9 +17,10 @@ use logkeeper_contract::KeyDigest;
 use logkeeper_contract::effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{Job, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_store::register::{Cell, Db, Domain, NodeId as MemberNode, Pool};
+use rtdb_identity::issuer_records::PoolDomainRecord;
+use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
 use rtdb_value::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
@@ -89,7 +90,6 @@ pub(super) struct NodePresence {
     rank_id: String,
     membership: Arc<Membership>,
     registers: DueStore,
-    domain: Domain,
     agent: Arc<MembershipAgent>,
     drain: Arc<NodeDisplacedDrain>,
     ttl: Duration,
@@ -100,7 +100,7 @@ impl NodePresence {
     pub(super) fn new(
         entropy: &dyn logkeeper_contract::effects::Entropy,
         wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
-        registers: DueStore, domain: Domain, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
+        registers: DueStore, opened: PoolDomainRecord, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
         options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
         schemas: rtdb_history::admission::AdvertisedSchemas,
@@ -130,8 +130,8 @@ impl NodePresence {
             config,
             registers.control_records(),
             Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
-        )?.with_append_capacity(append_capacity).with_read_placement(read_placement));
-        Ok(Self { wall, pool, node, rank_id, membership, registers, domain, agent, drain, ttl, draining })
+        )?.with_opened(opened).with_append_capacity(append_capacity).with_read_placement(read_placement));
+        Ok(Self { wall, pool, node, rank_id, membership, registers, agent, drain, ttl, draining })
     }
 
     pub(super) fn bind_residency(&self, residency: Weak<NodeServing>) {
@@ -210,25 +210,6 @@ impl NodePresence {
         cancellation: CancellationToken,
     ) {
         let refresh = self.heartbeat();
-        let records = self.registers.control_records();
-        loop {
-            if exit.is_cancelled() || cancellation.is_cancelled() || self.is_draining() { return; }
-            match records.bind_pool_domain(&self.pool, &self.domain).await {
-                Ok(()) => break,
-                Err(error) if error.category() == AnomalyCategory::Incorrect => {
-                    tracing::error!(code = %error.code.name, "This node serves another storage domain than its pool; exiting");
-                    exit.cancel();
-                    return;
-                }
-                Err(error) => tracing::warn!(code = %error.code.name, "Could not bind the pool to its storage domain"),
-            }
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return,
-                _ = exit.cancelled() => return,
-                _ = tokio::time::sleep(refresh) => {}
-            }
-        }
         let stop = cancellation.child_token();
         let stop_on_exit = stop.clone();
         let exit_watcher = exit.clone();
@@ -248,7 +229,7 @@ impl NodePresence {
             }
         };
         if let Err(error) = outcome {
-            tracing::error!(code = %error.code.name, "The node lost its member record; exiting");
+            tracing::error!(code = %error.code.name, "The node may no longer be a member of its pool; exiting");
             exit.cancel();
         }
     }
@@ -342,6 +323,8 @@ pub struct AgentParts {
     pub registers: DueStore,
     pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
+    /// The storage domain and media that `databases` are opened over.
+    pub opened: PoolDomainRecord,
     pub attachments: Arc<dyn LocalAttachments>,
     pub addr: String,
     pub standing: Receiver<Standing>,
@@ -356,7 +339,7 @@ pub struct AgentParts {
 impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
-            network, job_client, monotonic, wall, identity, registers, logs, databases,
+            network, job_client, monotonic, wall, identity, registers, logs, databases, opened,
             attachments, addr, standing, store_admitted, options, read_placement, views,
         } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
@@ -373,10 +356,9 @@ impl Agent {
         ));
         let membership_client = rtdb_cell_membership::membership::MembershipClient::new(network.clone(), cell_id.as_str(), identity.trust().clone(), &wall)?;
         let log = logs.pools.of(&pool).await?;
-        let domain = Domain::new(databases.opener().domain_name());
         let presence = Arc::new(NodePresence::new(
             databases.opener().store().keys().entropy().as_ref(),
-            Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, identity.role(), addr, &options,
+            Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), opened, writer_key, identity.role(), addr, &options,
             log.append_capacity().cloned(), read_placement, databases.opener().read_schemas()?.advertised(),
         )?);
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
@@ -616,7 +598,7 @@ mod tests {
         let registers = DueStore::in_memory();
         let presence = NodePresence::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
-            registers.clone(), Domain::new("d"),
+            registers.clone(), PoolDomainRecord::in_memory("d"),
             [1; 32], rtdb_identity::PoolRole::Member, "localhost:1".into(), &options, None, None, Default::default(),
         ).unwrap();
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));

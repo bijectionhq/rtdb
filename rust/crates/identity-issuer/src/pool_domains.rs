@@ -27,12 +27,13 @@ mod tests {
     #[test]
     fn pool_domain_envelopes_use_the_cell_format_and_a_single_safe_segment() {
         assert_eq!(
-            decode_domain(br#"{"format":1,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"other-domain"}}"#).unwrap().as_str(),
+            decode_domain(br#"{"format":2,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"other-domain","media":{"objects":"s3://o","primary_keys":"s3://p","replica_keys":"s3://r"}}}"#).unwrap().as_str(),
             "other-domain",
         );
-        assert!(decode_domain(br#"{"format":1,"value":{"domain":"other-domain"}}"#).is_err());
-        assert!(decode_domain(br#"{"format":2,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"blue"}}"#).is_err());
-        assert!(decode_domain(br#"{"format":1,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"blue/other"}}"#).is_err());
-        assert!(decode_domain(br#"{"format":1,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"blue","pool":"other"}}"#).is_err());
+        assert!(decode_domain(br#"{"format":2,"value":{"domain":"other-domain","media":{"objects":"s3://o","primary_keys":"s3://p","replica_keys":"s3://r"}}}"#).is_err());
+        assert!(decode_domain(br#"{"format":9,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"blue","media":{"objects":"s3://o","primary_keys":"s3://p","replica_keys":"s3://r"}}}"#).is_err());
+        assert!(decode_domain(br#"{"format":2,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"blue/other","media":{"objects":"s3://o","primary_keys":"s3://p","replica_keys":"s3://r"}}}"#).is_err());
+        assert!(decode_domain(br#"{"format":2,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"blue","media":{"objects":"s3://o","primary_keys":"s3://p","replica_keys":"s3://r"},"pool":"other"}}"#).is_err());
+        assert!(decode_domain(br#"{"format":2,"write":"00000000-0000-4000-8000-000000000001","value":{"domain":"blue"}}"#).is_err(), "a binding names its media");
     }
 }

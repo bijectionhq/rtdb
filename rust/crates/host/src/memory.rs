@@ -344,10 +344,14 @@ impl MemoryMedia {
         Ok((identity, Certification::Renewed(renewal)))
     }
 
+    fn binding(&self) -> rtdb_identity::issuer_records::PoolDomainRecord {
+        rtdb_identity::issuer_records::PoolDomainRecord::in_memory(self.key_home.domain().as_str())
+    }
+
     async fn registered_log_pool(&self, name: &str) -> Result<logkeeper_contract::PoolId> {
         let pool = rtdb_cell_records::pool_name::data_pool(name)?;
         let records = rtdb_cell_records::records::ControlRecords::new(self.registers.clone());
-        records.bind_pool_domain(&pool, &rtdb_store::register::Domain::new(self.key_home.domain().as_str())).await?;
+        records.bind_pool_domain(&pool, &self.binding()).await?;
         records.log_pool(&pool).await
     }
 
@@ -375,6 +379,7 @@ impl MemoryMedia {
         let domain = DomainMedia {
             storage: StorageMedia {
                 domain: self.key_home.domain().clone(),
+                opened: self.binding(),
                 objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
                 recovery_history: None,
                 keys: Keys::Retiring(self.keys.clone().with_retirement().1),
@@ -404,11 +409,13 @@ impl MemoryMedia {
     /// shared storage domain with a shared key service (no retirement).
     pub async fn worker_providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool, PoolRole::Member).await?;
+        self.registered_log_pool(pool).await?;
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, _retirement) = self.objects.open_with_retirement(&root)?;
         let storage = StorageMedia {
             domain: self.key_home.domain().clone(),
+            opened: self.binding(),
             objects: OpenedObjects { opened, retirement: None },
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
@@ -438,6 +445,7 @@ impl MemoryMedia {
         let (opened, _retirement) = self.objects.open_with_retirement(&root)?;
         let storage = StorageMedia {
             domain: self.key_home.domain().clone(),
+            opened: self.binding(),
             objects: OpenedObjects { opened, retirement: None },
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),

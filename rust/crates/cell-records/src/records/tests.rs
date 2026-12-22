@@ -1072,7 +1072,7 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
     let records = ControlRecords::on(RegisterStore::new(opened.registers));
     effects.block_on(async {
         let pool = Pool::new("p-settle");
-        let domain = Domain::new("d-settle");
+        let domain = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("d-settle");
         records.bind_pool_domain(&pool, &domain).await.unwrap();
         assert_eq!(records.pool_domain(&pool).await.unwrap(), Some(domain));
 

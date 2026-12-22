@@ -366,6 +366,22 @@ fn the_issuer_holds_no_list_grant_to_infer_a_records_absence() {
 }
 
 #[test]
+fn a_worker_reads_its_own_pools_binding_and_control_lists_the_pools() {
+    use rtdb_identity::issuer_records::PoolDomainRecord;
+
+    let worker = section(Some("p1"), "worker");
+    let context = [("aws:SecureTransport", "true")];
+    for (pool, allowed) in [("p1", true), ("p2", false)] {
+        let binding = format!("{REGISTERS}/registers/{}", PoolDomainRecord::key(pool).unwrap());
+        assert_eq!(s3_allowed(&worker, "s3:GetObject", &binding, &context), allowed, "{pool}");
+        assert!(!s3_allowed(&worker, "s3:PutObject", &binding, &[("s3:if-none-match", "*"), ("aws:SecureTransport", "true")]));
+    }
+    let pools = [("aws:SecureTransport", "true"), ("s3:prefix", "registers/rtdb/pool/")];
+    assert!(s3_allowed(&section(None, "control"), "s3:ListBucket", REGISTERS, &pools));
+    assert!(!s3_allowed(&worker, "s3:ListBucket", REGISTERS, &pools));
+}
+
+#[test]
 fn a_worker_writes_membership_only_in_its_pool() {
     let member = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell/member/n1");
     let other_pool = member.replace("/p1/", "/p2/");

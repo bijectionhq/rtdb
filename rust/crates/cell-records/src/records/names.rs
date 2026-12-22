@@ -5,6 +5,7 @@
 use std::num::NonZeroU64;
 
 use logkeeper_contract::{Head, Versioned};
+use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, Tagged};
 use serde::{Deserialize, Serialize};
@@ -528,11 +529,11 @@ impl ControlRecords {
             return Ok(());
         }
         Err(Anomaly::from_code(crate::errors::MOVE_DOMAIN, format!(
-            "Pool {source} serves storage domain {source_domain} and pool {destination} serves {destination_domain}: a move stays inside one domain"
+            "Pool {source} serves {source_domain} and pool {destination} serves {destination_domain}: a move stays inside one domain and its media"
         )))
     }
 
-    async fn served_move_domain(&self, pool: &Pool) -> Result<rtdb_store::register::Domain> {
+    async fn served_move_domain(&self, pool: &Pool) -> Result<PoolDomainRecord> {
         self.pool_domain(pool).await?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::POOL_DOMAIN_UNKNOWN, format!("Pool {pool} has not bound a storage domain: none of its nodes has started"))
         })

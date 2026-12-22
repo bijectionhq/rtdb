@@ -2,22 +2,48 @@ use rtdb_store::register::{Domain, GrantClass, RegisterFamily, RegisterKey, Writ
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-/// Permanent pool to storage domain binding.
+/// The storage domain a pool serves and the media that hold it, named once for the pool. Media under other names can be
+/// empty, and an empty store reads as a store that owes nothing, so a process opens none before its own names match these.
+/// Two pools share a domain only where the whole records are equal.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PoolDomainRecord {
     pub domain: Domain,
+    pub media: MediaNames,
+}
+
+/// Where a storage domain's objects and its two copies of keys are, as its deployment names them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaNames {
+    pub objects: String,
+    pub primary_keys: String,
+    pub replica_keys: String,
+}
+
+impl std::fmt::Display for PoolDomainRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let MediaNames { objects, primary_keys, replica_keys } = &self.media;
+        write!(f, "storage domain {} with objects in {objects} and keys in {primary_keys} and {replica_keys}", self.domain)
+    }
 }
 
 impl PoolDomainRecord {
     pub const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolCreateOnly,
-        WriteDiscipline::CreateOnly,
+        WriteDiscipline::CreateThenDelete,
         rtdb_store::register_owner!(persisted "rtdb-cell"),
         "pool-domain",
-        1,
+        2,
     );
     pub const KEY_SUFFIX: &'static str = "domain";
+
+    /// The binding of a pool whose media live in this process's memory.
+    pub fn in_memory(domain: impl Into<String>) -> Self {
+        let name = |medium: &str| format!("memory:{medium}");
+        let media = MediaNames { objects: name("objects"), primary_keys: name("primary"), replica_keys: name("secondary") };
+        Self { domain: Domain::new(domain), media }
+    }
 
     pub fn key(pool: &str) -> Result<RegisterKey> {
         Self::FAMILY.key(pool, &[Self::KEY_SUFFIX])

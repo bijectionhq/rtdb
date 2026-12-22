@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use futures::{StreamExt, TryStreamExt, stream::{self, FuturesUnordered}};
 pub use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_store::register::{Domain, Millis, NodeId};
+use rtdb_store::register::{Millis, NodeId};
 use rtdb_store::register::{
     DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, GrantClass, Owner, Register,
     RegisterFamily, RegisterKey, RegisterPrefix, RegisterStore, SendOutcome, Tagged, UpdateAction,
@@ -43,6 +43,7 @@ mod fork;
 mod fork_step;
 mod founder_authority;
 pub use founder_authority::{FounderRaise, OpenedFounder};
+mod domain_media;
 mod keeper_release;
 pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
 mod loss;
@@ -1667,14 +1668,15 @@ impl ControlRecords {
         let name = logkeeper_contract::PoolName::new(pool.as_str())
             .ok_or_else(|| Anomaly::from_code(crate::errors::POOL, format!("{pool} is not a pool name")))?;
         let domain = self.pool_domain(pool).await?
-            .and_then(|domain| logkeeper_contract::DomainId::new(domain.as_str()))
+            .and_then(|binding| logkeeper_contract::DomainId::new(binding.domain.as_str()))
             .ok_or_else(|| Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("{pool} has no valid storage domain binding")))?;
         Ok(logkeeper_contract::PoolId::new(domain, name))
     }
 
-    pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<Domain>> {
+    /// The storage domain of `pool` with the names of its media. Pools share a domain where these are equal.
+    pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<PoolDomainRecord>> {
         let key = PoolDomainRecord::key(pool.as_str())?;
-        Ok(self.pool_domains().read(&key).await?.map(|tagged| tagged.value.domain))
+        Ok(self.pool_domains().read(&key).await?.map(|tagged| tagged.value))
     }
 
     pub async fn pool_class(&self, pool: &Pool) -> Result<Option<PoolClass>> {
@@ -1731,21 +1733,22 @@ impl ControlRecords {
         }
     }
 
-    /// Create-only pool -> storage domain binding.
-    pub async fn bind_pool_domain(&self, pool: &Pool, domain: &Domain) -> Result<()> {
+    /// Binds `pool` to its storage domain and the media that hold it. A bound pool keeps its binding: only
+    /// [`Self::move_domain_media`] names other media.
+    pub async fn bind_pool_domain(&self, pool: &Pool, binding: &PoolDomainRecord) -> Result<()> {
         let key = PoolDomainRecord::key(pool.as_str())?;
         let reg = self.pool_domains();
         let confirm = |value: PoolDomainRecord| {
-            if value.domain == *domain {
+            if value == *binding {
                 Ok(())
             } else {
-                Err(Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("Pool {pool} serves storage domain {}, not {domain}", value.domain)))
+                Err(Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("Pool {pool} serves {value}, not {binding}")))
             }
         };
         if let Some(Tagged { value, .. }) = reg.read(&key).await? {
             return confirm(value);
         }
-        let mut prepared = reg.prepare_create(&key, &PoolDomainRecord { domain: domain.clone() })?;
+        let mut prepared = reg.prepare_create(&key, binding)?;
         match reg.send(&mut prepared).await? {
             SendOutcome::Applied(_) => Ok(()),
             SendOutcome::NotApplied => match reg.read(&key).await? {

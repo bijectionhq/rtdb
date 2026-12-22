@@ -47,6 +47,43 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
 }
 
 #[tokio::test]
+async fn a_document_that_names_other_media_opens_none_of_them() {
+    let directory = tempfile::tempdir().unwrap();
+    let right = local(directory.path());
+    let mut wrong = right.clone();
+    let Deployment::Local(named) = &mut wrong else { unreachable!() };
+    named.keys.directory = directory.path().join("empty-keys");
+    let scope = PoolAddress::new("cell", "pool").unwrap();
+    let bound = Bound::open(&right, rtdb_effects::system::effects()).await.unwrap();
+    let records = rtdb_cell_records::records::ControlRecords::new(register_store(&bound).await.unwrap());
+    records.bind_pool_domain(&rtdb_store::register::Pool::new("pool"), &right.binding()).await.unwrap();
+    bound_key_home(&bound, &records, &scope).await.unwrap();
+    let misled = Bound::open(&wrong, rtdb_effects::system::effects()).await.unwrap();
+    let refused = bound_key_home(&misled, &records, &scope).await.err().unwrap();
+    assert_eq!(refused.code, rtdb_cell_records::errors::POOL_DOMAIN);
+    assert!(!directory.path().join("empty-keys").exists(), "nothing is opened under the wrong name");
+}
+
+#[test]
+fn a_binding_names_each_medium_that_can_be_empty() {
+    let config = crate::config::Config::decode(crate::config::tests::CLOUD).unwrap();
+    let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud document") };
+    let bound = config.deployment.binding();
+    let changed = |change: fn(&mut crate::deployment::Cloud)| {
+        let mut cloud = cloud.clone();
+        change(&mut cloud);
+        Deployment::Cloud(cloud).binding()
+    };
+    let elsewhere = || crate::deployment::CloudObjects::S3(crate::deployment::S3Location { bucket: "elsewhere".into(), prefix: None });
+    assert_ne!(changed(|cloud| cloud.domain = "other".into()), bound);
+    assert_ne!(changed(|cloud| cloud.keys.primary_bucket = "elsewhere".into()), bound);
+    assert_ne!(changed(|cloud| cloud.keys.replica_bucket = "elsewhere".into()), bound);
+    let mut moved = cloud.clone();
+    moved.objects = elsewhere();
+    assert_ne!(Deployment::Cloud(moved).binding(), bound);
+}
+
+#[tokio::test]
 async fn a_cloud_deployment_without_an_aws_credential_selection_refuses_to_bind() {
     let config = crate::config::Config::decode(crate::config::tests::CLOUD).unwrap();
     let error = Bound::open(&config.deployment, rtdb_effects::system::effects()).await.err().unwrap();

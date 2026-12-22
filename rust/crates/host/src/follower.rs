@@ -157,6 +157,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let runtime = database_runtime::install();
     // A follower writes nothing, so nodes of its pool keep what it serves, and it does not start until one can.
     let claims = served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)?;
+    let opened_media = storage.opened.clone();
     let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
         segment_keys, Arc::clone(&storage.key_home), None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
     if let Err(error) = logs.refresh_keepers().await {
@@ -267,7 +268,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         MembershipConfig::new(member_ttl, MEMBER_DISPLACED_PARK)?,
         ControlRecords::new(store),
         Arc::new(StatelessDrain),
-    )?);
+    )?.with_opened(opened_media));
     let relays = FollowerRelays::new();
     {
         let (relays, member) = (Arc::clone(&relays), Arc::clone(&member));

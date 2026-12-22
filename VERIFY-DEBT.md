@@ -4012,3 +4012,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Open: the log crate takes the position of a root's bytes from the writer, and a caller chooses the image that it compares. Rules bind both. A roll still takes its checkpoint by rule alone.
 - feat(cell-due,cell): an unbound database that cannot end tells an operator after a day and then once a week, and each try names the lost database it waits for. Nothing was compiled, tested or run.
   Owes the build and tests of `rtdb-cell-due` (new: `an_unbound_database_that_cannot_end_tells_after_a_day_and_then_once_a_week`) and `rtdb-cell`, and the shell gates `due-report` (1 new rule, 1 changed, 2 new mutants) and `scoped-delivery`.
+- fix(deploy)!: a pool's binding names the media of its storage domain, and a process opens no other. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-identity`, `rtdb-identity-issuer`, `rtdb-cell-records` (`domain_media`), `rtdb-cell-membership`, `rtdb-cell`, `rtdb-host`, `rtdb-deploy` and `rtdb-cli`.
+  Owes the generated register policies: `rtdb iam-policy cell` and `rtdb iam-policy pool` (new statements `WorkerReadPoolDomain` and `ControlPoolList`). A worker deployed without them cannot read its binding and does not start.
