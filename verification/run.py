@@ -489,10 +489,14 @@ def check_case_list(cases):
 def package_lean_path(lean):
     """Build the pinned imports before Lean checks disposable source copies."""
     package = ROOT / "verification/rtdb"
+    sys.path.insert(0, str(package))
+    from proof_cache import cached_lean_build
+
     lake = Path(lean).with_name("lake")
     env = os.environ.copy()
     env.pop("LEAN_PATH", None)
-    subprocess.run([lake, "build", "RTDB"], cwd=package, env=env, check=True)
+    with cached_lean_build(package, "rtdb"):
+        subprocess.run([lake, "build", "RTDB"], cwd=package, env=env, check=True)
     return subprocess.check_output(
         [lake, "env", "printenv", "LEAN_PATH"], cwd=package, env=env, text=True,
     ).strip()

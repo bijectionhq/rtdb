@@ -2,6 +2,7 @@
 """Generate and kernel-check RTDB's first-order Verus-to-Lean links."""
 
 import argparse
+import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
@@ -17,6 +18,11 @@ LINK = Path(__file__).resolve().parent
 PACKAGE = LINK.parent
 ROOT = PACKAGE.parent.parent
 MODULE = Path("RTDB/Link")
+sys.path.insert(0, str(PACKAGE))
+from proof_cache import CaseRecord, clone_tree, compute_key, host_platform_id, lean_closure, seed_lean_build  # noqa: E402
+
+# The Lean toolchain and the pinned packages every area is checked with.
+PINS = ("lean-toolchain", "lakefile.lean", "lake-manifest.json")
 AUDIT = """import RTDB.Link.{module}
 import Lean
 
@@ -194,6 +200,10 @@ def prepare_package(package, selftest):
         for name in ("RTDB.lean", "lakefile.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain"):
             if (source := PACKAGE / name).is_file():
                 shutil.copyfile(source, package / name)
+        # Start from the checkout's build. Lake rebuilds whatever its traces show to be out of date.
+        seed_lean_build(PACKAGE, "rtdb")
+        for name in ("build", "packages"):
+            clone_tree(PACKAGE / ".lake" / name, package / ".lake" / name)
     else:
         (package / "lean-toolchain").write_text("leanprover/lean4:v4.35.0\n")
         (package / "lakefile.toml").write_text('name = "rtdb_link_selftest"\n\n[[lean_lib]]\nname = "RTDB"\n')
@@ -203,19 +213,58 @@ def prepare_package(package, selftest):
     return module
 
 
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def area_record(area, texts):
+    """The passing cases of one area, kept under everything its proofs read.
+
+    `texts` are the four modules the runner writes. The translation stands for
+    the Rust it was read from, so a Rust edit that leaves it unchanged reuses
+    the result of the equivalences.
+    """
+    modules = {PACKAGE / MODULE / f"{name}.lean": text for name, text in texts.items()}
+    runner = (Path(__file__), LINK / "mappings.py", *sorted((LINK / "vendor").glob("*.py")))
+    return CaseRecord("link-v1", f"rtdb/{area}", compute_key("link-v1", {
+        "repo": "rtdb",
+        "area": area,
+        "platform": host_platform_id(),
+        "runner": {path.name if path.parent == LINK else f"vendor/{path.name}": sha256(path.read_bytes())
+                   for path in runner},
+        "modules": {name: sha256(text.encode()) for name, text in texts.items()},
+        "pins": {name: sha256((PACKAGE / name).read_bytes()) for name in PINS},
+        "lean": {path.relative_to(ROOT).as_posix(): sha256(path.read_bytes())
+                 for path in lean_closure(PACKAGE, modules)},
+    }))
+
+
+def control_case(control, dependencies):
+    """A control also reads the whole Rust file that it mutates."""
+    path = control.get("file")
+    if path is None:
+        source = ""
+    else:
+        source = dependencies[path] if path in dependencies else (ROOT / path).read_text()
+    return compute_key("control", {"control": control, "source": sha256(source.encode())})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selftest", action="store_true")
-    parser.add_argument("--area")
+    parser.add_argument("--area", action="append", help="check this area; repeat the flag for more areas")
+    parser.add_argument("--no-cache", action="store_true", help="check every case and record none in the proof cache")
     parser.add_argument("--emit", action="store_true")
     parser.add_argument("--lake", default=str(Path.home() / ".elan/bin/lake"))
     args = parser.parse_args()
     fixture = LINK / "selftest"
     specs = json.loads(((fixture if args.selftest else LINK) / "specs.json").read_text())
+    if args.no_cache:
+        os.environ["BIJECTION_PROOF_CACHE_DISABLE"] = "1"
     if args.area:
-        if args.area not in specs:
-            parser.error(f"unknown area {args.area!r}")
-        specs = {args.area: specs[args.area]}
+        if unknown := set(args.area) - specs.keys():
+            parser.error(f"unknown areas: {', '.join(sorted(unknown))}")
+        specs = {area: specs[area] for area in args.area}
     if args.emit:
         print(generate(specs, dependency_sources(specs, PACKAGE, args.lake, True)), end="")
         return
@@ -224,22 +273,57 @@ def main():
         return
     with tempfile.TemporaryDirectory(prefix="rtdb-link-") as tmp:
         package = Path(tmp)
-        module = prepare_package(package, args.selftest)
-        dependencies = dependency_sources(specs, package, args.lake, False)
-        baseline = generate(specs, dependencies, selftest=args.selftest)
-        generated = module / "Generated.lean"
+        module = None
+        try:
+            dependencies = dependency_sources(specs, PACKAGE, args.lake, True)
+        except ValueError:
+            # No local copy holds the pinned commit, so let Lake fetch it.
+            module = prepare_package(package, args.selftest)
+            dependencies = dependency_sources(specs, package, args.lake, False)
         for area, files in specs.items():
-            generated.write_text(baseline)
+            # Each area gets its own translation, so its key does not move with another area.
+            area_specs = {area: files}
+            baseline = generate(area_specs, dependencies, selftest=args.selftest)
             area_dir = fixture if args.selftest else LINK / "areas" / area
-            proof = module / f"{area}.lean"
-            shutil.copyfile(area_dir / "Equivalences.lean", proof)
-            (module / "Audit.lean").write_text(audit_module(area, files, area))
-            build(args.lake, package, "RTDB.Link.Audit")
+            equivalences = (area_dir / "Equivalences.lean").read_text()
+            audit = audit_module(area, files, area)
             controls_file = area_dir / "controls.json"
             controls = json.loads(controls_file.read_text()) if controls_file.is_file() else []
-            print(f"{area}: equivalences and axiom audit passed", flush=True)
-            for control in controls:
-                check_control(args.lake, package, specs, proof, baseline, control, dependencies, selftest=args.selftest)
+            record = None
+            cases = {}
+            if not args.selftest:
+                cases = {control["name"]: control_case(control, dependencies) for control in controls}
+                wanted = {"equivalences", *cases.values()}
+                record = area_record(area, {
+                    "Generated": baseline, area: equivalences, "Audit": audit,
+                    "Bridge": (LINK / "Bridge.lean").read_text(),
+                }).load(wanted)
+                if all(record.get(case) is not None for case in wanted):
+                    print(f"{area}: equivalences, axiom audit and {len(controls)} controls passed (cached)", flush=True)
+                    continue
+            if module is None:
+                module = prepare_package(package, args.selftest)
+            (module / "Generated.lean").write_text(baseline)
+            proof = module / f"{area}.lean"
+            proof.write_text(equivalences)
+            (module / "Audit.lean").write_text(audit)
+            try:
+                # A control reads what this build leaves, so it runs even when only a control is new.
+                build(args.lake, package, "RTDB.Link.Audit")
+                if record is not None:
+                    record.pass_case("equivalences", {"passed": True})
+                print(f"{area}: equivalences and axiom audit passed", flush=True)
+                for control in controls:
+                    if record is not None and record.get(cases[control["name"]]) is not None:
+                        print(f"{control['name']}: rejected (cached)", flush=True)
+                        continue
+                    check_control(args.lake, package, area_specs, proof, baseline, control, dependencies,
+                                  selftest=args.selftest)
+                    if record is not None:
+                        record.pass_case(cases[control["name"]], {"rejected": control["theorem"]})
+            finally:
+                if record is not None:
+                    record.publish()
 
 
 if __name__ == "__main__":

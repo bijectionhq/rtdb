@@ -2,7 +2,9 @@
 
 The RTDB entry point uses the vendored Logkeeper generator with the RTDB registry, representation mappings, theorem audit and mutation controls.
 From the repository root, run `python3 verification/rtdb/link/run.py --selftest` for the translation, equivalence, axiom and mutation checks.
-Run without flags to check the registered production areas, or pass `--area <name>` for one.
+Run without flags to check the registered production areas, or pass `--area <name>` once for each area you want.
+A passing area is kept under the digest of everything its proofs read, on this machine and in S3, and is not checked again. `--no-cache` checks it again and records nothing.
+`python3 verification/rtdb/verify_changed.py --list` prints the Lean, Verus and Link proofs that the branch can affect. Without `--list` it runs them.
 Use `--emit` to print the generated Lean module.
 
 Add each Rust source definition and Lean reference to `specs.json` under its area.

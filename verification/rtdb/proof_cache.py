@@ -1,24 +1,37 @@
 #!/usr/bin/env python3
-"""Content-addressed AWS S3 cache for RTDB Lean 4 and Verus proof runs.
+"""Content-addressed AWS S3 cache for Lean 4, Verus, TLA+ and Link proof runs.
 
 Reuses the shared sccache S3 bucket (`BIJECTION_PROOF_CACHE_BUCKET` or
-`SCCACHE_BUCKET`) under `lean-v1/` and `verus-v1/`. Fail-open on any S3 error.
+`SCCACHE_BUCKET`) under dedicated prefixes (`lean-v1/`, `verus-v1/`, `tla-v1/`,
+`link-v1/`). All operations are fail-open: missing credentials, offline runs,
+or S3 errors fall back to running the prover directly.
+
+JSON results also have a local disk tier, so a repeated run asks S3 nothing. A
+`CaseRecord` holds every passing case of one proof unit in one object: a unit
+with hundreds of controls costs one request, and an edited control misses alone.
+`BIJECTION_PROOF_CACHE_LOCAL_ONLY=1` leaves S3 out.
+
+This file is the same in Bijection, RTDB and Logkeeper. Change all three.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+from threading import Lock
 from typing import Any
 
 
@@ -28,6 +41,8 @@ DEFAULT_TIMEOUT_SECONDS = 120
 
 @dataclass(frozen=True)
 class CacheConfig:
+    """Where results are kept. An empty bucket names the local tier alone."""
+
     bucket: str
     region: str
     read_write: bool
@@ -37,6 +52,8 @@ class CacheConfig:
 def cache_config() -> CacheConfig | None:
     if os.environ.get("BIJECTION_PROOF_CACHE_DISABLE") == "1":
         return None
+    if os.environ.get("BIJECTION_PROOF_CACHE_LOCAL_ONLY") == "1":
+        return CacheConfig(bucket="", region="", read_write=False, aws_bin="")
     bucket = (
         os.environ.get("BIJECTION_PROOF_CACHE_BUCKET")
         or os.environ.get("SCCACHE_BUCKET")
@@ -97,6 +114,8 @@ def _s3_exists(cfg: CacheConfig, key: str) -> bool:
 
 
 def _s3_download(cfg: CacheConfig, key: str, dest: Path, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> bool:
+    if not cfg.bucket:
+        return False
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
         res = subprocess.run(
@@ -127,42 +146,149 @@ def _s3_upload(cfg: CacheConfig, src: Path, key: str, timeout: int = DEFAULT_TIM
         return False
 
 
+def local_tier() -> Path:
+    override = os.environ.get("BIJECTION_PROOF_CACHE_DIR")
+    if override:
+        return Path(override)
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Caches/bijection/proof-results"
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bijection/proof-results"
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_local(key: str, data: dict[str, Any]) -> Path | None:
+    """Replace one local entry atomically: another run may be reading it."""
+    path = local_tier() / key
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as out:
+            out.write(json.dumps(data, sort_keys=True) + "\n")
+        os.replace(out.name, path)
+    except OSError:
+        return None
+    return path
+
+
+def _fetch_remote(cfg: CacheConfig, key: str) -> dict[str, Any] | None:
+    with tempfile.TemporaryDirectory(prefix="proof-cache-get-") as tmp:
+        dest = Path(tmp) / "result.json"
+        return _read_json(dest) if _s3_download(cfg, key, dest, timeout=45) else None
+
+
+def _is_pass(data: dict[str, Any] | None, expected_digests: dict[str, str]) -> bool:
+    return (
+        data is not None
+        and data.get("status") == "PASS"
+        and data.get("exit_code", 0) == 0
+        and data.get("input_digests") == expected_digests
+    )
+
+
 def get_cached_result(
     prefix: str,
     area_name: str,
     key: str,
     expected_digests: dict[str, str],
 ) -> dict[str, Any] | None:
+    """Fetch and validate a cached PASS gate result from the local tier, then S3."""
     cfg = cache_config()
     if cfg is None:
         return None
     s3_key = f"{prefix}/{area_name}/{key}.json"
-    with tempfile.TemporaryDirectory(prefix="proof-cache-get-") as tmp:
-        dest = Path(tmp) / "result.json"
-        if not _s3_download(cfg, s3_key, dest, timeout=45):
-            return None
-        try:
-            data = json.loads(dest.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return None
-    if not isinstance(data, dict):
+    data = _read_json(local_tier() / s3_key)
+    if _is_pass(data, expected_digests):
+        return data
+    data = _fetch_remote(cfg, s3_key)
+    if not _is_pass(data, expected_digests):
         return None
-    if data.get("status") != "PASS" or data.get("input_digests") != expected_digests:
-        return None
+    _write_local(s3_key, data)
     return data
 
 
 def put_cached_result(prefix: str, area_name: str, key: str, result: dict[str, Any]) -> bool:
+    """Store a verified PASS gate result locally and in S3."""
     cfg = cache_config()
-    if cfg is None or not cfg.read_write:
-        return False
-    if result.get("status") != "PASS":
+    if cfg is None or result.get("status") != "PASS" or result.get("exit_code", 0) != 0:
         return False
     s3_key = f"{prefix}/{area_name}/{key}.json"
-    with tempfile.TemporaryDirectory(prefix="proof-cache-put-") as tmp:
-        src = Path(tmp) / "result.json"
-        src.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
-        return _s3_upload(cfg, src, s3_key, timeout=45)
+    path = _write_local(s3_key, result)
+    return path is not None and _s3_upload(cfg, path, s3_key, timeout=45)
+
+
+class CaseRecord:
+    """The passing cases of one proof unit whose inputs hash to `key`.
+
+    `pass_case` is the only writer, and callers reach it only after a case met
+    its declared outcome, so a failure is never recorded. Each case has its own
+    key inside the record. Two runs that extend one record at the same time can
+    drop each other's additions, which costs a repeated run and no soundness.
+    """
+
+    def __init__(self, prefix: str, name: str, key: str) -> None:
+        self._config = cache_config()
+        self._path = f"{prefix}/{name}/{key}.json"
+        self._key = key
+        self._cases: dict[str, dict[str, Any]] = {}
+        self._remote: set[str] = set()
+        self._lock = Lock()
+
+    def _entries(self, data: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+        cases = data.get("cases") if data is not None and data.get("key") == self._key else None
+        if not isinstance(cases, dict):
+            return {}
+        return {case: result for case, result in cases.items() if isinstance(result, dict)}
+
+    def load(self, wanted: set[str]) -> CaseRecord:
+        """Read the local tier, and S3 only when a wanted case is missing there.
+
+        A record that already answers from the local tier is taken for uploaded.
+        """
+        if self._config is not None:
+            self._cases = self._entries(_read_json(local_tier() / self._path))
+            if not wanted <= self._cases.keys():
+                remote = self._entries(_fetch_remote(self._config, self._path))
+                self._remote = set(remote)
+                if remote.keys() - self._cases.keys():
+                    self._cases = {**remote, **self._cases}
+                    self._save()
+            else:
+                self._remote = set(self._cases)
+        return self
+
+    def get(self, case: str) -> dict[str, Any] | None:
+        return self._cases.get(case)
+
+    def _save(self) -> Path | None:
+        return _write_local(self._path, {"key": self._key, "cases": self._cases})
+
+    def pass_case(self, case: str, result: dict[str, Any]) -> None:
+        if self._config is None:
+            return
+        with self._lock:
+            self._cases[case] = result
+            self._save()
+
+    def publish(self) -> bool:
+        """Upload the record when it holds a case that S3 was not seen to hold."""
+        if self._config is None or not self._config.read_write:
+            return False
+        with self._lock:
+            if self._cases.keys() <= self._remote:
+                return False
+            remote = self._entries(_fetch_remote(self._config, self._path))
+            self._cases = {**remote, **self._cases}
+            path = self._save()
+            if path is None or not _s3_upload(self._config, path, self._path, timeout=45):
+                return False
+            self._remote = set(self._cases)
+            return True
 
 
 def _tar_dir(src_dir: Path, archive: Path) -> bool:
@@ -191,10 +317,6 @@ def _untar_into(archive: Path, parent_dir: Path) -> bool:
         return False
 
 
-def _sanitize_segment(value: str) -> str:
-    return "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in value)
-
-
 def _pinned_lake_packages(lean_dir: Path) -> list[tuple[str, str]]:
     manifest = lean_dir / "lake-manifest.json"
     if not manifest.is_file():
@@ -212,7 +334,22 @@ def _pinned_lake_packages(lean_dir: Path) -> list[tuple[str, str]]:
     return out
 
 
-def restore_lean_build(lean_dir: Path, lean_version: str, repo: str, exact_key: str | None = None) -> str | None:
+def _sanitize_segment(value: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in value)
+
+
+def restore_lean_build(
+    lean_dir: Path,
+    lean_version: str,
+    repo: str,
+    exact_key: str | None = None,
+) -> str | None:
+    """Seed `.lake/build` (and pinned dependency builds) from S3 before `lake build`.
+
+    Lake's own `.trace` hashes verify every `.olean` against current sources and
+    imports, so restoring a warm snapshot is sound and gives incremental builds
+    in cold worktrees and fresh CI runners.
+    """
     cfg = cache_config()
     if cfg is None:
         return None
@@ -220,6 +357,7 @@ def restore_lean_build(lean_dir: Path, lean_version: str, repo: str, exact_key: 
     ver = _sanitize_segment(lean_version)
     repo_seg = _sanitize_segment(repo)
 
+    # 1. Restore pinned dependency package builds (e.g., rtdb, logkeeper inside bijection).
     for pkg_name, rev in _pinned_lake_packages(lean_dir):
         pkg_dir = lean_dir / ".lake" / "packages" / pkg_name
         pkg_build = pkg_dir / ".lake" / "build"
@@ -231,6 +369,7 @@ def restore_lean_build(lean_dir: Path, lean_version: str, repo: str, exact_key: 
             if _s3_download(cfg, pkg_key, archive, timeout=180):
                 _untar_into(archive, pkg_dir / ".lake")
 
+    # 2. Restore local `.lake/build` if not already populated on disk.
     local_build = lean_dir / ".lake" / "build"
     if (local_build / "lib" / "lean").is_dir():
         return None
@@ -249,7 +388,15 @@ def restore_lean_build(lean_dir: Path, lean_version: str, repo: str, exact_key: 
     return None
 
 
-def store_lean_build(lean_dir: Path, lean_version: str, repo: str, exact_key: str | None = None) -> bool:
+def store_lean_build(
+    lean_dir: Path,
+    lean_version: str,
+    repo: str,
+    exact_key: str | None = None,
+    *,
+    update_warm: bool = True,
+) -> bool:
+    """Upload `.lake/build` (and pinned dependency builds) to S3 in READ_WRITE mode."""
     cfg = cache_config()
     if cfg is None or not cfg.read_write:
         return False
@@ -257,6 +404,7 @@ def store_lean_build(lean_dir: Path, lean_version: str, repo: str, exact_key: st
     ver = _sanitize_segment(lean_version)
     repo_seg = _sanitize_segment(repo)
 
+    # 1. Upload pinned dependency builds once per (arch, lean_version, pkg, rev).
     for pkg_name, rev in _pinned_lake_packages(lean_dir):
         pkg_build = lean_dir / ".lake" / "packages" / pkg_name / ".lake" / "build"
         if not (pkg_build / "lib" / "lean").is_dir():
@@ -269,6 +417,7 @@ def store_lean_build(lean_dir: Path, lean_version: str, repo: str, exact_key: st
             if _tar_dir(pkg_build, archive):
                 _s3_upload(cfg, archive, pkg_key, timeout=180)
 
+    # 2. Upload `.lake/build` to exact key and warm snapshot.
     local_build = lean_dir / ".lake" / "build"
     if not (local_build / "lib" / "lean").is_dir():
         return False
@@ -280,9 +429,90 @@ def store_lean_build(lean_dir: Path, lean_version: str, repo: str, exact_key: st
         if exact_key:
             exact_s3 = f"lean-v1/build/{arch}/{ver}/{repo_seg}/{exact_key}.tar.gz"
             uploaded = _s3_upload(cfg, archive, exact_s3, timeout=240) or uploaded
-        warm_s3 = f"lean-v1/warm/{arch}/{ver}/{repo_seg}/main.tar.gz"
-        uploaded = _s3_upload(cfg, archive, warm_s3, timeout=240) or uploaded
+        if update_warm:
+            warm_s3 = f"lean-v1/warm/{arch}/{ver}/{repo_seg}/main.tar.gz"
+            uploaded = _s3_upload(cfg, archive, warm_s3, timeout=240) or uploaded
     return uploaded
+
+
+def clone_tree(source: Path, target: Path) -> bool:
+    """Copy a directory, sharing its blocks where the file system can."""
+    if not source.is_dir() or target.exists():
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    flags = ["-cR"] if sys.platform == "darwin" else ["-R", "--reflink=auto"]
+    if subprocess.run(["cp", *flags, str(source), str(target)], capture_output=True, check=False).returncode == 0:
+        return True
+    shutil.rmtree(target, ignore_errors=True)
+    return False
+
+
+def seed_lean_build(lean_dir: Path, repo: str) -> str | None:
+    """Restore the shared Lean build of `repo` into a package that has none."""
+    kind = restore_lean_build(lean_dir, _read_lean_version(lean_dir), repo)
+    if kind is not None:
+        print(f"[proof-cache] lean-restore ({repo}): {kind}", flush=True)
+    return kind
+
+
+@contextmanager
+def cached_lean_build(lean_dir: Path, repo: str) -> Iterator[None]:
+    """Seed `.lake/build` before a Lean build, and publish it when nothing could seed it.
+
+    Lake decides from its own traces what is still current, so an old snapshot
+    costs time and never a wrong answer. An ordinary incremental build uploads
+    nothing: the snapshot is large, and `lean-store` refreshes it from main.
+    """
+    present = (lean_dir / ".lake/build/lib/lean").is_dir()
+    kind = seed_lean_build(lean_dir, repo)
+    yield
+    if not present and kind is None and store_lean_build(lean_dir, _read_lean_version(lean_dir), repo):
+        print(f"[proof-cache] lean-store ({repo}): stored", flush=True)
+
+
+_LEAN_IMPORT_RE = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+(?:all\s+)?(\S+)", re.MULTILINE)
+_LEAN_INCLUDE_RE = re.compile(r'\binclude_str\s+"([^"]+)"')
+
+
+def lean_reads(lean_dir: Path, source: Path, text: str) -> set[Path]:
+    """Where one Lean source's imports and included text would be in this package.
+
+    A path need not exist. An import may belong to a pinned package, or name a
+    file that a change deleted.
+    """
+    imported = (lean_dir.joinpath(*match[1].split(".")).with_suffix(".lean") for match in _LEAN_IMPORT_RE.finditer(text))
+    included = ((source.parent / match[1]).resolve() for match in _LEAN_INCLUDE_RE.finditer(text))
+    return {*imported, *included}
+
+
+def lean_closure(lean_dir: Path, texts: dict[Path, str]) -> set[Path]:
+    """Every file of this package that the given Lean sources reach."""
+    pending = [path for source, text in texts.items() for path in lean_reads(lean_dir, source, text)]
+    seen: set[Path] = set()
+    while pending:
+        path = pending.pop()
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        if path.suffix == ".lean":
+            pending.extend(lean_reads(lean_dir, path, path.read_text(encoding="utf-8")))
+    return seen
+
+
+def affected_lean_sources(lean_dir: Path, sources: list[Path], changed: set[Path]) -> list[Path]:
+    """The sources that are changed or that reach a changed file, in the given order."""
+    readers: dict[Path, set[Path]] = {}
+    for source in sources:
+        for path in lean_reads(lean_dir, source, source.read_text(encoding="utf-8")):
+            readers.setdefault(path, set()).add(source)
+    pending = list(changed)
+    affected: set[Path] = set()
+    while pending:
+        path = pending.pop()
+        if path not in affected:
+            affected.add(path)
+            pending.extend(readers.get(path, ()))
+    return [source for source in sources if source in affected]
 
 
 def _read_lean_version(lean_dir: Path) -> str:
