@@ -25,7 +25,8 @@
     "rust/crates/tx/src/replay.rs",
     "rust/crates/value/src/lib.rs",
     "rust/crates/value/src/coord.rs",
-    "rust/crates/log/src/segment_log.rs"
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -45,6 +46,15 @@
     "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
     "proof::publication": "verification/verus/retained_watch_ack/proof.rs",
     "proof::pipeline::bind_settled": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+    "proof::publish_order::owned": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Owned::installed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Installed::authorized": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Authorized::through": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Authorized::kept": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Kept::confirmed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Confirmed::through": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Confirmed::epoch": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_stages": "verification/verus/retained_watch_ack/proof.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acknowledged::Acknowledged::interval": "rust/crates/writer/src/acknowledged.rs",
@@ -3511,6 +3521,102 @@
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "staged_publication",
         "category": "assertion failed"
+      }]
+    },
+    "publish_owned_without_settlement": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "if same_writer && settled { Some(Owned { through, epoch }) }",
+        "replace": "if same_writer { Some(Owned { through, epoch }) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "owned",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "publish_owned_other_epoch": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "if same_writer && settled { Some(Owned { through, epoch }) }",
+        "replace": "if same_writer && settled { Some(Owned { through, epoch: through }) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "owned",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "publish_installed_moves_group": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "Installed { through: self.through, epoch: self.epoch }",
+        "replace": "Installed { through: self.epoch, epoch: self.epoch }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "installed",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "publish_authorized_any_writer": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "Some(epoch) if epoch == self.epoch =>",
+        "replace": "Some(_) =>"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "authorized",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "publish_kept_without_rolled": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "if (rolled_due && rolled.is_none()) || (full_due && full.is_none()) {",
+        "replace": "if full_due && full.is_none() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "kept",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "publish_kept_without_full": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "if (rolled_due && rolled.is_none()) || (full_due && full.is_none()) {",
+        "replace": "if rolled_due && rolled.is_none() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "kept",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "publish_confirmed_other_group": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "if owned.through == self.through && owned.epoch == self.epoch {",
+        "replace": "if owned.through == self.through {"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "confirmed",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "publish_confirmed_epoch_as_end": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "    pub(crate) fn through(&self) -> u64 { self.through }\n\n    /// The writer epoch",
+        "replace": "    pub(crate) fn through(&self) -> u64 { self.epoch }\n\n    /// The writer epoch"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "through",
+        "category": "postcondition not satisfied"
       }]
     }
   }

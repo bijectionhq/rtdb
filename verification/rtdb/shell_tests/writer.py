@@ -372,10 +372,17 @@ class WriterShellTests(ShellCase):
         for original in ("if verified.end() != expected {", "|| verified.db() != &origin.log.db",
                          "|| verified.header() != &origin.sent_stand.segment.genesis.header()"):
             self.check_rejected_replacements("append-witness", law, original, ("",))
-        self.check_rejected_replacements(
-            "append-witness", "the sending seat admits the verified head before acknowledgement",
-            "seat.require_settlement(&packets)", ("Ok(())",),
-        )
+        stages = "the publication stages take each input from the sending seat, the install and the due evidence"
+        for original, replacement in (
+            ("seat.require_settlement(&packets)", "Ok::<(), ()>(())"),
+            ("Arc::ptr_eq(&sending, &seat.writer)", "true"),
+            ("database.require_live_seat()?;", ""),
+            ("self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0)", "Some(group.1)"),
+            ("packs_due(before, authorized.through(), segment_base)", "packs_due(before, before, segment_base)"),
+            ("authorized.kept(rolled, rolled_kept, full, full_kept)", "authorized.kept(false, rolled_kept, false, full_kept)"),
+            ("authorized.kept(rolled, rolled_kept, full, full_kept)", "authorized.kept(rolled, full_kept, full, rolled_kept)"),
+        ):
+            self.check_rejected_replacements("append-witness", stages, original, (replacement,))
         self.check_rejected_replacements(
             "seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
             "appended.verify(&sent_segment, &bound, verifier.as_ref())",
@@ -1289,8 +1296,6 @@ class WriterShellTests(ShellCase):
              "packet.end() <= end", "packet.end().0 <= end.0 + 1"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
              "prior.require_authority(&self.seat)", "Ok(())"),
-            ("the sending seat admits the verified head before acknowledgement",
-             "still_owned(self.database)?;\n        let acknowledging = now();", "let acknowledging = now();"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
@@ -2142,7 +2147,7 @@ class WriterShellTests(ShellCase):
              "self.archive_feed(epoch).keep_packs(log, head, segment, through, closed, self.birth_segment(segment)).await",
              ("Ok(())",)),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
-             "let (rolled, full) = super::super::cut_evidence::packs_due(before, through.0, segment_base);",
+             "let (rolled, full) = super::super::cut_evidence::packs_due(before, authorized.through(), segment_base);",
              ("let (rolled, full) = (before <= segment_base, false);",)),
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
@@ -2512,8 +2517,10 @@ class WriterShellTests(ShellCase):
             (publication, "state.index_frame(at, exact)", "Ok(())"),
             (publication, "&mut state, &self.database.db_log, &mut frames,", "&mut state, &self.database.db_log, &mut [],"),
             (publication, "\n                            occupant.withdraw();", "drop(occupant);"),
-            (publication, "if let Err(error) = self.database.install_committed(state, observed).await {", "if false {"),
-            (publication, "Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?;", ""),
+            (publication, "Ok(()) => owned.installed(),\n            Err(error) => {\n                if let Some(occupant) = occupant { occupant.withdraw(); }",
+             "Ok(()) => owned.installed(),\n            Err(error) => {\n                drop(occupant);"),
+            (publication, "(Some(Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?), None)",
+             "(None, None)"),
             (publication, "receipts.len() == group_size", "!receipts.is_empty()"),
             (publication, "if state.head != through {", "if state.head < through {"),
             (publication, "let transactions = TransactState::captured(state)?;", "let transactions = state.transactions.clone();"),

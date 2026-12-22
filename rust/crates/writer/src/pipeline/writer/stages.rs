@@ -2,11 +2,13 @@
 //! Log confirmation binds that prefix to the interval released for Apply.
 
 pub(super) mod binding;
+pub(super) mod publish_order;
 pub(super) mod queue;
 pub(super) mod reply;
 pub(super) mod sparse;
 
 use super::*;
+use crate::pipeline::cut_evidence::Discharged;
 
 /// Log quorum confirmation -> Apply handoff: one quorum-acknowledged batch bound to its writer
 /// epoch and waiting callers. The accepted frames own the only copy of the confirmed interval.

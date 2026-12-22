@@ -291,43 +291,44 @@ impl WriteView<'_> {
         Ok(())
     }
 
-    pub(super) async fn keep_rolled_evidence(&self, epoch: super::AppendAuthority) -> Result<()> {
+    pub(super) async fn keep_rolled_evidence(&self, epoch: super::AppendAuthority) -> Result<Discharged> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
-        if stand.tail.is_empty() { return Ok(()); }
+        if stand.tail.is_empty() { return Ok(Discharged(())); }
         let head = seat.log.head().await.map_err(log_error)?;
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
             let end = next_segment.genesis.predecessor_end();
             self.keep_segment_evidence(epoch, &seat.log, &head, segment, end).await?;
         }
-        Ok(())
+        Ok(Discharged(()))
     }
 
     pub(super) async fn keep_full_evidence_packs(
         &self, epoch: super::AppendAuthority, through: Lsn,
-    ) -> Result<()> {
+    ) -> Result<Discharged> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.segment();
-        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(()); }
+        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(Discharged(())); }
         let head = seat.log.head().await.map_err(log_error)?;
-        self.keep_evidence(epoch, &seat.log, &head, &segment, through, false).await
+        self.keep_evidence(epoch, &seat.log, &head, &segment, through, false).await?;
+        Ok(Discharged(()))
     }
 
     /// Captures passive full-pack archive work at a pack boundary so the writer actor can run it
-    /// concurrently while later burst groups commit.
+    /// concurrently while later burst groups commit. The returned work holds the obligation it discharges.
     pub(super) fn prepare_full_evidence_packs(
         &self, epoch: super::AppendAuthority, through: Lsn,
-    ) -> Result<Option<FullEvidenceWork>> {
+    ) -> Result<(Discharged, Option<FullEvidenceWork>)> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.segment();
-        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(None); }
-        Ok(Some(FullEvidenceWork {
+        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok((Discharged(()), None)); }
+        Ok((Discharged(()), Some(FullEvidenceWork {
             feed: self.archive_feed(epoch),
             seat: seat.clone(),
             segment: segment.clone(),
             through,
             birth: self.birth_segment(&segment),
-        }))
+        })))
     }
 
     pub(super) async fn keep_segment_evidence(
@@ -554,6 +555,10 @@ impl ArchiveSource {
         }
     }
 }
+
+/// A pack-evidence obligation was discharged: its packs are kept, or the work that keeps them holds it. Only this module
+/// constructs it, so a publication that requires one has awaited the evidence call that returned it.
+pub(crate) struct Discharged(());
 
 /// Passive seal-pack archiving work for one active segment at a pack boundary.
 /// Owns only immutable handles and runs to completion on whichever task polls it.

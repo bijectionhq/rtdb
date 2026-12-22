@@ -1,7 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
-use super::stages::binding;
+use super::stages::{binding, publish_order};
 use crate::acknowledged::Frame;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
@@ -806,12 +806,15 @@ impl Writes<'_> {
         let Accepted { batch, writer: sending, packets } = accepted;
         let before = batch.before();
         let (cut, mut frames, tail) = batch.into_parts();
-        let still_owned = |database: &WriterCore| -> Result<()> {
+        let group = (cut.through, writer_epoch.epoch.0);
+        // Each call takes a fresh ownership token of this group; the publication stages consume them in order.
+        let still_owned = |database: &WriterCore| -> Result<publish_order::Owned> {
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
-            if !Arc::ptr_eq(&sending, &seat.writer) || seat.require_settlement(&packets).is_err() {
-                return Err(no_writer());
-            }
-            database.require_live_seat()
+            let owned = publish_order::owned(
+                group.0, group.1, Arc::ptr_eq(&sending, &seat.writer), seat.require_settlement(&packets).is_ok(),
+            ).ok_or_else(no_writer)?;
+            database.require_live_seat()?;
+            Ok(owned)
         };
         still_owned(self.database)?;
         // The served identity of this group is the segment and end its own send and poll verified.
@@ -904,42 +907,53 @@ impl Writes<'_> {
                 return Err(error);
             }
         }
-        if let Err(error) = still_owned(self.database) {
-            if let Some(occupant) = occupant { occupant.withdraw(); }
-            return Err(error);
-        }
+        let owned = match still_owned(self.database) {
+            Ok(owned) => owned,
+            Err(error) => {
+                if let Some(occupant) = occupant { occupant.withdraw(); }
+                return Err(error);
+            }
+        };
         let installing = now();
         // The claim on the unended tail is made durable before any reader can see the position; a claim that cannot be
         // kept serves nothing.
-        if let Err(error) = self.database.install_committed(state, observed).await {
-            if let Some(occupant) = occupant { occupant.withdraw(); }
-            return Err(error);
-        }
+        let installed = match self.database.install_committed(state, observed).await {
+            Ok(()) => owned.installed(),
+            Err(error) => {
+                if let Some(occupant) = occupant { occupant.withdraw(); }
+                return Err(error);
+            }
+        };
         self.database.seat.phase.reoccupy(occupant);
-        self.database.require_authority(writer_epoch)?;
+        let current = self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0);
+        let authorized = installed.authorized(current).ok_or_else(no_writer)?;
         let evidence = now();
         if let Some(deadline) = armed_expiry {
             self.database.row_expiry.arm(deadline);
         }
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
-        let (rolled, full) = super::super::cut_evidence::packs_due(before, through.0, segment_base);
+        let (rolled, full) = super::super::cut_evidence::packs_due(before, authorized.through(), segment_base);
         // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`
         // closes fenced predecessor packs (`closed = true`) and persists fork-birth evidence
         // (`ensure_durable_fork_birth`) before replying or allowing predecessor segment retirement.
-        if rolled {
-            Box::pin(self.database.write_view().keep_rolled_evidence(writer_epoch)).await?;
-        }
-        let full_evidence = if full {
-            if defer_full_evidence {
-                self.database.write_view().prepare_full_evidence_packs(writer_epoch, through)?
-            } else {
-                Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?;
-                None
-            }
+        let rolled_kept = if rolled {
+            Some(Box::pin(self.database.write_view().keep_rolled_evidence(writer_epoch)).await?)
         } else {
             None
         };
-        still_owned(self.database)?;
+        let (full_kept, full_evidence) = if full {
+            if defer_full_evidence {
+                let (discharged, work) = self.database.write_view().prepare_full_evidence_packs(writer_epoch, through)?;
+                (Some(discharged), work)
+            } else {
+                (Some(Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?), None)
+            }
+        } else {
+            (None, None)
+        };
+        let kept = authorized.kept(rolled, rolled_kept, full, full_kept)
+            .ok_or_else(|| order_error("The acknowledged group's due pack evidence was not kept"))?;
+        let confirmed = kept.confirmed(still_owned(self.database)?).ok_or_else(no_writer)?;
         let acknowledging = now();
         let state = self.database.state();
         let publication = if reload {
@@ -954,7 +968,7 @@ impl Writes<'_> {
             let folded = state.capture_basis(state.transactions.head().clone())?;
             Publication::Anchored { anchors, folded }
         };
-        let receipts = self.acknowledge_publication(writer_epoch, through, publication)?;
+        let receipts = self.acknowledge_publication(confirmed, publication)?;
         if let (Some(start), Some(apply), Some(install), Some(keep), Some(ack), Some(end)) =
             (started, applying, installing, evidence, acknowledging, now())
         {
@@ -972,16 +986,18 @@ impl Writes<'_> {
         Ok((receipts, full_evidence))
     }
 
+    /// Acknowledges only a confirmed group, at its own end and under its own writer epoch.
     /// Any failed installation may have folded only a prefix of its anchors.
     /// Keep the committed prefix and remove the speculative writer as a unit.
     fn acknowledge_publication(
-        &mut self, writer_epoch: AppendAuthority, through: Lsn, publication: Publication,
+        &mut self, confirmed: publish_order::Confirmed, publication: Publication,
     ) -> Result<Vec<Receipt>> {
+        let through = Lsn(confirmed.through());
         let stream = self.database.state().stream;
         let runtime = self.database.options.monotonic.as_ref();
         let writer = self.database.seat.phase
             .serving_mut()
-            .filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch)
+            .filter(|writer| writer.writer_epoch.epoch.0 == confirmed.epoch())
             .ok_or_else(no_writer)?;
         if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
         let receipts = match publication.install(&mut writer.pipeline, stream, through, runtime) {
@@ -1477,7 +1493,10 @@ mod tests {
         let change = Publication::Anchored { anchors, folded };
         let prior = writer.state().transactions.head().meta.witnessed_lo();
         assert!(writer.seat.phase.serving().is_some());
-        assert!(writer.writes().acknowledge_publication(epoch, through, change).is_err());
+        let group = |through: Lsn| publish_order::owned(through.0, epoch.epoch.0, true, true).unwrap();
+        let confirmed = group(through).installed().authorized(Some(epoch.epoch.0)).unwrap()
+            .kept(false, None, false, None).unwrap().confirmed(group(through)).unwrap();
+        assert!(writer.writes().acknowledge_publication(confirmed, change).is_err());
         assert!(writer.seat.phase.writer().is_none());
         assert_eq!(writer.state().head, through);
         assert_eq!(writer.state().transactions.head().meta.witnessed_lo(), prior);

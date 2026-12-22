@@ -141,6 +141,10 @@ mod log_entry { pub type GenesisAppend = crate::Payload<20>; }
 mod history { pub type IndexHead = crate::Payload<21>; }
 mod erasure { pub type LedgerMark = crate::Payload<22>; }
 mod replay { pub type DeferredEntry = crate::Payload<23>; }
+// A discharged pack-evidence obligation is opaque here: only its presence is checked.
+type Discharged = Payload<29>;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"]
+mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
 mod pipeline;
 use pipeline::{Append, bind_settled};
@@ -798,6 +802,35 @@ fn staged_publication<I: Fn(&InFlight) -> applied::Opening<'_> + Copy>(
         assert(aligned(q@, rows@, offset, 0) && aligned(q@, rows@, offset, rows@.len() - 1)
             ==> logical == Some(version.0) && physical == Some(row.at.0));
     }
+}
+
+/// The publish path's stage order, composed as `publish_staged_with_evidence` threads it. A group is confirmed for
+/// acknowledgement exactly when its sending seat owned it before install, the writer at its own epoch is current after
+/// install, every due pack obligation was discharged, and the seat owned the same group again afterwards. The confirmed
+/// token names that group's own end and epoch.
+fn publish_stages(
+    through: u64, epoch: u64, first: (bool, bool), current: Option<u64>,
+    rolled_due: bool, rolled: Option<Discharged>, full_due: bool, full: Option<Discharged>, second: (bool, bool),
+) -> (out: Option<publish_order::Confirmed>)
+    ensures
+        out.is_some() == (first.0 && first.1 && current == Some(epoch)
+            && (rolled_due ==> rolled is Some) && (full_due ==> full is Some) && second.0 && second.1),
+        out matches Some(confirmed) ==> confirmed.group() == (through, epoch),
+{
+    let owned = match publish_order::owned(through, epoch, first.0, first.1) { Some(owned) => owned, None => return None };
+    let installed = owned.installed();
+    let authorized = match installed.authorized(current) { Some(authorized) => authorized, None => return None };
+    let end = authorized.through();
+    assert(end == through);
+    let kept = match authorized.kept(rolled_due, rolled, full_due, full) { Some(kept) => kept, None => return None };
+    let again = match publish_order::owned(through, epoch, second.0, second.1) { Some(owned) => owned, None => return None };
+    let confirmed = kept.confirmed(again);
+    if let Some(confirmed) = &confirmed {
+        let end = confirmed.through();
+        let sent = confirmed.epoch();
+        assert(end == through && sent == epoch);
+    }
+    confirmed
 }
 
 fn one_record<W>(write: W, stored: &[u8], identity: [u8; 32]) {

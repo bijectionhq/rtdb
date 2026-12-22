@@ -370,6 +370,7 @@ rust/crates/tx/src/replay/staged.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB
 rust/crates/writer/src/speculation/order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome unique pending slots, exact index membership, staged placement, edit, prefix retirement and withdrawal over arbitrary histories	design	active
 rust/crates/writer/src/speculation.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome pending slot lookup, adoption and withdrawal at the writer boundary	design	active
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome one slot per waiter, pending rows and one exact gap after arbitrary earlier requests	design	active
+rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome publication stage tokens: ownership before install, current writer epoch, every due pack obligation discharged and renewed ownership of the same group before acknowledgement (owned, installed, authorized, kept, confirmed, publish_stages)	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	retire	r-w9-retire-docs	area store_append_judge deleted at cfe4648e61; was: client store adapter	design	retired
@@ -2970,6 +2971,7 @@ rust/crates/writer/src/pipeline/restore.rs	system_time	verus	keep	r-w6-tenure	Ca
 rust/crates/writer/src/pipeline/writer.rs	fold	verus	keep	r-w2-fold	Caller input for fold Verus contract	design	active
 rust/crates/log/src/segment_log.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/value/src/coord.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract: the only constructor of a discharged pack obligation	design	active
 rust/crates/writer/src/pipeline/writer.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/writer/src/pipeline/writer.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/writer/src/pipeline/writer/append.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active

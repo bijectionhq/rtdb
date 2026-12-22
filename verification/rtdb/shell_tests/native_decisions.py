@@ -175,7 +175,7 @@ class NativeDecisions(ShellCase):
              "seat.settle_prepared(&packets, &self.records, self.witness_ceiling)",
              "seat.settle_prepared(&packets, &self.records, None)"),
             ("the sending writer and packet authority survive application",
-             " || seat.require_settlement(&packets).is_err()", ""),
+             "        still_owned(self.database)?;\n        // The served identity", "        // The served identity"),
             ("boundary checks both ends before appending",
              "let applied = rtdb_value::coord::Lsn(state.head.0);", "let applied = rtdb_value::coord::Lsn(end.0);"),
             ("boundary checks both ends before appending",

@@ -1649,3 +1649,14 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(replay): decide the checkpoint opening in Verus.
   `checkpoint::opening` and its call in `Committed::open` are unbuilt; `cargo test --locked -p rtdb-tx --lib replay::checkpoint::tests` and the replay recovery cases remain unrun.
   The `native-decisions` and `multi-replay` rules that read the open now name `opening`; their regexes match the source and reject the two revised mutants under a direct `re.search`, but the shell gate itself was not run.
+
+- refactor(writer): carry the publish order in verified stage tokens.
+  `stages/publish_order.rs`, the `Discharged` returns of `cut_evidence` and the rewritten `publish_staged_with_evidence`
+  and `acknowledge_publication` are unbuilt; `cargo test --locked -p rtdb-writer` (append, group-commit and recovery tests,
+  including `a_failed_control_after_a_witness_withdraws_only_the_writer`, which now confirms its group through the tokens)
+  remains unrun. The ordering clause of the `append-witness` rule "the sending seat admits the verified head before
+  acknowledgement" is deleted; the new law "the publication stages take each input from the sending seat, the install and
+  the due evidence" binds only the stage inputs. `native-decisions` now binds only the pre-apply ownership check, and
+  `multi-replay` and `owner-seal-archive` were rebound. The touched shell test methods pass and a run of every shell
+  manifest shows no new failure against the parent, but the full shell gate (with 505 failures already present on the
+  parent) was not run.
