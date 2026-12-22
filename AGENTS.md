@@ -19,6 +19,13 @@ RTDB is a Rust workspace built with Cargo.
 * Check crate layering against `dev/architecture/README.md` before adding any dependency edge.
 * `dev/lint-vocabulary.sh` is available for additional advisory vocabulary, crate-graph and verification shell checks.
 
+## Worktrees and remote sccache hygiene
+
+* Acquire isolated worktrees via `dev/worktree-slot.sh acquire <branch>` (canonical paths `/tmp/wt-rtdb-{1..8}`) instead of ad-hoc `mktemp` directories, and run `dev/worktree-slot.sh release <path>` when done so workspace crates reuse identical `CARGO_MANIFEST_DIR` sccache keys.
+* Never export an absolute `CARGO_TARGET_DIR` (leave it unset or relative `target`).
+* Never inject `$PWD` or absolute worktree paths into `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`.
+* Never add `relative = true` entries under `[env]` in `.cargo/config.toml`.
+
 ## When disk space runs low
 
 When local free disk space drops below 10 GB, do not stop or wait: launch a subagent whose only job is to make space aggressively on the local disk, then continue.
