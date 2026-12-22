@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence, cuts and writes. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence, cuts and writes. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -137,7 +137,10 @@
     "proof::applied::at_head": "rust/crates/writer/src/speculation/applied.rs",
     "proof::adoption::apply": "rust/crates/writer/src/speculation/adoption.rs",
     "proof::adoption::eligible": "rust/crates/writer/src/speculation/adoption.rs",
-    "proof::adoption::prepare": "rust/crates/writer/src/speculation/adoption.rs"
+    "proof::adoption::prepare": "rust/crates/writer/src/speculation/adoption.rs",
+    "proof::apply::empty_probe": "verification/verus/retained_watch_ack/apply.rs",
+    "proof::apply::quiet_iff": "verification/verus/retained_watch_ack/apply.rs",
+    "proof::apply::anchored": "verification/verus/retained_watch_ack/apply.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -2997,6 +3000,97 @@
         "file": "rust/crates/writer/src/speculation/adoption.rs",
         "function": "apply",
         "category": "postcondition not satisfied"
+      }]
+    },
+    "anchor_failed_as_empty": {
+      "defect": "Classify an adoption error as a successful empty acknowledgement.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "Err(_) => false,",
+        "replace": "Err(_) => true,"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "empty_probe",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "anchor_nonempty_as_empty": {
+      "defect": "Treat a receipt-bearing answer as empty.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "Ok(receipts) => receipts.len() == 0,",
+        "replace": "Ok(receipts) => receipts.len() != 0,"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "empty_probe",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "anchor_count_visible": {
+      "defect": "Require the entire pending length for the empty-answer observation.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "((xs.len() == 0) == (ys.len() == 0)",
+        "replace": "(xs.len() == ys.len()"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "quiet_iff",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "anchor_scope": {
+      "defect": "Report a later pending ledger word in the wrong namespace.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "&&& p.parts().0.namespace == probe.namespace",
+        "replace": "&&& true"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "anchored",
+        "category": "assertion failed"
+      }]
+    },
+    "anchor_frontier_slot": {
+      "defect": "Keep the transaction exactly at the acknowledged boundary in the deciding index.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "&&& p.cut_value().basis.version.0 > through",
+        "replace": "&&& p.cut_value().basis.version.0 >= through"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "anchored",
+        "category": "assertion failed"
+      }]
+    },
+    "anchor_gap_end": {
+      "defect": "Ignore a later staged entry at the second acknowledgement position.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "through < (#[trigger] before[i]).cut_value().basis.version.0 <= repeat",
+        "replace": "through < (#[trigger] before[i]).cut_value().basis.version.0 < repeat"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "anchored",
+        "category": "assertion failed"
+      }]
+    },
+    "anchor_recheck_prior": {
+      "defect": "Repeat the first threshold instead of probing the requested second bound.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "let empty = empty_probe(q, repeat, durable, again, failure);",
+        "replace": "let empty = empty_probe(q, through, durable, again, failure);"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "anchored",
+        "category": "assertion failed"
       }]
     }
   }

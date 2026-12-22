@@ -1251,8 +1251,8 @@ verification/verus/retained_store_watch/proof.rs	-	verus	retire	r-w9-retire-docs
 verification/verus/retained_store_watch/proof.rs	retained_store_watch	verus	retire	r-w9-retire-docs	area retained_store_watch deleted at cfe4648e61; was: client store adapter	design	retired
 verification/verus/retained_watch_ack/area.json	-	verus	merge	r-w2-fold	fold	design	active
 verification/verus/retained_watch_ack/area.json	retained_watch_ack	verus	merge	r-w2-fold	fold	design	active
-verification/verus/retained_watch_ack/apply.rs	-	verus	keep	r-w2-fold	Signed endpoint, fresh receipt ownership and preservation on failure for every proposed durable replacement (installed)	design	active
-verification/verus/retained_watch_ack/apply.rs	retained_watch_ack	verus	keep	r-w2-fold	Signed endpoint, fresh receipt ownership and preservation on failure for every proposed durable replacement (installed)	design	active
+verification/verus/retained_watch_ack/apply.rs	-	verus	keep	r-w2-fold	Signed endpoint, fresh receipt ownership, exact empty-answer quotient and repeated acknowledgement effects (installed, quiet_iff, anchored)	design	active
+verification/verus/retained_watch_ack/apply.rs	retained_watch_ack	verus	keep	r-w2-fold	Signed endpoint, fresh receipt ownership, exact empty-answer quotient and repeated acknowledgement effects (installed, quiet_iff, anchored)	design	active
 verification/verus/retained_watch_ack/delay.rs	-	verus	keep	r-w2-fold	Typed writer dispatch after arbitrary finite probes, cursor quotient and exact signed interval delay capacity	design	active
 verification/verus/retained_watch_ack/delay.rs	retained_watch_ack	verus	keep	r-w2-fold	Typed writer dispatch after arbitrary finite probes, cursor quotient and exact signed interval delay capacity	design	active
 verification/verus/retained_watch_ack/proof.rs	-	verus	merge	r-w2-fold	fold	design	active

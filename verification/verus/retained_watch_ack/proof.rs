@@ -297,16 +297,27 @@ enum Turn<B, W, M> {
     Probe(TxKey),
     Edit(usize, B, M),
     Checked(usize, line::Version, bool),
-    AdoptedOne,
+    Anchor(u64, u64, TxKey),
     Withdraw(u64),
 }
 
 /// Exercise the production deque operations over arbitrary finite histories.
 /// No premises on order, cardinality, gaps, or uniqueness of offered cuts.
-fn pending_history<B, W, M>(mut turns: std::collections::VecDeque<Turn<B, W, M>>) {
+fn pending_history<B, W, M, D: Clone, E, F, G>(
+    mut turns: std::collections::VecDeque<Turn<B, W, M>>, mut durable: D, step: F, invalid: G,
+)
+    where F: Fn(D, &order::Pending<B, W, M>) -> Result<adoption::Adopted<D>, E> + Copy,
+        G: Fn() -> E + Copy,
+    requires
+        forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(step, (state, &p)),
+        call_requires(invalid, ()),
+{
     let mut q = order::Queue::<B, W, M>::new();
     while turns.len() > 0
-        invariant order::ordered(q@), q.indexed(),
+        invariant
+            order::ordered(q@), q.indexed(),
+            forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(step, (state, &p)),
+            call_requires(invalid, ()),
         decreases turns.len(),
     {
         let ghost before = q@;
@@ -374,10 +385,8 @@ fn pending_history<B, W, M>(mut turns: std::collections::VecDeque<Turn<B, W, M>>
                     assert(q@ == before);
                 }
             },
-            Turn::AdoptedOne => {
-                let first = order::pop(&mut q, order::End::First);
-                assert(first.is_some() ==> seq![first.unwrap()] + q@ == before);
-                assert(first.is_none() ==> q@ == before);
+            Turn::Anchor(through, repeat, probe) => {
+                apply::anchored(&mut q, through, repeat, &probe, &mut durable, step, invalid, step, invalid);
             },
             Turn::Withdraw(position) => {
                 let keys = order::withdraw_from(&mut q, position);

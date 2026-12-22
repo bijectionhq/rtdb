@@ -1,6 +1,6 @@
 //! What a writer can conclude from the production installation result.
 
-use super::{applied, line::Version, order, receipt::Receipt};
+use super::{adoption, applied, line::Version, order, receipt::Receipt, TxKey};
 use vstd::prelude::*;
 
 verus! {
@@ -62,6 +62,112 @@ fn installed<B, W, M, F, E, D, H>(
     assert(released@[n - 1] == pending[n - 1]);
     assert(through.0 <= i64::MAX);
     assert(after matches Some(k) && k.tx_id.0 as int == through.0 as int && k.system_time == folded.system_time);
+}
+
+
+/// The observation is exactly a successful answer with zero receipts.
+/// A failed callback and a nonempty answer both fail that observation.
+fn empty_probe<B, W, M, D: Clone, E, F, G>(
+    q: &mut order::Queue<B, W, M>, through: u64, durable: &mut D, step: F, invalid: G,
+) -> (quiet: bool)
+    where F: Fn(D, &order::Pending<B, W, M>) -> Result<adoption::Adopted<D>, E>, G: Fn() -> E,
+    requires
+        forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(step, (state, &p)),
+        call_requires(invalid, ()),
+    ensures
+        quiet == adoption::quiet(old(q)@, through),
+        quiet ==> *final(q) == *old(q) && *final(durable) == *old(durable),
+        old(q).indexed() ==> final(q).indexed(),
+        order::ordered(old(q)@) ==> order::ordered(final(q)@),
+{
+    match adoption::apply(q, through, durable, step, invalid) {
+        Ok(receipts) => receipts.len() == 0,
+        Err(_) => false,
+    }
+}
+
+/// For probes on the input queue the optional first position is sufficient
+/// and necessary. The first occupied position of either input distinguishes
+/// an empty queue, including when that position is u64::MAX.
+proof fn quiet_iff<B, W, M, C, V, N>(
+    xs: Seq<order::Pending<B, W, M>>, ys: Seq<order::Pending<C, V, N>>,
+)
+    ensures
+        (forall|u: u64| #![trigger adoption::quiet(xs, u)] #![trigger adoption::quiet(ys, u)]
+            adoption::quiet(xs, u) == adoption::quiet(ys, u))
+        == ((xs.len() == 0) == (ys.len() == 0)
+            && (xs.len() > 0 ==> xs[0].cut_value().basis.version == ys[0].cut_value().basis.version)),
+{
+    if xs.len() > 0 {
+        assert(!adoption::quiet(xs, xs[0].cut_value().basis.version.0));
+    }
+    if ys.len() > 0 {
+        assert(!adoption::quiet(ys, ys[0].cut_value().basis.version.0));
+    }
+}
+
+/// Exactly the later pending slots remain occupied. Retrying any earlier
+/// acknowledgement immediately afterwards cannot release the same slot twice.
+pub(super) fn anchored<B, W, M, D: Clone, E, F, G>(
+    q: &mut order::Queue<B, W, M>, through: u64, repeat: u64, probe: &TxKey,
+    durable: &mut D, step: F, invalid: G, again: F, failure: G,
+)
+    where F: Fn(D, &order::Pending<B, W, M>) -> Result<adoption::Adopted<D>, E>, G: Fn() -> E,
+    requires
+        old(q).indexed(), order::ordered(old(q)@),
+        forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(step, (state, &p)),
+        forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(again, (state, &p)),
+        call_requires(invalid, ()), call_requires(failure, ()),
+    ensures final(q).indexed(), order::ordered(final(q)@),
+{
+    let ghost before = q@;
+    let ghost prior = *durable;
+    let result = adoption::apply(q, through, durable, step, invalid);
+    let Ok(receipts) = result else {
+        assert(*q == *old(q) && *durable == prior);
+        return;
+    };
+    let ghost n = receipts@.len() as int;
+    assert(n <= before.len() && forall|i: int| 0 <= i < before.len() ==>
+        ((i < n) == ((#[trigger] before[i]).cut_value().basis.version.0 <= through))) by {
+        reveal(adoption::prepared);
+    }
+    let present = q.is_deciding(probe);
+    assert(present == (exists|i: int| 0 <= i < before.len() && {
+        let p = #[trigger] before[i];
+        &&& p.cut_value().basis.version.0 > through
+        &&& p.parts().0.namespace == probe.namespace
+        &&& p.parts().0.key.wire() == probe.key.wire()
+    })) by {
+        if present {
+            let j = choose|j: int| 0 <= j < q@.len() && {
+                let k = (#[trigger] q@[j]).parts().0;
+                k.namespace == probe.namespace && k.key.wire() == probe.key.wire()
+            };
+            assert(before[n + j] == q@[j]);
+        } else {
+            assert forall|i: int| 0 <= i < before.len() && (#[trigger] before[i]).cut_value().basis.version.0 > through
+                implies before[i].parts().0.namespace != probe.namespace || before[i].parts().0.key.wire() != probe.key.wire() by {
+                assert(q@[i - n] == before[i]);
+            }
+        }
+    }
+    let ghost kept = *q;
+    let ghost installed = *durable;
+    let empty = empty_probe(q, repeat, durable, again, failure);
+    assert(empty == !(exists|i: int| 0 <= i < before.len()
+        && through < (#[trigger] before[i]).cut_value().basis.version.0 <= repeat)) by {
+        if empty {
+            assert forall|i: int| 0 <= i < before.len() && through < (#[trigger] before[i]).cut_value().basis.version.0
+                implies before[i].cut_value().basis.version.0 > repeat by {
+                assert(kept@[i - n] == before[i]);
+                assert(kept@[0].cut_value().basis.version.0 <= kept@[i - n].cut_value().basis.version.0);
+            }
+        } else {
+            assert(kept@[0] == before[n]);
+        }
+    }
+    assert(repeat <= through ==> empty && *q == kept && *durable == installed);
 }
 
 }

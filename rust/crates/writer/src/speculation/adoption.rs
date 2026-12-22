@@ -13,6 +13,10 @@ pub(super) type Adopted<D> = (D, Receipt, TransactionKey, Option<[u8; 32]>);
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    pub(super) open spec fn quiet<B, W, M>(q: Seq<Pending<B, W, M>>, through: u64) -> bool {
+        q.len() == 0 || q[0].cut_value().basis.version.0 > through
+    }
+
     pub(super) open spec fn owned<B, W, M, D>(entry: Pending<B, W, M>, row: Adopted<D>) -> bool {
         entry.parts().0.owns(entry.cut_value(), row.2, row.1, row.3)
     }
@@ -92,6 +96,7 @@ fn eligible<B, W, M>(q: &Queue<B, W, M>, i: usize, through: u64) -> bool {
         forall|state: D, entry: Pending<B, W, M>| #[trigger] call_requires(step, (state, &entry)),
         call_requires(invalid, ()),
     ensures
+        (out matches Ok((_, receipts)) && receipts@.len() == 0) == quiet(q@, through),
         out matches Err(e) ==> rejected(*durable, q@, through, step, invalid, e),
         out matches Ok((candidate, receipts)) ==> {
             &&& receipts@.len() <= q@.len()
@@ -136,6 +141,7 @@ where
             reveal(rejected);
             if rows.len() == 0 { initial = state; }
             assert(state == head(initial, rows, rows.len() as int));
+            assert(!quiet(q@, through));
         }
         let entry = &q.entries()[receipts.len()];
         let (next, receipt, write, namespace) = match step(state, entry) {
@@ -178,6 +184,7 @@ where
         reveal(prepared);
         let n = rows.len() as int;
         assert(n < q@.len() ==> q@[n].cut_value().basis.version.0 > through);
+        assert((n == 0) == quiet(q@, through));
         if order::ordered(q@) {
             assert forall|i: int| 0 <= i < q@.len() implies
                 ((i < n) == ((#[trigger] q@[i]).cut_value().basis.version.0 <= through)) by {
@@ -201,6 +208,7 @@ where
         old(q).indexed() ==> final(q).indexed(),
         order::ordered(old(q)@) ==> order::ordered(final(q)@),
         out.is_err() ==> *final(q) == *old(q) && *final(durable) == *old(durable),
+        (out matches Ok(receipts) && receipts@.len() == 0) == quiet(old(q)@, through),
         out matches Err(e) ==> rejected(*old(durable), old(q)@, through, step, invalid, e),
         out matches Ok(receipts) ==> {
             let n = receipts@.len() as int;
