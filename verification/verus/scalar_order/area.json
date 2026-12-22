@@ -4,7 +4,8 @@
     "rust/crates/value/src/order.rs",
     "rust/crates/value/src/float_order.rs",
     "rust/crates/query-operators/src/keys/equality.rs",
-    "rust/crates/typed/src/series_buckets.rs"
+    "rust/crates/typed/src/series_buckets.rs",
+    "rust/crates/query-operators/src/reduction.rs"
   ],
   "flags": [
     "--no-external-by-default",

@@ -105,9 +105,17 @@ impl NumericCell {
         }
     }
 
+    /// The order MIN and MAX read: integers by value, an integer against a double exactly (verified
+    /// `scalar_order::int_float`, never through a rounded integer), doubles by the key relation.
     pub fn ordered_compare(self, other: Self) -> Ordering {
         match (self, other) {
             (Self::Integer(left), Self::Integer(right)) => left.cmp(&right),
+            (Self::Integer(left), right) => {
+                rtdb_value::scalar_order::int_float(i128::from(left), right.as_f64().to_bits()).into()
+            },
+            (left, Self::Integer(right)) => {
+                Ordering::from(rtdb_value::scalar_order::int_float(i128::from(right), left.as_f64().to_bits())).reverse()
+            },
             (left, right) => rtdb_value::value::float_order(left.as_f64(), right.as_f64()),
         }
     }
