@@ -31,7 +31,7 @@ seat commits nothing past its fixed end, gathers no fresh quorum and never insta
 | `DeploymentOwes` | Deployment | A linearizable head register and key home, and disks that keep what they synced. |
 | `RtdbOwes.images` | RTDB, `PresentedImage` | The image of each checkpoint that RTDB presents folds to the digest it carries. `PresentedImage.owes_of_folds` derives this from what the fold compared (`ImageChain.Consumed`). |
 | `Available` | Operator | A quorum of the old segment's members never lost its store. |
-| `SeatOwnership.Reads`, twice | Ownership | Each confirming observation is an authentic read of the register. The comparison itself is no premise: `replaced_writer_is_refused` takes the verdict of `Named::read` (link area `seat_ownership`), whose expected epoch comes only from a `HeldTenure`. |
+| `SeatOwnership.Reads`, twice | Ownership | Each confirming observation is an authentic read of the register, and its recorded epoch is the one of the `Timeline`. The second half is open, see below. The comparison itself is no premise: `replaced_writer_is_refused` takes the verdict of `Named::read` (link area `seat_ownership`), whose expected epoch comes only from a `HeldTenure`. |
 | `ends` of `contract_of_run` | Logkeeper | A seal with a held batch ends exactly at that batch. `LogCalls.contract_of_calls` takes it from `Chosen.ends_held`. |
 
 `Places` constrains nobody. It says where the round, the CAS and the reader stand in the execution.
@@ -40,8 +40,12 @@ The rule that a quarantined head admits only its resolution is not a premise. `O
 route won the CAS. That rule decides which route may win
 (`Multi.Succession.quarantined_head_admits_only_its_resolution`).
 
-`LogCalls` states that RTDB's calls are the events of the execution, and derives `Looks` from it. That the CAS of
-one given call is the event `e` of `Places` is still read from the code.
+`LogCalls` states that RTDB's calls are the events of the execution, and derives `Looks` from it. `CallReceipts`
+derives `Places` from the answer of one `HeadActs::replace`: its receipt names the event `e`.
+
+**The epoch map is open** (owner: ownership). `Timeline.ofRun` numbers an installation by the time of the model, and
+gives a roll a new epoch. Production records the version of the head, and a roll keeps its epoch. So `Reads` is not
+only a premise about the store: it also takes for granted that the two numberings agree.
 
 Lean was not run on this file.
 -/

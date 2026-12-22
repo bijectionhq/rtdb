@@ -1433,7 +1433,7 @@ class WriterShellTests(ShellCase):
             "submission::applied_receipt(self, &request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?",
             ("receipts.into_iter().next().ok_or_else(missing_receipt)?",))
         self.check_rejected_replacements(
-            "group-commit", "a waiting family resolution closes intake until the writer is settled",
+            "group-commit", "a burst takes a further group only if the writer takes one",
             'if !database.takes_group() { break "family_erase"; }', ("",))
         self.check_rejected_replacements(
             "group-commit", "a waiting family resolution closes intake until the writer is settled",

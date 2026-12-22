@@ -59,6 +59,9 @@ impl HeadActs {
 
     /// Replaces the head at the envelope's version through Logkeeper's seal. A route whose transition is not its own is
     /// refused before anything is sent.
+    ///
+    /// `Ok` is the receipt of this call's own CAS: Logkeeper answers it only for the record that this seal sent and the
+    /// register elected. Lean `System.CallReceipts.replacement_of_call` starts from it.
     pub(super) async fn replace(&self, route: Route, envelope: SealEnvelope) -> WriteResult<Sealed> {
         if !route.admits(envelope.next()) { return Err(Refusal::InvalidBasis.into()); }
         let envelope = match route {

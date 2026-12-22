@@ -1,5 +1,6 @@
 import RTDB.System.CommitStep
 import RTDB.System.PresentedImage
+import RTDB.System.RecoveredState
 
 set_option autoImplicit false
 
@@ -21,6 +22,12 @@ Three facts are joined.
 * A root may omit a receipt that the fold shows only if the bound of the root itself reached the key
   (`Trims`).
 
+`recovered_head_remembers` goes through `RecoveredState.recovered_state` instead. The state of a recovery is
+the fold of the whole history from the birth image, so only the birth and the merges have to be looked at, and
+nothing is assumed of the image that was opened. `RecoveredState.folded` gives the `Folded` of the first route
+with no premise about the image below. The first route is still needed for a root that omits a receipt that was
+due: `recovered_state` takes the state of a root to be exactly the fold (`Made`), and `Trims` does not.
+
 `of_run` gives the same property for the head of a writer that never stopped, from `DecidedOnce.Run.sound`.
 The theorems here do not assume that the log was judged. Replay does not repeat the lookup of a decision, so
 nothing about an opened head can rest on it.
@@ -40,6 +47,19 @@ bound, because the record does not carry it. So `PlannedAt` rests on the planner
 A receipt that an erase redacted, or that a restore undid, still occupies its slot, and `shows` counts it. A
 receipt covers all of valid time and its slot is written once, so a merge always keeps it as a current row,
 and it is never moved to the cold archive, which a head lookup does not read.
+
+## A turn that lapsed
+
+A dedicated turn lets its holder commit before others for a while. A writer records `Lapsed` for each stored
+turn that ended before it cuts a root (`record_lapsed_turns`, `writer/src/pipeline/turns.rs`), so a root holds
+only turns that were live at its cut. `Turns.late_commit_refused` says what follows: a turn that had ended by
+the cut is refused by every head opened from that root, whatever its clock says. A clock at or past the lapse
+refuses it as `Expired`, and an earlier one as `InvalidTicket` (`Book::admit`).
+
+A turn that ended after the cut can still be in the root. A writer opened from it refuses the turn once its own
+clock reaches the lapse. If that clock is behind the one of the writer before it, it can admit a commit that the
+earlier writer refused as expired (`Turns.a_clock_behind_admits`). This does not decide a key twice. A turn
+gives only an order among attempts, and the commit makes the same lookup as every other one.
 
 Lean was not run on this file. No link area ties `take`, `PlannedAt` or `Trims` to the Rust code.
 -/
@@ -72,6 +92,10 @@ theorem raise_covers (held folded : Option Int) : Covers (raise held folded) hel
   | some b => exact ⟨max h b, rfl, Int.le_max_left h b⟩
 
 variable {W R D X A Y : Type} {H : ChainHash D R} {d0 : D}
+
+theorem span_length (f : Nat → R) : ∀ (n start : Nat), (RecoveredState.span f start n).length = n
+  | 0, _ => rfl
+  | n + 1, start => congrArg (· + 1) (span_length f n (start + 1))
 
 section
 variable (decides : R → Option A) (asked : A → Y) (horizon : Y → Option Int)
@@ -246,6 +270,56 @@ theorem retry_after_opening (hash : ChainInjective H) {s : Sys Nat W R X} (reach
   answered.retry a decided T hot _ _ answer
     (opened_head_remembers hash reach hot verified o tail planned whole) looked
 
+/-- **A recovered head remembers.** `recovered_state` gives `done`. The birth remembers what it inherited, and
+each merge of the history was planned at a bound that its head covers. -/
+theorem recovered_head_remembers {K : Type} (hash : ChainInjective H) {s : Sys Nat W R X}
+    (reach : Reachable H d0 s) {T : Nat} (hot : s.head = .hot T)
+    (unused : ∀ g, s.gen T = some g → s.wlen T + 1 = g.base) {origin : Nat}
+    {image : Compose.CrashRecovery.Image Head K} {birth : Head} {disk : Compose.CrashRecovery.Disk R K} {root : K}
+    {later : List R}
+    (done : RecoveredState.Recovered s origin image (OpenedHead.take decides witnessed drops) birth disk root
+      later)
+    (born : birth.position = origin) (old : origin ≤ s.frontier)
+    (inherits : Knows decides asked horizon (history s) birth)
+    (planned : PlannedAlong decides asked horizon witnessed drops (history s) birth
+      (RecoveredState.span (history s) origin (s.frontier - origin))) :
+    Remembers decides asked horizon (s.log T) (s.wlen T)
+      (later.foldl (OpenedHead.take decides witnessed drops) (image.state root)).shows
+      (later.foldl (OpenedHead.take decides witnessed drops) (image.state root)).floor := by
+  have ok := (reachable_inv hash reach).head_ok
+  unfold HeadOk at ok
+  rw [hot] at ok
+  obtain ⟨-, -, ⟨g, gen, base⟩, -⟩ := ok
+  have start := unused g gen
+  obtain ⟨knows, position⟩ := Knows.fold
+    (RecoveredState.span (history s) origin (s.frontier - origin)) birth inherits (by
+      intro i r there
+      obtain ⟨low, _⟩ := List.getElem?_eq_some_iff.mp there
+      rw [span_length] at low
+      rw [RecoveredState.span_holds (history s) (s.frontier - origin) origin i low] at there
+      rw [born]
+      exact Option.some.inj there) planned
+  rw [← done.state] at knows position
+  rw [span_length, born] at position
+  have own : Agree (history s) (s.log T)
+      (later.foldl (OpenedHead.take decides witnessed drops) (image.state root)).position := by
+    intro p _ _
+    unfold history
+    rw [hot]
+  have all := knows.agrees own
+  unfold Knows at all
+  rw [position, show origin + (s.frontier - origin) = s.wlen T by omega] at all
+  exact all
+
+/-- **A retry after any crash**, asked of the head that the recovery left. -/
+theorem retry_after_recovery {s : Sys Nat W R X} {T : Nat} (hot : s.head = .hot T) {recovered : Head}
+    (remembers : Remembers decides asked horizon (s.log T) (s.wlen T) recovered.shows recovered.floor)
+    {p : Nat} {r : R} (answered : Answered decides asked horizon s p r) {a : A} (decided : decides r = some a)
+    {answer : Answer}
+    (looked : Looked decides asked horizon (s.log T) (s.wlen T) (asked a) recovered.shows recovered.floor
+      answer) : answer = .expired ∨ answer = .row p :=
+  answered.retry a decided T hot _ _ answer remembers looked
+
 /-- What the opened writer decides next is judged, so `CommitStep.Judges` goes on past the crash. -/
 theorem decides_after_opening (hash : ChainInjective H) {s : Sys Nat W R X} (reach : Reachable H d0 s)
     {T : Nat} (hot : s.head = .hot T) {c : Checkpoint D R} (verified : c.Verified H d0 s) {base : D}
@@ -261,6 +335,46 @@ theorem decides_after_opening (hash : ChainInjective H) {s : Sys Nat W R X} (rea
   ⟨_, _, opened_head_remembers hash reach hot verified o tail planned whole, looked⟩
 
 end
+
+/-! ## A turn that lapsed -/
+
+namespace Turns
+
+/-- The dedicated turns that a head stores: the lapse of each, by its sequence. -/
+abbrev Stored := Nat → Option Int
+
+/-- `Book::admit` for a ticket: its lapse is ahead, and the book holds the turn. -/
+def Admits (stored : Stored) (now : Int) (sequence : Nat) (lapse : Int) : Prop :=
+  now < lapse ∧ stored sequence = some lapse
+
+/-- No turn of the root had ended when it was cut (`record_lapsed_turns`). -/
+def Swept (root : Stored) (cut : Int) : Prop :=
+  ∀ sequence lapse, root sequence = some lapse → cut < lapse
+
+/-- Records after the root end turns, or reserve new ones above the position `high` of the root. -/
+def Follows (high : Nat) (root later : Stored) : Prop :=
+  ∀ sequence lapse, sequence ≤ high → later sequence = some lapse → root sequence = some lapse
+
+theorem expired_refused {stored : Stored} {now lapse : Int} {sequence : Nat} (ended : lapse ≤ now) :
+    ¬ Admits stored now sequence lapse :=
+  fun admitted => absurd admitted.1 (Int.not_lt.mpr ended)
+
+/-- **A late commit is refused after a recovery too.** The turn had ended when the root was cut. No clock `now`
+of a writer opened from that root admits it. -/
+theorem late_commit_refused {root later : Stored} {cut now lapse : Int} {high sequence : Nat}
+    (swept : Swept root cut) (follows : Follows high root later) (below : sequence ≤ high)
+    (ended : lapse ≤ cut) : ¬ Admits later now sequence lapse :=
+  fun admitted => absurd (swept sequence lapse (follows sequence lapse below admitted.2))
+    (Int.not_lt.mpr ended)
+
+/-- `Swept` is needed. The root still holds a turn that ended at 5. The writer before it refused the turn at 5,
+and one opened from the root, whose clock says 4, admits it. -/
+theorem a_clock_behind_admits :
+    ∃ root : Stored, ¬ Admits root 5 1 5 ∧ Admits root 4 1 5 ∧ ¬ Swept root 5 := by
+  refine ⟨fun _ => some 5, expired_refused (Int.le_refl 5), ⟨by decide, rfl⟩, fun swept => ?_⟩
+  exact absurd (swept 1 5 rfl) (by decide)
+
+end Turns
 
 /-! ## The premises are needed -/
 
@@ -317,6 +431,10 @@ end Control
 #print axioms opened_head_remembers
 #print axioms retry_after_opening
 #print axioms decides_after_opening
+#print axioms recovered_head_remembers
+#print axioms retry_after_recovery
+#print axioms Turns.late_commit_refused
+#print axioms Turns.a_clock_behind_admits
 #print axioms Control.a_root_without_its_bound_decides_twice
 #print axioms Control.a_filtered_child_decides_again
 

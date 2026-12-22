@@ -30,11 +30,11 @@ nothing here speaks of it.
 | Premise | Owner | What supplies it |
 | --- | --- | --- |
 | `Performed`, `Backed` | As `LogCalls` says | |
-| `Acknowledged` | Logkeeper | `Appended::verify` checks the signatures of a threshold of members, each at or past the end of the packet. The keeper signs what its slot holds. |
-| The record at `p` is the one that the caller sent | Logkeeper and RTDB | The log of a segment is what its writer signed (`WriterMovesAt.wrote`). `AppendExpectation::for_records` fixes the digest of the packet before the send. |
+| `Acknowledged` | Logkeeper | `Appended::verify` checks the signatures of a threshold of members, each at or past the end of the packet. The keeper signs what its slot holds. `CallReceipts.AppendCall.acknowledged` takes it from one `VerifiedAppend`. |
+| The record at `p` is the one that the caller sent | Logkeeper and RTDB | The log of a segment is what its writer signed (`WriterMovesAt.wrote`). `AppendExpectation::for_records` fixes the digest of the packet before the send. `CallReceipts.commit_of_call` derives it. |
 | `Judges` | RTDB, transactions | Verus `decided_once::decides_at_its_own_head`: a lookup that finds nothing is `judged` at the end of the writer's own log, with the decisions in flight. `find_receipt_at` is the lookup. |
 | `Judges` for inherited records | The parent database | A fork, or the successor of a lost database, starts from an image of its parent. For those positions this is the parent's own law. A filtered fork copies no receipt, so there it does not hold: a key that the parent decided is fresh in the child (`OpenedHead.Control.a_filtered_child_decides_again`). |
-| `Remembers` of a retry | RTDB, transactions and recovery | `DecidedOnce.Run.sound` and Verus `decided_once::stands`: the head of a writer shows each decision of its log, unless its bound reached the key's horizon. For a head opened from a checkpoint, `OpenedHead.opened_head_remembers`. |
+| `Remembers` of a retry | RTDB, transactions and recovery | `DecidedOnce.Run.sound` and Verus `decided_once::stands`: the head of a writer shows each decision of its log, unless its bound reached the key's horizon. For a head opened from a checkpoint, `OpenedHead.opened_head_remembers`. After any crash, `OpenedHead.recovered_head_remembers`. |
 | `decides` | RTDB, codecs | The receipt that a record's frame carries. Staging and replay take the row from the same stored receipt. |
 | `kept` | Operator | Past a declared loss, only the positions up to its durable point. Without a loss it holds of itself. |
 
