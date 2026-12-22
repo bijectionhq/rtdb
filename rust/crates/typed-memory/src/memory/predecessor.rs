@@ -61,6 +61,9 @@ pub(super) struct PredecessorView<'a> {
     observed_arm: Option<rtdb_typed::submit::Branch>,
     adoption: AdoptionEvidence,
     binding_time: BindingTime,
+    /// The rows an ancestor's erase already masks with no position on this history: nothing orders the erase against a
+    /// guard's basis, so a guard that may have read one of them has no evidence that its selection is unchanged.
+    pending: ErasedAddresses,
     reaction_keys: BTreeMap<TableName, Vec<DeclaredReactionKey>>,
     /// The units of every row version this view handed the judge, its guard selections included: what the decision's
     /// receipt depends on ([`MemoryReceipt`]).
@@ -89,6 +92,7 @@ impl<'a> PredecessorView<'a> {
 
     fn indexed_guard(
         db: &MemoryDatabase, predicate: &Predicate, since: Option<Version>, erased: &BTreeSet<UnitDigest>, scope: &ReaderScope,
+        pending: &ErasedAddresses,
     ) -> Result<IndexedGuardSelection, IndexedGuardError> {
         let at = since.map_or(db.head, |version| version.0);
         if at < db.retention.floor {
@@ -113,7 +117,9 @@ impl<'a> PredecessorView<'a> {
             let members = replay.take_members(&table.def.def, table.generation, &dependency, rows.iter(), access, label)?;
             Ok((members, dependency))
         }).map_err(|_| IndexedGuardError::InvalidPredicate)?;
-        let registry_changed = if since.is_some() {
+        let registry_changed = if since.is_some() && pending.reach(&basis.registry) {
+            Some(Version(db.head))
+        } else if since.is_some() {
             db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false)
                 .map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?
         } else { None };
@@ -173,9 +179,11 @@ impl<'a> PredecessorView<'a> {
             .collect();
         let adoption = AdoptionEvidence { births, ..Default::default() };
         let scope = visibility.read_scope();
+        let unordered = family.pending_units(DatabaseId(db.id));
+        let pending = if unordered.is_empty() { ErasedAddresses::default() } else { db.purge_changes(&unordered, erased).0 };
         let mut view = Self {
             db, reflected, family, erased, scope, principal, retry_key: &submit.retry_key, commit_time, changes: BTreeMap::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None, adoption, reaction_keys, binding_time, read_units: Default::default(), folded: Default::default(),
+            units, observed_arm: None, adoption, reaction_keys, binding_time, pending, read_units: Default::default(), folded: Default::default(),
         };
         view.read_guards(submit.selection_guards());
         Ok(view)
@@ -268,7 +276,7 @@ impl<'a> PredecessorView<'a> {
         drop(units);
         for (predicate, since) in guards.iter().filter_map(|guard| guard.indexed_basis()) {
             if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
-            self.indexed_guards.entry(since).or_default().entry(predicate).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
+            self.indexed_guards.entry(since).or_default().entry(predicate).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope, &self.pending));
         }
         let mut pending = BTreeMap::<_, BTreeMap<_, _>>::new();
         for guard in guards {
@@ -282,6 +290,7 @@ impl<'a> PredecessorView<'a> {
             let by_version = self.changes.entry(Version(*since)).or_default();
             if by_version.contains_key(predicate.as_ref()) { continue; }
             if *since == db.head
+                && !self.pending.of(&predicate.table).any(|(key, _)| inherited_erase_touches(&predicate, key))
                 && let Ok(state) = db.retained(*since)
                 && !state.tables.get(&predicate.table).is_some_and(|table| table.def.def.expires)
             {
@@ -300,6 +309,8 @@ impl<'a> PredecessorView<'a> {
             for (predicate, answer) in &mut answers {
                 match window {
                     Err(error) => *answer = Err(error),
+                    Ok(_) if self.pending.of(&table).any(|(key, _)| inherited_erase_touches(predicate, key)) =>
+                        *answer = Err(ChangeError::Unavailable),
                     Ok(state) => if let Ok(changes) = answer {
                         Self::expiring_changes(state, predicate, erased, commit_time, changes);
                     },
@@ -382,9 +393,11 @@ impl<'a> PredecessorView<'a> {
     }
 }
 
-/// Whether an erase another family member issued touches a guard: at one of its explicit places, or anywhere in the
-/// table when it names families or every place, as `inherited_erase_since` decides in the persisted host.
+/// Whether an erase another family member issued touches a guard: at a row it pins, else at one of its explicit places,
+/// or anywhere in the table when it names families or every place, as `inherited_erase_since` decides in the persisted
+/// host.
 fn inherited_erase_touches(predicate: &Predicate, key: &[u8]) -> bool {
+    if let Some(pinned) = predicate.pinned_keys() { return pinned.contains(key); }
     if predicate.places.is_empty() || !predicate.families.is_empty() { return true; }
     rtdb_value::place::split_key(key).is_none_or(|(place, _)| predicate.places.contains(place))
 }
@@ -579,6 +592,7 @@ impl Predecessor for PredecessorView<'_> {
             self.note_fold(&witness.selection().table);
             return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
         }
+        if self.pending.reach(&witness) { return Ok(Some(Version(self.db.head))); }
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false).map_err(|_| Refusal::InvalidReadWitness)
     }
     fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {

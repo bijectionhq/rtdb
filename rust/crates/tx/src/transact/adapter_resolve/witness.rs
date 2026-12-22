@@ -677,7 +677,8 @@ pub(super) fn ledger_erase_after(
     meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| at > since)
 }
 
-/// A ledger erase can take effect without an entry in the local row change index.
+/// A ledger erase can take effect without an entry in the local row change index. It touches the rows `selection` pins,
+/// else its explicit places, or the whole table.
 pub(super) fn inherited_erase_since(view: &View<'_>, table: &TableRef, selection: &Predicate, since: Version) -> bool {
     let snapshot = view.head.snapshot();
     let Some(rows) = snapshot.lineage_erasures().boundaries(table) else { return false; };
@@ -687,8 +688,11 @@ pub(super) fn inherited_erase_since(view: &View<'_>, table: &TableRef, selection
         .then(|| selection.places.iter().map(|place| {
             crate::typed::placer::place_in(snapshot.lineage_keys(), class, place)
         }).collect::<BTreeSet<_>>());
+    let pinned = selection.pinned_keys().and_then(|keys| {
+        keys.iter().map(|key| view.reads.entity_iid(table, &entity_id(key))).collect::<Result<BTreeSet<_>>>().ok()
+    });
     rows.iter().any(|(iid, boundaries)| {
-        places.as_ref().is_none_or(|places| places.contains(&rtdb_value::cell::Cell::At(iid.cell()).place()))
+        pinned.as_ref().is_none_or(|pinned| pinned.contains(iid)) && places.as_ref().is_none_or(|places| places.contains(&rtdb_value::cell::Cell::At(iid.cell()).place()))
             && boundaries.iter().any(|boundary| {
                 boundary.issuer != meta.head().basis.database_id()
                     && ledger_erase_after(meta, boundary, since)

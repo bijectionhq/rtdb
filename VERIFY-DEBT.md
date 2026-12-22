@@ -2460,3 +2460,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(cell): a held seat stops answering once its head is quarantined, a quarantined head is never rolled, and a withdrawn member never advertises again. Nothing was compiled, proved or run.
   Owes Verus `seat_ownership` (`confirm` now takes the observed version), `cargo test --locked -p rtdb-cell -p rtdb-cell-membership` and `-p rtdb-host --test cell` (new: `a_takeover_decided_before_a_quarantine_never_erases_it`, `a_wake_never_accepts_over_a_held_seat_whose_head_is_quarantined`),
   and the `membership`, `standing`, `tenure-fences` and `multi-replay` shell gates with their mutants. No test marks a head during a roll.
+- fix(typed-memory): a guard over rows a pending ancestor erase masks has no evidence that they are unchanged.
+  Nothing was compiled or run. Owes the `rtdb-typed-memory` suite, the `rtdb-tx` guard tests and the shell gate `version-time`. No hosted test covers a guard pinned by id beside an inherited erase.

@@ -1207,6 +1207,45 @@ fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places
         Err(Refusal::EvidenceUnavailable));
 }
 
+/// An ancestor's erase masks a member's rows at once and takes a place on its history only when the member purges. Until
+/// then a decision that read one of those rows has no evidence that it still holds.
+#[test]
+fn a_pending_ancestor_erase_leaves_no_evidence_for_a_guard_over_its_rows() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let scope = ReaderScope::Unrestricted;
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut parent, 1, vec![definition()]);
+    apply(&mut parent, 2, vec![put(1, "fox", b"unit/ada"), put(2, "fox", b"unit/other"), census_put(b"p2", 3, b"unit/other")]);
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let birth = child.head;
+    apply(&mut child, 3, vec![census_put(b"p3", 4, b"unit/child")]);
+    let since = child.head;
+    let sealed = |db: &MemoryDatabase| complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(3), None)).unwrap()
+        .witnesses[0].clone().unwrap();
+    let witness = sealed(&child);
+    assert!(matches!(census_guard(&mut child, 4, witness.clone()), Ok(Evidence::Validated { .. })));
+
+    apply(&mut parent, 4, vec![erase_unit(b"unit/ada")]);
+    assert_eq!(child.head, since, "the erase has no position on the member");
+    let pinned = |id: u8| Predicate {
+        filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
+        ..filtered_at(b"one", "")
+    };
+    for basis in [birth, since] {
+        assert_eq!(unchanged_guard(&mut child, 5, &filtered_at(b"one", "fox"), basis), Err(Refusal::EvidenceUnavailable));
+        assert_eq!(unchanged_guard(&mut child, 5, &pinned(1), basis), Err(Refusal::EvidenceUnavailable));
+        assert!(matches!(unchanged_guard(&mut child, 5, &pinned(2), basis), Ok(Evidence::Validated { .. })));
+        assert!(matches!(unchanged_guard(&mut child, 5, &filtered_at(b"p2", "fox"), basis), Ok(Evidence::Validated { .. })));
+    }
+    assert!(matches!(census_guard(&mut child, 5, witness), Err(Refusal::AssertFailed { guard: 0, .. })));
+
+    child.purge(Timestamp(6)).unwrap();
+    let (purged, witness) = (child.head, sealed(&child));
+    assert!(matches!(unchanged_guard(&mut child, 7, &filtered_at(b"one", "fox"), purged), Ok(Evidence::Validated { .. })));
+    assert!(matches!(census_guard(&mut child, 7, witness), Ok(Evidence::Validated { .. })));
+}
+
 fn census_page(
     db: &MemoryDatabase, start: rtdb_typed::place_census::Start, limit: usize,
 ) -> Result<rtdb_typed::place_census::Page, read::ReadRefusal> {

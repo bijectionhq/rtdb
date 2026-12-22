@@ -303,6 +303,12 @@ impl Family {
         Ok(Cow::Owned(reflected))
     }
 
+    /// The units of the ancestor erases that already mask `id` and have no position on its history until it purges.
+    pub(super) fn pending_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
+        self.erases.iter().filter(|((issuer, _), erase)| *issuer != id && matches!(erase.members.get(&id), Some(MemberPurge::Awaiting(_))))
+            .flat_map(|(_, erase)| erase.units.iter().copied()).collect()
+    }
+
     pub(super) fn has_open_ancestor(&self, id: DatabaseId) -> bool {
         self.lineage(id).skip(1).any(|(_, ancestor)| ancestor.open())
     }
@@ -572,7 +578,7 @@ impl MemoryDatabase {
 
     /// The addresses an ancestor's erases remove from this member's retained history, and their feed changes: each row's
     /// marker and the slices its current history still holds under every unit `closed` on this member's line.
-    fn purge_changes(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
+    pub(super) fn purge_changes(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
         let mut addresses = BTreeSet::new();
         let mut rows = BTreeMap::new();
         for entry in self.history.values() {

@@ -704,6 +704,24 @@ impl ErasedAddresses {
     fn of(&self, table: &TableName) -> impl Iterator<Item = &(Vec<u8>, ValidTime)> + Clone {
         self.by_table.get(table).into_iter().flatten()
     }
+
+    /// Whether an erase hid a row the witness may have read. It leaves no signed entry: it touches a place selection at
+    /// its own places, any other footprint, which names no places, anywhere in the table, and a membership anywhere in
+    /// its registry.
+    fn reach(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> bool {
+        if self.by_table.is_empty() { return false; }
+        let selection = witness.selection();
+        let predicate = selection.predicate();
+        let row_scope = witness.footprint().row_scope();
+        self.of(&selection.table).any(|(key, _)| match (row_scope, rtdb_value::place::split_key(key)) {
+            (Some((places, _)), Some((place, _))) => places.contains(place),
+            (None, Some((place, _))) if witness.footprint().is_place_selection() => predicate.admits_place(place),
+            _ => true,
+        }) || witness.footprint().memberships().any(|membership| {
+            let table = &membership.section.table;
+            TableName::new(&table.schema, &table.table).is_none_or(|table| self.of(&table).next().is_some())
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -1511,18 +1529,9 @@ impl MemoryDatabase {
                         && access.admits(label.and_then(|label| row.visibility_label(&label.column)))
                 })
             });
-            // An erase hides its rows without a signed entry: it touches a place selection at its own places, and any
-            // other footprint, which names no places, anywhere in the table.
-            let place_erased = entry.erased.of(&selection.table).any(|(key, _)| {
-                match (row_scope, rtdb_value::place::split_key(key)) {
-                    (Some((places, _)), Some((place, _))) => places.contains(place),
-                    (None, Some((place, _))) if witness.footprint().is_place_selection() => predicate.admits_place(place),
-                    _ => true,
-                }
-            });
             let membership_replaced = membership_tables.values()
-                .any(|table| entry.changes.get(table).is_some_and(|change| change.wholesale.is_some()) || entry.erased.of(table).next().is_some());
-            let invalidated = place_changed || place_erased || new_place || membership_replaced
+                .any(|table| entry.changes.get(table).is_some_and(|change| change.wholesale.is_some()));
+            let invalidated = place_changed || entry.erased.reach(witness) || new_place || membership_replaced
                 || changed.is_some_and(|change| change.wholesale.is_some());
             let admitted = |section: &SectionKey, signed: &rtdb_index::section::SignedEntry| {
                 let (table, valid, live_at) = if let Some(registry) = membership_tables.get(section) {

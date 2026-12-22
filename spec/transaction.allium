@@ -463,6 +463,8 @@ rule CommitTransaction {
 -- Inherited mask evidence includes a selected source version ended by a whole-row or exact-version erase.
 -- A predicate proof compares an issuer's erase to its basis using the receiving history's reflected version.
 -- A pending ancestor erase without a local position invalidates a proof that may have read the affected rows.
+-- It cannot affect a proof over rows pinned by id when it names none of them, so such a write still commits before the member resolves the erase.
+-- Embedded storage judges guards, registry memberships and witnesses by the same rule before its member purges.
 -- A deadline arm at the time of a whole-row ancestor erase uses the common line or the local reflection to order the tie.
 -- An ancestor's exact mask names only versions on the common history of its issuer and receiver.
 -- An inherited expiry carry uses the original ancestor erase time and the owner of the source cell at reflection.
