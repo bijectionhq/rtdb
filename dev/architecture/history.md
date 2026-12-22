@@ -297,7 +297,7 @@ A holder never counts the register itself: the one occupancy figure is the regis
 A renewal of the same pin uses its existing slot.
 A repeated feed hold that needs no renewal, and a history window that is already in force, append nothing, so the writer reads the log first and a deposed writer refuses instead of confirming what its successor changed.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
-It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the 35-day maximum history window after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
+It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the maximum history window (36,525 days) after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
 An embedded cursor enrollment shares that register's `read` class and collection floor.
 It pins the whole commit of a partial cursor and moves the pin only on consumer acknowledgement.
 The deadline is fixed at enrollment and is capped at ten minutes.
@@ -318,7 +318,7 @@ The single-owner writer resolves the cursor on its retained version line and sta
 The enrollment is admitted through the same writer ordering as a transition to multiple owners.
 A live single-owner enrollment prevents that transition until expiry, so the floor cannot be transferred ahead of an outstanding consumer.
 A range split (a terminal seal over filtered fork children) never waits for a hold, and carries none to a child: a fork child starts with no pins (`DbHead::fork_child`).
-The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays fixed at the seal (`SealedHold::pinned_floor`) whatever its holds' expiries, it takes, renews and releases no pin, and it stays readable from that floor through its terminal cut for its terminal retention hold (`retain_for`, at most the 35-day window, which a split asks in full), after which it is disposed; its holds never extend that.
+The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays fixed at the seal (`SealedHold::pinned_floor`) whatever its holds' expiries, it takes, renews and releases no pin, and it stays readable from that floor through its terminal cut for its terminal retention hold (`retain_for`, which the sealing request names, at most the deployment's maximum history window), after which it is disposed; its holds never extend that.
 So a reader pinned before a split finishes on the sealed parent, and new reads and holds open on the children (round-30 J8).
 Typed snapshot reads of a sealed parent are `SealedRead` (`rtdb_adapter_server::cell::heads::route::sealed_read`): the queries a live `Read` answers, at one exact cut from the pinned floor through the terminal cut, with the cut's frame digest and Exact seal, refused `CutRetired` below the floor, `CutUnsealable` above the terminal cut and `BasisRetired{HOLD_EXPIRED}` outside the hold; `SealedChanges` pages the same history's changes under the same fixed floor.
 The staged-publication register checkpoints the immutable directory root together with its staging-stock balance.

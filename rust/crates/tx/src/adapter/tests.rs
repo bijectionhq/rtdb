@@ -2039,7 +2039,11 @@ fn expiring(rows: Vec<(Vec<Row>, &[i64])>) -> (View, Vec<ExpiryEntry>) {
 }
 
 fn sweep(view: &View, page: Vec<ExpiryEntry>) -> Result<Resolution, Refusal> {
-    decide_with_principal(view, SWEEP_PRINCIPAL, &Submit::sweep(DATABASE_ID.bytes(), 5, page))
+    decide_with_principal(view, SWEEP_PRINCIPAL, &Submit::sweep(DATABASE_ID.bytes(), page_key(), page))
+}
+
+fn page_key() -> rtdb_value::retry_identity::RetryIdentity {
+    rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(1_000), [5; 16]).unwrap()
 }
 
 fn swept_writes(view: &View, page: Vec<ExpiryEntry>) -> Vec<Write> {
@@ -2102,7 +2106,7 @@ fn a_deleted_row_s_entry_ends_without_another_delete() {
 #[test]
 fn a_sweep_is_authorised_alone_and_bounded() {
     let (view, page) = expiring(vec![(vec![expiring_row(b"gone", Some(110))], &[110])]);
-    let swept = Submit::sweep(DATABASE_ID.bytes(), 5, page.clone());
+    let swept = Submit::sweep(DATABASE_ID.bytes(), page_key(), page.clone());
     assert_eq!(decide(&view, &swept).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     let mut mixed = swept.clone();
     mixed.ops.insert(0, put(b"b", "bob"));
@@ -2139,7 +2143,6 @@ fn a_sweep_decides_and_replays_alike() {
     let frame = SubmitFrame::from_batch(first.clone()).encode().unwrap();
     assert_eq!(frame, SubmitFrame::from_batch(second.clone()).encode().unwrap());
     assert_eq!(SubmitFrame::decode(&frame).unwrap().outcome(), first.outcome());
-    assert_ne!(Submit::sweep(DATABASE_ID.bytes(), 5, page.clone()).retry_key, Submit::sweep(DATABASE_ID.bytes(), 6, page).retry_key);
 }
 
 fn decide_with_principal(view: &impl Predecessor, principal: Digest, submit: &Submit) -> Result<Resolution, Refusal> {

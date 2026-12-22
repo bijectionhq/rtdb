@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use rtdb_typed::{
     model::IndexStageExpiry,
     submit::{BoundSeedPage, ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit},
@@ -6,9 +8,14 @@ use rtdb_value::{
     coord::{DatabaseId, LogId},
     error::{Anomaly, ForbiddenKind, Kind, Result},
     labels::DecisionVisibility,
+    retry_identity::RetryIdentity,
+    timestamp::Timestamp,
 };
 
 use super::{GuardedWrite, Receipt, Role, TransactionOrder, WriterCore, WriterHandle, no_writer, ports::AfterCutControl};
+
+/// How long a page's retry key is comparable. A page is tried again within one order alone.
+const PAGE_RETRY_WINDOW: Duration = Duration::from_secs(60);
 
 /// One host maintenance order. The request travels inside the permit so a queued use cannot substitute its target.
 pub(in crate::pipeline) struct MaintenancePermit {
@@ -55,23 +62,38 @@ impl WriterHandle {
 }
 
 impl WriterCore {
+    /// The retry key of one page. A page names rows, and its receipt keeps the key past an erase of them, so the key is drawn and
+    /// not derived from the page, and it ends with its receipt after [`PAGE_RETRY_WINDOW`]. The next page has another key and is
+    /// decided from what is stored then.
+    async fn page_key(&self) -> Result<RetryIdentity> {
+        let window = PAGE_RETRY_WINDOW.min(self.history_window()?);
+        let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
+        let horizon = Timestamp(self.keeper_time().await?.lower().0.saturating_add(window));
+        let mut nonce = [0; 32];
+        self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
+        RetryIdentity::bounded(horizon, nonce)
+    }
+
     /// Orders an exact page nominated by this writer's automatic-expiry worker.
-    pub(in crate::pipeline) async fn order_expiry_sweep(&mut self, basis: u64, entries: Vec<ExpiryEntry>) -> Result<Receipt> {
+    pub(in crate::pipeline) async fn order_expiry_sweep(&mut self, entries: Vec<ExpiryEntry>) -> Result<Receipt> {
+        let key = self.page_key().await?;
         let permit = MaintenancePermit::mint(self.database_id(), self.authority()?.epoch.0,
-            |log| Submit::sweep(log, basis, entries));
+            |log| Submit::sweep(log, key, entries));
         permit.execute(self).await
     }
 
     /// Orders an exact page nominated by this writer's reclamation of ended bound generations.
-    pub(in crate::pipeline) async fn order_bound_reclaim(&mut self, basis: u64, rows: Vec<LedgerRow>) -> Result<Receipt> {
+    pub(in crate::pipeline) async fn order_bound_reclaim(&mut self, rows: Vec<LedgerRow>) -> Result<Receipt> {
+        let key = self.page_key().await?;
         let permit = MaintenancePermit::mint(self.database_id(), self.authority()?.epoch.0,
-            |log| Submit::reclaim_bounds(log, basis, rows));
+            |log| Submit::reclaim_bounds(log, key, rows));
         permit.execute(self).await
     }
 
     /// Orders the page this writer read for a bound begun on a table with rows.
     pub(in crate::pipeline) async fn order_bound_seed(&mut self, page: BoundSeedPage) -> Result<Receipt> {
-        let permit = MaintenancePermit::mint(self.database_id(), self.authority()?.epoch.0, |log| Submit::seed_bound(log, page));
+        let key = self.page_key().await?;
+        let permit = MaintenancePermit::mint(self.database_id(), self.authority()?.epoch.0, |log| Submit::seed_bound(log, key, page));
         permit.execute(self).await
     }
 }
@@ -104,8 +126,8 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let mut other = cell.writer(foreign, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-        let basis = writer.head().cut().basis.position();
-        let nominate = |log| Submit::sweep(log, basis, Vec::new());
+        let key = RetryIdentity::perpetual([1; 16]).unwrap();
+        let nominate = |log| Submit::sweep(log, key.clone(), Vec::new());
 
         let permit = MaintenancePermit::mint(writer.database_id(), epoch, nominate);
         let substituted = permit.request.clone();

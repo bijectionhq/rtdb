@@ -703,7 +703,7 @@ entity FeedPin {
     -- A recorded PinFeedReply follows the read timing rule (configured principals without fleet observations receive no timed authority) and with fleet observations carries authenticated conservative X-7 ClockBoundsEvidence from DatabaseLog::fleet_clock_bounds() bound to the recorded cut (sealed by PoolSigner on capability routes, unsealed on configured-principal routes; capability routes fail closed Unavailable when bounds or signer are absent).
     -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
-    -- An until more than the maximum history window (35 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
+    -- An until more than the maximum history window (36,525 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
     -- R45. Ordering counts one member per live key, in the class the pin names, in the database's pin register under the keeper witness (PinRegisterBudget).
     -- A new ordinary or cursor pin needs a free slot of its class, and a renewal or acknowledgement retains that key's slot in the class that admitted it.
     -- A full class refuses CapacityExceeded naming the class and the requesting holder, without a count or another holder's details.
@@ -758,7 +758,7 @@ entity FeedPin {
     }
 
     invariant AHoldNeverDefersDisposal {
-        -- A terminally sealed database is disposed when its terminal retention hold (retain_for, at most the 35-day history window) ends, or at once with none; its pins do not extend it.
+        -- A terminally sealed database is disposed when its terminal retention hold (retain_for, at most the deployment's maximum history window) ends, or at once with none; its pins do not extend it.
         not defers_disposal
     }
 }
@@ -1418,7 +1418,7 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
 rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A range split is a terminal seal of the parent over ordered filtered fork children, and it never waits for a hold (round-30 J8).
     -- The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays where the seal left it (SealedHold.pinned_floor), whatever its holds' untils, and it renews or releases no hold.
-    -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for; a split asks the full 35-day history window), then is disposed.
+    -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for, which the sealing request names, at most the deployment's maximum history window), then is disposed.
     -- Readable means both changes inspection (SealedChanges) and typed snapshot reads at an exact cut (SealedRead, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
     -- The seal arms the hold from a keeper upper bound and only a keeper lower bound reaching the deadline lapses it.
     -- A fork using this hold also needs a fresh keeper upper bound strictly below the deadline and a cut at or above the frozen floor.

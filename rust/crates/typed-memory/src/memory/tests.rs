@@ -903,7 +903,7 @@ fn sweep_removal_depends_on_liveness_at_each_original_basis() {
     let expired = db.head;
     let page = db.expired_keys(expired, Timestamp(4), None).unwrap();
     assert_eq!(page.len(), 1);
-    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), expired, page);
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), perpetual_key(200), page);
     db.submit(&sweep, rtdb_typed::submit::SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(4)).unwrap();
     let removed = db.head;
     let predicate = filtered_at(b"one", "fox");
@@ -935,7 +935,7 @@ fn first_expiry_reports_a_deadline_that_passed_before_its_sweep() {
     assert_eq!(first(&db, None, 3, Some(6)), FirstExpiry::At(5));
 
     let page = db.expired_keys(db.head, Timestamp(7), None).unwrap();
-    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), db.head, page);
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), perpetual_key(200), page);
     db.submit(&sweep, rtdb_typed::submit::SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(7)).unwrap();
     assert_eq!(first(&db, None, 3, None), FirstExpiry::Absent);
     assert_eq!(first(&db, Some(held), 3, None), FirstExpiry::At(5));
@@ -6587,7 +6587,7 @@ fn memory_expired_keys_are_bounded_retained_and_ended_by_the_shared_sweep() {
     assert_eq!(last.len(), 1);
     assert!(db.expired_keys(basis, Timestamp(10), last.last()).unwrap().is_empty());
 
-    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, first.clone());
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), perpetual_key(200), first.clone());
     db.submit(&sweep, rtdb_typed::submit::SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(10)).unwrap();
     let now = db.cut().basis.position();
     assert_eq!(db.expired_keys(now, Timestamp(10), None).unwrap(), last);
@@ -8501,7 +8501,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
     let basis = db.cut().basis.position();
     let entries = db.expired_keys(basis, Timestamp(3), None).unwrap();
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
-    let sweep = Submit::sweep(database_id, basis, entries);
+    let sweep = Submit::sweep(database_id, perpetual_key(200), entries);
     let visibility = DecisionVisibility::unrestricted();
     db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(3)).unwrap();
 
@@ -8803,7 +8803,7 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
     let sealed = read.recorded_answers[0].as_ref().unwrap().clone();
     assert_eq!(db.witness_changes(&witness, &scope, Timestamp(10)).unwrap(), None);
     let entries = db.expired_keys(basis, Timestamp(10), None).unwrap();
-    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, entries);
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), perpetual_key(200), entries);
     let visibility = DecisionVisibility::unrestricted();
     db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(10)).unwrap();
     assert_eq!(db.witness_changes(&witness, &scope, Timestamp(10)).unwrap(), None);
@@ -8913,7 +8913,7 @@ fn an_inherited_mask_does_not_repeat_a_group_already_transferred_by_a_sweep() {
     apply(&mut member, 2, vec![Mutation::Put { table, row }]);
     let basis = member.head;
     let expired = member.expired_keys(basis, Timestamp(12), None).unwrap();
-    let sweep = Submit::sweep(LogId::of(DatabaseId(member.id)).bytes(), basis, expired);
+    let sweep = Submit::sweep(LogId::of(DatabaseId(member.id)).bytes(), perpetual_key(200), expired);
     member.submit(&sweep, SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(12)).unwrap();
     apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [8; 32], hold: None,
@@ -9007,7 +9007,7 @@ fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
     assert_eq!(before.result.answers.into_iter().map(|answer| answer.answer).collect::<Vec<_>>(), expected);
     let expired = db.expired_keys(basis, Timestamp(10), None).unwrap();
     assert_eq!(expired.len(), 3);
-    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, expired);
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), perpetual_key(200), expired);
     let visibility = DecisionVisibility::unrestricted();
     db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(10)).unwrap();
     db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(11)).unwrap();
@@ -9186,7 +9186,7 @@ fn expiry_is_metadata_at_the_selected_cut_until_swept() {
     assert!(metadata[0].0.columns.is_empty());
     assert_eq!(metadata[0].0.expires, Some(10));
     let entries = db.expired_keys(basis, Timestamp(10), None).unwrap();
-    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, entries);
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), perpetual_key(200), entries);
     db.submit(&sweep, SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(11)).unwrap();
     assert!(rows(&db, db.cut().basis.position(), Projection::Expiry).is_empty());
     assert_eq!(rows(&db, basis, Projection::Expiry), metadata);

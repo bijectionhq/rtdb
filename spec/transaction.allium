@@ -1692,6 +1692,9 @@ entity ExpirySweep {
     -- at its commit time against the predecessor like any other.
     from_writer: Boolean
     -- Its one operation is the sweep: no guard, no alternative, no window and no other mutation.
+    -- Its retry key is drawn for one order and ends 60 seconds later, as those of BoundReclaim and BoundSeed do. A page ordered again has another key and is decided from what is stored then, so it needs no memory of the first:
+    -- a sweep removes only a row that is expired at its own time, a reclaim only a stored row of an ended generation, and a seed counts only from where the seed row stands.
+    -- A generation is the log position of the define or the stage that began it, so none begins twice.
     alone: Boolean
     -- The rows it removes that have a visible version live at its commit time.
     removed_live_rows: Integer

@@ -99,7 +99,7 @@ impl WriterCore {
         if complete { rows.push(LedgerRow { table: bound::bound_ends_table().table, key: walk.end.clone() }); }
         let appended = if rows.is_empty() { false } else {
             let basis = self.applied_head()?.cut().basis.position();
-            match self.order_bound_reclaim(basis, rows).await?.adapter {
+            match self.order_bound_reclaim(rows).await?.adapter {
                 Some(Evidence::Applied { .. }) => true,
                 Some(Evidence::Validated { .. }) => false,
                 other => return Err(Anomaly::from_code(crate::errors::BOUND_RECLAIM, format!("Bound reclamation at {basis} answered {other:?}"))),

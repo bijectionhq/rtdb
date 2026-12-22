@@ -384,6 +384,13 @@ class WriterShellTests(ShellCase):
              "async fn execute(self, writer: &mut WriterCore)", "async fn execute(&self, writer: &mut WriterCore)"),
             ("the public command rejects expiry in either branch",
              " || submit.names_index_expiry().is_some()", ""),
+            # The keys before this law: digests of the page that never ended.
+            ("the retry key of a page is drawn, bounded by the keeper's time and says nothing of the page",
+             "RetryIdentity::bounded(horizon, nonce)", "RetryIdentity::perpetual(nonce)"),
+            ("the retry key of a page is drawn, bounded by the keeper's time and says nothing of the page",
+             "        self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;\n", ""),
+            ("every page of rows is ordered under such a key",
+             "Submit::sweep(log, key, entries)", "Submit::sweep(log, RetryIdentity::perpetual(entries[0].key.as_slice()).unwrap(), entries)"),
             ("checking a maintenance permit or rejecting a public command precedes lookup",
              ("permit.check(self, request)?;\n"
               "                self.settled_prefix()?;"), "self.settled_prefix()?;"),

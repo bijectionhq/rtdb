@@ -1319,25 +1319,14 @@ impl Submit {
         self.all_ops().flat_map(Mutation::binding_refs)
     }
 
-    /// A sweep page selected at `basis`. Repeating the selection at that cut keeps its retry key.
-    pub fn sweep(database_id: [u8; 32], basis: u64, mut entries: Vec<ExpiryEntry>) -> Self {
+    /// A sweep page under `retry_key`. It is decided from the versions stored at its own time, so a page ordered again under
+    /// another key removes no row that a later write has extended.
+    pub fn sweep(database_id: [u8; 32], retry_key: RetryIdentity, mut entries: Vec<ExpiryEntry>) -> Self {
         entries.sort();
         entries.dedup();
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.typed.v1/expiry-page\0");
-        digest.update(database_id);
-        digest.update(basis.to_be_bytes());
-        for entry in &entries {
-            for part in [entry.table.schema.as_bytes(), entry.table.name.as_bytes(), entry.key.as_slice()] {
-                digest.update((part.len() as u64).to_be_bytes());
-                digest.update(part);
-            }
-            digest.update(entry.expires.to_be_bytes());
-        }
         Self {
             fence_lineage: None, blinding: None,
-            database_id,
-            retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
+            database_id, retry_key,
             guards: Vec::new(),
             ops: vec![Mutation::SweepExpired(entries)], alternative: None, within: None,
         }
@@ -1355,24 +1344,14 @@ impl Submit {
             }))).then_some(entries)
     }
 
-    /// A reclamation page selected at `basis`. Repeating the selection at that cut keeps its retry key.
-    pub fn reclaim_bounds(database_id: [u8; 32], basis: u64, mut rows: Vec<LedgerRow>) -> Self {
+    /// A reclamation page under `retry_key`. It deletes only rows still stored of a generation that has ended, and no generation
+    /// begins twice, so a page ordered again under another key deletes nothing else.
+    pub fn reclaim_bounds(database_id: [u8; 32], retry_key: RetryIdentity, mut rows: Vec<LedgerRow>) -> Self {
         rows.sort();
         rows.dedup();
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.typed.v1/bound-reclaim\0");
-        digest.update(database_id);
-        digest.update(basis.to_be_bytes());
-        for row in &rows {
-            for part in [row.table.schema.as_bytes(), row.table.name.as_bytes(), row.key.as_slice()] {
-                digest.update((part.len() as u64).to_be_bytes());
-                digest.update(part);
-            }
-        }
         Self {
             fence_lineage: None, blinding: None,
-            database_id,
-            retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
+            database_id, retry_key,
             guards: Vec::new(),
             ops: vec![Mutation::ReclaimBounds(rows)], alternative: None, within: None,
         }
@@ -1392,23 +1371,12 @@ impl Submit {
         self.all_ops().position(|op| matches!(op, Mutation::ReclaimBounds(_)))
     }
 
-    /// A seeding page. Repeating it at its cut keeps its retry key.
-    pub fn seed_bound(database_id: [u8; 32], page: BoundSeedPage) -> Self {
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.typed.v1/bound-seed\0");
-        digest.update(database_id);
-        digest.update(crate::bound::seed_key(&page.table, &page.index, page.generation));
-        digest.update(page.basis.to_be_bytes());
-        for part in [&page.after, &page.through].into_iter().map(|key| key.as_deref().unwrap_or_default())
-            .chain(page.keys.iter().map(Vec::as_slice))
-        {
-            digest.update((part.len() as u64).to_be_bytes());
-            digest.update(part);
-        }
+    /// A seeding page under `retry_key`. Its own mark is the seed row: a page counts only where that row stands at the page's
+    /// start, so a page ordered again under another key counts no row twice.
+    pub fn seed_bound(database_id: [u8; 32], retry_key: RetryIdentity, page: BoundSeedPage) -> Self {
         Self {
             fence_lineage: None, blinding: None,
-            database_id,
-            retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
+            database_id, retry_key,
             guards: Vec::new(),
             ops: vec![Mutation::SeedBound(page)], alternative: None, within: None,
         }

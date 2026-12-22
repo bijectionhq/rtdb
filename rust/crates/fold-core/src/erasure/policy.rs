@@ -1,5 +1,5 @@
 //! Deployment-wide erasure policy: legal deadline bound, rewrite bound, in-flight read bound,
-//! and the deployment-wide valid-time grain equal to the longest history window (35 days).
+//! and the deployment-wide valid-time grain (35 days).
 
 use std::{sync::Arc, time::Duration};
 
@@ -12,7 +12,7 @@ use super::LineageErasures;
 /// What the erase job is given past an erase's in-flight deadline to land its rewrite and its punctures.
 pub const ERASE_REWRITE_BOUND: Duration = Duration::from_secs(28 * 24 * 60 * 60);
 
-/// The deployment-wide valid-time grain held outside a sealed unit: equal to the longest history window (35 days).
+/// The deployment-wide valid-time grain held outside a sealed unit: 35 days, whatever the history window.
 pub const VALID_TIME_GRAIN_MICROS: i64 = 35 * 86_400_000_000;
 
 /// The deadline window `W` the physical-removal job collects its erases over (SHARD-v2 §5.1 K11): once per window it

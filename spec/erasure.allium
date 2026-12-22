@@ -299,7 +299,9 @@ entity RecordedRequest {
     -- An embedded receipt keeps only that digest too. The record of an embedded decision keeps the key in clear until its owner drops it.
     -- A retry carries the same value. Another, a dropped or an added one is a KeyConflict while the receipt can be compared.
     -- A Submit without the value, a Publish, a native write and a SQL write keep the weaker claim: whoever holds the frame or the receipt can test a guess of the whole request against it.
-    -- Three retry keys that RTDB makes for its own maintenance are still plain digests of what the act names: an expiry sweep, a reclaim of bound rows and a seed of a bound. They are open.
+    -- The writer's own pages name rows too: an expiry sweep, a reclaim of bound rows and a seed of a bound. Such a page carries no blinding value, and its retry key is drawn and not derived from the page.
+    -- What is left of a page after an erase of its rows is the fingerprint, a plain digest, and each copy of it ends. The receipt's ends at the redaction, or with the row: 60 seconds after the page no retry reads it, and the next compaction past the retry floor drops it.
+    -- The log frame's ends when its segment is dropped, and the frame of a page ordered before the erase lies below that erase's bound. A checkpoint's ends with the checkpoint, and a backup's with the backup.
     -- Three things can still name a closed unit without its content: an erase that names it again, the detail of a native Erased refusal, and an add to a live counter whose units for a counter it would create were never needed.
     -- An applied arm also keeps the predicates of its Observe operations, and a request whose alternative is chosen by a bound's fit keeps the scopes of its groups. An erase reaches neither by its unit. A scope of an arm whose own units were open is kept like the arm itself, below the bound of a later erase, but a scope can hold content of a unit that the request names nowhere.
 }

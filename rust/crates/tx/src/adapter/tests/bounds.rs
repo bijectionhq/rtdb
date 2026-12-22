@@ -1049,7 +1049,7 @@ fn seeds(writes: &[Write]) -> Vec<bound::SeedRow> {
 
 fn seed_page(basis: u64, after: Option<&[u8]>, through: Option<&[u8]>, ids: &[&[u8]]) -> Submit {
     let at = |id: &[u8]| seat(id, 0).key();
-    Submit::seed_bound(super::DATABASE_ID.bytes(), rtdb_typed::submit::BoundSeedPage {
+    Submit::seed_bound(super::DATABASE_ID.bytes(), super::page_key(), rtdb_typed::submit::BoundSeedPage {
         table: seats(), index: "charges".into(), generation: 3, basis, after: after.map(at), through: through.map(at),
         keys: ids.iter().map(|id| at(id)).collect(),
     })
@@ -1245,7 +1245,7 @@ fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_th
         nominated(bound::bounds_table().table, current.parent_key()),
         nominated(bound::bound_ends_table().table, end.key()),
     ];
-    let submit = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), 5, page);
+    let submit = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), super::page_key(), page);
     let decided = |view: &View| super::decide_with_principal(view, rtdb_typed::submit::SWEEP_PRINCIPAL, &submit);
     assert!(matches!(decided(&held), Ok(Resolution::Validated { .. })), "no generation has ended");
     held.rows.insert((bound::bound_ends_table().table, end.key()), vec![end.clone()]);
@@ -1256,7 +1256,7 @@ fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_th
     ]), "an absent row and a live generation's stay as they are");
     assert!(writes.iter().all(|write| matches!(write, Write::Delete { valid: DeleteValidTime::All, .. })));
     assert!(matches!(decide(&held, &submit), Err(Refusal::InvalidMutation { mutation: 0 })), "only the writer reclaims");
-    let foreign = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), 5, vec![nominated(seats(), seat(b"a", 1).key())]);
+    let foreign = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), super::page_key(), vec![nominated(seats(), seat(b"a", 1).key())]);
     assert!(matches!(super::decide_with_principal(&held, rtdb_typed::submit::SWEEP_PRINCIPAL, &foreign), Err(Refusal::InvalidMutation { mutation: 0 })));
 }
 

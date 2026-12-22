@@ -218,6 +218,9 @@ impl MemoryDatabase {
     /// does not skip it, since a caller may hold its answer. The erases of a linked family are part of that order: each is
     /// issued again only after the records that were installed before it.
     ///
+    /// The token key has no rotation today. One would need an empty journal and a new checkpoint first: the name of a log is
+    /// taken under that key, so after the rotation a record that continues one decided under the old key is refused.
+    ///
     /// A turn a live decision held is not in the record. An engine rebuilt from a snapshot lets such a turn lapse.
     pub fn install_decided(&mut self, decided: &DecidedSubmit) -> Result<SubmitOrder, Refusal> {
         let unavailable = |_: Anomaly| Refusal::EvidenceUnavailable;

@@ -2224,7 +2224,7 @@ mod tests {
 
     #[test]
     fn a_sweep_and_the_entries_it_ends_round_trip_and_ended_instants_travel_ascending() {
-        let sweep = Submit::sweep([3; 32], 2, vec![rtdb_typed::submit::ExpiryEntry {
+        let sweep = Submit::sweep([3; 32], rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(7), [2; 16]).unwrap(), vec![rtdb_typed::submit::ExpiryEntry {
             table: notes(), key: rtdb_value::place::row_key(b"place", b"key"), expires: -5,
         }]);
         let bytes = submit(&sweep).encode_to_vec();

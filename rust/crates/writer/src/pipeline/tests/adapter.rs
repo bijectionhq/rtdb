@@ -570,12 +570,12 @@ async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
     }];
     cell.at(2_000);
     let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes();
-    let sweep = adapter::Submit::sweep(database, basis, entries.clone());
+    let sweep = adapter::Submit::sweep(database, rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), entries.clone());
     let denied = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, sweep, DecisionVisibility::unrestricted())
         .await.unwrap_err();
     assert!(denied.is(&Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)));
     assert_eq!(writer.head().cut().basis.position(), basis);
-    let receipt = writer.order_expiry_sweep(basis, entries).await.unwrap();
+    let receipt = writer.order_expiry_sweep(entries).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let after = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&after).await.unwrap() else { panic!("expected an open head"); };
@@ -4827,14 +4827,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     log.compare_row_deadline_roots(observed, fired).await.unwrap();
 
     cell.at(10_001);
-    let basis = receipt.basis.position();
     let entries = vec![
         adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"gone"), expires: 10_000 },
         adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"kept"), expires: 10_000 },
     ];
-    let swept = writer.order_expiry_sweep(basis, entries.clone()).await.unwrap();
+    let swept = writer.order_expiry_sweep(entries.clone()).await.unwrap();
     let Some(Evidence::Applied { cancelled, .. }) = &swept.adapter else { panic!("applied sweep: {swept:?}"); };
     assert_eq!(cancelled, &expected);
+    assert!(swept.key.horizon().is_some_and(|horizon| horizon > Timestamp(10_001) && horizon <= Timestamp(60_010_001)),
+        "the key ends, and its receipt with it");
     let after = roots(log.head().await.unwrap());
     assert!(index.slots(after, &row(b"gone")).await.unwrap().is_empty());
     assert_eq!(after.fired, None);
@@ -4843,9 +4844,12 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 
     drop(writer);
     let mut reopened = cell.writer(DATABASE, 1).await;
-    let replayed = reopened.order_expiry_sweep(basis, entries).await.unwrap();
-    assert!(replayed.replayed);
-    assert_eq!(replayed.adapter, swept.adapter);
+    // The same page again has a key of its own, which tells nothing of the page, and is decided from what is stored.
+    let again = reopened.order_expiry_sweep(entries).await.unwrap();
+    assert!(!again.replayed && again.key != swept.key);
+    assert!(matches!(&again.adapter, Some(Evidence::Applied { cancelled, .. }) if cancelled.is_empty()), "{again:?}");
+    assert_eq!(adapter_rows(&reopened).await, [(b"kept".to_vec(), b"value".to_vec())]);
+    assert_eq!(index.slots(roots(log.head().await.unwrap()), &row(b"kept")).await.unwrap().armed().count(), 1);
 }
 
 /// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves

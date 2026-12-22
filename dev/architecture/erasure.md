@@ -264,7 +264,9 @@ The blinding holds only if the retry key is not itself computable from the conte
 A Submit without the value, a Publish, a native write and a SQL write keep the weaker claim: whoever holds the frame or the receipt can test a guess of the whole request against it.
 A frame's commitment ends when its segment is dropped, and a receipt's when it expires or is redacted.
 The receipt of a refusal by the window or a fence depends on no unit, so no erase redacts it, and under a perpetual key it stays.
-The retry keys of an expiry sweep, a reclaim of bound rows and a seed of a bound are plain digests of what the act names. They are open.
+An expiry sweep, a reclaim of bound rows and a seed of a bound carry no blinding value, and their retry keys are drawn and not derived from the page (`WriterCore::page_key`).
+Their fingerprint is a plain digest of the page. The copy in the receipt ends at the redaction, or with the row: 60 seconds after the page no retry reads it, and the next compaction past the retry floor drops it.
+The copy in the log frame ends when the segment is dropped, the one in a checkpoint with the checkpoint, and the one in a backup with the backup.
 `TransactionRecord::decode` derives the transient map from the applied branch when the frame names erases.
 Replay checks the ordered fingerprint, seat, branch, exact ordinals and whole map before adoption, including an empty map.
 A missing ordinal therefore cannot suppress a close.

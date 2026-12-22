@@ -141,7 +141,7 @@ impl WriterCore {
                     .ok_or_else(|| sweep_error("Invalid automatic expiry table"))?;
                 Ok(ExpiryEntry { table, key: deadline.row.row_key.clone(), expires: deadline.at_micros })
             }).collect::<Result<Vec<_>>>()?;
-            let receipt = self.order_expiry_sweep(basis, entries).await?;
+            let receipt = self.order_expiry_sweep(entries).await?;
             match receipt.adapter {
                 Some(Evidence::Applied { .. }) => true,
                 Some(Evidence::Validated { .. }) => {
