@@ -174,6 +174,16 @@ impl DatabaseHandle {
         }
     }
 
+    /// Resolves once the followed database's replica follows no further, or its last handle is gone. It holds no handle.
+    pub fn follower_end(&self) -> impl Future<Output = ()> + Send + use<> {
+        let applied = self.followed().map(|followed| followed.replica.watch_head());
+        async move {
+            if let Some(mut applied) = applied {
+                let _ = applied.wait_for(|applied| applied.ended || applied.fault.is_some()).await;
+            }
+        }
+    }
+
     /// Opens the runtime for the replica prefix now, before admitting the attachment.
     pub fn ensure_follower_runtime(&self) -> Result<()> { self.follower_runtime().map(|_| ()) }
 

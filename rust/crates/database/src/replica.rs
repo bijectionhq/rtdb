@@ -344,6 +344,9 @@ const REPLICA_CAPACITY: usize = 32;
 const LOG_POLL: Duration = Duration::from_secs(5);
 /// How long the replica pauses after a transient catch-up failure before it reads the log again.
 const RETRY_AFTER: Duration = Duration::from_millis(100);
+/// A replica that could not read its log for this long follows no further. It cannot learn of an erasure any more, so
+/// its holder drops what it decoded and follows the database afresh.
+const UNREAD_FOR: Duration = Duration::from_secs(600);
 /// A claim a pool node keeps is asked again once this much of its lease has passed.
 const CLAIM_RENEW_AFTER: Duration = Duration::from_secs(10);
 // Every turn publishes, and a turn waits on the log for at most `LOG_POLL`: one more turn renews in time.
@@ -359,8 +362,8 @@ pub struct AppliedHead {
     opening: Option<AuthenticatedOpening>,
     /// How long this head may be read on the claim kept for its position.
     standing: ServedStanding,
-    /// The replica follows no further: a successor writer fenced its segment, or its database was parked when it
-    /// opened. Its head stays readable while its claim stands; a newer cut needs the database followed afresh.
+    /// The replica follows no further: a successor writer fenced its segment, its database was parked when it opened, or
+    /// its log could not be read for [`UNREAD_FOR`]. Its head stays readable while its claim stands; a newer cut needs the database followed afresh.
     pub ended: bool,
 }
 
@@ -511,6 +514,7 @@ impl Replica {
     /// commands.
     async fn run(mut self) {
         let mut retry_at: Option<Tick> = None;
+        let mut last_read = self.monotonic.now();
         loop {
             let monotonic = Arc::clone(&self.monotonic);
             let following = self.follower.regressed().is_none() && !self.ended;
@@ -589,13 +593,21 @@ impl Replica {
             };
             // Only a following turn reaches here, so a fence ends this segment exactly once.
             retry_at = None;
-            if let Err(error) = result {
-                if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
+            let now = self.monotonic.now();
+            match result {
+                Ok(()) => last_read = now,
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) => {
                     self.ended = true;
                     self.settle_served().await;
-                } else if self.follower.regressed().is_none() {
+                }
+                Err(_) if self.follower.regressed().is_some() => {}
+                Err(error) if now >= last_read.saturating_add(UNREAD_FOR) => {
+                    tracing::warn!(code = %error.code.name, "The replica could not read its log for ten minutes; it follows no further");
+                    self.ended = true;
+                }
+                Err(error) => {
                     tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
-                    retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
+                    retry_at = Some(now.saturating_add(RETRY_AFTER));
                 }
             }
             self.publish().await;

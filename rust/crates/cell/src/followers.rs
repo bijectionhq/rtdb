@@ -4,8 +4,9 @@
 //! replica folds the database's log as it grows ([`crate::replica`]). `Followers` holds at most `capacity` of them,
 //! opened on first read and kept while they are read; the least recently read is dropped first, which ends its replica.
 //! One open runs per database at a time, and every concurrent reader of it waits on that open. A replica that ended
-//! (its writer's segment was fenced by a successor, its database was parked when it opened, or it latched a log
-//! regression) is dropped, and the next read follows the database afresh from its current head.
+//! (its writer's segment was fenced by a successor, its database was parked when it opened, its log could not be read for
+//! long, or it latched a log regression) is dropped at once, read or not: it holds the database's decoded rows, and it
+//! applies no erasure any more. The next read follows the database afresh from its current head.
 
 use std::{collections::HashMap, sync::{Arc, Weak}};
 
@@ -34,7 +35,7 @@ struct Cache<T> {
 
 /// The evidence captured with an open belongs to the same slot as its replica.
 pub struct Followers<T = ()> {
-    followed: Mutex<Cache<T>>,
+    followed: Arc<Mutex<Cache<T>>>,
     permits: Semaphore,
 }
 
@@ -45,12 +46,12 @@ impl Followers {
     }
 }
 
-impl<T: Clone> Followers<T> {
+impl<T: Clone + Send + Sync + 'static> Followers<T> {
     /// Bounds resident replicas and concurrent opens independently.
     pub fn new(capacity: usize) -> Self {
         let capacity = capacity.clamp(1, Semaphore::MAX_PERMITS);
         Self {
-            followed: Mutex::new(Cache { ready: Lru::new(capacity), opening: HashMap::new() }),
+            followed: Arc::new(Mutex::new(Cache { ready: Lru::new(capacity), opening: HashMap::new() })),
             permits: Semaphore::new(capacity),
         }
     }
@@ -93,9 +94,20 @@ impl<T: Clone> Followers<T> {
             cache.opening.remove(&db_id);
             if !pair.0.follower_ended() {
                 cache.ready.insert(db_id, Arc::clone(&slot), 1);
+                tokio::spawn(Self::release_at_end(Arc::downgrade(&self.followed), db_id, Arc::downgrade(&slot), pair.0.follower_end()));
             }
         }
         Ok(pair.clone())
+    }
+
+    /// Drops `slot` once its replica ended. It owns neither the cache nor the replica.
+    async fn release_at_end(cache: Weak<Mutex<Cache<T>>>, db_id: DatabaseId, slot: Weak<Slot<T>>, end: impl Future<Output = ()>) {
+        end.await;
+        let Some(cache) = cache.upgrade() else { return };
+        let mut cache = cache.lock();
+        if cache.ready.get_mut(&db_id).is_some_and(|resident| std::ptr::eq(Arc::as_ptr(resident), slot.as_ptr())) {
+            cache.ready.remove(&db_id);
+        }
     }
 
     async fn open_permit(&self) -> tokio::sync::SemaphorePermit<'_> {
@@ -116,7 +128,7 @@ impl<T: Clone> Followers<T> {
         }
     }
 
-    /// Releases ended replicas even when their databases are never read again.
+    /// How many replicas are retained and still follow.
     pub fn active(&self) -> usize {
         let mut count = 0;
         self.followed.lock().ready.retain(|_, slot| {
@@ -388,6 +400,28 @@ mod tests {
         let weak = Arc::downgrade(&first);
         drop((first, second));
         assert!(weak.upgrade().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_ended_replica_leaves_memory_though_nobody_reads_its_database_again() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(7);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let followers = Followers::new(4);
+        let handle = followers.follow(DatabaseId::from(id), || async { DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await }).await.unwrap();
+        let (weak, end) = (Arc::downgrade(&handle), handle.follower_end());
+        drop(handle);
+        assert!(weak.upgrade().is_some(), "a followed database is kept for its next reader");
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap();
+        drop(writer);
+        end.await;
+        for _ in 0..1_000 {
+            if weak.upgrade().is_none() { return; }
+            tokio::task::yield_now().await;
+        }
+        panic!("an ended replica stayed in the cache");
     }
 
     #[tokio::test]
