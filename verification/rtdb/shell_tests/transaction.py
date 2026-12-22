@@ -2999,12 +2999,10 @@ class TransactionShellTests(ShellCase):
             ("a before image must also be live at the batch's time",
              "self.before.retain(matches);",
              "self.before.retain(|row| selection.matches(row));"),
-            ("a typed read answers only rows live at its evaluation time", ("if let Some((mut row, written)) = put\n"
-                                                                            "            && live_at.is_none_or(|at| row.live_at(at.0))\n"
-                                                                            "        {\n"
-                                                                            "            let lo"), ("if let Some((mut row, written)) = put\n"
-                                                                                                         "        {\n"
-                                                                                                         "            let lo")),
+            ("a typed read answers only rows live at its evaluation time",
+             "let put = put.filter(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)));\n", ""),
+            ("a typed read answers only rows live at its evaluation time",
+             "timeline.take(timeline_edit(header, put.is_some())).into_iter().peekable()", "timeline.take(timeline_edit(header, true)).into_iter().peekable()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -4516,7 +4514,9 @@ class TransactionShellTests(ShellCase):
             ("signed replay enumerates current family members through the selected place index ranges",
              "seeks(view, &Index::Places.of(table), selection.family_ranges())?", "Vec::new()"),
             ("a denied or deleted version still covers earlier valid slices during rank hydration",
-             "covered.cover(lo, hi);", ""),
+             "shows: stored.is_some(), erases:", "shows: true, erases:"),
+            ("a denied or deleted version still covers earlier valid slices during rank hydration",
+             "Some(stored).filter(|stored| admits(stored))", "Some(stored)"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -5443,11 +5443,7 @@ class TransactionShellTests(ShellCase):
     def test_a_row_read_in_several_versions_is_still_live_at_its_time(self):
         for law, original, mutants in (
             ("a typed read answers only rows live at its evaluation time",
-             ("&& live_at.is_none_or(|at| row.live_at(at.0))\n"
-              "        {\n"
-              "            let mut shown"),
-             (("&& true\n"
-               "        {\n"
-               "            let mut shown"),)),
+             "let put = put.filter(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)));",
+             ("let put = put.filter(|_| true);",)),
         ):
             self.check_rejected_replacements("row-expiry", law, original, mutants)

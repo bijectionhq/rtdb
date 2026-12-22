@@ -85,7 +85,7 @@
       ],
       "require": {
         "the typed row seek defaults to the cut's time": "live_at\\.unwrap_or\\(self\\.cut\\.system_time\\)",
-        "a typed read answers only rows live at its evaluation time": "async\\s+fn\\s+visit_row_versions\\((?:(?!\\n\\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(\\(mut\\s+row,\\s+written\\)\\)\\s+=\\s+put\\s+&&\\s+live_at\\.is_none_or\\(\\|at\\|\\s+row\\.live_at\\(at\\.0\\)\\)\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?visit\\(header\\.version\\(\\)\\.into\\(\\),\\s+\\(row,\\s+origin\\)\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+erase(?:(?!\\n\\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(\\(mut\\s+row,\\s+written\\)\\)\\s+=\\s+put\\s+&&\\s+live_at\\.is_none_or\\(\\|at\\|\\s+row\\.live_at\\(at\\.0\\)\\)\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?visit\\(header\\.version\\(\\)\\.into\\(\\),\\s+\\(row,\\s+origin\\)\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?visit\\(header\\.version\\(\\)\\.into\\(\\),\\s+\\(row\\.clone\\(\\),\\s+origin\\)\\)\\?;"
+        "a typed read answers only rows live at its evaluation time": "(?s)async fn visit_row_versions\\((?:(?!\\n\\}\\n).)*?let put = put\\.filter\\(\\|\\(row, _\\)\\| live_at\\.is_none_or\\(\\|at\\| row\\.live_at\\(at\\.0\\)\\)\\);\\s*let mut shown = timeline\\.take\\(timeline_edit\\(header, put\\.is_some\\(\\)\\)\\)\\.into_iter\\(\\)\\.peekable\\(\\);\\s*let Some\\(\\(mut row, written\\)\\) = put else \\{ continue; \\};\\s*if shown\\.peek\\(\\)\\.is_none\\(\\) \\{ continue; \\}(?:(?!\\n\\}\\n).)*?while let Some\\(\\(from, to\\)\\) = shown\\.next\\(\\) \\{(?:(?!\\n\\}\\n).)*?visit\\(header\\.version\\(\\)\\.into\\(\\), \\(row, origin\\)\\)\\?;(?:(?!\\n\\}\\n).)*?visit\\(header\\.version\\(\\)\\.into\\(\\), \\(row\\.clone\\(\\), origin\\)\\)\\?;"
       }
     }
   ]

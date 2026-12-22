@@ -2441,6 +2441,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes a build of `rtdb-database`, `rtdb-cell` and `rtdb-adapter-server` (its tests now enable `rtdb-database/test-support`), the unit tests of `rtdb-adapter-server` (`verbs`, `data::adapter`), the host tests `sealed_changes`, `flight` and `noninterference`,
   the shell gates `authz-read-release`, `change-feed`, `sealed-changes`, `owner-archive-passive`, `sub-reader-common-to`, `sub-reader-pin-bound` and `suspension` with their mutants, and the release-path export of `verification/authz` (`ReleasedFrames::cleared` wraps `release`).
   Nothing was compiled, proved or run.
+- test(shells): the row expiry, covered slice and float list laws follow the shared timeline and the truth fold.
+  Owes the shell gates `row-expiry`, `answer-guard` and `page-exclusion`, with the mutants of the first two; `page-exclusion` has none for this law. Matched as text only.
 - refactor(adapter): every unary answer leaves only as `Cleared`: checked, exempt by a named reason (`NoErasable`), or listed as an open gap (`Unjudged`).
   Owes a build of `rtdb-database`, `rtdb-cell` and `rtdb-adapter-server` with their unit tests, the host tests `sealed_changes`, `flight` and `noninterference`,
   the shell gates `authz-read-release`, `fence-actor`, `pending-dues-scope`, `reaction-debt` and `route-journal` with their mutants, and the release-path export of `verification/authz`.
