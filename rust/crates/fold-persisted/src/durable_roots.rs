@@ -1226,12 +1226,16 @@ pub fn require_root_key(db: Uuid, key: &ObjectKey) -> Result<Lsn> {
 
 /// Every listed root object of `db`, by name. All listings of roots go through [`require_root_key`].
 pub async fn root_keys(store: &UnitStore, db: Uuid) -> Result<Vec<ObjectKey>> {
-    let mut keys = Vec::new();
-    for object in store.list(Some(&roots_prefix_key(db)?)).await? {
+    Ok(root_keys_listing(store, db).await?.into_value())
+}
+
+/// [`root_keys`] as a deletion takes them: a root that it does not name had no listed object.
+pub async fn root_keys_listing(store: &UnitStore, db: Uuid) -> Result<rtdb_blob::Listing<Vec<ObjectKey>>> {
+    let listing = store.listing(&roots_prefix_key(db)?).await?;
+    for object in listing.iter() {
         require_root_key(db, &object.key)?;
-        keys.push(object.key);
     }
-    Ok(keys)
+    Ok(listing.map(|objects| objects.into_iter().map(|object| object.key).collect()))
 }
 
 /// The root a publication's name records, as the register names it; `None` for a birth root and for a key that names

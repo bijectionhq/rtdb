@@ -1926,6 +1926,10 @@ The [token guard](../../rust/crates/blob/src/object/listing.rs) inserts exactly 
 [Pagination](../verus/page_reach/pagination.rs) proves the longest accepted nonterminal prefix for any trace of replies in a started listing.
 The first failed page, empty token, repeated token or invalid admission refuses the listing.
 Only a missing token on a successful page releases the cursor and a partial trace without a terminal reply returns no result.
+A deletion reads absences, so it takes a [`Listing`](../../rust/crates/blob/src/object/reading.rs), which only the last page of a listing makes.
+[The whole listing law](../verus/page_reach/gathering.rs) proves that over any answers, and that a decision over several readings follows its probe exactly when each reading does.
+[`ProbedReading`](RTDB/Reclaim/ProbedReading.lean) joins that comparison to the admission: whoever protects an unprotected name moves its admission, so an absence read after the probe still holds when the name closes.
+That the writers move the admission first, and that a provider's listing names every entry that stood throughout, remain premises.
 The model takes each mounted register page before checking its token or projecting its rows.
 `follow` runs the token guard and `consume` on each accepted page, including empty pages and the final one.
 `consume` runs `permanent::project` and `address::reservation` on the actual key bytes in order.

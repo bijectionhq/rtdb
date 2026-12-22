@@ -512,9 +512,14 @@ pub(super) fn corrupt(error: impl std::fmt::Display) -> Anomaly {
 
 /// The physical entry objects still present, including objects whose retirement sweep may be interrupted.
 pub async fn stored_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+    Ok(stored_listing(store, domain, issuer).await?.into_value())
+}
+
+async fn stored_listing(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<rtdb_blob::Listing<Vec<u64>>> {
     let prefix = entries(domain, issuer);
     let mut listed = Vec::new();
-    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
+    let listing = store.listing(&ObjectKey::new(prefix.clone())?).await?;
+    for object in listing.iter() {
         let Some(tail) = object.key.as_str().strip_prefix(&prefix).and_then(|rest| rest.strip_prefix('/')) else {
             return Err(corrupt(format!("Unexpected erase-ledger key {}", object.key.as_str())));
         };
@@ -524,7 +529,17 @@ pub async fn stored_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> 
         listed.push(parse_hex_position(tail, &object.key)?);
     }
     listed.sort_unstable();
-    Ok(listed)
+    Ok(listing.with(listed))
+}
+
+/// The retained positions as a deletion takes them: an erase that it does not name has finished. The frontier is the
+/// same before and after the listing, so it moves no position out of the answer.
+pub async fn active_erases(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<rtdb_blob::Listing<Vec<u64>>> {
+    let before = retirement::frontier(store, domain, issuer).await?;
+    let positions = stored_listing(store, domain, issuer).await?;
+    require_frontier(store, domain, issuer, before).await?;
+    let retired = before.map(|record| record.through);
+    Ok(positions.map(|positions| positions.into_iter().filter(|position| Some(*position) > retired).collect()))
 }
 
 /// The retained positions of `issuer`'s entries in `domain`, ascending.

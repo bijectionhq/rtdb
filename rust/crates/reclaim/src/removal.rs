@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{Dated, Listing, ReadSince, key::ObjectKey};
 use rtdb_value::coord::Version;
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
@@ -26,7 +26,10 @@ pub enum KeepReason {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RemovalDecision {
     Keep(KeepReason),
-    Delete,
+    /// Nothing holds the object. The place is the earliest of every root, birth and claim that the decision used, and
+    /// the deletion closes the object's name only where it follows the probe
+    /// (`rtdb_unit_store::retirement::RetirementProbe::close_after`).
+    Delete(ReadSince),
 }
 
 /// Decides whether one retired or orphaned candidate object of `database` may be deleted.
@@ -39,9 +42,9 @@ pub fn decide_object_removal(
     key: &ObjectKey,
     coverage: Coverage,
     retirement_at: Option<u64>,
-    roots: &RootSet,
+    roots: &Dated<RootSet>,
     reach_evidence: &ReachEvidence,
-    claims: &Claims,
+    claims: &Listing<Claims>,
     ended: bool,
     readers: ReachReaders,
 ) -> Result<RemovalDecision, MissingEvidence> {
@@ -53,28 +56,33 @@ pub fn decide_object_removal(
     // Reach is asked only once coverage is known and the retirement settled, so a kept object needs no evidence.
     let reached = if coverage_known && !unsettled { reach(reach_evidence, database, key, readers)? } else { None };
     let unrooted_tail = claims.unrooted_tail.contains(key);
-    let live_claim = claims.by_object.get(key)
+    // A claim is released only once a root holds its object. Roots read first could miss both.
+    let live_claim = !roots.since().follows(claims.answered()) || claims.by_object.get(key)
         .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
     Ok(match kernel_step::removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim) {
         kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Keep(KeepReason::UnknownCoverage),
         kernel_step::Removal::KeepUnsettledRetirement => RemovalDecision::Keep(KeepReason::UnsettledRetirement),
         kernel_step::Removal::KeepReached(reader) => RemovalDecision::Keep(KeepReason::ReachableBy(reader)),
         kernel_step::Removal::KeepLiveClaim => RemovalDecision::Keep(KeepReason::LiveClaim),
-        kernel_step::Removal::Delete => RemovalDecision::Delete,
+        kernel_step::Removal::Delete => {
+            let reach_since = reach_evidence.since().ok_or(MissingEvidence::MemberRoots(database))?;
+            RemovalDecision::Delete(roots.since().earliest(claims.since()).earliest(reach_since))
+        }
     })
 }
 
 /// Decides whether one candidate object may be deleted given an already-verified reachability result `reached`
 /// from a complete streaming closure over a large sharing lineage (Pass D law 1, law 5).
-/// Callers MUST supply `reached = None` only after exhausting the entire sharing closure with zero truncation.
+/// `reached` is `None` where the walk was not asked, and nothing is deleted then. A walk that finds no reader dates its
+/// answer, and it ends only once every listing of births it took is whole.
 pub fn decide_object_removal_from_reach(
     database: Uuid,
     key: &ObjectKey,
     coverage: Coverage,
     retirement_at: Option<u64>,
-    roots: &RootSet,
-    reached: Option<Uuid>,
-    claims: &Claims,
+    roots: &Dated<RootSet>,
+    reached: Option<&Dated<Option<Uuid>>>,
+    claims: &Listing<Claims>,
     ended: bool,
 ) -> RemovalDecision {
     let coverage_known = coverage == Coverage::Known;
@@ -83,14 +91,18 @@ pub fn decide_object_removal_from_reach(
         None => false,
     };
     let unrooted_tail = claims.unrooted_tail.contains(key);
-    let live_claim = claims.by_object.get(key)
+    // A claim is released only once a root holds its object. Roots read first could miss both.
+    let live_claim = !roots.since().follows(claims.answered()) || claims.by_object.get(key)
         .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
-    match kernel_step::removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim) {
+    match kernel_step::removal_step(coverage_known, unsettled, reached.and_then(|walk| **walk), unrooted_tail, live_claim) {
         kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Keep(KeepReason::UnknownCoverage),
         kernel_step::Removal::KeepUnsettledRetirement => RemovalDecision::Keep(KeepReason::UnsettledRetirement),
         kernel_step::Removal::KeepReached(reader) => RemovalDecision::Keep(KeepReason::ReachableBy(reader)),
         kernel_step::Removal::KeepLiveClaim => RemovalDecision::Keep(KeepReason::LiveClaim),
-        kernel_step::Removal::Delete => RemovalDecision::Delete,
+        kernel_step::Removal::Delete => match reached {
+            Some(walk) => RemovalDecision::Delete(roots.since().earliest(claims.since()).earliest(walk.since())),
+            None => RemovalDecision::Keep(KeepReason::UnknownCoverage),
+        },
     }
 }
 
@@ -207,6 +219,7 @@ mod tests {
     use rtdb_value::coord::Lsn;
 
     use super::*;
+    use crate::fixtures::{dated, listed, member};
 
     const DB: Uuid = Uuid::from_u128(7);
 
@@ -426,8 +439,8 @@ mod tests {
         let kept_key = ObjectKey::new("obj/kept").unwrap();
         let dead_key = ObjectKey::new("obj/dead").unwrap();
         let root_ref = (DB, 3, [9; 32]);
-        let roots = RootSet::default();
-        let claims = Claims::default();
+        let claims = listed(Claims::default());
+        let roots = dated(RootSet::default());
 
         // Missing member roots aborts with Err rather than yielding Delete.
         let empty_reach = ReachEvidence::default();
@@ -438,7 +451,7 @@ mod tests {
 
         // Missing root objects aborts with Err rather than yielding Delete.
         let mut missing_objects = ReachEvidence::default();
-        missing_objects.member_roots.insert(DB, BTreeSet::from([root_ref]));
+        member(&mut missing_objects, DB, BTreeSet::from([root_ref]));
         assert_eq!(
             decide_object_removal(DB, &dead_key, Coverage::Known, None, &roots, &missing_objects, &claims, false, ReachReaders::Any),
             Err(MissingEvidence::RootObjects(root_ref)),
@@ -451,10 +464,10 @@ mod tests {
             decide_object_removal(DB, &kept_key, Coverage::Known, None, &roots, &complete, &claims, false, ReachReaders::Any),
             Ok(RemovalDecision::Keep(KeepReason::ReachableBy(DB))),
         );
-        assert_eq!(
+        assert!(matches!(
             decide_object_removal(DB, &dead_key, Coverage::Known, None, &roots, &complete, &claims, false, ReachReaders::Any),
-            Ok(RemovalDecision::Delete),
-        );
+            Ok(RemovalDecision::Delete(_)),
+        ));
     }
 
     #[test]
@@ -463,10 +476,10 @@ mod tests {
 
         let dead_key = ObjectKey::new("obj/dead").unwrap();
         let root_ref = (DB, 3, [9; 32]);
-        let roots = RootSet::default();
-        let claims = Claims::default();
+        let claims = listed(Claims::default());
+        let roots = dated(RootSet::default());
         let mut reach_evidence = ReachEvidence::default();
-        reach_evidence.member_roots.insert(DB, BTreeSet::from([root_ref]));
+        member(&mut reach_evidence, DB, BTreeSet::from([root_ref]));
         reach_evidence.root_objects.insert(root_ref, BTreeSet::new());
 
         // Gap at generation 2 projects to Unknown; Unknown is always Keep, never Delete.
@@ -495,10 +508,10 @@ mod tests {
             certified_frames: BTreeSet::from([1, 2, 3]),
         };
         assert_eq!(certified.project(0, 3), Coverage::Known);
-        assert_eq!(
+        assert!(matches!(
             decide_object_removal(DB, &dead_key, certified.project(0, 3), None, &roots, &reach_evidence, &claims, false, ReachReaders::Any),
-            Ok(RemovalDecision::Delete),
-        );
+            Ok(RemovalDecision::Delete(_)),
+        ));
     }
 
     #[test]
@@ -512,16 +525,16 @@ mod tests {
         let unreached_key = ObjectKey::new("obj/not-reached-by-fork").unwrap();
 
         let mut reach_evidence = ReachEvidence::default();
-        reach_evidence.member_roots.insert(DB, BTreeSet::new());
-        reach_evidence.member_roots.insert(child, BTreeSet::from([child_root]));
+        member(&mut reach_evidence, DB, BTreeSet::new());
+        member(&mut reach_evidence, child, BTreeSet::from([child_root]));
         reach_evidence.root_objects.insert(child_root, BTreeSet::from([shared_key.clone()]));
         reach_evidence.birth_index_pages.insert(birth_root, BTreeSet::new());
         reach_evidence.birth_historical_objects.insert(birth_root, BTreeSet::from([shared_key.clone()]));
-        reach_evidence.outgoing_births.insert(DB, vec![BirthReference { database: child, root: birth_root }]);
+        reach_evidence.outgoing_births.insert(DB, listed(vec![BirthReference { database: child, root: birth_root }]));
         reach_evidence.incoming_birth.insert(child, BirthReference { database: DB, root: birth_root });
 
-        let roots = RootSet::default();
-        let claims = Claims::default();
+        let claims = listed(Claims::default());
+        let roots = dated(RootSet::default());
 
         // The live fork child protects the object its root reaches through the birth catalog.
         assert_eq!(
@@ -529,10 +542,10 @@ mod tests {
             Ok(RemovalDecision::Keep(KeepReason::ReachableBy(child))),
         );
         // The mere existence of a live fork child does NOT protect an unreached object.
-        assert_eq!(
+        assert!(matches!(
             decide_object_removal(DB, &unreached_key, Coverage::Known, None, &roots, &reach_evidence, &claims, false, ReachReaders::OtherThan(DB)),
-            Ok(RemovalDecision::Delete),
-        );
+            Ok(RemovalDecision::Delete(_)),
+        ));
     }
 
     #[test]

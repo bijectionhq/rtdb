@@ -12,6 +12,9 @@ pub mod physical;
 pub mod reach;
 pub mod removal;
 
+#[cfg(test)]
+mod fixtures;
+
 pub use cold_erasure::{
     ColdManifestInventory, ColdManifestRef, CompartmentRetirementDecision, MissingColdEvidence,
     decide_cold_object_removal, plan_compartment_retirement, reach_with_cold,

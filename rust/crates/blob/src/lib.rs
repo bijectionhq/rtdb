@@ -28,9 +28,9 @@ pub use key::{FamilySpace, KEY_HOME_PREFIX, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
 pub use logkeeper_proto::{ForkCancellation, Tag, TaggedObject};
 pub use object::{
-    AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, Crc32c, CreateOutcome,
+    AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, Crc32c, CreateOutcome, Dated,
     DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken,
-    ListContinuation, ListPage, ReplaceOutcome, StagePayload, UPLOAD_OPERATION_METADATA_KEY,
+    Gathering, ListContinuation, ListPage, Listing, Observed, ReadSince, ReplaceOutcome, StagePayload, UPLOAD_OPERATION_METADATA_KEY,
     UploadOperationId, UploadToken, crc32c_base64, digest_mismatch, file_sha256, reader_sha256,
     sha256, strong_entity_tag, wrong_size,
 };

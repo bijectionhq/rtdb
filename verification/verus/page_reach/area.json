@@ -34,7 +34,8 @@
     "rust/crates/unit-store/src/unit_name.rs",
     "rust/crates/unit-store/src/unit_store.rs",
     "rust/crates/unit-store/src/ephemeral.rs",
-    "rust/crates/blob/src/spaces.rs"
+    "rust/crates/blob/src/spaces.rs",
+    "rust/crates/blob/src/object/reading.rs"
   ],
   "required_functions": {
     "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -198,7 +199,14 @@
     "proof::path::ObjectKey::located": "rust/crates/blob/src/key/path.rs",
     "proof::mounted::addressed": "verification/verus/page_reach/mounted.rs",
     "proof::permanent::gated": "rust/crates/unit-store/src/retirement/permanent.rs",
-    "proof::register::family_round_trip": "verification/verus/page_reach/register.rs"
+    "proof::register::family_round_trip": "verification/verus/page_reach/register.rs",
+    "proof::pages::after_page": "rust/crates/blob/src/object/gathering.rs",
+    "proof::pages::is_whole": "rust/crates/blob/src/object/gathering.rs",
+    "proof::pages::earlier": "rust/crates/blob/src/object/gathering.rs",
+    "proof::pages::began_after": "rust/crates/blob/src/object/gathering.rs",
+    "proof::gathering::gathered": "verification/verus/page_reach/gathering.rs",
+    "proof::gathering::partial_is_refused": "verification/verus/page_reach/gathering.rs",
+    "proof::gathering::follows": "verification/verus/page_reach/gathering.rs"
   },
   "controls": {
     "ungated_root": {
@@ -2002,6 +2010,91 @@
         {
           "file": "verification/verus/page_reach/visits.rs",
           "function": "expand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truncated_listing": {
+      "defect": "Take a listing that stopped at a page with a continuation for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "Progress::Open | Progress::Broken => false,",
+          "replace": "Progress::Open => true, Progress::Broken => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_page_reads_empty": {
+      "defect": "Read a refused page as an empty last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "Page::Refused => Progress::Broken,",
+          "replace": "Page::Refused => Progress::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "listing_repaired": {
+      "defect": "Let a later page repair a listing that a refusal broke.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "Progress::Ended | Progress::Broken => Progress::Broken,",
+          "replace": "Progress::Ended => Progress::Broken, Progress::Broken => Progress::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "listing_older_than_the_probe": {
+      "defect": "Accept a reading that began before the probe had answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "-> bool { read > seen }",
+          "replace": "-> bool { read != seen }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "began_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "latest_reading_dates_the_decision": {
+      "defect": "Date a decision by its latest reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "if one <= other { one } else { other }",
+          "replace": "if one <= other { other } else { one }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "earlier",
           "category": "postcondition not satisfied"
         }
       ]

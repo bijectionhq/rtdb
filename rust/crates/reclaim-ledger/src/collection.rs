@@ -2180,9 +2180,15 @@ impl<'a> CollectionRecords<'a> {
 
     /// Lists every claim under `collection/claims/<db>/`, grouped by claimed object. Refuses any malformed key.
     pub async fn claims(&self, database: Uuid) -> Result<BTreeMap<ObjectKey, Vec<Claim>>> {
+        Ok(self.claims_listing(database).await?.into_value())
+    }
+
+    /// Every claim of `database`, as a deletion takes them: an object that it does not name had no claim.
+    pub async fn claims_listing(&self, database: Uuid) -> Result<rtdb_blob::Listing<BTreeMap<ObjectKey, Vec<Claim>>>> {
         let prefix = ObjectKey::new(Self::claims_prefix(database))?;
         let mut by_object: BTreeMap<ObjectKey, Vec<Claim>> = BTreeMap::new();
-        for listed in self.store.list(Some(&prefix)).await? {
+        let listing = self.store.listing(&prefix).await?;
+        for listed in listing.iter() {
             let CollectionKey::Claim { database: listed_db, claimant, ring, object } = CollectionKey::parse(&listed.key, database)? else {
                 return Err(bad_key(&listed.key, "unexpected key under claims prefix"));
             };
@@ -2191,10 +2197,10 @@ impl<'a> CollectionRecords<'a> {
                 claimant,
                 object,
                 ring,
-                key: listed.key,
+                key: listed.key.clone(),
             });
         }
-        Ok(by_object)
+        Ok(listing.with(by_object))
     }
 
     /// Whether `database` has any writer-epoch claim strictly older than `epoch`.

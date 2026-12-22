@@ -219,9 +219,18 @@ The archive reads its index for the account and opens no pack, so the account sa
 If the archive lacks a record, the segment stays, the drop pass of the writer reports it with `rtdb/park-tail-retained`, and a writer that takes over still opens. A restore over a parked segment is refused, because it must drop that segment first.
 A writer that opens over a parked segment reads the index, so an outage of the data bucket refuses that opening. It read the same bucket for the root before.
 
-Three things are still read from the source and not proved:
+A deletion of an object rests on lists that do not name it: no root, no birth, no claim.
+`rtdb_blob::Listing` is such a list, and only a reader that took the last page makes one. A refused, cut or repeated page makes none, and a directory of no known family is refused.
+Each reading carries its place in one order of the process, drawn before its first request. `RetirementProbe` draws its place once it saw the admission of the candidate.
+`decide_object_removal` takes the roots and the claims as such values, and a member without its list of births is missing evidence. `Delete` carries the earliest place of all that the decision read.
+`RetirementProbe::close_after` closes the name only if that place follows the probe. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
+A protection can pass from one list to another without a new admission: a root takes over from a claim, and a birth from a root. The list that gives is therefore read first. The decision keeps an object whose roots were read before its claims, and the walk refuses births that were read before the roots (`RTDB.Reclaim.ProbedReading.handed_is_seen`).
 
-- The inputs of `rank_roots` and `removal_step`: that the listing of roots, pins, holds, claims and fork edges is complete and was read after the candidate was probed.
+A database's pins and scoped holds are read from the newest root and not listed. The deletion of a root object reads the register again after its probe and stops if it changed.
+Families that close no admission, such as registers and leases, have no probe and make no comparison.
+
+Two things are still read from the source and not proved:
+
 - That the packs of the archive leave no gap in the order in which collection takes them (`whole` of `DroppedRecord.Filed`).
 - The key sweep before a barrier (`authorize_pre_barrier_retirement`). It takes the trim basis and reads no account of the archive.
 

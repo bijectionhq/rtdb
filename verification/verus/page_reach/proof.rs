@@ -21,6 +21,9 @@ mod space;
 pub use space::FamilySpace;
 #[path = "../../../rust/crates/blob/src/object/listing.rs"]
 mod listing;
+#[path = "../../../rust/crates/blob/src/object/gathering.rs"]
+mod pages;
+mod gathering;
 #[path = "../../../rust/crates/unit-store/src/unit_name/family.rs"]
 mod family;
 mod unit_name { pub(crate) use crate::family::KeyFamily; }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 pub use rtdb_maintenance::jobs::SuccessorSource;
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{Dated, Listing, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_reclaim::{
@@ -154,10 +154,10 @@ pub fn decide_cold_gc_removal(
     key: &ObjectKey,
     coverage: Coverage,
     retirement_at: Option<u64>,
-    roots: &RootSet,
+    roots: &Dated<RootSet>,
     reach_evidence: &ReachEvidence,
     cold: &ColdManifestInventory,
-    claims: &Claims,
+    claims: &Listing<Claims>,
     ended: bool,
     readers: ReachReaders,
 ) -> Result<RemovalDecision> {
@@ -184,10 +184,10 @@ pub fn evaluate_cold_gc_candidates(
     candidates: &[ObjectKey],
     coverage: Coverage,
     retirement_at: Option<u64>,
-    roots: &RootSet,
+    roots: &Dated<RootSet>,
     reach_evidence: &ReachEvidence,
     cold: &ColdManifestInventory,
-    claims: &Claims,
+    claims: &Listing<Claims>,
     ended: bool,
     readers: ReachReaders,
 ) -> Result<ColdGcDecisions> {
@@ -205,7 +205,7 @@ pub fn evaluate_cold_gc_candidates(
             ended,
             readers,
         )? {
-            RemovalDecision::Delete => decisions.delete.push(key.clone()),
+            RemovalDecision::Delete(_) => decisions.delete.push(key.clone()),
             RemovalDecision::Keep(reason) => decisions.keep.push((key.clone(), reason)),
         }
     }
@@ -228,6 +228,17 @@ mod tests {
     };
 
     use super::*;
+
+    fn listed<T>(value: T) -> Listing<T> {
+        let mut pages = rtdb_blob::Gathering::begin(value);
+        pages.take(Ok(rtdb_blob::ListPage { entries: Vec::new(), next: None }), None).unwrap();
+        pages.finish(None).unwrap()
+    }
+
+    fn dated<T>(value: T) -> Dated<T> {
+        let listing: Listing<()> = listed(());
+        (*listing).clone().map(|()| value)
+    }
 
     #[tokio::test]
     async fn cold_gc_pass_protects_cold_manifests_parquet_and_meta_across_forks_and_fails_closed() {
@@ -310,14 +321,15 @@ mod tests {
         .unwrap();
 
         let mut base = ReachEvidence::default();
-        base.member_roots.insert(parent_id, BTreeSet::from([parent_root]));
-        base.member_roots.insert(child_id, BTreeSet::from([child_root]));
+        base.member_roots.insert(parent_id, dated(BTreeSet::from([parent_root])));
+        base.member_roots.insert(child_id, dated(BTreeSet::from([child_root])));
+        base.outgoing_births.insert(child_id, listed(Vec::new()));
         base.root_objects.insert(parent_root, BTreeSet::new());
         base.root_objects.insert(child_root, BTreeSet::new());
         base.birth_index_pages.insert(birth_root, BTreeSet::new());
         base.birth_historical_objects.insert(birth_root, BTreeSet::new());
         base.outgoing_births
-            .insert(parent_id, vec![BirthReference { database: child_id, root: birth_root }]);
+            .insert(parent_id, listed(vec![BirthReference { database: child_id, root: birth_root }]));
         base.incoming_birth
             .insert(child_id, BirthReference { database: parent_id, root: birth_root });
 
@@ -346,6 +358,7 @@ mod tests {
             None,
         );
 
+        let claims = listed(Claims::default());
         let candidates = vec![
             manifest_key.clone(),
             parquet_data.clone(),
@@ -357,10 +370,10 @@ mod tests {
             &candidates,
             Coverage::Known,
             None,
-            &RootSet::default(),
+            &dated(RootSet::default()),
             &base,
             &cold_inventory,
-            &Claims::default(),
+            &claims,
             false,
             ReachReaders::OtherThan(parent_id),
         )
@@ -383,10 +396,10 @@ mod tests {
             &[dead_parquet],
             Coverage::Known,
             None,
-            &RootSet::default(),
+            &dated(RootSet::default()),
             &base,
             &incomplete,
-            &Claims::default(),
+            &claims,
             false,
             ReachReaders::Any,
         )

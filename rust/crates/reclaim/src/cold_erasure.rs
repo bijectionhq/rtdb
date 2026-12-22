@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{Dated, Listing, key::ObjectKey};
 use rtdb_value::{coord::Version, timestamp::Timestamp, unit_digest::UnitDigest};
 use uuid::Uuid;
 
@@ -179,10 +179,10 @@ pub fn decide_cold_object_removal(
     key: &ObjectKey,
     coverage: Coverage,
     retirement_at: Option<u64>,
-    roots: &RootSet,
+    roots: &Dated<RootSet>,
     reach_evidence: &ReachEvidence,
     cold: &ColdManifestInventory,
-    claims: &Claims,
+    claims: &Listing<Claims>,
     ended: bool,
     readers: ReachReaders,
 ) -> Result<RemovalDecision, MissingColdEvidence> {
@@ -205,7 +205,7 @@ pub fn decide_cold_object_removal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{evidence::BirthReference, removal::KeepReason};
+    use crate::{evidence::BirthReference, fixtures::{dated, listed, member}, removal::KeepReason};
 
     const PARENT: Uuid = Uuid::from_u128(10);
     const CHILD: Uuid = Uuid::from_u128(20);
@@ -268,13 +268,13 @@ mod tests {
         let dead_parquet = key("tables/1/data/l02-r20230101-b01.parquet");
 
         let mut base = ReachEvidence::default();
-        base.member_roots.insert(PARENT, BTreeSet::from([PARENT_ROOT]));
-        base.member_roots.insert(CHILD, BTreeSet::from([CHILD_ROOT]));
+        member(&mut base, PARENT, BTreeSet::from([PARENT_ROOT]));
+        member(&mut base, CHILD, BTreeSet::from([CHILD_ROOT]));
         base.root_objects.insert(PARENT_ROOT, BTreeSet::new());
         base.root_objects.insert(CHILD_ROOT, BTreeSet::new());
         base.birth_index_pages.insert(BIRTH_ROOT, BTreeSet::new());
         base.birth_historical_objects.insert(BIRTH_ROOT, BTreeSet::new());
-        base.outgoing_births.insert(PARENT, vec![BirthReference { database: CHILD, root: BIRTH_ROOT }]);
+        base.outgoing_births.insert(PARENT, listed(vec![BirthReference { database: CHILD, root: BIRTH_ROOT }]));
         base.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH_ROOT });
 
         // Parent dropped the cold manifest from PARENT_ROOT, but CHILD still references it via BIRTH_ROOT & CHILD_ROOT.
@@ -283,8 +283,8 @@ mod tests {
         cold.register_birth_manifest(BIRTH_ROOT, manifest_key.clone(), cold_objs.clone());
         cold.register_root_manifest(CHILD_ROOT, manifest_key.clone(), cold_objs);
 
-        let roots = RootSet::default();
-        let claims = Claims::default();
+        let claims = listed(Claims::default());
+        let roots = dated(RootSet::default());
 
         for live_key in [&manifest_key, &parquet_data, &meta_arrow, &patch_pages] {
             assert_eq!(
@@ -306,7 +306,7 @@ mod tests {
         }
 
         // An unreferenced cold Parquet file may be deleted.
-        assert_eq!(
+        assert!(matches!(
             decide_cold_object_removal(
                 PARENT,
                 &dead_parquet,
@@ -319,8 +319,8 @@ mod tests {
                 false,
                 ReachReaders::Any,
             ),
-            Ok(RemovalDecision::Delete),
-        );
+            Ok(RemovalDecision::Delete(_)),
+        ));
 
         // Missing manifest object projection aborts with MissingColdEvidence instead of returning Delete.
         let mut incomplete = ColdManifestInventory::default();

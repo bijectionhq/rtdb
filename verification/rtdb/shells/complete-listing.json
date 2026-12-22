@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/blob/src/object/reading.rs"
+      ],
+      "require": {
+        "a listing is made only from its last page": "pub struct Listing<T>\\(Dated<T>\\);[\\s\\S]*?pub fn begin\\(held: T\\) -> Self \\{\\s*Self \\{ since: ReadSince\\(draw\\(\\)\\), cursors: ListingCursors::default\\(\\), progress: Progress::Open, held \\}[\\s\\S]*?self\\.progress = after_page\\(self\\.progress, match &page \\{\\s*Err\\(_\\) => Page::Refused,\\s*Ok\\(page\\) if page\\.next\\.is_some\\(\\) => Page::More,\\s*Ok\\(_\\) => Page::Last,\\s*\\}\\);[\\s\\S]*?if !is_whole\\(self\\.progress\\) \\{\\s*return Err\\(Error::InvalidInventory"
+      },
+      "forbid": {
+        "no reading states its own place": "pub fn (?:new|at|now)\\([^)]*\\) -> (?:ReadSince|Dated|Listing)|pub struct (?:ReadSince|Observed)\\(pub"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/retirement.rs"
+      ],
+      "require": {
+        "a name closes for an absence only where every reading began after the probe": "let at = rtdb_blob::Observed::now\\(\\);\\s*Ok\\(Self \\{[^}]*observed, at \\}\\)[\\s\\S]*?pub async fn close_after\\(self, store: &UnitStore, read: rtdb_blob::ReadSince\\) -> StorageResult<bool> \\{\\s*if !read\\.follows\\(self\\.at\\) \\{ return Ok\\(false\\); \\}\\s*self\\.close\\(store\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/unit_store.rs"
+      ],
+      "require": {
+        "a listed directory has a known family": "pub async fn listing\\([\\s\\S]*?if KeyFamily::directory_space\\(directory\\)\\.is_none\\(\\) \\|\\| KeyFamily::archive_manifest_in\\(directory\\)\\?\\.is_some\\(\\) \\{\\s*return Err\\(Error::InvalidInventory[\\s\\S]*?let page = pages\\.take\\(answer, Some\\(directory\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage.rs"
+      ],
+      "require": {
+        "the birth index is whole or refused": "async fn indexed_with_limit\\([\\s\\S]*?let mut pages = Gathering::begin\\(BTreeSet::new\\(\\)\\);[\\s\\S]*?if ids\\.len\\(\\) > limit \\{ return Err\\(reach_limit\\(\\)\\); \\}\\s*\\}\\s*let Some\\(next\\) = page\\.next else \\{ return Ok\\(pages\\.finish\\(Some\\(&directory\\)\\)\\?\\) \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs",
+        "rust/crates/erasure/src/passes/collection/root_objects.rs"
+      ],
+      "forbid": {
+        "collection closes no name without its readings": "\\bprobe\\s*\\.close\\("
+      }
+    }
+  ]
+}

@@ -38,7 +38,7 @@ use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages};
 use rtdb_catalog::Successors;
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{Dated, Gathering, Listing, ReadSince, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
 use rtdb_unit_store::{retirement::{RetirementProbe, RetirementState}, unit_store::UnitStore};
@@ -598,19 +598,43 @@ struct Reachability<'a> {
     evidence: ReachEvidence,
     graph_entries: usize,
     stream_only: bool,
-    root_set: RootSet,
+    root_set: Dated<RootSet>,
     coverage: Coverage,
 }
 
+/// What a walk for a reader of one object found.
+enum Reader {
+    Found(Uuid),
+    /// No reader, by roots and whole lists of births that all hold from this place.
+    Absent(ReadSince),
+}
+
+/// A database's own protections, read together.
+#[derive(Clone)]
+struct Family { roots: MemberRoots, coverage: Coverage }
+
 impl<'a> Reachability<'a> {
     async fn of(reclamation: &'a Reclamation<'a>, db: Uuid) -> Result<Self> {
+        let (disposed, family) = Self::family(reclamation, db).await?;
         let mut reach = Self {
-            reclamation, disposed: false,
+            reclamation, disposed,
             probes: BranchProbes::new(reclamation.storage), evidence: ReachEvidence::default(), graph_entries: 0,
-            stream_only: false, root_set: RootSet::default(), coverage: Coverage::Unknown,
+            stream_only: false, coverage: family.coverage, root_set: family.clone().map(|family| family.roots.cut),
         };
-        reach.refresh(db).await?;
+        reach.project(db, family.map(|family| family.roots)).await?;
         Ok(reach)
+    }
+
+    async fn family(reclamation: &Reclamation<'_>, db: Uuid) -> Result<(bool, Dated<Family>)> {
+        let storage = reclamation.storage;
+        let store = storage.store().as_ref();
+        let disposed = CollectionRecords::new(store).is_disposed(db).await?;
+        let family = Dated::read(async {
+            let roots = current_roots_unbounded(store, db, disposed).await?;
+            let coverage = coverage::disposing(store, storage.domain_name(), db).await?;
+            Ok::<_, Anomaly>(Family { roots, coverage })
+        }).await?;
+        Ok((disposed, family))
     }
 
     /// Reads `db`'s protections again: whether it is disposed, its current roots, its birth references and its
@@ -618,12 +642,14 @@ impl<'a> Reachability<'a> {
     /// If `db`'s immediate birth fan-out exceeds [`REACH_ENTRIES`], switches this pass to paginated streaming closure
     /// ([`Self::stream_reach`]) rather than failing or truncating.
     async fn refresh(&mut self, db: Uuid) -> Result<()> {
-        let storage = self.reclamation.storage;
-        let store = storage.store().as_ref();
-        self.disposed = CollectionRecords::new(store).is_disposed(db).await?;
-        let roots = current_roots_unbounded(store, db, self.disposed).await?;
-        self.root_set = roots.cut.clone();
-        self.coverage = coverage::disposing(store, storage.domain_name(), db).await?;
+        let (disposed, family) = Self::family(self.reclamation, db).await?;
+        self.disposed = disposed;
+        self.coverage = family.coverage;
+        self.root_set = family.clone().map(|family| family.roots.cut);
+        self.project(db, family.map(|family| family.roots)).await
+    }
+
+    async fn project(&mut self, db: Uuid, roots: Dated<MemberRoots>) -> Result<()> {
         self.reset_graph();
         match self.project_member(db, self.disposed, roots).await {
             Ok(()) => Ok(()),
@@ -655,7 +681,7 @@ impl<'a> Reachability<'a> {
 
     /// Projects a member's birth references, disposal state and current roots.
     /// The member's roots mark it projected for the kernel.
-    async fn project_member(&mut self, member: Uuid, disposed: bool, roots: MemberRoots) -> Result<()> {
+    async fn project_member(&mut self, member: Uuid, disposed: bool, roots: Dated<MemberRoots>) -> Result<()> {
         let store = self.reclamation.storage.store().as_ref();
         refuse_owner_references(store, member).await?;
         let incoming = lineage::incoming_birth_catalog(store, member).await?;
@@ -666,13 +692,13 @@ impl<'a> Reachability<'a> {
         if let Some((owner, (at, digest))) = incoming {
             self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });
         }
-        self.evidence.outgoing_births.insert(member, outgoing.into_iter()
-            .map(|(child, (at, digest))| BirthReference { database: child, root: (member, at, digest) }).collect());
+        self.evidence.outgoing_births.insert(member, outgoing.map(|births| births.into_iter()
+            .map(|(child, (at, digest))| BirthReference { database: child, root: (member, at, digest) }).collect()));
         if disposed {
             self.evidence.disposed.insert(member);
         }
-        self.evidence.member_roots.insert(member, roots.cut.live);
-        self.evidence.fork_pins.insert(member, roots.fork_pins);
+        self.evidence.fork_pins.insert(member, roots.fork_pins.clone());
+        self.evidence.member_roots.insert(member, roots.map(|roots| roots.cut.live));
         Ok(())
     }
 
@@ -683,7 +709,7 @@ impl<'a> Reachability<'a> {
         match missing {
             MissingEvidence::MemberRoots(member) => {
                 let disposed = CollectionRecords::new(store).is_disposed(member).await?;
-                let roots = current_roots(store, member, disposed).await?;
+                let roots = Dated::read(current_roots(store, member, disposed)).await?;
                 self.project_member(member, disposed, roots).await?;
             }
             MissingEvidence::RootObjects(root) => {
@@ -711,7 +737,11 @@ impl<'a> Reachability<'a> {
     /// in-memory `ReachEvidence` projection workspace (`REACH_ENTRIES`). Streams `live_birth_catalogs_page`,
     /// deduplicates per-candidate `CatalogRoot` probes within a bounded cache, and fails closed with `reach_limit()`
     /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation).
-    async fn stream_reach(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Option<Uuid>> {
+    async fn stream_reach(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Dated<Option<Uuid>>> {
+        Dated::read(self.walk_closure(start, key, readers)).await
+    }
+
+    async fn walk_closure(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Option<Uuid>> {
         let store = self.reclamation.storage.store().as_ref();
         let protect_pages = matches!(readers, ReachReaders::Any | ReachReaders::OtherThan(_));
         let mut frontier = vec![start];
@@ -752,9 +782,10 @@ impl<'a> Reachability<'a> {
                     frontier.push(owner);
                 }
             }
+            let mut births = Gathering::begin(());
             let mut after = None;
             loop {
-                let page = lineage::live_birth_catalogs_page(store, member, after.as_ref()).await?;
+                let page = lineage::live_birth_catalogs_page(store, member, after.as_ref(), &mut births).await?;
                 for (child, (at, digest)) in page.entries {
                     let birth_root = (member, at, digest);
                     if protect_pages && self.probes.birth_protects_page_cached(birth_root, key, &mut page_probes).await? {
@@ -771,29 +802,30 @@ impl<'a> Reachability<'a> {
                     break;
                 }
             }
+            births.finish(None)?;
         }
         Ok(None)
     }
 
     async fn decide_streaming(
-        &self, db: Uuid, key: &ObjectKey, retirement_at: Option<u64>, claims: &Claims, ended: bool,
+        &self, db: Uuid, key: &ObjectKey, retirement_at: Option<u64>, claims: &Listing<Claims>, ended: bool,
         readers: ReachReaders,
     ) -> Result<RemovalDecision> {
         let coverage_known = self.coverage == Coverage::Known;
         let unsettled = retirement_at.is_some_and(|at| self.root_set.holds_before(db, at));
         let reached = if coverage_known && !unsettled {
-            self.stream_reach(db, key, readers).await?
+            Some(self.stream_reach(db, key, readers).await?)
         } else {
             None
         };
         Ok(decide_object_removal_from_reach(
-            db, key, self.coverage, retirement_at, &self.root_set, reached, claims, ended,
+            db, key, self.coverage, retirement_at, &self.root_set, reached.as_ref(), claims, ended,
         ))
     }
 
     /// The kernel's removal decision for `key` of `db` over this pass's evidence and coverage.
     async fn decide(
-        &mut self, db: Uuid, key: &ObjectKey, retirement_at: Option<u64>, claims: &Claims, ended: bool,
+        &mut self, db: Uuid, key: &ObjectKey, retirement_at: Option<u64>, claims: &Listing<Claims>, ended: bool,
         readers: ReachReaders,
     ) -> Result<RemovalDecision> {
         if self.stream_only {
@@ -820,19 +852,28 @@ impl<'a> Reachability<'a> {
 
     /// The first member of `db`'s sharing lineage that reaches or protects `key`, by the kernel's reach.
     async fn reader(&mut self, db: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Option<Uuid>> {
+        Ok(match self.find_reader(db, key, readers).await? {
+            Reader::Found(reader) => Some(reader),
+            Reader::Absent(_) => None,
+        })
+    }
+
+    /// [`Self::reader`] as a deletion takes it: the absence of a reader carries the place from which it holds.
+    async fn find_reader(&mut self, db: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Reader> {
         if self.stream_only {
-            return self.stream_reach(db, key, readers).await;
+            return Ok(streamed(&self.stream_reach(db, key, readers).await?));
         }
         self.clear_memberships();
         loop {
             match rtdb_reclaim::reach(&self.evidence, db, key, readers) {
-                Ok(reader) => return Ok(reader),
+                Ok(Some(reader)) => return Ok(Reader::Found(reader)),
+                Ok(None) => return Ok(Reader::Absent(self.evidence.since().ok_or_else(reach_limit)?)),
                 Err(missing) => match self.supply(missing, key).await {
                     Ok(()) => {}
                     Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
                         self.reset_graph();
                         self.stream_only = true;
-                        return self.stream_reach(db, key, readers).await;
+                        return Ok(streamed(&self.stream_reach(db, key, readers).await?));
                     }
                     Err(error) => return Err(error),
                 },
@@ -861,13 +902,15 @@ impl<'a> Reachability<'a> {
     /// after their births, which no birth catalog names, so a walk from the issuer alone does not arrive at them.
     /// Each seed is evaluated within its own bounded graph so independent forks do not exhaust the 16,384-entry
     /// cap by summing across unrelated walks.
-    async fn erase_reader(&mut self, issuer: Uuid, key: &ObjectKey) -> Result<Option<Uuid>> {
+    async fn erase_reader(&mut self, issuer: Uuid, key: &ObjectKey) -> Result<Reader> {
         let mut first_error = None;
-        for member in super::erasure::erase_scope(self.reclamation.storage, issuer).await? {
+        let scope = Dated::read(super::erasure::erase_scope(self.reclamation.storage, issuer)).await?;
+        let mut since = scope.since();
+        for member in scope.into_value() {
             self.reset_graph();
-            match self.reader(member, key, ReachReaders::Any).await {
-                Ok(Some(reader)) => return Ok(Some(reader)),
-                Ok(None) => {}
+            match self.find_reader(member, key, ReachReaders::Any).await {
+                Ok(Reader::Found(reader)) => return Ok(Reader::Found(reader)),
+                Ok(Reader::Absent(read)) => since = since.earliest(read),
                 Err(error) => {
                     if first_error.is_none() {
                         first_error = Some(error);
@@ -878,7 +921,7 @@ impl<'a> Reachability<'a> {
         if let Some(error) = first_error {
             return Err(error);
         }
-        Ok(None)
+        Ok(Reader::Absent(since))
     }
 
     /// Whether the kernel finds every object in `kept` covered by the leaf's incoming `birth` catalog.
@@ -917,6 +960,13 @@ impl<'a> Reachability<'a> {
             }
         }
         Ok(true)
+    }
+}
+
+fn streamed(walk: &Dated<Option<Uuid>>) -> Reader {
+    match **walk {
+        Some(reader) => Reader::Found(reader),
+        None => Reader::Absent(walk.since()),
     }
 }
 
@@ -1035,7 +1085,7 @@ impl BirthEdges for BranchProbes<'_> {
         &self, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
     ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<rtdb_blob::ListContinuation>)> {
         let store = self.storage.store().as_ref();
-        let page = lineage::live_birth_catalogs_page(store, parent, after).await?;
+        let page = lineage::live_birth_catalogs_page(store, parent, after, &mut Gathering::begin(())).await?;
         let entries = page.entries.into_iter()
             .map(|(child, (at, digest))| (child, (parent, at, digest)))
             .collect();
@@ -1048,10 +1098,11 @@ impl BirthEdges for BranchProbes<'_> {
 }
 
 /// The roots of [`Reclamation::withdrawn_roots`] and those of them whose catalog could not be read in this pass.
-#[derive(Default)]
 struct WithdrawnRoots {
     roots: BTreeSet<CatalogRoot>,
     unreadable: BTreeSet<CatalogRoot>,
+    /// The place from which the claims and the root objects that name them were read.
+    since: ReadSince,
 }
 
 impl WithdrawnRoots {
@@ -1092,6 +1143,7 @@ async fn refuse_owner_references(store: &UnitStore, owner: Uuid) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone)]
 pub(super) struct MemberRoots {
     pub(super) cut: RootSet,
     fork_pins: BTreeSet<CatalogRoot>,
@@ -1261,7 +1313,7 @@ async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: boo
 /// A reference to a catalog that is still kept costs nothing, so its birth is left to finish.
 async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: bool) -> Result<()> {
     let (mut unadmitted, mut held) = (Vec::new(), BTreeSet::new());
-    for (child, reference) in lineage::birth_root_references(store, owner).await? {
+    for (child, reference) in lineage::birth_root_references(store, owner).await?.into_value() {
         let recorded = lineage::lineage(store, child).await?;
         if recorded.birth_refused() {
             lineage::refuse_birth(store, owner, child).await?;
@@ -1771,9 +1823,6 @@ impl Reclamation<'_> {
         let mut batch = RetirementBatch::new(db);
         let mut left = false;
         let mut deleted = BTreeSet::new();
-        // Ordinary settlement leaves outstanding uploads to collect_orphans,
-        // which checks replay coverage, writer epochs and active erase jobs.
-        let no_claims = Claims::default();
         // A candidate record precedes publication. Even an equal or newer owner
         // root can still name its inputs after abort, retry or re-admission.
         // Final disposal has already withdrawn the owner's own registration.
@@ -1791,9 +1840,12 @@ impl Reclamation<'_> {
             // Claims and roots can arrive after this pass took its inventory; observe both once
             // strictly after every probe in this pass has begun so each key's happens-before order
             // holds without O(N^2) claim listings or per-candidate reachability cache wipes.
-            let current_claims = CollectionRecords::new(store).claims(db).await?;
+            let current_claims = CollectionRecords::new(store).claims_listing(db).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
+            // Ordinary settlement leaves outstanding uploads to collect_orphans,
+            // which checks replay coverage, writer epochs and active erase jobs.
+            let no_claims = current_claims.with(Claims::default());
             let mut decided = Vec::new();
             for (key, probe) in probed {
                 if current_claims.get(&key).is_some_and(|current| {
@@ -1804,8 +1856,8 @@ impl Reclamation<'_> {
                     continue;
                 }
                 match family.decide(db, &key, at, &no_claims, false, readers).await? {
-                    RemovalDecision::Delete if withdrawn.hold(&family.probes, &key).await => left = true,
-                    RemovalDecision::Delete => decided.push((key, probe)),
+                    RemovalDecision::Delete(_) if withdrawn.hold(&family.probes, &key).await => left = true,
+                    RemovalDecision::Delete(read) => decided.push((key, probe, read.earliest(withdrawn.since))),
                     RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
                         left = true;
                         break;
@@ -1818,16 +1870,16 @@ impl Reclamation<'_> {
             }
             if let Some(revision) = settlement.as_deref_mut() {
                 if !decided.is_empty() {
-                    if decided.iter().any(|(key, _)| seals_by_key.contains_key(key)) {
+                    if decided.iter().any(|(key, ..)| seals_by_key.contains_key(key)) {
                         batch.leases.prepare(self, &[lease_scope]).await?;
                     }
-                    let keys: Vec<ObjectKey> = decided.iter().map(|(key, _)| key.clone()).collect();
+                    let keys: Vec<ObjectKey> = decided.iter().map(|(key, ..)| key.clone()).collect();
                     // A republish can add any of these keys or extend the set of seals.
                     if !revision.reserve_objects(&keys).await? {
                         left = true;
                     } else {
-                        for (key, probe) in decided {
-                            if !probe.close(store).await? {
+                        for (key, probe, read) in decided {
+                            if !probe.close_after(store, read).await? {
                                 left = true;
                                 continue;
                             }
@@ -1846,9 +1898,9 @@ impl Reclamation<'_> {
                     }
                 }
             } else {
-                for (key, probe) in decided {
+                for (key, probe, read) in decided {
                     // Final retirement carries no seals. Settle before losing the stored header.
-                    if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() && !probe.close(store).await? {
+                    if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() && !probe.close_after(store, read).await? {
                         left = true;
                         continue;
                     }
@@ -1887,14 +1939,18 @@ impl Reclamation<'_> {
         for claim in claims {
             let key = &claim.object;
             let probe = RetirementProbe::begin(store, key).await?;
-            let owners = records.claims(issuer).await?;
+            let owners = records.claims_listing(issuer).await?;
             let exclusive = owners.get(key).is_some_and(|owners| matches!(owners.as_slice(), [owner]
                 if owner.db == claim.database && owner.claimant == claim.claimant && owner.ring == claim.ring));
             if !exclusive || self.seal_of(key).await?.is_some_and(|seal| Some(seal.ring()) != claim.ring) {
                 return Err(StorageError::ConflictingObject(key.to_string()).into());
             }
             let mut family = Reachability::of(self, issuer).await?;
-            if family.erase_reader(issuer, key).await?.is_some() || !probe.close(store).await? {
+            let closed = match family.erase_reader(issuer, key).await? {
+                Reader::Found(_) => false,
+                Reader::Absent(read) => probe.close_after(store, read.earliest(owners.since())).await?,
+            };
+            if !closed {
                 return Err(Anomaly::from_code(rtdb_unit_store::retirement::OBJECT_HELD,
                     format!("Swap upload {key} is still protected")));
             }
@@ -2089,7 +2145,7 @@ impl Reclamation<'_> {
         if rtdb_effects::buggify!("erasure.collector.yield_before_orphans", 150_000) {
             rtdb_effects::yield_now().await;
         }
-        let tags = collection.claims(db).await?;
+        let tags = collection.claims_listing(db).await?;
         family.refresh(db).await?;
         let rooted_through = family.root_set.published.last().map(|root| root.0);
         let ended = family.disposed || collection.has_final_retirement(db).await?;
@@ -2098,28 +2154,7 @@ impl Reclamation<'_> {
         let kept = archive.evidence_bound(archive_floor, witnessed_lower).await?;
         let mut expired: BTreeSet<_> = archive.retired(kept.before).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, kept.before)).cloned());
-        let mut active_erases = BTreeSet::new();
-        let erase_issuers: BTreeSet<Uuid> = tags.values().flatten()
-            .filter_map(|claim| match claim.claimant {
-                Claimant::EraseJob { issuer, .. } => Some(issuer),
-                _ => None,
-            })
-            .collect();
-        for issuer in erase_issuers {
-            for position in rtdb_erase_ledger::erase_ledger::listed(store, self.storage.domain_name(), issuer).await? {
-                active_erases.insert((issuer, position));
-            }
-        }
-        let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {
-            let effective = claims.iter().filter(|claim| {
-                !matches!(claim.claimant, Claimant::LogTail { position: at, .. } if rooted_through.is_some_and(|through| at <= through))
-            }).map(|claim| claim_evidence(claim, witnessed_lower)).collect();
-            (key.clone(), effective)
-        }).collect();
-        let unrooted_tail = by_object.iter().filter(|(_, claims)| {
-            claims.iter().any(|claim| matches!(claim.claimant, ClaimantKind::LogTail(_)))
-        }).map(|(key, _)| key.clone()).collect();
-        let claims = Claims { by_object, active_erases, unrooted_tail };
+        let claims = self.project_claims(&tags, rooted_through, witnessed_lower).await?;
         let collectable = |claim: &ClaimEvidence| rtdb_reclaim::claim_collectable(claim, &family.root_set, &claims, ended);
         let mut ended_claims: BTreeMap<_, &[Claim]> = tags.iter()
             .filter(|(key, _)| claims.by_object[*key].iter().all(collectable))
@@ -2154,8 +2189,6 @@ impl Reclamation<'_> {
         let mut deleted = Vec::new();
         let mut batch = RetirementBatch::new(db);
         let mut first_error = None;
-        // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
-        let expired_claims = Claims::default();
         let mut probed = Vec::with_capacity(candidates.len());
         let mut any_probe = false;
         for (key, claims_of_key) in candidates {
@@ -2170,7 +2203,13 @@ impl Reclamation<'_> {
         // Recheck claims and refresh reachability once strictly after every probe in this pass
         // has begun, preserving the per-key happens-before order without O(N^2) claim listings
         // or per-candidate reachability cache wipes.
-        let rechecked_claims = if any_probe { Some(collection.claims(db).await?) } else { None };
+        let rechecked_claims = if any_probe { Some(collection.claims_listing(db).await?) } else { None };
+        let claims = match &rechecked_claims {
+            Some(current) => self.project_claims(current, rooted_through, witnessed_lower).await?,
+            None => claims,
+        };
+        // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
+        let expired_claims = claims.with(Claims::default());
         if !probed.is_empty() {
             family.refresh(db).await?;
         }
@@ -2202,6 +2241,7 @@ impl Reclamation<'_> {
                     continue;
                 }
             };
+            let mut read;
             match decision {
                 RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
                     if family.takes_custody(reader, key).await? {
@@ -2210,7 +2250,7 @@ impl Reclamation<'_> {
                     continue;
                 }
                 RemovalDecision::Keep(_) => continue,
-                RemovalDecision::Delete => {}
+                RemovalDecision::Delete(since) => read = since,
             }
             match self.root_custody(family, db, key).await? {
                 RootCustody::Covered => {
@@ -2224,18 +2264,18 @@ impl Reclamation<'_> {
                 Claimant::EraseJob { issuer, .. } => Some(issuer),
                 _ => None,
             }).collect();
-            let mut read = None;
+            let mut erase_reader = None;
             let mut erase_err = None;
             for issuer in issuers {
                 match family.erase_reader(issuer, key).await {
-                    Ok(Some(reader)) => { read = Some(reader); break; }
-                    Ok(None) => {}
+                    Ok(Reader::Found(reader)) => { erase_reader = Some(reader); break; }
+                    Ok(Reader::Absent(since)) => read = read.earliest(since),
                     Err(error) => {
                         if erase_err.is_none() { erase_err = Some(error); }
                     }
                 }
             }
-            if let Some(reader) = read {
+            if let Some(reader) = erase_reader {
                 if family.takes_custody(reader, key).await? {
                     self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
                 }
@@ -2247,12 +2287,15 @@ impl Reclamation<'_> {
                 if first_error.is_none() { first_error = Some(error); }
                 continue;
             }
-            if !names_root && let Some(withdrawn) = &mut withdrawn && withdrawn.hold(&family.probes, key).await {
-                pending += 1;
-                continue;
+            if !names_root && let Some(withdrawn) = &mut withdrawn {
+                if withdrawn.hold(&family.probes, key).await {
+                    pending += 1;
+                    continue;
+                }
+                read = read.earliest(withdrawn.since);
             }
             if let Some(probe) = probe
-                && (!probe.close(store).await? || self.seal_of(key).await? != seal)
+                && (!probe.close_after(store, read).await? || self.seal_of(key).await? != seal)
             {
                 continue;
             }
@@ -2280,6 +2323,37 @@ impl Reclamation<'_> {
         Ok(Collected { deleted: count, pending, revisit: kept.until })
     }
 
+    /// What keeps each claimed object, as the decisions take it. The active erases are listed after the claims that name
+    /// them, and an entry precedes the claims of its job, so a job that the ledger does not name has finished.
+    async fn project_claims(
+        &self, tags: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>, rooted_through: Option<u64>, witnessed_lower: Option<Timestamp>,
+    ) -> Result<Listing<Claims>> {
+        let store = self.storage.store().as_ref();
+        let erase_issuers: BTreeSet<Uuid> = tags.values().flatten()
+            .filter_map(|claim| match claim.claimant {
+                Claimant::EraseJob { issuer, .. } => Some(issuer),
+                _ => None,
+            })
+            .collect();
+        let mut since = tags.since();
+        let mut active_erases = BTreeSet::new();
+        for issuer in erase_issuers {
+            let active = rtdb_erase_ledger::erase_ledger::active_erases(store, self.storage.domain_name(), issuer).await?;
+            since = since.earliest(active.since());
+            active_erases.extend(active.iter().map(|&position| (issuer, position)));
+        }
+        let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {
+            let effective = claims.iter().filter(|claim| {
+                !matches!(claim.claimant, Claimant::LogTail { position: at, .. } if rooted_through.is_some_and(|through| at <= through))
+            }).map(|claim| claim_evidence(claim, witnessed_lower)).collect();
+            (key.clone(), effective)
+        }).collect();
+        let unrooted_tail = by_object.iter().filter(|(_, claims)| {
+            claims.iter().any(|claim| matches!(claim.claimant, ClaimantKind::LogTail(_)))
+        }).map(|(key, _)| key.clone()).collect();
+        Ok(tags.with(Claims { by_object, active_erases, unrooted_tail }).joined(since))
+    }
+
     /// The roots of `db` whose object may still be listed while its register neither holds nor supersedes them. A writer
     /// that stages one again makes it the newest base of a recovery, so no file it names goes before its object does.
     ///
@@ -2292,14 +2366,20 @@ impl Reclamation<'_> {
     async fn withdrawn_roots(&self, family: &Reachability<'_>, db: Uuid) -> Result<WithdrawnRoots> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let mut withdrawn = WithdrawnRoots::default();
+        let mut withdrawn = WithdrawnRoots {
+            roots: BTreeSet::new(), unreadable: BTreeSet::new(), since: family.root_set.since(),
+        };
         if family.disposed || records.has_final_retirement(db).await? { return Ok(withdrawn); }
-        let mut keys: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
+        let claims = records.claims_listing(db).await?;
+        withdrawn.since = withdrawn.since.earliest(claims.since());
+        let mut keys: BTreeSet<ObjectKey> = claims.into_value().into_keys().collect();
         let directory = durable_roots::roots_prefix_key(db)?;
         for key in keys.iter().filter(|key| key.is_under(&directory)) {
             durable_roots::require_root_key(db, key)?;
         }
-        keys.extend(durable_roots::root_keys(store, db).await?);
+        let listed = durable_roots::root_keys_listing(store, db).await?;
+        withdrawn.since = withdrawn.since.earliest(listed.since());
+        keys.extend(listed.into_value());
         // The register is read last: a writer registers a root before it claims the object.
         let register = records.read_root_register(db).await?;
         for key in keys {
@@ -2381,7 +2461,6 @@ impl Reclamation<'_> {
         }
         let mut deleted = 0usize;
         let mut leases = RetirementLeases::new(db);
-        let no_claims = Claims::default();
         let mut probed = Vec::new();
         for key in candidates {
             let Some(seal) = self.seal_of(&key).await? else { continue };
@@ -2392,22 +2471,24 @@ impl Reclamation<'_> {
             probed.push((key, seal, probe));
         }
         if !probed.is_empty() {
-            let current_claims = collection.claims(db).await?;
+            let current_claims = collection.claims_listing(db).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
+            // A claimed page stays below, so the decision is about pages without one.
+            let no_claims = current_claims.with(Claims::default());
             for (key, seal, probe) in probed {
                 if current_claims.contains_key(&key) { continue; }
-                match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
-                    Ok(RemovalDecision::Delete) => {}
+                let read = match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
+                    Ok(RemovalDecision::Delete(since)) => since.earliest(withdrawn.since),
                     Ok(RemovalDecision::Keep(_)) => continue,
                     Err(error) => {
                         tracing::warn!(database = %db, object = %key, code = %error.code.name,
                             "Keeping retired-keyring catalog page because reachability could not be proved");
                         continue;
                     }
-                }
+                };
                 if withdrawn.hold(&family.probes, &key).await { continue; }
-                if !probe.close(store).await? || self.seal_of(&key).await? != Some(seal) { continue; }
+                if !probe.close_after(store, read).await? || self.seal_of(&key).await? != Some(seal) { continue; }
                 // These keyrings were already settled in both regions. Only the page is deleted.
                 leases.prepare(self, &[LeaseScope::Unbounded]).await?;
                 self.storage.object_retirement().retire(store, &key).await?;
@@ -2821,8 +2902,8 @@ impl Reclamation<'_> {
             for patch in inventory.ledger {
                 family.refresh(db_id).await?;
                 match family.erase_reader(db_id, &patch).await {
-                    Ok(Some(_)) => { ledger_kept = true; }
-                    Ok(None) => { listed.push(patch); }
+                    Ok(Reader::Found(_)) => { ledger_kept = true; }
+                    Ok(Reader::Absent(_)) => { listed.push(patch); }
                     Err(error) => {
                         tracing::warn!(database = %db_id, object = %patch, code = %error.code.name,
                             "Keeping disposed patch because erase reachability could not be proved");
@@ -2840,7 +2921,6 @@ impl Reclamation<'_> {
         let (mut count, mut kept) = (0, ledger_kept);
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
-        let no_claims = Claims::default();
         for key in listed {
             let is_root = durable_roots::root_key_position(db_id, &key).is_some();
             let probe = if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() {
@@ -2848,6 +2928,14 @@ impl Reclamation<'_> {
             } else {
                 None
             };
+            let current_claims = collection.claims_listing(db_id).await?;
+            // The sweep began with no claim on a name that needs a close, and a claim since then keeps its object.
+            if probe.is_some() && current_claims.contains_key(&key) {
+                kept = true;
+                root_remains |= is_root;
+                continue;
+            }
+            let no_claims = current_claims.with(Claims::default());
             family.refresh(db_id).await?;
             let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {
                 Ok(decision) => decision,
@@ -2859,24 +2947,24 @@ impl Reclamation<'_> {
                     continue;
                 }
             };
-            match decision {
-                RemovalDecision::Delete if is_root || !root_remains => {}
+            let read = match decision {
+                RemovalDecision::Delete(since) if is_root || !root_remains => since,
                 RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
                     kept = true;
                     reached.push(key);
                     continue;
                 }
-                RemovalDecision::Delete | RemovalDecision::Keep(_) => {
+                RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {
                     kept = true;
                     root_remains |= is_root;
                     continue;
                 }
-            }
+            };
             if !collection.is_disposed(db_id).await? {
                 return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST, "A disposed database id is no longer marked disposed"));
             }
             if let Some(probe) = probe
-                && (!probe.close(store).await? || self.seal_of(&key).await? != seals.get(&key).copied())
+                && (!probe.close_after(store, read).await? || self.seal_of(&key).await? != seals.get(&key).copied())
             {
                 kept = true;
                 root_remains |= is_root;

@@ -1098,7 +1098,7 @@ async fn a_staged_root_holds_its_upload_without_becoming_a_replay_owner() {
     assert_eq!(after.published, [winner].into_iter().collect());
     records.write_root_register(CHILD, 2, [winner], None).await.unwrap();
     let restarted = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
-    assert_eq!(super::Reachability::of(&restarted, CHILD).await.unwrap().root_set, after);
+    assert_eq!(super::Reachability::of(&restarted, CHILD).await.unwrap().root_set.into_value(), after);
 }
 
 #[tokio::test]

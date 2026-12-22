@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 
 use rtdb_unit_store::passthrough::{Passthrough, Register, framed, unframed};
-use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
+use rtdb_blob::{CreateOutcome, Gathering, Listing, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
@@ -511,21 +511,23 @@ pub fn reach_limit() -> Anomaly {
 }
 
 async fn indexed(store: &UnitStore, parent: Uuid, index: &str) -> Result<BTreeSet<Uuid>> {
-    indexed_with_limit(store, parent, index, usize::MAX).await
+    Ok(indexed_with_limit(store, parent, index, usize::MAX).await?.into_value())
 }
 
-async fn indexed_with_limit(store: &UnitStore, parent: Uuid, index: &str, limit: usize) -> Result<BTreeSet<Uuid>> {
+/// The whole index, or an error. A longer one than `limit` is refused, never cut.
+async fn indexed_with_limit(store: &UnitStore, parent: Uuid, index: &str, limit: usize) -> Result<Listing<BTreeSet<Uuid>>> {
     let directory = ObjectKey::new(format!("{}/{}/{index}", Register::Lineage.root(), parent.simple()))?;
     let mut after = None;
-    let mut ids = BTreeSet::new();
+    let mut pages = Gathering::begin(BTreeSet::new());
     loop {
-        let page = store.list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE).await?;
+        let page = pages.take(store.list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE).await, Some(&directory))?;
+        let ids = pages.held();
         for object in &page.entries {
             let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
             ids.insert(Uuid::try_parse(name).map_err(|_| malformed())?);
             if ids.len() > limit { return Err(reach_limit()); }
         }
-        let Some(next) = page.next else { return Ok(ids) };
+        let Some(next) = page.next else { return Ok(pages.finish(Some(&directory))?) };
         after = Some(next);
     }
 }
@@ -680,14 +682,15 @@ pub async fn birth_root_reference(store: &UnitStore, parent: Uuid, child: Uuid) 
     Ok(Some((u64::from_be_bytes(*at), root.try_into().map_err(|_| malformed())?)))
 }
 
-pub async fn birth_root_references(store: &UnitStore, parent: Uuid) -> Result<BTreeMap<Uuid, (u64, [u8; 32])>> {
+pub async fn birth_root_references(store: &UnitStore, parent: Uuid) -> Result<Listing<BTreeMap<Uuid, (u64, [u8; 32])>>> {
+    let children = indexed_with_limit(store, parent, BIRTH_ROOTS, usize::MAX).await?;
     let mut roots = BTreeMap::new();
-    for child in indexed(store, parent, BIRTH_ROOTS).await? {
+    for &child in children.iter() {
         if let Some(root) = birth_root_reference(store, parent, child).await? {
             roots.insert(child, root);
         }
     }
-    Ok(roots)
+    Ok(children.with(roots))
 }
 
 /// Probes the retired owner-reference directory without opening its entries.
@@ -773,12 +776,12 @@ pub struct BirthCatalogPage {
 
 /// Streams one bounded page of live birth-catalog references under `parent` (`CHILD_PAGE_SIZE`), refusing
 /// non-advancing cursors so wide lineages can probe and prune sharing edges in O(page) memory without hitting
-/// [`REACH_ENTRIES`].
+/// [`REACH_ENTRIES`]. `pages` records the answer, so a caller that saw every page can finish it.
 pub async fn live_birth_catalogs_page(
-    store: &UnitStore, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
+    store: &UnitStore, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>, pages: &mut Gathering<()>,
 ) -> Result<BirthCatalogPage> {
     let directory = ObjectKey::new(format!("{}/{}/{BIRTH_ROOTS}", Register::Lineage.root(), parent.simple()))?;
-    let page = store.list_page(&directory, after, CHILD_PAGE_SIZE).await?;
+    let page = pages.take(store.list_page(&directory, after, CHILD_PAGE_SIZE).await, Some(&directory))?;
     if page.next.is_some() && page.next.as_ref() == after {
         return Err(malformed());
     }
@@ -800,9 +803,10 @@ pub async fn live_birth_catalogs_page(
 
 /// Birth catalogs with a child whose birth record still exists and whose manifest has neither refused the birth nor
 /// admitted `child` under a disjoint catalog owner.
-pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<(Uuid, (u64, [u8; 32]))>> {
+pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Listing<Vec<(Uuid, (u64, [u8; 32]))>>> {
     let mut live = Vec::new();
-    for child in indexed_with_limit(store, parent, BIRTH_ROOTS, REACH_ENTRIES).await? {
+    let children = indexed_with_limit(store, parent, BIRTH_ROOTS, REACH_ENTRIES).await?;
+    for &child in children.iter() {
         if let Some(root) = birth_root_reference(store, parent, child).await?
             && super::lineage_secrets::has_birth(store, child).await?
         {
@@ -812,7 +816,7 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<
             live.push((child, root));
         }
     }
-    Ok(live)
+    Ok(children.with(live))
 }
 
 /// Settles a birth of `child` on one of `owner`'s catalogs that nothing else keeps any more. Answers whether the birth
@@ -1527,7 +1531,7 @@ mod tests {
         assert!(!admits_birth_owner(&store, parent_a, child).await.unwrap());
         assert!(admits_birth_owner(&store, parent_b, child).await.unwrap());
         assert!(live_birth_catalogs(&store, parent_a).await.unwrap().is_empty());
-        assert_eq!(live_birth_catalogs(&store, parent_b).await.unwrap(), vec![(child, (8, [2; 32]))]);
+        assert_eq!(live_birth_catalogs(&store, parent_b).await.unwrap().into_value(), vec![(child, (8, [2; 32]))]);
 
         assert!(!refuse_birth(&store, parent_a, child).await.unwrap());
         assert_eq!(birth_root_reference(&store, parent_a, child).await.unwrap(), None);
@@ -1855,8 +1859,8 @@ mod tests {
         reference_birth_root(&store, other, child, 9, [3; 32]).await.unwrap();
 
         release_birth_root(&store, parent, child).await.unwrap();
-        assert_eq!(birth_root_references(&store, parent).await.unwrap(), BTreeMap::from([(sibling, (8, [2; 32]))]));
-        assert_eq!(birth_root_references(&store, other).await.unwrap(), BTreeMap::from([(child, (9, [3; 32]))]));
+        assert_eq!(birth_root_references(&store, parent).await.unwrap().into_value(), BTreeMap::from([(sibling, (8, [2; 32]))]));
+        assert_eq!(birth_root_references(&store, other).await.unwrap().into_value(), BTreeMap::from([(child, (9, [3; 32]))]));
     }
 
     #[tokio::test]

@@ -187,6 +187,7 @@ pub struct RetirementProbe {
     object: ObjectKey,
     register: ObjectKey,
     observed: (Admission, Tag),
+    at: rtdb_blob::Observed,
 }
 
 impl RetirementProbe {
@@ -198,7 +199,8 @@ impl RetirementProbe {
             CreateOutcome::Occupied => Admission::read(store, &register).await?
                 .ok_or_else(|| Error::MissingObject(register.to_string()))?,
         };
-        Ok(Self { mount: store.admission_mount().clone(), object: object.clone(), register, observed })
+        let at = rtdb_blob::Observed::now();
+        Ok(Self { mount: store.admission_mount().clone(), object: object.clone(), register, observed, at })
     }
 
     pub fn object(&self) -> &ObjectKey { &self.object }
@@ -207,6 +209,15 @@ impl RetirementProbe {
         self.observed.0.pending()
     }
 
+    /// Closes the name for a deletion that rests on what the store did not name. `read` is the place from which every
+    /// claim, root and birth that the decision used holds. A reading that began before this probe answered may miss a
+    /// protection taken in between, so the name stays open and a later pass reads again.
+    pub async fn close_after(self, store: &UnitStore, read: rtdb_blob::ReadSince) -> StorageResult<bool> {
+        if !read.follows(self.at) { return Ok(false); }
+        self.close(store).await
+    }
+
+    /// Closes the name on a permission that nothing takes back, such as a durable retirement record of the object itself.
     pub async fn close(self, store: &UnitStore) -> StorageResult<bool> {
         let mount = store.admission_mount();
         if !store.shares_admission_mount(&self.mount) {

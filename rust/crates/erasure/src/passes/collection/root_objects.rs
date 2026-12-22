@@ -73,7 +73,7 @@ pub(super) async fn retire_root_objects(
     let scoped_hold_floor = meta.as_ref().and_then(|meta| meta.live_scoped_hold_floor(witnessed));
     let pin_floor = meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min());
     let tagged: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
-    let (fork_edge_roots, birth_roots) = lineage_protected_roots(store.as_ref(), db).await?;
+    let (fork_edge_roots, birth_roots) = lineage_protected_roots(store.as_ref(), db).await?.into_value();
     let listed: Vec<RootObjectInfo> = objects
         .iter()
         .map(|(key, root)| match root {
@@ -146,13 +146,18 @@ pub(super) async fn retire_root_objects(
         // An intervening observation can change the ranking and the restore basis,
         // even if the candidate itself was never retained.
         let probe = RetirementProbe::begin(store.as_ref(), key).await?;
-        if records.read_root_register(db).await?.as_ref() != Some(&registry) { break; }
-        if records.claims(db).await?.contains_key(key) { continue; }
-        let (edges, births) = lineage_protected_roots(store.as_ref(), db).await?;
+        // A claim is released only once the register holds its root, so the register is read after the claims.
+        let claims = records.claims_listing(db).await?;
+        if claims.contains_key(key) { continue; }
+        let current = Dated::read(records.read_root_register(db)).await?;
+        if current.as_ref() != Some(&registry) { break; }
+        let lineage = lineage_protected_roots(store.as_ref(), db).await?;
+        let read = current.since().earliest(claims.since()).earliest(lineage.since());
+        let (edges, births) = &**lineage;
         if let ColdRoot::Root(root) = root && (edges.contains(&root_identity(root)) || births.contains(&root_identity(root))) {
             continue;
         }
-        if !probe.close(store.as_ref()).await? { continue; }
+        if !probe.close_after(store.as_ref(), read).await? { continue; }
         retirement.retire(store.as_ref(), key).await?;
         deleted += 1;
     }
@@ -177,13 +182,15 @@ fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRe
     }
 }
 
+/// The roots that open fork edges pin and those that births name, from the whole list of births.
 async fn lineage_protected_roots(
     store: &UnitStore, db: Uuid,
-) -> Result<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)> {
-    let lineage = rtdb_lineage::lineage::lineage(store, db).await?;
+) -> Result<Listing<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)>> {
+    let lineage = Dated::read(rtdb_lineage::lineage::lineage(store, db)).await?;
     let fork_edge_roots: BTreeSet<(u64, [u8; 32])> = lineage.edges.values().flat_map(|edge| edge.pinned().copied()).collect();
     let mut birth_roots = BTreeSet::new();
-    for (child, reference) in lineage::birth_root_references(store, db).await? {
+    let references = lineage::birth_root_references(store, db).await?;
+    for (&child, &reference) in references.iter() {
         let recorded = lineage::lineage(store, child).await?;
         if recorded.birth_refused() {
             lineage::refuse_birth(store, db, child).await?;
@@ -200,5 +207,5 @@ async fn lineage_protected_roots(
             birth_roots.insert(reference);
         }
     }
-    Ok((fork_edge_roots, birth_roots))
+    Ok(references.with((fork_edge_roots, birth_roots)).joined(lineage.since()))
 }
