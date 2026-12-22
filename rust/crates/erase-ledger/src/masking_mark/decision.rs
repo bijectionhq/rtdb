@@ -1,14 +1,27 @@
 //! What a masking mark says of its database's erase ledger, over positions alone.
 //!
 //! An entry is written before its erase is acknowledged, and it counts once the mark reached it. So the mark may pass an
-//! erase only when the ledger holds its entry, a reader takes the entries through the mark and no other, and an erase is
-//! reported only once the mark reached it. `verification/verus/erase_mark` mounts this file. Its law is
+//! erase only when the ledger holds its entry, a reader takes the entries through the mark and no other, an erase is
+//! reported only once the mark reached it, and a root is published only over erases that it reached. `verification/verus/erase_mark` mounts this file. Its law is
 //! `RTDB.System.Compose.EraseMark`.
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Evidence that the masking mark of a database reached every erase that its state folded, where that state is applied
+/// through the position. Only [`told_through`] forms one, and a new root takes it: the state opened from the root owes no
+/// notice for those erases, so nothing after it could finish one.
+///
+/// It stays true, because the mark only rises and later erases lie above the position, so it is `Copy`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct ToldThrough {
+    database: DatabaseId,
+    through: u64,
+}
 
 /// Which of the listed entries count.
 #[derive(Clone, Copy)]
@@ -46,6 +59,12 @@ pub open spec fn tells(mark: Option<nat>, owed: Option<nat>, at: nat) -> bool {
 
 pub open spec fn names(at: Option<nat>, through: nat) -> bool {
     match at { Some(at) => at == through, None => false }
+}
+
+impl ToldThrough {
+    pub closed spec fn cut(self) -> u64 { self.through }
+
+    pub closed spec fn owner(self) -> DatabaseId { self.database }
 }
 
 /// The first `n` positions are the ones through the mark, up to the first that is above it.
@@ -94,6 +113,26 @@ pub fn may_pass(mark: Option<u64>, after: Option<u64>) -> bool {
 pub fn may_tell(mark: Option<u64>, owed: Option<u64>, at: u64) -> bool {
     let owes = match owed { Some(owed) => at <= owed, None => false };
     at_or_above(mark, at) || !owes
+}
+
+/// Whether a root of `database` may be published at `through`. `owed` is the newest erase that the state folded, which is
+/// applied through there. An erase at or below the image that the state was opened from is in no notice: the root of that
+/// image asked the same. The newest erase is asked even where it lies above `through`: a mark that reached it had reached
+/// each one before it ([`may_pass`]).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == passes(natural(mark), natural(owed)),
+    out matches Some(told) ==> told.owner() == database && told.cut() == through,
+))]
+pub fn told_through(database: DatabaseId, mark: Option<u64>, owed: Option<u64>, through: u64) -> Option<ToldThrough> {
+    if may_pass(mark, owed) { Some(ToldThrough { database, through }) } else { None }
+}
+
+impl ToldThrough {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
+    pub fn through(self) -> u64 { self.through }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub fn database(self) -> DatabaseId { self.database }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures cuts(positions@, through, out as int)))]
@@ -159,6 +198,18 @@ mod tests {
         assert!(may_tell(Some(5), Some(5), 5));
         assert!(may_tell(None, None, 5));
         assert!(may_tell(Some(3), Some(3), 5));
+    }
+
+    /// The status rule would let the root pass: it lies above the erase that is owed.
+    #[test]
+    fn a_root_waits_for_the_mark_of_every_erase_that_its_state_folded() {
+        let database = DatabaseId([1; 16]);
+        assert!(may_tell(Some(3), Some(5), 9));
+        assert_eq!(told_through(database, Some(3), Some(5), 9), None);
+        assert_eq!(told_through(database, None, Some(5), 9), None);
+        let told = told_through(database, Some(5), Some(5), 9).unwrap();
+        assert_eq!((told.database(), told.through()), (database, 9));
+        assert!(told_through(database, None, None, 9).is_some());
     }
 
     #[test]

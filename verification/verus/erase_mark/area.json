@@ -1,5 +1,5 @@
 {
-  "summary": "What a masking mark says of its database's erase ledger. A mark moves over an erase only when it had reached the erase before it, a reader takes the entries through the mark and refuses a listing without the one at the mark, and an erase is reported only once the mark reached it. RTDB.System.Compose.EraseMark: an erase that is reported is read by every descendant, and an entry that is read is an erase of the log.",
+  "summary": "What a masking mark says of its database's erase ledger. A mark moves over an erase only when it had reached the erase before it, a reader takes the entries through the mark and refuses a listing without the one at the mark, an erase is reported only once the mark reached it, and a root is published only when the mark reached the newest erase that its state folded. RTDB.System.Compose.EraseMark: an erase that is reported is read by every descendant, so is every erase at or below a root, and an entry that is read is an erase of the log.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -11,11 +11,16 @@
     "rust/crates/erase-ledger/src/masking_mark.rs",
     "rust/crates/erase-ledger/src/erase_ledger.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/fork/boundary.rs",
     "rust/crates/tx/src/transact/state.rs"
   ],
   "required_functions": {
     "proof::decision::at_or_above": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::may_tell": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::told_through": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::ToldThrough::through": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::ToldThrough::database": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::through_mark": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::is_at": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::counted": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
@@ -53,6 +58,23 @@
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
           "function": "may_tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_passes_an_unmarked_erase_below_it": {
+      "defect": "A root is judged by the rule of a status: one above the erase that is owed passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    if may_pass(mark, owed) { Some(",
+          "replace": "    if may_tell(mark, owed, through) { Some("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "told_through",
           "category": "postcondition not satisfied"
         }
       ]

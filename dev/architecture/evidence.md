@@ -110,6 +110,7 @@ It does not compare a segment: the token behind `ServesNow` keeps the segment of
 | --- | --- | --- | --- |
 | `coverage::Leaving` | `coverage::decide`, on the catalog after a file record | permanent, consumed at once, on the writer and on every replaying node | `LiveIndex::leave`, the one exit of a live row |
 | `coverage::Covered` | `coverage::decide`, `coverage::rebuilt` | permanent | `RootImage::publish`, which compares its database with that of the fold metadata |
+| `masking_mark::decision::ToldThrough` | `decision::told_through`, on a fresh read of the masking mark for the newest erase that the state folded | permanent: the mark only rises, and later erases lie above the position | `RootImage::publish` and `boundary_root`, which compare its database and position with those of the root |
 | `publication::Stored` | `put_root_leased`, `FileRecords::claimed` | permanent: the put was confirmed under this claim | `Stored::outlasting` |
 | `publication::PublishableNow` | `Stored::outlasting`, by a fresh keeper ceiling | perishable: the claim ends at its deadline or with its writer epoch | `PublishableNow::append_by`, in `append_files` and `append_root_record` |
 | `collection::ParkedObject` | `CollectionRecords::store_parked` | permanent; it names its database, epoch and checkpoint | the registration of a parked root |

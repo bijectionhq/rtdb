@@ -223,6 +223,9 @@ impl WriterCore {
         let rebuilt = projection.rebuild(&applied, Selection::Whole, version, cut).await?;
         let through = RootLsn(end.0);
         let frontier = rebuilt.frontier();
+        // The sealed erase was finished before this root was derived.
+        let told = self.erasure().told_through(version).await?;
+        crate::pipeline::flush::require_told_root(told, rtdb_value::coord::DatabaseId::from_uuid(self.options.database), frontier.0)?;
         let (root, written) = rebuilt.write(self.catalogs(), &meta, through).await?;
 
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root_publish.reader_lease_floor);

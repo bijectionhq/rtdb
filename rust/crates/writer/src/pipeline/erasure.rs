@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_erase_ledger::erase_ledger::ErasureReader;
+use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};
 use rtdb_lineage::lineage::hold_fence::HoldFence;
-use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{AppendAuthority, HeadState, WriterCore};
@@ -541,27 +541,42 @@ impl ErasureView<'_> {
         })
     }
 
+    /// How far descendants are told of this database's erases, asked for the erase at `owed`. Without masking marks a
+    /// descendant takes every entry it lists, so that erase is told once its entry is stored.
+    async fn told_mark(&self, owed: u64) -> Result<Option<u64>> {
+        use rtdb_erase_ledger::{erase_ledger::written_entry, retirement};
+
+        let options = &self.database.options;
+        if let Some(marks) = options.masking_marks.as_ref() { return Ok(marks.read(options.database).await?.erase); }
+        let (store, domain) = (self.database.store.as_ref(), options.domain.as_str());
+        let retired = retirement::frontier(store, domain, options.database).await?.is_some_and(|record| owed <= record.through);
+        let stored = retired || written_entry(store, domain, options.database, owed).await?.is_some();
+        Ok(stored.then_some(owed))
+    }
+
+    /// The evidence a new root at `through` takes. The state must be applied through there. Refuses while the newest erase
+    /// it folded owes its mark: a database opened from the root would hold no notice of that erase, report it, and leave
+    /// its rows in every descendant. The caller finishes the erase first ([`ErasureWork::finish_owed_erasure`]).
+    pub(super) async fn told_through(&self, through: Version) -> Result<ToldThrough> {
+        let owed = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0);
+        let mark = match owed { Some(owed) => self.told_mark(owed).await?, None => None };
+        decision::told_through(DatabaseId::from_uuid(self.database.options.database), mark, owed, through.0).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An erase below the root owes its masking mark; the root is cut again later")
+        })
+    }
+
     /// Refuses to report the erase at `position` of this database's own log while its masking mark may still be owed: a
     /// caller that learns of the erase would find its rows in a descendant. The refusal is the one of a key still being
     /// decided, and always says that the write may have applied: this erase did. A writer finishes the erase first. Any
     /// other reader wakes nobody and answers this for as long as no writer is seated: a repeat of the write under its key
     /// needs one, and so ends the wait. Without a writer only a declared loss of the database and the disposal of an
     /// ended one raise the mark. A sealed segment and an End do not by themselves.
-    /// Without masking marks a descendant takes every entry it lists, so the erase is told once its entry is stored.
-    /// An erase at or below the image this state was opened from is not asked: a root is published only over marked ones.
+    /// An erase at or below the image this state was opened from is not asked: a root is published only over marked ones
+    /// ([`Self::told_through`]).
     pub(super) async fn require_told(&self, position: u64) -> Result<()> {
-        let options = &self.database.options;
         let Some(owed) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else { return Ok(()) };
-        let told = async {
-            use rtdb_erase_ledger::{erase_ledger::written_entry, retirement};
-
-            if let Some(marks) = options.masking_marks.as_ref() { return Ok(marks.read(options.database).await?.erase); }
-            let (store, domain) = (self.database.store.as_ref(), options.domain.as_str());
-            let retired = retirement::frontier(store, domain, options.database).await?.is_some_and(|record| owed <= record.through);
-            let stored = retired || written_entry(store, domain, options.database, owed).await?.is_some();
-            Ok::<_, Anomaly>(stored.then_some(owed))
-        }.await.map_err(Anomaly::with_prior_use_unknown)?;
-        if !rtdb_erase_ledger::masking_mark::decision::may_tell(told, Some(owed), position) {
+        let told = self.told_mark(owed).await.map_err(Anomaly::with_prior_use_unknown)?;
+        if !decision::may_tell(told, Some(owed), position) {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_PENDING,
                 "The outcome under this key is not settled; repeat the request under the same key to settle it").with_prior_use_unknown());
         }

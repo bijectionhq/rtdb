@@ -19,6 +19,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageC
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::Limits;
+use rtdb_erase_ledger::masking_mark::decision::ToldThrough;
 use rtdb_fold_persisted::live::{FrozenLive, coverage::{Cover, Covered}};
 use rtdb_catalog::{Decision, PublicationRequest};
 use rtdb_fold_persisted::history::{DbHead, settlement::Settlement};
@@ -173,20 +174,30 @@ impl RootImage {
     }
 
     /// `meta` is the fold metadata at the cut `covered` was decided for. Both must be of one database: a root of another
-    /// one's coverage would claim versions that its own files do not hold.
+    /// one's coverage would claim versions that its own files do not hold. `told` is that database's too, at the cut or
+    /// above it.
     fn publish(
-        &self, covered: Covered, through: Lsn, meta: &DbHead, chain: &FrameChain,
+        &self, covered: Covered, told: ToldThrough, through: Lsn, meta: &DbHead, chain: &FrameChain,
         reader_lease_floor: Timestamp, writer_history_floor: u64,
     ) -> Result<RootPublish> {
         if covered.database() != meta.head().basis.database {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "The coverage of a root belongs to another database"));
         }
+        require_told_root(told, covered.database(), covered.through())?;
         let chain = root_chain(chain, through)?;
         Ok(RootPublish {
             frontier: Version(covered.through()), through: rtdb_value::coord::Lsn(through.0), root: self.root.digest,
             chain, fold: self.fold, t_through: meta.head().system_time, reader_lease_floor, writer_history_floor,
         })
     }
+}
+
+/// Refuses a root of `database` at `through` whose erases `told` does not answer for.
+pub(super) fn require_told_root(told: ToldThrough, database: rtdb_value::coord::DatabaseId, through: u64) -> Result<()> {
+    if told.database() != database || told.through() < through {
+        return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The masking mark was read for another root"));
+    }
+    Ok(())
 }
 
 /// The chain digest a root covering `through` names.
@@ -200,6 +211,8 @@ struct RootBasis {
     history: rtdb_reclaim_ledger::root_history::RootCheckpoint,
     /// No row or batch time was live at or below the cut. The files of a table never shrink, so this stays true.
     covered: Covered,
+    /// The masking mark had reached every erase at or below the cut. The mark only rises, so this stays true.
+    told: ToldThrough,
     through: Lsn,
     meta: Arc<DbHead>,
     catalog: Arc<BoundedCatalog>,
@@ -213,7 +226,7 @@ impl RootBasis {
 
     fn publication(&self, image: &RootImage, chain: &FrameChain, reader: Timestamp, history: u64) -> Result<RootPublish> {
         let Some(existing) = &self.existing else {
-            return image.publish(self.covered, self.through, &self.meta, chain, reader, history);
+            return image.publish(self.covered, self.told, self.through, &self.meta, chain, reader, history);
         };
         if existing.root != image.root.digest || existing.fold != image.fold || existing.chain != root_chain(chain, self.through)?
             || existing.t_through != self.meta.head().system_time || existing.frontier != self.frontier()
@@ -1353,9 +1366,12 @@ impl FlushWriter<'_> {
             "Erase ledger entries kept landing while the root was written; the root is cut again later"))
     }
 
-    /// Re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name past its last drop,
-    /// and each whose sketch page this writer cannot read. Answers whether it appended one.
+    /// The step before every root of a serving writer. It finishes an erase that still owes its masking mark, or fails with
+    /// no root cut. Then it re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name
+    /// past its last drop, and each whose sketch page this writer cannot read. Answers whether it appended one.
+    /// The erase comes first: an entry that counts only after the drops were chosen would leave its sketches in the root.
     async fn drop_inherited_sketches(&mut self, writer_epoch: AppendAuthority) -> Result<bool> {
+        self.database.erasure_work().finish_owed_erasure().await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let tables = self.database.require_prefix()?.transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current());
         if tables.is_empty() { return Ok(false) }
@@ -1400,9 +1416,10 @@ impl FlushWriter<'_> {
         let Cover::Complete(covered) = head.coverage(through)?.root else {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A root would cover rows that no file it names holds"));
         };
+        let told = self.database.erasure().told_through(through).await?;
         let basis = RootBasis {
             history: self.database.flush_read().root_checkpoint(state.stream.own_lsn(through)?)?,
-            covered, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
+            covered, told, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
             previous: RootBasis::predecessor(state),
             existing: state.publication_at(state.stream.own_lsn(through)?).cloned(),
             erase: self.database.erasure_reader.mark(),
@@ -2329,6 +2346,7 @@ impl FlushWriter<'_> {
         let unflushed = || Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A parked root would cover rows that no file it names holds");
         let Cover::Complete(covered) = head.coverage(through)?.root else { return Err(unflushed()) };
         if !head.live().last_writes().is_empty() { return Err(unflushed()); }
+        let told = self.database.erasure().told_through(through).await?;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta, lane).await?;
         let meta = Arc::clone(&head.meta);
         let catalog = self.database.catalogs().checkpoint(head.catalog(), meta.as_ref())?;
@@ -2340,7 +2358,7 @@ impl FlushWriter<'_> {
         let upload_expires = self.database.flush_read().upload_lease_expires().await?;
         let publication = self.database.flush_read().publications_under_leased(writer_epoch, upload_expires)?.publication();
         let image = RootImage::write(&catalog, &since, end, &publication).await?;
-        let root_publish = image.publish(covered, end, &meta, &chain, reader_lease_floor, writer_history_floor)?;
+        let root_publish = image.publish(covered, told, end, &meta, &chain, reader_lease_floor, writer_history_floor)?;
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(
                 writer_epoch, meta.head().system_time, meta.readable_window(),

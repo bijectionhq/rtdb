@@ -2443,6 +2443,8 @@ async fn a_status_reports_an_erase_only_once_its_mark_is_raised() {
     assert!(writer.apply_transaction(&request).await.unwrap_err().prior_use_unknown());
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
     assert!(writer.writes().tx_status(&request.key).await.is_err(), "the writer cannot raise the mark");
+    let conflict = writer.apply_transaction(&put(2, 9, "another request under the key")).await.unwrap_err();
+    assert!(conflict.prior_use_unknown(), "a conflict tells of the erase as a status does: {conflict}");
     cell.marks.failing.store(false, Ordering::SeqCst);
 
     let mut reader = cell.reader(DATABASE).await;
@@ -2454,6 +2456,35 @@ async fn a_status_reports_an_erase_only_once_its_mark_is_raised() {
     assert_eq!(writer.writes().tx_status(&request.key).await.unwrap().basis.position(), position);
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(position));
     assert_eq!(reader.writes().tx_status(&request.key).await.unwrap().basis.position(), position);
+}
+
+/// The erase committed and its mark did not rise. A root over it would leave the next opening without a notice, and that
+/// opening would report the erase while every descendant still serves its row.
+#[tokio::test]
+async fn a_head_root_and_a_fork_wait_for_the_mark_of_the_erase_below_them() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    let newest = writer.state().newest_root().unwrap().at;
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    assert!(writer.apply_transaction(&erase(2, 1)).await.unwrap_err().prior_use_unknown());
+    let position = writer.state().transactions.owed_notice().unwrap().at().0;
+    let later = writer.apply_transaction(&put(3, 2, "later")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+
+    let refused = writer.flush_writer().publish_current_root(epoch).await.unwrap_err();
+    assert_ne!(refused.code, crate::errors::ROOT_COVERS_UNFLUSHED, "the owed mark is asked before the rows");
+    assert_eq!(writer.erasure().told_through(rtdb_value::coord::Version(position)).await.unwrap_err().code, crate::errors::ROOT_OVERTAKEN);
+    assert!(writer.forks().fork_point(later.system_time).await.is_err(), "a fork takes no cut over the unmarked erase");
+    assert_eq!(writer.state().newest_root().unwrap().at, newest, "no root was published");
+    cell.marks.failing.store(false, Ordering::SeqCst);
+
+    writer.forks().fork_point(later.system_time).await.unwrap();
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(position));
+    assert!(writer.state().newest_root().unwrap().root_publish.frontier.0 >= position);
 }
 
 #[tokio::test]

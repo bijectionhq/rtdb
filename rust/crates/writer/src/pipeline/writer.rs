@@ -3211,7 +3211,7 @@ impl Writes<'_> {
         if anchor.is_home() && matches!(wanted, rtdb_tx::transact::ReceiptMatch::Key) {
             return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }
-        let current = self.database.refresh_receipts().await?;
+        let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;
         if self.database.write_view().is_deciding(namespace, key) { return Err(crate::speculation::pending_error()); }
         // Only a live key needs the point read. A failed refresh cannot certify even expiry.
         let applied = self.database.applied_prefix()?;
@@ -3246,7 +3246,7 @@ impl Writes<'_> {
         key: &rtdb_value::retry_identity::RetryIdentity,
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
-        let current = self.database.refresh_receipts().await?;
+        let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;
         let receipt = self.tell(receipt).await?;
         // The write stands, whatever stops its projection.
@@ -3795,8 +3795,16 @@ impl WriteView<'_> {
         })).await
     }
 
+    /// The refusal of a request whose key holds the receipt of another one. It tells of that write, so an erase waits for
+    /// its masking mark here as in a status.
     pub(super) async fn retry_conflict(&self, receipt: Receipt, scope: Option<WriteAuthority<'_>>, request: &GuardedWrite) -> Anomaly {
         use rtdb_value::labels::ReaderScope;
+
+        if self.tells_of_own_erase(&receipt)
+            && let Err(pending) = self.database.erasure().require_told(receipt.basis.position()).await
+        {
+            return pending.with_prior_use_unknown();
+        }
 
         let public = LabelScope::default();
         let labels = scope.and_then(|scope| scope.labels).or_else(|| match request.read_scope() {

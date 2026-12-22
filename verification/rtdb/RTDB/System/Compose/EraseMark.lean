@@ -95,6 +95,21 @@ theorem told_is_read {l : Ledger} {owed : Option Nat} {e : Nat} (covered : l.Cov
   · exact ⟨covered e erased reached, reached⟩
   · exact absurd (of_decide_eq_true past) (Nat.not_lt_of_le below)
 
+/-- **Every erase at or below a published root is read by every descendant.** `folded`: an erase at or below the root was
+folded by the state that asks, so it is not above `owed`, or it lies at or below the image from which that state was
+opened. For such an erase this theorem spoke when that image was published. -/
+theorem root_is_told {l : Ledger} {owed : Option Nat} {through : Nat} (covered : l.Covered)
+    (folded : ∀ e, l.erased e → e ≤ through → l.Reads e ∨ ∃ o, owed = some o ∧ e ≤ o)
+    (may : mayPass l.mark owed = true) : ∀ e, l.erased e → e ≤ through → l.Reads e := by
+  intro e erased below
+  rcases folded e erased below with read | ⟨o, known, under⟩
+  · exact read
+  · subst known
+    have mark : reachesTo l.mark o = true := may
+    obtain ⟨m, is_, high⟩ := reaches_iff.mp mark
+    have reached : reachesTo l.mark e = true := reaches_iff.mpr ⟨m, is_, Nat.le_trans under high⟩
+    exact ⟨covered e erased reached, reached⟩
+
 /-- What a listing gives a reader that holds the mark: `counted` takes the positions through it. -/
 theorem listed_is_read {l : Ledger} {positions : List Nat} {m e : Nat} (mark : l.mark = some m)
     (exact_ : ∀ p, p ∈ positions ↔ l.stored p) :
@@ -145,6 +160,14 @@ theorem unmarked_report :
     mayTell none (some 5) 5 = false ∧ ¬ (⟨fun e => e = 5, fun e => e = 5, none⟩ : Ledger).Reads 5 :=
   ⟨by decide, fun read => absurd read.2 (by decide)⟩
 
+/-- The erase at five committed and its mark is not raised. A root at nine may not be published. The rule of a status would
+let it pass. The state opened from that root folded no erase, so it owes none, and it would report the erase at five, which
+no reader takes. -/
+theorem unmarked_root :
+    mayPass none (some 5) = false ∧ mayTell none (some 5) 9 = true ∧ mayTell none none 5 = true ∧
+      ¬ (⟨fun e => e = 5, fun e => e = 5, none⟩ : Ledger).Reads 5 :=
+  ⟨by decide, by decide, by decide, fun read => absurd read.2 (by decide)⟩
+
 /-- The erase at five committed. The entry at seven was stored for a record that a declared loss dropped. -/
 def stray : Ledger := ⟨fun e => e = 5, fun e => e = 5 ∨ e = 7, some 5⟩
 
@@ -156,6 +179,7 @@ theorem unread_mark : stray.stored 7 ∧ ¬ stray.erased 7 ∧ ¬ stray.Reads 7 
 
 #print axioms raised_covers
 #print axioms told_is_read
+#print axioms root_is_told
 #print axioms read_is_erase
 
 end RTDB.System.Compose.EraseMark

@@ -359,6 +359,11 @@ rule LedgerEntryCreateOnly {
     -- A status wakes no writer, so the answer can stand for as long as none is seated. A repeat of the write under the same key needs a writer and ends the wait.
     -- Without a writer only the recovery of a declared loss and the disposal of an ended database raise the mark. A sealed segment and an End do not by themselves.
 -- Without masking marks a descendant takes every entry it lists, so the status waits for the entry instead.
+-- A refusal that names the receipt of another request under the key tells of that write, so it waits for the mark as a status does.
+-- A new root also waits: every checkpoint, flush cut and catalog root finishes an owed entry and mark before it chooses its sketch drops, and no root is formed unless the mark reached the newest erase that its state folded.
+-- A database opened from a root holds no notice of the erases at or below it, so a root over an unmarked erase would let the next writer report an erase that no descendant receives.
+-- A fork starts from such a root, so it takes no cut at or above an erase whose mark is owed. It finishes that mark first, or it is refused.
+-- While a mark is owed the writer still acknowledges other writes. They say nothing of the erase.
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
 -- A reader takes the entries through the mark and no other, and refuses a ledger that does not list the entry at the mark.
 -- A database reads the ledgers of itself, of its ancestors and of every database that a declared loss joins to one of these, in either direction and over any number of losses.

@@ -56,7 +56,7 @@ class NativeDecisions(ShellCase):
              "error.code == crate::errors::UNKNOWN_TRANSACTION, error.prior_use_unknown()",
              "error.kind == crate::errors::UNKNOWN_TRANSACTION.kind, false"),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
-             "let current = self.database.refresh_receipts().await?;\n        let receipt = self.database.write_view().current_tx_status",
+             "let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;\n        let receipt = self.database.write_view().current_tx_status",
              "let current = self.database.refresh().await?;\n        let receipt = self.database.write_view().current_tx_status"),
             ("current and anchored receipt reads propagate refresh failure before looking up the key",
              "let receipt = self.tell(receipt).await?;", ""),
