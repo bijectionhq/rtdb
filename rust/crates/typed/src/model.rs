@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_index::total::Overflow;
 
+use crate::filter::instants;
+
 /// The longest table, column or index name, in bytes.
 pub const MAX_NAME_BYTES: usize = 63;
 
@@ -968,10 +970,10 @@ impl ValidTime {
     /// The instant the version stops holding (`None`: never).
     pub fn to(&self) -> Option<i64> { self.to }
 
-    pub fn contains(&self, instant: i64) -> bool { self.from <= instant && self.to.is_none_or(|to| instant < to) }
+    pub fn contains(&self, instant: i64) -> bool { instants::contains(self.from, self.to, instant) }
 
     pub fn overlaps(&self, other: &Self) -> bool {
-        self.to.is_none_or(|to| other.from < to) && other.to.is_none_or(|to| self.from < to)
+        instants::overlaps(self.from, self.to, other.from, other.to)
     }
 
     /// The changed endpoints of an overwritten slice. A disjoint edit has no effect.

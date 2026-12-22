@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Transaction.GuardAnswers
 
 /-! The premises of an admitted `unchanged` guard. `only_images_moved` is what the area `change_images` concludes of
-`rtdb_index::derive::moves::moved`, and `saw_nothing` what `Observed::first_conflict` ensures when it finds no conflict. -/
+`rtdb_index::derive::moves::moved`, and `saw_nothing` what `judge_step::unchanged_conflict` ensures when it finds no conflict. -/
 
 namespace RTDB.Link.unchanged_guard
 
@@ -26,6 +26,38 @@ theorem link_saw_nothing (registry wholesale redacted image : Option Nat) (expir
   cases registry <;> cases image <;> cases expired <;> cases moved <;>
     simp [saw_nothing, UnchangedAnswer.SawNothing, whole, erased]
 
+theorem link_none_picked {R : Type} [Nonempty R] (rows picked : R → Bool) :
+    none_picked rows picked ↔ GuardAnswers.NonePicked (fun r => rows r = true) (fun r => picked r = true) := by
+  constructor
+  · intro all r held hit
+    have miss := all r held
+    simp [hit] at miss
+  · intro all r held
+    have miss := all r held
+    simpa using miss
+
+theorem link_shown (lo : Int) (hi : Option Int) (at_ : Int) : shown lo hi at_ ↔ GuardAnswers.shown lo hi at_ := by
+  cases hi <;> simp [shown, GuardAnswers.shown]
+
+theorem link_meets (lo : Int) (hi : Option Int) (since : Int) (until_ : Option Int) :
+    meets lo hi since until_ ↔ GuardAnswers.meets lo hi since until_ := by
+  cases hi <;> cases until_ <;> simp [meets, GuardAnswers.meets]
+
+theorem link_reaches (until_ : Option Int) (commit : Int) :
+    reaches until_ commit ↔ GuardAnswers.reaches until_ commit := by
+  cases until_ <;> simp [reaches, GuardAnswers.reaches]
+
+theorem link_crossed (lo : Int) (hi : Option Int) (present commit : Int) :
+    crossed lo hi present commit ↔ GuardAnswers.crossed lo hi present commit := by
+  have first := link_shown lo hi present
+  have second := link_shown lo hi commit
+  simp [crossed, GuardAnswers.crossed, first, second]
+
+#print axioms link_none_picked
+#print axioms link_shown
+#print axioms link_meets
+#print axioms link_reaches
+#print axioms link_crossed
 #print axioms link_only_images_moved
 #print axioms link_none_after
 #print axioms link_saw_nothing

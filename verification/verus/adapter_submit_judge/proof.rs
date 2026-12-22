@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/typed/src/judge/judge_step.rs"]
 mod production;
 
+#[path = "../../../rust/crates/typed/src/filter/instants.rs"]
+mod instants;
+
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 pub mod big_endian;

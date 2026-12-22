@@ -1,6 +1,8 @@
 {
   "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum.",
   "caller_sources": [
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/model.rs",
     "rust/crates/typed/src/judge.rs",
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
@@ -161,7 +163,13 @@
     "proof::production::first_change": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::earlier": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::Observed::first_conflict": "rust/crates/typed/src/judge/judge_step.rs",
-    "proof::laws::an_unchanged_guard_without_conflict_saw_no_change": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::production::unchanged_conflict": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::instants::held_versions_meet": "rust/crates/typed/src/filter/instants.rs",
+    "proof::instants::contains": "rust/crates/typed/src/filter/instants.rs",
+    "proof::instants::overlaps": "rust/crates/typed/src/filter/instants.rs",
+    "proof::instants::through": "rust/crates/typed/src/filter/instants.rs",
+    "proof::instants::moved": "rust/crates/typed/src/filter/instants.rs",
+    "proof::laws::a_version_the_judge_passed_answers_the_same": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::an_admitted_batch_left_no_guard_in_conflict": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::newer_basis": "rust/crates/typed/src/judge/judge_step.rs"
   },
@@ -1966,6 +1974,57 @@
         {
           "file": "rust/crates/typed/src/judge/judge_step.rs",
           "function": "first_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_found_expiry_is_dropped": {
+      "defect": "The judge finds an expired row of the basis and leaves it out of its verdict.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "image, expired: some_expired, moved: some_moved,",
+          "replace": "image, expired: false, moved: some_moved,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "unchanged_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_found_movement_is_dropped": {
+      "defect": "A version that entered the present after the read is left out of the verdict.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "image, expired: some_expired, moved: some_moved,",
+          "replace": "image, expired: some_expired, moved: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "unchanged_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_window_stops_before_the_commit": {
+      "defect": "A change that takes effect at the commit instant itself is not asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "find": "Some(commit + 1)",
+          "replace": "Some(commit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "function": "through",
           "category": "postcondition not satisfied"
         }
       ]

@@ -19,12 +19,11 @@ predecessor of the commit. `holds t` says that the predicate selects the slice a
   proves this of `rtdb_index::derive::moves::moved`, with the image before an edit as well as the one after it.
 * `quiet`: no changed image is selected at the read's present or at the commit (`first_change` with
   `ValidSelect::through_commit`).
-* `lasting`: no selected slice of the basis expired since (`expired_since`).
-* `still`: no live stored slice is selected at only one of the two instants (`moved_since`).
+* `lasting`: no selected slice of the basis expired since (`AtCommit::expires`).
+* `still`: no live stored slice is selected at only one of the two instants (`AtCommit::moves`).
 
-Verus `an_unchanged_guard_without_conflict_saw_no_change` gives these for a guard without a conflict. By reading: the
-change index names every key written after the basis (`Core.ChangePosting`), a change of the whole table conflicts by
-itself, and the read's present is not before the time of its cut.
+`GuardAnswers.Judged.asked` derives them from the contract of `unchanged_conflict`, the one function that gives the verdict,
+and from what the predecessor shows it (`GuardAnswers.Evidence`, open).
 -/
 
 namespace RTDB.Transaction.UnchangedAnswer

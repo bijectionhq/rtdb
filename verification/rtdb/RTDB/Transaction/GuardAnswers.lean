@@ -9,7 +9,7 @@ What each guard of an admitted commit says. A commit is admitted only when no gu
 `an_admitted_batch_left_no_guard_in_conflict`), and then:
 
 * `unchanged`: the predicate selects at the commit what it selected at the read
-  (`an_admitted_unchanged_guard_keeps_its_answer`).
+  (`a_passed_unchanged_guard_keeps_its_answer`, from the contract of `unchanged_conflict` and the open `Evidence`).
 * `absent`: the predicate selects no row at the commit (`an_absent_guard_finds_none`). It names no read.
 * `witnessed`: the answer of the read stands, as it was asked (`a_witnessed_guard_keeps_its_answer`). A read at an
   instant `t` keeps its answer at `t`. If the caller needs the present of the commit, it adds an `unchanged` guard over a
@@ -38,7 +38,7 @@ section Rows
 variable {R : Type}
 
 /-- What each input of the judge says when it reports nothing (Verus
-`an_unchanged_guard_without_conflict_saw_no_change`). A change of the whole table or an erase after the basis would
+`unchanged_conflict`). A change of the whole table or an erase after the basis would
 leave images out, so the images are whole only without one. -/
 structure Asked (before after changed : R → Prop) (holds dead : Int → R → Prop) (read commit : Int) (since : Nat)
     (wholesale redacted image : Option Nat) (expired moved : Bool) : Prop where
@@ -57,6 +57,158 @@ theorem an_admitted_unchanged_guard_keeps_its_answer {before after changed : R �
   have only := asked.whole noWhole noErase
   exact an_unchanged_guard_keeps_its_answer
     ⟨only.1, only.2, asked.images noImage, asked.expiry noExpiry, asked.moves noMove⟩ expiry row
+
+/-! ### What the predecessor shows, judged
+
+`Asked` above is what the judge's verdict means. `Judged.asked` builds it from the contract of the one function that
+gives the verdict (Verus `unchanged_conflict`) and from what the predecessor has to show it (`Evidence`).
+-/
+
+/-- `[lo, hi)` holds `t`, and an open end holds for ever (link `link_shown`). -/
+def shown (lo : Int) (hi : Option Int) (t : Int) : Prop := lo ≤ t ∧ ∀ e, hi = some e → t < e
+
+/-- Each of `[lo, hi)` and `[since, until_)` starts before the other ends (link `link_meets`). -/
+def meets (lo : Int) (hi : Option Int) (since : Int) (until_ : Option Int) : Prop :=
+  (∀ e, hi = some e → since < e) ∧ ∀ e, until_ = some e → lo < e
+
+/-- The window ends past the commit (link `link_reaches`, ensured by `instants::through`). -/
+def reaches (until_ : Option Int) (commit : Int) : Prop := ∀ e, until_ = some e → commit < e
+
+/-- The version holds at only one of the two instants (link `link_crossed`). -/
+def crossed (lo : Int) (hi : Option Int) (present commit : Int) : Prop :=
+  (shown lo hi present ∧ ¬ shown lo hi commit) ∨ (¬ shown lo hi present ∧ shown lo hi commit)
+
+theorem held_versions_meet {lo : Int} {hi until_ : Option Int} {present commit : Int} (ordered : present ≤ commit)
+    (past : reaches until_ commit) (held : shown lo hi present ∨ shown lo hi commit) : meets lo hi present until_ := by
+  constructor
+  · intro e ends
+    rcases held with now | later
+    · exact now.2 e ends
+    · exact Int.lt_of_le_of_lt ordered (later.2 e ends)
+  · intro e ends
+    have after := past e ends
+    rcases held with now | later
+    · exact Int.lt_of_le_of_lt (Int.le_trans now.1 ordered) after
+    · exact Int.lt_of_le_of_lt later.1 after
+
+/-- None of `rows` is `picked` (link `link_none_picked`). -/
+def NonePicked {T : Type} (rows picked : T → Prop) : Prop := ∀ row, rows row → ¬ picked row
+
+/-- The valid times a predicate selects: a fixed set, or the present of an instant, which moves on to the commit. -/
+inductive Select (R : Type) where
+  | fixed (admits : R → Prop)
+  | present (instant : Int)
+
+/-- How the judge reads a version. `chosen` is its identity, its place and the filter. -/
+structure Reading (R : Type) where
+  lo : R → Int
+  hi : R → Option Int
+  expires : R → Option Int
+  chosen : R → Prop
+
+namespace Reading
+
+variable (reading : Reading R)
+
+def holds : Select R → Int → R → Prop
+  | .fixed admits, _, row => admits row ∧ reading.chosen row
+  | .present _, t, row => shown (reading.lo row) (reading.hi row) t ∧ reading.chosen row
+
+/-- The version expired by `t` (`Row::live_at`). -/
+def dead (t : Int) (row : R) : Prop := ∃ e, reading.expires row = some e ∧ e ≤ t
+
+/-- The predicate that the judge asks a changed version (`ValidSelect::through_commit`). -/
+def asked (until_ : Option Int) : Select R → R → Prop
+  | .fixed admits, row => admits row ∧ reading.chosen row
+  | .present instant, row => meets (reading.lo row) (reading.hi row) instant until_ ∧ reading.chosen row
+
+/-- The question that the judge asks a stored version (`ValidSelect::moved`, `AtCommit::moves`). -/
+def moves (until_ : Option Int) (commit : Int) : Select R → R → Prop
+  | .fixed _, _ => False
+  | .present instant, row => ¬ reading.dead commit row ∧
+      crossed (reading.lo row) (reading.hi row) instant commit ∧ reading.asked until_ (.present instant) row
+
+end Reading
+
+/-- The contract of `unchanged_conflict` where it answers that there is no conflict. -/
+structure Judged (reading : Reading R) (select : Select R) (until_ : Option Int) (commit : Int) (since : Nat)
+    (registry wholesale redacted : Option Nat) (images : Nat × R → Prop) (expiring stored : R → Prop) : Prop where
+  image : NonePicked (fun image => images image ∧ since < image.1) (fun image => reading.asked until_ select image.2)
+  expiry : NonePicked expiring (fun row => reading.dead commit row ∧ reading.asked until_ select row)
+  movement : NonePicked stored (reading.moves until_ commit select)
+  nothing : SawNothing registry wholesale redacted none false false since
+
+/-- What the predecessor has to show. **Open.** `images` is what `place_changes_after` returns: Verus `change_images`
+proves it of the edits of one row, and `change_reach` that the rows sought are all that changed. That the edits read are
+the whole history of the row after the basis is not proved. `expiring` and `stored` are what `expiring_rows` and
+`Predecessor::visible` seek (Verus `change_reach`, `primary_walk`). -/
+structure Evidence (reading : Reading R) (select : Select R) (read commit : Int) (since : Nat)
+    (wholesale redacted : Option Nat) (before after : R → Prop) (images : Nat × R → Prop) (expiring stored : R → Prop) :
+    Prop where
+  everyImage : NoneAfter wholesale since → NoneAfter redacted since →
+    OnlyImagesMoved before after (fun row => ∃ at_, images (at_, row) ∧ since < at_)
+  everyExpiring : ∀ row, before row → reading.holds select read row → ¬ reading.dead read row →
+    reading.expires row ≠ none → expiring row
+  everyStored : ∀ instant, select = .present instant → ∀ row, after row → ¬ reading.dead commit row →
+    reading.holds select read row ∨ reading.holds select commit row → stored row
+
+theorem Judged.asked {reading : Reading R} {select : Select R} {until_ : Option Int} {read commit : Int} {since : Nat}
+    {registry wholesale redacted : Option Nat} {before after : R → Prop} {images : Nat × R → Prop}
+    {expiring stored : R → Prop}
+    (judged : Judged reading select until_ commit since registry wholesale redacted images expiring stored)
+    (evidence : Evidence reading select read commit since wholesale redacted before after images expiring stored)
+    (at_ : ∀ instant, select = .present instant → read = instant) (ordered : read ≤ commit)
+    (past : reaches until_ commit) :
+    Asked before after (fun row => ∃ at_, images (at_, row) ∧ since < at_) (reading.holds select) reading.dead read commit
+      since wholesale redacted none false false := by
+  have wide : ∀ row, reading.holds select read row ∨ reading.holds select commit row → reading.asked until_ select row := by
+    intro row held
+    cases select with
+    | fixed admits => exact held.elim id id
+    | present instant =>
+      have same := at_ instant rfl
+      subst same
+      rcases held with now | later
+      · exact ⟨held_versions_meet ordered past (Or.inl now.1), now.2⟩
+      · exact ⟨held_versions_meet ordered past (Or.inr later.1), later.2⟩
+  refine ⟨evidence.everyImage, ?_, ?_, ?_⟩
+  · intro _ row ⟨position, image, later⟩
+    have quiet := judged.image (position, row) ⟨image, later⟩
+    exact ⟨fun now => quiet (wide row (Or.inl now)), fun then_ => quiet (wide row (Or.inr then_))⟩
+  · intro _ row was selected live gone
+    have ⟨e, ends, _⟩ := gone
+    exact judged.expiry row (evidence.everyExpiring row was selected live (by simp [ends])) ⟨gone, wide row (Or.inl selected)⟩
+  · intro _ row stands live
+    cases select with
+    | fixed admits => exact Iff.rfl
+    | present instant =>
+      have same := at_ instant rfl
+      subst same
+      have quiet := fun held => judged.movement row (evidence.everyStored _ rfl row stands live held)
+      constructor
+      · intro now
+        refine Classical.byContradiction fun gone => quiet (Or.inl now) ⟨live, Or.inl ⟨now.1, ?_⟩, wide row (Or.inl now)⟩
+        exact fun still => gone ⟨still, now.2⟩
+      · intro then_
+        refine Classical.byContradiction fun fresh => quiet (Or.inr then_) ⟨live, Or.inr ⟨?_, then_.1⟩, wide row (Or.inr then_)⟩
+        exact fun held => fresh ⟨held, then_.2⟩
+
+/-- **A guard that the judge passed keeps its answer.** The verdict is that of the shipped function. The evidence is open. -/
+theorem a_passed_unchanged_guard_keeps_its_answer {reading : Reading R} {select : Select R} {until_ : Option Int}
+    {read commit : Int} {since : Nat} {registry wholesale redacted : Option Nat} {before after : R → Prop}
+    {images : Nat × R → Prop} {expiring stored : R → Prop}
+    (judged : Judged reading select until_ commit since registry wholesale redacted images expiring stored)
+    (evidence : Evidence reading select read commit since wholesale redacted before after images expiring stored)
+    (at_ : ∀ instant, select = .present instant → read = instant) (ordered : read ≤ commit)
+    (past : reaches until_ commit) (row : R) :
+    answer before (reading.holds select) reading.dead read row ↔ answer after (reading.holds select) reading.dead commit row :=
+  an_admitted_unchanged_guard_keeps_its_answer (judged.asked evidence at_ ordered past) judged.nothing
+    (fun _ ⟨e, ends, gone⟩ => ⟨e, ends, Int.le_trans gone ordered⟩) row
+
+/-- Control: a window that ends at the commit itself lets a version pass that starts there. -/
+theorem a_window_short_of_the_commit_misses_a_start :
+    ¬ meets 9 none 5 (some 9) ∧ shown 9 none 9 ∧ ¬ shown 9 none 5 :=
+  ⟨fun met => absurd (met.2 9 rfl) (by decide), ⟨by decide, by simp⟩, fun held => absurd held.1 (by decide)⟩
 
 /-! ## `absent` -/
 
@@ -166,6 +318,7 @@ theorem a_global_guard_keeps_its_value {V : Type} {before after : List Nat} {rea
     (generation after predecessor).map value = (generation before read).map value := by rw [saw, same]
 
 #print axioms an_admitted_unchanged_guard_keeps_its_answer
+#print axioms a_passed_unchanged_guard_keeps_its_answer
 #print axioms an_absent_guard_finds_none
 #print axioms a_witnessed_guard_keeps_its_answer
 #print axioms a_global_guard_saw_no_change

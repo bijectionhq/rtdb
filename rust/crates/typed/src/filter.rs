@@ -18,6 +18,7 @@ use rtdb_value::truth::{Order, Relation};
 use super::ordered_merge::page;
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
 
+pub(crate) mod instants;
 mod kernels;
 mod leaf;
 mod mask;
@@ -578,7 +579,7 @@ impl ValidSelect {
     /// from the read's present through the commit's.
     pub fn through_commit(self, commit: i64) -> Self {
         match self {
-            Self::Present(instant) => Self::Overlaps(ValidTime { from: instant, to: commit.checked_add(1).filter(|to| *to > instant) }),
+            Self::Present(instant) => Self::Overlaps(ValidTime { from: instant, to: instants::through(instant, commit) }),
             other => other,
         }
     }
@@ -593,7 +594,7 @@ impl ValidSelect {
     /// answer changed without a write. Only a present selection moves.
     pub fn moved(&self, valid: &ValidTime, commit: i64) -> bool {
         match self {
-            Self::Present(instant) => valid.contains(*instant) != valid.contains(commit),
+            Self::Present(instant) => instants::moved(valid.from, valid.to, *instant, commit),
             _ => false,
         }
     }

@@ -480,21 +480,37 @@ pub fn first_change<T, E, At: Fn(&T) -> u64, Selects: Fn(&T) -> Result<bool, E>>
     Ok(first)
 }
 
-/// What an `unchanged` guard finds between its basis and the predecessor.
+/// What an `unchanged` guard finds between its basis and the predecessor. Only [`unchanged_conflict`] makes one.
 #[derive(Clone, Copy)]
-pub struct Observed {
+struct Observed {
+    /// The first change of the registry that selects the guard's places.
+    registry: Option<u64>,
+    /// A change of the whole table: a drop, a restore or a schema change.
+    wholesale: Option<u64>,
+    /// An erase that removed a selected image.
+    redacted: Option<u64>,
+    /// The first change of a selected image ([`first_change`]).
+    image: Option<u64>,
+    /// A selected row of the basis expired by the commit's time.
+    expired: bool,
+    /// A selected row entered or left the present between the basis and the commit's time.
+    moved: bool,
+}
+
+/// What the predecessor shows an `unchanged` guard of the time after its basis.
+pub struct Shown<'a, T, R, S> {
     /// The first change of the registry that selects the guard's places.
     pub registry: Option<u64>,
     /// A change of the whole table: a drop, a restore or a schema change.
     pub wholesale: Option<u64>,
     /// An erase that removed a selected image.
     pub redacted: Option<u64>,
-    /// The first change of a selected image ([`first_change`]).
-    pub image: Option<u64>,
-    /// A selected row of the basis expired by the commit's time.
-    pub expired: bool,
-    /// A selected row entered or left the present between the basis and the commit's time.
-    pub moved: bool,
+    /// The images of every change at the guard's places.
+    pub images: &'a [T],
+    /// The rows of the basis there that can expire.
+    pub expiring: &'a [R],
+    /// The stored versions there, for a guard of the present.
+    pub stored: &'a [S],
 }
 
 #[cfg(verus_keep_ghost)]
@@ -515,9 +531,20 @@ pub open spec fn saw_nothing(
 }
 
 impl Observed {
-    pub open spec fn holds(self, since: u64) -> bool {
+    spec fn holds(self, since: u64) -> bool {
         saw_nothing(self.registry, self.wholesale, self.redacted, self.image, self.expired, self.moved, since)
     }
+}
+
+/// None of `rows` is `picked`. Lean `RTDB.Transaction.GuardAnswers.NonePicked`.
+pub open spec fn none_picked<R>(rows: spec_fn(R) -> bool, picked: spec_fn(R) -> bool) -> bool {
+    forall|row: R| #[trigger] rows(row) ==> !picked(row)
+}
+
+/// `asks` answers `picked` for every row, or refuses.
+pub open spec fn decides<R, E, Asks: Fn(&R) -> Result<bool, E>>(asks: Asks, picked: spec_fn(R) -> bool) -> bool {
+    &&& forall|row: R| #[trigger] call_requires(asks, (&row,))
+    &&& forall|row: R, answer: bool| #[trigger] call_ensures(asks, (&row,), Ok::<bool, E>(answer)) ==> answer == picked(row)
 }
 
 }
@@ -544,7 +571,7 @@ impl Observed {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out is None <==> self.holds(since),
     ))]
-    pub fn first_conflict(self, since: u64, predecessor: u64) -> Option<u64> {
+    fn first_conflict(self, since: u64, predecessor: u64) -> Option<u64> {
         let wholesale = match self.wholesale {
             Some(at) if since < at => Some(at),
             _ => None,
@@ -556,6 +583,78 @@ impl Observed {
         let unwritten = if self.expired || self.moved { Some(predecessor) } else { None };
         earlier(earlier(earlier(self.image, wholesale), earlier(self.registry, redacted)), unwritten)
     }
+}
+
+/// Judges an `unchanged` guard from what its predecessor shows: the first conflict, or `None` only when no selected image
+/// changed after `since`, no selected row of the basis expired, none entered or left the present, no erase removed a
+/// selected image and neither the table nor the registry changed. `Err(None)` when the evidence is not of this predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|image: T| #[trigger] call_requires(at, (&image,)),
+        forall|image: T, reply: u64| #[trigger] call_ensures(at, (&image,), reply) ==> reply == position@(image),
+        decides(selects, selected@),
+        decides(expires, expired@),
+        decides(moves, moved@),
+    ensures out == Ok::<Option<u64>, Option<E>>(None) ==> {
+        &&& none_picked(|image: T| shown.images@.contains(image) && since < position@(image), selected@)
+        &&& none_picked(|row: R| shown.expiring@.contains(row), expired@)
+        &&& none_picked(|row: S| shown.stored@.contains(row), moved@)
+        &&& saw_nothing(shown.registry, shown.wholesale, shown.redacted, None, false, false, since)
+    },
+))]
+pub fn unchanged_conflict<T, R, S, E, At, Selects, Expires, Moves>(
+    shown: Shown<'_, T, R, S>, since: u64, predecessor: u64, at: At, selects: Selects, expires: Expires, moves: Moves,
+    #[cfg(verus_keep_ghost)] position: Ghost<spec_fn(T) -> u64>,
+    #[cfg(verus_keep_ghost)] selected: Ghost<spec_fn(T) -> bool>,
+    #[cfg(verus_keep_ghost)] expired: Ghost<spec_fn(R) -> bool>,
+    #[cfg(verus_keep_ghost)] moved: Ghost<spec_fn(S) -> bool>,
+) -> Result<Option<u64>, Option<E>>
+where
+    At: Fn(&T) -> u64,
+    Selects: Fn(&T) -> Result<bool, E>,
+    Expires: Fn(&R) -> Result<bool, E>,
+    Moves: Fn(&S) -> Result<bool, E>,
+{
+    let changed = first_change(
+        shown.images, since, predecessor, at, selects,
+        #[cfg(verus_keep_ghost)] Ghost(shown.images@.map_values(position@)),
+    );
+    let image = match changed {
+        Ok(image) => image,
+        Err(refused) => return Err(refused),
+    };
+    let some_expired = match any_matches(shown.expiring, expires) {
+        Ok(found) => found,
+        Err(refused) => return Err(Some(refused)),
+    };
+    let some_moved = match any_matches(shown.stored, moves) {
+        Ok(found) => found,
+        Err(refused) => return Err(Some(refused)),
+    };
+    let observed = Observed {
+        registry: shown.registry, wholesale: shown.wholesale, redacted: shown.redacted,
+        image, expired: some_expired, moved: some_moved,
+    };
+    let conflict = observed.first_conflict(since, predecessor);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if conflict is None {
+            assert forall|image: T| shown.images@.contains(image) && since < position@(image) implies !#[trigger] selected@(image) by {
+                let i = choose|i: int| 0 <= i < shown.images@.len() && #[trigger] shown.images@[i] == image;
+                assert(shown.images@.map_values(position@)[i] == position@(image));
+                assert(call_ensures(selects, (&shown.images@[i],), Ok::<bool, E>(false)));
+            }
+            assert forall|row: R| shown.expiring@.contains(row) implies !#[trigger] expired@(row) by {
+                let i = choose|i: int| 0 <= i < shown.expiring@.len() && #[trigger] shown.expiring@[i] == row;
+                assert(call_ensures(expires, (&shown.expiring@[i],), Ok::<bool, E>(false)));
+            }
+            assert forall|row: S| shown.stored@.contains(row) implies !#[trigger] moved@(row) by {
+                let i = choose|i: int| 0 <= i < shown.stored@.len() && #[trigger] shown.stored@[i] == row;
+                assert(call_ensures(moves, (&shown.stored@[i],), Ok::<bool, E>(false)));
+            }
+        }
+    }
+    Ok(conflict)
 }
 
 /// Combines one guard conflict `(at, index)` into the earliest conflict seen so far, breaking

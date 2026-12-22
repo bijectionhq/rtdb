@@ -5,12 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::{DecisionSupport, DecisionVisibility}, timestamp::Timestamp};
-use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry};
+use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry};
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::{row_key, with_row_key};
 use sha2::{Digest as _, Sha256};
 
@@ -253,19 +253,16 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// Whether a version the predecessor read for a present `predicate` lies in its answer at only one of the read's
     /// present and the commit's time: its valid time starts or ends between them, so the answer changed without a
     /// write.
-    fn moved_since(&self, predicate: &Predicate, judged: &Predicate) -> Result<bool, Refusal> {
-        if !matches!(predicate.valid, ValidSelect::Present(_)) { return Ok(false); }
+    fn moves<'a>(&'a self, predicate: &'a Predicate, judged: &'a Predicate) -> impl Fn(&Cow<'_, Row>) -> Result<bool, Refusal> + 'a {
         let selected = self.guard_matcher(judged);
-        judge_step::any_matches(&self.view.visible(&predicate.table, predicate)?, |row| {
-            Ok(row.live_at(self.time) && predicate.valid.moved(&row.valid, self.time) && selected(row)?)
-        })
+        move |row| Ok(row.live_at(self.time) && predicate.valid.moved(&row.valid, self.time) && selected(row)?)
     }
 
     /// Whether a version that was live at a guard's basis and that `predicate` matches has expired by the commit's
     /// time: the predicate's answer changed without a write.
-    fn expired_since(&self, changes: &TableChanges, predicate: &Predicate) -> Result<bool, Refusal> {
+    fn expires<'a>(&'a self, predicate: &'a Predicate) -> impl Fn(&Row) -> Result<bool, Refusal> + 'a {
         let selected = self.guard_matcher(predicate);
-        judge_step::any_matches(&changes.expiring, |row| Ok(!row.live_at(self.time) && selected(row)?))
+        move |row| Ok(!row.live_at(self.time) && selected(row)?)
     }
 }
 
@@ -358,24 +355,25 @@ fn guard_conflict<V: Predecessor>(
             {
                 return Err(Refusal::EvidenceUnavailable);
             }
+            let stored = if read.valid.is_present() { view.view.visible(&read.table, read)? } else { Vec::new() };
             let selected = view.guard_matcher(predicate);
-            let image = judge_step::first_change(
-                &changes.images, since.0, predecessor.0, |(at, _)| at.0, |(_, row)| selected(row),
+            let conflict = judge_step::unchanged_conflict(
+                judge_step::Shown {
+                    registry: registry_changed.map(|at| at.0),
+                    wholesale: changes.wholesale.map(|at| at.0),
+                    redacted: changes.redacted.map(|at| at.0),
+                    images: &changes.images,
+                    expiring: &changes.expiring,
+                    stored: &stored,
+                },
+                since.0, predecessor.0, |(at, _)| at.0, |(_, row)| selected(row), view.expires(predicate), view.moves(read, predicate),
             ).map_err(|refused| refused.unwrap_or(Refusal::EvidenceUnavailable))?;
-            let observed = judge_step::Observed {
-                registry: registry_changed.map(|at| at.0),
-                wholesale: changes.wholesale.map(|at| at.0),
-                redacted: changes.redacted.map(|at| at.0),
-                image,
-                expired: view.expired_since(changes, predicate)?,
-                moved: view.moved_since(read, predicate)?,
-            };
             if changes.redacted.is_some_and(|at| since < at) {
                 view.visibility.require(view.view.label_column(&predicate.table).is_some(), None)
                     .map_err(|_| Refusal::ProtectedRowUnreadable)?;
             }
             // The erased image can no longer show whether a row filter selected it, so a filtered guard conflicts too.
-            Ok(observed.first_conflict(since.0, predecessor.0).map(Version))
+            Ok(conflict.map(Version))
         }
         Guard::Global { record, generation } => {
             if view.view.global_generation(record) != Some(*generation) {

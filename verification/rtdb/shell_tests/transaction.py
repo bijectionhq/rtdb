@@ -3162,11 +3162,11 @@ class TransactionShellTests(ShellCase):
               "        self.view.live_row(self.label_column(table), stored)"), ("let stored = self.stored(table, key)?;\n"
                                                                                     "        Ok(stored)")),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
-             "expired: view.expired_since(changes, predicate)?,", "expired: false,"),
+             "expiring: &changes.expiring,", "expiring: &[],"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
              "redacted: changes.redacted.map(|at| at.0),", "redacted: None,"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
-             "Ok(observed.first_conflict(since.0, predecessor.0).map(Version))",
+             "Ok(conflict.map(Version))",
              "Ok(None)"),
             ("a row the predicate matches that has expired by the commit went absent since the basis",
              "Ok(!row.live_at(self.time) && selected(row)?)", "Ok(row.live_at(self.time) && selected(row)?)"),

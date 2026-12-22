@@ -19,5 +19,26 @@
     "find": "at matches Some(change) ==> change <= since",
     "replace": "at matches Some(change) ==> change <= since + 1",
     "theorem": "link_none_after"
+  },
+  {
+    "name": "a_version_ends_after_its_last_instant",
+    "file": "rust/crates/typed/src/filter/instants.rs",
+    "find": "to matches Some(end) ==> at < end",
+    "replace": "to matches Some(end) ==> at <= end",
+    "theorem": "link_shown"
+  },
+  {
+    "name": "a_window_may_stop_at_the_commit",
+    "file": "rust/crates/typed/src/filter/instants.rs",
+    "find": "until matches Some(end) ==> commit < end }",
+    "replace": "until matches Some(end) ==> commit <= end }",
+    "theorem": "link_reaches"
+  },
+  {
+    "name": "only_an_ended_version_crossed",
+    "file": "rust/crates/typed/src/filter/instants.rs",
+    "find": "||| !shown(from, to, present) && shown(from, to, commit)",
+    "replace": "||| shown(from, to, present) && !shown(from, to, commit)",
+    "theorem": "link_crossed"
   }
 ]

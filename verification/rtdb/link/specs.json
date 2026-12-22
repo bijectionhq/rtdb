@@ -142,7 +142,14 @@
     },
     "rust/crates/typed/src/judge/judge_step.rs": {
       "none_after": "RTDB.Transaction.UnchangedAnswer.NoneAfter",
-      "saw_nothing": "RTDB.Transaction.UnchangedAnswer.SawNothing"
+      "saw_nothing": "RTDB.Transaction.UnchangedAnswer.SawNothing",
+      "none_picked": "RTDB.Transaction.GuardAnswers.NonePicked"
+    },
+    "rust/crates/typed/src/filter/instants.rs": {
+      "shown": "RTDB.Transaction.GuardAnswers.shown",
+      "meets": "RTDB.Transaction.GuardAnswers.meets",
+      "reaches": "RTDB.Transaction.GuardAnswers.reaches",
+      "crossed": "RTDB.Transaction.GuardAnswers.crossed"
     }
   },
   "feed_delivery": {

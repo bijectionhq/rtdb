@@ -5,11 +5,11 @@
 // time from the caller's assignment (`SubmitJudge::judge_at`'s closure; the writer's witnessed grant over
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
-    any_matches, first_change, none_after, Observed,
     GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowViolation,
     agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, follows, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
+use crate::instants::{held_versions_meet, moved, overlaps, shown, through};
 use std::collections::BTreeMap;
 use vstd::{prelude::*, std_specs::{btree::btree_map_wf, cmp::PartialEqSpec}};
 
@@ -346,39 +346,22 @@ pub fn a_retired_basis_is_never_passed_over(checks: &[GuardCheck], guard: usize,
     assert(!(folded matches Err(GuardRefusal::AssertFailed { .. })));
 }
 
-// An `unchanged` guard that finds no conflict: no selected image changed after its basis, no selected row of the basis
-// expired, none entered or left the present, no erase removed a selected image and the table was not changed whole.
-pub fn an_unchanged_guard_without_conflict_saw_no_change<T, E, R, At, Selects, Expires, Moves>(
-    images: &[T], positions: Ghost<Seq<u64>>, expiring: &[R], stored: &[R], since: u64, predecessor: u64,
-    registry: Option<u64>, wholesale: Option<u64>, redacted: Option<u64>,
-    at: At, selects: Selects, expires: Expires, moves: Moves,
-) -> (out: Option<Option<u64>>)
-    where
-        At: Fn(&T) -> u64, Selects: Fn(&T) -> Result<bool, E>,
-        Expires: Fn(&R) -> Result<bool, E>, Moves: Fn(&R) -> Result<bool, E>,
-    requires
-        positions@.len() == images@.len(),
-        forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_requires(at, (&images@[i],)),
-        forall|i: int, reply: u64| 0 <= i < images@.len() && #[trigger] call_ensures(at, (&images@[i],), reply)
-            ==> reply == positions@[i],
-        forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_requires(selects, (&images@[i],)),
-        forall|i: int| 0 <= i < expiring@.len() ==> #[trigger] call_requires(expires, (&expiring@[i],)),
-        forall|i: int| 0 <= i < stored@.len() ==> #[trigger] call_requires(moves, (&stored@[i],)),
+// What the two questions of the judge say of one version's valid time. A changed version that does not meet the window from
+// the read's present through the commit was in neither answer, and a stored one that did not cross is in both or in none.
+pub fn a_version_the_judge_passed_answers_the_same(
+    from: i64, to: Option<i64>, present: i64, commit: i64,
+) -> (out: (bool, bool))
+    requires present <= commit,
     ensures
-        out == Some(None::<u64>) ==> {
-            &&& since <= predecessor
-            &&& forall|i: int| 0 <= i < images@.len() ==> (#[trigger] positions@[i]) <= predecessor
-                && (since < positions@[i] ==> call_ensures(selects, (&images@[i],), Ok::<bool, E>(false)))
-            &&& forall|i: int| 0 <= i < expiring@.len() ==> #[trigger] call_ensures(expires, (&expiring@[i],), Ok::<bool, E>(false))
-            &&& forall|i: int| 0 <= i < stored@.len() ==> #[trigger] call_ensures(moves, (&stored@[i],), Ok::<bool, E>(false))
-            &&& registry is None && none_after(wholesale, since) && none_after(redacted, since)
-        },
+        !out.0 ==> !shown(from, to, present) && !shown(from, to, commit),
+        !out.1 ==> shown(from, to, present) == shown(from, to, commit),
 {
-    if check_unchanged_basis(predecessor, since).is_err() { return None; }
-    let image = match first_change(images, since, predecessor, at, selects, positions) { Ok(image) => image, Err(_) => return None };
-    let expired = match any_matches(expiring, expires) { Ok(expired) => expired, Err(_) => return None };
-    let moved = match any_matches(stored, moves) { Ok(moved) => moved, Err(_) => return None };
-    Some(Observed { registry, wholesale, redacted, image, expired, moved }.first_conflict(since, predecessor))
+    let until = through(present, commit);
+    let met = overlaps(from, to, present, until);
+    proof {
+        if shown(from, to, present) || shown(from, to, commit) { held_versions_meet(from, to, present, commit, until); }
+    }
+    (met, moved(from, to, present, commit))
 }
 
 // A batch is admitted only when every guard judged at its predecessor found no conflict there.
