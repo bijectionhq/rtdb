@@ -1,4 +1,5 @@
 import RTDB.Query.Relational
+import RTDB.Query.OuterJoin
 
 set_option autoImplicit false
 
@@ -110,6 +111,36 @@ theorem inner_join_keys_present {L R : Type} (left : L → Option α) (right : R
     cases hr : right pair.2 with
     | none => rw [hl, hr] at admitted; cases admitted
     | some b => exact ⟨rfl, rfl⟩
+
+/-! ### Outer joins on keys
+
+A join matches through its ON predicate's three-valued semantics, whatever its kind (spec `sql.allium`: NULL stays
+apart). A key written `=` is `keyEq .unknown`, which never pairs NULL with NULL; only `IS NOT DISTINCT FROM` is
+`keyEq .equal`. So a left join on `=` keys extends a left row whose key is absent with NULL, once
+(`left_join_absent_key_extended`). The rule that took NULL equal to NULL because the join preserves its probe side
+pairs such a row with every right row whose key is absent instead (`null_safe_pairs_absent_keys`), so the kind of the
+join cannot choose the null rule. Rust: every `BatchJoin` hash key is an `=` of the ON clause
+(`join_key::project_keys`), compared under `NullEquality::Unknown` in every join kind, and a NULL probe key finds no
+build row. -/
+
+/-- A left join on `=` keys extends a row whose key is absent with NULL, once, whatever the right side holds. -/
+theorem left_join_absent_key_extended {L R : Type} (left : L → Option α) (right : R → Option α) (row : L)
+    (absent : left row = none) (rs : List R) :
+    RTDB.Query.OuterJoin.matchFor (fun l r => keyEq order .unknown (left l) (right r)) row rs = [none] := by
+  apply RTDB.Query.OuterJoin.unmatched_left_row_is_null_extended
+  intro item _
+  show RTDB.Query.OuterJoin.accepts (keyEq order .unknown (left row) (right item)) = false
+  rw [keyEq_unknown, absent]
+  rfl
+
+/-- Taking NULL equal to NULL instead pairs an absent left key with an absent right key. -/
+theorem null_safe_pairs_absent_keys {L R : Type} (left : L → Option α) (right : R → Option α) (row : L) (r : R)
+    (absentLeft : left row = none) (absentRight : right r = none) :
+    RTDB.Query.OuterJoin.matchFor (fun l r => keyEq order .equal (left l) (right r)) row [r] = [some r] := by
+  have pairs : RTDB.Query.OuterJoin.accepts (keyEq order .equal (left row) (right r)) = true := by
+    rw [absentLeft, absentRight]
+    rfl
+  simp [RTDB.Query.OuterJoin.matchFor, List.filter_cons, pairs]
 
 end Keys
 

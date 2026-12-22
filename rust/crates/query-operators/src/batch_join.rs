@@ -941,12 +941,14 @@ impl Spec {
     }
 
     /// The truth of a residual join's equality keys for a pair: the conjunction of each key's equality (`truth::and`),
-    /// with an absent key decided by the join's null rule (`truth::absent_equality`). It stops at the first unequal key.
+    /// with an absent key unknown (`truth::absent_equality` under `NullEquality::Unknown`) whatever the join kind, since
+    /// every hash key is an `=` of the ON clause (Lean `Operators.left_join_absent_key_extended`). It stops at the first
+    /// unequal key.
     fn residual_keys(&self, build: &ColumnBatch, build_row: usize, probe: &ColumnBatch, probe_row: usize,
         probe_key: Option<&Key<'_>>, equality: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
         let memory = self.work.memory();
-        let nulls = self.key_null_equality();
+        let nulls = NullEquality::Unknown;
         let mut keys = Some(true);
         for (index, ((&left, &right), &build_first)) in self.build_keys.iter().zip(&self.probe_keys).zip(&self.order).enumerate() {
             let (left, right) = (&build.columns[left], &probe.columns[right]);
@@ -1447,9 +1449,7 @@ impl Spec {
         let context = self.work.as_ref();
         let memory = context.memory();
         let preserves_probe = self.preserves_probe();
-        let nulls_match = self.key_null_equality() == NullEquality::Equal;
         let is_single = self.kind == JoinKind::Single;
-        let null_match = if nulls_match { prim.lookup_null() } else { None };
 
         if self.morsel_config.should_parallelize(probe.len) {
             let widths = self.widths;
@@ -1494,14 +1494,14 @@ impl Spec {
                         BoundProbeCol::AllNull => {
                             for row in range.start..range.end {
                                 work.check_cancelled_at(row)?;
-                                handle_found(row, null_match, &mut build, &mut runs)?;
+                                handle_found(row, None, &mut build, &mut runs)?;
                             }
                         }
                         BoundProbeCol::I64(vals, nulls) => {
                             for row in range.start..range.end {
                                 work.check_cancelled_at(row)?;
                                 if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    handle_found(row, null_match, &mut build, &mut runs)?;
+                                    handle_found(row, None, &mut build, &mut runs)?;
                                 } else {
                                     handle_found(row, prim.lookup_i64(vals[row]), &mut build, &mut runs)?;
                                 }
@@ -1512,7 +1512,7 @@ impl Spec {
                             for row in range.start..range.end {
                                 work.check_cancelled_at(row)?;
                                 if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    handle_found(row, null_match, &mut build, &mut runs)?;
+                                    handle_found(row, None, &mut build, &mut runs)?;
                                 } else {
                                     let found = prim.lookup_bytes(arr.value(row).as_bytes(), build_batches);
                                     handle_found(row, found, &mut build, &mut runs)?;
@@ -1524,7 +1524,7 @@ impl Spec {
                             for row in range.start..range.end {
                                 work.check_cancelled_at(row)?;
                                 if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    handle_found(row, null_match, &mut build, &mut runs)?;
+                                    handle_found(row, None, &mut build, &mut runs)?;
                                 } else {
                                     let found = prim.lookup_bytes(arr.value(row), build_batches);
                                     handle_found(row, found, &mut build, &mut runs)?;
@@ -1568,14 +1568,14 @@ impl Spec {
             BoundProbeCol::AllNull => {
                 for row in 0..probe.len {
                     context.check_cancelled_at(row)?;
-                    handle_found(row, null_match, &mut build, &mut runs, unmatched)?;
+                    handle_found(row, None, &mut build, &mut runs, unmatched)?;
                 }
             }
             BoundProbeCol::I64(vals, nulls) => {
                 for (row, &val) in vals.iter().enumerate() {
                     context.check_cancelled_at(row)?;
                     if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_found(row, null_match, &mut build, &mut runs, unmatched)?;
+                        handle_found(row, None, &mut build, &mut runs, unmatched)?;
                     } else {
                         handle_found(row, prim.lookup_i64(val), &mut build, &mut runs, unmatched)?;
                     }
@@ -1586,7 +1586,7 @@ impl Spec {
                 for row in 0..probe.len {
                     context.check_cancelled_at(row)?;
                     if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_found(row, null_match, &mut build, &mut runs, unmatched)?;
+                        handle_found(row, None, &mut build, &mut runs, unmatched)?;
                     } else {
                         let found = prim.lookup_bytes(arr.value(row).as_bytes(), build_batches);
                         handle_found(row, found, &mut build, &mut runs, unmatched)?;
@@ -1598,7 +1598,7 @@ impl Spec {
                 for row in 0..probe.len {
                     context.check_cancelled_at(row)?;
                     if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_found(row, null_match, &mut build, &mut runs, unmatched)?;
+                        handle_found(row, None, &mut build, &mut runs, unmatched)?;
                     } else {
                         let found = prim.lookup_bytes(arr.value(row), build_batches);
                         handle_found(row, found, &mut build, &mut runs, unmatched)?;
@@ -1613,15 +1613,11 @@ impl Spec {
         .map(|b| b.into_iter().collect())
     }
 
-    fn key_null_equality(&self) -> NullEquality {
-        if self.preserves_probe() { NullEquality::Equal } else { NullEquality::Unknown }
-    }
-
     fn equal_keys(&self, build: &Key<'_>, probe: &Key<'_>, equality: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<bool> {
         let mut equal = Some(true);
         for (index, build_first) in self.order.iter().enumerate() {
             let (left, right) = if *build_first { (build, probe) } else { (probe, build) };
-            equal = rtdb_value::truth::and(equal, left.equal_at(right, index, self.key_null_equality(), self.work.as_ref(), equality)?);
+            equal = rtdb_value::truth::and(equal, left.equal_at(right, index, NullEquality::Unknown, self.work.as_ref(), equality)?);
             if equal == Some(false) {
                 break;
             }

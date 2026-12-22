@@ -104,6 +104,7 @@
 -- One equality and one order of values serve every SQL comparison: filters, IN, BETWEEN, join keys and residuals, sorts, MIN, MAX, window order and page exclusion.
 -- NaN is the greatest number and equals itself, and every NaN bit pattern is one value.
 -- NULL stays apart: it makes a comparison unknown, and only a group, a set operation or a window partition puts two NULLs together.
+-- A join key written `=` never pairs a NULL with a NULL, in an outer join as in an inner one; only `IS NOT DISTINCT FROM` does.
 -- GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates put two values together when SQL equality does and both are of one kind.
 -- A timestamp with a time zone is of another kind than a local timestamp or a date, at any depth inside a value.
 -- The groups of a column that mixes the kinds therefore do not depend on row order, batches, spilling or partitions.

@@ -232,7 +232,7 @@ async fn an_empty_probe_batch_prepares_residual_metadata() {
 }
 
 #[tokio::test]
-async fn left_outer_build_statistics_change_null_key_comparison_like_reference() {
+async fn left_join_on_equal_keys_never_pairs_null_keys_whichever_side_is_built() {
     let execution = execution(1,100);
     let left = table(0,&[Value::Null]);let right = table(1,&[Value::Null]);
     let tied = join(Arc::clone(&left),Arc::clone(&right),JoinKind::Left,Some(equal(&left,&right)));
@@ -242,7 +242,7 @@ async fn left_outer_build_statistics_change_null_key_comparison_like_reference()
     assert_eq!(collect(open(flipped,&execution).await).await,[vec![vec![Value::Null,Value::Null]]]);
     let left = table(0,&[Value::Null,Value::Null]);let right = table(1,&[Value::Null,Value::Null]);
     let tied = join(Arc::clone(&left),Arc::clone(&right),JoinKind::Left,Some(equal(&left,&right)));
-    assert_eq!(collect(open(tied,&execution).await).await,[vec![vec![Value::Null,Value::Null];4]]);
+    assert_eq!(collect(open(tied,&execution).await).await,[vec![vec![Value::Null,Value::Null];2]]);
 }
 
 #[tokio::test]
