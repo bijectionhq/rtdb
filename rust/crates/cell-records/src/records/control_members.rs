@@ -18,6 +18,8 @@ struct ControlLease {
     #[serde(serialize_with = "encode_registration", deserialize_with = "decode_registration")]
     registration: Tag,
     instance: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revision: Option<String>,
     #[serde(deserialize_with = "decode_endpoint")]
     addr: String,
     zone: String,
@@ -76,6 +78,7 @@ impl ControlLease {
         MemberRecord {
             node: node.clone(),
             instance: self.instance,
+            revision: self.revision.clone(),
             zone: self.zone.clone(),
             role: MemberRole::Control {
                 addr: self.addr.clone(),
@@ -94,6 +97,12 @@ pub struct ControlRoster {
 }
 
 impl ControlRoster {
+    /// Every replica the roster still holds, its lease expired or not. The next roster write drops the expired ones,
+    /// so a replica missing here may still run.
+    pub fn members(&self) -> impl Iterator<Item = MemberRecord> + '_ {
+        self.members.0.iter().map(|(node, lease)| lease.member(node))
+    }
+
     pub fn live(self, now: Millis) -> impl Iterator<Item = Tagged<MemberRecord>> {
         self.members.0.into_iter().filter_map(move |(node, lease)| {
             (lease.expires_at_millis > now).then(|| Tagged {
@@ -190,6 +199,7 @@ impl MemberStanding<'_> {
         let lease = ControlLease {
             registration: registration.clone(),
             instance: member.instance,
+            revision: member.revision.clone(),
             addr: addr.clone(),
             zone: member.zone.clone(),
             expires_at_millis: member.expires_at_millis,
@@ -259,6 +269,7 @@ mod tests {
         let lease = ControlLease {
             registration: Tag("first".into()),
             instance: Uuid::nil(),
+            revision: None,
             addr: "[::1]:7000".into(),
             zone: "zone".into(),
             expires_at_millis: 100,
@@ -294,6 +305,7 @@ mod tests {
         let mut record = MemberRecord {
             node: node.clone(),
             instance: Uuid::from_u128(1),
+            revision: None,
             zone: "control".into(),
             role: MemberRole::Control {
                 addr: "[::1]:7000".into(),
@@ -387,6 +399,7 @@ mod tests {
             let record = MemberRecord {
                 node: node.clone(),
                 instance: Uuid::from_u128(index + 1),
+                revision: None,
                 zone: "control".into(),
                 role: MemberRole::Control {
                     addr: "[::1]:7000".into(),

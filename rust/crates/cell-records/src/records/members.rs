@@ -104,13 +104,16 @@ impl MemberRole {
 
 /// Self-owned member record keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
 ///
-/// `node`, `instance`, `zone` and `role` are what the member advertises, and change rarely; `expires_at_millis` and
+/// `node`, `instance`, `revision`, `zone` and `role` are what the member advertises, and change rarely; `expires_at_millis` and
 /// `utilization` and `writer_append_capacity` are its lease and load, and can change with every renewal.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberRecord {
     pub node: NodeId,
     pub instance: Uuid,
+    /// The RTDB commit compiled into the process, absent when its build did not supply one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
     pub zone: String,
     pub role: MemberRole,
     pub expires_at_millis: i64,
@@ -279,7 +282,10 @@ impl MemberRecord {
 impl MemberRecord {
     /// What this member advertises, as the membership log carries it.
     pub fn advert(&self) -> MemberAdvert {
-        MemberAdvert { node: self.node.clone(), instance: self.instance, zone: self.zone.clone(), role: self.role.clone() }
+        MemberAdvert {
+            node: self.node.clone(), instance: self.instance, revision: self.revision.clone(),
+            zone: self.zone.clone(), role: self.role.clone(),
+        }
     }
 
     /// This member's lease and load, as the membership summary carries it.
@@ -298,6 +304,7 @@ impl MemberRecord {
         Self {
             node: advert.node.clone(),
             instance: advert.instance,
+            revision: advert.revision.clone(),
             zone: advert.zone.clone(),
             role: advert.role.clone(),
             expires_at_millis: lease.expires_at_millis,
@@ -308,12 +315,14 @@ impl MemberRecord {
     }
 }
 
-/// What a member advertises: its identity, zone and role. Changes rarely; the membership log carries it.
+/// What a member advertises: its identity, build, zone and role. Changes rarely; the membership log carries it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberAdvert {
     pub node: NodeId,
     pub instance: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
     pub zone: String,
     pub role: MemberRole,
 }

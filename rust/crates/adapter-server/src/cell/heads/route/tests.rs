@@ -1286,6 +1286,7 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     let node = MemberRecord {
         node: rtdb_store::register::NodeId::new("node-1"),
         instance: Uuid::nil(),
+        revision: None,
         zone: "a".into(),
         role: MemberRole::Node {
             writer_key: [7; 32], addr: "[::1]:1".into(), client: None, serves_cache: false, cache: None,

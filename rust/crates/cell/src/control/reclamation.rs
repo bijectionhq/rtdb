@@ -646,6 +646,7 @@ mod tests {
                 let member = MemberRecord {
                     node: NodeId::new(format!("node-{}", pool.as_str())),
                     instance: crate::fresh_uuid(self.effects.entropy().as_ref()).unwrap(),
+                    revision: None,
                     zone: "zone-a".into(),
                     role: MemberRole::Node {
                         writer_key: [1; 32],

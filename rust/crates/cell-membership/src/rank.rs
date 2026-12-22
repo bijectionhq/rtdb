@@ -80,6 +80,7 @@ mod tests {
         Candidate::of(MemberRecord {
             node: NodeId::new(node),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0; 32],

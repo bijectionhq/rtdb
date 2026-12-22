@@ -13,6 +13,7 @@ mod arguments;
 mod provenance;
 mod grant_root;
 mod store_admission;
+mod members;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -99,6 +100,10 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let reply = operator_dialer(&arguments, &effects).await?
                 .request_admin(arguments.required("control")?, request).await?;
             print(&reply)
+        }
+        "members" => {
+            let dialer = operator_dialer(&arguments, &effects).await?;
+            print(&members::read(&dialer, arguments.required("control")?).await?)
         }
         "move" => {
             let to = arguments.optional("to").map(str::to_owned);

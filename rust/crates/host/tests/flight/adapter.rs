@@ -1742,6 +1742,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let write_member = |identity: &NodeIdentity, role| MemberRecord {
         node: NodeId::new(identity.node().to_string()),
         instance: uuid::Uuid::new_v4(),
+        revision: None,
         zone: "zone-a".into(),
         role,
         expires_at_millis: wall.now().as_millis() + 60_000,

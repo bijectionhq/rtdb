@@ -22,6 +22,7 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
         let member = MemberRecord {
             node,
             instance: Default::default(),
+            revision: None,
             zone: "z".into(),
             role: MemberRole::Worker {
                 addr: "[fd00::1]:1".into(), serves_cache: false, cache: None,
@@ -248,6 +249,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
     let node = MemberRecord {
         node: NodeId::new("n1"),
         instance: Uuid::from_u128(1),
+        revision: None,
         zone: "z1".into(),
         role: MemberRole::Node {
             writer_key: [1; 32],
@@ -274,6 +276,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
     let worker = MemberRecord {
         node: NodeId::new("w1"),
         instance: Uuid::from_u128(2),
+        revision: None,
         zone: "z1".into(),
         role: MemberRole::Worker {
             addr: "[fd00::2]:1".into(),
@@ -290,6 +293,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
     let control = MemberRecord {
         node: NodeId::new("c1"),
         instance: Uuid::from_u128(3),
+        revision: None,
         zone: "z1".into(),
         role: MemberRole::Control { addr: "[fd00::3]:1".into() },
         expires_at_millis: 100,
@@ -346,6 +350,7 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
     let record = MemberRecord {
         node: node.clone(),
         instance: Uuid::from_u128(9),
+        revision: None,
         zone: "z1".into(),
         role: MemberRole::Node {
             writer_key: [9; 32],
@@ -386,6 +391,7 @@ async fn a_membership_checkpoint_reads_back_from_its_shards_and_retires_below_it
         .map(|index| MemberAdvert {
             node: NodeId::new(format!("n{index}")),
             instance: Uuid::from_u128(index),
+            revision: None,
             zone: "z1".into(),
             role: MemberRole::Worker {
                 addr: "[fd00::1]:7000".into(), serves_cache: false, cache: None,
@@ -427,6 +433,7 @@ async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads
         let record = MemberRecord {
             node: node.clone(),
             instance: Uuid::from_u128(index as u128),
+            revision: None,
             zone: "z1".into(),
             role: MemberRole::Worker {
                 addr: "[fd00::1]:7000".into(), serves_cache: false, cache: None,
@@ -476,7 +483,7 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
             let node = node_at(index);
             let key = records.member_key(&pool, &node).unwrap();
             let member = MemberRecord {
-                node, instance: Uuid::nil(), zone: "z".into(),
+                node, instance: Uuid::nil(), revision: None, zone: "z".into(),
                 role: MemberRole::Node {
                     writer_key: [if index == last { 9 } else { 1 }; 32],
                     addr: "[::1]:7000".into(), client: None, serves_cache: false, cache: None,
@@ -553,7 +560,7 @@ fn a_node_advertises_its_client_address_as_a_checked_member_endpoint() {
         cache: None, schemas: Default::default(), draining: false,
     };
     let record = |client| MemberRecord {
-        node: NodeId::new("n1"), instance: Uuid::from_u128(1), zone: "z1".into(), role: role(client),
+        node: NodeId::new("n1"), instance: Uuid::from_u128(1), revision: None, zone: "z1".into(), role: role(client),
         expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
     };
     assert_eq!(record(Some("[fd00::1]:6543")).client(), Some("[fd00::1]:6543"));

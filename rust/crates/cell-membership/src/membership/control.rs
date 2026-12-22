@@ -98,7 +98,7 @@ mod tests {
         let node = NodeId::new(Uuid::from_u128(1).to_string());
         let standing = records.member_standing(&pool, &node);
         let mut record = MemberRecord {
-            node: node.clone(), instance: Uuid::from_u128(2), zone: "control".into(),
+            node: node.clone(), instance: Uuid::from_u128(2), revision: None, zone: "control".into(),
             role: MemberRole::Control { addr: "[::1]:7000".into() },
             expires_at_millis: 20, utilization: 0.0, writer_append_capacity: None, placement_load: None,
         };

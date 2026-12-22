@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell_records::extension::ExtensionPayload;
+pub use rtdb_cell_membership::membership::PoolPopulation;
 
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +94,11 @@ pub enum Request {
     /// The pool-signer entry of `pool`'s current grant root set, which verifies the pool's signed births, restore
     /// markers and purge receipts. `name` is the database the operator binds under it; the answer echoes it.
     PoolSigner { name: String, pool: Pool },
+    /// The processes advertised in `pool` with the build each states, or the Cell's pools when none is named.
+    Members {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pool: Option<Pool>,
+    },
     /// A critical operation interpreted by the installed operator extension.
     Extension(ExtensionPayload),
 }
@@ -101,7 +107,7 @@ impl Request {
     pub(crate) fn mutates(&self) -> bool {
         match self {
             Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
-            | Self::ReadStaleWorkBound { .. } => false,
+            | Self::ReadStaleWorkBound { .. } | Self::Members { .. } => false,
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
@@ -147,6 +153,9 @@ pub enum Reply {
     },
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.
     PoolSigner { name: String, pool_signer: PublishedPoolSigner },
+    /// The control pool and every data pool of the Cell that holds or has published members.
+    MemberPools { cell: String, pools: Vec<Pool> },
+    Members(PoolPopulation),
     Extension(ExtensionPayload),
 }
 
@@ -236,6 +245,10 @@ mod tests {
         assert_eq!(bitemporal, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: Some(100), valid_time_micros: Some(250), window_secs: None });
         let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
+        let request: Request = serde_json::from_str(r#"{"operation":"members"}"#).unwrap();
+        assert_eq!(request, Request::Members { pool: None });
+        let request: Request = serde_json::from_str(r#"{"operation":"members","pool":"p"}"#).unwrap();
+        assert_eq!(request, Request::Members { pool: Some(Pool::new("p")) });
     }
 
     #[test]

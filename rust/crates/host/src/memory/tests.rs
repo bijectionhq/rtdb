@@ -168,7 +168,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
     let node = NodeId::new(member.node().to_string());
     let key = records.member_key(&pool, &node).unwrap();
     let advertisement = MemberRecord {
-        node, instance: Default::default(), zone: "a".into(),
+        node, instance: Default::default(), revision: None, zone: "a".into(),
         role: MemberRole::Node { writer_key: member.key().digest(), addr: "[::1]:7000".into(), client: None, serves_cache: false,
             cache: None, schemas: Default::default(), draining: false },
         expires_at_millis: now.as_millis() + 60_000, utilization: 0.0,
@@ -1359,6 +1359,14 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     assert!(!records.binding(&cell, db).await.unwrap().unwrap().access.admits(Some(TenantMember::Local { subject: "kernel", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
     assert_eq!(operator.request_admin(&address, Request::ReadStaleWorkBound { founder: db }).await.unwrap(),
         Reply::StaleWorkBound { founder: db, revision, bound_micros: None });
+
+    let Reply::MemberPools { cell: listed, pools } = operator.request_admin(&address, Request::Members { pool: None }).await.unwrap()
+        else { panic!("expected the Cell's pools") };
+    assert_eq!((listed.as_str(), pools), (MEMORY_CELL, vec![Pool::new(rtdb_identity::CONTROL_POOL), pool.clone()]));
+    let Reply::Members(members) = operator.request_admin(&address, Request::Members { pool: Some(pool.clone()) }).await.unwrap()
+        else { panic!("expected the pool's members") };
+    assert!(members.complete && members.unread.is_empty());
+    assert!(members.members.iter().any(|member| member.role == rtdb_cell_membership::membership::AdvertisedRole::Node));
 
     let client_address = serving.client.as_ref().unwrap();
     let (_, _, tls) = hosted_cell_client(&media, client_address, pool.as_str()).await;

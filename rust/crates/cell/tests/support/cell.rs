@@ -917,6 +917,7 @@ pub async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDig
     let record = MemberRecord {
         node: node.clone(),
         instance: Default::default(),
+        revision: None,
         zone: "a".into(),
         role: MemberRole::Node {
             writer_key: me,

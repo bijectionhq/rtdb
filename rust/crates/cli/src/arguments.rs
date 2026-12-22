@@ -12,6 +12,7 @@ pub(crate) const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb --build-info\n\
        rtdb run --config FILE [--ready-file FILE] [--parent-stdin]\n\
        rtdb admin OPERATOR --control ADDR --request JSON\n\
+       rtdb members OPERATOR --control ADDR\n\
        rtdb move OPERATOR --control ADDR --pool POOL --node UUID --db-id UUID [--to NODE-ID]\n\
        rtdb drain OPERATOR --control ADDR --pool POOL --node UUID\n\
        rtdb grant-root show OPERATOR --control ADDR\n\
@@ -46,7 +47,9 @@ OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the i
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
-resolve, restore_points or pool_signer (pool); see `admin::Request`.\n\
+resolve, restore_points, pool_signer (pool) or members (pool); see `admin::Request`.\n\
+members prints every process advertised in the Cell's pools with the RTDB commit it was built from, as one JSON object.\n\
+A process whose lease lapsed is listed, because it may still run. One that is missing is not known to have stopped.\n\
 read_stale_work_bound names a founder database UUID and reads its declaration and revision.\n\
 raise_stale_work_bound names founder, expected_revision, bound_micros and retry_key. The key is a JSON array of 32\n\
 byte values. The first eight encode the big-endian Unix millisecond issue time. The rest are the fixed caller nonce.\n\
@@ -89,6 +92,7 @@ impl Arguments {
             "help" | "--help" | "-h" => (&[], false),
             "run" => (&["config", "ready-file", "parent-stdin"], false),
             "admin" => (&["control", "request"], true),
+            "members" => (&["control"], true),
             "move" => (&["control", "pool", "node", "db-id", "to"], true),
             "drain" => (&["control", "pool", "node"], true),
             "grant-root show" => (&["control"], true),

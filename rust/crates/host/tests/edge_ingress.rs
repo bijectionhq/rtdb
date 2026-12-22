@@ -38,6 +38,7 @@ impl Cluster {
         let record = MemberRecord {
             node: node.clone(),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0; 32],
@@ -226,6 +227,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let mut record = MemberRecord {
         node: member.clone(),
         instance: Default::default(),
+        revision: None,
         zone: "a".into(),
         role: MemberRole::Worker {
             addr: "[::1]:7000".into(),

@@ -383,6 +383,7 @@ mod tests {
             MemberRecord {
                 node: rtdb_store::register::NodeId::new(node(10).to_string()),
                 instance: Uuid::from_u128(10),
+                revision: None,
                 zone: "az-a".into(),
                 role: MemberRole::AnalyticalReader {
                     addr: "reader-1.internal:50051".into(),
@@ -398,6 +399,7 @@ mod tests {
             MemberRecord {
                 node: rtdb_store::register::NodeId::new(node(11).to_string()),
                 instance: Uuid::from_u128(11),
+                revision: None,
                 zone: "az-b".into(),
                 role: MemberRole::AnalyticalReader {
                     addr: "reader-2.internal:50051".into(),
@@ -413,6 +415,7 @@ mod tests {
             MemberRecord {
                 node: rtdb_store::register::NodeId::new(node(12).to_string()),
                 instance: Uuid::from_u128(12),
+                revision: None,
                 zone: "az-a".into(),
                 role: MemberRole::Node {
                     writer_key: [1; 32],
@@ -431,6 +434,7 @@ mod tests {
             MemberRecord {
                 node: rtdb_store::register::NodeId::new(node(13).to_string()),
                 instance: Uuid::from_u128(13),
+                revision: None,
                 zone: "az-a".into(),
                 role: MemberRole::Follower {
                     addr: "follower-1.internal:50051".into(),

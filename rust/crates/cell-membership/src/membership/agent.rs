@@ -234,6 +234,7 @@ impl MembershipAgent {
         MemberRecord {
             node: self.node.clone(),
             instance: self.instance,
+            revision: option_env!("RTDB_REVISION").filter(|revision| !revision.is_empty()).map(str::to_owned),
             zone: self.zone.clone(),
             role,
             expires_at_millis: now_millis.saturating_add(self.config.ttl.as_millis() as i64),
@@ -550,13 +551,15 @@ mod tests {
         ).unwrap();
         agent.renew_once().await;
         let owner = NodeId::new("live-node");
-        assert!(records.read_member(&pool, &owner).await.unwrap().is_some());
+        let advertised = records.read_member(&pool, &owner).await.unwrap().unwrap().value;
+        assert_eq!(advertised.revision.as_deref(), option_env!("RTDB_REVISION").filter(|revision| !revision.is_empty()));
         agent.withdraw().await;
         assert!(records.read_member(&pool, &owner).await.unwrap().is_none());
 
         let live = MemberRecord {
             node: NodeId::new("n1"),
             instance: uuid::Uuid::from_u128(2),
+            revision: None,
             zone: "z1".into(),
             role: MemberRole::Node {
                 writer_key: [3; 32],

@@ -1565,6 +1565,25 @@ impl ControlRecords {
             .collect())
     }
 
+    /// Every data pool that holds a member advertisement or has published a membership summary, so a pool whose first
+    /// member has joined is listed before any refresher has published it.
+    pub async fn member_pools(&self) -> Result<BTreeSet<Pool>> {
+        let directory = |family: ControlFamily| {
+            let decl = family.declaration();
+            format!("{}/{}/{}/", decl.grant_class().as_str(), decl.owner().as_str(), decl.family())
+        };
+        let families = [directory(ControlFamily::Member), directory(ControlFamily::MembershipSummary)];
+        let keys = self.store.list_all("rtdb/pool/").await?;
+        Ok(keys
+            .iter()
+            .filter_map(|key| {
+                let (pool, rest) = key.strip_prefix("rtdb/pool/")?.split_once('/')?;
+                (pool != rtdb_identity::CONTROL_POOL && families.iter().any(|family| rest.starts_with(family.as_str())))
+                    .then(|| Pool::new(pool))
+            })
+            .collect())
+    }
+
     pub fn receipt_key(&self, pool: &Pool, key: &ReceiptKey) -> Result<RegisterKey> {
         let parts = key.suffix();
         ControlFamily::Receipt.key(pool.as_str(), &[&parts[0], &parts[1], &parts[2]])

@@ -602,6 +602,7 @@ mod tests {
         MemberRecord {
             node: MemberNode::new(identity.node().to_string()),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: identity.key().digest(),

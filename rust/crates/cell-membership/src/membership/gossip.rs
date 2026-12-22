@@ -208,6 +208,7 @@ mod tests {
         let target_record = MemberRecord {
             node: rtdb_store::register::NodeId::new(identity.node().to_string()),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: identity.key_digest(),
@@ -292,6 +293,7 @@ mod tests {
         let record = |index: u64| MemberRecord {
             node: rtdb_store::register::NodeId::new(format!("member-{index}")),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Worker {
                 addr: "[::1]:7000".into(), serves_cache: false, cache: None,

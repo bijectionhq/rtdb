@@ -24,6 +24,7 @@ pub(crate) fn operation(request: &Request) -> OperatorOperation {
             OperatorTarget::Quarantine { name: name.clone(), database: Some(*db.0.as_bytes()) },
         Request::Move { name, to_pool } => OperatorTarget::Move { name: name.clone(), to_pool: to_pool.as_str().to_owned() },
         Request::Route { name, pool } => OperatorTarget::Route { name: name.clone(), pool: pool.as_str().to_owned() },
+        Request::Members { pool } => OperatorTarget::Members { pool: pool.as_ref().map(|pool| pool.as_str().to_owned()) },
         Request::PoolSigner { name, pool } => OperatorTarget::PoolSigner { name: name.clone(), pool: pool.as_str().to_owned() },
         Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
     };
@@ -50,6 +51,9 @@ mod tests {
         assert_eq!(operation.effect, OperatorEffect::Write);
         assert_ne!(operation.request, super::operation(&other).request);
         assert_eq!(super::operation(&Request::Resolve { name: "orders".into() }).effect, OperatorEffect::Read);
+        let members = super::operation(&Request::Members { pool: Some(Pool::new("blue")) });
+        assert_eq!(members.target, OperatorTarget::Members { pool: Some("blue".into()) });
+        assert_eq!(members.effect, OperatorEffect::Read);
         let accept = Request::AcceptQuarantine { name: "orders".into(), db: Db(uuid::Uuid::from_u128(9)), seal: vec![1] };
         assert_eq!(super::operation(&accept).target, OperatorTarget::Quarantine {
             name: "orders".into(), database: Some(*uuid::Uuid::from_u128(9).as_bytes()),

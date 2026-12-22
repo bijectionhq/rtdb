@@ -1145,6 +1145,14 @@ impl ControlPlane {
                 let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), &slot);
                 Ok(Reply::PoolSigner { name, pool_signer })
             }
+            Request::Members { pool: None } => {
+                let mut pools = vec![Pool::new(rtdb_identity::CONTROL_POOL)];
+                pools.extend(self.desk.records().member_pools().await?);
+                Ok(Reply::MemberPools { cell: self.control.cell.as_str().to_owned(), pools })
+            }
+            Request::Members { pool: Some(pool) } => Ok(Reply::Members(
+                Membership::population(self.desk.records(), &pool, self.wall.as_ref()).await?,
+            )),
             Request::RestorePoints { name } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;

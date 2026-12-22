@@ -40,6 +40,8 @@ pub mod agent;
 mod control;
 pub use control::{ControlMember, ControlQuery, ControlRank};
 mod gossip;
+mod population;
+pub use population::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
 pub mod renew_step;
 pub mod snapshot_step;
 pub use gossip::{MembershipClient, serve_gossip};
@@ -1449,6 +1451,7 @@ mod tests {
         MemberRecord {
             node: NodeId::new(node),
             instance: Default::default(),
+            revision: None,
             zone: "z".into(),
             role: MemberRole::Follower { addr: format!("{node}:1"), cache: None, schemas: Default::default(), draining },
             expires_at_millis: expires_at,
@@ -1528,6 +1531,7 @@ mod tests {
         let node = MemberRecord {
             node: NodeId::new("writer"),
             instance: Default::default(),
+            revision: None,
             zone: "z".into(),
             role: MemberRole::Node {
                 writer_key: [1; 32], addr: "writer:1".into(), client: None, serves_cache: false, cache: None, schemas: Default::default(),
@@ -1577,6 +1581,7 @@ mod tests {
         MemberRecord {
             node: NodeId::new(node),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0xaa; 32],
@@ -2129,6 +2134,7 @@ mod tests {
         let worker = |draining| MemberRecord {
             node: node.clone(),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Worker {
                 addr: "localhost:1".into(),
@@ -2162,6 +2168,7 @@ mod tests {
         let node = |n, expires_at_millis| MemberRecord {
             node: NodeId::new(id(n).to_string()),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [n as u8; 32],
@@ -2197,6 +2204,7 @@ mod tests {
             MemberRecord {
                 node: node.clone(),
                 instance: Default::default(),
+                revision: None,
                 zone: "a".into(),
                 role: MemberRole::Node {
                     writer_key: [0xaa; 32], addr: "localhost:1".into(), client: None, serves_cache: false, cache: None,
@@ -2210,6 +2218,7 @@ mod tests {
             MemberRecord {
                 node: worker,
                 instance: Default::default(),
+                revision: None,
                 zone: "a".into(),
                 role: MemberRole::Worker {
                     addr: "localhost:1".into(), serves_cache: false, cache: None, schemas: Default::default(), draining: true,
@@ -2238,6 +2247,7 @@ mod tests {
         let members = keys.into_iter().enumerate().map(|(index, key)| MemberRecord {
             node: key.node,
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0xaa; 32], addr: "localhost:1".into(), client: None, serves_cache: false, cache: None,
@@ -2305,6 +2315,7 @@ mod tests {
         advertise(&records, &pool, &MemberRecord {
             node: NodeId::new("worker"),
             instance: Default::default(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Worker {
                 addr: "localhost:1".into(), serves_cache: false, cache: None, schemas: Default::default(), draining: false,

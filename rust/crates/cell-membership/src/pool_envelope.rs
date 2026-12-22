@@ -231,6 +231,7 @@ mod tests {
         MemberRecord {
             node: NodeId::new(name),
             instance: uuid::Uuid::nil(),
+            revision: None,
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0; 32], addr: format!("{name}:1"), client: None, serves_cache: false, cache: None,

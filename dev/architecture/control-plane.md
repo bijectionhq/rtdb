@@ -204,7 +204,7 @@ After a failed dispatch dial, Membership may supply a changed address for the sa
 Control sends a fence-recovery frame only after the peer certificate matches the selected advertisement's cell, pool, member role, node and writer key.
 The admitted rebuild shares one monotonic cutoff across Home enumeration, route and membership reads, and recovery peer exchanges.
 If the cutoff interrupts an enrollment page, the rebuild keeps its existing loss admission for the retry under the same rebuild identity.
-A member record splits into its advertisement (`MemberAdvert`: node, instance, zone, role), which enters the log only when it changes, and its lease (`MemberLease`: expiry and utilization), which only the summary carries.
+A member record splits into its advertisement (`MemberAdvert`: node, instance, build revision, zone, role), which enters the log only when it changes, and its lease (`MemberLease`: expiry and utilization), which only the summary carries.
 Every `COMPACT_EVERY` entries the refresher writes a checkpoint at the summary's log version, then retires log entries at or below the previous checkpoint and checkpoints older than it, so a reader of the previous summary still finds what it names.
 A reader whose log version is at or above the summary's log floor catches up from the log; an older one reads the checkpoint and the entries after it.
 Gossip ships a follower the summary and the log entries after the log version it holds; a follower older than its peer's retained log reads the checkpoint from storage, so no exchange carries a whole membership.
@@ -1018,6 +1018,17 @@ For `Move`, `Drain` and `FinishBlock`, the target is a pool and a canonical node
 Control selects the live registration, verifies the dialed peer and rechecks the permit before sending the work.
 The node accepts `rtdb.maintenance.v1.Maintenance/Apply` only from a live Control member on peer ALPN `rtdb-maintenance/1`.
 The operator cannot choose a network address.
+
+The operator JSON request `members` lists the Cell's pools, or reads one pool's population.
+`rtdb members` follows both and prints one JSON object.
+A member states the RTDB commit compiled into its process, and a build without `RTDB_REVISION` states none.
+The population comes from the members' own records, because the published summary drops a member whose lease expired.
+Such a process may still serve, so it is listed as `lapsed`. Only a clean stop removes a data member's record.
+A pool's `membership` is its log version when that stood before and after the read, and 0 otherwise.
+The control roster drops expired replicas at its next write, so the control pool always answers 0.
+A member that is missing is not known to have stopped, and a later one can still join.
+An answer can therefore name a process on an old build, and never decides whether that build may still act.
+The population lists no keeper: the Logkeeper commit linked into RTDB is not the one a keeper runs.
 Drain acknowledges acceptance by the node supervisor, which owns graceful shutdown and its deadline.
 For a flush Control passes the configured account credential and the operator's observed source address to the node.
 The node checks the configured account and database Control grant before resolving the name in its pool.

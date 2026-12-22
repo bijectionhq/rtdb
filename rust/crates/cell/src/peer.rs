@@ -1093,7 +1093,7 @@ mod tests {
         let candidate = |pool: &Pool, node: &rtdb_store::register::NodeId, writer_key| {
             let membership = Membership::default();
             let member = MemberRecord {
-                node: node.clone(), instance: Default::default(), zone: "a".into(),
+                node: node.clone(), instance: Default::default(), revision: None, zone: "a".into(),
                 role: MemberRole::Node { writer_key, addr: address.clone(), client: None, serves_cache: false, cache: None,
                     schemas: Default::default(), draining: false },
                 expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
