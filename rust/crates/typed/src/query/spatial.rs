@@ -10,6 +10,7 @@ use rtdb_geometry::{
 };
 use rtdb_index::section::{IndexRead, SignedEntry};
 use rtdb_value::{
+    budget::Fuel,
     coord::Version,
     error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult},
     index_key::{KeyRange, ordered_bytes, successor, skip_ordered_field, split_ordered_place},
@@ -55,7 +56,8 @@ pub struct SpatialProbe<'a> {
     area: Area,
     prefixes: Vec<Vec<Value>>,
     partitions: Vec<String>,
-    inspected: usize,
+    /// One turn for each inspected entry, and for each row a region read keeps under labels.
+    work: Fuel,
     /// The leaves of the current ring not sought by an earlier one.
     leaves: Vec<LeafRange>,
     sought: Vec<LeafRange>,
@@ -84,7 +86,7 @@ impl<'a> SpatialProbe<'a> {
         let shapes = def.column(column).is_some_and(|column| column.ty == ColumnType::Geometry);
         let area = area.prepare()?;
         Ok(Self {
-            query, column, area, prefixes, partitions: projection.partitions, inspected: 0,
+            query, column, area, prefixes, partitions: projection.partitions, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
             leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
         })
     }
@@ -194,9 +196,7 @@ impl<'a> SpatialProbe<'a> {
     /// Spends one unit of a region read's work: an inspected entry, or a kept visible row under labels.
     /// False once the read has spent its bound; the page then ends at its last inspected entry or kept row.
     pub fn spend(&mut self) -> bool {
-        if self.inspected == MAX_SPATIAL_CANDIDATES { return false; }
-        self.inspected += 1;
-        true
+        self.work.burn()
     }
 
     /// The cell of a live row's index entry, where this read seeks it: its partition is one the read fixes and its
@@ -275,8 +275,7 @@ impl<'a> SpatialProbe<'a> {
 
     /// Spends one unit of a distance read's work, which refuses past its bound.
     pub fn charge_candidate(&mut self) -> ReadResult<()> {
-        self.inspected += 1;
-        if self.inspected > MAX_SPATIAL_CANDIDATES {
+        if !self.work.burn() {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)).code(),
                 "The spatial read exceeds its section candidate limit"));
         }

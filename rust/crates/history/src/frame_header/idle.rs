@@ -4,6 +4,7 @@ use logkeeper_contract::{
     IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
     SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
 };
+use rtdb_value::budget::ByteBudget;
 use sha2::{Digest, Sha256};
 
 use super::{Result, malformed, take};
@@ -45,7 +46,7 @@ type Tail = BTreeMap<SegmentId, SegmentHeader>;
 type Digest32 = [u8; 32];
 
 // A digest reference must not let an opening expand beyond the log's append ceiling.
-const MAX_CERTIFICATE_EXPANSION: usize = 4 * 1024 * 1024;
+const MAX_CERTIFICATE_EXPANSION: u64 = 4 * 1024 * 1024;
 
 /// The idle opening carries the authenticated widening floor, each prior segment header,
 /// and each DER certificate once. Rounds follow in position order, naming segments by ID
@@ -76,10 +77,12 @@ pub(super) fn encode(
     }
 
     let mut certificates = BTreeMap::new();
-    let mut remaining = MAX_CERTIFICATE_EXPANSION;
+    let mut expansion = ByteBudget::new(MAX_CERTIFICATE_EXPANSION);
     for stamp in rounds.iter().flat_map(|round| &round.stamps.stamps) {
         for cert in stamp.signature.chain() {
-            remaining = remaining.checked_sub(cert.len()).ok_or_else(malformed)?;
+            if !expansion.spend(cert.len() as u64) {
+                return Err(malformed());
+            }
             certificates.insert(cert_digest(cert), cert);
         }
     }
@@ -146,7 +149,7 @@ pub(super) fn decode(
     }
     let mut older = BTreeSet::new();
     let mut rounds = Vec::new();
-    let mut remaining = MAX_CERTIFICATE_EXPANSION;
+    let mut expansion = ByteBudget::new(MAX_CERTIFICATE_EXPANSION);
     for index in 0..count {
         let through = Lsn(u64::from_be_bytes(take(&mut bytes)?));
         let id = SegmentId(u128::from_be_bytes(take(&mut bytes)?));
@@ -168,7 +171,7 @@ pub(super) fn decode(
             return Err(malformed());
         }
         let stamps = (0..stamp_count)
-            .map(|_| take_stamp(&mut bytes, nonce.unwrap_or(ZERO_NONCE), &mut certificates, &mut remaining))
+            .map(|_| take_stamp(&mut bytes, nonce.unwrap_or(ZERO_NONCE), &mut certificates, &mut expansion))
             .collect::<Result<Vec<_>>>()?;
         rounds.push(IdleRound { through, stamps: Stamps { segment: id, nonce, stamps } });
     }
@@ -199,7 +202,7 @@ fn put_stamp(out: &mut Vec<u8>, stamp: &SignedPosition) -> Result<()> {
 
 fn take_stamp(
     bytes: &mut &[u8], nonce: [u8; 32], certificates: &mut BTreeMap<Digest32, (&[u8], bool)>,
-    remaining: &mut usize,
+    expansion: &mut ByteBudget,
 ) -> Result<SignedPosition> {
     let keeper = KeeperId(u128::from_be_bytes(take(bytes)?));
     let store = StoreIncarnation(u128::from_be_bytes(take(bytes)?));
@@ -212,7 +215,9 @@ fn take_stamp(
     let chain_der = (0..chain_len).map(|_| {
         let digest: Digest32 = take(bytes)?;
         let (certificate, used) = certificates.get_mut(&digest).ok_or_else(malformed)?;
-        *remaining = remaining.checked_sub(certificate.len()).ok_or_else(malformed)?;
+        if !expansion.spend(certificate.len() as u64) {
+            return Err(malformed());
+        }
         *used = true;
         Ok(certificate.to_vec())
     }).collect::<Result<Vec<_>>>()?;

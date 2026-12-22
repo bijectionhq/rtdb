@@ -144,7 +144,7 @@ async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_di
     assert_eq!(seen.entries[0].len(), wanted.get());
     assert_eq!(seen.work.versions, wanted.get() as u64);
     assert_eq!(seen.work.pages, 0);
-    allowance.unread = 0;
+    allowance.live_rows = rtdb_value::budget::Budget::new(0);
     let refused = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
 }

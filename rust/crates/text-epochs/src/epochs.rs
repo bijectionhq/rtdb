@@ -8,7 +8,7 @@ use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, convert::Infallib
 
 use imbl::OrdMap;
 use rtdb_text::score::epoch::within_statistics_band;
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, labels::RowAccess, timestamp::Timestamp};
+use rtdb_value::{budget::Budget, coord::{TimedCut, Version}, error::{Anomaly, Result}, labels::RowAccess, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -51,26 +51,32 @@ pub struct PartitionLimit;
 /// The place-label epochs a whole read may admit: [`MAX_STATISTICS_PARTITIONS`] across every place and every owner of the
 /// read, never per place or per owner (SHARD-v2 ix-stats, R36). One budget is opened per read and spent in place order, so
 /// a read of one database and a read across owners under one pinned cut admit the same partitions.
-#[derive(Clone, Copy, Debug)]
-pub struct PartitionBudget { remaining: usize }
+#[derive(Debug)]
+pub struct PartitionBudget(Budget<Partitions>);
+
+/// Place-label epochs.
+#[derive(Debug)]
+struct Partitions;
 
 impl PartitionBudget {
     /// The budget of a read of `places` places for a reader `access` admits: a reader with more admitted labels than the
     /// budget holds for its places is already past the cap and reads the exact summary.
     pub fn new(access: rtdb_value::labels::RowAccess<'_>, places: usize) -> std::result::Result<Self, PartitionLimit> {
-        let remaining = MAX_STATISTICS_PARTITIONS;
+        let whole = Budget::new(MAX_STATISTICS_PARTITIONS as u64);
         if let rtdb_value::labels::RowAccess::Labels(labels) = access {
             let per_place = labels.iter().filter(|label| !label.is_empty()).count();
-            if per_place.saturating_mul(places) > remaining { return Err(PartitionLimit); }
+            if !whole.admits(per_place.saturating_mul(places) as u64) { return Err(PartitionLimit); }
         }
-        Ok(Self { remaining })
+        Ok(Self(whole))
     }
 
     /// The place-label epochs a place's summing may still admit.
-    pub fn remaining(&self) -> usize { self.remaining }
+    pub fn remaining(&self) -> usize { self.0.left() as usize }
 
-    /// Charges the epochs one place's summing admitted.
-    pub fn spend(&mut self, epochs: &EpochSelection) { self.remaining = self.remaining.saturating_sub(epochs.len()); }
+    /// Charges the epochs one place's summing admitted. More than remained is refused, and the read is exact.
+    pub fn spend(&mut self, epochs: &EpochSelection) -> std::result::Result<(), PartitionLimit> {
+        if self.0.spend(epochs.len() as u64) { Ok(()) } else { Err(PartitionLimit) }
+    }
 }
 
 /// Admits all selected places' published statistics under one reader scope and partition budget.
@@ -84,7 +90,7 @@ pub fn admit<'a>(
     let mut published = Vec::new();
     for place in places {
         let Some(local) = select(place, access, budget.remaining())? else { return Ok(None); };
-        budget.spend(&local.epochs);
+        budget.spend(&local.epochs)?;
         published.push((place, local));
     }
     Ok(Some(published))

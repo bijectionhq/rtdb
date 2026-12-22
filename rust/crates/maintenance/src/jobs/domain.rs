@@ -589,7 +589,7 @@ impl DomainJobs {
         let hidden = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
         let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
         let mut compartment_units = std::collections::BTreeMap::new();
-        let mut remaining = 512 * 1024;
+        let mut manifest = rtdb_value::budget::ByteBudget::new(512 * 1024);
         let mut runs = Vec::new();
         let mut inputs = Vec::new();
         for file in crate::job::planning_order(tries.files(), turn / 2) {
@@ -628,7 +628,7 @@ impl DomainJobs {
                 admitted: file.admitted,
                 sections_view: None,
             });
-            if !run.fits_offload(&mut remaining)? { continue; }
+            if !run.fits_offload(&mut manifest)? { continue; }
             inputs.push(file.meta.object.name);
             runs.push(run);
             // Alternate packing with a single-run attempt so a bad companion cannot

@@ -31,6 +31,7 @@ use rtdb_unit_store::{
     unit_store::UnitStore,
 };
 use rtdb_value::{
+    budget::ByteBudget,
     coord::Version,
     error::{Anomaly, Result},
     id::Iid,
@@ -130,11 +131,9 @@ pub struct ColdRunEntry {
 impl ColdRunEntry {
     /// Charge before counting a run. Singleton framing overestimates the combined manifest
     /// even when the count grows to two bytes. A refused run leaves room for later candidates.
-    pub fn fits_offload(&self, remaining: &mut usize) -> Result<bool> {
+    pub fn fits_offload(&self, manifest: &mut ByteBudget) -> Result<bool> {
         let bytes = ColdManifest::new(vec![self.clone()])?.encode()?.len();
-        let Some(left) = remaining.checked_sub(bytes) else { return Ok(false); };
-        *remaining = left;
-        Ok(true)
+        Ok(manifest.spend(bytes as u64))
     }
 
     /// Checks structural invariants of this cold run entry.
@@ -1100,13 +1099,13 @@ mod tests {
     #[test]
     fn a_run_over_the_record_budget_leaves_it_for_the_next_run() {
         let small = entry(1, 10, true, None, 5);
-        let needed = ColdManifest::new(vec![small.clone()]).unwrap().encode().unwrap().len();
-        let mut budget = needed - 1;
+        let needed = ColdManifest::new(vec![small.clone()]).unwrap().encode().unwrap().len() as u64;
+        let mut budget = ByteBudget::new(needed - 1);
         assert!(!small.fits_offload(&mut budget).unwrap());
-        assert_eq!(budget, needed - 1);
-        let mut budget = needed;
+        assert_eq!(budget.left(), needed - 1);
+        let mut budget = ByteBudget::new(needed);
         assert!(small.fits_offload(&mut budget).unwrap());
-        assert_eq!(budget, 0);
+        assert_eq!(budget.left(), 0);
     }
 
     #[test]
@@ -1150,7 +1149,7 @@ mod tests {
         });
         let manifest = ColdManifest::new(vec![run.clone()]).unwrap();
         assert_eq!(ColdManifest::decode(&manifest.encode().unwrap()).unwrap(), manifest);
-        let mut budget = manifest.encode().unwrap().len() - 1;
+        let mut budget = ByteBudget::new(manifest.encode().unwrap().len() as u64 - 1);
         assert!(!run.fits_offload(&mut budget).unwrap());
         run.data_key = run.meta_key.clone();
         assert!(ColdManifest::new(vec![run]).is_err());

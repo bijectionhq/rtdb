@@ -21,11 +21,17 @@
 //!
 //! Each limit has one owner, which states its instance and level beside its constant (`spec/rtdb.allium`, the Budget
 //! primitive).
+//!
+//! Where one task holds the count, it holds a [`Budget`] and not two numbers: the count, its limit and its unit in one
+//! value, whose type invariant keeps the one within the other (Lean `Logkeeper.Spending`). [`Fuel`] is the turns of a
+//! loop, and [`BoundedVec`] a queue with its capacity in its type. A budget is not `Copy`, since a copy would be spent
+//! twice. A count that several threads charge ([`count_admits`] in `rtdb_budget::memory`) or that may pass its limit
+//! once stays a number.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(not(verus_keep_ghost))]
-pub use logkeeper_law::{budget_admits, count_admits, count_admits_one, slot_admits};
+pub use logkeeper_law::{BoundedVec, Budget, ByteBudget, Fuel, budget_admits, count_admits, count_admits_one, slot_admits};
 
 // Foreign contract logkeeper-count-admits-one. Only the standalone proof
 // harness needs the model. Cargo always calls the pinned Logkeeper rule.

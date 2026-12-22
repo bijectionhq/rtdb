@@ -224,15 +224,14 @@ pub(crate) struct Stamp {
 /// A finite set of single-use intervals. Membership closes before sending the challenge.
 pub struct PreparedCohort {
     sample: Arc<Stamp>,
-    remaining: usize,
+    members: rtdb_value::budget::Fuel,
 }
 
 impl Iterator for PreparedCohort {
     type Item = PreparedWitness;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.remaining = self.remaining.checked_sub(1)?;
-        Some(PreparedWitness(self.sample.clone()))
+        self.members.burn().then(|| PreparedWitness(self.sample.clone()))
     }
 }
 
@@ -303,7 +302,7 @@ impl crate::segment_log::SeatedLog {
     pub async fn prepare_cohort(&self, members: std::num::NonZeroUsize) -> Result<PreparedCohort> {
         let stand = self.stand();
         let round = self.stamp_round(&stand, members.get()).await?;
-        Ok(PreparedCohort { sample: round, remaining: members.get() })
+        Ok(PreparedCohort { sample: round, members: rtdb_value::budget::Fuel::new(members.get() as u64) })
     }
 
     /// Collect evidence without changing the ordered clock on a preparation task.

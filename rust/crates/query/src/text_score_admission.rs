@@ -390,7 +390,7 @@ fn select_epochs(
                 read.head(), read.snapshot().lineage_erasures(), key, place, &terms, RowAccess::All,
                 cut.basis.version(), time, valid_at, budget.remaining(),
             )? else { return Ok(None); };
-            budget.spend(&published.epochs);
+            budget.spend(&published.epochs)?;
             local.push(published);
         }
         images.push(local);

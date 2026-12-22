@@ -3,6 +3,14 @@
     "caller": "rust/crates/value/src/budget.rs",
     "discharge": {"unit": "verus/budget", "file": "law/src/budget.rs", "functions": ["budget_admits", "slot_admits"]}
   },
+  "logkeeper-bounded-vec": {
+    "caller": "rust/crates/value/src/budget.rs",
+    "discharge": {"unit": "verus/budget", "file": "law/src/bounded.rs", "functions": ["push_evicting"]}
+  },
+  "logkeeper-budget-spending": {
+    "caller": "rust/crates/value/src/budget.rs",
+    "discharge": {"unit": "verus/budget", "file": "law/src/spending.rs", "functions": ["admits", "burn", "left", "new", "spend"]}
+  },
   "logkeeper-count-admits": {
     "caller": "rust/crates/value/src/budget.rs",
     "discharge": {"unit": "verus/budget", "file": "law/src/budget.rs", "functions": ["count_admits"]}

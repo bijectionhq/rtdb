@@ -1,3 +1,5 @@
+use rtdb_value::budget::Budget;
+
 use super::*;
 
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
@@ -496,6 +498,18 @@ const MIN_PERSISTED_WINDOW_BLOCKS: usize = 16;
 /// Keeps unindexed persisted range scans bounded even for large page limits.
 const MAX_PERSISTED_WINDOW_BLOCKS: usize = 256;
 
+/// Rows read, of live files or of persisted pages.
+#[derive(Debug)]
+pub(super) struct RowReads;
+
+/// Versions kept for the answer.
+#[derive(Debug)]
+pub(super) struct KeptVersions;
+
+/// Live history headers examined.
+#[derive(Debug)]
+pub(super) struct HistoryHeaders;
+
 /// One page's work across its storage ranges.
 ///
 /// Live nominations, retained versions, and examined live history headers are bounded by
@@ -503,10 +517,10 @@ const MAX_PERSISTED_WINDOW_BLOCKS: usize = 256;
 /// of `page_limit` so ordered `_id` range seeks over IID-partitioned flushed tries succeed while
 /// genuinely unbounded persisted scans still refuse before decoding.
 pub struct RowWindowAllowance {
-    pub(super) unread: usize,
-    pub(super) unread_persisted: usize,
-    pub(super) unretained: usize,
-    pub(super) unexamined_history: usize,
+    pub(super) live_rows: Budget<RowReads>,
+    persisted_rows: Budget<RowReads>,
+    kept: Budget<KeptVersions>,
+    history: Budget<HistoryHeaders>,
 }
 
 impl RowWindowAllowance {
@@ -523,37 +537,38 @@ impl RowWindowAllowance {
             .clamp(MIN_PERSISTED_WINDOW_BLOCKS, MAX_PERSISTED_WINDOW_BLOCKS);
         let persisted_rows = persisted_blocks.saturating_mul(page_limit);
         Self {
-            unread: rows,
-            unread_persisted: persisted_rows,
-            unretained: rows,
-            unexamined_history: rows,
+            live_rows: Budget::new(rows as u64),
+            persisted_rows: Budget::new(persisted_rows as u64),
+            kept: Budget::new(rows as u64),
+            history: Budget::new(rows as u64),
         }
     }
 
     pub(in crate::persisted) fn read(&mut self, rows: usize) -> Result<()> {
-        self.unread = self.unread.checked_sub(rows).ok_or_else(row_window_exhausted)?;
-        Ok(())
+        charge(&mut self.live_rows, rows)
     }
 
     pub(in crate::persisted) fn read_persisted(&mut self, rows: usize) -> Result<()> {
-        self.unread_persisted = self.unread_persisted.checked_sub(rows).ok_or_else(row_window_exhausted)?;
-        Ok(())
+        charge(&mut self.persisted_rows, rows)
     }
 
     #[cfg(test)]
     pub(in crate::persisted) fn remaining_persisted(&self) -> usize {
-        self.unread_persisted
+        self.persisted_rows.left() as usize
     }
 
     pub(super) fn retain(&mut self) -> Result<()> {
-        self.unretained = self.unretained.checked_sub(1).ok_or_else(row_window_exhausted)?;
-        Ok(())
+        charge(&mut self.kept, 1)
     }
 
     pub(super) fn examine_history_header(&mut self) -> Result<()> {
-        self.unexamined_history = self.unexamined_history.checked_sub(1).ok_or_else(row_window_exhausted)?;
-        Ok(())
+        charge(&mut self.history, 1)
     }
+}
+
+/// Spends all of `ask`, or refuses the page and spends nothing.
+fn charge<U>(budget: &mut Budget<U>, ask: usize) -> Result<()> {
+    if budget.spend(ask as u64) { Ok(()) } else { Err(row_window_exhausted()) }
 }
 
 pub(super) fn row_window_exhausted() -> Anomaly {

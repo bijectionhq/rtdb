@@ -17,6 +17,8 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use rtdb_value::budget::BoundedVec;
+
 /// Which share of the activations a request draws on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activation {
@@ -228,7 +230,7 @@ struct State {
     /// Targeted waiter chosen by [`State::wake_next_fair`] for the next freed activation slot.
     granted_waiter: Option<u64>,
     /// The newest decisions, oldest first, at most [`MAX_OBSERVED`] ([`Admission::observed`]).
-    observed: VecDeque<Observed>,
+    observed: BoundedVec<Observed, MAX_OBSERVED>,
 }
 
 impl State {
@@ -360,7 +362,7 @@ impl Admission {
                 deficits: HashMap::new(),
                 next_waiter_id: 1,
                 granted_waiter: None,
-                observed: VecDeque::new(),
+                observed: BoundedVec::new(),
             }),
             options,
         }
@@ -469,8 +471,7 @@ impl Admission {
             max_queued: options.max_queued,
         };
         let decision = decide(activation, &budgets);
-        if state.observed.len() >= MAX_OBSERVED { state.observed.pop_front(); }
-        state.observed.push_back(Observed { database, activation, decision });
+        state.observed.push_evicting(Observed { database, activation, decision });
         match decision {
             Decision::Admit => {
                 state.geneses.take();

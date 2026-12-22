@@ -8,6 +8,7 @@ use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
 use rtdb_value::{
+    budget::Budget,
     error::{Anomaly, Result},
     index_key::KeyRange,
     place::row_key,
@@ -468,43 +469,48 @@ impl<'a> PrimaryWalk<'a> {
     }
 }
 
+/// Valid-time slices that survive in a page.
+struct Slices;
+
+/// Edits of a row's history that a page resolves.
+struct Edits;
+
 /// The bounded storage prefix, with the captured cut's visibility and lifetime applied.
 pub struct RowWindow {
     rows: Vec<(VersionId, AdapterRow)>,
-    remaining_slices: usize,
-    remaining_edits: usize,
+    slices: Budget<Slices>,
+    edits: Budget<Edits>,
 }
 
 impl RowWindow {
     /// Allow a single trie block of valid-time slices beyond the requested page.
     pub fn new(limit: NonZeroUsize) -> Self {
-        let allowance = limit.get().saturating_add(1024);
-        Self { rows: Vec::new(), remaining_slices: allowance, remaining_edits: allowance }
+        let allowance = limit.get().saturating_add(1024) as u64;
+        Self { rows: Vec::new(), slices: Budget::new(allowance), edits: Budget::new(allowance) }
     }
 
     pub(crate) fn into_rows(self) -> Vec<(VersionId, AdapterRow)> { self.rows }
 
     pub fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()> {
-        self.remaining_slices = self.remaining_slices.checked_sub(1)
-            .ok_or_else(|| unbounded("The row window has too many surviving valid-time slices"))?;
+        if !self.slices.spend(1) {
+            return Err(unbounded("The row window has too many surviving valid-time slices"));
+        }
         self.rows.push((version, row));
         Ok(())
     }
 
-    /// Maximum edits `admit_history` can still accept for one key without exceeding `remaining_edits`.
+    /// The most edits of one key that `admit_history` still accepts.
     pub fn max_history_edits(&self, temporal: bool) -> usize {
-        if temporal {
-            self.remaining_edits / 2 + (self.remaining_edits % 2)
-        } else {
-            self.remaining_edits
-        }
+        let left = self.edits.left() as usize;
+        if temporal { left.div_ceil(2) } else { left }
     }
 
     /// An embedded edit can introduce at most two surviving slice boundaries.
     pub fn admit_history(&mut self, edits: usize, temporal: bool) -> Result<()> {
         let work = if temporal { edits.saturating_mul(2).saturating_sub(1) } else { edits };
-        self.remaining_edits = self.remaining_edits.checked_sub(work)
-            .ok_or_else(|| unbounded("The row history exceeds the primary page's slice allowance"))?;
+        if !self.edits.spend(work as u64) {
+            return Err(unbounded("The row history exceeds the primary page's slice allowance"));
+        }
         Ok(())
     }
 }
@@ -864,16 +870,16 @@ fn primary_progress_requires_a_bound_to_continue_and_proof_to_witness() {
 #[test]
 fn row_window_max_history_edits_matches_admit_history_boundary() {
     for temporal in [false, true] {
-        for remaining in [0usize, 1, 2, 3, 4, 1024, 1025] {
+        for remaining in [0, 1, 2, 3, 4, 1024, 1025] {
             let mut window = RowWindow::new(NonZeroUsize::MIN);
-            window.remaining_edits = remaining;
+            window.edits = Budget::new(remaining);
             let max = window.max_history_edits(temporal);
             let mut at_max = RowWindow::new(NonZeroUsize::MIN);
-            at_max.remaining_edits = remaining;
+            at_max.edits = Budget::new(remaining);
             assert!(at_max.admit_history(max, temporal).is_ok());
 
             let mut over_max = RowWindow::new(NonZeroUsize::MIN);
-            over_max.remaining_edits = remaining;
+            over_max.edits = Budget::new(remaining);
             let err = over_max.admit_history(max + 1, temporal).unwrap_err();
             assert_eq!(err.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
         }
