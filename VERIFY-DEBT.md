@@ -2576,3 +2576,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the shell gates `floor-evidence`, `restorable-floor` and `shard-disposal` with their mutants, whose patterns follow the new code.
   This pin also changes every `keyhome::seal` envelope, segment keys to format 5: an existing key home cannot be opened, so each environment has to be reset with it.
   Lock files edited by hand. Nothing was compiled, proved or run.
+
+- fix(typed-memory): a member settles the ancestor erases it owes before it decides a write (`MemoryDatabase::resolve_before_write`), so a write over an erased row refunds the bound that row held. The pending-erase evidence in `PredecessorView` is deleted.
+  Unrun: `a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards`, the overwrite case of `a_member_purge_refunds_the_bound_of_its_own_rows_alone`, and the tree explorer in `typed-memory/tests/vopr_tree.rs` with its modelled resolution cut.
+- fix(database, typed-memory): an erase that leaves no label of a row ends a label-scoped feed over it as incomplete history. Both feeds passed it in silence, so the reader kept the erased row.
+  Unrun: `an_erase_that_leaves_no_label_ends_a_label_scoped_feed_instead_of_passing_in_silence` and `a_scoped_feed_refuses_an_erase_of_a_row_it_can_no_longer_prove_readable`.

@@ -122,6 +122,9 @@ impl MemoryDatabase {
             RetryRoute::Retained => return Ok(self.replay_ordered(request, principal, visibility, cover)),
             RetryRoute::Fresh => {}
         }
+        if self.require_submit_scope(request, visibility).is_ok() && self.resolve_before_write(time).is_err() {
+            return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
+        }
         if let Some(expected) = epochs {
             if let Err(reason) = self.require_submit_scope(request, visibility) {
                 return Ok(SubmitOrder::Refused(reason));
@@ -250,6 +253,7 @@ impl MemoryDatabase {
         let mut family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
+        if let Some(predecessor) = self.resolution_time(&family) { return Err(Refusal::NotAfterPredecessor { predecessor }); }
         let binding_time = rtdb_typed::erase::binding::BindingTime::new(
             self.retention.witnessed_lower(),
             self.binding_proposal_window.map(|(window, skew)| (time, window, skew)),

@@ -459,6 +459,24 @@ struct BranchOracle {
 }
 
 impl BranchOracle {
+    /// Models the resolution a member publishes before it decides a write: one cut with the same visible rows, after its
+    /// head and every ancestor erase it owes. Returns whether it owed one.
+    fn resolve_before_write(&mut self) -> bool {
+        let Some(latest) = self.pending_ancestral_erases.iter().map(|&(time, _)| time).max() else {
+            return false;
+        };
+        self.clock = latest.max(self.clock + 1);
+        for (_, mask) in std::mem::take(&mut self.pending_ancestral_erases) {
+            self.purged_ancestral_units |= mask;
+        }
+        let truth = Arc::clone(self.head_truth());
+        self.push_cut(truth);
+        if self.lifecycle_stage >= 3 {
+            self.lifecycle_stage = self.lifecycle_stage.max(4);
+        }
+        true
+    }
+
     fn head_truth(&self) -> &Arc<CutTruth> {
         &self.cuts[&self.head]
     }
@@ -919,6 +937,15 @@ impl Universe {
         self.step_depth += 1;
         let op = self.choose_op(rng, profile);
         let mut features = 0u32;
+        if let Op::PutNotes { branch, .. }
+        | Op::DeleteNotes { branch, .. }
+        | Op::PutLedger { branch, .. }
+        | Op::RetractLedger { branch, .. }
+        | Op::EraseUnit { branch, .. } = op
+            && self.branches[branch].oracle.resolve_before_write()
+        {
+            self.total_purges += 1;
+        }
 
         match op {
             Op::PutNotes {

@@ -1207,10 +1207,10 @@ fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places
         Err(Refusal::EvidenceUnavailable));
 }
 
-/// An ancestor's erase masks a member's rows at once and takes a place on its history only when the member purges. Until
-/// then a decision that read one of those rows has no evidence that it still holds.
+/// An ancestor's erase masks a member's rows at once and takes a place on its history when the member next decides a
+/// write. A guard that read one of those rows then has no evidence that it still holds.
 #[test]
-fn a_pending_ancestor_erase_leaves_no_evidence_for_a_guard_over_its_rows() {
+fn a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards() {
     use rtdb_typed::filter::{Column, Compare, Filter};
 
     let scope = ReaderScope::Unrestricted;
@@ -1228,6 +1228,9 @@ fn a_pending_ancestor_erase_leaves_no_evidence_for_a_guard_over_its_rows() {
 
     apply(&mut parent, 4, vec![erase_unit(b"unit/ada")]);
     assert_eq!(child.head, since, "the erase has no position on the member");
+    assert_eq!(unchanged_guard(&mut child, 4, &filtered_at(b"p2", "fox"), since),
+        Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(4) }), "the write leaves the erase no time before it");
+    assert_eq!(child.head, since);
     let pinned = |id: u8| Predicate {
         filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
         ..filtered_at(b"one", "")
@@ -1240,8 +1243,10 @@ fn a_pending_ancestor_erase_leaves_no_evidence_for_a_guard_over_its_rows() {
     }
     assert!(matches!(census_guard(&mut child, 5, witness), Err(Refusal::AssertFailed { guard: 0, .. })));
 
+    assert_eq!(child.head, since + 1, "the member settled the erase once");
     child.purge(Timestamp(6)).unwrap();
     let (purged, witness) = (child.head, sealed(&child));
+    assert_eq!(purged, since + 1);
     assert!(matches!(unchanged_guard(&mut child, 7, &filtered_at(b"one", "fox"), purged), Ok(Evidence::Validated { .. })));
     assert!(matches!(census_guard(&mut child, 7, witness), Ok(Evidence::Validated { .. })));
 }
@@ -1285,6 +1290,53 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
         apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
         child.purge(Timestamp(6)).unwrap();
         assert_eq!(take(&mut child, 7, 2).is_ok(), !inherited);
+    }
+
+    // A write over the erased row itself settles the erase first, so the row it ends is refunded and the bound holds one.
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut parent, 1, vec![bounded()]);
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    apply(&mut child, 3, vec![seat(1, b"unit/ada")]);
+    apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
+    assert!(take(&mut child, 7, 1).is_ok());
+    apply(&mut child, 8, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
+    assert!(take(&mut child, 9, 2).is_ok(), "the bound gave back both rows");
+}
+
+/// An erase leaves no label by which a scoped reader could be shown the row it held, so the feed says that its history
+/// is incomplete. A reader whose label is the row's place is judged by the place.
+#[test]
+fn a_scoped_feed_refuses_an_erase_of_a_row_it_can_no_longer_prove_readable() {
+    use rtdb_value::labels::LabelScope;
+
+    let scoped = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
+    let follow = |db: &MemoryDatabase, place: &[u8], scope: &ReaderScope| {
+        let selection = Selection { table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), filter: None,
+            projection: rtdb_typed::interest::ChangeProjection::Full };
+        db.changes(ChangeCursor::Commit(Version(2)), None, ChangeLimits::default(), &selection, scope).map(|page| match page {
+            Changes::Page { groups, .. } => groups.into_iter().flat_map(|group| group.events).map(|event| event.change.action).collect::<Vec<_>>(),
+            Changes::Restored { .. } => panic!("no restore"),
+        })
+    };
+    let incomplete = Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
+    for column in ["label", rtdb_typed::model::PLACE] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: column.into() } }]);
+        let Mutation::Put { table: written, mut row } = put(1, "fox", b"unit/ada") else { panic!("a put") };
+        row.columns.insert("label".into(), Term::Value(Value::Binary(b"one".to_vec())));
+        apply(&mut db, 2, vec![Mutation::Put { table: written, row }]);
+        apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
+        assert_eq!(follow(&db, b"one", &ReaderScope::Unrestricted).unwrap(), [ChangeAction::Erased]);
+        assert_eq!(follow(&db, b"one", &ReaderScope::PublicOnly).unwrap(), []);
+        assert_eq!(follow(&db, b"two", &scoped(b"one")).unwrap(), [], "the erase is outside the interest");
+        if column == rtdb_typed::model::PLACE {
+            assert_eq!(follow(&db, b"one", &scoped(b"one")).unwrap(), [ChangeAction::Erased]);
+            assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), []);
+        } else {
+            assert!(follow(&db, b"one", &scoped(b"one")).unwrap_err().is(&incomplete));
+        }
     }
 }
 
@@ -8556,10 +8608,10 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let guard = read.recorded_answers.into_iter().last().flatten().unwrap().guard();
     let request = Submit {
         fence_lineage: None,
-        database_id: LogId::of(DatabaseId(member.id)).bytes(), retry_key: perpetual_key(11),
+        database_id: LogId::of(DatabaseId(member.id)).bytes(), retry_key: perpetual_key(12),
         guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
     };
-    assert!(matches!(member.submit(&request, [4; 32], &scope.for_decision(), Timestamp(11)), Ok(Evidence::Validated { .. })));
+    assert!(matches!(member.submit(&request, [4; 32], &scope.for_decision(), Timestamp(12)), Ok(Evidence::Validated { .. })));
     let early_fork = member.fork([3; 16], older, [7; 32], None).unwrap();
     assert_eq!(totals(&early_fork, None), zero);
 

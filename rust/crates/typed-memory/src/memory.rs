@@ -1325,7 +1325,13 @@ impl MemoryDatabase {
         let mut next = ChangeCursor::Commit(Version(through));
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
-            let Some(change) = stored.select(rows, valid, scope, &erased, time, def)? else { continue };
+            let Some(change) = stored.select(rows, valid, scope, &erased, time, def)? else {
+                if rows.admits_place(&stored.change.place) && stored.is_unproven_erase(scope, &self.history[&at].erased) {
+                    return Err(Anomaly::from_code(Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory).code(),
+                        "An erase removed a row this scope may have read and left no label to show it by"));
+                }
+                continue;
+            };
             let ordinal = NonZeroU64::new(ordinal).expect("one-based event ordinal");
             let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
             let transition = if matches!(selection, FeedSelection::Ordinary(_))
@@ -1842,6 +1848,16 @@ impl StoredChange {
         };
         let puts = surviving.iter().cloned().map(|row| change(Vec::new(), ChangeAction::Put(row))).collect::<Vec<_>>();
         std::iter::once(change(surviving, ChangeAction::Erased)).chain(puts).collect()
+    }
+
+    /// Whether this is an erase's marker for a row that a label-scoped reader may have held, with no label left to tell.
+    /// `ended` are the addresses the erase removed at this position. A place label is judged by the row's place instead.
+    fn is_unproven_erase(&self, scope: &ReaderScope, ended: &ErasedAddresses) -> bool {
+        matches!(self.change.action, ChangeAction::Erased)
+            && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed::model::PLACE)
+            && matches!(scope.for_table(true), RowAccess::Labels(_))
+            && ended.of(&self.change.table).any(|(key, _)| rtdb_value::place::split_key(key)
+                == Some((self.change.place.as_slice(), self.change.id.as_slice())))
     }
 
     fn coordinates(&self, keys: &RowIidKey) -> impl Iterator<Item = (KeySelector, u32)> + '_ {

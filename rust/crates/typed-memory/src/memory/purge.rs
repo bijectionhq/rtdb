@@ -304,10 +304,10 @@ impl Family {
         Ok(Cow::Owned(reflected))
     }
 
-    /// The units of the ancestor erases that already mask `id` and have no position on its history until it purges.
-    pub(super) fn pending_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
+    /// The latest time of an ancestor erase that already masks `id` and has no position on its history yet.
+    fn latest_pending(&self, id: DatabaseId) -> Option<Timestamp> {
         self.erases.iter().filter(|((issuer, _), erase)| *issuer != id && matches!(erase.members.get(&id), Some(MemberPurge::Awaiting(_))))
-            .flat_map(|(_, erase)| erase.units.iter().copied()).collect()
+            .map(|(_, erase)| erase.erased.system_time).max()
     }
 
     pub(super) fn has_open_ancestor(&self, id: DatabaseId) -> bool {
@@ -537,6 +537,30 @@ impl MemoryDatabase {
         self.require_live()?;
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
+        self.settle_inherited(&mut family, observed)
+    }
+
+    /// The time at which this member resolves every ancestor erase it still owes, after its own head and each of them.
+    /// `None` where it owes none.
+    pub(super) fn resolution_time(&self, family: &Family) -> Option<Timestamp> {
+        let latest = family.latest_pending(DatabaseId(self.id))?;
+        Some(self.state.time.map_or(latest, |head| latest.max(Timestamp(head.0.saturating_add(1)))))
+    }
+
+    /// Resolves the ancestor erases this member owes before it decides a write at `time`, as a hosted member does
+    /// (`MemberResolvesFamilyEraseInOrder`). A row the write replaces is then ended and refunded first, and every guard is
+    /// judged against an erase that has its position. A write with no room after the resolution is refused where it is decided.
+    pub(super) fn resolve_before_write(&mut self, time: Timestamp) -> Result<()> {
+        let family = Arc::clone(&self.erasures);
+        let mut family = family.lock().expect("memory erase ledger");
+        if self.require_live().is_err() || !family.open(DatabaseId(self.id)) { return Ok(()); }
+        match self.resolution_time(&family) {
+            Some(at) if at < time => self.settle_inherited(&mut family, at),
+            _ => Ok(()),
+        }
+    }
+
+    fn settle_inherited(&mut self, family: &mut Family, observed: Timestamp) -> Result<()> {
         let own = DatabaseId(self.id);
         let pending: Vec<_> = family.erases.iter().filter(|(_, erase)| erase.erased.system_time <= observed
             && matches!(erase.members.get(&own), Some(MemberPurge::Awaiting(_)))).map(|(key, _)| *key).collect();
@@ -553,7 +577,7 @@ impl MemoryDatabase {
             None
         };
         let settled = self.purge_settlement(&units, &family.settled_closed_units(own), observed)?;
-        self.reflect_history(&family)?;
+        self.reflect_history(family)?;
         for key in pending {
             let erase = family.erases.get_mut(&key).expect("a pending erase exists");
             let work = self.purge_payloads(&erase.units);
@@ -622,7 +646,7 @@ impl MemoryDatabase {
 
     /// The addresses an ancestor's erases remove from this member's retained history, and their feed changes: each row's
     /// marker and the slices its current history still holds under every unit `closed` on this member's line.
-    pub(super) fn purge_changes(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
+    fn purge_changes(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
         let mut addresses = BTreeSet::new();
         let mut rows = BTreeMap::new();
         for entry in self.history.values() {

@@ -368,7 +368,7 @@ rule MemberResolvesFamilyEraseInOrder {
     -- It seeks its own unit index by digest, erases exactly the versions carrying a closed unit, and ends their unit index entries.
     -- The same record refunds each bound for the rows it ends, except in a total that keeps erased rows.
     -- A row inherited from the issuer's history is masked rather than ended here, and its bound stays charged.
-    -- An embedded member's purge refunds the same rows at the position it publishes.
+    -- An embedded member publishes the same resolution before it decides a write, or when its caller purges, and refunds the same rows there.
     -- Replay derives the resolution ticket from the original issuer and position and compares the fingerprint of their canonical ordered unit set in the resolution namespace.
     -- The custody dependency travels in the record and does not change that retry identity.
     -- The resolution publishes a payload-free change boundary at the member's own ordered position.

@@ -6,7 +6,8 @@
 //! and the puts any erase hides are never delivered. An erase that hides every put of its key is delivered without the
 //! key's bytes, which no erased version is read for: as the erase of a requested range of that one key, or as the erase
 //! of a wider requested range with the keys it still holds put again beside it. Exact version erasures of a named key
-//! deliver the key's surviving point image as a put at the erasing commit. A label-scoped reader admits only the
+//! deliver the key's surviving point image as a put at the erasing commit. An erase that leaves no label of a row a
+//! label-scoped reader may hold ends that reader's feed as incomplete history. Otherwise it admits only the
 //! touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody
 //! groups. A cursor at or inside a restore's undone interval reads the restore's marker, and a page stops at the next
 //! restore's position, as `Lineage::feed_bound` decides. A cursor below the retained history reads the floor and the
@@ -911,17 +912,18 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let position = Some(at);
             let latest_erasure = Some(at).filter(|position| *position <= through);
             let range_end = hi.as_deref().unwrap_or_default();
-            let visible = match (scope, split_key(lo)) {
-                (ReaderScope::Scoped { .. }, Some((place, _))) => {
-                    place_key_range(place).is_some_and(|(_, place_end)| {
-                        place_end.as_deref().is_none_or(|end| hi.as_deref().is_some_and(|hi| !hi.is_empty() && hi <= end))
-                    }) && readable_address(head, table, lo, t_e, position, scope)
-                }
-                (ReaderScope::Scoped { .. }, None) => false,
-                (_, _) => scope.for_table(visibility_at_change(head, table, t_e, position).is_some()) == RowAccess::All,
+            let within_one_place = split_key(lo).and_then(|(place, _)| place_key_range(place)).is_some_and(|(_, place_end)| {
+                place_end.as_deref().is_none_or(|end| hi.as_deref().is_some_and(|hi| !hi.is_empty() && hi <= end))
+            });
+            let visible = match scope {
+                ReaderScope::Scoped { .. } => within_one_place && readable_address(head, table, lo, t_e, position, scope),
+                _ => scope.for_table(visibility_at_change(head, table, t_e, position).is_some()) == RowAccess::All,
             };
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
+                if !visible && unproven_reader(head, table, within_one_place.then_some(lo.as_slice()), t_e, position, scope) {
+                    return Err(unproven_erase());
+                }
                 charge_touch(budget, lo, range_end.len())?;
                 touches.push(AdapterTouch {
                     masked_before: false, transition_cut: None, admission: None,
@@ -1053,6 +1055,11 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             || readable_before(head, table, events, time, position, scope);
         let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
         if request.retains_event(at, erase_receipt) && within_frontier(at, erase_receipt) {
+            let is_masked = |event: &StoredEvent| event_at_or_before(event, time, position)
+                && (matches!(event.operation, StoredOperation::Redacted) || erasures.hides(event));
+            if repair && !visible && unproven_reader(head, table, Some(key), time, position, scope) && events.iter().any(is_masked) {
+                return Err(unproven_erase());
+            }
             charge_touch(budget, key, key.len().saturating_add(1))?;
             touches.push(AdapterTouch {
                 masked_before: false, transition_cut: None, admission: None,
@@ -1305,6 +1312,23 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Tim
         }
         (_, access) => access == RowAccess::All,
     }
+}
+
+/// Whether a label-scoped reader may have read a row an erase removed, with no label left to tell. A place label is
+/// judged by the row's place, where `key` names one.
+fn unproven_reader(head: &CapturedHead, table: &TableRef, key: Option<&[u8]>, time: Timestamp, position: Option<u64>, scope: &ReaderScope) -> bool {
+    let visibility = visibility_at_change(head, table, time, position);
+    let access = scope.for_table(visibility.is_some());
+    let place = key.filter(|_| visibility.is_some_and(|visibility| visibility.column == "_place")).and_then(split_key);
+    matches!(access, RowAccess::Labels(_)) && place.is_none_or(|(place, _)| access.admits(Some(place)))
+}
+
+/// The feed cannot name the erased row to a reader who may hold it, so it says that its history is incomplete there.
+/// The reader takes a new read, which the erase already masks, and follows from its cut.
+fn unproven_erase() -> Anomaly {
+    use rtdb_value::error::{Kind, NotFoundKind};
+    Anomaly::from_code(Kind::NotFound(NotFoundKind::IncompleteHistory).code(),
+        "An erase removed a row this scope may have read and left no label to show it by")
 }
 
 fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
@@ -1868,6 +1892,64 @@ mod tests {
             let [touch] = touches.as_slice() else { panic!("the delete receipt") };
             assert_eq!((touch.at, &touch.key, &touch.change, touch.visible), (2, &key, &change, visible));
             assert!(touch.before.is_empty() && touch.admission.is_none());
+        }
+    }
+
+    /// The erase leaves no label, so the reader who may hold the row is told that its history is incomplete there.
+    #[tokio::test]
+    async fn an_erase_that_leaves_no_label_ends_a_label_scoped_feed_instead_of_passing_in_silence() {
+        use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
+        use rtdb_value::{error::{Kind, NotFoundKind}, labels::LabelScope, position::TxId, time::EventPosition as RowPosition};
+
+        let database = [1; 16];
+        let head = CapturedHead::empty_in_memory(database);
+        let table = TableRef::new("sys", "held");
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let iid = Iid([1; 16]);
+        let row = |version, label| StoredEvent {
+            admission: None, position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
+            origin: None, commit_position: 0, entity_key: None, iid,
+            system_from: Timestamp(50), valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![label]))])),
+        };
+        let key = row_key(b"queue", b"job");
+        let scoped = |label| ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![label]]), ..LabelScope::default() });
+        let mark = EraseMark { time: Timestamp(50), version: 2, ordinal: 1 };
+        let mut masks = LineageErasures::default();
+        masks.erase_version(&table, iid, mark, (Timestamp(60), 4));
+        masks.record_boundaries(database, &ErasedSubjects {
+            version: 4, t_e: Timestamp(60), tables: BTreeMap::new(),
+            versions: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, BTreeSet::from([mark]))]))]),
+        });
+        let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
+        for (older, scope, visible) in [
+            (None, ReaderScope::Unrestricted, Some(true)), (None, ReaderScope::PublicOnly, Some(false)),
+            (None, scoped(7), None), (None, scoped(8), None),
+            // Another slice this reader can read proves that it may be told.
+            (Some(row(1, 7)), scoped(7), Some(true)), (Some(row(1, 7)), scoped(8), None),
+        ] {
+            let events = std::iter::once(row(2, 7)).chain(older).collect::<Vec<_>>();
+            let request = AdapterChangesRequest {
+                columns: None, table: table.clone(), ranges: Vec::new(), after: 3, after_event: None,
+                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope,
+            };
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let mut touches = Vec::new();
+            let page = project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
+                &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
+                4, &|at| at == 4, &|_| false, &|_, _| true,
+                &|_| async { Ok(Timestamp(60)) }, &mut touches,
+            ).await;
+            match visible {
+                Some(visible) => {
+                    page.unwrap();
+                    assert!(matches!(&touches[0].change, AdapterChange::Erase { .. }));
+                    assert_eq!(touches[0].visible, visible);
+                }
+                None => assert!(page.unwrap_err().is(&Kind::NotFound(NotFoundKind::IncompleteHistory))),
+            }
         }
     }
 
