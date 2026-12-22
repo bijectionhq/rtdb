@@ -37,6 +37,18 @@ Load both link:rtdb-alerts.yml[the RTDB rules] and link:logkeeper-alerts.yml[the
 Terraform does neither.
 Use one workspace per cell, because the keeper rules count zones without regard to the cell.
 The group `logkeeper-space` warns before a keeper refuses segments and then appends for want of disk or memory.
+
+Once keepers refuse appends (`LogkeeperAppendsStopped`), two things still help:
+
+* Segments that a published flush already covers can still be dropped, and each drop frees space.
+A keeper goes on serving reads, fences and drops.
+* Otherwise, add keepers or disk.
+A database whose quorum refuses its appends can publish no flush, so it cannot release more log by itself.
+With new keepers its writer opens the next segment on keepers that have space, publishes a flush there and then drops the old segment.
+
+Do not free space by deleting a keeper's files: that can lose acknowledged writes.
+These two points are read from the source and the operator guide of Logkeeper. No test or drill of RTDB has run them.
+
 `LogkeeperSpaceUnreported` means that the keeper's build does not export its space, so none of the other space alerts can fire for it.
 `RtdbKeeperSilent` covers a lost host, whose `up` series ends instead of reading 0.
 No rule here covers a keeper whose instance stays retained after a refused termination, because Auto Scaling counts those in CloudWatch only.
