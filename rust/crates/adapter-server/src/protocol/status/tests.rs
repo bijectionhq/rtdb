@@ -760,3 +760,27 @@ fn read_status_preserves_and_joins_refusal_evidence() {
         let error = rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
         assert_eq!(rtdb_adapter_api::status::anomaly_refusal(&error), Some(Reason::Expired(proto::refusal::Expired { mutation_index: None })));
     }
+
+#[test]
+fn a_mutation_whose_error_leaves_its_fate_unknown_is_never_answered_as_not_applied() {
+    use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, UnavailableKind};
+    use rtdb_value::outcome::Fate;
+
+    let kinds = [
+        InterruptedKind::CompletionUnknown, InterruptedKind::Cancelled, InterruptedKind::DeadlineExceeded, InterruptedKind::Equivocated,
+    ].map(Kind::Interrupted).into_iter().chain([
+        UnavailableKind::Unavailable, UnavailableKind::Stopping, UnavailableKind::PeerIo, UnavailableKind::TerminalUnsealed,
+        UnavailableKind::KeyMissing, UnavailableKind::ReadRestartsExhausted, UnavailableKind::OutcomeUnknown,
+        UnavailableKind::LogUnavailable, UnavailableKind::SegmentExpired,
+    ].map(Kind::Unavailable)).chain([
+        FaultKind::Internal, FaultKind::CorruptObject, FaultKind::KeyLost, FaultKind::Regressed, FaultKind::PlainCommitment,
+        FaultKind::NonEraseRecord, FaultKind::DisposedMarkLost, FaultKind::ErasureIncident,
+    ].map(Kind::Fault)).chain([
+        ConflictKind::RetryUnverifiable { position: 7 }, ConflictKind::RetryHistoryLost, ConflictKind::RetryAnotherPlace,
+    ].map(Kind::Conflict));
+    for kind in kinds {
+        let error = Anomaly::from_code(kind.code(), "refused");
+        assert!(matches!(error.fate_after_send(), Fate::Unknown { .. }), "{kind:?}");
+        assert_eq!(effect_for(Verb::Publish, &reason_for_anomaly(&error), true), RefusalEffect::MayHaveApplied, "{kind:?}");
+    }
+}

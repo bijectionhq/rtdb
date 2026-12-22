@@ -8,7 +8,7 @@ use rtdb_cell::control::ControlPlane;
 use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
 use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::AdmittedLoss};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
-use rtdb_value::{error::{Anomaly, OutcomeEffect}, timestamp::Timestamp};
+use rtdb_value::{error::Anomaly, outcome::Fate, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_status}};
@@ -231,10 +231,11 @@ pub(super) fn not_applied(error: Anomaly) -> Status {
     status_from_anomaly(error, RefusalEffect::NotApplied)
 }
 
+/// The refusal of an edit that was handed to its owner. An edit that was cancelled or ran out of time may have applied.
 pub(super) fn edit_refusal(error: Anomaly) -> Status {
-    let effect = match error.effect() {
-        OutcomeEffect::MayHaveApplied => RefusalEffect::MayHaveApplied,
-        OutcomeEffect::NotApplied => RefusalEffect::NotApplied,
+    let effect = match error.fate_after_send() {
+        Fate::Unknown { .. } => RefusalEffect::MayHaveApplied,
+        Fate::Refused | Fate::Transient => RefusalEffect::NotApplied,
     };
     status_from_anomaly(error, effect)
 }
@@ -245,4 +246,15 @@ fn encode_record(record: CellAccount) -> proto::CellAccountRecord {
         CellAccountState::Closed => proto::CellAccountState::Closed,
     };
     proto::CellAccountRecord { revision: record.revision.get(), state: state as i32 }
+    #[test]
+    fn an_edit_that_ran_out_of_time_may_have_applied_and_a_conflicting_one_did_not() {
+        use rtdb_value::error::{ConflictKind, InterruptedKind, Kind};
+
+        let effect = |kind: Kind| crate::protocol::status::decode_status_refusal(&edit_refusal(Anomaly::from_code(kind.code(), "refused")))
+            .expect("a typed refusal").effect();
+        for interrupted in [InterruptedKind::DeadlineExceeded, InterruptedKind::Cancelled, InterruptedKind::CompletionUnknown] {
+            assert_eq!(effect(Kind::Interrupted(interrupted)), data::refusal::Effect::MayHaveApplied);
+        }
+        assert_eq!(effect(Kind::Conflict(ConflictKind::Conflict)), data::refusal::Effect::NotApplied);
+    }
 }

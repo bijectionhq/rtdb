@@ -71,7 +71,7 @@ impl OperatorService {
                     tracing::info!(operator = %$p.actor().principal(), rpc = stringify!($message), "Operator request");
                     let result: Result<_, Status> = async { $call }.await;
                     $s.cell.plane.advance_operator(&$p).await.map_err(|error| {
-                        edit_refusal(if $p.writes() { error.with_prior_use_unknown() } else { error })
+                        if $p.writes() { edit_refusal(error.with_prior_use_unknown()) } else { not_applied(error) }
                     })?;
                     result
                 })
@@ -135,7 +135,7 @@ impl OperatorService {
                 |b| Target::ReservationLimits { database: database_id(&b.database_id)? },
                 |s, r, permit, peer| s.limits(r.into_inner()).await),
             path::READ_STORE_ADMISSION => authorized!(ReadStoreAdmissionRequest, Read, |b| Target::StoreAdmission,
-                |s, r, permit, peer| s.cell.plane.store_admission().await.map(|record| s.store_admission(record)).map_err(edit_refusal)),
+                |s, r, permit, peer| s.cell.plane.store_admission().await.map(|record| s.store_admission(record)).map_err(not_applied)),
             path::SET_STORE_ADMISSION => authorized!(SetStoreAdmissionRequest, Write, |b| Target::StoreAdmission,
                 |s, r, permit, peer| s.admit_stores(r.into_inner()).await),
             path::MOVE => authorized!(MoveRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
