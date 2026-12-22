@@ -1277,6 +1277,7 @@ impl ErasureReader {
 /// `chain` starts with the database itself, whose own log holds its erases, so its ledger counts whole. Every other ledger
 /// counts through its database's masking mark in `marks`: an entry past it was never acknowledged, no read applies it, and
 /// after a declared loss nobody finishes it. Without `marks` every ledger counts whole.
+/// A ledger with entries whose database has no mark refuses `rtdb.erasure/masking-mark-missing`, as every read does.
 pub async fn mark(store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>, chain: &[Uuid]) -> Result<LedgerMark> {
     let mut mark = Vec::with_capacity(chain.len());
     for (index, db) in chain.iter().enumerate() {
@@ -1286,6 +1287,9 @@ pub async fn mark(store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>,
             _ => None,
         };
         let (retired, positions) = retained_positions(store, domain, *db).await?;
+        if let (Some(marks), Some(mark)) = (marks, masked) && (retired.is_some() || !positions.is_empty()) {
+            marks.require_opened(*db, mark).await?;
+        }
         let positions = match masked {
             None => positions,
             Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, *db, through.max(retired.unwrap_or(0)), retired)?,
@@ -1928,6 +1932,12 @@ mod tests {
         marks.advance(lost, MaskingMark { erase: Some(6) }).await.unwrap();
         assert!(overtaken(store.as_ref(), domain, Some(&marks), &chain, &planned).await.unwrap(), "the raised mark overtakes the job");
         assert!(!overtaken(store.as_ref(), domain, Some(&marks), &chain, &listed).await.unwrap());
+
+        let unmarked = Uuid::from_u128(92);
+        write(store.as_ref(), "test", unmarked, 3, Timestamp(30), Timestamp(90), &[], &[], &[unfinished], &[], &[unmarked, successor], None, recorded)
+            .await.unwrap();
+        let error = mark(store.as_ref(), domain, Some(&marks), &[successor, unmarked]).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::MASKING_MARK_MISSING, "a rewrite does not read a lost mark as no erase");
     }
 
     /// The order an erase acknowledgement follows: entry, then masking mark, then the acknowledgement. Before the mark

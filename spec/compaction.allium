@@ -117,6 +117,7 @@ rule PlanAvailableJob {
     -- A date is copied only from a file no cap covers, because the versions that closed its rows can lie above the cap.
     -- A capped historical file is rewritten with every file of its slot, and each row is dated from the versions the caps leave.
     -- That rewrite takes an epoch above its planning base, so no archived run of the slot shares its trie key, and the writer admits it as a cap rewrite.
+    -- An ancestor's erase ledger with entries and no masking mark refuses the plan and the publication with rtdb.erasure/masking-mark-missing, as it refuses a read.
     -- A rewrite publishes only when it accounts for every row its inputs record: each is in an output or left out for a reason the job was granted.
     -- The reasons are a cap, the cells another file is read for, a same-time write in a level-0 file, a passed retry horizon, an erasure mask, an erase the rewrite keeps, and the horizon.
     -- A row lost for no reason, a page not read or an input not counted refuses the rewrite with rtdb.maintenance/unaccounted-row, and its inputs stay live.

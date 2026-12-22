@@ -2468,6 +2468,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   A rewrite of a capped historical file kept its old date, so later reads skipped a row the cap had made current again.
   A filtered fork kept its parent's cold archive, which held rows outside its filter. An imported database kept its source's archive without the caps.
   Owes `cargo test -p rtdb-maintenance`, `-p rtdb-writer` fork, filtered and import suites, and one end-to-end restore test with a cold manifest. None exists yet.
+- fix(erasure): a rewrite refuses an ancestor's ledger that has entries and no masking mark, as every read does.
+  Nothing was compiled or run. Owes the tests of `rtdb-erase-ledger` (`an_ancestors_entry_past_its_mark_counts_for_no_rewrite` now covers it).
 - fix(maintenance): a rewrite publishes only when it accounts for every row its inputs record.
   Nothing was compiled or run. Owes the tests of `rtdb-maintenance` (new in `compact::account`, and `merge` now counts), a run of compaction on flushed, forked, masked and cold files to show that each file's recorded row count is the count of its pages, Lean `RTDB.Repr.Account`, Verus `compaction_step` with the controls `prune_without_a_horizon`, `lose_a_row_for_no_reason` and `skip_a_page`, and the link control `superseded_rows_do_not_count`.
 - verify(read): `RTDB.Read.FileReach` says that a read opens every file and page that holds a current row.
