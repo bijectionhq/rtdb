@@ -41,6 +41,11 @@ pub(super) open spec fn accounted(packs: Seq<Entry>, retired: u64, segment: u128
     at <= retired || exists|i: int| 0 <= i < packs.len() && #[trigger] spans(packs[i], segment, at)
 }
 
+/// One of the first `count` packs holds `at`.
+pub(super) open spec fn held(packs: Seq<Entry>, count: int, at: u64) -> bool {
+    exists|i: int| 0 <= i < count && (#[trigger] packs[i]).range.first.0 <= at && at <= packs[i].range.last.0
+}
+
 impl KeptRecords {
     pub closed spec fn named(self) -> SegmentRange { self.range }
 }
@@ -82,6 +87,57 @@ pub(super) fn first_missing(packs: &[Entry], retired: Lsn, range: SegmentRange) 
         i += 1;
     }
     Some(Lsn(next))
+}
+
+/// How many of the first `limit` packs follow each other without a gap, from what collection already let go. Collection
+/// records one position for everything that it let go, so it may pass only records that a pack held.
+///
+/// Positions of a log leave none out, across its segments too. The first pack of a log that let none go starts the log:
+/// it holds the birth, or position one. A gap is a pack that is still under way, or a lost one, and collection stops there.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires limit <= packs@.len(),
+    ensures
+        out <= limit,
+        out > 0 && retired.0 == 0 ==> packs@[0].birth || packs@[0].range.first.0 <= 1,
+        out > 0 ==> forall|at: u64| (if retired.0 == 0 { packs@[0].range.first.0 <= at } else { retired.0 < at })
+            && at <= packs@[out - 1].range.last.0 ==> #[trigger] held(packs@, out as int, at),
+))]
+pub(super) fn whole_prefix(packs: &[Entry], retired: Lsn, limit: usize) -> usize {
+    let mut passed = retired.0;
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= limit, limit <= packs@.len(),
+            i == 0 ==> passed == retired.0,
+            i > 0 ==> passed == packs@[i - 1].range.last.0,
+            i > 0 && retired.0 == 0 ==> packs@[0].birth || packs@[0].range.first.0 <= 1,
+            i > 0 ==> forall|at: u64| (if retired.0 == 0 { packs@[0].range.first.0 <= at } else { retired.0 < at })
+                && at <= passed ==> #[trigger] held(packs@, i as int, at),
+        decreases limit - i,
+    ))]
+    while i < limit {
+        let pack = packs[i];
+        let first = pack.range.first.0;
+        let follows = if i == 0 && retired.0 == 0 { pack.birth || first <= 1 } else { first > 0 && first - 1 == passed };
+        if !follows { return i; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|at: u64| (if retired.0 == 0 { packs@[0].range.first.0 <= at } else { retired.0 < at })
+                && at <= pack.range.last.0 implies #[trigger] held(packs@, i as int + 1, at) by {
+                if i > 0 && at <= passed {
+                    assert(held(packs@, i as int, at));
+                    let j = choose|j: int| 0 <= j < i && (#[trigger] packs@[j]).range.first.0 <= at && at <= packs@[j].range.last.0;
+                    assert(packs@[j].range.first.0 <= at);
+                } else {
+                    assert(packs@[i as int].range.first.0 <= at);
+                }
+            }
+        }
+        passed = pack.range.last.0;
+        i += 1;
+    }
+    limit
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -127,6 +183,20 @@ mod tests {
         assert_eq!(first_missing(&packs, Lsn(0), span(10, 12, 7)), Some(Lsn(10)), "another segment's pack holds other records");
         assert_eq!(first_missing(&packs, Lsn(0), span(8, 11, 7)), Some(Lsn(10)));
         assert!(KeptRecords::of(&packs, Lsn(0), span(13, 12, 9)).is_some(), "an empty segment has nothing to lose");
+    }
+
+    #[test]
+    fn collection_passes_no_gap_between_packs() {
+        let whole = |packs: &[Entry], retired| whole_prefix(packs, Lsn(retired), packs.len());
+        let packs = [pack(1, 4, 7), pack(5, 9, 7), pack(12, 13, 8)];
+        assert_eq!(whole(&packs, 0), 2);
+        assert_eq!(whole(&packs[1..], 4), 1);
+        assert_eq!(whole(&packs[1..], 3), 0, "the pack below it is missing");
+        assert_eq!(whole(&packs[2..], 11), 1);
+        assert_eq!(whole_prefix(&packs, Lsn(0), 1), 1);
+        // A child's log starts past its birth cut. Only a first pack that holds the birth shows that nothing precedes it.
+        assert_eq!(whole(&packs[1..], 0), 0);
+        assert_eq!(whole(&[Entry { birth: true, ..pack(5, 9, 7) }], 0), 1);
     }
 
     #[test]

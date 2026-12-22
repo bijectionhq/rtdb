@@ -490,6 +490,7 @@
     "proof::trim_cut::TrimCut::covers": "rust/crates/log/src/trim_cut.rs",
     "proof::trim_cut::TrimCut::limit": "rust/crates/log/src/trim_cut.rs",
     "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::whole_prefix": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::KeptRecords::of": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::KeptRecords::covers": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::register::RootRegister::selects_seal": "rust/crates/reclaim-ledger/src/collection/register.rs",
@@ -521,6 +522,40 @@
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "collection_passes_a_gap": {
+      "defect": "Collection counts a pack past a missing one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "first > 0 && first - 1 == passed",
+          "replace": "first > passed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "whole_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "collection_guesses_the_start": {
+      "defect": "A first pack that does not hold the birth starts the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "pack.birth || first <= 1",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "whole_prefix",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "a_later_pack_hides_a_gap": {
       "defect": "A pack past the next position counts, so a gap before it is dropped with the segment.",
       "mutate": [

@@ -711,6 +711,10 @@ class LogShellTests(ShellCase):
              "lapse::answering(time, RECEIPT_RETENTION, lower)", "lapse::answering(time, std::time::Duration::ZERO, lower)"),
             ("a pack below the floor stays until every retry in it has expired",
              "before: floor.min(Lsn(passed.0.saturating_add(1)))", "before: floor"),
+            ("a pack below the floor stays until every retry in it has expired",
+             "whole_prefix(&manifest.packs, passed, manifest.seek(floor))", "manifest.seek(floor)"),
+            ("the retired mark passes no gap",
+             "            let count = whole_prefix(&manifest.packs, manifest.retired_through, count);\n", ""),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
 

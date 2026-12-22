@@ -229,9 +229,10 @@ A protection can pass from one list to another without a new admission: a root t
 A database's pins and scoped holds are read from the newest root and not listed. The deletion of a root object reads the register again after its probe and stops if it changed.
 Families that close no admission, such as registers and leases, have no probe and make no comparison.
 
-Two things are still read from the source and not proved:
+Collection of packs stops at a gap in the index (`whole_prefix`, `whole` of `DroppedRecord.Filed`), because its mark answers for every record below it. A pack that never arrives keeps all later packs of its database.
 
-- That the packs of the archive leave no gap in the order in which collection takes them (`whole` of `DroppedRecord.Filed`).
+One thing is still read from the source and not proved:
+
 - The key sweep before a barrier (`authorize_pre_barrier_retirement`). It takes the trim basis and reads no account of the archive.
 
 ### Collection and custody

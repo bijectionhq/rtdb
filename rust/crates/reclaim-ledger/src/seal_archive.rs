@@ -19,7 +19,7 @@ use super::receipt_seals;
 
 mod kept;
 pub use kept::{KeptRecords, SegmentRange};
-use kept::{Entry, first_missing};
+use kept::{Entry, first_missing, whole_prefix};
 
 pub struct Archive<'a> {
     store: &'a UnitStore,
@@ -250,7 +250,8 @@ impl<'a> Archive<'a> {
     pub async fn evidence_bound(&self, floor: Lsn, lower: Option<Timestamp>) -> Result<EvidenceBound> {
         let (manifest, _) = self.manifest().await?;
         let mut passed = manifest.retired_through;
-        for pack in &manifest.packs[..manifest.seek(floor)] {
+        // The mark that collection leaves speaks for every record below it, so no pack goes past a missing one.
+        for pack in &manifest.packs[..whole_prefix(&manifest.packs, passed, manifest.seek(floor))] {
             if let Some(time) = self.last_time(pack.range).await? {
                 if let lapse::Answering::Until(until) = lapse::answering(time, RECEIPT_RETENTION, lower) {
                     return Ok(EvidenceBound { before: pack.range.first, until });
@@ -258,7 +259,7 @@ impl<'a> Archive<'a> {
             }
             passed = pack.range.last;
         }
-        // An upload that no manifest entry names yet lies past the last indexed pack. It may hold a live retry's evidence.
+        // An upload that no manifest entry names yet lies past the last pack before a gap. It may hold a live retry's evidence.
         Ok(EvidenceBound { before: floor.min(Lsn(passed.0.saturating_add(1))), until: None })
     }
 
@@ -302,6 +303,7 @@ impl<'a> Archive<'a> {
                 if !deleted.contains(&self.key(pack.range)?) { break; }
                 count += 1;
             }
+            let count = whole_prefix(&manifest.packs, manifest.retired_through, count);
             if count == 0 { return Ok(()); }
             manifest.retired_through = manifest.packs[count - 1].range.last;
             manifest.packs.drain(..count);
@@ -489,6 +491,22 @@ mod tests {
         let upload = archive.key(SegmentRange { first: Lsn(5), last: Lsn(9), segment: 1 }).unwrap();
         assert!(!archive.expired_upload(&upload, bound.before));
         assert_eq!(archive.evidence_bound(Lsn(3), None).await.unwrap().before, Lsn(1));
+    }
+
+    #[tokio::test]
+    async fn collection_stops_at_a_gap_until_its_pack_arrives() {
+        let store = rtdb_unit_store::memory::units();
+        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
+        let pack = |first, last| Entry { range: SegmentRange { first: Lsn(first), last: Lsn(last), segment: 1 }, birth: false, bytes: 1 };
+        archive.index(pack(1, 4)).await.unwrap();
+        archive.index(pack(8, 9)).await.unwrap();
+        assert_eq!(archive.evidence_bound(Lsn(20), None).await.unwrap().before, Lsn(5));
+        // Even a caller that names both packs moves the mark only to the gap.
+        let all = archive.retired(Lsn(20)).await.unwrap();
+        archive.forget_deleted(&all.iter().collect()).await.unwrap();
+        assert_eq!(archive.certified_ranges().await.unwrap(), (Lsn(4), vec![(Lsn(8), Lsn(9))]));
+        archive.index(pack(5, 7)).await.unwrap();
+        assert_eq!(archive.evidence_bound(Lsn(20), None).await.unwrap().before, Lsn(10));
     }
 
     #[test]

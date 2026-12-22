@@ -17,7 +17,7 @@ retry that it answers have passed.**
 | --- | --- |
 | `Accounts` | `CollectionRecords::drop_journalled_segment` sends a fresh drop only with a `KeptRecords` that covers the segment, and `KeptRecords::of` is its one maker. Verus proves `accounted` for each of its positions (link area `segment_collection`). A resend reads no second account, so `seen` can lie far before the deletion. |
 | `Filed.collect`, field `letGo` | `Archive::evidence_bound` and the deletion of packs below its bound, as `letPackGo` models them. |
-| `Filed.collect`, field `whole` | Packs leave in index order (`Archive::forget_deleted`), and the writer archives in log order, each segment before the seal of its park or roll. This is read from the callers and not proved. |
+| `Filed.collect`, field `whole` | `Archive::evidence_bound` and `Archive::forget_deleted` take only a prefix of the index that `whole_prefix` returns. Verus proves that its packs hold every position from the last mark, or from the pack that starts the log, to the new mark (link area `segment_collection`). That the pack with the birth begins at `start` is the format of the log. |
 | `reads` of `Passed` | Commit times never fall along the log, and `Archive::last_time` reads the last one of the pack. |
 
 After the host gave up the whole history, its packs go without these conditions, and nothing is stated.
