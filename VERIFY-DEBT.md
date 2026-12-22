@@ -2899,3 +2899,13 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test holds a restore's seal or page read past the limit.
 - fix(log,verify): follow Logkeeper's reading ticks (`LEASE_PRECISION_US` 1_002) and its new refusal `KeyUnavailable`, which the pins 849aff46 and dfc79942 brought in. Nothing was compiled, elaborated or proved.
   Owes `cargo check --locked --workspace --all-targets`, Verus `segment_collection` and every area that mounts `lapse/deadline.rs`, and `lake build RTDB.Read.HeadLease RTDB.Serve.ScopedDelivery RTDB.System.Assumptions.KeyLease` (and `RTDB`).
+
+- verify(erasure): `joins::collect` decides what a walk records, and `erase_joins` proves that both facts a later join relies on hold of it. A late erase that withheld its own answer is `AnswerErased` at once. Nothing was compiled, proved or run.
+  Owes Verus `erase_joins` (`collect`, `a_collected_walk_proves_clean_births`, 4 new controls), the shell gate `answer-guard`, and the `rtdb-erasure` test `a_walk_names_the_resolved_roots_of_its_own_database_and_no_other`.
+  Premises: `current_roots_unbounded` and `root_objects` list every root the database retains, `images::resolved` holds only of an image without a covered row, and a writer publishes no covered root after one that resolved the erase.
+- OPEN, the folded deadline table: `rtdb.row_deadlines` stores the plain key of erased rows after `Purged` (found by reading, not repaired).
+  `tx/src/transact/db_writer.rs` writes one row per armed slot and, for every row a commit deletes or erases, a `FoldedRowDeadline::Cleared(row)` marker that nothing ever deletes. The key is in both `_id` and `v`.
+  `Erased::tables` (`erasure/src/passes/erasure/plan.rs`) searches the tables the erase names and `rtdb$receipts`. It never searches this one, and its rows carry no attachment. So the erase itself stores the key once more, in a file under a live key.
+  Repair: key the folded rows by table and row IID instead of `row_prefix`. Name the IID alone in `Cleared`. Keep the key only in `Armed`, whose `_units` holds `dependency` SUBJECT of the application row. Judge this table with `closes_dependency` (`fold-persisted/src/erasure.rs`) and search it by `ReceiptDependencies` as receipts are.
+  The same attachment makes the receipt of a table drop depend on the rows whose deadlines it lists: today `ReadSet::dependencies` names the folded table's rows there, so an erase of such a row leaves the key in that receipt until its retention ends.
+- OPEN, a replaced region: `ReplacedRegionIsOutstanding` (spec/erasure.allium) has no implementation. Only `RecoveryActivation::require`, which always refuses, keeps a replacement from reporting `Purged` while the source region holds the rows.

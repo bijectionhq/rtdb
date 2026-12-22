@@ -1,5 +1,5 @@
 {
-  "summary": "Whether a database that joined an erase's scope was born clean: only on a root its owner's walk proved, or on one past the newest root of that walk.",
+  "summary": "What a walk of a database records of its roots, exactly those listed that resolved the erase, and whether a database that joined the erase's scope was born clean: only on a root its owner's walk proved, or on one past the newest root of that walk.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -8,10 +8,77 @@
   ],
   "required_functions": {
     "proof::production::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::collect": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::ListedRoot::is_readable": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::a_collected_walk_proves_clean_births": "verification/verus/erase_joins/proof.rs",
     "proof::an_accepted_birth_is_clean": "verification/verus/erase_joins/proof.rs",
     "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
   },
   "controls": {
+    "name_an_unresolved_root": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "if root.is_readable(opened.at) && root.resolved {",
+          "replace": "if root.is_readable(opened.at) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "collect",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "drop_a_resolved_root": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "            held.push((root.at, root.digest));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "collect",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "collect_before_the_opened_root_resolves": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "    if !opened.resolved { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "collect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prove_a_published_database_whole": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "Some(Collected { newest: Some(opened.at), held })",
+          "replace": "Some(Collected { newest: None, held })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "collect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "accept_the_newest_position": {
       "mutate": [
         {

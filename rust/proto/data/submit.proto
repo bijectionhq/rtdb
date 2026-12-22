@@ -673,6 +673,10 @@ message AnswerErased {
 // erase's in-flight deadline. It is final. Do not retry it to obtain Applied:
 // a retry under the same key answers the same decision, and answers it late.
 // Purge has its own deadline, which erase_status reports.
+//
+// Only a request of erases by unit that cancelled no row deadline can hear it.
+// The answer of any other erasing request would tell of the rows it erased, so
+// RTDB withholds it: such a request is answered AnswerErased, late or retried.
 message ErasedLate {
   // The recorded decision, complete and with its proof.
   // rtdb_adapter_api::evidence::reply::ReplyVerifier::erased_late checks it.

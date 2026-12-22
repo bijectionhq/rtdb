@@ -15,7 +15,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Lsn, error::Result, unit_digest::UnitDigest};
 use uuid::Uuid;
 
-use super::{images, joins::starts_clean, plan::{ErasePlan, Erased, Member}};
+use super::{images, joins::{ListedRoot, OpenedRoot, collect, starts_clean}, plan::{ErasePlan, Erased, Member}};
 use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collector::Collector}, progress::{EraseProgress, EraseProgressRecords, Walk}};
 
 /// The published root a database was born on.
@@ -147,10 +147,11 @@ impl Collector {
     /// publish a root that holds what the erase covers.
     async fn walk(&self, erased: &Erased<'_>, member: &Member) -> Result<Option<Walk>> {
         let closed: BTreeSet<UnitDigest> = erased.closed_units.iter().copied().map(UnitDigest).collect();
-        if member.owing || !self.resolves(&member.catalog, erased, &closed).await? { return Ok(None); }
-        let mut walk = Walk { newest: member.published.then_some(member.through.0), held: BTreeSet::new() };
-        if !member.published { return Ok(Some(walk)); }
-        walk.held.insert((member.through.0, member.root_digest()));
+        let opened = OpenedRoot {
+            at: member.through.0, digest: member.root_digest(), published: member.published,
+            resolved: !member.owing && self.resolves(&member.catalog, erased, &closed).await?,
+        };
+        if !opened.resolved || !opened.published { return Ok(collect(&opened, &[]).map(Walk::from)); }
 
         let store = self.storage.store();
         let database = member.database;
@@ -161,14 +162,18 @@ impl Collector {
         let retained = current_roots_unbounded(store, database, self.storage.disposed(database).await?).await?;
         let names = self.storage.object_names(database).await?;
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let mut listed = Vec::new();
         for (owner, at, digest) in retained.cut.live {
-            if owner != database || at > member.through.0 || !settled.contains(&(at, digest)) || walk.held.contains(&(at, digest)) { continue; }
-            let catalog = BoundedCatalog::install(
-                root_ref(owner, Lsn(at), digest), store.clone(), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec(),
-            ).await?;
-            if self.resolves(&catalog, erased, &closed).await? { walk.held.insert((at, digest)); }
+            let mut root = ListedRoot { at, digest, own: owner == database, settled: settled.contains(&(at, digest)), resolved: false };
+            if (at, digest) != (opened.at, opened.digest) && root.is_readable(opened.at) {
+                let catalog = BoundedCatalog::install(
+                    root_ref(owner, Lsn(at), digest), store.clone(), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec(),
+                ).await?;
+                root.resolved = self.resolves(&catalog, erased, &closed).await?;
+            }
+            listed.push(root);
         }
-        Ok(Some(walk))
+        Ok(collect(&opened, &listed).map(Walk::from))
     }
 
     /// Whether the image `catalog` names has resolved the erase, carries no inline row of its units and stages none.

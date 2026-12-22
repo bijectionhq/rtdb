@@ -1330,14 +1330,21 @@ impl WriteCall {
 
         let recorded = match self.attachment().recorded_adapter_answer(principal, retry_key, &self.cancellation).await {
             Ok((receipt, exact)) => self.submit_receipt(database, &receipt, exact).await,
-            Err(error) => Err(unsettled_write_reason(database, &error)),
+            Err(error) => match error.kind {
+                // The erase withheld its own answer, which would tell of the rows it erased. Every retry hears the same.
+                Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) =>
+                    Ok(SubmitResult::AnswerErased(proto::AnswerErased {
+                        cut: Some(proto::Cut { database_id: to_wire(database), position, time_micros: None }), ..Default::default()
+                    })),
+                _ => Err(unsettled_write_reason(database, &error)),
+            },
         };
         match recorded {
             Ok(SubmitResult::Applied(applied)) => SubmitResult::ErasedLate(proto::ErasedLate {
                 applied: Some(applied),
                 acknowledge_by_micros: late.context.get("acknowledge-by").and_then(|value| value.as_i64()),
             }),
-            // Another erase removed the answer since.
+            // This erase or a later one removed the answer.
             Ok(answer @ SubmitResult::AnswerErased(_)) => answer,
             Ok(_) => indeterminate_submit(unsettled_write_reason(database, late)),
             Err(reason) => indeterminate_submit(reason),
