@@ -1,0 +1,68 @@
+{
+  "summary": "The keeper time evidence of a writer's appends, joined one append at a time. The lower end of the raw readings never falls, so no lagging quorum takes back an instant that an earlier one read, and the span is never inverted (joined, no_quorum_takes_an_instant_back). The upper end of a widened witness covers its lower end and every reading of its round, moved later by the most its clock may be behind (raised, the_upper_end_covers_every_reading).",
+  "caller_sources": [
+    "rust/crates/log/src/signed_time.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::witness_step::joined": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::witness_step::raised": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::laws::no_quorum_takes_an_instant_back": "verification/verus/witness_floor/laws.rs",
+    "proof::laws::the_upper_end_covers_every_reading": "verification/verus/witness_floor/laws.rs"
+  },
+  "controls": {
+    "a_lagging_quorum_lowers_the_floor": {
+      "defect": "The lower end follows the newest quorum, so a lagging one takes an instant back.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "let lo = if floor > now.0 { floor } else { now.0 };",
+          "replace": "let lo = now.0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lagging_quorum_inverts_the_span": {
+      "defect": "The upper end stays the newest quorum's although the lower end lies above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "(lo, if now.1 > lo { now.1 } else { lo })",
+          "replace": "(lo, now.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reading_is_not_widened": {
+      "defect": "A reading counts as it was read, although its clock may be behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "else { at + most };",
+          "replace": "else { at };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

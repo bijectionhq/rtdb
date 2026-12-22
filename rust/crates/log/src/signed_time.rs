@@ -4,6 +4,8 @@ use logkeeper_contract::{
 };
 use rtdb_value::lapse::WitnessedLower;
 
+mod witness_step;
+
 /// The writer's latest keeper witness state, keeping live online append
 /// observations strictly distinct from offline durable facts restored by
 /// replay after restart (`WitnessedTime::resume`).
@@ -123,14 +125,9 @@ impl FoldedWitness {
         // Offline envelope of samples only. It cannot date the WAL sync.
         let safe_hi = per_answer
             .iter()
-            .map(|&(at_us, signed)| {
-                let b = signed.union(floor).unwrap_or(floor);
-                let max_behind = i64::try_from(b.max_behind_us).unwrap_or(i64::MAX);
-                at_us.saturating_add(max_behind)
-            })
-            .max()
-            .unwrap_or(safe_lo)
-            .max(safe_lo);
+            .fold(safe_lo, |held, &(at_us, signed)| {
+                witness_step::raised(held, at_us, signed.union(floor).unwrap_or(floor).max_behind_us)
+            });
         let fact = DurableTimeFact::from_persisted(safe_lo, Some(safe_hi), effective)
             .expect("validated bounds with safe_lo <= safe_hi");
         Self { through, fact }
@@ -219,13 +216,9 @@ impl WitnessedTime {
             Some(prev) => prev.durable_fact().max_floor(folded.durable_fact()),
             None => folded.durable_fact(),
         };
-        let merged_raw = match state.latest.and_then(LatestWitness::online_raw) {
-            Some(prev) => {
-                let lo = prev.lo.max(raw_now.lo);
-                TimeWitness { lo, hi: raw_now.hi.max(lo) }
-            }
-            None => raw_now,
-        };
+        let held = state.latest.and_then(LatestWitness::online_raw).map(|prev| (prev.lo, prev.hi));
+        let (lo, hi) = witness_step::joined(held, (raw_now.lo, raw_now.hi));
+        let merged_raw = TimeWitness { lo, hi };
         state.latest = Some(LatestWitness::Online { fact: merged_fact, raw: merged_raw });
         state.unfolded.push(Unfolded {
             folded,
