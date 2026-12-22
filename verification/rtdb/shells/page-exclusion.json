@@ -14,8 +14,7 @@
         "rust/crates/format/src/metadata.rs"
       ],
       "require": {
-        "a page without the bound of a recorded kind is unbounded": "\\(Some\\(min\\),\\ Some\\(max\\)\\)\\ =>\\ Held::Within\\(min,\\ max\\),\\s*_\\ =>\\ Held::Unbounded,",
-        "a kind is absent only when the page records other kinds or no value": "if\\ self\\.count\\(\\)\\ ==\\ Some\\(0\\)\\ \\{\\ return\\ Some\\(Held::Absent\\);\\ \\}\\s*if\\ self\\.0\\.field\\(flavour\\)\\.is_some_and\\(StatisticCell::is_present\\)\\ \\{\\ return\\ None;\\ \\}\\s*Some\\(if\\ self\\.any_kind\\(\\|_\\|\\ true\\)\\ \\{\\ Held::Absent\\ \\}\\ else\\ \\{\\ Held::Unbounded\\ \\}\\)"
+        "what a page says of a kind is the verified rule over the facts of its summary": "crate::kind_summary::kind_held\\(\\s*self\\.count\\(\\) == Some\\(0\\),\\s*self\\.0\\.field\\(flavour\\)\\.is_some_and\\(StatisticCell::is_present\\),\\s*self\\.any_kind\\(\\|_\\| true\\),\\s*bounds,\\s*\\)"
       }
     },
     {
