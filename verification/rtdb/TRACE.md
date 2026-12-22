@@ -1930,6 +1930,13 @@ At observation depth `d`, the exact invariant keeps each multiplicity up to `d` 
 The model permits a later sample to replace the first. It gives no linearizable read or delivery guarantee.
 The checkpoint certificate, correspondence of the supplied page, and refinement of native session identity remain separate obligations.
 
+[One system state](RTDB/System/Compose/SystemState.lean) is the deployment on its own served keeper.
+The keeper and the reader graph are its projections, and `Step.keeper` and `Step.readers` carry each run into those models.
+`Ledger.AppliedTrim` persists the native `trimReplica` floor in the stored graph, and a step may forget a row only at or below that floor.
+`Lawful.separation` is a run that the graph, the keeper and `Compose.Next` accept and `Step` refuses.
+This guard has no production counterpart. Segment deletion consults no reader census or trim floor, and a reader below the cut is refused and restarts from the published image.
+`Writer` relates the installed process, its epoch, the keeper's segment and the genesis key at the seat. The correspondence of that key to a native process credential remains external.
+
 [Writer acknowledgments](RTDB/System/Compose/Provenance.lean) describe the effect emitted on a running replica turn.
 `Database.Command.ack_source` identifies an own readback covered by the applied position.
 `Next.replica_permits` and `Acknowledges.source` recover the epoch and digest in the replica's write set and the journal observation for that boot.
