@@ -1277,6 +1277,16 @@ A cutoff at n+k+10 lands the Own publication but never its cover (`oneShort`), a
 Successful publication requires its own records, and interrupted publication leaves work pending.
 A matching head or report count supplies no discharge.
 
+[Catalog sweep histories](RTDB/Reclaim/CatalogSweep.lean) observe only whether any candidate remains after a freely selected continuation of successful page visits.
+For a fixed directory of distinct candidate keys, visits retaining only one key reveal its membership.
+`quotient` identifies the observable state with the remaining subset.
+Every subset is reachable and the [binary ranking](RTDB/Core/Subset.lean) codes it in directory order.
+`bit_capacity` proves that n bits are necessary and sufficient for n known candidates.
+This measures the residual information given the directory, excluding the directory itself and any separate error reporting.
+A failed page walk and an exhausted candidate set are equivalent in this restricted language.
+`preserve` derives protection of every reachable object from root inclusion and closure under direct dependencies.
+`collect_exact` identifies the projection with `Reclaim.Collection.collect` for a successful walk whose visits also have root provenance.
+
 The [catalog sweep](../verus/page_reach/proof.rs) follows the production [candidate subtraction](../../rust/crates/erasure/src/passes/collection/catalog_candidates.rs) for any ordered key type.
 `unaccounted` inserts one representative of each listed key outside the observed claims and retirement records.
 `protect` can only shrink this set.

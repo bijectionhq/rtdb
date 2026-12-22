@@ -7,6 +7,7 @@ import RTDB.Core.Control
 import RTDB.Core.Resolve
 import RTDB.Core.AdmissionQuotient
 import RTDB.Core.Encoding
+import RTDB.Core.Subset
 import RTDB.Core.AdmissionBits
 import RTDB.Core.EmbeddedSnapshot
 import RTDB.Core.Values

@@ -2,6 +2,7 @@ import RTDB.Reclaim.Name
 import RTDB.Reclaim.GenerationRetention
 import RTDB.Reclaim.Graph
 import RTDB.Reclaim.Collection
+import RTDB.Reclaim.CatalogSweep
 import RTDB.Reclaim.State
 import RTDB.Reclaim.Disposal
 import RTDB.Reclaim.Step
