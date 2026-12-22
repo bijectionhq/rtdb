@@ -6057,6 +6057,66 @@ async fn an_erase_of_more_rows_than_one_record_names_hides_them_at_once_and_goes
     assert_eq!(rows.iter().map(|(id, _)| id.as_slice()).collect::<Vec<_>>(), [b"kept".as_slice()]);
 }
 
+/// A caller that records in one transaction that it erased, and what it owes for that, gets all of it in the first record or
+/// none. Only the names of the rows wait. The batch puts one erased row again, so its record names that row at once.
+#[tokio::test(start_paused = true)]
+async fn an_erase_in_parts_lands_with_the_other_operations_of_its_batch_in_the_first_record() {
+    use rtdb_erase_ledger::erase_ledger;
+
+    const ROWS: usize = 800;
+    let name = |row: usize| [format!("{row:04}").as_bytes(), &[b'k'; 900]].concat();
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    for (batch, rows) in (0..ROWS).collect::<Vec<_>>().chunks(100).enumerate() {
+        let puts = rows.iter().map(|row| put_in_family(&name(*row), b"gone", &[UNIT])).collect();
+        let put = submission(&cell, &writer, batch as u8 + 1, vec![], puts);
+        assert!(matches!(submit(&mut writer, epoch, put).await.adapter, Some(Evidence::Applied { .. })));
+    }
+
+    // A write under a unit that its own batch closes is refused, whether it comes before the erase or after it.
+    let late = put_in_family(b"late", b"row", &[UNIT]);
+    for (retry, ops) in [(20, vec![late.clone(), erase_unit(UNIT)]), (21, vec![erase_unit(UNIT), late])] {
+        let refused = submission(&cell, &writer, retry, vec![], ops);
+        let receipt = submit(&mut writer, epoch, refused).await;
+        assert!(matches!(&receipt.adapter, Some(Evidence::Unrecorded(Refusal::Erased { unit, .. })) if unit == UNIT), "{receipt:?}");
+    }
+    assert_eq!(adapter_rows(&writer).await.len(), ROWS, "a refused batch erases nothing");
+
+    let ops = vec![
+        put_in_family(b"closure", b"row", &[b"unit/other"]), erase_unit(UNIT), put_in_family(&name(7), b"again", &[b"unit/other"]),
+        put_in_family(b"duty", b"row", &[b"unit/other"]),
+    ];
+    let batch = submission(&cell, &writer, 22, vec![], ops);
+    let receipt = submit(&mut writer, epoch, batch).await;
+    assert!(matches!(&receipt.adapter, Some(Evidence::Applied { erasures, .. }) if erasures.len() == 1), "{receipt:?}");
+    let position = receipt.basis.position();
+    let domain = writer.options.domain.clone();
+    let store = Arc::clone(&writer.store);
+    // The writer stops here. The one record holds the closure, the duty and the closed unit.
+    drop(writer);
+
+    let names = async |at| {
+        let (entry, subjects) = erase_ledger::subjects(store.as_ref(), &domain, DATABASE, at).await.unwrap();
+        let rows: Vec<_> = subjects.versions_of(&adapter_table().table_ref()).into_iter().flat_map(|rows| rows.keys().copied()).collect();
+        (entry, rows)
+    };
+    let (first, mut named) = names(position).await;
+    assert!(first.rows_owed);
+    assert_eq!(named.len(), 1, "the first record names the row that its batch puts again");
+
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let epoch = writer.authority().unwrap();
+    assert!(put_refused(&cell, &mut writer, epoch, 23, b"late", UNIT).await);
+    let rows = adapter_rows(&writer).await;
+    let shown: std::collections::BTreeSet<_> = rows.iter().map(|(id, _)| id.clone()).collect();
+    assert_eq!(shown, [b"closure".to_vec(), b"duty".to_vec(), name(7)].into());
+    let resolution = erase_ledger::resolution(store.as_ref(), &domain, DATABASE, DATABASE, position).await.unwrap();
+    for at in resolution.entries().expect("the last part resolves the erase") { named.extend(names(at).await.1); }
+    assert_eq!(named.len(), ROWS, "each row is named once");
+    assert_eq!(named.iter().collect::<std::collections::BTreeSet<_>>().len(), ROWS);
+}
+
 /// A fork below a fork holds a row of the fork above it and one of its own when the root erases their unit. The fork that
 /// resolves the erase first names the inherited row. So the row can be missing from the lower fork's own entry, and the
 /// entries of the whole chain always name both.

@@ -251,7 +251,7 @@ mod tests {
         }) })).at(branch.into()));
         let applied = |fit_denials| BatchOutcome::Writes {
             branch: Branch::Alternative, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), held_losses: Default::default(), fit_denials,
+            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), held_losses: Default::default(), rows_owed: 0, fit_denials,
         };
         let denial = BoundGroup { table: TableName::new("app", "notes").unwrap(), index: "total".into(), scope: Vec::new() };
         let only = |unit: &[u8]| BTreeSet::from([unit.to_vec()]);

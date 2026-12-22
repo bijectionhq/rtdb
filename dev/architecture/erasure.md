@@ -360,9 +360,9 @@ Nothing shortens a ledger unless `eraseRetirement` is set.
 ## An erase of more rows than one record names
 
 No append carries more than 4 MiB of a record after compression, and an erase names every version it ends.
-An erase by unit that would name more than about 4 MiB before compression (`rtdb_typed::erase::parts`) is recorded in parts.
+A batch with an erase by unit that would take more than about 4 MiB before compression (`rtdb_typed::erase::parts`) is recorded in parts.
 
-1. The first record closes the units and names no row (`Effect::RowsOwed`). A closed unit hides every row that carries it and refuses every new one, so nothing of the unit is readable from here on. Its ledger entry has `rows_owed`. The caller gets its answer now.
+1. The first record closes the units and leaves rows to later ones (`Effect::RowsOwed`). It holds every other operation of the batch, its conditions and its whole answer. A closed unit hides every row that carries it and refuses every new one, so nothing of the unit is readable from here on. Its ledger entry has `rows_owed`. The caller gets its answer now.
 2. Each later record names some of the rows (`Effect::FamilyErase` with `more`). Its entry has `part_of`, and to its own ledger it is an erase of exact versions like any other.
 3. The last record names the rest, and its entry resolves the erase (`Entry.resolves`).
 
@@ -382,7 +382,21 @@ Until a part names its rows, the scores of a text index still count them, as in 
 The receipt lists no row deadline that a later part cancels.
 Each part reads the unit postings that are left into memory, so the time grows with the square of the number of parts.
 
-Three erases are not taken apart and are refused as `rtdb/log-record-too-large`, with nothing erased: one that names rows and not units, one in a batch with another operation, and one whose copies under a hold do not fit.
+### The rest of the batch
+
+A caller can close units and write that it did, and what it owes for it, in one transaction. A crash leaves all of that or nothing.
+Only the names of rows can wait, because the closed units already hide those rows. Everything else is decided and answered in the first record, as if the rows were gone:
+
+- A write under a unit that the same batch closes is refused as `Erased`, before or after the erase in the batch, and nothing of the batch lands. So is an add, before the erase, to a row that carries the unit.
+- An operation after the erase finds no row at the key of an erased row, so an add starts a new one. The first record names a row that another operation puts or deletes itself, because what the batch does to it depends on the erase. A total that keeps erased rows must go on counting the version that a put replaces.
+- A condition that a value is unique does not count an erased row.
+- A bound gives back what the other erased rows were charged only when a later record names them. A put that needs this room is refused for capacity, or takes the alternative of its batch.
+
+Three batches cannot be recorded in this way. They are refused as `rtdb/log-record-too-large`, and nothing is erased:
+
+- **The other operations do not fit.** Taken apart, they would no longer land whole. The same holds for the names of the rows that they change, which only a very long history of one row makes large.
+- **The copies under a hold do not fit.** Between the records, a held row would be hidden by the closed unit and not yet be in the hold, and a reader of the hold could not tell that copies are missing.
+- **The erase names rows and not units.** No closed unit hides the rows that the first record leaves out, so they would stay readable, and a crash would leave a part of the erase.
 
 ## Chains of successors
 

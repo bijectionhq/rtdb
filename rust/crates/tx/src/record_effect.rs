@@ -57,8 +57,8 @@ pub enum Effect {
     /// version, `part` counts the records and `more` says that a later one names the rest and resolves the erase. The
     /// `issuer` owes such records itself where its erase left its rows to them ([`Self::RowsOwed`]).
     FamilyErase { issuer: [u8; 16], position: u64, units: Vec<[u8; 32]>, part: u64, more: bool },
-    /// The record closes its units and names none of the versions that carry them: later [`Self::FamilyErase`] records of the
-    /// same database do. They add at most `subjects` to what the readers of its ledger hold.
+    /// The record closes its units and leaves versions that carry them to later [`Self::FamilyErase`] records of the same
+    /// database. It names only those of rows that its batch changes in another way too. The later ones add at most `subjects` to what the readers of its ledger hold.
     RowsOwed { subjects: u64 },
     FoldExpired {
         table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32],

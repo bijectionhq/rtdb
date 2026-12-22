@@ -150,7 +150,7 @@ pub struct Entry {
     /// the erase's units. Empty for an erase the database issued itself, which every other member of its family owes
     /// such a resolution once it closed a unit.
     pub resolves: Vec<([u8; 16], u64)>,
-    /// Whether this erase by unit closed its units and named none of its rows yet. Later entries of the same ledger name them,
+    /// Whether this erase by unit closed its units and left rows to later entries of the same ledger. Those name them,
     /// and the last of those resolves this erase.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rows_owed: bool,

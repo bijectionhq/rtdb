@@ -549,7 +549,7 @@ rule MemberResolvesFamilyEraseInOrder {
 }
 
 rule IssuerErasesInParts {
-    -- An erase by unit whose versions take more than about 4 MiB of a record closes its units in its own record and names none of them.
+    -- A batch with an erase by unit that takes more than about 4 MiB of a record closes the units in its own record and leaves rows to later ones.
     -- The units close first, because a closed unit alone hides every row that carries it on every read path and refuses every later write of one. Rows named first would leave the others readable and let new ones in.
     -- The set of rows to name can then only shrink.
     -- Its ledger entry says that the rows are owed, and its mark is raised before the acknowledgement as for any other erase.
@@ -557,7 +557,10 @@ rule IssuerErasesInParts {
     -- A failed attempt counts rtdb_erase_parts_stalled_total.
     -- The first record decides about a hold. It carries the copies of a hold of its own, and a hold ordered before it is honoured. One ordered later finds the units closed and keeps nothing of them.
     -- A record cannot hold the copies in parts, so an erase whose copies do not fit is refused whole.
-    -- An erase in a batch with any other operation is never taken apart. It is refused where its record does not fit.
+    -- The first record decides every other operation and condition of the batch as if the rows were gone, and answers all of it. Only the names of rows wait.
+    -- It names each row that another operation of the batch changes, because what that does to totals, expiries and deadlines depends on the erase.
+    -- A write of the batch under a unit that the batch closes is refused, in either order, with the whole batch.
+    -- Where the other operations do not fit in the record with the closure, the batch is refused whole.
     -- The rows' bounds, expiries and armed deadlines are settled by the part that ends them.
     when: EraseRowsOwed(issuer)
     ensures:

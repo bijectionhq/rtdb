@@ -108,7 +108,7 @@ impl OwedNotice {
     pub fn rows_owed(&self) -> bool { self.rows_owed }
     pub fn part_of(&self) -> Option<([u8; 16], u64)> { self.part_of }
 
-    /// This notice of an erase that names its rows in parts: `rows_owed` where it only closed the units, `part_of` where it
+    /// This notice of an erase that names its rows in parts: `rows_owed` where it left rows to later records, `part_of` where it
     /// names some rows of an earlier erase and leaves the rest to a later record.
     pub fn in_parts(self, rows_owed: bool, part_of: Option<([u8; 16], u64)>) -> Self { Self { rows_owed, part_of, ..self } }
 

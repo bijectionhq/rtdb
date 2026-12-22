@@ -9761,7 +9761,7 @@ mod structural_epochs {
                 units: BTreeSet::new(),
             }],
             bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(),
-            erasures: Vec::new(), held_losses: Default::default(), fit_denials: Vec::new(),
+            erasures: Vec::new(), held_losses: Default::default(), rows_owed: 0, fit_denials: Vec::new(),
         }).unwrap();
         assert_eq!(held, rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
     }
@@ -9802,7 +9802,7 @@ mod structural_epochs {
         };
         let mask_for = |writes: Vec<Write>| db.state.structural_change(&dummy_submit, &BatchOutcome::Writes {
             branch: Branch::Primary, writes, bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), held_losses: Default::default(), fit_denials: Vec::new(),
+            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), held_losses: Default::default(), rows_owed: 0, fit_denials: Vec::new(),
         }).unwrap();
 
         let binding_ref = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };

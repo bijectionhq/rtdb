@@ -40,6 +40,9 @@ pub enum BatchOutcome {
         /// What each erase took from the holds, by its operation. The transaction record keeps it beside the frame, and no
         /// answer to the commit names it.
         held_losses: BTreeMap<u32, crate::held_losses::HeldLosses>,
+        /// How many versions its erases leave to later records ([`crate::erase::parts`]). The transaction record says so in an
+        /// effect, and the frame does not repeat it.
+        rows_owed: usize,
         fit_denials: Vec<crate::submit::BoundGroup>,
     },
     Refused(Refusal),
@@ -1419,7 +1422,6 @@ fn materialize<'v, V: Predecessor>(
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
     let mut held_losses = BTreeMap::new();
-    let rows_owed = crate::erase::parts::deferred(view, condition.is_empty(), ops)?.is_some();
     let mut issued_bindings = BTreeMap::new();
     let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
@@ -1728,8 +1730,6 @@ fn materialize<'v, V: Predecessor>(
                     if !crate::erase::binding::is_system_table(&table) && let Some(row) = &current {
                         judged.require_visible(&table, row)?;
                     }
-                    // The closed units hide every row already, and later records name them and settle what they were charged.
-                    if rows_owed { continue; }
                     let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
@@ -1861,6 +1861,19 @@ fn materialize<'v, V: Predecessor>(
         };
         if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }
     }
+    // Every operation was judged with the erased rows gone. Where the record cannot name them all, later ones name those that
+    // nothing else here changes. They also settle what those rows were charged, so a bound still counts them here.
+    let mut cancelled = cancellations.cancelled;
+    let left = if view.erases_in_parts() && !erasures.is_empty() {
+        crate::erase::parts::leave(&mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES)
+    } else {
+        None
+    };
+    if let Some(left) = &left {
+        let dropped: BTreeSet<_> = overlay.fresh.iter().map(TableName::table_ref).collect();
+        cancelled.retain(|ended| dropped.contains(&ended.address.key.table)
+            || !left.contains(&ended.address.key.table, &ended.address.key.bytes));
+    }
     // Maintenance writes have no submitted ordinal.
     let arm_end = writes.len();
     let folded = folded_expiry(judged, &overlay, &writes)?;
@@ -1896,7 +1909,7 @@ fn materialize<'v, V: Predecessor>(
     }
     Ok(Some(BatchOutcome::Writes {
         branch, writes, bindings: binding_verdicts, adds, condition_adds, row_deadlines,
-        cancelled: cancellations.cancelled, erasures, held_losses, fit_denials: Vec::new(),
+        cancelled, erasures, held_losses, rows_owed: left.map_or(0, |left| left.versions), fit_denials: Vec::new(),
     }))
 }
 

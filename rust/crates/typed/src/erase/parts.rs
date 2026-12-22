@@ -1,13 +1,16 @@
 //! When an erase by unit names its versions in later records instead of its own.
 //!
 //! One record of a log carries at most a few megabytes, and an erase names every version it ends. An erase of more than
-//! that closes its units in its own record and leaves the versions to later ones. The units close first because a closed
+//! that closes its units in its own record and leaves the versions to later ones. The first record carries every other operation
+//! of the batch, its conditions and its answer, so a caller can record in one transaction that it erased. The units close first because a closed
 //! unit alone hides every row that carries it and refuses every later write of one. So nothing is readable from the first
 //! record on, and the versions still to name can only become fewer.
 
 use std::collections::BTreeSet;
 
-use crate::submit::{Mutation, Predecessor, Refusal, UnitVersion};
+use rtdb_value::id::TableRef;
+
+use crate::{model::TableName, submit::Write};
 
 /// About how many bytes of versions one record names. A record holds 4 MiB once compressed, so this leaves room for what
 /// the rows were charged for, which [`row_bytes`] does not count.
@@ -23,52 +26,112 @@ pub fn row_bytes<'u>(key: usize, units: impl IntoIterator<Item = &'u Vec<u8>>) -
 /// About how many bytes one exact version takes there.
 pub const VERSION_BYTES: u64 = 32;
 
-/// How many versions the erase `ops` leaves to later records, `None` where its own record names them. Only a batch of erases
-/// alone is taken apart: a later record repeats nothing else, and the rest of a batch must land whole.
-pub fn deferred<V: Predecessor + ?Sized>(view: &V, unconditional: bool, ops: &[Mutation]) -> Result<Option<usize>, Refusal> {
-    if !view.erases_in_parts() || !unconditional || ops.is_empty() { return Ok(None); }
-    let mut units = BTreeSet::new();
-    for op in ops {
-        let Mutation::Erase(erase) = op else { return Ok(None) };
-        units.extend(erase.units.iter().cloned());
-    }
-    Ok(owed(view.unit_versions()?, &units, ERASE_PART_BYTES))
+/// The rows that an erase leaves to later records.
+#[derive(Debug, Default, Eq, PartialEq)]
+pub struct Left {
+    rows: BTreeSet<(TableName, Vec<u8>)>,
+    /// How many of their versions those records name, and at least one.
+    pub versions: usize,
 }
 
-/// How many of `versions` carry one of `units`, where naming them takes more than `budget` bytes.
-fn owed(versions: &[UnitVersion], units: &BTreeSet<Vec<u8>>, budget: u64) -> Option<usize> {
-    let mut rows = BTreeSet::new();
-    let (mut bytes, mut count) = (0_u64, 0);
-    for version in versions.iter().filter(|version| !version.units.is_disjoint(units)) {
-        if rows.insert((&version.table, version.key.as_slice())) {
-            bytes = bytes.saturating_add(row_bytes(version.key.len(), version.units.intersection(units)));
-        }
-        bytes = bytes.saturating_add(VERSION_BYTES);
-        count += 1;
+impl Left {
+    pub fn contains(&self, table: &TableRef, key: &[u8]) -> bool {
+        TableName::new(&table.schema, &table.table).is_some_and(|table| self.rows.contains(&(table, key.to_vec())))
     }
-    (bytes > budget).then_some(count)
+}
+
+/// The rows that a write other than an erase changes. An erase names those in its own record, because what the batch does to
+/// one of them depends on the erase: a total that keeps erased rows goes on counting the version that a put replaces.
+fn changed(writes: &[Write]) -> BTreeSet<(TableName, Vec<u8>)> {
+    writes.iter().filter(|write| !matches!(write, Write::Erase { .. })).filter_map(Write::row_key)
+        .map(|(table, key)| (table.clone(), key)).collect()
+}
+
+/// Whether `writes`, whose record leaves rows to later ones, name only rows that the batch changes in another way too.
+pub fn names_only_changed(writes: &[Write]) -> bool {
+    let changed = changed(writes);
+    writes.iter().filter(|write| matches!(write, Write::Erase { .. })).filter_map(Write::row_key)
+        .all(|(table, key)| changed.contains(&(table.clone(), key)))
+}
+
+/// Takes the erase of each row that no other write changes out of `writes`, where all of them take more than `budget` bytes.
+/// `starts` are the positions in `writes` where each operation of the batch begins, and follow. `None` leaves both as they are.
+///
+/// The rest of the batch stays whole: only the names of the rows can wait, since the closed units already hide them.
+pub fn leave<'a>(writes: &mut Vec<Write>, starts: impl IntoIterator<Item = &'a mut usize>, budget: u64) -> Option<Left> {
+    if writes.iter().map(bytes).fold(0, u64::saturating_add) <= budget { return None; }
+    let changed = changed(writes);
+    let mut left = Left::default();
+    // How many writes left before each position.
+    let mut before = Vec::with_capacity(writes.len() + 1);
+    let mut taken = 0;
+    writes.retain(|write| {
+        before.push(taken);
+        let Write::Erase { table, key, versions, .. } = write else { return true };
+        let row = (table.clone(), key.clone());
+        if changed.contains(&row) { return true; }
+        left.versions += versions.len();
+        left.rows.insert(row);
+        taken += 1;
+        false
+    });
+    before.push(taken);
+    for start in starts { *start -= before[*start]; }
+    (left.versions != 0).then_some(left)
+}
+
+/// About how many bytes `write` takes in a record. The copies of one value that a record holds compress to one.
+fn bytes(write: &Write) -> u64 {
+    match write {
+        Write::Erase { key, units, versions, .. } =>
+            row_bytes(key.len(), units).saturating_add(VERSION_BYTES.saturating_mul(versions.len() as u64)),
+        write => bincode::serialized_size(write).unwrap_or(u64::MAX),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{model::TableName, submit::VersionAt};
+    use crate::{model::{Row, ValidTime}, submit::VersionAt};
     use rtdb_value::timestamp::Timestamp;
 
-    fn version(key: &[u8], unit: &[u8], at: i64) -> UnitVersion {
-        UnitVersion {
-            table: TableName::new("public", "docs").unwrap(), key: key.to_vec(), units: [unit.to_vec()].into(), row: None, origin: 1,
-            version: VersionAt { system_from: Timestamp(at), version: 1, ordinal: 0 },
-        }
+    fn docs() -> TableName { TableName::new("public", "docs").unwrap() }
+
+    fn erase(id: &[u8], versions: usize) -> Write {
+        let versions = (0..versions).map(|at| VersionAt { system_from: Timestamp(at as i64), version: at as u64, ordinal: 0 }).collect();
+        Write::Erase { table: docs(), key: rtdb_value::place::row_key(b"p", id), permit: [7; 32], units: [b"gone".to_vec()].into(), versions, ends_visible: true }
+    }
+
+    fn put(id: &[u8]) -> Write {
+        Write::Put { table: docs(), row: Row {
+            id: id.to_vec(), place: b"p".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None, columns: Default::default(),
+        } }
     }
 
     #[test]
-    fn an_erase_leaves_its_versions_to_later_records_only_past_the_budget() {
-        let gone: BTreeSet<Vec<u8>> = [b"gone".to_vec()].into();
-        let versions = [version(b"a", b"gone", 1), version(b"a", b"gone", 2), version(b"b", b"gone", 3), version(b"c", b"kept", 4)];
-        let whole = 2 * row_bytes(1, &gone) + 3 * VERSION_BYTES;
-        assert_eq!(owed(&versions, &gone, whole), None, "a version of another unit costs nothing");
-        assert_eq!(owed(&versions, &gone, whole - 1), Some(3));
-        assert_eq!(owed(&[], &gone, 0), None, "an erase that reaches no version owes none");
+    fn a_batch_leaves_rows_to_later_records_only_past_the_budget() {
+        let whole = vec![put(b"kept"), erase(b"a", 2), erase(b"b", 1)];
+        let size: u64 = whole.iter().map(bytes).sum();
+        let mut writes = whole.clone();
+        assert_eq!(leave(&mut writes, [], size), None);
+        assert_eq!(writes, whole);
+        let left = leave(&mut writes, [], size - 1).unwrap();
+        assert_eq!((left.versions, left.rows.len()), (3, 2));
+        assert_eq!(writes, [put(b"kept")]);
+        assert_eq!(leave(&mut writes, [], 0), None, "a batch that names no row leaves none");
+    }
+
+    /// The erase comes between two other operations, and the batch puts one of its rows again.
+    #[test]
+    fn a_row_that_the_batch_changes_is_named_at_once_and_every_operation_keeps_its_writes() {
+        let mut writes = vec![put(b"first"), erase(b"a", 1), erase(b"again", 1), erase(b"b", 1), put(b"again"), put(b"last")];
+        let mut starts = [0, 1, 4, 5, 6];
+        assert!(!names_only_changed(&writes));
+        let left = leave(&mut writes, &mut starts, 0).unwrap();
+        assert_eq!(writes, [put(b"first"), erase(b"again", 1), put(b"again"), put(b"last")]);
+        assert_eq!(starts, [0, 1, 2, 3, 4]);
+        assert!(names_only_changed(&writes));
+        assert!(left.contains(&docs().table_ref(), &rtdb_value::place::row_key(b"p", b"a")));
+        assert!(!left.contains(&docs().table_ref(), &rtdb_value::place::row_key(b"p", b"again")));
     }
 }

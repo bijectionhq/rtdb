@@ -188,7 +188,7 @@ pub struct LineageErasures {
     family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
     /// First local resolution version for each (issuer, issuer position) in the member’s own ledger.
     resolved: BTreeMap<([u8; 16], u64), Version>,
-    /// The erases by unit whose own entry named no row yet, by issuer and position.
+    /// The erases by unit whose own entry left rows to later ones, by issuer and position.
     rows_owed: BTreeSet<([u8; 16], u64)>,
     /// How far each resolution in parts came, by the erase's issuer and position.
     parts: BTreeMap<([u8; 16], u64), ResolutionParts>,
@@ -654,7 +654,7 @@ impl LineageErasures {
         }
     }
 
-    /// Records that the entry of the erase by unit `issuer` issued at `position` closed its units and named no row yet. Every
+    /// Records that the entry of the erase by unit `issuer` issued at `position` closed its units and left rows to later entries. Every
     /// row under them is hidden, and `issuer` itself owes the erase a resolution.
     pub fn owe_rows(&mut self, issuer: [u8; 16], position: u64) { self.rows_owed.insert((issuer, position)); }
 

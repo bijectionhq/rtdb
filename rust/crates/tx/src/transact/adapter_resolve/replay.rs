@@ -511,9 +511,9 @@ pub(in crate::transact) fn check_record(
                 }
             }
             if !partial && (rows.next().is_some() || definitions.next().is_some()) { return Err(invalid_record()); }
-            // An erase that leaves its rows to later records names none of its own.
+            // An erase that leaves rows to later records names only those that the batch changes in another way too.
             if tx.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }))
-                && (partial || closed.is_empty() || writes.iter().any(|write| matches!(write, adapter::Write::Erase { .. })))
+                && (partial || closed.is_empty() || !rtdb_typed::erase::parts::names_only_changed(writes))
             {
                 return Err(invalid_record());
             }

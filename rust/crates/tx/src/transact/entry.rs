@@ -462,11 +462,10 @@ impl ResolvedTransact {
         {
             return Err(invalid_record());
         }
-        // Only an adapter erase that names no version and closes a unit leaves its rows to later records.
+        // Only an adapter batch that closes a unit leaves rows to later records. Its replay checks which of them it names
+        // itself ([`rtdb_typed::erase::parts::names_only_changed`]).
         let owed = self.effects.iter().filter(|effect| matches!(effect, Effect::RowsOwed { .. })).count();
-        if owed > 1 || owed == 1 && (self.adapter_frame.is_none() || crate::record_effect::closed_by(&self.effects).is_empty()
-            || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. })
-                || matches!(effect, Effect::EraseVersions { table, .. } if *table != crate::typed::routers::router_models_table())))
+        if owed > 1 || owed == 1 && (self.adapter_frame.is_none() || crate::record_effect::closed_by(&self.effects).is_empty())
         {
             return Err(invalid_record());
         }
