@@ -1334,12 +1334,13 @@ impl MemoryDatabase {
         let mut event_count = 0;
         let mut bytes = 0usize;
         let mut next = ChangeCursor::Commit(Version(through));
+        // An erase that ends the feed answers what a cursor below the retained history gets, with the head as the floor: it names no
+        // erase.
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
             let Some(change) = stored.select(rows, valid, scope, &erased, time, def)? else {
                 let starts_empty = after == 0 && cursor.ordinal().is_none();
                 if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
-                    // What a cursor below the retained history answers, with the head as the floor: it names no erase.
                     return Err(cut_retired(Version(after), Version(self.head)));
                 }
                 continue;

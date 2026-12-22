@@ -2891,3 +2891,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   the link area `reclaim_kernel_step` (new `link_owed_code` with a control), the shell gates `disposal-tombstone` and `terminal-disposal` with their mutants,
   and `cargo test --locked -p rtdb-reclaim -p rtdb-lineage -p rtdb-erase-ledger -p rtdb-erasure -p rtdb-cell -p rtdb-writer`, first `an_ended_log_publishes_the_erase_it_still_owes` and `a_dropped_parent_publishes_its_owed_erase_to_a_living_fork_before_its_mark_closes`.
   No test drives a quarantined drop with a held batch, a lost range above the root, or a final refusal through `admit_close`. Every disposal of a rootless End with a masking record and a relative now replays the log once.
+
+- Unrun: `RestoreLink::below_floor` in the `restore_spans` area with its control `collected_early`, and the writer test `a_legal_hold_passes_an_evicted_restore_only_once_the_floor_reaches_its_marker`. That collection deletes a restored root only below the floor its database's head folded is a premise of `capture_undone_cuts`, discharged by root retirement and not by this contract.

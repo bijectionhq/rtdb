@@ -5610,6 +5610,37 @@ async fn a_legal_hold_keeps_a_descendants_undone_version_through_a_later_restore
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
 }
 
+/// Unrun. The fold keeps only the newest restores whole. The interval of an older one holds a legal hold back while the floor lies below its
+/// marker, for nothing can show what it held, and no longer once the floor has passed it. A hold was refused for ever.
+#[tokio::test]
+async fn a_legal_hold_passes_an_evicted_restore_only_once_the_floor_reaches_its_marker() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    cell.at(1_000_000);
+    let kept = submission(&cell, &root, 1, vec![], vec![put_value(b"kept", b"value")]);
+    let kept = submit(&mut root, epoch, kept).await;
+    for step in 0..=rtdb_fold_persisted::history::MAX_RESTORES as i64 {
+        cell.at(2_000_000 + step * 1_000_000);
+        root.forks().restore_to(kept.system_time).await.unwrap();
+    }
+    let head = root.head();
+    assert!(head.meta.restore_links().count() > head.meta.restores().len(), "one restore was evicted");
+
+    let erase = submission(&cell, &root, 2, vec![], vec![hold_unit_erase()]);
+    root.writes().adapter_submit(epoch, PRINCIPAL, erase, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
+
+    root.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(200_000_000);
+    assert!(!put_refused(&cell, &mut root, epoch, 3, b"held", UNIT).await);
+    root.flush_writer().flush().await.unwrap();
+    let evicted = root.head().meta.restore_links().last().unwrap();
+    assert!(evicted.below_floor(root.history_floor()), "the floor passed the evicted marker");
+    let erase = submission(&cell, &root, 4, vec![], vec![hold_unit_erase()]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"held".to_vec())]);
+}
+
 async fn legal_hold_sources(root: &WriterCore) -> Vec<Value> {
     use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
     use rtdb_format::event::StoredOperation;

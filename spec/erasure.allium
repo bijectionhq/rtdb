@@ -724,7 +724,10 @@ invariant DisposalKeepsOwedErases {
 -- For an undone interval it opens the predecessor catalog authenticated by the restore record's root digest.
 -- A pending private rewind supplies its base's registered retained root without waiting for exposure or its restorer.
 -- Undone versions use their incarnation's definitions and the current lineage masks.
--- Missing cuts, predecessor roots, member registry, owner coverage, retained definitions or restore-chain evidence refuse before masking.
+-- An undone interval is retained until the history floor reaches its marker.
+-- Below the floor collection may already have deleted the predecessor root and its files, so a missing one there contributes no version and refuses nothing.
+-- A restore the fold no longer keeps whole names no predecessor root: it refuses while the floor lies below its marker and is passed afterwards.
+-- Missing cuts, predecessor roots at or above the floor, member registry, owner coverage, retained definitions or restore-chain evidence refuse before masking.
 -- Native series capture includes retained blocks even after retraction or expiry, and retained Put events superseded within a transaction.
 -- Within one captured head emit block images by series, original version and signed start, independent of physical run order.
 -- Append the remaining retained edits by increasing version and decreasing ordinal within that version.

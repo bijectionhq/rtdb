@@ -246,6 +246,16 @@ impl RestoreLink {
         RestoreMark { position: self.cap.0, cap, at: self.marker.0 }
     }
 
+    /// Whether the history floor stands at or above the marker. No read reaches the versions this restore undid, and once the floor
+    /// is here no read reaches the root that held them either, so the store may already have collected both. A boundary without a
+    /// commit instant is never below the floor.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (self.marker_commit matches Some(t) && t.0 <= floor.0),
+    ))]
+    pub fn below_floor(self, floor: Timestamp) -> bool {
+        match self.marker_commit { Some(time) => time.0 <= floor.0, None => false }
+    }
+
     /// The frame opening and the compacted history must represent the
     /// same data instant. The marker itself needs an addressable commit
     /// strictly after any cap, even when the cap has no recorded time.
@@ -303,6 +313,16 @@ mod tests {
         assert!(!marker(3, i64::MAX).follows(Some(final_marker), Some(2)));
         assert_eq!(final_marker.checked_time(Some(0)), None);
         assert_eq!(final_marker.checked_time(Some(2)), None);
+    }
+
+    #[test]
+    fn a_restore_is_below_the_floor_once_the_floor_reaches_its_marker() {
+        let mark = RestoreMark { position: 3, at: 9, cap: Timestamp(300) };
+        let link = mark.link(Some(Timestamp(900)));
+        assert!(!link.below_floor(Timestamp(300)), "the root before the marker still answers reads at the cap");
+        assert!(!link.below_floor(Timestamp(899)));
+        assert!(link.below_floor(Timestamp(900)));
+        assert!(!mark.link(None).below_floor(Timestamp(i64::MAX)), "a boundary without an instant is never collected by time");
     }
 
     #[test]

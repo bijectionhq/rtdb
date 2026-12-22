@@ -114,6 +114,7 @@
     "proof::interval::RestoreMark::link": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreLink::below_floor": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::checked_time": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
     "proof::reverse::partition": "rust/crates/history/src/basis/reverse.rs",
@@ -1518,6 +1519,23 @@
         {
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "checked_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collected_early": {
+      "defect": "Call a restored root collected while the floor is still below its marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "match self.marker_commit { Some(time) => time.0 <= floor.0, None => false }",
+          "replace": "self.marker_commit.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "below_floor",
           "category": "postcondition not satisfied"
         }
       ]

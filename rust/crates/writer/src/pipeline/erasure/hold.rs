@@ -377,55 +377,80 @@ impl FamilyCapture {
         captured: &mut Vec<FamilyHoldVersion>,
     ) -> Result<()> {
         let masks = head.snapshot().lineage_erasures();
+        // The floor of this head: the store retires a root only below a floor its head has folded.
+        let floor = head.catalog().fold().read_floor();
+        let kept = head.meta.restores();
+        // The fold keeps no root for an older restore. Its interval is retained nowhere once the floor reaches its marker, and
+        // until then nothing can show what it held.
         let mut previous = None;
-        for restore in head.meta.restores() {
+        for link in head.meta.restore_links().skip(kept.len()) {
+            if !link.below_floor(floor) {
+                return Err(hold_fence::fenced());
+            }
+            previous = previous.or(Some(link.marker.0));
+        }
+        for restore in kept {
             if restore.previous_marker != previous {
                 return Err(hold_fence::fenced());
             }
             previous = Some(restore.at);
-            let image = object_at(self.store.as_ref(), member, Lsn(restore.through), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(restore.root))
-                .await
-                .map_err(|error| {
-                    if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) {
-                        hold_fence::fenced()
-                    } else {
-                        error
+            match self.capture_undone_cut(member, restore, masks, units, admission).await {
+                Ok(undone) => captured.extend(undone),
+                Err(error) if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) => {
+                    // Collection deletes the restored root and its files only below the floor.
+                    if !restore.mark().link(restore.marker_commit).below_floor(floor) {
+                        return Err(hold_fence::fenced());
                     }
-                })?;
-            let ColdRoot::Root(root) = image.decode()? else {
-                return Err(hold_fence::fenced());
-            };
-            if root.through.0 != restore.through
-                || root.root_publish.root != restore.root
-                || root.root_publish.frontier.0 >= restore.at
-            {
-                return Err(hold_fence::fenced());
+                }
+                Err(error) => return Err(error),
             }
-            let object = rtdb_fold_persisted::catalog::roots::root(member, &root.root_publish);
-            let before = rtdb_fold_persisted::catalog::roots::open(
-                object,
-                &root.root_publish,
-                &self.catalogs,
-            )
-            .await?;
-            if before.meta.last_restore_marker().map(|marker| marker.0) != restore.previous_marker {
-                return Err(hold_fence::fenced());
-            }
-            let mut undone = Vec::new();
-            self.capture_hold_head(
-                &with_capture_masks(&before, masks),
-                units,
-                admission,
-                &mut undone,
-            )
-            .await?;
-            // Copies below the rewind cut belong to the surviving incarnation.
-            captured.extend(undone.into_iter().filter(|version| {
-                restore.position < version.source.version.version
-                    && version.source.version.version < restore.at
-            }));
         }
         Ok(())
+    }
+
+    /// The held versions of the one interval `restore` undid, read from the root it went back over.
+    async fn capture_undone_cut(
+        &self,
+        member: Uuid,
+        restore: &rtdb_fold_persisted::history::Restore,
+        masks: &rtdb_fold_core::erasure::LineageErasures,
+        units: &BTreeSet<Vec<u8>>,
+        admission: &mut Admission,
+    ) -> Result<Vec<FamilyHoldVersion>> {
+        let image = object_at(self.store.as_ref(), member, Lsn(restore.through), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(restore.root)).await?;
+        let ColdRoot::Root(root) = image.decode()? else {
+            return Err(hold_fence::fenced());
+        };
+        if root.through.0 != restore.through
+            || root.root_publish.root != restore.root
+            || root.root_publish.frontier.0 >= restore.at
+        {
+            return Err(hold_fence::fenced());
+        }
+        let object = rtdb_fold_persisted::catalog::roots::root(member, &root.root_publish);
+        let before = rtdb_fold_persisted::catalog::roots::open(
+            object,
+            &root.root_publish,
+            &self.catalogs,
+        )
+        .await?;
+        if before.meta.last_restore_marker().map(|marker| marker.0) != restore.previous_marker {
+            return Err(hold_fence::fenced());
+        }
+        let mut undone = Vec::new();
+        self.capture_hold_head(
+            &with_capture_masks(&before, masks),
+            units,
+            admission,
+            &mut undone,
+        )
+        .await?;
+        // Copies below the rewind cut belong to the surviving incarnation.
+        undone.retain(|version| {
+            restore.position < version.source.version.version
+                && version.source.version.version < restore.at
+        });
+        Ok(undone)
     }
 
     async fn capture_hold_head(
