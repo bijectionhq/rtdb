@@ -19,7 +19,7 @@ use rtdb_keys::{
 };
 use rtdb_layout::{ChunkOf, PageLayout};
 use rtdb_seal::{
-    Binding, FrameError, FrameHeader, FrameKeyProvider, Frames, KeyMaterial, KeySource, LeaseStopped, SaltMode,
+    Binding, FrameError, FrameHeader, FrameKeyProvider, Frames, KeyMaterial, KeySource, LeaseStopped,
     derive_unit_salt, frame_header_bytes, frame_page_count, frame_stored_length,
 };
 use rtdb_value::error::Anomaly;
@@ -305,7 +305,7 @@ fn seal_to(
     let io = |error| Error::io("unit", error);
     let keys = UnitKeys { keyring: UnitKeyring::Write(keyring), object, seal, page0: std::cell::OnceCell::new() };
     let digest = source.plaintext_digest().map_err(io)?;
-    let salt = SaltMode::Derived(keys.derived_salt(initial, layout, &digest)?);
+    let salt = keys.derived_salt(initial, layout, &digest)?;
     let locator = encode_locator(seal);
     sink.write_all(&locator).map_err(io)?;
     let frame = Frames::seal_stream(&keys, &binding(object, &locator), layout, salt, source, sink)

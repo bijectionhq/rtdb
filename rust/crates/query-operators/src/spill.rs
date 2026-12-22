@@ -1171,7 +1171,7 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
         drop((reader, file));
         assert_eq!(spill.retained_bytes(), 0);
     }
-    assert_ne!(ciphertexts[0], ciphertexts[1], "each sealed region uses a fresh ephemeral key and random salt");
+    assert_ne!(ciphertexts[0], ciphertexts[1], "each sealed region uses a fresh ephemeral key");
     assert_eq!(memory.used_bytes(), 0);
 }
 

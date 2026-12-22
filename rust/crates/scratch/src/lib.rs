@@ -2,12 +2,16 @@
 //!
 //! Every [`ScratchRegion`] generates a process-only ephemeral [`KeyMaterial<EphemeralScratchKey>`]
 //! held only in memory and zeroized on drop. Every scratch file is chunked into 64 KiB
-//! `Frames` blocks sealed with AES-256-GCM under random salts and a per-file, per-block
-//! [`Binding`]. There is no plain mode and no `sealed: bool` switch.
+//! `Frames` blocks sealed with AES-256-GCM under a per-file, per-block [`Binding`] and a salt
+//! derived from it and the block's content, so a machine resumed from a snapshot repeats no nonce.
+//! There is no plain mode and no `sealed: bool` switch.
 
 #![forbid(unsafe_code)]
 
 pub mod errors;
+mod local;
+
+pub use local::LocalDirectory;
 
 use std::{
     fs::File,
@@ -22,7 +26,7 @@ use std::{
 use logkeeper_contract::effects::Entropy;
 use rtdb_layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_seal::{
-    Binding, Frames, KeyMaterial, KeySource, SINGLE_CHUNK_OVERHEAD, SaltMode, Sealed,
+    Binding, Frames, KeyMaterial, KeySource, SINGLE_CHUNK_OVERHEAD, Sealed,
 };
 use rtdb_value::error::Result as RtdbResult;
 
@@ -70,12 +74,6 @@ impl KeySource for EphemeralScratchKey {
 
 struct OsEntropy;
 
-impl OsEntropy {
-    fn new() -> Self {
-        Self
-    }
-}
-
 impl Entropy for OsEntropy {
     fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
         rtdb_effects::entropy::fill_random_bytes(dest);
@@ -90,26 +88,22 @@ impl Entropy for OsEntropy {
 }
 
 enum ScratchDirectory {
-    /// Lazily created in the system temporary directory on first spill.
-    LazyTemp(OnceLock<tempfile::TempDir>),
-    /// Owned temporary directory inside a caller-chosen parent directory.
-    OwnedTemp(tempfile::TempDir),
-    /// Caller-managed directory emptied on open; individual temp files unlink on drop.
-    ManagedDir(PathBuf),
+    /// Created in the system temporary directory on first spill.
+    Lazy(OnceLock<LocalDirectory>),
+    Owned(LocalDirectory),
 }
 
 impl ScratchDirectory {
     fn path(&self) -> io::Result<&Path> {
         match self {
-            Self::LazyTemp(cell) => {
-                if let Some(dir) = cell.get() {
-                    return Ok(dir.path());
+            Self::Lazy(cell) => {
+                if let Some(directory) = cell.get() {
+                    return Ok(directory.path());
                 }
-                let created = tempfile::TempDir::new()?;
+                let created = LocalDirectory::create()?;
                 Ok(cell.get_or_init(|| created).path())
             }
-            Self::OwnedTemp(dir) => Ok(dir.path()),
-            Self::ManagedDir(path) => Ok(path.as_path()),
+            Self::Owned(directory) => Ok(directory.path()),
         }
     }
 }
@@ -119,7 +113,6 @@ impl ScratchDirectory {
 pub struct ScratchRegion {
     directory: ScratchDirectory,
     key: KeyMaterial<EphemeralScratchKey>,
-    entropy: Arc<dyn Entropy>,
     limit: u64,
     used: AtomicU64,
     peak: AtomicU64,
@@ -129,70 +122,32 @@ pub struct ScratchRegion {
 impl ScratchRegion {
     /// A lazy temporary scratch region with `limit` sealed bytes.
     pub fn new(limit: u64) -> io::Result<Arc<Self>> {
-        Self::build(
-            ScratchDirectory::LazyTemp(OnceLock::new()),
-            limit,
-            Arc::new(OsEntropy::new()),
-        )
+        Self::build(ScratchDirectory::Lazy(OnceLock::new()), limit)
     }
 
     /// A scratch region holding its temporary directory inside `parent`.
     pub fn in_directory(parent: &Path, limit: u64) -> io::Result<Arc<Self>> {
-        let dir = tempfile::TempDir::new_in(parent)?;
-        Self::build(
-            ScratchDirectory::OwnedTemp(dir),
-            limit,
-            Arc::new(OsEntropy::new()),
-        )
+        Self::build(ScratchDirectory::Owned(LocalDirectory::create_in(parent)?), limit)
     }
 
-    /// Opens `directory`, removing any files a previous process left behind (their ephemeral key
-    /// died with that process), and creates a fresh scratch region inside it.
+    /// A scratch region inside `directory`, after removing the regions that dead processes left there (their
+    /// ephemeral keys died with them).
     pub fn open_clean(directory: &Path, limit: u64) -> io::Result<Arc<Self>> {
         let directory: PathBuf = directory.components().collect();
         std::fs::create_dir_all(&directory)?;
         if !std::fs::symlink_metadata(&directory)?.is_dir() {
             return Err(io::Error::new(io::ErrorKind::NotADirectory, "expected a managed scratch directory"));
         }
-        for entry in std::fs::read_dir(&directory)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                std::fs::remove_dir_all(entry.path())?;
-            } else {
-                std::fs::remove_file(entry.path())?;
-            }
-        }
-        Self::build(
-            ScratchDirectory::ManagedDir(directory),
-            limit,
-            Arc::new(OsEntropy::new()),
-        )
+        LocalDirectory::sweep(&directory)?;
+        Self::in_directory(&directory, limit)
     }
 
-    /// Deterministic or custom-entropy constructor.
-    pub fn with_entropy(
-        parent: Option<&Path>,
-        limit: u64,
-        entropy: Arc<dyn Entropy>,
-    ) -> io::Result<Arc<Self>> {
-        let directory = match parent {
-            Some(dir) => ScratchDirectory::OwnedTemp(tempfile::TempDir::new_in(dir)?),
-            None => ScratchDirectory::LazyTemp(OnceLock::new()),
-        };
-        Self::build(directory, limit, entropy)
-    }
-
-    fn build(
-        directory: ScratchDirectory,
-        limit: u64,
-        entropy: Arc<dyn Entropy>,
-    ) -> io::Result<Arc<Self>> {
-        let key = KeyMaterial::<EphemeralScratchKey>::random(entropy.as_ref())
+    fn build(directory: ScratchDirectory, limit: u64) -> io::Result<Arc<Self>> {
+        let key = KeyMaterial::<EphemeralScratchKey>::random(&OsEntropy)
             .map_err(|error| io::Error::other(error.to_string()))?;
         Ok(Arc::new(Self {
             directory,
             key,
-            entropy,
             limit,
             used: AtomicU64::new(0),
             peak: AtomicU64::new(0),
@@ -380,15 +335,8 @@ impl ScratchWriter {
         let block_len = self.buffer.len();
         let layout = PageLayout::fixed(block_len as u64);
         let binding = block_binding(self.file_id, self.block_index);
-        let sealed = Frames::seal(
-            &self.region.key,
-            &binding,
-            &layout,
-            SaltMode::Random(self.region.entropy.as_ref()),
-            &self.buffer,
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?
-        .map_err(|_| io::Error::other("Scratch key stopped"))?;
+        let sealed = Frames::seal_derived(&self.region.key, &binding, &layout, &self.buffer)
+            .map_err(|error| io::Error::other(error.to_string()))?;
         self.file.as_mut().expect("Scratch writer owns its file").0.write_all(sealed.as_bytes())?;
         self.block_index += 1;
         self.buffer.clear();
@@ -711,31 +659,46 @@ mod tests {
     }
 
     #[test]
-    fn open_clean_empties_previous_process_files_and_cannot_open_them() {
+    fn open_clean_removes_only_what_a_dead_process_left() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("spill");
-        let before = ScratchRegion::open_clean(&dir, 1 << 20).unwrap();
-        let file = before.seal_bytes(b"prior process secret").unwrap();
+        let live = ScratchRegion::open_clean(&dir, 1 << 20).unwrap();
+        let file = live.seal_bytes(b"a live process's rows").unwrap();
         let saved = std::fs::read(file.path()).unwrap();
-        let path = file.path().to_path_buf();
-        std::mem::forget(file);
-        assert!(path.exists());
+        let left = local::tests::abandon(&dir, "dead");
+        std::fs::write(dir.join("keep"), b"keep").unwrap();
 
         let after = ScratchRegion::open_clean(&dir, 1 << 20).unwrap();
-        assert!(!path.exists(), "open_clean removes stale spill files");
+        assert!(!left.exists());
+        assert_eq!(std::fs::read(dir.join("keep")).unwrap(), b"keep");
+        assert_eq!(file.read_all().unwrap(), b"a live process's rows");
         let reopened = Frames::open(
             &after.key,
             &block_binding(1, 0),
             &Sealed::<EphemeralScratchKey>::from_bytes(saved),
         );
-        assert!(reopened.is_err(), "new process has a distinct ephemeral key");
+        assert!(reopened.is_err(), "each region has a distinct ephemeral key");
+    }
+
+    #[test]
+    fn a_repeated_block_position_repeats_no_nonce_for_another_content() {
+        let region = ScratchRegion::new(1 << 20).unwrap();
+        let stored = |content: &[u8]| {
+            // A machine resumed twice from one snapshot continues with the same key and file identity.
+            region.next_file_id.store(7, Ordering::Relaxed);
+            std::fs::read(region.seal_bytes(content).unwrap().path()).unwrap()
+        };
+        let salt = |stored: &[u8]| *rtdb_seal::FrameHeader::parse(stored).unwrap().salt();
+        let first = stored(b"one resume");
+        assert_eq!(first, stored(b"one resume"));
+        assert_ne!(salt(&first), salt(&stored(b"other one!")));
     }
 }
 
 #[cfg(all(test, unix))]
 mod clean_tests {
     use super::*;
-    use std::{fs, os::unix::{fs::MetadataExt, fs::symlink}};
+    use std::{fs, os::unix::fs::symlink};
 
     #[test]
     fn managed_scratch_refuses_a_symlink_as_its_directory() {
@@ -749,21 +712,5 @@ mod clean_tests {
         let error = ScratchRegion::open_clean(&link.join(""), SEALED_FULL_BLOCK_BYTES).err().unwrap();
         assert_eq!(error.kind(), io::ErrorKind::NotADirectory);
         assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
-    }
-
-    #[test]
-    fn managed_scratch_empties_the_existing_directory_without_following_symlinks() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("scratch");
-        fs::create_dir_all(root.join("nested")).unwrap();
-        fs::write(root.join("nested/old"), b"sealed").unwrap();
-        let outside = temp.path().join("outside");
-        fs::write(&outside, b"keep").unwrap();
-        symlink(&outside, root.join("link")).unwrap();
-        let inode = fs::metadata(&root).unwrap().ino();
-        let _region = ScratchRegion::open_clean(&root, SEALED_FULL_BLOCK_BYTES).unwrap();
-        assert_eq!(fs::metadata(&root).unwrap().ino(), inode);
-        assert!(fs::read_dir(&root).unwrap().next().is_none());
-        assert_eq!(fs::read(&outside).unwrap(), b"keep");
     }
 }

@@ -1,0 +1,180 @@
+//! Temporary directories that a later process can tell from every other file and remove.
+
+use std::{
+    fs::{self, File, OpenOptions, TryLockError},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+
+/// The start of the name of every temporary directory that RTDB fills.
+const PREFIX: &str = "rtdb-local-";
+/// The start of its name until its owner holds [`OWNER`]. Such a directory has no other content.
+const UNOWNED_PREFIX: &str = ".rtdb-local-new-";
+/// The file whose lock the owner holds for as long as the directory exists.
+const OWNER: &str = "owner.lock";
+const OWNER_MARK: &[u8] = b"rtdb/local-directory/v1\n";
+
+/// A temporary directory of this process, removed when dropped. If the process dies first, its lock ends with it and
+/// [`Self::sweep`] removes the directory.
+pub struct LocalDirectory {
+    path: PathBuf,
+    _owner: File,
+}
+
+impl LocalDirectory {
+    /// A directory in the system's temporary directory.
+    pub fn create() -> io::Result<Self> {
+        Self::create_in(&std::env::temp_dir())
+    }
+
+    pub fn create_in(parent: &Path) -> io::Result<Self> {
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(UNOWNED_PREFIX);
+        #[cfg(unix)]
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        let unowned = builder.tempdir_in(parent)?;
+        let mut owner = OpenOptions::new().read(true).write(true).create_new(true).open(unowned.path().join(OWNER))?;
+        owner.write_all(OWNER_MARK)?;
+        owner.try_lock().map_err(lock_failed)?;
+        let name = unowned.path().file_name().and_then(|name| name.to_str()?.strip_prefix(UNOWNED_PREFIX))
+            .ok_or_else(|| io::Error::other("A temporary directory has an unexpected name"))?;
+        // Two sweeps never see it unlocked under this name. An owned directory is never empty, so none is replaced.
+        let path = parent.join(format!("{PREFIX}{name}"));
+        fs::rename(unowned.path(), &path)?;
+        let _ = unowned.keep();
+        Ok(Self { path, _owner: owner })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Removes the directories in `parent` that a dead process left, and returns how many. It leaves every other
+    /// path: another name, a symbolic link, a directory without RTDB's mark, one that this user cannot read, and one
+    /// whose owner lives. It tries each before it reports the first failure.
+    pub fn sweep(parent: &Path) -> io::Result<usize> {
+        let mut removed = 0;
+        let mut failed = None;
+        for entry in fs::read_dir(parent)? {
+            let outcome = entry.and_then(|entry| {
+                if !entry.file_name().to_str().is_some_and(|name| name.starts_with(PREFIX)) { return Ok(false); }
+                let Some(_owner) = abandoned(&entry.path())? else { return Ok(false) };
+                remove(&entry.path()).map(|()| true)
+            });
+            match outcome {
+                Ok(swept) => removed += usize::from(swept),
+                Err(error) => { failed.get_or_insert(error); }
+            }
+        }
+        failed.map_or(Ok(removed), Err)
+    }
+}
+
+impl Drop for LocalDirectory {
+    fn drop(&mut self) {
+        let _ = remove(&self.path);
+    }
+}
+
+/// The lock of `directory`, taken over from its dead owner.
+fn abandoned(directory: &Path) -> io::Result<Option<File>> {
+    let owner = directory.join(OWNER);
+    let mark = (|| -> io::Result<Option<File>> {
+        if !fs::symlink_metadata(directory)?.is_dir() || !fs::symlink_metadata(&owner)?.is_file() { return Ok(None); }
+        let mut file = File::open(&owner)?;
+        let mut mark = Vec::new();
+        file.by_ref().take(OWNER_MARK.len() as u64 + 1).read_to_end(&mut mark)?;
+        Ok((mark == OWNER_MARK).then_some(file))
+    })();
+    let file = match mark {
+        Ok(Some(file)) => file,
+        Ok(None) => return Ok(None),
+        Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(error) => Err(lock_failed(error)),
+    }
+}
+
+/// Removes `directory`, its owner file last: a removal that stops midway leaves a directory that a sweep still knows.
+fn remove(directory: &Path) -> io::Result<()> {
+    let gone = |error: io::Error| if error.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(error) };
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) => return gone(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_name() == OWNER { continue; }
+        if entry.file_type()?.is_dir() { fs::remove_dir_all(entry.path()) } else { fs::remove_file(entry.path()) }.or_else(gone)?;
+    }
+    fs::remove_dir_all(directory).or_else(gone)
+}
+
+fn lock_failed(error: TryLockError) -> io::Error {
+    match error {
+        TryLockError::Error(error) => error,
+        TryLockError::WouldBlock => io::ErrorKind::WouldBlock.into(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// What a process that died leaves: the directory, its files and an unlocked owner file.
+    pub(crate) fn abandon(parent: &Path, name: &str) -> PathBuf {
+        let directory = parent.join(format!("{PREFIX}{name}"));
+        fs::create_dir_all(directory.join("nested")).unwrap();
+        fs::write(directory.join(OWNER), OWNER_MARK).unwrap();
+        fs::write(directory.join("nested/file"), b"sealed").unwrap();
+        directory
+    }
+
+    #[test]
+    fn a_directory_lives_as_long_as_its_owner() {
+        let parent = tempfile::tempdir().unwrap();
+        let directory = LocalDirectory::create_in(parent.path()).unwrap();
+        fs::write(directory.path().join("file"), b"sealed").unwrap();
+        assert_eq!(LocalDirectory::sweep(parent.path()).unwrap(), 0);
+        assert!(directory.path().join("file").exists());
+        drop(directory);
+        assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_sweep_removes_what_a_dead_process_left_and_nothing_else() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path();
+        let left = abandon(root, "dead");
+        let live = LocalDirectory::create_in(root).unwrap();
+        fs::write(root.join("rtdb-local-file"), b"keep").unwrap();
+        fs::create_dir(root.join("rtdb-local-unmarked")).unwrap();
+        let foreign = abandon(root, "foreign");
+        fs::write(foreign.join(OWNER), b"another program").unwrap();
+        fs::create_dir(root.join("other")).unwrap();
+
+        assert_eq!(LocalDirectory::sweep(root).unwrap(), 1);
+        assert!(!left.exists());
+        for kept in [live.path().join(OWNER), root.join("rtdb-local-file"), root.join("rtdb-local-unmarked"),
+            foreign.join("nested/file"), root.join("other")] {
+            assert!(kept.exists(), "{}", kept.display());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_follows_no_symbolic_link() {
+        let outside = tempfile::tempdir().unwrap();
+        let target = abandon(outside.path(), "target");
+        let parent = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(&target, parent.path().join("rtdb-local-link")).unwrap();
+        let left = abandon(parent.path(), "dead");
+        std::os::unix::fs::symlink(&target, left.join("link")).unwrap();
+        assert_eq!(LocalDirectory::sweep(parent.path()).unwrap(), 1);
+        assert!(target.join("nested/file").exists());
+    }
+}

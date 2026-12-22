@@ -7,7 +7,6 @@ use std::{
 use bytes::Bytes;
 use rtdb_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, HmacSha256, hkdf_sha256};
-use logkeeper_contract::effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
@@ -26,14 +25,6 @@ pub const SINGLE_CHUNK_OVERHEAD: u64 = FIXED_HEADER_BYTES as u64 + ENTRY_BYTES a
 pub const FRAME_TAG_BYTES: u64 = 16;
 /// Maximum pages per framed object.
 pub const MAX_FRAME_PAGES: u64 = 1 << 20;
-
-/// How a [`Frames`] sealing chooses its 16-byte salt.
-pub enum SaltMode<'a> {
-    /// Deterministic salt (for units, derived via [`derive_unit_salt`]).
-    Derived([u8; 16]),
-    /// Fresh random salt from `entropy` (for scratch).
-    Random(&'a dyn Entropy),
-}
 
 /// Derives a deterministic 16-byte unit salt:
 /// `HMAC-SHA256(salt_key, "rtdb/unit/salt/v1\0" || len(unit_name) || unit_name || plaintext_sha256 || layout_digest)[..16]`.
@@ -385,31 +376,45 @@ impl FrameHeader {
 pub struct Frames;
 
 impl Frames {
+    /// Seals `plaintext` under a salt derived from the key, the binding and the content. Whatever state the caller
+    /// repeats, as a machine restored from a snapshot does, one salt seals one plaintext.
+    pub fn seal_derived<S: KeySource>(
+        key: &KeyMaterial<S>, binding: &Binding, layout: &PageLayout, plaintext: &[u8],
+    ) -> std::result::Result<Sealed<S>, FrameError<Anomaly>> {
+        let salt_key = hkdf_sha256::<32>(&[], key.expose(), &[b"rtdb/seal/frame-salt-key/v1", S::DOMAIN.as_bytes()])
+            .map_err(|_| invalid_frame("HKDF refused a frame salt key"))?;
+        let salt = derive_unit_salt(
+            &salt_key, binding.as_bytes(), &sha256(plaintext), &FrameHeader::layout_digest(layout)?,
+        );
+        Self::seal(key, binding, layout, salt, plaintext)?
+            .map_err(|LeaseStopped| invalid_frame("A held frame key stopped").into())
+    }
+
+    /// `salt` must differ between two plaintexts under one key: derive it from the plaintext's digest.
     pub fn seal<S: KeySource, K: FrameKeyProvider<S>>(
         keys: &K,
         binding: &Binding,
         layout: &PageLayout,
-        salt_mode: SaltMode<'_>,
+        salt: [u8; 16],
         plaintext: &[u8],
     ) -> std::result::Result<std::result::Result<Sealed<S>, LeaseStopped>, FrameError<K::Error>> {
         if layout.length() != plaintext.len() as u64 {
             return Err(invalid_frame("The page layout does not tile its plaintext").into());
         }
         let mut out = Vec::new();
-        Ok(Self::seal_stream(keys, binding, layout, salt_mode, &mut &plaintext[..], &mut out)?
+        Ok(Self::seal_stream(keys, binding, layout, salt, &mut &plaintext[..], &mut out)?
             .map(|_| Sealed::from_bytes(out)))
     }
 
-    /// Writes the frame header and chunks and returns the total stored length.
+    /// Writes the frame header and chunks and returns the total stored length. `salt` is as in [`Self::seal`].
     pub fn seal_stream<S: KeySource, K: FrameKeyProvider<S>>(
         keys: &K,
         binding: &Binding,
         layout: &PageLayout,
-        salt_mode: SaltMode<'_>,
+        salt: [u8; 16],
         source: &mut impl Read,
         sink: &mut impl Write,
     ) -> std::result::Result<std::result::Result<u64, LeaseStopped>, FrameError<K::Error>> {
-        let salt = resolve_salt(salt_mode)?;
         let header = FrameHeader::build(layout, salt)?;
         let length = header.sealed_length()?;
         sink.write_all(&header.encode())?;
@@ -490,17 +495,6 @@ impl Frames {
             return Err(invalid_frame("Frame chunks are shorter than the header claims").into());
         }
         Ok(plaintext.slice(start..end))
-    }
-}
-
-fn resolve_salt(mode: SaltMode<'_>) -> Result<[u8; 16]> {
-    match mode {
-        SaltMode::Derived(salt) => Ok(salt),
-        SaltMode::Random(entropy) => {
-            let mut salt = [0u8; 16];
-            entropy.fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
-            Ok(salt)
-        }
     }
 }
 
@@ -586,21 +580,6 @@ mod tests {
         const DOMAIN: &'static str = "rtdb/test/unit";
     }
 
-    struct CounterEntropy(std::sync::atomic::AtomicU8);
-
-    impl Entropy for CounterEntropy {
-        fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), logkeeper_contract::effects::EntropyFailed> {
-            for b in dest {
-                *b = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-            Ok(())
-        }
-
-        fn draw_u64(&self) -> std::result::Result<u64, logkeeper_contract::effects::EntropyFailed> {
-            Ok(self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u64)
-        }
-    }
-
     #[test]
     fn frame_layout_refuses_the_reserved_column_overflow() {
         let layout = |ordinal| {
@@ -608,7 +587,7 @@ mod tests {
         };
         let key = KeyMaterial::<UnitSource>::new([0x42; 32]);
         let binding = Binding::new("test/column");
-        let salt = SaltMode::Derived([0; 16]);
+        let salt = [0; 16];
         let last = layout(u16::MAX - 1);
         let sealed = Frames::seal(&key, &binding, &last, salt, b"a").unwrap().unwrap();
         let header = FrameHeader::parse(sealed.as_bytes()).unwrap();
@@ -616,7 +595,7 @@ mod tests {
 
         let invalid = layout(u16::MAX);
         assert_eq!(FrameHeader::layout_digest(&invalid).unwrap_err().code, INVALID_ENVELOPE);
-        let refused = Frames::seal(&key, &binding, &invalid, SaltMode::Derived([0; 16]), b"a");
+        let refused = Frames::seal(&key, &binding, &invalid, [0; 16], b"a");
         assert!(matches!(refused, Err(FrameError::Envelope(error)) if error.code == INVALID_ENVELOPE));
     }
 
@@ -645,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn frames_round_trip_whole_and_by_range_with_derived_and_random_salts() {
+    fn frames_round_trip_whole_and_by_range_with_a_derived_salt() {
         let key = KeyMaterial::<UnitSource>::new([0x77; 32]);
         let binding = Binding::new("test/unit").with_str("u/0");
         let body: Vec<u8> = (0..(2 * FIXED_PAGE_BYTES as usize + 19))
@@ -655,10 +634,10 @@ mod tests {
         let layout_digest = FrameHeader::layout_digest(&layout).unwrap();
         let salt = derive_unit_salt(&[0x55; 32], b"u/0", &sha256(&body), &layout_digest);
 
-        let sealed_a = Frames::seal(&key, &binding, &layout, SaltMode::Derived(salt), &body)
+        let sealed_a = Frames::seal(&key, &binding, &layout, salt, &body)
             .unwrap()
             .unwrap();
-        let sealed_b = Frames::seal(&key, &binding, &layout, SaltMode::Derived(salt), &body)
+        let sealed_b = Frames::seal(&key, &binding, &layout, salt, &body)
             .unwrap()
             .unwrap();
         assert_eq!(sealed_a, sealed_b, "derived salt sealing is deterministic");
@@ -677,16 +656,21 @@ mod tests {
             &body[range.start as usize..range.end as usize]
         );
 
-        let entropy = CounterEntropy(std::sync::atomic::AtomicU8::new(1));
-        let scratch_key = KeyMaterial::<ScratchSource>::new([0x88; 32]);
-        let r1 = Frames::seal(&scratch_key, &binding, &layout, SaltMode::Random(&entropy), &body)
-            .unwrap()
-            .unwrap();
-        let r2 = Frames::seal(&scratch_key, &binding, &layout, SaltMode::Random(&entropy), &body)
-            .unwrap()
-            .unwrap();
-        assert_ne!(r1, r2, "random salt produces distinct ciphertexts");
-        assert_eq!(&Frames::open(&scratch_key, &binding, &r1).unwrap()[..], &body[..]);
+    }
+
+    #[test]
+    fn a_repeated_key_and_binding_share_a_salt_only_for_one_plaintext() {
+        let key = KeyMaterial::<ScratchSource>::new([0x88; 32]);
+        let binding = Binding::new("test/scratch").with_u64(1);
+        let seal = |binding: &Binding, body: &[u8]| {
+            Frames::seal_derived(&key, binding, &PageLayout::fixed(body.len() as u64), body).unwrap()
+        };
+        let salt = |sealed: &Sealed<ScratchSource>| *FrameHeader::parse(sealed.as_bytes()).unwrap().salt();
+        let first = seal(&binding, b"before the snapshot");
+        assert_eq!(first, seal(&binding, b"before the snapshot"));
+        assert_ne!(salt(&first), salt(&seal(&binding, b"after it, resumed 1")));
+        assert_ne!(salt(&first), salt(&seal(&Binding::new("test/scratch").with_u64(2), b"before the snapshot")));
+        assert_eq!(&Frames::open(&key, &binding, &first).unwrap()[..], b"before the snapshot");
     }
 
     #[test]
@@ -696,7 +680,7 @@ mod tests {
         let binding = Binding::new("test/unit");
         let body = b"chunk";
         let layout = PageLayout::fixed(body.len() as u64);
-        let sealed = Frames::seal(&key, &binding, &layout, SaltMode::Derived([1; 16]), body)
+        let sealed = Frames::seal(&key, &binding, &layout, [1; 16], body)
             .unwrap()
             .unwrap();
         let refused = |key: &KeyMaterial<UnitSource>, binding: &Binding, bytes: &Sealed<UnitSource>| {
@@ -722,7 +706,7 @@ mod tests {
         let binding = Binding::new("test/unit").with_str("a");
         let body = vec![42u8; FIXED_PAGE_BYTES as usize + 5];
         let layout = PageLayout::fixed(body.len() as u64);
-        let sealed = Frames::seal(&key, &binding, &layout, SaltMode::Derived([1; 16]), &body)
+        let sealed = Frames::seal(&key, &binding, &layout, [1; 16], &body)
             .unwrap()
             .unwrap();
 
@@ -751,7 +735,7 @@ mod tests {
         let layout = PageLayout::fixed(body.len() as u64);
         let salt = [0xbc; 16];
 
-        let in_mem = Frames::seal(&key, &binding, &layout, SaltMode::Derived(salt), &body)
+        let in_mem = Frames::seal(&key, &binding, &layout, salt, &body)
             .unwrap()
             .unwrap();
         let mut streamed = Vec::new();
@@ -759,7 +743,7 @@ mod tests {
             &key,
             &binding,
             &layout,
-            SaltMode::Derived(salt),
+            salt,
             &mut &body[..],
             &mut streamed,
         )

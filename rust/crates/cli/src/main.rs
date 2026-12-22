@@ -140,6 +140,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
     install_process_logging(&config)?;
+    rtdb_host::process_runtime::remove_abandoned_files();
     let cancellation = process_cancellation(arguments)?;
     let payload: fn(&Addresses) -> serde_json::Value = match &config.process {
         Process::Local(process) => return run_local(&config.deployment, process, effects, ready, cancellation).await,

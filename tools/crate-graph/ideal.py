@@ -60,7 +60,7 @@ USES = {
     'identity': 'net store',
     'trust': 'identity',  # The relay feature consumes the admitted channel's sealed peer proof.
     'identity-aws': 'blob identity net outbound',
-    'log': 'blob store',
+    'log': 'blob scratch store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'store': 'blob',
     'keys': 'blob reclaim',

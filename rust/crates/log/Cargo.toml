@@ -9,7 +9,7 @@ publish.workspace = true
 [features]
 # The in-process keeper set (`memory::in_process*`): Logkeeper's production `KeeperStore` over temporary media.
 # Only an embedding that hosts an ephemeral cell (rtdb-ffi through `rtdb-host/memory`) and tests enable it.
-memory = ["dep:tempfile"]
+memory = ["dep:rtdb-scratch"]
 # Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::SimKeeperStore` and `SimDisk`.
 # Deterministic simulation and tests enable it; no production build does.
 sim = ["memory", "logkeeper-keeper/sim", "logkeeper/sim"]
@@ -22,6 +22,7 @@ rtdb-blob.workspace = true
 rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
+rtdb-scratch = { workspace = true, optional = true }
 rtdb-store.workspace = true
 rtdb-value.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
@@ -35,7 +36,6 @@ futures.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 logkeeper-contract.workspace = true
-tempfile = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt", "sync"] }
 tracing.workspace = true
 uuid.workspace = true

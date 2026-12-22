@@ -98,7 +98,7 @@ impl SealedFile {
             return Err(Error::MalformedUnit { key: name.to_string(), reason: "The page layout does not tile the source".into() });
         }
         if !assigned.has_live_lease() { return Ok(Err(unit::LeaseEnded)); }
-        let directory = LocalArtefactStager.directory("sealed-unit-").map_err(io)?;
+        let directory = LocalArtefactStager.directory().map_err(io)?;
         let path = directory.path().join("ciphertext");
         let mut output = LocalArtefactStager.create(&path).map_err(|error| Error::io(&path, error))?;
         let seal = assigned.seal;

@@ -23,8 +23,8 @@ use logkeeper_proto::{Bucket, RegisterError, SegRefusal, SegReply, SegRequest};
 use parking_lot::RwLock;
 use logkeeper_contract::effects::{Entropy, Monotonic, Skew, Skewed, WallClock};
 use rtdb_effects::Effects;
+use rtdb_scratch::LocalDirectory;
 use rtdb_value::error::{Anomaly, Result};
-use tempfile::TempDir;
 
 use crate::keeper::{KeeperBoundary, Placement};
 
@@ -180,7 +180,7 @@ struct SharedKeepers {
     keys: KeyReads,
     slots: HashMap<KeeperId, RwLock<Option<Arc<KeeperStore>>>>,
     // Drop the stores and their WAL workers before removing the media.
-    _root_guard: TempDir,
+    _root_guard: LocalDirectory,
 }
 
 impl SharedKeepers {
@@ -640,7 +640,7 @@ fn open_keepers(
     if keeper_count == 0 || zone_count == 0 {
         return Err(Anomaly::from_code(crate::errors::INVALID_KEEPERS, "In-process keeper set requires at least one keeper and one zone"));
     }
-    let root_guard = tempfile::tempdir().map_err(|err| {
+    let root_guard = LocalDirectory::create().map_err(|err| {
         Anomaly::from_code(crate::errors::KEEPER_MEDIA, format!("Could not create keeper tempdir: {err}"))
     })?;
     let root = root_guard.path().to_path_buf();

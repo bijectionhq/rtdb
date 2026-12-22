@@ -16,7 +16,7 @@ pub trait StagingFile: Read + Write + Seek + Send {
 }
 
 pub trait ArtefactStager: Send + Sync {
-    fn directory(&self, prefix: &str) -> io::Result<Box<dyn StagingDirectory>>;
+    fn directory(&self) -> io::Result<Box<dyn StagingDirectory>>;
     fn create(&self, path: &Path) -> io::Result<Box<dyn StagingFile>>;
     fn replace(&self, path: &Path) -> io::Result<Box<dyn StagingFile>>;
     fn open(&self, path: &Path) -> io::Result<Box<dyn StagingFile>>;

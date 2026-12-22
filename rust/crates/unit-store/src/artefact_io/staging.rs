@@ -6,7 +6,7 @@ use super::{ArtefactStager, StagingDirectory, StagingFile};
 
 pub struct LocalArtefactStager;
 
-struct LocalStagingDirectory(tempfile::TempDir);
+struct LocalStagingDirectory(rtdb_scratch::LocalDirectory);
 
 impl StagingDirectory for LocalStagingDirectory {
     fn path(&self) -> &Path { self.0.path() }
@@ -32,9 +32,8 @@ impl StagingFile for LocalStagingFile {
 }
 
 impl ArtefactStager for LocalArtefactStager {
-    fn directory(&self, prefix: &str) -> io::Result<Box<dyn StagingDirectory>> {
-        let directory = tempfile::Builder::new().prefix(prefix).tempdir()?;
-        Ok(Box::new(LocalStagingDirectory(directory)))
+    fn directory(&self) -> io::Result<Box<dyn StagingDirectory>> {
+        Ok(Box::new(LocalStagingDirectory(rtdb_scratch::LocalDirectory::create()?)))
     }
 
     fn create(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
@@ -58,7 +57,7 @@ mod tests {
     #[test]
     fn staging_keeps_its_file_until_the_work_directory_is_dropped() {
         let stager = LocalArtefactStager;
-        let dir = stager.directory("index-staging-").unwrap();
+        let dir = stager.directory().unwrap();
         let path = dir.path().join("result");
         let mut file = stager.create(&path).unwrap();
         file.write_all(b"postings").unwrap();

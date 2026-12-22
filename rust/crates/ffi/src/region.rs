@@ -1,42 +1,19 @@
-use std::{future::Future, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}}};
+use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_deploy::config::{Config, Process};
 use rtdb_host::handle::{Attachment, HostHandle};
 use rtdb_host::memory::MemoryMedia;
 use rtdb_host::ServerHandle;
+use rtdb_scratch::LocalDirectory;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::runtime::Runtime;
-
-static EPHEMERAL_SEQUENCE: AtomicU64 = AtomicU64::new(1);
-
-struct EphemeralDir(PathBuf);
-
-impl EphemeralDir {
-    fn create() -> Result<Self> {
-        let id = EPHEMERAL_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("rtdb-ffi-ephemeral-{}-{id}", std::process::id()));
-        std::fs::create_dir_all(&path)
-            .map_err(|error| Anomaly::from_code(crate::errors::TEMPDIR, error.to_string()))?;
-        Ok(Self(path))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for EphemeralDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 struct EphemeralResources {
     control: HostHandle,
     control_driver: tokio::task::JoinHandle<Result<()>>,
     _media: MemoryMedia,
-    _cache_dir: EphemeralDir,
+    _cache_dir: LocalDirectory,
 }
 
 impl EphemeralResources {
@@ -97,6 +74,7 @@ impl EmbeddedRegion {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         let config = node_config(config, memory_bytes)?;
+        rtdb_host::process_runtime::remove_abandoned_files();
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
         let name = name.to_owned();
         let (handle, attachment, driver) = Self::run_on(&runtime, move || async move {
@@ -123,6 +101,7 @@ impl EmbeddedRegion {
     pub(crate) fn open_ephemeral(name: &str, memory_bytes: usize) -> Result<Arc<Self>> {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
+        rtdb_host::process_runtime::remove_abandoned_files();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES)
             .enable_all()
@@ -133,7 +112,8 @@ impl EmbeddedRegion {
             let effects = rtdb_effects::system::effects();
             let now = effects.wall().now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
             let media = MemoryMedia::new(effects)?;
-            let cache_dir = EphemeralDir::create()?;
+            let cache_dir = LocalDirectory::create()
+                .map_err(|error| Anomaly::from_code(crate::errors::TEMPDIR, error.to_string()))?;
             let spec = media.embedded_node_spec(cache_dir.path(), memory_bytes, now)?;
             let providers = media.providers("local").await?;
             let control_providers = media.control_providers().await?;

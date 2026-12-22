@@ -688,8 +688,7 @@ entity PublicationReceipt {
 -- Segment journals survive until the prepared disposal receipt can establish the final log extent and lease deadline.
 -- Receipt and retirement retries require identical contents at the existing name.
 rule PublishSealedUnit {
-    -- UnitStore derives the frame salt from the key locator, object name, plaintext digest and layout when the source provides a digest.
-    -- A source without a digest uses a fresh random salt.
+    -- UnitStore derives the frame salt from the key locator, object name, plaintext digest and layout.
     -- UnitStore publishes the sealed unit immutably through its private UnitSpace before returning a PublicationReceipt.
     when: UnitPublished(store, key, digest, layout)
     requires: not store.retired_keys.contains(store.active_key_gen)

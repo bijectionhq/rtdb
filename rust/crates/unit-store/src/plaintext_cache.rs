@@ -649,9 +649,11 @@ mod tests {
         assert!(!first_file.exists());
         let state = cache.state.lock();
         assert!(state.spilled.get(&first).is_none());
-        let on_disk: u64 = std::fs::read_dir(&spill.directory)
+        let on_disk: u64 = std::fs::read_dir(first_file.parent().unwrap())
             .unwrap()
-            .map(|entry| entry.unwrap().metadata().unwrap().len())
+            .map(|entry| entry.unwrap())
+            .filter(|entry| entry.file_name() != "owner.lock")
+            .map(|entry| entry.metadata().unwrap().len())
             .sum();
         assert_eq!(cache.spill.as_ref().unwrap().retained_bytes(), on_disk);
     }
@@ -720,7 +722,7 @@ mod tests {
         drop(before);
 
         let after = PlaintextCache::enable(&config(400, Some(spill), false), memory, Arc::new(Granted)).unwrap().unwrap();
-        assert!(!spilled_path.exists(), "a restart empties the spill");
+        assert!(!spilled_path.exists(), "the region removes its files");
         assert!(after.get(&first, None, None).is_none());
     }
 }

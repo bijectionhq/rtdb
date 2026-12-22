@@ -77,6 +77,7 @@ rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-typed = { workspace = true, optional = true }
 rtdb-auth.workspace = true
+rtdb-scratch.workspace = true
 rtdb-session.workspace = true
 rtdb-grpc.workspace = true
 rtdb-resolve.workspace = true

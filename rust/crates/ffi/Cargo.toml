@@ -18,6 +18,7 @@ rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-auth.workspace = true
+rtdb-scratch.workspace = true
 rtdb-session.workspace = true
 # `database_open_ephemeral` hosts its database on memory media.
 rtdb-host = { workspace = true, features = ["memory"] }

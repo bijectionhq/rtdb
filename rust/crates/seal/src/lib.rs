@@ -2,7 +2,7 @@
 //!
 //! `rtdb-seal` owns exactly two constructions and no I/O, no key storage, and no consumer
 //! vocabulary:
-//! - [`Frames`]: chunked, range-openable AES-256-GCM with `Derived` or `Random` salt.
+//! - [`Frames`]: chunked, range-openable AES-256-GCM whose salt depends on the plaintext.
 //! - [`Record`]: single-value nonce-misuse-resistant AEAD (AES-256-SIV) with `Derived` or
 //!   `Random` nonce mode; key wrapping and tokens are `Record`s.
 //!
@@ -20,7 +20,7 @@ mod record;
 pub use chunk_nonce::MAX_FRAME_CHUNKS;
 pub use frames::{
     FIXED_HEADER_BYTES, FRAME_FORMAT, FRAME_TAG_BYTES, FrameError, FrameHeader, FrameKeyProvider, Frames,
-    LeaseStopped, MAX_FRAME_PAGES, SINGLE_CHUNK_OVERHEAD, SaltMode, derive_unit_salt,
+    LeaseStopped, MAX_FRAME_PAGES, SINGLE_CHUNK_OVERHEAD, derive_unit_salt,
     frame_header_bytes, frame_page_count, frame_stored_length,
 };
 pub use key_source::{Binding, KeyMaterial, KeySource, Sealed};
