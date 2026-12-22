@@ -3033,8 +3033,6 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         self.database.refresh_receipts().await?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?;
-        // Disclosed before projection, which can move the basis off the entry that holds the evidence.
-        let receipt = self.database.write_view().disclose_admission(receipt).await?;
         self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
     }
 
@@ -3399,7 +3397,6 @@ impl WriteView<'_> {
     ) -> Result<Option<Receipt>> {
         let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
         let Some(receipt) = found else { return Ok(None) };
-        let receipt = self.disclose_admission(receipt).await?;
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
         Ok(Some(self.project_receipt(receipt, Some(scope)).await?.into_receipt()))
     }

@@ -1,6 +1,7 @@
 #![allow(unexpected_cfgs)]
 
-//! The decision of a status inquiry. `TxStatus` answers a principal's query from the durable summary alone: the only
+//! The decision of a status inquiry. `TxStatus` answers a principal's query from the durable summary alone, the write
+//! admission it discloses included (the receipt row holds it beside the body, so no log entry is read): the only
 //! other thing the writer holds that reaches the answer is whether the serving writer is still deciding the queried
 //! key, and a writer never decides a key at or below its durable cut. A writer that recovered from a fresh checkpoint
 //! holds the summary the uninterrupted writer holds (Lean `CheckpointReadback.selected_replay`), so both give every

@@ -409,7 +409,11 @@ durable summary, the principal and the query alone. The writer recovered through
 `selected_replay` holds the fold of the log through the target, and so does the writer that
 never stopped, having applied the same log through the same target. So every answer computed
 from the summary, including whether the principal may see it, is the uninterrupted answer, for
-every principal and every query. -/
+every principal and every query. The answer includes the write admission the decision
+committed: the receipt row holds it beside the body (`ReceiptRow.admission`, the same bytes as
+the entry's owner section), so the disclosure an exact retry or `TxStatus` makes is read from
+the summary too and needs no retained log entry, which reclamation may have removed
+(`retained_log_disclosure_differs`). -/
 theorem recovered_answers {E M R P Q A : Type} [DecidableEq D] (F : Fold E M) (answer : Nat → E → Option R)
     (decode : E → Option (Published D)) (interpret : D → M)
     (log : List E) (pages : List (Tail.Reply log)) (limit epoch : Nat)
@@ -450,6 +454,24 @@ theorem epoch_answer_differs :
       recovered.epoch ≠ uninterrupted.epoch := by
   intro recovered uninterrupted
   exact ⟨rfl, rfl, Nat.zero_ne_one⟩
+
+/-- The admission an entry at `position` committed, as a writer whose log is retained from
+`floor` reads it back from that entry: nothing below the floor. -/
+def retainedDisclosure (log : List (Option Nat)) (floor position : Nat) : Option Nat :=
+  if position < floor then none else (log[position]?).join
+
+/-- Control: a disclosure read from the retained log, not from the summary, can differ between
+two readers holding the same summary at the same position, when the recovered reader's log was
+reclaimed below the entry that holds the admission. This is the answer the writer gave before the
+receipt row carried the admission; `recovered_answers` covers disclosure only because it is now
+a function of the summary. -/
+theorem retained_log_disclosure_differs :
+    let recovered : Reader Unit := ⟨1, 0, ()⟩
+    let uninterrupted : Reader Unit := ⟨1, 0, ()⟩
+    recovered.applied = uninterrupted.applied ∧ recovered.summary = uninterrupted.summary ∧
+      retainedDisclosure [some 7] 1 0 ≠ retainedDisclosure [some 7] 0 0 := by
+  intro recovered uninterrupted
+  exact ⟨rfl, rfl, by decide⟩
 
 /-- The same bounds are attainable after checkpoint selection and readback.
 The only surviving frame announces exactly the requested prefix, after

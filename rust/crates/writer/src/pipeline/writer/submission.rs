@@ -1630,7 +1630,8 @@ impl JoinedRetries {
         };
         let has_labels = origin.transaction().authority().and_then(|authority| authority.labels).is_some();
         let needs_exact_seal = matches!(origin, Origin::Typed { seal: rtdb_typed::submit::SubmitSeal::Exact, .. });
-        if !receipt.replayed && retries.is_none() && !has_labels && !needs_exact_seal {
+        // A replay carries the admission its receipt row holds, so it needs no read before it answers.
+        if retries.is_none() && !has_labels && !needs_exact_seal {
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
             origin.reply_sync(database, Ok(receipt));
             return;
@@ -1647,14 +1648,6 @@ impl JoinedRetries {
         receipt: Receipt,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
-            let receipt = if receipt.replayed {
-                match database.write_view().disclose_admission(receipt).await {
-                    Ok(receipt) => receipt,
-                    Err(error) => return Self::fail_parts(retries, origin, error),
-                }
-            } else {
-                receipt
-            };
             if let Some(retries) = retries {
                 Self::answer_joined_retries(database, retries).await;
             }
@@ -1692,8 +1685,7 @@ impl JoinedRetries {
                     None => return Err(Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION,
                         "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
                 };
-                let answer = if replayed.replayed { view.disclose_admission(replayed).await? } else { replayed };
-                view.project_receipt(answer, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
+                view.project_receipt(replayed, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
                     .map_err(Anomaly::with_prior_use_unknown)
             }.await;
             if let Some(timing) = retry.timing { timing.report(database.options.monotonic.now()); }

@@ -35,7 +35,8 @@ pub struct Receipt {
     #[cfg_attr(not(verus_keep_ghost), serde(default))]
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
     /// The admission evidence the writer committed with this decision's application events, released with the receipt
-    /// of the write that committed them. Its record carries it in the entry's owner section, not in the receipt row.
+    /// of the write that committed them. Its record carries it in the entry's owner section; its receipt row holds the
+    /// same bytes in the row's admission column, so a receipt read from the durable summary carries it.
     #[cfg_attr(not(verus_keep_ghost), serde(skip))]
     pub admission: Option<rtdb_format::event::EventAdmission>,
 }

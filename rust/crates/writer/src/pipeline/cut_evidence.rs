@@ -69,29 +69,6 @@ impl WriteView<'_> {
         Ok(frame)
     }
 
-    /// `receipt` with the write admission its decision committed, read back from the entry at its position
-    /// ([`Self::committed_admission`]): what an exact retry and `TxStatus` disclose (`spec/transaction.allium`). A
-    /// receipt that already carries it is unchanged.
-    pub(super) async fn disclose_admission(&self, receipt: rtdb_tx::transact::Receipt) -> Result<rtdb_tx::transact::Receipt> {
-        if receipt.admission.is_some() { return Ok(receipt); }
-        let admission = self.committed_admission(&receipt).await.map_err(Anomaly::with_prior_use_unknown)?;
-        Ok(rtdb_tx::transact::Receipt { admission, ..receipt })
-    }
-
-    /// The write admission the entry at `receipt`'s position committed with its application events. The log is the one
-    /// authority for it: the receipt row never carries a copy. `None` for a receipt whose decision committed no entry of
-    /// its own, and for an entry beyond this log's retention (below its floor, trimmed, or inherited from a fork parent),
-    /// whose evidence is then not retained.
-    pub(super) async fn committed_admission(
-        &self, receipt: &rtdb_tx::transact::Receipt,
-    ) -> Result<Option<rtdb_format::event::EventAdmission>> {
-        if !receipt.names_committed_entry() { return Ok(None); }
-        let facts = self.database.db_log.record_facts();
-        Ok(self.with_committed_entry(receipt.basis.version(), |record, sections| {
-            rtdb_tx::log_entry::committed_write_admission(record, sections, receipt, facts)
-        }).await?.flatten())
-    }
-
     /// Every transaction the entry committed at `version` holds, as the log retains it: the firing gate's per-source
     /// read. `None` for an entry beyond this log's retention.
     pub(super) async fn committed_transactions(

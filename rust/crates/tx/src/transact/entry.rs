@@ -494,7 +494,10 @@ impl ResolvedTransact {
                 || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()))
     }
 
+    /// The owner section and the receipt carry one admission: the receipt row is written from the receipt, so a leader
+    /// staging its decision and a follower replaying the entry write the same row.
     fn check_write_admission(&self) -> Result<()> {
+        if self.receipt.admission != self.write_admission { return Err(invalid_record()); }
         if !self.carries_application_events() {
             return if self.write_admission.is_none() { Ok(()) } else { Err(invalid_record()) };
         }
@@ -606,6 +609,7 @@ impl TransactionRecord {
         let entry = Entry::new(share.sections.to_vec())?;
         tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
+        tx.receipt.admission = tx.write_admission.clone();
         tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
         if let Some(section) = share.sections.iter().find(|section| {
             !matches!(section.family(), CustodyEdep::NAME | EventAdmission::NAME | ReactionRetirements::NAME)
@@ -693,6 +697,7 @@ impl EntryBatch {
             crate::adapter::SubmitFrame::decode(bytes)?.check_metadata_digest(tx.metadata.submit_digest()?)?;
         }
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
+        tx.receipt.admission = tx.write_admission.clone();
         tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
         tx.check_owner_sections()?;
         tx.check_custody_edep()?;

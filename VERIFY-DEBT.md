@@ -1862,3 +1862,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_new_writer_closes_the_fork_edge_of_a_fork_its_predecessor_never_recorded`, `an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence_is_kept`,
   `evidence_of_a_batch_signed_again_resolves_to_the_evidence_kept_first` and `a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_finish`,
   and the shell gate with the `reverse-birth`, `restore-chain` and `inherited-restore` laws and mutants.
+
+- refactor(tx): the receipt row holds its write admission, so admission disclosure answers from the durable summary.
+  Owes: cargo check/test -p rtdb-fold-core -p rtdb-tx -p rtdb-writer (ReceiptRow.admission column, receipt_at tuple, check_write_admission equality, disclose_admission deleted); Lean `RTDB.Recovery.CheckpointReadback` (`retained_log_disclosure_differs`); shell gate seal-evidence authz-ordered-admission anchored-receipts + transaction.py mutants.

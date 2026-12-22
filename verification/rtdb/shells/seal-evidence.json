@@ -1,10 +1,11 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/transact/receipts.rs", "rust/crates/tx/src/log_entry.rs"],
+      "paths": ["rust/crates/tx/src/transact/receipts.rs", "rust/crates/tx/src/transact/entry.rs"],
       "require": {
         "disclosure joins the original outcome and exact adapter evidence": "(?s)fn same_recorded_decision\\(.*?self\\.key == other\\.key && self\\.basis == other\\.basis && self\\.system_time == other\\.system_time.*?self\\.outcome == other\\.outcome && self\\.adapter == other\\.adapter",
-        "both full entries and shares bind the decision before releasing its private admission": "(?s)fn committed_write_admission\\(.*?EntryBatch::read.*?!tx\\.receipt\\(\\)\\.same_recorded_decision\\(receipt\\).*?return Ok\\(tx\\.into_write_admission\\(\\)\\);.*?found\\.is_some\\(\\) \\|\\| !tx\\.receipt\\(\\)\\.same_recorded_decision\\(receipt\\).*?found\\.ok_or_else\\(mismatch\\)"
+        "an entry's receipt carries exactly the admission its owner section commits": "(?s)fn check_write_admission\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.receipt\\.admission != self\\.write_admission \\{ return Err\\(invalid_record\\(\\)\\); \\}",
+        "the receipt row holds its receipt's admission and a read returns the row's": "(?s)fn row\\(&self, units: &BTreeSet<Vec<u8>>\\) -> Result<ReceiptRow> \\{.*?admission: receipt\\.admission\\.clone\\(\\),.*?fn find_receipt_at\\(.*?stored\\.receipt\\.admission = admission\\.map\\(rtdb_format::event::EventAdmission::from_encoded\\)\\.transpose\\(\\)\\?;"
       }
     },
     {
@@ -230,7 +231,7 @@
       "require": {
         "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,[^\\n]*\\)\\s*\\.with_prior_use_unknown\\(\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
         "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match seat\\.log\\.seal_holding_on\\(holding, at, holding_end\\)\\.await \\{\\s+Ok\\(rtdb_log::HistoryRead::Held\\(seal\\)\\) => sealed\\(seal\\),\\s+Ok\\(rtdb_log::HistoryRead::Released\\(_\\) \\| rtdb_log::HistoryRead::Uncommitted\\) => \\{\\s+Ok\\(self\\.kept_cut\\(at\\)\\.await\\?\\.map\\(\\|cut\\| cut\\.witness\\)\\)\\s+\\}\\s+Ok\\(rtdb_log::HistoryRead::Lost\\(loss\\)\\) => Err\\(loss\\.into_anomaly\\(\\)\\),\\s+Err\\(error\\) => failed\\(error\\),",
-        "reopening derives the original receipt from the durable Home row": "(?s)fn reopen_adapter_frame\\(.*?self\\.current_tx_status\\(&receipt\\.key, None\\).*?!stored\\.same_recorded_decision\\(receipt\\).*?self\\.committed_admission\\(&stored\\).*?self\\.adapter_exact_seal\\(&stored\\)\\.await",
+        "reopening derives the original receipt from the durable Home row": "(?s)fn reopen_adapter_frame\\(.*?self\\.current_tx_status\\(&receipt\\.key, None\\).*?!stored\\.same_recorded_decision\\(receipt\\).*?stored\\.admission != receipt\\.admission.*?self\\.adapter_exact_seal\\(&stored\\)\\.await",
         "exact submit retries use the original receipt position": "let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let seal = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await\\s*\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;",
         "a local frame cannot be substituted for a retained Xact opening": "pub async fn adapter_exact_seal\\(&self, receipt: &Receipt\\) -> Result<Option<SealedFrame>> \\{\\s*if receipt\\.extension\\.is_some\\(\\) \\|\\| !matches!\\(receipt\\.adapter, Some\\(adapter::Evidence::Applied \\{ \\.\\. \\}\\)\\) \\{\\s*return Ok\\(None\\);"
       }

@@ -982,7 +982,9 @@ pub fn retry_after_succession(
 // pipeline decides nothing). Lean `CheckpointReadback.selected_replay` gives the recovered summary as the fold of the log
 // through the target, which the uninterrupted writer also holds (`CheckpointReadback.recovered_answers`), so the
 // summaries are equal. Then for every principal and every query the recovered writer gives the uninterrupted answer,
-// including whether that principal's receipt namespace holds the receipt at all.
+// including whether that principal's receipt namespace holds the receipt at all and the write admission the receipt
+// discloses: the receipt row holds that admission beside its body, so `read` returns it from the summary and no
+// retained log entry, which reclamation may have removed, takes part in the answer.
 pub fn recovered_inquiry<S, P, Q, A, F: FnOnce(&S, &P, Q) -> A, G: FnOnce() -> A>(
     recovered: &S, uninterrupted: &S, principal: &P, query: Q, again: Q,
     read: F, reread: F, pending: G, repending: G, meaning: Ghost<spec_fn(S, P, Q) -> A>,

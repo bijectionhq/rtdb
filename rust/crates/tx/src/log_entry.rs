@@ -715,27 +715,6 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     effects_commit_beyond_erasure(request.as_ref(), tx.effects())
 }
 
-/// Disclose only the original decision's admission. The adapter evidence includes
-/// the selected branch and exact SubmitFrame digest. Replay and disclosure flags
-/// belong to the observer and are absent from the committed transaction.
-pub fn committed_write_admission(
-    record: &Record, sections: &HistoryEntry, receipt: &crate::transact::Receipt, facts: &dyn RecordFacts,
-) -> Result<Option<rtdb_format::event::EventAdmission>> {
-    let mismatch = || Anomaly::from_code(crate::errors::ENTRY_METADATA, "The receipt does not identify one committed decision");
-    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
-        if !tx.receipt().same_recorded_decision(receipt) { return Err(mismatch()); }
-        return Ok(tx.into_write_admission());
-    }
-    let mut found = None;
-    for transaction in record_projection(record, facts)?.transactions() {
-        let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), facts)?;
-        if tx.receipt().key != receipt.key { continue; }
-        if found.is_some() || !tx.receipt().same_recorded_decision(receipt) { return Err(mismatch()); }
-        found = Some(tx.into_write_admission());
-    }
-    found.ok_or_else(mismatch)
-}
-
 /// Every transaction the committed entry `record`/`sections` holds: its application batch, else each share of its record.
 pub fn committed_transactions(
     record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts,

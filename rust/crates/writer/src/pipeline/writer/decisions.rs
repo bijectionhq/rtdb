@@ -1259,11 +1259,6 @@ impl WriterCore {
                 }
             }
         };
-        if resolved.receipt.replayed {
-            // An exact retry discloses the admission its original decision committed, read from that entry before
-            // projection can move the basis off it.
-            resolved.receipt = self.write_view().disclose_admission(resolved.receipt).await?;
-        }
         if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
             let recorded = resolved.new_position.is_some() || resolved.receipt.replayed;
             resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await

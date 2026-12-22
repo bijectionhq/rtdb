@@ -197,9 +197,7 @@ impl WriteView<'_> {
         if !stored.same_recorded_decision(receipt) {
             return Err(super::missing_receipt());
         }
-        if let Some(expected) = &receipt.admission
-            && self.committed_admission(&stored).await.map_err(Anomaly::with_prior_use_unknown)?.as_ref() != Some(expected)
-        {
+        if receipt.admission.is_some() && stored.admission != receipt.admission {
             return Err(super::missing_receipt());
         }
         self.adapter_exact_seal(&stored).await

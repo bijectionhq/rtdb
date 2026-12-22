@@ -81,12 +81,12 @@ impl<R: std::borrow::Borrow<Receipt>> StoredReceipt<R> {
     }
 
     /// The receipt's row under its encoded namespace, at the anchor place its request named, attached to the erasure `units` its
-    /// transaction depends on ([`ResolvedTransact::receipt_units`]).
+    /// transaction depends on ([`ResolvedTransact::receipt_units`]), holding the write admission its decision committed.
     pub(super) fn row(&self, units: &BTreeSet<Vec<u8>>) -> Result<ReceiptRow> {
         let receipt: &Receipt = self.receipt.borrow();
         Ok(ReceiptRow {
             namespace: self.receipt_namespace, key: receipt.key.clone(), encoded: self.encode()?,
-            anchor: self.anchor, units: units.clone(),
+            anchor: self.anchor, units: units.clone(), admission: receipt.admission.clone(),
         })
     }
 }
@@ -167,8 +167,10 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
             "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown());
     }
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
-    let retained = row.try_map(|(body, position, system_time)| {
-        let stored = StoredReceipt::decode(body, anchor, reads.record_facts())?;
+    let retained = row.try_map(|((body, admission), position, system_time)| {
+        let mut stored = StoredReceipt::decode(body, anchor, reads.record_facts())?;
+        // The row holds the admission its decision committed beside the body: what an exact retry and `TxStatus` disclose.
+        stored.receipt.admission = admission.map(rtdb_format::event::EventAdmission::from_encoded).transpose()?;
         if !same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
             || !meta.contains_origin(stored.receipt.basis)
         {
@@ -513,20 +515,12 @@ pub(super) fn conflicting_key() -> Anomaly {
 }
 
 impl Receipt {
-    /// Compare the durable decision before projection. Replay, request-local
-    /// reservation guards and separately disclosed admission are observations.
+    /// Compare the durable decision before projection. Replay and request-local
+    /// reservation guards are observations; the admission the row holds is compared apart.
     pub fn same_recorded_decision(&self, other: &Self) -> bool {
         self.key == other.key && self.basis == other.basis && self.system_time == other.system_time
             && self.outcome == other.outcome && self.adapter == other.adapter
             && self.erasure == other.erasure && self.extension == other.extension
             && self.cancelled_deadlines == other.cancelled_deadlines
-    }
-
-    /// Whether this receipt names the entry its own decision committed: an applied outcome, not a refusal, and for an
-    /// adapter submission one that applied, never a validation answered at a cut without a record. Only such an entry
-    /// can carry the write admission an exact retry and `TxStatus` disclose ([`crate::log_entry::committed_write_admission`]).
-    pub fn names_committed_entry(&self) -> bool {
-        !matches!(self.outcome, Outcome::Refused { .. })
-            && matches!(self.adapter, None | Some(rtdb_typed::submit::Evidence::Applied { .. }))
     }
 }

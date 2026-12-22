@@ -455,7 +455,7 @@ fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
 
 #[test]
 fn an_unscoped_receipt_row_has_a_null_namespace() {
-    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new() };
+    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new(), admission: None };
     assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
 }
 
@@ -490,7 +490,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     }
 
     let key = test_key(b"attempt");
-    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new() };
+    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new(), admission: None };
     let home = row(Place::Home);
     let anchored = row(anchor);
     assert_eq!(home.id(), receipt_id(Some([1; 32]), key.as_bytes()));
@@ -2772,7 +2772,6 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     let Lookup::Found(repeated) = status(fingerprint)? else { panic!("second retry lost the receipt") };
     assert_eq!(repeated, answer);
     assert!(answer.replayed && answer.sources_retired());
-    assert!(!answer.names_committed_entry());
     assert_eq!(status([8; 32]).err().unwrap().code, crate::errors::IDEMPOTENCY_KEY);
 
     // Restore to cap 1 so position 2 reads as redacted/undone, then witness time past adapter retention.

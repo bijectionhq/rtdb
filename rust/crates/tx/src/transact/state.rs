@@ -1933,7 +1933,7 @@ impl TransactState {
             self.install_record(tx)
         })?;
         Ok(Applied {
-            receipt: Some(Receipt { admission: tx.write_admission, ..tx.receipt }),
+            receipt: Some(tx.receipt),
             effects: tx.effects,
             staged: Some(write),
         })

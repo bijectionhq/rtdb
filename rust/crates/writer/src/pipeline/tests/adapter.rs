@@ -3513,7 +3513,7 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     let mut changed = applied.clone();
     let Some(Evidence::Applied { batch_digest, .. }) = &mut changed.adapter else { panic!("applied submit") };
     batch_digest[0] ^= 1;
-    assert!(writer.write_view().committed_admission(&changed).await.is_err());
+    assert!(writer.write_view().reopen_adapter_frame(&changed).await.is_err());
 
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;

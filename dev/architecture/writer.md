@@ -118,9 +118,9 @@ A terminal stamp cannot replace a missing interior reply.
 `Append::matches_request` binds the scoped key, database, granted version, canonical request bytes and any committed admission before serial submission or burst application.
 This costs one canonical encoding per fresh request, linear in total request bytes with one request's temporary encoding live at once.
 A retry with a changed second mutation can have the same scoped key but cannot receive the first decision.
-`Receipt::same_recorded_decision` compares the stored outcome including the adapter branch and SubmitFrame digest before `committed_write_admission` discloses a private section.
-A share lookup must exhaust the shares to exclude a second match.
-`ReopenAdapterFrame` reads one durable Home receipt and, only for a supplied admission, the original entry before returning the row's own Exact proof.
+`Receipt::same_recorded_decision` compares the stored outcome including the adapter branch and SubmitFrame digest.
+The receipt row holds the write admission its decision committed in its `admission` column, the same bytes as the entry's owner section (`check_write_admission` refuses a record whose receipt and section differ), so an exact retry and `TxStatus` disclose it from the durable summary with no log read, after reclamation as before it.
+`ReopenAdapterFrame` reads one durable Home receipt, compares a supplied admission with the row's, and returns the row's own Exact proof.
 The installed frame interpreter checks the receipt clock on the same verified opening that supplies its Home version.
 A retained fingerprint can still distinguish a retry after the body is trimmed, but a keyless opening alone cannot reproduce a client tag or establish caller delivery.
 The independent positions survive overlap, a reload returning no fresh answers, and receiver loss.
