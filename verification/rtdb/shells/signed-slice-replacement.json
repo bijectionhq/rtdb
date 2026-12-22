@@ -1,10 +1,23 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/index/src/derive.rs"],
+      "paths": [
+        "rust/crates/index/src/derive.rs"
+      ],
       "require": {
-        "a slice replacement selects the original overlapping assertions and preserves their outside fragments": "(?s)let start = remaining\\.partition_point\\(\\|&\\(_, to\\)\\| to <= lo\\);\\s*let end = remaining\\.partition_point\\(\\|&\\(from, _\\)\\| from < hi\\);\\s*if start >= end \\{ return true; \\}.*?let asserted = &remaining\\[start\\.\\.end\\];\\s*let left = asserted\\[0\\]\\.0;\\s*let right = asserted\\[asserted\\.len\\(\\) - 1\\]\\.1;\\s*let edges = \\[\\(left, lo\\), \\(hi, right\\)\\];\\s*let surviving = match \\(left < lo, hi < right\\) \\{\\s*\\(true, true\\) => &edges\\[\\.\\.\\],\\s*\\(true, false\\) => &edges\\[\\.\\.1\\],\\s*\\(false, true\\) => &edges\\[1\\.\\.\\],\\s*\\(false, false\\) => &\\[\\],",
-        "original retractions and surviving fragments carry the source image at the replacing position": "(?s)let changes = slices\\.iter\\(\\)\\.map\\(\\|&slice\\| \\(sign, slice\\)\\)\\s*\\.chain\\(surviving\\.iter\\(\\)\\.map\\(\\|&slice\\| \\(Sign::Plus, slice\\)\\)\\);\\s*for \\(sign, \\(from, to\\)\\) in changes.*?else if carries_valid_slices\\(&target\\.projection\\) \\{\\s*signed_change\\(target, stamp, &version\\.image, \\(Sign::Minus, asserted\\), surviving, true, entries\\);.*?remaining\\.splice\\(start\\.\\.end, surviving\\.iter\\(\\)\\.copied\\(\\)\\);"
+        "a slice replacement selects the original overlapping assertions and preserves their outside fragments": "(?s)let remaining = &mut version\\.remaining;.*?let Some\\(ended\\) = ended::ended\\(remaining, lo, hi\\) else \\{ return true; \\};\\s*let asserted = &remaining\\[ended\\.start\\.\\.ended\\.end\\];.*?let removed = ended\\.whole\\(remaining\\.len\\(\\)\\);",
+        "original retractions and surviving fragments carry the source image at the replacing position": "(?s)let changes = slices\\.iter\\(\\)\\.map\\(\\|&slice\\| \\(sign, slice\\)\\)\\s*\\.chain\\(surviving\\.map\\(\\|slice\\| \\(Sign::Plus, slice\\)\\)\\);\\s*for \\(sign, \\(from, to\\)\\) in changes.*?else if carries_valid_slices\\(&target\\.projection\\) \\{\\s*signed_change\\(target, stamp, &version\\.image, \\(Sign::Minus, asserted\\), ended\\.surviving\\(\\), true, entries\\);.*?remaining\\.splice\\(ended\\.start\\.\\.ended\\.end, ended\\.surviving\\(\\)\\);",
+        "a put over no instant asserts nothing": "if let Some\\(image\\) = put\\.filter\\(\\|_\\| lo < hi\\) \\{\\s*let remaining = vec!\\[replaced\\];"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge.rs"
+      ],
+      "require": {
+        "a pruning merge of a table with an archive reads what its rows keep there before it drops a version": "let archived = \\(paired && job\\.horizon\\.is_some\\(\\) && basis\\.cold_archive\\(&job\\.table\\)\\.is_some\\(\\)\\)\\.then_some\\(\\(basis, storage\\)\\);[\\s\\S]*?match rebuild\\.and_then\\(\\|projections\\| projections\\.archived\\) \\{\\s*Some\\(\\(basis, storage\\)\\) => \\{[\\s\\S]*?retained_histories\\([\\s\\S]*?keep_rows_held_outside\\(&mut held\\.histories, &read\\);[\\s\\S]*?let mut step = MergeStep::new\\(job\\.horizon\\);",
+        "a row an archived run holds keeps every version": "let mut whole = MergeStep::new\\(None\\);[\\s\\S]*?held\\.histories\\.contains_key\\(&event\\.iid\\)\\) \\{ &mut whole \\} else \\{ &mut step \\};\\s*let recency = match step\\.visit\\(event,",
+        "a row kept whole derives its entries from its whole history": "histories\\.append\\(&mut outside\\);\\s*for history in histories\\.values_mut\\(\\)"
       }
     }
   ]

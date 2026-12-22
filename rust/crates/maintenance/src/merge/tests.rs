@@ -515,6 +515,18 @@ fn versions(operations: &[(i64, StoredOperation)]) -> Vec<StoredEvent> {
     }).collect()
 }
 
+#[test]
+fn a_pruning_merge_keeps_whole_only_the_rows_an_archived_run_also_holds() {
+    let row = |id: u8, times: &[i64]| -> Vec<StoredEvent> {
+        times.iter().map(|time| StoredEvent { iid: Iid([id; 16]), ..versions(&[(*time, StoredOperation::DELETE)]).remove(0) }).collect()
+    };
+    let read = row(1, &[2, 3]).iter().chain(&row(2, &[2, 3]))
+        .map(|event| (event.header().version(), event.valid_time.lower())).collect();
+    let mut histories = BTreeMap::from([(Iid([1; 16]), row(1, &[1, 2, 3])), (Iid([2; 16]), row(2, &[2, 3]))]);
+    keep_rows_held_outside(&mut histories, &read);
+    assert_eq!(histories, BTreeMap::from([(Iid([1; 16]), row(1, &[1, 2, 3]))]));
+}
+
 #[tokio::test]
 async fn compaction_keeps_versions_superseded_at_the_time_floor() -> Result<()> {
     use rtdb_value::{position::TxId, time::EventPosition};

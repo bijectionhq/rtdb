@@ -542,6 +542,7 @@ rule CommitTransaction {
 -- A table without valid time has one S for all instants, and the next rule reads it at the assigned instant.
 -- Every touched bounded address of a table without valid time opens at most one stored row covering the assigned instant.
 -- A Period row without valid_from holds from its commit time, and one without valid_to, or ending at Int64 maximum, holds at every later instant.
+-- A row that starts at Int64 maximum holds at no instant and is refused.
 -- A Period write removes the quantity of each stored slice over exactly the part it cuts, adds its own over its interval, and nets both in one change, so a split of equal quantity changes nothing.
 -- Each operation of a submission is judged on the S its earlier operations left, and settlement writes the net of the same history.
 -- A refusing Period debit crosses when its net change is a rise at some instant where the resulting S passes the maximum, and the reported headroom is the least the maximum leaves at such an instant.

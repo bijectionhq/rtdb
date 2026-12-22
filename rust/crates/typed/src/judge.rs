@@ -849,7 +849,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
                 left.valid.to = Some(valid.from);
                 kept.push(left);
             }
-            if let Some(to) = valid.to && row.valid.to.is_none_or(|end| to < end) {
+            if let Some(to) = valid.to && to < row.valid.to.unwrap_or(i64::MAX) {
                 let mut right = row.clone();
                 right.valid.from = to;
                 kept.push(right);

@@ -9,7 +9,8 @@ pairs an assertion with its retraction, so it may add them in any order and from
 (Verus `section_blocks`).
 
 The premise of `a_count_is_the_number_of_standing_versions` is `Kept`: every version of the range has its assertion, and
-its retraction where it ended, each once and under the same key. The entries an erase masks are absent from both sides.
+its retraction where it ended, each once and under the same key (`PairedEntries`). The entries an erase masks are absent
+from both sides.
 
 Compaction drops a version's two entries together where both lie at or below the oldest cut a reader takes
 (`Section::merge`). `a_dropped_pair_changes_no_later_count` states why that is safe, and

@@ -435,10 +435,29 @@ pub async fn output_section_rows(
     section_histories(&reader, table, events, memory.reserve(4096)?, 4096).await
 }
 
-pub(super) async fn section_histories(
-    reader: &Reader<'_>, table: &TableRef, events: Vec<StoredEvent>, mut charge: Arc<MemoryReservation>, mut held: usize,
+/// The whole retained history of each row of `iids` in `snapshot`, newest first, from the hot files and the archive.
+/// It owns no event of an output.
+pub async fn retained_histories(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &TableRef, iids: &BTreeSet<Iid>, cancellation: &CancellationToken,
 ) -> Result<SectionRows> {
-    let iids: Vec<Iid> = events.iter().map(|event| event.iid).collect::<BTreeSet<_>>().into_iter().collect();
+    let mut reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
+    reader.cancellation = cancellation.clone();
+    row_histories(&reader, table, Vec::new(), iids, memory.reserve(4096)?, 4096).await
+}
+
+pub(super) async fn section_histories(
+    reader: &Reader<'_>, table: &TableRef, events: Vec<StoredEvent>, charge: Arc<MemoryReservation>, held: usize,
+) -> Result<SectionRows> {
+    let iids = events.iter().map(|event| event.iid).collect();
+    row_histories(reader, table, events, &iids, charge, held).await
+}
+
+async fn row_histories(
+    reader: &Reader<'_>, table: &TableRef, events: Vec<StoredEvent>, iids: &BTreeSet<Iid>,
+    mut charge: Arc<MemoryReservation>, mut held: usize,
+) -> Result<SectionRows> {
+    let iids: Vec<Iid> = iids.iter().copied().collect();
     let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
     if !iids.is_empty() {
         let selection = match iids.as_slice() {

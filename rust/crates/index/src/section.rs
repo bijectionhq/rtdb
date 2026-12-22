@@ -673,21 +673,18 @@ struct CutSummary(Vec<(u64, SectionSummary)>);
 impl CutSummary {
     fn from_deltas(mut deltas: Vec<(u64, SectionSummary)>) -> Self {
         deltas.sort_unstable_by_key(|(at, _)| *at);
+        let ends = blocks::prefixes(&deltas);
         let mut total = SectionSummary::default();
-        let mut prefixes: Vec<(u64, SectionSummary)> = Vec::new();
-        for (at, delta) in deltas {
-            total = total.add(&delta);
-            if let Some((previous, summary)) = prefixes.last_mut() && *previous == at {
-                *summary = total.clone();
-            } else {
-                prefixes.push((at, total.clone()));
-            }
-        }
-        Self(prefixes)
+        let mut taken = 0;
+        Self(ends.into_iter().map(|(at, end)| {
+            for (_, delta) in &deltas[taken..end] { total = total.add(delta); }
+            taken = end;
+            (at, total.clone())
+        }).collect())
     }
 
     fn add_at(&self, cut: u64, total: &mut SectionSummary) {
-        let end = self.0.partition_point(|(at, _)| *at <= cut);
+        let end = blocks::standing(&self.0, cut);
         if end > 0 {
             *total = total.add(&self.0[end - 1].1);
         }
@@ -721,45 +718,32 @@ impl Selection {
 /// a retraction and an unrelated replacement can cancel in the total alone.
 #[derive(Debug)]
 struct EntryBlock {
-    first_at: u64,
-    last_at: u64,
-    first_system: i64,
-    valid: ValidSlice,
-    last_expiry: i64,
+    reach: blocks::Reach,
     summary: OnceLock<SummaryBlock>,
 }
 
 impl EntryBlock {
     fn new(entries: &[SignedEntry]) -> Self {
-        let mut block = Self {
-            first_at: u64::MAX,
-            last_at: 0,
-            first_system: i64::MAX,
-            valid: ValidSlice { from: i64::MAX, to: i64::MIN },
-            last_expiry: i64::MIN,
-            summary: OnceLock::new(),
-        };
-        for entry in entries {
-            block.first_at = block.first_at.min(entry.at);
-            block.last_at = block.last_at.max(entry.at);
-            if let Some((slice, expiry)) = temporal_bounds(entry) {
+        let reach = entries.iter().fold(blocks::Reach::nothing(), |reach, entry| {
+            let reach = reach.with(entry.at);
+            match temporal_bounds(entry) {
                 // A signed piece requires both its version and this edit by the sampled instant.
-                block.first_system = block.first_system.min(entry.version.system_from.max(entry.time));
-                block.valid.from = block.valid.from.min(slice.from);
-                block.valid.to = block.valid.to.max(slice.to);
-                block.last_expiry = block.last_expiry.max(expiry);
+                Some((slice, expiry)) => reach.with_slice(entry.version.system_from.max(entry.time), slice.from, slice.to, expiry),
+                None => reach,
             }
-        }
-        block
+        });
+        Self { reach, summary: OnceLock::new() }
     }
 
     fn may_contribute(&self, cut: u64, selection: Selection) -> bool {
-        self.first_at <= cut && match selection {
+        let reach = &self.reach;
+        let valid = ValidSlice { from: reach.from, to: reach.to };
+        reach.first_at <= cut && match selection {
             Selection::All => true,
-            Selection::Writes { after } => after < self.last_at,
-            Selection::Valid { window, now } => self.valid.live_width(window, now, self.last_expiry) > 0,
+            Selection::Writes { after } => after < reach.last_at,
+            Selection::Valid { window, now } => valid.live_width(window, now, reach.last_expiry) > 0,
             Selection::Bitemporal { window, now, system } =>
-                self.first_system < system.to && self.valid.live_width(window, now, self.last_expiry) > 0,
+                reach.first_system < system.to && valid.live_width(window, now, reach.last_expiry) > 0,
         }
     }
 }

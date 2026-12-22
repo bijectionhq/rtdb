@@ -1,0 +1,68 @@
+{
+  "summary": "What an edit ends of the valid time a version holds: a section retracts exactly the slices the edit meets and asserts exactly what is left of them, so what the version holds afterwards is what it held less what the edit covers.",
+  "caller_sources": [
+    "rust/crates/index/src/derive.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ended::ended": "rust/crates/index/src/derive/ended.rs",
+    "proof::ended::Ended::whole": "rust/crates/index/src/derive/ended.rs",
+    "proof::laws::an_edit_takes_exactly_what_it_covers": "verification/verus/ended_slices/laws.rs",
+    "proof::laws::a_version_ends_when_nothing_is_left": "verification/verus/ended_slices/laws.rs"
+  },
+  "controls": {
+    "the_part_before_an_edit_reaches_past_it": {
+      "defect": "Assert the part before an edit up to the end of the edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "find": "Some((left, lo))",
+          "replace": "Some((left, hi))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_part_after_an_edit_is_asserted_where_none_is_left": {
+      "defect": "Assert a part after an edit that ends where the slice ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "find": "right: if hi < right",
+          "replace": "right: if lo < right"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_edit_splits_a_slice": {
+      "defect": "Let an edit over no instant end and split a slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "find": "    if lo >= hi { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

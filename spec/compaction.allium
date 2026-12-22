@@ -192,6 +192,7 @@ rule ExecuteAndPublishCompaction {
 -- A row still live in memory holds no version it can miss: the horizon is at most the floor of the published root it was planned from, and that root holds every row at or below its cut in files.
 -- The catalog root records the completed horizon by table so takeover can tell what was pruned.
 -- This evidence covers versions whose system-time visibility ended strictly before the horizon.
+-- It leaves out the versions of a row that an archived run also holds, where the table maintains an index: the merge keeps them (`spec/index.allium` `RebuildSectionsAtPruning`).
 -- Reclamation must settle the superseded copies separately.
 
 ---- Invariants

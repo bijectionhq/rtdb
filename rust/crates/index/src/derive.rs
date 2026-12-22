@@ -9,6 +9,7 @@ use crate::{
 };
 
 mod coverage;
+pub mod ended;
 pub mod moves;
 mod timeline;
 
@@ -105,13 +106,13 @@ pub fn signed<I: ProjectableImage>(
     target: &IndexTarget<'_, I::Backfill>, stamp: (u64, i64), image: &I, sign: Sign, slices: &[(i64, i64)], whole: bool,
     entries: &mut Vec<SignedEntry>,
 ) {
-    signed_change(target, stamp, image, (sign, slices), &[], whole, entries);
+    signed_change(target, stamp, image, (sign, slices), std::iter::empty(), whole, entries);
 }
 
 /// Retraction and surviving edges share the same version, projection and routing decision.
 fn signed_change<I: ProjectableImage>(
     target: &IndexTarget<'_, I::Backfill>, stamp: (u64, i64), image: &I,
-    (sign, slices): (Sign, &[(i64, i64)]), surviving: &[(i64, i64)], whole: bool, entries: &mut Vec<SignedEntry>,
+    (sign, slices): (Sign, &[(i64, i64)]), surviving: impl Iterator<Item = (i64, i64)>, whole: bool, entries: &mut Vec<SignedEntry>,
 ) {
     let projected = image.project(target.added);
     let learned;
@@ -131,7 +132,7 @@ fn signed_change<I: ProjectableImage>(
         let slices = if folded { &all_time[..] } else { slices };
         let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };
         let changes = slices.iter().map(|&slice| (sign, slice))
-            .chain(surviving.iter().map(|&slice| (Sign::Plus, slice)));
+            .chain(surviving.map(|slice| (Sign::Plus, slice)));
         for (sign, (from, to)) in changes {
             if from >= to { continue; }
             entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
@@ -171,23 +172,11 @@ pub fn derive_event<I: ProjectableImage>(
     let (lo, hi) = replaced;
     held.retain_mut(|version| {
         let remaining = &mut version.remaining;
-        let start = remaining.partition_point(|&(_, to)| to <= lo);
-        let end = remaining.partition_point(|&(from, _)| from < hi);
-        if start >= end { return true; }
-
         // Every interior slice ends completely. Only the two outside edges can survive.
-        let asserted = &remaining[start..end];
-        let left = asserted[0].0;
-        let right = asserted[asserted.len() - 1].1;
-        let edges = [(left, lo), (hi, right)];
-        let surviving = match (left < lo, hi < right) {
-            (true, true) => &edges[..],
-            (true, false) => &edges[..1],
-            (false, true) => &edges[1..],
-            (false, false) => &[],
-        };
+        let Some(ended) = ended::ended(remaining, lo, hi) else { return true; };
+        let asserted = &remaining[ended.start..ended.end];
         if let Some(stamp) = stamp {
-            let removed = asserted.len() == remaining.len() && surviving.is_empty();
+            let removed = ended.whole(remaining.len());
             let at_stamp = std::cell::LazyCell::new(|| {
                 lo <= stamp.1 && stamp.1 < hi && contains_instant(asserted, stamp.1)
             });
@@ -198,16 +187,17 @@ pub fn derive_event<I: ProjectableImage>(
                         signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
                     }
                 } else if carries_valid_slices(&target.projection) {
-                    signed_change(target, stamp, &version.image, (Sign::Minus, asserted), surviving, true, entries);
+                    signed_change(target, stamp, &version.image, (Sign::Minus, asserted), ended.surviving(), true, entries);
                 } else if removed {
                     signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
                 }
             }
         }
-        remaining.splice(start..end, surviving.iter().copied());
+        remaining.splice(ended.start..ended.end, ended.surviving());
         !remaining.is_empty()
     });
-    if let Some(image) = put {
+    // A put over no instant shows no row, so nothing would ever retract what it asserted.
+    if let Some(image) = put.filter(|_| lo < hi) {
         let remaining = vec![replaced];
         if let Some(stamp) = stamp {
             for target in indexes {

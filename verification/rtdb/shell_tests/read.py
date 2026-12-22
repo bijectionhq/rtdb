@@ -24,13 +24,16 @@ class ReadShellTests(ShellCase):
         geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
         signs = "original retractions and surviving fragments carry the source image at the replacing position"
         for law, original, mutant in (
-            (geometry, "to <= lo);", "to < lo);"),
-            (geometry, "from < hi);", "from <= hi);"),
-            (geometry, "(false, true) => &edges[1..]", "(false, true) => &edges[..1]"),
-            (signs, "(Sign::Minus, asserted), surviving", "(Sign::Minus, surviving), surviving"),
-            (signs, "(Sign::Minus, asserted), surviving", "(Sign::Minus, asserted), asserted"),
+            (geometry, "&remaining[ended.start..ended.end];", "&remaining[..ended.end];"),
+            (geometry, "ended.whole(remaining.len())", "ended.left.is_none()"),
+            (signs, "(Sign::Minus, asserted), ended.surviving()", "(Sign::Minus, asserted), std::iter::empty()"),
             (signs, "(Sign::Plus, slice)", "(Sign::Minus, slice)"),
-            (signs, "remaining.splice(start..end, surviving", "remaining.splice(start..end, edges"),
+            (signs, "remaining.splice(ended.start..ended.end, ended.surviving());", "remaining.drain(ended.start..ended.end);"),
+            ("a put over no instant asserts nothing", "put.filter(|_| lo < hi)", "put"),
+            ("a pruning merge of a table with an archive reads what its rows keep there before it drops a version",
+             "keep_rows_held_outside(&mut held.histories, &read);", "held.histories.clear();"),
+            ("a row an archived run holds keeps every version", "{ &mut whole } else", "{ &mut step } else"),
+            ("a row kept whole derives its entries from its whole history", "histories.append(&mut outside);", "outside.clear();"),
         ):
             self.check_rejected_replacements("signed-slice-replacement", law, original, (mutant,))
 

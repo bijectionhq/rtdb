@@ -13,7 +13,13 @@
     "proof::laws::sums_join": "verification/verus/section_blocks/laws.rs",
     "proof::laws::blocks_so_far": "verification/verus/section_blocks/laws.rs",
     "proof::laws::the_blocks_add_up_to_the_range": "verification/verus/section_blocks/laws.rs",
-    "proof::laws::a_skipped_block_shows_nothing": "verification/verus/section_blocks/laws.rs"
+    "proof::laws::a_skipped_block_shows_nothing": "verification/verus/section_blocks/laws.rs",
+    "proof::blocks::prefixes": "rust/crates/index/src/section/blocks.rs",
+    "proof::blocks::standing": "rust/crates/index/src/section/blocks.rs",
+    "proof::blocks::Reach::with": "rust/crates/index/src/section/blocks.rs",
+    "proof::blocks::Reach::with_slice": "rust/crates/index/src/section/blocks.rs",
+    "proof::laws::a_kept_sum_holds_what_stands_at_the_cut": "verification/verus/section_blocks/laws.rs",
+    "proof::laws::a_block_bounds_its_entries": "verification/verus/section_blocks/laws.rs"
   },
   "controls": {
     "a_partial_block_passes_for_whole": {
@@ -64,6 +70,57 @@
           "file": "verification/verus/section_blocks/laws.rs",
           "function": "a_skipped_block_shows_nothing",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_is_kept_inside_a_commit": {
+      "defect": "Keep a sum before the last entry of a commit is added.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "deltas[taken].0 != at { out",
+          "replace": "deltas[taken].0 == at { out"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "function": "prefixes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_block_forgets_its_latest_expiry": {
+      "defect": "Keep the latest expiry of the entries before this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "last_expiry: if self.last_expiry < expiry { expiry } else { self.last_expiry },",
+          "replace": "last_expiry: self.last_expiry,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "function": "with_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_takes_the_commit_after_it": {
+      "defect": "Answer a cut with a sum above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "if prefixes[middle].0 <= cut {",
+          "replace": "if prefixes[middle].0 < cut || cut < prefixes[middle].0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "function": "standing",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

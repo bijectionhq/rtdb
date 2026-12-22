@@ -393,6 +393,8 @@ rule RebuildSectionsAtPruning {
     -- A horizon merge derives each output's sections from its retained events and the retained histories across all outputs of the row.
     -- The intermediate event that split an older surviving version may be gone, so its original delta cannot be carried forward.
     -- Subsequent repair derives the output from those same retained events and histories.
+    -- An archived run keeps its sections, so one half of a version's pair can lie there.
+    -- A row with an event in an archived run therefore keeps all its versions, and its entries derive from its whole history, the archive's part included.
     when: PrunedSectionRead(published_answer, repaired_answer)
     ensures:
         published_answer = repaired_answer

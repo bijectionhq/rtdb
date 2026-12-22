@@ -951,7 +951,8 @@ pub struct ValidTime {
 impl ValidTime {
     pub const ALWAYS: Self = Self { from: i64::MIN, to: None };
 
-    pub fn new(from: i64, to: Option<i64>) -> Option<Self> { to.is_none_or(|to| to > from).then_some(Self { from, to }) }
+    /// The open end is the last instant and is not part of the valid time, so a version that starts there holds nowhere.
+    pub fn new(from: i64, to: Option<i64>) -> Option<Self> { (from < to.unwrap_or(i64::MAX)).then_some(Self { from, to }) }
 
     /// The first instant the version holds.
     pub fn from(&self) -> i64 { self.from }
@@ -1287,6 +1288,8 @@ mod tests {
         assert!(!row(Some(10)).live_at(10), "a row is absent from its expiry on");
         assert!(!row(Some(10)).live_at(11));
         assert!(row(None).live_at(i64::MAX));
+        assert!(ValidTime::new(i64::MAX, None).is_none(), "a version that starts at the open end holds nowhere");
+        assert_eq!(ValidTime::new(i64::MAX - 1, None), Some(ValidTime { from: i64::MAX - 1, to: None }));
         for now in [i64::MIN, -1, 0, 9, 10, i64::MAX] {
             let filter = crate::filter::Filter::live_at(now);
             for end in [None, Some(i64::MIN), Some(-1), Some(0), Some(10), Some(i64::MAX)] {

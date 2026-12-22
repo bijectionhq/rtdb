@@ -1049,6 +1049,49 @@ mod tests {
     }
 
     #[test]
+    fn a_merge_beside_an_archive_nets_each_version_only_over_its_whole_history() {
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "scores"),
+            name: "by_score".into(),
+            kind: ORDERED_KIND,
+            columns: vec!["score".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: vec![1],
+        };
+        let targets = targets(&declaration, 0).unwrap();
+        let key = targets[0].key.clone();
+        let put = |at: i64| StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([7; 16]),
+            system_from: Timestamp(10 * at),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(7)), ("score".into(), Value::I64(20 + at))])),
+            recency: None,
+        };
+        let derivation = SqlDerivation { targets: targets.into_iter().map(|target| (target.key.clone(), (target, PlacementClass::Home))).collect() };
+        let [first, second, third] = [put(1), put(2), put(3)];
+        let section = |file: &[&StoredEvent], history: &[&StoredEvent]| {
+            let owned = |events: &[&StoredEvent]| events.iter().map(|event| (*event).clone()).collect::<Vec<_>>();
+            derivation.derive(&key, &owned(file), &BTreeMap::from([(first.iid, owned(history))])).unwrap()
+        };
+        let count = |sections: [Section; 2]| sections.iter().flat_map(|section| section.entries())
+            .map(|entry| if entry.sign == rtdb_index::section::Sign::Plus { 1 } else { -1 }).sum::<i32>();
+        let whole = [&first, &second, &third];
+
+        // The archive holds the first put. The merge owns the other two.
+        assert_eq!(count([section(&[&first], &whole), section(&[&second, &third], &whole)]), 1);
+        assert_eq!(count([section(&[&first], &whole), section(&[&third], &[&third])]), 2, "its assertion has no retraction");
+        // The archive holds the second put. The merge owns the first and the third.
+        assert_eq!(count([section(&[&second], &whole), section(&[&first, &third], &whole)]), 1);
+        assert_eq!(count([section(&[&second], &whole), section(&[&third], &[&second, &third])]), 0, "its retraction has no assertion");
+    }
+
+    #[test]
     fn placed_sql_ordered_apply_and_file_repair_net_the_same_locality_at_both_cuts() {
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "scores"),

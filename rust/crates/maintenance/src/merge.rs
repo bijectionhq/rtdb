@@ -135,10 +135,22 @@ impl SegmentCompactor {
 
 /// A task either contains the needed history (pruning or occupancy only),
 /// or resolves predecessors from the same root as the compaction inputs.
+/// A pruning task of a table with an archive contains only part of it, and reads what the archive holds of its rows.
 struct OutputProjections<'a> {
     maintained: &'a Maintained,
     keys: std::collections::BTreeSet<&'a rtdb_index::section::SectionKey>,
     retained: Option<(&'a Snapshot, &'a Arc<rtdb_unit_store::cache::BufferPool>)>,
+    archived: Option<(&'a Snapshot, &'a Arc<rtdb_unit_store::cache::BufferPool>)>,
+}
+
+/// Leaves in `histories` the rows that a run outside the merge holds an event of. Every hot file is an input of a pruning
+/// merge, so an event it did not read lies in an archived run, whose sections stay as they are.
+fn keep_rows_held_outside(
+    histories: &mut BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+    read: &std::collections::BTreeSet<(rtdb_value::time::RowVersion, Timestamp)>,
+) {
+    histories.retain(|_, history| history.iter()
+        .any(|event| !read.contains(&(event.header().version(), event.valid_time.lower()))));
 }
 
 pub(crate) struct MergeOutput {
@@ -320,9 +332,10 @@ impl SegmentCompactor {
             let keys = projections.keys.iter().filter(|key| key.table == job.table && !masked.contains(&key.identity))
                 .collect::<std::collections::BTreeSet<_>>();
             if keys.is_empty() { return None; }
-            let retained = (job.horizon.is_none() && keys.iter().any(|key| !rtdb_index::occupancy::is_occupancy(key)))
-                .then_some((basis, storage));
-            Some(OutputProjections { maintained: projections, keys, retained })
+            let paired = keys.iter().any(|key| !rtdb_index::occupancy::is_occupancy(key));
+            let retained = (paired && job.horizon.is_none()).then_some((basis, storage));
+            let archived = (paired && job.horizon.is_some() && basis.cold_archive(&job.table).is_some()).then_some((basis, storage));
+            Some(OutputProjections { maintained: projections, keys, retained, archived })
         });
         loop {
             let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
@@ -465,13 +478,30 @@ impl SegmentCompactor {
                 if let Some((_, events)) = erase_times.get_mut(&same_time_key(event)) { *events += 1; }
             }
             erase_times.retain(|_, (_, events)| *events > 1);
+            // An archived section can assert or retract any version of a row it shares with this task. The merge cannot
+            // drop such a version with both of its entries, so it keeps the row whole.
+            let mut outside = match rebuild.and_then(|projections| projections.archived) {
+                Some((basis, storage)) => {
+                    let events = || rows.iter().flat_map(|page| &page.events);
+                    let iids = events().map(|event| event.iid).collect();
+                    let read = events().map(|event| (event.header().version(), event.valid_time.lower())).collect();
+                    let mut held = rtdb_fold_persisted::persisted::retained_histories(
+                        basis, storage, &self.memory, &job.table, &iids, cancellation,
+                    ).await?;
+                    keep_rows_held_outside(&mut held.histories, &read);
+                    Some(held)
+                }
+                None => None,
+            };
             let mut heap = planner::RowHeap::new(&rows)?;
             let mut step = MergeStep::new(job.horizon);
+            let mut whole = MergeStep::new(None);
             let mut buckets: BTreeMap<usize, Vec<PageEvent>> = BTreeMap::new();
             let mut bucket_charges = Vec::new();
             while let Some((stream, row)) = heap.next() {
                 let event = &rows[stream].events[row];
                 let tally = &mut tallies[task.pages[stream].segment];
+                let step = if outside.as_ref().is_some_and(|held| held.histories.contains_key(&event.iid)) { &mut whole } else { &mut step };
                 let recency = match step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)? {
                     Fate::Keep(recency) => recency,
                     Fate::Marked => { tally.marked += 1; continue; }
@@ -522,8 +552,10 @@ impl SegmentCompactor {
                 buckets.entry(target).or_default().push(event);
             }
             drop(step);
+            drop(whole);
             if let Some(projections) = rebuild {
-                self.write_indexed_pages(projections, &job.table, &mut outputs, buckets, &task.path, cancellation).await?;
+                let outside = outside.as_mut().map(|held| std::mem::take(&mut held.histories)).unwrap_or_default();
+                self.write_indexed_pages(projections, &job.table, &mut outputs, buckets, outside, &task.path, cancellation).await?;
             } else {
                 for (index, events) in buckets {
                     outputs[index].write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
@@ -554,11 +586,14 @@ impl SegmentCompactor {
         Ok(Merged { outputs, accounted })
     }
 
-    /// Pruning establishes a new history across the task's recency outputs.
+    /// Pruning establishes a new history across the task's recency outputs, and a row of `outside` keeps its whole one.
     /// Ordinary merges must also observe predecessors outside the merge.
+    #[expect(clippy::too_many_arguments, reason = "one task's rows, the outputs they go to and the histories they derive from")]
     async fn write_indexed_pages(
         &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
-        buckets: BTreeMap<usize, Vec<PageEvent>>, path: &[u8], cancellation: &CancellationToken,
+        buckets: BTreeMap<usize, Vec<PageEvent>>,
+        mut outside: BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+        path: &[u8], cancellation: &CancellationToken,
     ) -> Result<()> {
         let mut histories = BTreeMap::<_, Vec<_>>::new();
         let mut output_events = Vec::with_capacity(buckets.len());
@@ -579,6 +614,7 @@ impl SegmentCompactor {
             outputs[index].write_page(batch, page_memory.used_bytes(), &events, path.to_vec(), &self.config, &self.memory, cancellation)?;
             charges.push(charge);
         }
+        histories.append(&mut outside);
         for history in histories.values_mut() {
             history.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
         }

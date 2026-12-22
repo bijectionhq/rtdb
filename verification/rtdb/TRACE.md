@@ -2277,12 +2277,19 @@ A count or a total adds the signs of the index entries in its ranges at the cut,
 | `section_blocks` `a_skipped_block_shows_nothing` | A block whose enclosing slice and latest expiry show nothing holds no shown slice. | `EntryBlock::may_contribute`, `ValidSlice::live_width` |
 | `Read.SignedCount.a_count_is_the_number_of_standing_versions` | The sum of the signs at a cut is the number of versions that stand there. | `IndexRead::count`, `partial_with_contributors` |
 | `Read.SignedCount.a_dropped_pair_changes_no_later_count` | Compaction may drop a version's two entries when both lie at or below the oldest cut a reader takes. | `Section::merge` |
+| `section_blocks` `a_kept_sum_holds_what_stands_at_the_cut` | The sum a block answers a cut with is over the entries at or below the cut. | `blocks::prefixes`, `blocks::standing` in `CutSummary` |
+| `section_blocks` `a_block_bounds_its_entries` | The bounds of a block hold every entry it took. | `blocks::Reach` in `EntryBlock::new` |
+| `ended_slices` `an_edit_takes_exactly_what_it_covers` | The slices an edit retracts, less the ones it asserts, are the instants the version held that the edit covers. | `ended::ended` in `derive_event`, for a write, a replay and a repair |
+| `Read.PairedEntries.every_write_keeps_the_pair` | A version's put and the later edits of its row write one assertion, and one retraction where it ended. | `derive_event` |
+| `Read.PairedEntries.a_merge_keeps_every_count` | A merge may drop only versions of which it owns both entries. | `keep_rows_held_outside`, `write_indexed_pages` |
 
 These facts are read and not proved:
 
-- A block's stored sums and extrema are taken over its entries (`SummaryBlock::new`, `CutSummary`, `EntryBlock::new`).
+- The deltas of a block are its entries, each at its position, and `SectionSummary::add` adds them (`SummaryBlock::new`).
 - A whole block's sum is used only when the reader admits each entry it selects, and the wide sums are exact.
-- Every write derives its version's assertion and the retraction of the one it ends, under the same key.
+- `derive_event` stamps each entry with its event's commit, and one image derives the same key for both signs.
+- The history a write or a repair derives from is the row's whole retained history (`RowHistories`, `section_histories`).
+- A row that a pruning merge shares with an archived run is found by an event its hot inputs lack. Every hot file is an input of such a merge.
 
 Which runs a read holds is the subject of [`Sections`](RTDB/Read/Sections.lean) and `section_status`.
 The harness and the Lean file have not been executed.

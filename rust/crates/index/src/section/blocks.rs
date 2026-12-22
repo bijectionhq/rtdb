@@ -22,6 +22,19 @@ pub(super) struct Clip {
     pub whole: bool,
 }
 
+/// Bounds of the entries of one block, of either sign.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Reach {
+    pub first_at: u64,
+    pub last_at: u64,
+    /// Every slice the block holds was written by then or later.
+    pub first_system: i64,
+    pub from: i64,
+    pub to: i64,
+    pub last_expiry: i64,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -44,6 +57,25 @@ pub(super) open spec fn clipped(clip: Clip, index: int, first: int, past: int, l
     &&& clip.first < clip.past
     &&& clip.past <= len
     &&& clip.whole == (forall|at: int| 0 <= at < len && #[trigger] block_of(at) == index ==> first <= at < past)
+}
+
+impl Reach {
+    pub(super) open spec fn holds(self, at: u64) -> bool { self.first_at <= at <= self.last_at }
+
+    pub(super) open spec fn holds_slice(self, system: i64, from: i64, to: i64, expiry: i64) -> bool {
+        self.first_system <= system && self.from <= from && to <= self.to && expiry <= self.last_expiry
+    }
+}
+
+/// The positions do not fall.
+pub(super) open spec fn ordered<T>(deltas: Seq<(u64, T)>) -> bool {
+    forall|i: int, j: int| 0 <= i <= j < deltas.len() ==> (#[trigger] deltas[i]).0 <= (#[trigger] deltas[j]).0
+}
+
+/// The prefix `end` holds the deltas at or below its position, and no other.
+pub(super) open spec fn cuts<T>(deltas: Seq<(u64, T)>, prefix: (u64, usize)) -> bool {
+    0 < prefix.1 <= deltas.len() && deltas[prefix.1 - 1].0 == prefix.0
+        && forall|i: int| 0 <= i < deltas.len() ==> ((#[trigger] deltas[i]).0 <= prefix.0) == (i < prefix.1)
 }
 
 /// How long a slice is shown inside a window at the instant `now`.
@@ -99,9 +131,131 @@ pub(super) fn live_width(from: i64, to: i64, window_from: i64, window_to: i64, n
     if now < expiry && low < high { high as i128 - low as i128 } else { 0 }
 }
 
+impl Reach {
+    /// The bounds of no entry.
+    pub fn nothing() -> Self {
+        Self { first_at: u64::MAX, last_at: 0, first_system: i64::MAX, from: i64::MAX, to: i64::MIN, last_expiry: i64::MIN }
+    }
+
+    /// Takes the position of an entry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.holds(at),
+            forall|other: u64| self.holds(other) ==> #[trigger] out.holds(other),
+            forall|system: i64, from: i64, to: i64, expiry: i64|
+                #[trigger] out.holds_slice(system, from, to, expiry) == self.holds_slice(system, from, to, expiry),
+    ))]
+    pub fn with(self, at: u64) -> Self {
+        Self {
+            first_at: if at < self.first_at { at } else { self.first_at },
+            last_at: if self.last_at < at { at } else { self.last_at },
+            ..self
+        }
+    }
+
+    /// Takes the slice of an entry whose version and edit were both written by `system`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.holds_slice(system, from, to, expiry),
+            forall|at: u64| #[trigger] out.holds(at) == self.holds(at),
+            forall|s: i64, f: i64, t: i64, e: i64| self.holds_slice(s, f, t, e) ==> #[trigger] out.holds_slice(s, f, t, e),
+    ))]
+    pub fn with_slice(self, system: i64, from: i64, to: i64, expiry: i64) -> Self {
+        Self {
+            first_system: if system < self.first_system { system } else { self.first_system },
+            from: if from < self.from { from } else { self.from },
+            to: if self.to < to { to } else { self.to },
+            last_expiry: if self.last_expiry < expiry { expiry } else { self.last_expiry },
+            ..self
+        }
+    }
+}
+
+/// Where the sum of a block is kept: once for each position its deltas have, after the last delta of that position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(deltas@),
+    ensures
+        forall|k: int| 0 <= k < out@.len() ==> cuts(deltas@, #[trigger] out@[k]),
+        forall|j: int, k: int| 0 <= j < k < out@.len() ==> (#[trigger] out@[j]).0 < (#[trigger] out@[k]).0,
+        deltas@.len() > 0 ==> out@.len() > 0 && out@[out@.len() - 1].1 == deltas@.len(),
+        out@.len() > 0 ==> forall|i: int| 0 <= i < out@[0].1 ==> (#[trigger] deltas@[i]).0 == out@[0].0,
+        forall|k: int, i: int| 0 < k < out@.len() && out@[k - 1].1 <= i < out@[k].1
+            ==> (#[trigger] deltas@[i]).0 == (#[trigger] out@[k]).0,
+))]
+pub(super) fn prefixes<T>(deltas: &[(u64, T)]) -> Vec<(u64, usize)> {
+    let mut out: Vec<(u64, usize)> = Vec::new();
+    let mut taken = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ordered(deltas@),
+            taken <= deltas@.len(),
+            forall|k: int| 0 <= k < out@.len() ==> cuts(deltas@, #[trigger] out@[k]) && out@[k].1 <= taken,
+            forall|j: int, k: int| 0 <= j < k < out@.len() ==> (#[trigger] out@[j]).0 < (#[trigger] out@[k]).0,
+            out@.len() == 0 ==> forall|i: int| 0 <= i < taken ==> (#[trigger] deltas@[i]).0 == deltas@[0].0,
+            out@.len() > 0 ==> forall|i: int| out@[out@.len() - 1].1 <= i < taken
+                ==> (#[trigger] deltas@[i]).0 == deltas@[taken - 1].0,
+            taken == deltas@.len() && taken > 0 ==> out@.len() > 0 && out@[out@.len() - 1].1 == taken,
+            0 < taken < deltas@.len() && (out@.len() == 0 || out@[out@.len() - 1].1 < taken)
+                ==> deltas@[taken as int].0 == deltas@[taken - 1].0,
+            out@.len() > 0 ==> forall|i: int| 0 <= i < out@[0].1 ==> (#[trigger] deltas@[i]).0 == out@[0].0,
+            forall|k: int, i: int| 0 < k < out@.len() && out@[k - 1].1 <= i < out@[k].1
+                ==> (#[trigger] deltas@[i]).0 == (#[trigger] out@[k]).0,
+        decreases deltas@.len() - taken,
+    ))]
+    while taken < deltas.len() {
+        let at = deltas[taken].0;
+        taken += 1;
+        if taken == deltas.len() || deltas[taken].0 != at { out.push((at, taken)); }
+    }
+    out
+}
+
+/// How many of the prefixes lie at or below the cut. The last of them holds what stands there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(prefixes@),
+    ensures
+        out <= prefixes@.len(),
+        forall|i: int| 0 <= i < prefixes@.len() ==> ((#[trigger] prefixes@[i]).0 <= cut) == (i < out),
+))]
+pub(super) fn standing<T>(prefixes: &[(u64, T)], cut: u64) -> usize {
+    let mut low = 0;
+    let mut high = prefixes.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ordered(prefixes@),
+            low <= high <= prefixes@.len(),
+            forall|i: int| 0 <= i < low ==> (#[trigger] prefixes@[i]).0 <= cut,
+            forall|i: int| high <= i < prefixes@.len() ==> (#[trigger] prefixes@[i]).0 > cut,
+        decreases high - low,
+    ))]
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if prefixes[middle].0 <= cut { low = middle + 1; } else { high = middle; }
+    }
+    low
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_prefix_is_kept_after_the_last_delta_of_each_position() {
+        assert_eq!(prefixes::<()>(&[]), []);
+        let deltas = [(2, 'a'), (2, 'b'), (5, 'c'), (9, 'd'), (9, 'e')];
+        let kept = prefixes(&deltas);
+        assert_eq!(kept, [(2, 2), (5, 3), (9, 5)]);
+        for cut in 0..=10 {
+            let taken = standing(&kept, cut).checked_sub(1).map_or(0, |last| kept[last].1);
+            assert_eq!(taken, deltas.iter().filter(|(at, _)| *at <= cut).count(), "{cut}");
+        }
+    }
+
+    #[test]
+    fn the_reach_of_a_block_bounds_each_entry_it_took() {
+        let taken = Reach::nothing().with(7).with_slice(4, -3, 2, 9).with(5).with_slice(6, 1, 8, 3);
+        assert_eq!(taken, Reach { first_at: 5, last_at: 7, first_system: 4, from: -3, to: 8, last_expiry: 9 });
+    }
 
     #[test]
     fn the_blocks_of_a_range_hold_each_of_its_entries_once() {
