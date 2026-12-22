@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (\u00a72.10-H.16.1)": "let mut fence = HoldFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*if let Some\\(hot\\) = hot \\{ hot\\.require_standing\\(\\)\\.await\\?; \\}\\s*let marked = ledger\\.publish_and_mark\\(position, owed\\.after\\(\\)\\.map\\(\\|after\\| after\\.0\\), owed\\.t_e\\(\\), owed\\.erase_ordinals\\(\\)\\)\\.await\\?;",
+        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (\u00a72.10-H.16.1)": "let mut fence = HoldFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*if let Some\\(hot\\) = hot \\{ hot\\.require_standing\\(\\)\\.await\\?; \\}\\s*let marked = ledger\\.publish_and_mark\\(position, owed\\.after\\(\\)\\.map\\(\\|after\\| after\\.0\\), issued\\)\\.await\\?;",
         "HG6 a Publishing instance is removed only after its mark is visible (\u00a72.10-H.19 U5)": "if marked < position \\{[\\s\\S]*?return Err\\([\\s\\S]*?\\}\\s*fence\\.close\\(store\\)\\.await\\?;"
       }
     },

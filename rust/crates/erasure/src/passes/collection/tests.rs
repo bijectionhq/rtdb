@@ -2159,7 +2159,7 @@ mod erase_retirement {
             position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[], places: &BTreeSet::new(), units, resolves: &[],
             scope: SCOPE.to_vec(), inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }, BTreeSet::new(), generations, None).await.unwrap();
-        ledger.publish_and_mark(position, None, ERASED, &BTreeSet::new()).await.unwrap();
+        ledger.publish_and_mark(position, None, rtdb_erase_ledger::erase_ledger::Issued { time: ERASED, ordinals: &BTreeSet::new(), units, resolves: &[] }).await.unwrap();
     }
 
     async fn receipt(cell: &Fixture, position: u64, held: u64, child_settled: bool) -> ArchivedPurge {
@@ -2507,7 +2507,7 @@ mod erase_retirement {
                 erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope: vec![DATABASE],
                 inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
             }).await.unwrap();
-            ledger.publish_and_mark(8, None, ERASED, &BTreeSet::new()).await.unwrap();
+            ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[] }).await.unwrap();
             let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
             let committed = records.committed(8).await.unwrap().unwrap();
             let erased = Cut::new(DATABASE.into_bytes(), 8);
@@ -2575,7 +2575,7 @@ mod erase_retirement {
             erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope,
             inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }).await.unwrap();
-        ledger.publish_and_mark(8, None, ERASED, &BTreeSet::new()).await.unwrap();
+        ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[] }).await.unwrap();
         let _ = observed_receipt(&cell, 8).await;
         let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
         let committed = records.committed(8).await.unwrap().unwrap();

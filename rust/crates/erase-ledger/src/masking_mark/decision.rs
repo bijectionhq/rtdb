@@ -138,6 +138,11 @@ pub open spec fn ascending(positions: Seq<u64>) -> bool {
     forall|i: int, j: int| 0 <= i <= j < positions.len() ==> (#[trigger] positions[i]) <= (#[trigger] positions[j])
 }
 
+/// The same digests in the same order.
+pub open spec fn same_digests(issued: Seq<[u8; 32]>, standing: Seq<[u8; 32]>) -> bool {
+    issued.len() == standing.len() && forall|i: int| 0 <= i < issued.len() ==> (#[trigger] issued[i])@ == standing[i]@
+}
+
 /// Of an ascending listing the cut takes every entry through the mark and no other.
 pub proof fn cut_is_exact(positions: Seq<u64>, through: u64, n: int)
     requires ascending(positions), cuts(positions, through, n),
@@ -341,6 +346,41 @@ fn through_mark(positions: &[u64], through: u64) -> usize {
     n
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (issued@ == standing@)))]
+fn same_digest(issued: &[u8; 32], standing: &[u8; 32]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= 32, forall|j: int| 0 <= j < i ==> (#[trigger] issued@[j]) == standing@[j],
+        decreases 32 - i,
+    ))]
+    while i < 32 {
+        if issued[i] != standing[i] { return false; }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(issued@ =~= standing@); }
+    true
+}
+
+/// Whether the standing entry closes exactly the units that the log's record of the erase closed. Both are ascending and
+/// name each once. An entry without one of them would be read as the whole erase, and hide less than was acknowledged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == same_digests(issued@, standing@)))]
+pub fn closes_the_record(issued: &[[u8; 32]], standing: &[[u8; 32]]) -> bool {
+    if issued.len() != standing.len() { return false; }
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            issued@.len() == standing@.len(), i <= issued@.len(),
+            forall|j: int| 0 <= j < i ==> (#[trigger] issued@[j])@ == standing@[j]@,
+        decreases issued@.len() - i,
+    ))]
+    while i < issued.len() {
+        if !same_digest(&issued[i], &standing[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == names(natural(at), through as nat)))]
 fn is_at(at: Option<u64>, through: u64) -> bool {
     match at { Some(at) => at == through, None => false }
@@ -381,6 +421,16 @@ mod tests {
         assert!(may_pass(Some(5), Some(5)));
         assert!(!may_pass(Some(3), Some(5)));
         assert!(!may_pass(None, Some(5)));
+    }
+
+    #[test]
+    fn an_entry_closes_every_unit_of_its_record_and_no_other() {
+        let [a, b, c] = [[1; 32], [2; 32], [3; 32]];
+        assert!(closes_the_record(&[], &[]));
+        assert!(closes_the_record(&[a, b], &[a, b]));
+        assert!(!closes_the_record(&[a, b], &[a]));
+        assert!(!closes_the_record(&[a], &[a, b]));
+        assert!(!closes_the_record(&[a, b], &[a, c]));
     }
 
     #[test]

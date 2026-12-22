@@ -21,7 +21,7 @@ use bytes::Bytes;
 use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
-use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, counted, is_whole, may_enter}, missing, skipped};
+use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_whole, may_enter}, missing, skipped};
 use super::retirement;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
@@ -655,12 +655,32 @@ pub async fn entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64)
     Err(rtdb_blob::error::Error::MissingObject(entry_key(domain, issuer, position)?.to_string()).into())
 }
 
+/// What the log's record of an erase says and its standing entry must say too, whoever sealed it.
+#[derive(Clone, Copy)]
+pub struct Issued<'a> {
+    pub time: Timestamp,
+    /// The record's erase operations.
+    pub ordinals: &'a BTreeSet<u32>,
+    /// The digests of the units it closed.
+    pub units: &'a [[u8; 32]],
+    /// The family erases it resolves, each by issuer and position.
+    pub resolves: &'a [([u8; 16], u64)],
+}
+
+/// `items` ascending and each once, as an entry holds them.
+fn each_once<T: Ord + Copy>(items: &[T]) -> Vec<T> {
+    items.iter().copied().collect::<BTreeSet<_>>().into_iter().collect()
+}
+
 async fn publish_entry_keys(
-    units: &UnitStore, domain: &str, issuer: Uuid, position: u64, time: Timestamp, ordinals: &BTreeSet<u32>,
+    units: &UnitStore, domain: &str, issuer: Uuid, position: u64, issued: Issued<'_>,
 ) -> Result<()> {
     let written = entry(units, domain, issuer, position).await?;
-    if !crate::operations::same(time, ordinals, written.t_e, &written.erase_ordinals) {
+    if !crate::operations::same(issued.time, issued.ordinals, written.t_e, &written.erase_ordinals) {
         return Err(corrupt("The sealed erase differs from its committed time or operation ordinals"));
+    }
+    if !closes_the_record(&each_once(issued.units), &written.units) || each_once(issued.resolves) != written.resolves {
+        return Err(corrupt("The sealed erase differs from the units or the family erases of its committed record"));
     }
     let mut keys = vec![entry_key(domain, issuer, position)?];
     for (table, (_, pages)) in written.tables.into_iter().enumerate() {
@@ -878,8 +898,8 @@ async fn write_entry(
     let mut bytes = Vec::new();
     let scope = scope.iter().map(|database| *database.as_bytes()).collect();
     let inflight_micros = u64::try_from(inflight.duration().as_micros()).map_err(corrupt)?;
-    let units = units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
-    let resolves = resolves.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
+    let units = each_once(units);
+    let resolves = each_once(resolves);
     ciborium::into_writer(&Entry {
         tables, t_e, erase_by, scope, recovery_bucket: sealing.recovery_bucket().map(str::to_owned), inflight_micros, units, resolves, erase_ordinals,
         kept_totals, purged_generations, custody_edep,
@@ -1010,13 +1030,13 @@ impl EraseLedger {
         ).await
     }
 
-    /// The standing entry must name the folded erase even if another publisher sealed it.
+    /// The standing entry must say what the record of the folded erase says, even if another publisher sealed it.
     /// Publish that entry's own keys before raising and reading the masking mark.
     /// `after` is the erase before this one in the log, which the mark must have reached.
     pub async fn publish_and_mark(
-        &self, position: u64, after: Option<u64>, time: Timestamp, ordinals: &BTreeSet<u32>,
+        &self, position: u64, after: Option<u64>, issued: Issued<'_>,
     ) -> Result<u64> {
-        publish_entry_keys(&self.units, &self.domain, self.database, position, time, ordinals).await?;
+        publish_entry_keys(&self.units, &self.domain, self.database, position, issued).await?;
         if let Some(marks) = &self.marks {
             let back = match self.lost.as_ref().and_then(|lost| Some((&lost.0, lost.1.finished(position)?))) {
                 Some((lost, proved)) => marks.restore(lost, proved).await?,
@@ -1625,10 +1645,23 @@ mod tests {
             (Timestamp(60), [2, 7, 8].into()),
             (Timestamp(60), [2, 8].into()),
         ] {
-            assert_eq!(ledger.publish_and_mark(9, None, time, &ordinals).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            let issued = Issued { time, ordinals: &ordinals, units: &[[9; 32]], resolves: &[] };
+            assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
             assert!(!reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
         }
-        ledger.publish_and_mark(9, None, Timestamp(60), &[7, 2].into()).await.unwrap();
+        // Nor may it close other units than the record, or resolve another family erase: every descendant would read
+        // that entry as the whole erase.
+        let issued = Issued { time: Timestamp(60), ordinals: &[7, 2].into(), units: &[[9; 32], [9; 32]], resolves: &[] };
+        for other in [
+            Issued { units: &[[8; 32], [9; 32]], ..issued },
+            Issued { units: &[[8; 32]], ..issued },
+            Issued { units: &[], ..issued },
+            Issued { resolves: &[([4; 16], 3)], ..issued },
+        ] {
+            assert_eq!(ledger.publish_and_mark(9, None, other).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            assert!(!reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
+        }
+        ledger.publish_and_mark(9, None, issued).await.unwrap();
         assert!(reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
         assert!(!reader.closes_any(issuer, &BTreeSet::from([[8; 32]]), SUBJECT_BYTES).await.unwrap());
     }
@@ -1678,7 +1711,7 @@ mod tests {
         assert_eq!(entry(&store, "test", issuer, 5).await.unwrap().scope(), scope);
         assert_eq!(ledger().scope_to_seal(6).await.unwrap().unwrap(), [issuer, child, later]);
         assert!(probe.reads_under(&history) > before);
-        assert_eq!(ledger().publish_and_mark(5, None, Timestamp(50), &BTreeSet::new()).await.unwrap(), 5);
+        assert_eq!(ledger().publish_and_mark(5, None, Issued { time: Timestamp(50), ordinals: &BTreeSet::new(), units: &[], resolves: &[] }).await.unwrap(), 5);
     }
 
     #[tokio::test]
@@ -1716,7 +1749,8 @@ mod tests {
         }).await.unwrap();
         assert_eq!(places(units.as_ref(), "test", issuer, 9).await.unwrap(), at);
         assert_eq!(subjects(units.as_ref(), "test", issuer, 9).await.unwrap().1.table_refs(), BTreeSet::from([docs]), "a place is no subject");
-        assert_eq!(ledger.publish_and_mark(9, None, Timestamp(60), &[2, 7].into()).await.unwrap(), 9, "without masking marks the published position is named");
+        let issued = Issued { time: Timestamp(60), ordinals: &[2, 7].into(), units: &[[9; 32], [9; 32]], resolves: &[] };
+        assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9, "without masking marks the published position is named");
         assert_eq!(ledger.listed().await.unwrap(), vec![9]);
         let (standing, subjects) = super::subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert_eq!(standing.erase_ordinals, [2, 7].into());
@@ -1746,7 +1780,8 @@ mod tests {
             put_unit(sealing.as_ref(), entry_key("test", issuer, at).unwrap(), Bytes::from(bytes)).await.unwrap();
             keys.publish().await.unwrap();
             assert_eq!(ledger.scope_to_seal(at).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
-            assert_eq!(ledger.publish_and_mark(at, None, base.t_e, &base.erase_ordinals).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            let issued = Issued { time: base.t_e, ordinals: &base.erase_ordinals, units: &base.units, resolves: &[] };
+            assert_eq!(ledger.publish_and_mark(at, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         }
     }
 

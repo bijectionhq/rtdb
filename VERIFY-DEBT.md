@@ -3665,3 +3665,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(system): one execution meets every premise of `one_run`. `OneRunWitness.in_order`, `one_run_holds`, `every_promise_applies` and `lost_reply_settles` are new. No earlier statement changed. Not elaborated.
   Owes `lake build RTDB.System.OneRunWitness` with its `#print axioms`, and `check_inventory.py`.
   Open: the states are evaluated by `rfl` and `decide` through up to 41 events, so the limits set in the file can be too low. A pass shows that the premises can hold together in this execution, and not that the code makes it. The page of the recovery is given by its rows, without the checks of `PageTaken`.
+- fix(erase-ledger)!: a masking mark is raised only over an entry with every unit of the log's record (`closes_the_record`). Nothing was compiled, elaborated, proved or run.
+  Owes Verus `erase_mark` (2 new controls), the Lean build of `RTDB.System.Compose.EraseMark` (`opened_enters`, `entered_units`, `short_entry`), the shell gates `placed-erase-receipt`, `root-publication-exclusive` and `erased-units` with their mutants, the census, and the tests of `rtdb-erase-ledger`, `rtdb-erasure` and `rtdb-writer`.
+  The pages of an entry are not compared with the record: its whole subjects, its exact versions and its places.

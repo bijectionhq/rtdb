@@ -528,13 +528,16 @@ impl ErasureView<'_> {
         &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64, hot: Option<&HotTenure<'_>>,
     ) -> Result<u64> {
         let owed = self.owed_at(position)?;
+        let issued = rtdb_erase_ledger::erase_ledger::Issued {
+            time: owed.t_e(), ordinals: owed.erase_ordinals(), units: owed.units(), resolves: owed.resolves(),
+        };
         let store = self.database.store.as_ref();
         let issuer = self.database.options.database;
         let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
         let instance = fence.open_publication(store, Vec::new()).await?;
         self.database.family_capture().settle_subtree(issuer, &instance).await?;
         if let Some(hot) = hot { hot.require_standing().await?; }
-        let marked = ledger.publish_and_mark(position, owed.after().map(|after| after.0), owed.t_e(), owed.erase_ordinals()).await?;
+        let marked = ledger.publish_and_mark(position, owed.after().map(|after| after.0), issued).await?;
         if marked < position {
             // H.19 U5: a publication is never removed unpublished.
             return Err(rtdb_lineage::lineage::hold_fence::fenced());
