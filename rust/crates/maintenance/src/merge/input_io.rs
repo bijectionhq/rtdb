@@ -3,11 +3,10 @@ use std::{io::{Cursor, Read, Seek, SeekFrom, Write}, ops::Range, sync::Arc};
 use bytes::Bytes;
 use rtdb_blob::{key::ObjectKey, read_reservation::{ReadReservation, RetainedBytes}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::{ForkCap, io::{open_event_input, open_event_input_with_format}};
+use rtdb_catalog::{ForkCap, io::open_event_input};
 use rtdb_format::{
     DataFormat, EventFile, detect_format,
     event::EventPositionLayout,
-    event_file::sniff_reader_format,
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
     metadata::{MetadataFile, OpenedPointDirectory},
     page_directory::PageDirectory,
@@ -16,10 +15,10 @@ use rtdb_format::{
     table_keys::TrieKey,
 };
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
-use rtdb_store::ExpectedObject;
+use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
 use rtdb_value::error::{BusyKind, Kind, Result};
-use logkeeper_contract::effects::{Monotonic, Task, run_offloaded};
+use logkeeper_contract::effects::{Monotonic, Task};
 use tokio_util::sync::CancellationToken;
 
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
@@ -85,18 +84,18 @@ pub(super) fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
     }
 }
 
+/// Opens an input's metadata object, whose bytes hash to the digest `sealed` records before anything is read from them.
 pub(crate) async fn open_metadata(
-    shared: &Arc<UnitStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
+    store: &UnitStore, key: &ObjectKey, sealed: &ExpectedObject, spill: &Arc<SpillRegion>, size: u64,
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
-    publication: Option<(RunIndexRef, u64)>, runtime: &Arc<dyn Monotonic>,
+    publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
-    let store = shared.as_ref();
     let (file, inspected) = if let Ok(count) = usize::try_from(size)
         && count > 0 && count <= retained_memory.limit_bytes()
         && let Some(reservation) = try_reserve_input_read(store, key, count, retained_memory, memory)?
     {
-        let bytes = read_input_bytes(store, key, 0, reservation, sealed, cancellation).await?;
+        let bytes = read_input_bytes(store, key, 0, reservation, Some(sealed), cancellation).await?;
         let mut cursor = Cursor::new(bytes.as_slice());
         if publication.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
             return open_run_metadata(Cursor::new(InputBytes(bytes)), memory, publication);
@@ -115,20 +114,8 @@ pub(crate) async fn open_metadata(
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         (spill_bytes(spill, bytes.as_slice())?, inspected)
-    } else if runtime.parallel() && store.keeps_scan_ranges(key) {
-        let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation, runtime)?;
-        let memory = Arc::clone(memory);
-        return run_offloaded(runtime.as_ref(), move || {
-            if publication.is_some() || MetadataFile::has_point_prefix(&mut ranged)? {
-                return open_run_metadata(ranged, &memory, publication);
-            }
-            let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
-            let reservation = memory.reserve(layout.full_allocation_bound()?)?;
-            let file = ranged.open(layout)?;
-            InputMetadata::new(MetadataFile::read_file(file)?, None, reservation, &memory)
-        }).await;
     } else {
-        (download_spill(store, memory, key, spill, size, cancellation).await?, None)
+        (download_spill(store, memory, key, Some(sealed), spill, size, cancellation).await?, None)
     };
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     let mut file = file.open().map_err(crate::invalid)?;
@@ -154,27 +141,36 @@ fn open_run_metadata(
 pub(crate) struct PrimaryReader {
     pub(crate) reader: EventFile,
     pub(super) _opening: Arc<MemoryReservation>,
+    /// The file's bytes hashed to the digest its catalog entry records.
+    pub(super) published: bool,
 }
 
 impl PrimaryReader {
     /// Holds each page of an Arrow input to the digest its published directory records, and refuses an input without one.
     /// What is rewritten from the pages gets digests of its own, so a changed page must stop here.
     ///
-    /// A Parquet input has no directory. One read whole was held to its object's digest, and one read in ranges rests on
-    /// each sealed page opening only under its object's name, its place in it and its key.
+    /// A Parquet input has no directory, so it is refused unless its bytes were held to its object's digest.
     pub(crate) fn hold_to(&mut self, metadata: &InputMetadata, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let EventFile::Arrow(file) = &mut self.reader else { return Ok(()) };
+        let EventFile::Arrow(file) = &mut self.reader else {
+            if self.published { return Ok(()); }
+            return Err(crate::invalid("A Parquet input's catalog entry records no digest of its bytes"));
+        };
         let (directory, footer) = metadata.pages.as_ref()
             .ok_or_else(|| crate::invalid("An Arrow input's metadata records no page directory"))?;
         file.hold_to(directory, footer, memory)
     }
 }
 
+/// One input's data file. `published` says that its bytes hashed to the digest its catalog entry records.
+/// A ranged input is an Arrow file, whose pages [`PrimaryReader::hold_to`] checks one by one.
 pub(crate) enum PrimaryData {
-    Spilled(SpilledFile),
-    Retained { bytes: Bytes, spill: Arc<SpillRegion> },
+    Spilled { file: SpilledFile, published: bool },
+    Retained { bytes: Bytes, spill: Arc<SpillRegion>, published: bool },
     Ranged(RangedInput),
 }
+
+/// The first bytes of a file, by which [`detect_format`] tells an Arrow file.
+const ARROW_LEAD_BYTES: u64 = 6;
 
 /// The bytes a ranged input reads in one request, matching the disk cache's default extent.
 pub(super) const INPUT_WINDOW_BYTES: u64 = 1024 * 1024;
@@ -298,12 +294,12 @@ fn spill_bytes(spill: &Arc<SpillRegion>, bytes: &[u8]) -> Result<SpilledFile> {
 }
 
 async fn download_spill(
-    store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, spill: &Arc<SpillRegion>,
+    store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>,
     size: u64, cancellation: &CancellationToken,
 ) -> Result<SpilledFile> {
     spill.check_capacity(size).map_err(crate::invalid)?;
     let mut writer = spill.create().map_err(crate::invalid)?;
-    download_to(store, memory, key, &mut writer, size, cancellation).await?;
+    download_to(store, memory, key, sealed, &mut writer, size, cancellation).await?;
     writer.finish().map_err(crate::invalid)
 }
 
@@ -318,21 +314,27 @@ impl PrimaryData {
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store, key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
-        Ok(Self::Spilled(download_spill(store, memory, key, spill, size, cancellation).await?))
+        let file = download_spill(store, memory, key, sealed, spill, size, cancellation).await?;
+        Ok(Self::Spilled { file, published: sealed.is_some() })
     }
 
-    /// Like `stored`, but where `runtime` runs tasks beside its caller, an input too large to retain is read in windows where
+    /// Like `stored`, but where `runtime` runs tasks beside its caller, an Arrow input too large to retain is read in windows where
     /// `store` keeps its scan ranges, rather than downloaded to `spill`. A port without an executor never gets a ranged
-    /// input, whose reader would block on a fetch nothing else can run.
+    /// input, whose reader would block on a fetch nothing else can run. Another input has no digests by page, so it is
+    /// downloaded, which holds it to its object's digest.
     pub(crate) async fn cached(
         store: &Arc<UnitStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken, runtime: &Arc<dyn Monotonic>,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
         if runtime.parallel() && store.keeps_scan_ranges(key) {
-            return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation, runtime)?));
+            let lead = store.read_object(key, ObjectRead::Range(0..size.min(ARROW_LEAD_BYTES))).await?;
+            if detect_format(&lead) == Some(DataFormat::ArrowIpc) {
+                return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation, runtime)?));
+            }
         }
-        Ok(Self::Spilled(download_spill(store.as_ref(), memory, key, spill, size, cancellation).await?))
+        let file = download_spill(store.as_ref(), memory, key, sealed, spill, size, cancellation).await?;
+        Ok(Self::Spilled { file, published: sealed.is_some() })
     }
 
     async fn retained(
@@ -345,7 +347,7 @@ impl PrimaryData {
         {
             if let Some(reservation) = try_reserve_input_read(store, key, count, retained, memory)? {
                 let bytes = read_input_bytes(store, key, 0, reservation, sealed, cancellation).await?;
-                return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.clone() }));
+                return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.clone(), published: sealed.is_some() }));
             }
         }
         Ok(None)
@@ -357,23 +359,15 @@ impl PrimaryData {
         mut consume: impl FnMut(PrimaryReader) -> Result<T>,
     ) -> Result<T> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let file = match self {
-            Self::Spilled(file) => file,
+        let (file, published) = match self {
+            Self::Spilled { file, published } => (file, published),
             Self::Ranged(mut ranged) => {
-                match sniff_reader_format(&mut ranged)? {
-                    DataFormat::ArrowIpc => {
-                        let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
-                        let opening = memory.reserve(layout.opening_allocation_bound()?)?;
-                        let reader = EventFile::Arrow(ranged.open(layout)?);
-                        return consume(PrimaryReader { reader, _opening: opening });
-                    }
-                    DataFormat::Parquet => {
-                        let (reader, opening) = open_event_input_with_format(ranged, DataFormat::Parquet, memory)?;
-                        return consume(PrimaryReader { reader, _opening: opening });
-                    }
-                }
+                let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
+                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+                let reader = EventFile::Arrow(ranged.open(layout)?);
+                return consume(PrimaryReader { reader, _opening: opening, published: false });
             }
-            Self::Retained { bytes, spill } => {
+            Self::Retained { bytes, spill, published } => {
                 match detect_format(bytes.as_ref()) {
                     Some(DataFormat::Parquet) => {
                         let inspected = ParquetEventFile::inspect_reader_reserved(
@@ -384,7 +378,7 @@ impl PrimaryData {
                             let result = (|| {
                                 let opening = memory.reserve(layout.opening_allocation_bound()?)?;
                                 let reader = EventFile::Parquet(ParquetEventFile::from_bytes(bytes.clone())?);
-                                consume(PrimaryReader { reader, _opening: opening })
+                                consume(PrimaryReader { reader, _opening: opening, published })
                             })();
                             if let Some(value) = if_memory_available(result)? { return Ok(value); }
                         }
@@ -400,19 +394,19 @@ impl PrimaryData {
                             let result = (|| {
                                 let opening = memory.reserve(layout.opening_allocation_bound()?)?;
                                 let reader = EventFile::Arrow(ArrowFile::from_inspected_buffer(bytes.clone().into(), None, layout)?);
-                                consume(PrimaryReader { reader, _opening: opening })
+                                consume(PrimaryReader { reader, _opening: opening, published })
                             })();
                             if let Some(value) = if_memory_available(result)? { return Ok(value); }
                         }
                     }
                 }
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
-                spill_bytes(&spill, &bytes)?
+                (spill_bytes(&spill, &bytes)?, published)
             }
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let (reader, opening) = open_event_input(file.open().map_err(crate::invalid)?, memory)?;
-        consume(PrimaryReader { reader, _opening: opening })
+        consume(PrimaryReader { reader, _opening: opening, published })
     }
 }
 

@@ -417,6 +417,14 @@ pub(crate) fn open_with_header(keyring: Opening<'_>, object: &ObjectKey, header:
 impl UnitHeader {
     pub(crate) fn chunk_count(&self) -> usize { self.frame.chunk_count() }
 
+    /// The chunks one request reads from `start`: that one, and each next one while their sealed bytes stay within `target`.
+    pub(crate) fn transfer(&self, start: usize, target: u64) -> Range<usize> {
+        let from = self.physical(&(start..start)).start;
+        let mut end = start + 1;
+        while end < self.chunk_count() && self.physical(&(end..end + 1)).end - from <= target { end += 1; }
+        start..end
+    }
+
     pub(crate) fn open_chunks(
         &self, keyring: Opening<'_>, object: &ObjectKey, chunks: Range<usize>, sealed: &[u8],
     ) -> Result<zeroize::Zeroizing<Vec<u8>>> {

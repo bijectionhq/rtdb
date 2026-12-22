@@ -49,7 +49,7 @@
         "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {
-        "sealed section bytes match the catalog digest before they are opened": "(?s)async fn open_expecting_sealed\\(.*?let matches = \\|sealed: &Bytes\\| sha256\\(sealed\\) == expected\\.sha256;.*?if matches\\(&sealed\\) \\{ return self\\.open_leased\\(key, &sealed\\)\\.await; \\}.*?if matches\\(&sealed\\) \\{ return self\\.open_leased\\(key, &sealed\\)\\.await; \\}.*?if matches\\(&sealed\\) \\{\\s*tiers\\.keep\\(key, &sealed\\);\\s*return self\\.open_leased\\(key, &sealed\\)\\.await;.*?let sealed = self\\.inner\\.read_object\\(key, ObjectRead::Whole, &ctx\\)\\.await\\?;\\s*if !matches\\(&sealed\\) \\{ return Err\\(digest_mismatch\\(key\\)\\); \\}.*?self\\.open_leased\\(key, &sealed\\)\\.await"
+        "sealed section bytes match the catalog digest before they are opened": "(?s)async fn open_expecting_sealed\\(.*?let matches = \\|sealed: &Bytes\\| digest_is\\(&expected\\.sha256, &sha256\\(sealed\\)\\);.*?if matches\\(&sealed\\) \\{ return self\\.open_leased\\(key, &sealed\\)\\.await; \\}.*?if matches\\(&sealed\\) \\{ return self\\.open_leased\\(key, &sealed\\)\\.await; \\}.*?if matches\\(&sealed\\) \\{\\s*tiers\\.keep\\(key, &sealed\\);\\s*return self\\.open_leased\\(key, &sealed\\)\\.await;.*?let sealed = self\\.inner\\.read_object\\(key, ObjectRead::Whole, &ctx\\)\\.await\\?;\\s*if !matches\\(&sealed\\) \\{ return Err\\(digest_mismatch\\(key\\)\\); \\}.*?self\\.open_leased\\(key, &sealed\\)\\.await"
       }
     },
     {

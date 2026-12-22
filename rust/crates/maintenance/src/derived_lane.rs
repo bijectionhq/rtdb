@@ -336,9 +336,11 @@ async fn stage_owner_history(
     // There is at most one plaintext copy of each input. Leave room for scratch sealing and its block framing.
     let scratch_limit = size.saturating_add(metadata_size).saturating_mul(2).saturating_add(1 << 20);
     let spill = ScratchRegion::in_directory(&std::env::temp_dir(), scratch_limit).map_err(crate::invalid)?;
+    let metadata_object = catalog_entry.metadata_object()
+        .ok_or_else(|| crate::invalid("The intrinsic history job's metadata object records no digest"))?;
     let metadata = open_metadata(
-        store, &metadata_key, catalog_entry.metadata_object().as_ref(), &spill, metadata_size, memory,
-        &memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(memory.limit_bytes() / 8)), cancellation, None, monotonic,
+        store, &metadata_key, &metadata_object, &spill, metadata_size, memory,
+        &memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(memory.limit_bytes() / 8)), cancellation, None,
     ).await?;
     let input = PrimaryData::cached(
         store, &key, expected.as_ref(), &spill, size,

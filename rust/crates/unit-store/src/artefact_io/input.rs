@@ -64,11 +64,23 @@ pub async fn read_input_bytes(
     Ok(bytes)
 }
 
+/// Copies the `size` bytes of `key` to `file`. With `sealed`, what its catalog entry records of its stored bytes, the
+/// copy is refused unless they hash to that digest, and `file` is not to be read before this returns.
 pub async fn download_to(
-    store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, file: &mut (impl Write + Send),
-    size: u64, cancellation: &CancellationToken,
+    store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, sealed: Option<&ExpectedObject>,
+    file: &mut (impl Write + Send), size: u64, cancellation: &CancellationToken,
 ) -> Result<()> {
     if cancellation.is_cancelled() { return Err(closed()); }
+    if let Some(expected) = sealed {
+        let mut stream = store.published_stream(key, expected).await?;
+        if stream.plaintext_length() != size { return Err(invalid("An input's length differs from its catalog entry's")); }
+        loop {
+            let _part = memory.reserve(stream.part_allocation()?)?;
+            let Some(bytes) = stream.next().await? else { return Ok(()) };
+            if cancellation.is_cancelled() { return Err(closed()); }
+            file.write_all(&bytes).map_err(invalid)?;
+        }
+    }
     let mut position = 0;
     while position < size {
         if cancellation.is_cancelled() { return Err(closed()); }

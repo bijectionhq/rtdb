@@ -278,8 +278,8 @@ impl SegmentCompactor {
             };
             let data = PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
                 data_size, &self.memory, retained_data, cancellation, &self.monotonic).await?;
-            let opened = open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
-                metadata_size, &self.memory, retained_metadata, cancellation, None, &self.monotonic).await?;
+            let opened = open_metadata(&self.store, &meta_key, &metadata_object, spill,
+                metadata_size, &self.memory, retained_metadata, cancellation, None).await?;
             let memory = Arc::clone(&self.memory);
             let token = cancellation.clone();
             let mut data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await?;

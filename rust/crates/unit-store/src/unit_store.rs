@@ -35,6 +35,7 @@ use rtdb_blob::{
 };
 use crate::unit_name::{KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
+use crate::digest_step::digest_is;
 use crate::retirement::mutation_family;
 use crate::{
     SealedPages, StoredUnit,
@@ -400,7 +401,8 @@ impl UnitStore {
     }
 
     /// `read` of a unit through its tiers, then from the provider alone, with the copy forgotten, when what the tiers
-    /// served does not open. A punctured page is refused whichever copy is read.
+    /// served does not open. A copy that says the page is punctured is not believed either: which key a page opens under
+    /// is read from its header, which nothing authenticates before the page opens.
     async fn tiered<'a, T, F, R>(&'a self, key: &'a ObjectKey, read: F) -> Result<T>
     where F: Fn(ByteSource<'a>) -> R, R: std::future::Future<Output = Result<T>> {
         let Some(tiers) = self.tiers(key) else {
@@ -411,6 +413,7 @@ impl UnitStore {
                 tiers.forget(key).await;
                 read(ByteSource::Direct(&self.inner, &self.read_ctx)).await
             }
+            Err(Error::KeyPunctured { .. }) => read(ByteSource::Direct(&self.inner, &self.read_ctx)).await,
             result => result,
         }
     }
@@ -736,7 +739,7 @@ impl UnitStore {
 
     /// The tiered read [`ObjectRead::Sealed`] describes.
     async fn open_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Leased> {
-        let matches = |sealed: &Bytes| sha256(sealed) == expected.sha256;
+        let matches = |sealed: &Bytes| digest_is(&expected.sha256, &sha256(sealed));
         let tiers = self.tiers(key);
         if let Some(tiers) = tiers {
             if let Some(sealed) = tiers.local(key).await {
@@ -799,6 +802,60 @@ impl UnitReader<'_> {
         unit::open_range(unit::Opening::Cached(&keyring, &lease), self.key, &self.header, range, &sealed)
     }
 
+}
+
+/// One unit read through from its first stored byte to its last, opened as it is read.
+///
+/// The bytes hashed are the bytes opened. What the parts hold is the published object only once [`Self::next`] has
+/// answered `None`, so a reader keeps them apart until then.
+pub struct PublishedStream<'a> {
+    store: &'a UnitStore,
+    key: &'a ObjectKey,
+    published: [u8; 32],
+    header: UnitHeader,
+    hashed: Sha256,
+    next: usize,
+}
+
+impl PublishedStream<'_> {
+    /// The sealed bytes one request reads, unless one chunk is larger.
+    const TRANSFER_TARGET: u64 = 512 * 1024;
+
+    /// The logical length the unit's header states.
+    pub fn plaintext_length(&self) -> u64 { self.header.plaintext_length() }
+
+    /// The memory the next part takes while it is opened: its sealed bytes and its plaintext.
+    pub fn part_allocation(&self) -> Result<usize> {
+        if self.next >= self.header.chunk_count() { return Ok(0); }
+        let sealed = self.header.physical(&self.header.transfer(self.next, Self::TRANSFER_TARGET));
+        usize::try_from((sealed.end - sealed.start).saturating_mul(2))
+            .map_err(|_| Error::Unsupported("A unit's chunk exceeds addressable memory".into()))
+    }
+
+    /// The next part of the plaintext, or `None` after the last one if the stored bytes hash to the published digest.
+    /// Other bytes are refused, and this node's copy of them is dropped, so that a later read asks the provider.
+    pub async fn next(&mut self) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
+        let (store, key, header) = (self.store, self.key, &self.header);
+        if self.next >= header.chunk_count() {
+            if digest_is(&self.published, &self.hashed.clone().finalize().into()) { return Ok(None); }
+            store.forget(key).await?;
+            return Err(digest_mismatch(key));
+        }
+        let chunks = header.transfer(self.next, Self::TRANSFER_TARGET);
+        let end = chunks.end;
+        let (sealed, plaintext) = store.tiered(key, |source| {
+            let chunks = chunks.clone();
+            async move {
+                let sealed = source.read_range(key, header.physical(&chunks)).await?;
+                let (keyring, lease) = store.range_lease(key, header.seal).await?;
+                let plaintext = header.open_chunks(unit::Opening::Cached(&keyring, &lease), key, chunks, &sealed)?;
+                Ok((sealed, plaintext))
+            }
+        }).await?;
+        self.hashed.update(&sealed);
+        self.next = end;
+        Ok(Some(plaintext))
+    }
 }
 
 /// A [`UnitStore`] confined to one fork family, which only [`UnitStore::confined_to`] makes.
@@ -868,6 +925,22 @@ impl UnitStore {
         Ok(self.remember(key, leased))
     }
 
+    /// The digest of the bytes this store holds for the object `expected` records: a restored line's own copy has another.
+    fn stored_digest(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<[u8; 32]> {
+        let Some(digests) = &self.recovery_digests else { return Ok(expected.sha256) };
+        digests.get(key).filter(|digest| digest.source == expected.sha256).map(|digest| digest.staged)
+            .ok_or_else(|| digest_mismatch(key))
+    }
+
+    /// Opens the unit `key` to be read once from its first byte to its last, and held to `expected` at the end.
+    /// A page view is refused, since no stored digest covers its bytes.
+    pub async fn published_stream<'a>(&'a self, key: &'a ObjectKey, expected: &ExpectedObject) -> Result<PublishedStream<'a>> {
+        if !sealed_family(key)? || PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())); }
+        let published = self.stored_digest(key, expected)?;
+        let (header, bytes) = self.tiered(key, move |source| Self::read_header(source, key)).await?;
+        Ok(PublishedStream { store: self, key, published, header, hashed: Sha256::new_with_prefix(bytes), next: 0 })
+    }
+
     /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
     /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
     /// With its length known, the peer's copy is fetched in ranges by [`Self::prefetch_sealed`], whatever its
@@ -884,15 +957,7 @@ impl UnitStore {
         if PageView::parse(key)?.is_some() {
             return Err(Error::Unsupported("A page view has no sealed representation".into()));
         }
-        let staged;
-        let expected = if let Some(digests) = &self.recovery_digests {
-            let digest = digests.get(key).filter(|digest| digest.source == expected.sha256)
-                .ok_or_else(|| digest_mismatch(key))?;
-            staged = ExpectedObject { sha256: digest.staged, ..*expected };
-            &staged
-        } else {
-            expected
-        };
+        let expected = &ExpectedObject { sha256: self.stored_digest(key, expected)?, ..*expected };
         if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Sealed(&expected.sha256))) {
             return Ok(plaintext);
         }
@@ -1150,12 +1215,8 @@ impl UnitStore {
         let mut plaintext_digest = Sha256::new();
         let mut start = 0;
         while start < header.chunk_count() {
-            let mut end = start + 1;
-            let physical_start = header.physical(&(start..start)).start;
-            while end < header.chunk_count() && header.physical(&(end..end + 1)).end - physical_start <= TRANSFER_TARGET {
-                end += 1;
-            }
-            let chunks = start..end;
+            let chunks = header.transfer(start, TRANSFER_TARGET);
+            let end = chunks.end;
             let sealed = source.read_range(key, header.physical(&chunks)).await?;
             let (keyring, lease) = self.range_lease(key, header.seal).await?;
             let plaintext = header.open_chunks(unit::Opening::Cached(&keyring, &lease), key, chunks, &sealed)?;
@@ -1269,6 +1330,8 @@ impl UnitStore {
                             Err(Error::CorruptUnit { .. }) => {
                                 if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; }
                             }
+                            // The provider decides that a page is punctured, as in `tiered`.
+                            Err(Error::KeyPunctured { .. }) => {}
                             Err(error) => return Err(error),
                         }
                     }
@@ -2387,6 +2450,29 @@ mod tests {
         let control = ObjectKey::new("collection/roots/x").unwrap();
         store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
         assert_eq!(&raw.read_object(&control, ObjectRead::Whole).await.unwrap()[..], b"plain");
+    }
+
+    #[tokio::test]
+    async fn a_unit_read_through_is_held_to_the_digest_of_its_stored_bytes() {
+        let (_, store, _) = store().await;
+        let key = ObjectKey::new("~objects/a/streamed").unwrap();
+        let plaintext = Bytes::from(vec![3; 2 << 20]);
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, plaintext.clone()).await.unwrap();
+        let object = ExpectedObject { sha256: stored.sha256, length: Some(stored.length) };
+        let mut stream = store.published_stream(&key, &object).await.unwrap();
+        let mut read = Vec::new();
+        while let Some(part) = stream.next().await.unwrap() { read.extend_from_slice(&part); }
+        assert_eq!(read, plaintext);
+        let another = ExpectedObject { sha256: [7; 32], ..object };
+        let mut stream = store.published_stream(&key, &another).await.unwrap();
+        let refused = loop {
+            match stream.next().await {
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("another digest was taken for the object's"),
+                Err(error) => break error,
+            }
+        };
+        assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused}");
     }
 
     #[tokio::test]

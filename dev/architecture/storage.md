@@ -72,7 +72,8 @@ Sealed cold Parquet data units stored under `rtdb-format::parquet::PARQUET_FILE`
 The keyring slot owns revocation callbacks through weak references, so neither the cache nor outstanding scans extend the lease.
 Invalidation fences pending fills across the shared budget and evicts every projection of the named object.
 Readers already holding a batch keep their query reservation until they release it.
-A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of its units, so a merge or range scan reads a large unit in windows through the cache rather than spilling a second copy.
+A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of its units, so a merge or range scan reads a large Arrow unit in windows through the cache rather than spilling a second copy.
+A merge copies a large Parquet file or metadata object to scratch through `UnitStore::published_stream`, which hashes the stored bytes as it opens them and refuses them at the end if the digest is not the published one.
 A dedicated blocking writer serializes region appends, whole-region second-chance eviction and durable tombstones.
 The read tier serves memory-funded pending keeps directly and verifies only the CRC32 blocks a disk read covers.
 A verified staged peer fill streams into the writer's active region with a bounded buffer.

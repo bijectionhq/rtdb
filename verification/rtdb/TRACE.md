@@ -2372,15 +2372,21 @@ Every reader of a primary file opens it with its published directory, or refuses
 | Feed resume and entity histories (`visit_full_trie_events`) | `with_metadata` | the same |
 | An erase's audit and its search for held copies (`every_page_of`) | `with_metadata`, unless the metadata key is punctured | the same |
 | The erase patch (`patch_file`) | `PatchBasis::pages`, before the block gets a new digest | `ObjectRead::Sealed` |
-| A merge and a derived build (`PrimaryReader::hold_to`) | `ArrowFile::hold_to`, before the output gets digests of its own | `ObjectRead::Sealed` for an input that fits in memory |
+| A merge and a derived build (`PrimaryReader::hold_to`) | `ArrowFile::hold_to`, before the output gets digests of its own | `ObjectRead::Sealed` for an input that fits in memory, else `PublishedStream`; `hold_to` refuses one held to no digest |
 
-Three reads have no digest of their own:
+A merge and a derived build read their metadata objects the same two ways, whole in memory or through `PublishedStream`.
+`UnitStore::published_stream` hashes the sealed bytes it opens and answers `None` only when `digest_is` finds their digest to be the published one.
+Verus `event_page` proves `digest_is`.
+Until then the plaintext is in a scratch file that nothing reads, and a refusal drops that file.
 
-- an Arrow file whose metadata key is punctured, which only an erase reads, by its own footer;
-- a Parquet input of a merge that is read in ranges or downloaded;
-- a metadata object of a merge or a derived build that is too large to keep in memory.
+One read has no digest of its own: an Arrow file whose metadata key is punctured, which only an erase reads, by its own footer.
+The erase is safe with it for these reasons:
 
-Their bytes are the store's word (X-2). A sealed page also opens only under its object's name, its place in the object and its key, so bytes from elsewhere do not open.
+- Nothing is built from it. The audit and the search for held copies answer which pages hold an erased version. The patch reads the metadata object first and fails when it does not open, so no page of this file gets a new digest.
+- A page that opens is the page that was sealed. Its key is bound to the object's name and its keyring, and the seal covers the whole header, the page's place and whether it is the last. Bytes from elsewhere, a cut file or a changed chunk table do not open, and the audit then fails and signs nothing.
+- A page that does not open because its key is punctured is counted as holding nothing. This is true of the page that was sealed. Which key it is comes from the header, which is authenticated only when a page opens. A cached copy that names a punctured key is therefore read again at the provider (`UnitStore::tiered`), and the provider's own bytes are X-2.
+
+So a page can be wrongly said to be gone only if the store returns a changed header, which X-2 excludes.
 `visit_trie_iids` and `trie_row_count_up_to` of `rtdb-query` open a file by its footer too. Only tests call them.
 
 `pages_cover_the_range` composes pages at one cut, given ranges that cover the read's.

@@ -117,7 +117,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         (TableRef::new("xt", "idempotency_receipts"), RecencyMode::Preserve),
         (TableRef::new("public", "docs"), RecencyMode::Partition),
     ] {
-        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
+        let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
         let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
         let job = CompactionJob {
             table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
@@ -180,7 +180,7 @@ async fn merged_recording(
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
         source_precedence: vec![0],
     };
-    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
+    let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32], rows: Some(recorded) }];
     let mut job = CompactionJob {
         table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
@@ -287,7 +287,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let table = receipts_table();
 
     // Pass 1: erasure redacts both receipts while floor < 100; bounded row keeps its `_retry_horizon`.
-    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
+    let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32], rows: None }];
     let job = CompactionJob {
         table: table.clone(), base: Version(4), inputs: Vec::new(), part: Vec::new(),
@@ -313,7 +313,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let redacted_bytes: Arc<[u8]> = redacted_bytes.into();
 
     // Pass 2: once witnessed floor reaches 100, the redacted bounded receipt reclaims while the redacted perpetual stays.
-    let data2 = PrimaryReader { _opening: memory.reserve(redacted_bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&redacted_bytes), None)?) };
+    let data2 = PrimaryReader { published: false, _opening: memory.reserve(redacted_bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&redacted_bytes), None)?) };
     let mut inputs2 = vec![InputSegment { name: input_name(1), data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32], rows: None }];
     let job2 = CompactionJob {
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
@@ -390,7 +390,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let mut erased = LineageErasures::default();
     erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
     let erased = Arc::new(erased);
-    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
+    let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
     let job = CompactionJob {
         table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
@@ -479,7 +479,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     erased.read_own_through(Some(5));
     let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
     assert!(input.admitted() < Version(5), "the input is tainted by the erase");
-    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
+    let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
     let job = CompactionJob {
         table, base: Version(5), inputs: vec![input], part: Vec::new(),
@@ -663,14 +663,14 @@ fn a_memory_refusal_is_recognised_by_its_kind_not_its_code() {
     assert!(MemoryBudget::new(1).try_reserve(2).is_none());
 }
 
-/// `bytes` published as a sealed unit on a memory leaf, and its key.
-async fn published_input(bytes: Bytes) -> Result<(Arc<rtdb_unit_store::unit_store::UnitStore>, ObjectKey)> {
+/// `bytes` published as a sealed unit on a memory leaf, its key, and what a catalog entry records of it.
+async fn published_input(bytes: Bytes) -> Result<(Arc<rtdb_unit_store::unit_store::UnitStore>, ObjectKey, rtdb_store::ExpectedObject)> {
     let store = rtdb_unit_store::memory::writer();
     let key = ObjectKey::new("~objects/merge/data.arrow")?;
     let name = rtdb_unit_store::unit_name::UnitName::new(key.clone())?;
     let stored = store.put_unit(&name, &rtdb_format::ipc::pages::ARROW_FILE, bytes).await?;
     assert!(stored.sealed.unwrap().pages >= 3);
-    Ok((store, key))
+    Ok((store, key, rtdb_store::ExpectedObject { sha256: stored.sha256, length: Some(stored.length) }))
 }
 
 #[tokio::test]
@@ -685,14 +685,14 @@ async fn compaction_primary_inputs_spill_at_the_shared_cap_and_release_bytes_bef
     let page = build_event_batch(&[event], Some(fields.clone()), None)?;
     let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
     let size = bytes.len();
-    let (store, key) = published_input(bytes).await?;
+    let (store, key, object) = published_input(bytes).await?;
     let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
     let memory = MemoryBudget::new(8 << 20);
     let retained = memory.scope_with_limit(size);
     let cancellation = CancellationToken::new();
-    let first = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
+    let first = PrimaryData::stored(store.as_ref(), &key, Some(&object), &spill, size as u64, &memory, &retained, &cancellation).await?;
     assert!(spill.check_capacity(size as u64).is_ok());
-    let second = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
+    let second = PrimaryData::stored(store.as_ref(), &key, Some(&object), &spill, size as u64, &memory, &retained, &cancellation).await?;
     let mut first = first.read(&memory, &cancellation, Ok)?;
     let mut second = second.read(&memory, &cancellation, Ok)?;
     assert!(spill.check_capacity(1).is_err());
@@ -723,12 +723,12 @@ async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -
     }], None, None)?;
     let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
     let size = bytes.len();
-    let (store, key) = published_input(bytes).await?;
+    let (store, key, object) = published_input(bytes).await?;
     let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
     let memory = MemoryBudget::new(8 << 20);
     let retained = primary_data_budget(&memory);
     let cancellation = CancellationToken::new();
-    let data = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64,
+    let data = PrimaryData::stored(store.as_ref(), &key, Some(&object), &spill, size as u64,
         &memory, &retained, &cancellation).await?;
     let mut attempts = 0;
     data.read(&memory, &cancellation, |mut input| {
@@ -748,6 +748,31 @@ async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -
     })?;
     assert_eq!(attempts, 2);
     assert!(spill.check_capacity(size as u64).is_ok());
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_input_that_is_downloaded_is_held_to_its_published_digest() -> Result<()> {
+    let page = build_event_batch(&[StoredEvent {
+        admission: None,
+        position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
+    }], None, None)?;
+    let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
+    let size = bytes.len() as u64;
+    let (store, key, object) = published_input(bytes).await?;
+    let another = rtdb_store::ExpectedObject { sha256: [7; 32], ..object };
+    let memory = MemoryBudget::new(8 << 20);
+    let nothing_retained = memory.scope_with_limit(0);
+    let spill = spill_region(SpillRegion::sealed_size_for(size).unwrap());
+    let cancellation = CancellationToken::new();
+    let data = PrimaryData::stored(store.as_ref(), &key, Some(&object), &spill, size, &memory, &nothing_retained, &cancellation).await?;
+    assert!(matches!(data, PrimaryData::Spilled { published: true, .. }));
+    drop(data);
+    assert!(PrimaryData::stored(store.as_ref(), &key, Some(&another), &spill, size, &memory, &nothing_retained, &cancellation).await.is_err());
+    assert!(open_metadata(&store, &key, &another, &spill, size, &memory, &nothing_retained, &cancellation, None).await.is_err());
+    assert!(spill.check_capacity(size).is_ok(), "what was refused is not kept");
     assert_eq!(memory.used_bytes(), 0);
     Ok(())
 }
@@ -875,17 +900,16 @@ async fn compaction_metadata_retains_original_bytes_up_to_the_job_limit() -> Res
     }], false)?;
     let bytes = Bytes::from(metadata.write()?);
     let size = bytes.len();
-    let (store, key) = published_input(bytes.clone()).await?;
-    let store: Arc<UnitStore> = store;
+    let (store, key, object) = published_input(bytes.clone()).await?;
     let memory = MemoryBudget::new(8 << 20);
     let retained = memory.scope_with_limit(size);
     let cancellation = CancellationToken::new();
     let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
-    let first = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None, &rtdb_effects::system::monotonic()).await?;
+    let first = open_metadata(&store, &key, &object, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
     assert!(spill.check_capacity(size as u64).is_ok());
     assert_eq!(retained.used_bytes(), size);
 
-    let second = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None, &rtdb_effects::system::monotonic()).await?;
+    let second = open_metadata(&store, &key, &object, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
     assert!(spill.check_capacity(size as u64).is_ok());
     assert_eq!(retained.used_bytes(), size);
 
@@ -931,20 +955,19 @@ async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a
         };
         let data = compress(&page)?;
         let data_len = data.len();
-        let (data, key) = published_input(data).await?;
-        let (metadata_store, metadata_key) = published_input(compress(&metadata_page)?).await?;
-        let metadata_store: Arc<UnitStore> = metadata_store;
+        let (data, key, data_object) = published_input(data).await?;
+        let (metadata_store, metadata_key, metadata_object) = published_input(compress(&metadata_page)?).await?;
         let metadata_len = metadata_store.head(&metadata_key).await?.size as usize;
         let data_budget = memory.scope_with_limit(data_len);
         let metadata_budget = memory.scope_with_limit(metadata_len);
         let spill = spill_region(0);
 
-        let input = PrimaryData::stored(data.as_ref(), &key, None, &spill, data_len as u64,
+        let input = PrimaryData::stored(data.as_ref(), &key, Some(&data_object), &spill, data_len as u64,
             &memory, &data_budget, &cancellation).await?;
         let mut primary = input.read(&memory, &cancellation, Ok)?;
         let batch = read_event_page(&mut primary.reader, 0, &memory)?;
-        let metadata = open_metadata(&metadata_store, &metadata_key, None, &spill, metadata_len as u64,
-            &memory, &metadata_budget, &cancellation, None, &rtdb_effects::system::monotonic()).await?;
+        let metadata = open_metadata(&metadata_store, &metadata_key, &metadata_object, &spill, metadata_len as u64,
+            &memory, &metadata_budget, &cancellation, None).await?;
         let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].pages[0].page, 0);
@@ -1995,6 +2018,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         name: input_name(1),
         key: TrieKey::new(1, Some(old_day), Vec::new(), Version(1))?,
         data: PrimaryReader {
+            published: true,
             _opening: memory.reserve(parquet_bytes.len())?,
             reader: EventFile::open_with_format(Arc::clone(&parquet_bytes), DataFormat::Parquet)?,
         },
@@ -2007,6 +2031,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         name: input_name(2),
         key: TrieKey::new(1, Some(old_day), Vec::new(), Version(2))?,
         data: PrimaryReader {
+            published: false,
             _opening: memory.reserve(arrow_bytes.len())?,
             reader: EventFile::open_with_format(Arc::clone(&arrow_bytes), DataFormat::ArrowIpc)?,
         },

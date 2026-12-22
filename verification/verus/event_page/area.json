@@ -1,15 +1,17 @@
 {
-  "summary": "The event columns of a data page read back as they were written: each row's operation from its union tag, each put's own document from its offset, and each position from its sixteen bytes. A page is taken only under the digest its directory records for it.",
+  "summary": "The event columns of a data page read back as they were written: each row's operation from its union tag, each put's own document from its offset, and each position from its sixteen bytes. A page is taken only under the digest its directory records for it, and an object read through only under the digest its catalog entry records.",
   "caller_sources": [
     "rust/crates/format/src/batch.rs",
     "rust/crates/format/src/page_directory.rs",
     "rust/crates/format/src/ipc/read.rs",
+    "rust/crates/unit-store/src/unit_store.rs",
     "rust/crates/value/src/time.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::digest_step::digest_is": "rust/crates/unit-store/src/digest_step.rs",
     "proof::frame_step::frame_is": "rust/crates/format/src/frame_step.rs",
     "proof::legs::leg": "rust/crates/format/src/batch/legs.rs",
     "proof::legs::Legs::new": "rust/crates/format/src/batch/legs.rs",
@@ -23,6 +25,23 @@
     "proof::laws::a_position_reads_back": "verification/verus/event_page/laws.rs"
   },
   "controls": {
+    "a_changed_object_is_admitted": {
+      "defect": "An object whose bytes hash to another digest is taken for the published one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/digest_step.rs",
+          "find": "        if published[at] != read[at] { return false; }",
+          "replace": "        if published[at] != read[at] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/digest_step.rs",
+          "function": "digest_is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_changed_page_is_admitted": {
       "defect": "A digest that differs from the published one is taken for it.",
       "mutate": [
