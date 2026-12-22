@@ -62,11 +62,6 @@ impl PrefetchConfig {
         }
     }
 
-    pub const fn with_lookahead_pages(mut self, lookahead_pages: usize) -> Self {
-        self.lookahead_pages = lookahead_pages;
-        self
-    }
-
     pub const fn with_max_in_flight_bytes(mut self, max_in_flight_bytes: usize) -> Self {
         self.max_in_flight_bytes = max_in_flight_bytes;
         self
@@ -683,20 +678,6 @@ impl PageReader {
         }
         self.open(memory).await?;
         self.decode_opened_event_page(page, memory, projection, include_builder_bound).await
-    }
-
-    /// Decodes an event page directly as an immutable `Arc<EventBatch>`, returning an O(1) `Arc::clone`
-    /// on decoded hot-batch cache hits with zero Zstd decompression and zero Arrow IPC decoding.
-    pub async fn decode_event_batch(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
-    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        self.storage.record_batch_requested();
-        if let Some(parquet) = self.ensure_parquet(memory).await? {
-            let (batch, charged) = self.decode_parquet_page(&parquet, page, memory, projection)?;
-            return Ok((Arc::new(EventBatch::new(batch)?), charged));
-        }
-        self.open(memory).await?;
-        self.decode_opened_event_batch(page, memory, projection, include_builder_bound).await
     }
 
     async fn decode_entry(
@@ -1737,38 +1718,12 @@ pub async fn trie_events_in_with_zone_map_prefetch(
     visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, None, Some(filter), stats, prefetch, visit).await
 }
 
-/// Zone-map-pruned variant of [`trie_events_in`] using a salt-independent [`ZoneMapQuery`].
-pub async fn trie_events_in_with_zone_map_query(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    query: &ZoneMapQuery, stats: Option<&mut ZoneMapPruningStats>,
-    visit: impl FnMut(super::StoredEvent) -> Result<()>,
-) -> Result<()> {
-    let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
-    visit_routed_with_zone_map_query(routed, memory, cancellation, selected, put_columns, None, Some(query), stats, visit).await
-}
-
 pub(super) async fn visit_routed(
     routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     learning: Option<&mut super::point_routes::Learning>, visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, learning, None, None, PrefetchConfig::default(), visit).await
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn visit_routed_with_zone_map_query(
-    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    learning: Option<&mut super::point_routes::Learning>,
-    zone_map_query: Option<&ZoneMapQuery>,
-    stats: Option<&mut ZoneMapPruningStats>,
-    visit: impl FnMut(super::StoredEvent) -> Result<()>,
-) -> Result<()> {
-    visit_routed_with_zone_map_query_prefetch(
-        routed, memory, cancellation, selected, put_columns, learning, zone_map_query, stats,
-        PrefetchConfig::default(), visit,
-    ).await
 }
 
 #[allow(clippy::too_many_arguments)]

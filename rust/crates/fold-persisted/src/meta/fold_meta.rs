@@ -729,11 +729,6 @@ impl DbHead {
     /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks and cut-stamped retraction deltas.
     pub fn instant_series(&self) -> &crate::history::InstantSeriesManifest { &self.index.instant_series }
 
-    /// All live immutable `RTDBTS03` block object keys referenced by this head.
-    pub fn instant_series_object_keys(&self) -> BTreeSet<rtdb_blob::key::ObjectKey> {
-        self.index.instant_series.object_keys()
-    }
-
     /// Replaces the durable instant-series manifest carried on this head.
     pub fn with_instant_series(&self, manifest: crate::history::InstantSeriesManifest) -> Self {
         let mut next = self.clone();
