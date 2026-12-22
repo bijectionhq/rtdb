@@ -47,14 +47,14 @@ impl TxKey {
     /// The caller still owns its staged decision only at this exact cut,
     /// with the same transaction key, receipt slot and original replay bit.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (!replayed && agrees(cut, receipt, write)
+        out == (!request_only && agrees(cut, receipt, write)
             && self.namespace == namespace && self.key.wire() == key.wire()),
     ))]
     pub fn matches_staged(
         &self, cut: TimedCut, write: TransactionKey, receipt: TimedCut,
-        key: &RetryIdentity, namespace: Option<[u8; 32]>, replayed: bool,
+        key: &RetryIdentity, namespace: Option<[u8; 32]>, request_only: bool,
     ) -> bool {
-        !replayed && matches_cut(cut, receipt, write) == Some(true)
+        !request_only && matches_cut(cut, receipt, write) == Some(true)
             && same_slot(self.key.as_bytes(), self.namespace, key.as_bytes(), namespace)
     }
 }

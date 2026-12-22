@@ -1421,7 +1421,7 @@ class HistoryShellTests(ShellCase):
              "self.check_staged_record(position, tx, self.cut(), self.head.meta.census_fold().moment_time())",
              "self.check_staged_record(position, tx, self.cut(), Timestamp::MIN)"),
             ("the receipt clock is checked once and its cut reaches adapter replay",
-             "receipt.timed_cut(), receipt.replayed, census_moment_floor", "receipt.timed_cut(), false, census_moment_floor"),
+             "receipt.timed_cut(), receipt.is_request_local(), census_moment_floor", "receipt.timed_cut(), false, census_moment_floor"),
             ("the receipt clock is checked once and its cut reaches adapter replay",
              "super::adapter_resolve::check_record(tx, &self.head, order, self.receipt_replay)", "Ok(())"),
             ("the decoded frame checks the coordinator's predecessor rule against the supplied receipt cut",

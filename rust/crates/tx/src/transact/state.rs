@@ -1982,7 +1982,7 @@ impl TransactState {
             return Err(invalid_record());
         }
         let order = crate::model::RecordOrder::check(
-            head, position, receipt.timed_cut(), receipt.replayed, census_moment_floor, tx.census_moment,
+            head, position, receipt.timed_cut(), receipt.is_request_local(), census_moment_floor, tx.census_moment,
         ).ok_or_else(invalid_record)?;
         if (matches!(&receipt.outcome, Outcome::Refused { .. })
                 && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))

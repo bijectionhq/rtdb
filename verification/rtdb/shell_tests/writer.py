@@ -233,7 +233,7 @@ class WriterShellTests(ShellCase):
             (stage, "order::stage(&mut self.in_flight, pending)", "Some(&pending)"),
             (stage, "pending.write.predecessor() != self.tx_basis()", "false"),
             ("pending position and staged ownership come from the same timed cut",
-             "self.batch.transaction().receipt_namespace(), receipt.replayed,", "None, receipt.replayed,"),
+             "self.batch.transaction().receipt_namespace(), receipt.is_request_local(),", "None, receipt.is_request_local(),"),
             ("pending position and staged ownership come from the same timed cut",
              "self.cut(), self.write.tx_key(), Cut { basis: receipt.basis, system_time: receipt.system_time },",
              "self.cut(), self.write.tx_key(), self.cut(),"),
@@ -1103,7 +1103,7 @@ class WriterShellTests(ShellCase):
             ("sealed chunks carry each write with its stored charge and identity in submission order",
              "Frame::new(frame.write, &frame.record.bytes, frame.digest)", "Frame::new(frame.write, &[], frame.digest)"),
             ("the staged transaction binds its scoped waiter before application",
-             "original.basis, original.replayed", "original.basis, false"),
+             "original.basis, original.is_request_local()", "original.basis, false"),
             ("the ordering authority names the queue's receipt namespace",
              "self.transaction().authority().map(|authority| authority.receipt_namespace)", "None"),
             ("the ordering authority names the queue's receipt namespace",
@@ -1355,7 +1355,7 @@ class WriterShellTests(ShellCase):
     def test_group_reply_requires_the_original_occurrence(self):
         law = "fresh replies require the original database key and mapped waiter position"
         for original, mutant in (
-            ("(receipt.basis, receipt.replayed, &receipt.key)", "(receipt.basis, false, &receipt.key)"),
+            ("(receipt.basis, receipt.is_request_local(), &receipt.key)", "(receipt.basis, false, &receipt.key)"),
             ("key, receipt_fields,", "key, |row| (row.basis, false, &row.key),"),
             ("database.database_id(), database.state().stream.offset, position.0",
              "database.database_id(), 0, position.0"),

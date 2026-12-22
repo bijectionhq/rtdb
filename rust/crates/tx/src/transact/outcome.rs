@@ -258,6 +258,7 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
 // or a reader projects the adapter answer without the native outcome.
 pub(super) fn check_adapter_receipt(receipt: &Receipt) -> Result<()> {
     use answer::Adapter;
+    if receipt.is_request_local() { return Err(invalid_record().with_prior_use_unknown()); }
     let Some(answer) = &receipt.adapter else { return Ok(()) };
     let evidence = match answer {
         Evidence::Applied { .. } => Adapter::Applied(answer),

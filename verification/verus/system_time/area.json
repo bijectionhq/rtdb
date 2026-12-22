@@ -26,6 +26,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
     "proof::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",
     "proof::clock::predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
     "proof::laws::granted_cut_iff": "verification/verus/system_time/laws.rs",
@@ -98,6 +99,57 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "response_replay": {
+      "defect": "A retry is admitted as a new decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "replayed || guard.is_some() || transient",
+          "replace": "guard.is_some() || transient"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "request_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "response_guard": {
+      "defect": "A failed reservation enters a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "replayed || guard.is_some() || transient",
+          "replace": "replayed || transient"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "request_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "response_ephemeral": {
+      "defect": "Unrecorded adapter evidence is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "replayed || guard.is_some() || transient",
+          "replace": "replayed || guard.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "request_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "for_cut_misses_prior": {
       "defect": "A grant below the applied decision survives selection.",
       "mutate": [
@@ -565,7 +617,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "if replayed || position <= head.basis.position()",
+          "find": "if request_only || position <= head.basis.position()",
           "replace": "if position <= head.basis.position()"
         }
       ],
@@ -582,8 +634,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "if replayed || position <= head.basis.position()",
-          "replace": "if replayed || position < head.basis.position()"
+          "find": "if request_only || position <= head.basis.position()",
+          "replace": "if request_only || position < head.basis.position()"
         }
       ],
       "expect": [
@@ -599,8 +651,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "if replayed || position <= head.basis.position()",
-          "replace": "if replayed || head.basis.position().checked_add(1) != Some(position)"
+          "find": "if request_only || position <= head.basis.position()",
+          "replace": "if request_only || head.basis.position().checked_add(1) != Some(position)"
         }
       ],
       "expect": [

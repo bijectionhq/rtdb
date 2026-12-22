@@ -1517,6 +1517,8 @@ entity CensusFencedAppend {
 -- A keeper reply ending at h confirms n writes only if h is the prepared end, 0 < n <= h, and their positions are
 -- h - n + 1 through h in the prepared writer epoch. The last accepted record supplies the distinct read-back hash.
 -- The ordering authority fixes the optional receipt namespace. The request names its key and anchor.
+-- Application must return the original unchanged receipt before the writer can retire its key.
+-- Neither staging nor release borrows a failed reservation guard from the request.
 -- Staging, publication and retained reads use the same pair of namespace and complete retry ledger word.
 -- Pending versions increase strictly, including across holes left by non-transaction frames.
 -- A group covers the entire pending prefix through its last version exactly when its positive count

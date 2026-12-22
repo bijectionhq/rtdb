@@ -75,13 +75,13 @@ pub(crate) fn unique<R, P: Fn(&R) -> (Cut, bool, &RetryIdentity)>(
     ))]
     while i < rows.len() {
         let row = &rows[i];
-        let (basis, replayed, key) = project(row);
+        let (basis, request_only, key) = project(row);
         let same = same_key(key, requested);
-        let at = original_position(database, offset, basis, replayed);
+        let at = original_position(database, offset, basis, request_only);
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(call_ensures(project, (row,), (basis, replayed, key)));
-            assert((fields@)(*row) == (basis, replayed, *key));
+            assert(call_ensures(project, (row,), (basis, request_only, key)));
+            assert((fields@)(*row) == (basis, request_only, *key));
             assert((eligible@)(*row) == (same && at == Some(position)));
         }
         if same && at == Some(position) {

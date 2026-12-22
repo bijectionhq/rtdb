@@ -10,12 +10,12 @@ use vstd::prelude::*;
 /// Return the physical slot of a fresh receipt on this database and offset.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(at) ==>
-        !replayed && basis.database.0 == database && at + offset == basis.version.0 as int,
-    out.is_some() == (!replayed && basis.database.0 == database
+        !request_only && basis.database.0 == database && at + offset == basis.version.0 as int,
+    out.is_some() == (!request_only && basis.database.0 == database
         && 0 <= basis.version.0 - offset <= u64::MAX),
 ))]
-pub fn original_position(database: [u8; 16], offset: i64, basis: Cut, replayed: bool) -> Option<u64> {
-    if replayed || basis.database_id() != database { return None; }
+pub fn original_position(database: [u8; 16], offset: i64, basis: Cut, request_only: bool) -> Option<u64> {
+    if request_only || basis.database_id() != database { return None; }
     #[cfg(verus_keep_ghost)]
     proof! { assert(basis.database.0 =~= database); }
     super::version_line::position(basis.position(), offset)

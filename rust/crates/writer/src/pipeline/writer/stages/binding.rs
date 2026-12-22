@@ -18,10 +18,10 @@ pub(crate) struct Request<'a, B> {
 #[cfg(verus_keep_ghost)]
 verus! {
     pub(crate) open spec fn bound<F>(
-        database: [u8; 16], version: u64, basis: Cut, replayed: bool,
+        database: [u8; 16], version: u64, basis: Cut, request_only: bool,
         staged: Request<Option<&CanonicalRequest>>, waiter: Request<F>, encoded: Option<CanonicalRequest>,
     ) -> bool {
-        &&& !replayed && basis.database.0 == database && basis.version.0 == version
+        &&& !request_only && basis.database.0 == database && basis.version.0 == version
         &&& staged.key.wire() == waiter.key.wire()
         &&& staged.namespace == waiter.namespace
         &&& match staged.admission {
@@ -49,14 +49,14 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     requires
         call_requires(waiter.body, ()),
         forall|r: Option<CanonicalRequest>| #[trigger] call_ensures(waiter.body, (), r) ==> r == encoded@,
-    ensures out == bound(database, version, basis, replayed, *staged, *waiter, encoded@),
+    ensures out == bound(database, version, basis, request_only, *staged, *waiter, encoded@),
 ))]
 pub(crate) fn matches<F: Fn() -> Option<CanonicalRequest>>(
-    database: [u8; 16], version: u64, basis: Cut, replayed: bool,
+    database: [u8; 16], version: u64, basis: Cut, request_only: bool,
     staged: &Request<Option<&CanonicalRequest>>, waiter: &Request<F>,
     #[cfg(verus_keep_ghost)] encoded: Ghost<Option<CanonicalRequest>>,
 ) -> bool {
-    if replayed || !basis.is_at(database, version)
+    if request_only || !basis.is_at(database, version)
         || !same_slot(waiter.key.as_bytes(), waiter.namespace, staged.key.as_bytes(), staged.namespace)
     {
         return false;

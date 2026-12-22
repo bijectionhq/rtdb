@@ -13,6 +13,9 @@ mod timestamp;
 #[path = "../../../rust/crates/tx/src/model/granted.rs"]
 mod transact;
 
+#[path = "../../../rust/crates/tx/src/transaction_api/settlement.rs"]
+mod settlement;
+
 #[path = "../../../rust/crates/tx/src/time_window/fit.rs"]
 mod time_window;
 

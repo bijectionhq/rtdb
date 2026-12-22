@@ -204,13 +204,14 @@ pub fn rebound_order(g: GrantedTime, cut: TimedCut, position: u64, now: Timestam
 // No well-formedness obligation on the supplied receipt or fields.
 // A successful replay derives the predecessor comparison and address
 // from the two actual openings, including intervening control records.
-pub fn record_replay(head: TimedCut, at: u64, receipt: TimedCut, replayed: bool, floor: Timestamp,
+pub fn record_replay<G>(head: TimedCut, at: u64, receipt: TimedCut, replayed: bool, guard: &Option<G>, transient: bool, floor: Timestamp,
     census: Timestamp, wire: OrderFields, timed_refusal: bool, local: bool,
 ) {
-    let checked = RecordOrder::check(head, at, receipt, replayed, floor, census);
+    let request_only = crate::settlement::request_only(replayed, guard, transient);
+    let checked = RecordOrder::check(head, at, receipt, request_only, floor, census);
     assert((checked is Some) == (
         head.basis.database.0 == receipt.basis.database.0
-        && head.basis.version.0 < at && at == receipt.basis.version.0 && !replayed
+        && head.basis.version.0 < at && at == receipt.basis.version.0 && !replayed && guard.is_none() && !transient
         && (head.basis.version.0 == 0 || head.system_time.0 <= receipt.system_time.0)
         && receipt.system_time.0 < i64::MAX && floor.0 <= census.0 < i64::MAX));
     let Some(order) = checked else { return };

@@ -266,7 +266,7 @@ impl InFlight {
     fn matches_identity(&self, receipt: &Receipt) -> bool {
         self.key.matches_staged(
             self.cut(), self.write.tx_key(), Cut { basis: receipt.basis, system_time: receipt.system_time },
-            &receipt.key, self.batch.transaction().receipt_namespace(), receipt.replayed,
+            &receipt.key, self.batch.transaction().receipt_namespace(), receipt.is_request_local(),
         )
     }
 }
@@ -829,9 +829,9 @@ impl SpeculativeHead {
     }
 
     /// The committed fold applied every frame in this transaction group.
-    /// Match the complete prefix before retiring any key, retaining the request-local guard absent from the log.
+    /// Compare complete, unmodified receipts before retiring any key.
     pub(crate) fn acknowledge_applied(
-        &mut self, through: Version, mut applied: TransactState, folded: HeadState, mut receipts: Vec<Receipt>,
+        &mut self, through: Version, mut applied: TransactState, folded: HeadState, receipts: Vec<Receipt>,
         runtime: &dyn logkeeper_contract::effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
         let count = receipts.len();
@@ -841,14 +841,13 @@ impl SpeculativeHead {
             return Err(invalid_record());
         }
         let mut predecessor = self.durable.head().snapshot().tx_basis();
-        for (entry, receipt) in self.in_flight.iter().zip(&mut receipts) {
+        for (entry, receipt) in self.in_flight.iter().zip(&receipts) {
             let key = entry.write.tx_key();
             if entry.write.predecessor() != predecessor {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::OVERLAY_ORDER,
                     "A committed write does not follow the snapshot basis"));
             }
             let decided = entry.batch.transaction().receipt();
-            receipt.reservation_guard.clone_from(&decided.reservation_guard);
             if !entry.matches_identity(receipt) || decided != receipt {
                 return Err(invalid_record());
             }
@@ -1429,6 +1428,12 @@ mod tests {
         let mut wrong = receipts.clone();
         wrong[1].key = wrong[0].key.clone();
         assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), wrong, &*rtdb_effects::system::monotonic()).unwrap_err().code,
+            rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
+        let mut local = receipts.clone();
+        local[1].reservation_guard = Some(rtdb_typed::submit::Guard::Global {
+            record: rtdb_typed::submit::GlobalRef::Named(vec![1]), generation: Version(2),
+        });
+        assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), local, &*rtdb_effects::system::monotonic()).unwrap_err().code,
             rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
         let later = folded.clone().with_applied_version(Version(3));
         assert!(head.acknowledge_applied(Version(2), applied.clone(), later, receipts.clone(), &*rtdb_effects::system::monotonic()).is_err());

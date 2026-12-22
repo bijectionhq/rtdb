@@ -1432,3 +1432,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   window-pending and xact-grouped shell controls are unexecuted.
   Caller-side installation, metadata updates and the deciding-key index
   still need refinement to the checked pending-deque transitions.
+- fix(tx): preserve an unmodified receipt across application and exclude
+  request-local answers from durable records, rows, staging and original-frame
+  matching. Native guard and replay regressions, receipt-extension, group-commit,
+  multi-replay, version-time and window-pending shell controls are unexecuted.
+  Classification of the typed adapter variant and extraction of caller fields
+  still require refinement to the checked request-only predicate.

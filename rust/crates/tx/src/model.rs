@@ -78,12 +78,20 @@ pub struct Receipt {
 }
 
 impl Receipt {
+    /// Does this answer carry request-only information? A negative answer
+    /// still needs the staged transaction and its exact recorded evidence.
+    pub fn is_request_local(&self) -> bool {
+        use rtdb_typed::submit::Evidence;
+        let transient = matches!(&self.adapter, Some(Evidence::Validated { .. } | Evidence::Unrecorded(_)));
+        crate::transaction_api::settlement::request_only(self.replayed, &self.reservation_guard, transient)
+    }
+
     pub(crate) fn timed_cut(&self) -> Cut {
         Cut { basis: self.basis, system_time: self.system_time }
     }
 
     pub(crate) fn original_at(&self, database: [u8; 16], position: u64) -> bool {
-        !self.replayed && self.basis.is_at(database, position)
+        !self.is_request_local() && self.basis.is_at(database, position)
     }
 }
 

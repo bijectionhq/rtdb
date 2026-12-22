@@ -336,7 +336,7 @@ verus! {
 impl RecordOrder {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            (out is Some) == (!replayed
+            (out is Some) == (!request_only
                 && head.basis.database == receipt.basis.database
                 && head.basis.version.0 < position && receipt.basis.version.0 == position
                 && receipt.system_time.0 < i64::MAX
@@ -344,10 +344,10 @@ impl RecordOrder {
                 && (head.basis.version.0 == 0 || head.system_time.0 <= receipt.system_time.0)),
             out matches Some(o) ==> o.pair() == (head, receipt),
     ))]
-    pub(crate) fn check(head: TimedCut, position: u64, receipt: TimedCut, replayed: bool,
+    pub(crate) fn check(head: TimedCut, position: u64, receipt: TimedCut, request_only: bool,
         floor: Timestamp, census: Timestamp,
     ) -> Option<Self> {
-        if replayed || position <= head.basis.position()
+        if request_only || position <= head.basis.position()
             || !receipt.basis.is_at(head.basis.database_id(), position)
             || receipt.system_time.0 == i64::MAX || census.0 == i64::MAX || census.0 < floor.0
         {

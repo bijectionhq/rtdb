@@ -21,6 +21,16 @@ pub(crate) enum Adapter<A, R = A> {
     Refused(R),
 }
 
+/// Only an original decision can enter either durable owner. The replay
+/// indication, a failed reservation guard and a transient adapter answer are
+/// each sufficient evidence that the object is already a caller reply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out == (!replayed && guard.is_none() && !transient),
+))]
+pub(crate) fn request_only<G>(replayed: bool, guard: &Option<G>, transient: bool) -> bool {
+    replayed || guard.is_some() || transient
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 impl<G, E> Ordered<G, E> {

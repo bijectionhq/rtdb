@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -13,7 +13,9 @@
     "rust/crates/writer/src/speculation.rs",
     "rust/crates/tx/src/model.rs",
     "rust/crates/tx/src/transact/state.rs",
-    "rust/crates/tx/src/transact/db_writer.rs"
+    "rust/crates/tx/src/transact/db_writer.rs",
+    "rust/crates/tx/src/transact/outcome.rs",
+    "rust/crates/tx/src/transact/receipts.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -83,7 +85,9 @@
     "proof::order::retire": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::subrange_order": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::withdraw_from": "rust/crates/writer/src/speculation/order.rs",
-    "proof::pending_history": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::pending_history": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::Staged::request_only": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -533,7 +537,7 @@
     "replay_as_original": {
       "mutate": [{
         "file": "rust/crates/history/src/frame_header/original.rs",
-        "find": "if replayed || basis.database_id() != database",
+        "find": "if request_only || basis.database_id() != database",
         "replace": "if basis.database_id() != database"
       }],
       "expect": [{
@@ -545,8 +549,8 @@
     "other_database_receipt": {
       "mutate": [{
         "file": "rust/crates/history/src/frame_header/original.rs",
-        "find": "if replayed || basis.database_id() != database",
-        "replace": "if replayed"
+        "find": "if request_only || basis.database_id() != database",
+        "replace": "if request_only"
       }, {
         "file": "rust/crates/history/src/frame_header/original.rs",
         "find": "    #[cfg(verus_keep_ghost)]\n    proof! { assert(basis.database.0 =~= database); }\n",
@@ -701,7 +705,7 @@
     "sparse_allow_replayed": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "find": "original_position(database, offset, basis, replayed)",
+        "find": "original_position(database, offset, basis, request_only)",
         "replace": "original_position(database, offset, basis, false)"
       }],
       "expect": [{
@@ -749,8 +753,8 @@
     "sparse_shift_hole": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "find": "basis, replayed) == Some(slot)",
-        "replace": "basis, replayed).is_some()"
+        "find": "basis, request_only) == Some(slot)",
+        "replace": "basis, request_only).is_some()"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
@@ -937,7 +941,7 @@
     "replay_as_fresh": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "if replayed || !basis.is_at",
+        "find": "if request_only || !basis.is_at",
         "replace": "if !basis.is_at"
       }],
       "expect": [{
@@ -1141,8 +1145,8 @@
     "drop_request_equivalence": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "ensures out == bound(database, version, basis, replayed, *staged, *waiter, encoded@),",
-        "replace": "ensures out ==> bound(database, version, basis, replayed, *staged, *waiter, encoded@),"
+        "find": "ensures out == bound(database, version, basis, request_only, *staged, *waiter, encoded@),",
+        "replace": "ensures out ==> bound(database, version, basis, request_only, *staged, *waiter, encoded@),"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -1321,7 +1325,7 @@
     "staged_accept_replay": {
       "mutate": [{
         "file": "rust/crates/tx/src/model/identity.rs",
-        "find": "!replayed && matches_cut(cut, receipt, write)",
+        "find": "!request_only && matches_cut(cut, receipt, write)",
         "replace": "matches_cut(cut, receipt, write)"
       }],
       "expect": [{
@@ -1393,8 +1397,8 @@
     "origin_shift_offset": {
       "mutate": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "let original = original::original_position(database, offset, tx.basis, tx.replayed);",
-        "replace": "let original = original::original_position(database, 0, tx.basis, tx.replayed);"
+        "find": "let original = original::original_position(database, offset, tx.basis, tx.request_only());",
+        "replace": "let original = original::original_position(database, 0, tx.basis, tx.request_only());"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -1405,7 +1409,7 @@
     "origin_ignore_replay": {
       "mutate": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "receipt, tx.receipt.key, tx.receipt.namespace, tx.replayed);",
+        "find": "receipt, tx.receipt.key, tx.receipt.namespace, tx.request_only());",
         "replace": "receipt, tx.receipt.key, tx.receipt.namespace, false);"
       }],
       "expect": [{
@@ -1608,6 +1612,54 @@
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "pending_history",
         "category": "assertion failed"
+      }]
+    },
+    "response_replay": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "find": "replayed || guard.is_some() || transient",
+        "replace": "guard.is_some() || transient"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "function": "request_only",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "response_guard": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "find": "replayed || guard.is_some() || transient",
+        "replace": "replayed || transient"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "function": "request_only",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "response_ephemeral": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "find": "replayed || guard.is_some() || transient",
+        "replace": "replayed || guard.is_some()"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "function": "request_only",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_local_guard": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "settlement::request_only(self.replayed, &self.guard, self.transient)",
+        "replace": "settlement::request_only(self.replayed, &None::<u64>, self.transient)"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "request_only",
+        "category": "postcondition not satisfied"
       }]
     }
   }

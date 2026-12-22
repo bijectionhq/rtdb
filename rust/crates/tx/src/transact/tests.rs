@@ -100,6 +100,28 @@ fn a_stored_receipt_survives_its_row_encoding() {
 }
 
 #[test]
+fn request_local_answers_never_enter_a_record_or_a_retained_row() {
+    use rtdb_typed::submit::{Evidence, GlobalRef, Guard, Refusal};
+
+    let row = stored(&[4; 16]);
+    assert!(!row.receipt.is_request_local());
+    let mut replay = row.clone();
+    replay.receipt.replayed = true;
+    let mut guarded = row.clone();
+    guarded.receipt.reservation_guard = Some(Guard::Global {
+        record: GlobalRef::Named(vec![1]), generation: rtdb_value::coord::Version(3),
+    });
+    let mut unrecorded = row;
+    unrecorded.receipt.adapter = Some(Evidence::Unrecorded(Refusal::KeyConflict));
+    for local in [replay, guarded, unrecorded] {
+        assert!(local.receipt.is_request_local());
+        assert!(!local.receipt.original_at([7; 16], 3));
+        assert!(super::outcome::receipt_writer(&local.receipt, false).is_err());
+        assert!(local.encode().unwrap_err().prior_use_unknown());
+    }
+}
+
+#[test]
 fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
     use rtdb_format::log_record::AlignedRecordFacts;
 
@@ -108,7 +130,6 @@ fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
         row.receipt.basis = Basis::new([7; 16], position);
         row.receipt.system_time = Timestamp(micros);
         row.receipt.erasure = Some(Timestamp(micros));
-        row.receipt.replayed = position >= 128;
         let expected = super::outcome::receipt(&row.receipt)?.encode_to_vec();
         let (length, write) = super::outcome::receipt_writer(&row.receipt, true)?;
         assert_eq!(length, expected.len());

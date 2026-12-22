@@ -47,7 +47,7 @@ impl Append {
         let Some(tx) = &self.staged_tx else { return false };
         let original = tx.receipt();
         binding::matches(
-            database, self.version.0, original.basis, original.replayed,
+            database, self.version.0, original.basis, original.is_request_local(),
             &binding::Request {
                 key: &original.key,
                 namespace: tx.receipt_namespace(),

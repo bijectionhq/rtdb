@@ -430,7 +430,7 @@ pub(super) async fn burst(
 }
 
 fn receipt_fields(receipt: &Receipt) -> (Basis, bool, &RetryIdentity) {
-    (receipt.basis, receipt.replayed, &receipt.key)
+    (receipt.basis, receipt.is_request_local(), &receipt.key)
 }
 
 /// The actor has already published. A missing or misdirected answer cannot certify non-application.

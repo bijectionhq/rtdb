@@ -22,7 +22,7 @@
       ],
       "require": {
         "the ordinary replay passes its current cut and census floor": "self\\.check_staged_record\\(position, tx, self\\.cut\\(\\), self\\.head\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\)\\)",
-        "the receipt clock is checked once and its cut reaches adapter replay": "let order = crate::model::RecordOrder::check\\(\\s*head, position, receipt\\.timed_cut\\(\\), receipt\\.replayed, census_moment_floor, tx\\.census_moment,\\s*\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?super::adapter_resolve::check_record\\(tx, &self\\.head, order, self\\.receipt_replay\\)"
+        "the receipt clock is checked once and its cut reaches adapter replay": "let order = crate::model::RecordOrder::check\\(\\s*head, position, receipt\\.timed_cut\\(\\), receipt\\.is_request_local\\(\\), census_moment_floor, tx\\.census_moment,\\s*\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?super::adapter_resolve::check_record\\(tx, &self\\.head, order, self\\.receipt_replay\\)"
       }
     },
     {

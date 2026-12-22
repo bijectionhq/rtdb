@@ -36,6 +36,8 @@ mod coord {
 mod position;
 #[path = "../../../rust/crates/tx/src/model/identity.rs"]
 mod identity;
+#[path = "../../../rust/crates/tx/src/transaction_api/settlement.rs"]
+mod settlement;
 use identity::TxKey;
 #[path = "../../../rust/crates/writer/src/speculation/order.rs"]
 mod order;
@@ -80,7 +82,19 @@ struct Staged<'a> {
     version: u64,
     basis: cut::Cut,
     replayed: bool,
+    guard: Option<u64>,
+    transient: bool,
     receipt: binding::Request<'a, Option<&'a canonical::CanonicalRequest>>,
+}
+
+impl<'a> Staged<'a> {
+    spec fn local(&self) -> bool { self.replayed || self.guard.is_some() || self.transient }
+
+    fn request_only(&self) -> (out: bool)
+        ensures out == self.local(),
+    {
+        settlement::request_only(self.replayed, &self.guard, self.transient)
+    }
 }
 
 struct Submitted<'a, F> {
@@ -97,7 +111,7 @@ spec fn encodes<F: Fn() -> Option<canonical::CanonicalRequest>>(waiter: Submitte
 spec fn attributed<F>(database: [u8; 16], staged: Option<Staged>, waiter: Submitted<F>) -> bool {
     match staged {
         None => false,
-        Some(write) => binding::bound(database, write.version, write.basis, write.replayed,
+        Some(write) => binding::bound(database, write.version, write.basis, write.local(),
             write.receipt, waiter.request, waiter.encoded@),
     }
 }
@@ -115,7 +129,7 @@ fn bound_waiters<'a, F: Fn() -> Option<canonical::CanonicalRequest>>(
         ensures yes == attributed(database, *write, *waiter),
     {
         let Some(tx) = write else { return false; };
-        binding::matches(database, tx.version, tx.basis, tx.replayed,
+        binding::matches(database, tx.version, tx.basis, tx.request_only(),
             &tx.receipt, &waiter.request, waiter.encoded)
     };
     let ghost relation = |w: Option<Staged<'a>>, q: Submitted<'a, F>| attributed(database, w, q);
@@ -132,7 +146,7 @@ fn bound_waiters<'a, F: Fn() -> Option<canonical::CanonicalRequest>>(
             let frame = (#[trigger] frames[i]).write;
             let tx = frame.unwrap();
             let waiter = waiters@[i];
-            &&& frame.is_some() && !tx.replayed
+            &&& frame.is_some() && !tx.replayed && tx.guard.is_none() && !tx.transient
             &&& tx.basis.database.0 == database && tx.basis.version.0 == tx.version
             &&& tx.receipt.key.wire() == waiter.request.key.wire()
             &&& tx.receipt.namespace == waiter.request.namespace
@@ -151,7 +165,7 @@ fn retained_probe<F: Fn() -> Option<canonical::CanonicalRequest>>(
 )
     requires encodes(*caller),
 {
-    let valid = binding::matches(database, tx.version, tx.basis, tx.replayed,
+    let valid = binding::matches(database, tx.version, tx.basis, tx.request_only(),
         &tx.receipt, &caller.request, caller.encoded);
     let supplied = caller.request.key.as_bytes();
     let recorded = tx.receipt.key.as_bytes();
@@ -180,21 +194,22 @@ fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
 {
     let receipt = cut::TimedCut { basis: tx.basis, system_time: time };
     let placed = order::candidate_position(proposed, line::Version(tx.version), footprint);
-    let owned = owner.matches_staged(proposed, write, receipt, tx.receipt.key, tx.receipt.namespace, tx.replayed);
+    let owned = owner.matches_staged(proposed, write, receipt, tx.receipt.key, tx.receipt.namespace, tx.request_only());
     let adopt = identity::matches_cut(proposed, receipt, write);
     assert(adopt.is_none() == (proposed == receipt && proposed.basis.version.0 > i64::MAX));
     assert((placed.is_some() && owned) == (
-        proposed == receipt && tx.basis.version.0 == tx.version && !tx.replayed
+        proposed == receipt && tx.basis.version.0 == tx.version && !tx.replayed && tx.guard.is_none() && !tx.transient
         && (footprint.is_none() || footprint == Some(tx.version))
         && write.tx_id.0 as int == tx.version as int && write.system_time == time
         && owner.namespace == tx.receipt.namespace && owner.key.wire() == tx.receipt.key.wire()));
     assert(owned ==> adopt == Some(true));
 
-    let bound = binding::matches(database, tx.version, tx.basis, tx.replayed,
+    let bound = binding::matches(database, tx.version, tx.basis, tx.request_only(),
         &tx.receipt, &caller.request, caller.encoded);
+    let original = original::original_position(database, offset, tx.basis, tx.request_only());
+    assert(tx.local() ==> !owned && !bound && original.is_none());
     if placed.is_some() && owned && bound {
         let version = version_line::version(at, offset);
-        let original = original::original_position(database, offset, tx.basis, tx.replayed);
         let key = tx.basis.version().transaction_key(time);
         assert(key == Some(write));
         assert((version == Some(tx.version)) == (original == Some(at)));

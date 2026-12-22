@@ -275,6 +275,7 @@ rust/crates/tx/src/time_window/fit.rs	system_time	verus	keep	r-w4-temporal	RTDB.
 rust/crates/value/src/timestamp.rs	system_time	verus	keep	r-w4-temporal	Typed timestamps consumed by GrantedTime::assigned and TimeWindow::fit	design	active
 rust/crates/writer/src/pipeline/sequencer.rs	system_time	verus	keep	r-w6-tenure	Constant-space reservations with one-word predecessor and exact signed, physical and clock endpoints (issue, grant, batch, next, paired, took, resume)	design	active
 rust/crates/value/src/position/key.rs	system_time	verus	keep	r-w6-tenure	Both directions of the signed key used by the parallel decision and restored tail (mapped_batch, resumed_batch)	design	active
+rust/crates/tx/src/transaction_api/settlement.rs	system_time	verus	keep	r-w6-tenure	RTDB.Writer.Outcome replay, local guard and transient evidence each exclude a committed cut	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	system_time	verus	keep	r-w6-tenure	Staging, exact predecessor and replay through the local batch clock for arbitrary adjacent parallel decisions (mapped_batch)	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	system_time	verus	keep	r-w6-tenure	Flush cut representation imported by the production boundary	design	active
 rust/crates/fold-persisted/src/meta/clock.rs	system_time	verus	keep	r-w6-tenure	Latest predecessor of optional decision, folded witness and committed restore clocks (latest, predecessor, granted_cut_iff, resumed_batch)	design	active
@@ -324,6 +325,7 @@ rust/crates/writer/src/pipeline/writer/stages/binding.rs	retained_watch_ack	veru
 rust/crates/value/src/retry_identity/slot.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome identical retry-slot probes before Apply and after recovery	design	active
 rust/crates/value/src/position/key.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome signed write identifier computed from the receipt version	design	active
 rust/crates/tx/src/model/identity.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome exact staged cut, signed write key, original receipt and pending retry identity	design	active
+rust/crates/tx/src/transaction_api/settlement.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome request-local responses cannot bind an original frame	design	active
 rust/crates/writer/src/speculation/order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome staged placement, exact prefix lookup, ordered retirement and withdrawal over arbitrary histories	design	active
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome one slot per waiter, matching retry ledger word, stable suffix on misses	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired

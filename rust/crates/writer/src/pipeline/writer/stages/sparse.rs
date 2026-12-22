@@ -132,13 +132,13 @@ fn check<R, P: Fn(&R) -> (Cut, bool, &RetryIdentity)>(
         decreases rows.len() - i,
     ))]
     while i < rows.len() {
-        let (basis, replayed, _key) = project(&rows[i]);
+        let (basis, request_only, _key) = project(&rows[i]);
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(call_ensures(project, (&rows@[i as int],), (basis, replayed, _key)));
-            assert((fields@)(rows@[i as int]) == (basis, replayed, *_key));
+            assert(call_ensures(project, (&rows@[i as int],), (basis, request_only, _key)));
+            assert((fields@)(rows@[i as int]) == (basis, request_only, *_key));
         }
-        let Some(slot) = original_position(database, offset, basis, replayed) else { return false; };
+        let Some(slot) = original_position(database, offset, basis, request_only) else { return false; };
         if slot < first || slot > end || (i > 0 && previous >= slot) { return false; }
         previous = slot;
         i += 1;
@@ -187,13 +187,13 @@ impl<R, P: Fn(&R) -> (Cut, bool, &RetryIdentity)> Slots<R, P> {
         let slot = self.next;
         let mut answer = None;
         if self.pending.len() > 0 {
-            let (basis, replayed, key) = (self.project)(&self.pending[0]);
+            let (basis, request_only, key) = (self.project)(&self.pending[0]);
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(call_ensures(self.project, (&self.pending@[0],), (basis, replayed, key)));
-                assert((self.fields@)(self.pending@[0]) == (basis, replayed, *key));
+                assert(call_ensures(self.project, (&self.pending@[0],), (basis, request_only, key)));
+                assert((self.fields@)(self.pending@[0]) == (basis, request_only, *key));
             }
-            if original_position(self.database, self.offset, basis, replayed) == Some(slot) {
+            if original_position(self.database, self.offset, basis, request_only) == Some(slot) {
                 let matches = super::reply::same_key(key, requested);
                 let row = self.pending.pop_front();
                 if matches { answer = row; }
