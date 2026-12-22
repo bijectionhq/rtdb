@@ -58,7 +58,7 @@ theorem Next.ledger_step {s t : State backend} {a : Action backend} (next : Next
   | crash _ => exact .inl rfl
   | restart _ => exact .inl rfl
   | replica _ _ _ => exact .inl (by first | rfl | simp [State.applyCommand])
-  | @ledger _ target node boot replicas action ledger running allowed applied ready =>
+  | @ledger target node boot replicas action ledger running allowed applied ready =>
     by_cases same : key = target
     · subst key
       refine .inr ⟨node, action, rfl, ?_⟩
@@ -100,7 +100,7 @@ theorem Next.registers {s t : State backend} {db : DatabaseId} {node expected : 
     (bound : op.writerOnly = true) (effect : t.store.ledgers db ≠ s.store.ledgers db) :
     ∃ boot e, epoch = some e ∧ Acts s db ⟨node, boot⟩ e := by
   cases next with
-  | @ledger _ _ _ boot replicas _ ledger running allowed applied ready =>
+  | @ledger _ _ boot replicas _ ledger running allowed applied ready =>
     have permit : ∃ e cover, (replicas db).writer.phase = .writable e cover ∧ epoch = some e := by
       cases op <;> first
         | exact allowed bound
@@ -126,13 +126,13 @@ theorem Next.tick {s t : State backend} {a : Action backend} (next : Next s a t)
   cases next with
   | idle => exact Nat.le_refl _
   | log _ _ => exact Nat.le_refl _
-  | @crash _ node boot replicas running =>
+  | @crash node boot replicas running =>
     show (s.nodes n).tick ≤ (update s.nodes node (.stopped boot) n).tick
     by_cases same : n = node
     · rw [same, update_at, running]
       exact Nat.le_succ _
     · exact Nat.le_of_eq (congrArg Node.tick (update_elsewhere _ same _)).symm
-  | @restart _ node boot stopped =>
+  | @restart node boot stopped =>
     show (s.nodes n).tick ≤
       (update s.nodes node (.running (boot + 1) (fun _ => Database.freshReplica)) n).tick
     by_cases same : n = node
@@ -140,7 +140,7 @@ theorem Next.tick {s t : State backend} {a : Action backend} (next : Next s a t)
       show 2 * boot + 1 ≤ 2 * (boot + 1)
       omega
     · exact Nat.le_of_eq (congrArg Node.tick (update_elsewhere _ same _)).symm
-  | @replica _ db node boot replicas command running _ _ =>
+  | @replica db node boot replicas command running _ _ =>
     by_cases same : n = node
     · rw [same, running]
       simp [State.applyCommand, Node.tick]
@@ -386,15 +386,15 @@ theorem Step.readers (step : Step s t) (stored : s.store.ledgers db = some l) :
       | update applied => exact ⟨_, rfl, .inr (.op applied)⟩
       | lostCAS _ => exact ⟨l, rfl, .inl rfl⟩
       | refused _ => exact ⟨l, rfl, .inl rfl⟩
-  | @head _ _ _ before _ cas applied =>
-    have same : before = l := Option.some.inj (applied.stored.symm.trans stored)
+  | head applied =>
+    have same := Option.some.inj (applied.stored.symm.trans stored)
     subst same
-    exact ⟨_, applied.persisted, .inr (.head cas.head applied.monotone applied.valid)⟩
-  | @floor _ _ _ before _ _ cut applied =>
-    have same : before = l := Option.some.inj (applied.stored.symm.trans stored)
+    exact ⟨_, applied.persisted, .inr (.head _ applied.monotone applied.valid)⟩
+  | floor applied =>
+    have same := Option.some.inj (applied.stored.symm.trans stored)
     subst same
     exact ⟨_, applied.persisted,
-      .inr (.floor cut applied.monotone applied.applied applied.safe)⟩
+      .inr (.floor _ applied.monotone applied.applied applied.safe)⟩
 
 theorem Step.forgets (step : Step s t) {p : Nat} (gone : Forgotten t.log p) :
     Forgotten s.log p ∨ ∃ l, s.store.ledgers db = some l ∧ p ≤ l.image.floor := by
