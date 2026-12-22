@@ -325,7 +325,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         table: table.clone(), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
         absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: Some(Timestamp(99)),
-        mask: Some(Arc::clone(&mask)), purge: None,
+        dropped_below: None, mask: Some(Arc::clone(&mask)), purge: None,
     };
     let schema = OutputSchema {
         put: merged_put_schema(&inputs)?.map(Arc::new), iid_encoding: None, recency: false,
@@ -351,7 +351,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: inputs2[0].key.clone().with_epoch(1), recency_mode: RecencyMode::Preserve,
         absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: Some(Timestamp(100)),
-        mask: None, purge: None,
+        dropped_below: None, mask: None, purge: None,
     };
     let schema2 = OutputSchema {
         put: merged_put_schema(&inputs2)?.map(Arc::new), iid_encoding: None, recency: false,

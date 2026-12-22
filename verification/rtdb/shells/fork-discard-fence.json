@@ -106,6 +106,23 @@
         "a hosted caller learns the end only of a fork that is tied to its parent": "let\\s+ours\\s+=\\s+capability\\.is_none\\(\\)\\s+\\|\\|\\s+recorded\\.is_some\\(\\)\\s+\\|\\|\\s+self\\.ended_fork_of\\(&key,\\s+\\(parent_db,\\s+child\\),\\s+birth\\.as_deref\\(\\)\\)\\.await\\?;\\s+Err\\(match\\s+end\\s+\\{\\s+end\\s+if\\s+ours\\s+=>\\s+told_end\\(child,\\s+&end\\),\\s+(?://[^\\n]*\\n\\s*)*DatabaseEnd::Dropped\\s+\\|\\s+DatabaseEnd::Ended\\s+if\\s+!unread\\s+=>\\s+Reason::ForkIdSpent\\(Empty\\s+\\{\\}\\),\\s+_\\s+=>\\s+Reason::NoDecision\\(Empty\\s+\\{\\}\\),",
         "an ended fork of another parent is refused": "Some\\(source\\)\\s+if\\s+source\\s+==\\s+Some\\(parent\\.0\\.into_bytes\\(\\)\\)\\s+=>\\s+Ok\\(true\\),\\s+Some\\(_\\)\\s+=>\\s+Err\\(Reason::Forbidden\\(Empty\\s+\\{\\}\\)\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records/fork.rs"
+      ],
+      "require": {
+        "a discard keeps whether its fork has a filter and never which": "#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub struct ForkDiscardTarget \\{\\s+pub parent: Db,\\s+pub cut: rtdb_value::coord::TerminalCut,\\s+pub filtered: bool,\\s+#\\[serde\\([^\\n]*\\)\\]\\s+pub feed_key: Vec<u8>,\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "a signed birth is discarded only by an order that knows whether it has a filter": "\\|\\| point\\.filter\\.is_some\\(\\) != target\\.filtered\\s+\\{\\s+return Err\\(conflict\\(\\)\\);",
+        "an unsigned birth is discarded only by an order that knows whether it has a filter": "if time_micros != target\\.cut\\.time_micros \\|\\| fork\\.filtered\\.is_some\\(\\) != target\\.filtered \\{\\s+return Err\\(conflict\\(\\)\\);"
+      }
     }
   ]
 }

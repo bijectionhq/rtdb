@@ -443,7 +443,7 @@ impl LifecycleActs {
         })
     }
 
-    /// Discards a reserved fork that was never attached: verifies `(parent, cut, filter, feed_key)`
+    /// Discards a reserved fork that was never attached: verifies `(parent, cut, filtered, feed_key)`
     /// against the child's reservation, rejects if `Attach` already owns it, retires an unborn child
     /// (or verifies the birth and ends a born child by drop) under its turn, and records the discard
     /// fence before answering.
@@ -456,11 +456,8 @@ impl LifecycleActs {
         if target.parent == child {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
         }
-        if let Some(filter) = &target.filter {
-            admit_fork_filter(filter)?;
-            if target.cut.time_micros.is_none() {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
-            }
+        if target.filtered && target.cut.time_micros.is_none() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
         }
         let discarded = {
             let tenancy = self.residency.tenancy(child);

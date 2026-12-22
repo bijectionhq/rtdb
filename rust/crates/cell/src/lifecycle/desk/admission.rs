@@ -374,11 +374,8 @@ impl LifecycleDesk {
                 if target.parent == *db {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
                 }
-                if let Some(filter) = &target.filter {
-                    rtdb_history::fork_filter::admit_fork_filter(filter)?;
-                    if target.cut.time_micros.is_none() {
-                        return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
-                    }
+                if target.filtered && target.cut.time_micros.is_none() {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
                 }
                 let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, db.0);
                 let expected_source = ForkSource { parent: target.parent, cut: target.cut };

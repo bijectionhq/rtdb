@@ -772,6 +772,31 @@ async fn a_caller_discards_the_fork_that_it_ordered() {
     assert_eq!(records.receipts().read(&forked).await.unwrap().unwrap().value, receipt, "the fork keeps its own");
 }
 
+/// The target of a discard is what its record and the child's terminal envelope keep, and no erase reaches either.
+#[tokio::test]
+async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
+    use crate::protocol::decode::cell::DecodedFork;
+    use rtdb_cell_records::records::ForkRetryKey;
+    use rtdb_history::fork_filter::ForkFilter;
+
+    let (api, dispatcher, _) = api_harness();
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "secret-table"), b"secret-place").unwrap();
+    let fork = DecodedFork {
+        custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        child: Db(Uuid::from_u128(5)), parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: Some(9) },
+        filter: Some(filter), mode: Some(proto::LifecycleMode::Order), feed_key: vec![9],
+        retry_key: ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [7; 8], [7; 8], [7; 8]].concat()).unwrap(), evidence: vec![],
+    };
+    api.dispatch(&caller, None, None, Request::DiscardFork(fork)).await.unwrap();
+    let acts = dispatcher.acts.lock();
+    let [LifecycleAct::DiscardFork { target, .. }] = &acts[..] else { panic!("one discard is dispatched") };
+    assert_eq!(
+        serde_json::to_value(target).unwrap(),
+        serde_json::json!({ "parent": target.parent, "cut": target.cut, "filtered": true, "feed_key": [9] }),
+    );
+}
+
 /// A fork that was born and ended is told as that to a caller that it can be tied to, and never as one that lives.
 #[tokio::test]
 async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {

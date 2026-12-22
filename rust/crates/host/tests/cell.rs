@@ -3529,7 +3529,7 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
 
     let target = ForkDiscardTarget {
         parent, cut: TerminalCut { position: version, time_micros: Some(time) },
-        filter: None, feed_key: Vec::new(),
+        filtered: false, feed_key: Vec::new(),
     };
     assert_eq!(
         node.seats().verify_discard_birth(child, &target).await.unwrap(),

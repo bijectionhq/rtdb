@@ -6,14 +6,17 @@ use super::{*, fork_step::{Phase, may_follow}};
 /// no call holds an attach between a reservation and the read that follows it for more than one act.
 pub const ENDED_ATTACH_KEPT_MILLIS: i64 = 60 * 60 * 1000;
 
-/// The reserved fork's parent, cut, optional filter and birth feed key checked by `DiscardFork`
+/// The reserved fork's parent, cut and birth feed key, and whether it has a filter, checked by `DiscardFork`
 /// against the reservation before retiring or dropping the child.
+///
+/// This record outlives the fork, and no erase reaches it. So it never holds the filter or a digest of it: a filter can
+/// name row ids. The child's id, its parent, cut and feed key tell which fork is meant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ForkDiscardTarget {
     pub parent: Db,
     pub cut: rtdb_value::coord::TerminalCut,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub filter: Option<rtdb_history::fork_filter::ForkFilter>,
+    pub filtered: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub feed_key: Vec<u8>,
 }

@@ -1763,7 +1763,7 @@ async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
     let target = ForkDiscardTarget {
         parent: Db(Uuid::from_u128(79)),
         cut: TerminalCut { position: 0, time_micros: None },
-        filter: None,
+        filtered: false,
         feed_key: Vec::new(),
     };
 

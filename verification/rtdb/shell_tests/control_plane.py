@@ -4567,6 +4567,17 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 
+    def test_a_discard_keeps_only_whether_its_fork_has_a_filter(self):
+        for law, original, mutant in (
+            ("a discard keeps whether its fork has a filter and never which",
+             "    pub filtered: bool,\n", "    pub filter: Option<rtdb_history::fork_filter::ForkFilter>,\n"),
+            ("a signed birth is discarded only by an order that knows whether it has a filter",
+             "\n                || point.filter.is_some() != target.filtered", ""),
+            ("an unsigned birth is discarded only by an order that knows whether it has a filter",
+             "|| fork.filtered.is_some() != target.filtered {", "{"),
+        ):
+            self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
+
     def test_unsigned_discard_fences_the_checked_child_root(self):
         self.check_rejected_replacements(
             "fork-discard-fence",

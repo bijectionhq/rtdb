@@ -768,7 +768,7 @@ impl Seats {
                 || point.cut.basis.database.0 != target.parent.0.into_bytes()
                 || point.cut.basis.version() != requested
                 || point.time_micros() != target.cut.time_micros
-                || point.filter.is_some() != target.filter.is_some()
+                || point.filter.is_some() != target.filtered
             {
                 return Err(conflict());
             }
@@ -801,12 +801,8 @@ impl Seats {
             _ => fork.as_of().map(|time| time.0),
         };
         let time_micros = fork.filtered_child(fork.parent, child.0).map(|filtered| filtered.time.0).or(time_micros);
-        let staged = storage.record_keys().open_staged_fork_filter(child.0, fork).await?;
-        if time_micros != target.cut.time_micros
-            || fork.filtered.is_some() != target.filter.is_some()
-            // An erase can have destroyed the selection of a fork that ended before it wrote its birth.
-            || staged.as_ref().is_some_and(|opening| Some(&opening.filter) != target.filter.as_ref())
-        {
+        // The selection itself is not compared or opened: an erase can have destroyed it.
+        if time_micros != target.cut.time_micros || fork.filtered.is_some() != target.filtered {
             return Err(conflict());
         }
         let folded = self.fold_fork_birth(&registered).await?;

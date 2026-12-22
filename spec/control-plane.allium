@@ -2137,9 +2137,10 @@ rule AttachPublishesAReservedFork {
     -- A fork whose parent opens no fork edge any more fences the child's head slot before it answers so, unless the child's birth image stands, which a retry adopts, or the id is planned for another birth.
     -- An attempt that still runs competes for the same slot. If it won, the child is born and the reply is the refusal of the one attempt.
     -- Until then the reply says only what refused that attempt, and the same request may still succeed. A dropped parent opens edges until its disposal closes it.
-    -- Fork disposition format 10 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
+    -- Fork disposition format 11 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
     -- Expired bars publication while the expiry owner retires an unborn slot or drops an installed head.
-    -- Discarding and Discarded retain the exact order and target, including the filter and birth feed key.
+    -- Discarding and Discarded retain the exact order and target: the parent, the cut, the birth feed key and whether the fork has a filter.
+    -- They and the terminal envelope of a discarded fork never hold the filter or a digest of it, since no erase reaches them and a filter can name row ids. A discard is told apart by the child, its parent, cut and feed key, so one that names another filter than its fork ends that fork.
     -- A staging or expiry due observing Discarding resumes the same discard under the child turn.
     -- A generic unbound drop or an unrelated terminal head cannot supply the selected discard evidence.
     -- Physical settlement of a staging attempt confers no disposition or head authority.

@@ -500,7 +500,7 @@ impl LifecycleApi {
                 let target = ForkDiscardTarget {
                     parent: req.parent,
                     cut: req.cut,
-                    filter: req.filter,
+                    filtered: req.filter.is_some(),
                     feed_key: req.feed_key.clone(),
                 };
                 let cell_req = LifecycleRequest::DiscardFork {

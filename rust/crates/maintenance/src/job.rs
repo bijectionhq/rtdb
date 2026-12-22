@@ -564,7 +564,7 @@ pub fn plan_purge_jobs(
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
                 inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None, certifies_pruning: false, retry_floor: None,
-                mask: mask.cloned(), purge: Some(hit.rewrite_deadline),
+                dropped_below: None, mask: mask.cloned(), purge: Some(hit.rewrite_deadline),
             })
         })
         .collect()

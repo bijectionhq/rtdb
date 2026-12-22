@@ -1263,7 +1263,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
                 pool: Pool::new("p1"),
                 db: child,
                 order,
-                target: ForkDiscardTarget { parent, cut, filter: None, feed_key: b"wrong-key".to_vec() },
+                target: ForkDiscardTarget { parent, cut, filtered: false, feed_key: b"wrong-key".to_vec() },
             },
         )
         .await
@@ -1285,7 +1285,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
                 target: ForkDiscardTarget {
                     parent,
                     cut: TerminalCut { position: 19, time_micros: Some(800) },
-                    filter: None,
+                    filtered: false,
                     feed_key: b"fk-501".to_vec(),
                 },
             },
@@ -1307,7 +1307,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
                 pool: Pool::new("p1"),
                 db: child,
                 order,
-                target: ForkDiscardTarget { parent, cut, filter: None, feed_key: b"fk-501".to_vec() },
+                target: ForkDiscardTarget { parent, cut, filtered: false, feed_key: b"fk-501".to_vec() },
             },
         )
         .await

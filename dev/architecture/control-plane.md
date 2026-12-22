@@ -528,6 +528,8 @@ Its high 64 bits come from the name binding, and its low 64 bits are zero before
 The read confirms that the same name generation still binds the database before releasing the head and its writer epoch.
 A prepared fork holds its signed birth and reservation without a route.
 Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
+A discard keeps only whether the fork has a filter, never the filter or a digest of it: its record and the terminal envelope of the child outlive the fork, and no erase reaches them.
+So a discard with another filter than its fork's is not refused. The child, its parent, cut and feed key name the fork.
 Before the child seals its birth, discard checks the registered birth image against its head and opens the image's inherited version.
 An `EndedBeforeBirthSeal` fence certifies that the child's checked drop ended at the physical position of that registered birth image.
 A birth with one deadline source projects reaction checkpoints at the version selected in its registered fold.
