@@ -1,5 +1,5 @@
 {
-  "summary": "The copy-on-write writer cuts a run with cut_balanced: page_total(n, max) = ceil(n / max) pages (at least one), the first n % pages taking n / pages + 1 items and the rest n / pages (balanced_size), in order, so no page is empty, none exceeds split_width(n, max) <= max, and every page holds at least max / 2 once the run does (balanced_fill). under_half is the merge rule (a run under max / 2 joins a neighbouring sibling's run before it is cut) and join_runs the key-ordered join, which holds max / 2 whenever either side does.",
+  "summary": "The copy-on-write writer cuts a run with cut_balanced: page_total(n, max) = ceil(n / max) pages (at least one), the first n % pages taking n / pages + 1 items and the rest n / pages (balanced_size), in order, so no page is empty, none exceeds split_width(n, max) <= max, and every page holds at least max / 2 once the run does (balanced_fill). The writer's rules: a run has a level (0 rows, h + 1 edges of height h); below the root only a full run (of the page's level, at least max / 2) is cut (full, the guard on every non-root page); placement cuts a full child run, carries a short one into the next sibling, joins the last with the page before it, or hands it up when it is the branch's whole content; join_step concatenates runs of one level (join_runs) and grafts a lower run down the higher one's adjacent spine, never the other way; top makes no item no tree, one edge the root, and cuts and lifts anything else (one_root_page, lift_shrinks, join_keeps_full).",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -10,10 +10,16 @@
   "required_functions": {
     "proof::production::ceil_div": "rust/crates/cow-tree/src/split_step.rs",
     "proof::production::cut_balanced": "rust/crates/cow-tree/src/split_step.rs",
-    "proof::production::under_half": "rust/crates/cow-tree/src/split_step.rs",
     "proof::production::join_runs": "rust/crates/cow-tree/src/split_step.rs",
     "proof::production::balanced_fill": "rust/crates/cow-tree/src/split_step.rs",
-    "proof::production::rounded_up_covers": "rust/crates/cow-tree/src/split_step.rs"
+    "proof::production::rounded_up_covers": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::full": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::join_step": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::placement": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::top": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::one_root_page": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::lift_shrinks": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::join_keeps_full": "rust/crates/cow-tree/src/split_step.rs"
   },
   "controls": {
     "width_without_the_page_floor": {
@@ -32,22 +38,6 @@
         }
       ]
     },
-    "quarter_full_counts_as_half": {
-      "mutate": [
-        {
-          "file": "rust/crates/cow-tree/src/split_step.rs",
-          "find": "    len < max / 2\n}\n",
-          "replace": "    len < max / 4\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cow-tree/src/split_step.rs",
-          "function": "under_half",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "sibling_joined_out_of_order": {
       "mutate": [
         {
@@ -60,6 +50,86 @@
         {
           "file": "rust/crates/cow-tree/src/split_step.rs",
           "function": "join_runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quarter_full_counts_as_half": {
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    run.len > 0 && run.level == level && run.len >= max / 2\n}\n",
+          "replace": "    run.len > 0 && run.level == level && run.len >= max / 4\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_at_another_level": {
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    run.len > 0 && run.level == level && run.len >= max / 2\n}\n",
+          "replace": "    run.len > 0 && run.len >= max / 2\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "higher_run_grafted_into_lower": {
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    } else if left.level < right.level {\n        JoinStep::GraftLeft\n",
+          "replace": "    } else if left.level > right.level {\n        JoinStep::GraftLeft\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "join_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_run_handed_up_beside_pages": {
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    } else if left {\n        Placement::JoinLeft\n    } else {\n        Placement::Return\n",
+          "replace": "    } else if left {\n        Placement::Return\n    } else {\n        Placement::JoinLeft\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "placement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_row_stands_as_an_edge": {
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    } else if run.len == 1 && run.level >= 1 {\n",
+          "replace": "    } else if run.len == 1 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "top",
           "category": "postcondition not satisfied"
         }
       ]

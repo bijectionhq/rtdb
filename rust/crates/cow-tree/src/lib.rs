@@ -100,12 +100,23 @@ impl Run {
         Self { items, held: held.into_iter().collect() }
     }
 
-    /// Whether the run is too short to stand as a page: it is joined with a sibling's run first
-    /// (`split_step::under_half`).
-    fn short(&self) -> bool {
+    /// The run's length and level as the writer's rules see it (`split_step::Shape`): 0 for rows, `h + 1` for edges
+    /// to pages of height `h`.
+    fn shape(&self) -> split_step::Shape {
         match &self.items {
-            Items::Rows(rows) => split_step::under_half(rows.len(), MAX_LEAF_ROWS),
-            Items::Edges(edges) => split_step::under_half(edges.len(), MAX_FANOUT),
+            Items::Rows(rows) => split_step::Shape { len: rows.len(), level: 0 },
+            Items::Edges(edges) => split_step::Shape {
+                len: edges.len(),
+                level: edges.first().map_or(1, |edge| usize::from(edge.root.height) + 1),
+            },
+        }
+    }
+
+    /// The most items a page of this run's kind holds.
+    fn max(&self) -> usize {
+        match &self.items {
+            Items::Rows(_) => MAX_LEAF_ROWS,
+            Items::Edges(_) => MAX_FANOUT,
         }
     }
 }
@@ -161,8 +172,9 @@ impl Writer<'_> {
     }
 
     /// Cuts `run` into pages (`split_step::cut_balanced`) and publishes them: leaves for rows, branches one above the
-    /// edges' height for edges. An empty run publishes nothing.
-    async fn cut(&mut self, run: Run) -> Result<Vec<Edge>> {
+    /// edges' height for edges. An empty run publishes nothing. Only the root and its lift publish this way; every
+    /// page below the root goes through `cut`.
+    async fn publish(&mut self, run: Run) -> Result<Vec<Edge>> {
         let mut published = Vec::new();
         match run.items {
             Items::Rows(rows) => {
@@ -182,6 +194,16 @@ impl Writer<'_> {
         Ok(published)
     }
 
+    /// Publishes `run` as pages of height `height` below the root. The run must be `split_step::full`: of that
+    /// level and at least half a page, so every page holds between half a page and a page of items one level below
+    /// it (`split_step::balanced_fill`).
+    async fn cut(&mut self, run: Run, height: u8) -> Result<Vec<Edge>> {
+        if !split_step::full(&run.shape(), usize::from(height), run.max()) {
+            return Err(invalid("A page below the root would be under half full or hold items of another level"));
+        }
+        self.publish(run).await
+    }
+
     /// What the page `edge` names holds.
     async fn items_of(&self, edge: &Edge) -> Result<Run> {
         let (page, charge) = load(self.store, &edge.root, Some(edge), Some(self.memory)).await?;
@@ -192,80 +214,80 @@ impl Writer<'_> {
         Ok(Run::new(items, charge))
     }
 
-    /// Two neighbouring runs of one level joined in key order (`split_step::join_runs`). A run of a single edge
-    /// would leave its page as one under-half child of the joined page, so that page's items are joined with its
-    /// neighbouring page's items one level down instead, and the result replaces both.
+    /// Two neighbouring runs joined in key order (`split_step::join_step`). Runs of one level are concatenated
+    /// (`split_step::join_runs`). A run below the other's level is grafted down the other's adjacent spine: it joins
+    /// the items of the other's first page (for a run on the left) or last page (on the right), one level down,
+    /// until the levels meet, and the cut of that join replaces the edge.
     fn join<'a>(
         &'a mut self,
         left: Run,
         right: Run,
     ) -> Pin<Box<dyn Future<Output = Result<Run>> + Send + 'a>> {
         Box::pin(async move {
-            let mut held = left.held;
-            held.extend(right.held);
-            let items = match (left.items, right.items) {
-                (Items::Rows(left), Items::Rows(right)) => {
-                    Items::Rows(split_step::join_runs(left, right, MAX_LEAF_ROWS))
+            match split_step::join_step(&left.shape(), &right.shape()) {
+                split_step::JoinStep::Left => Ok(left),
+                split_step::JoinStep::Right => Ok(right),
+                split_step::JoinStep::Concat => {
+                    let mut held = left.held;
+                    held.extend(right.held);
+                    let items = match (left.items, right.items) {
+                        (Items::Rows(left), Items::Rows(right)) => {
+                            Items::Rows(split_step::join_runs(left, right, MAX_LEAF_ROWS))
+                        }
+                        (Items::Edges(left), Items::Edges(right)) => {
+                            Items::Edges(split_step::join_runs(left, right, MAX_FANOUT))
+                        }
+                        _ => return Err(invalid("Runs of one level hold rows and edges")),
+                    };
+                    Ok(Run { items, held })
                 }
-                (Items::Edges(mut left), Items::Edges(mut right)) if left.len() == 1 && !right.is_empty() => {
-                    let lone = left.remove(0);
-                    let first = right.remove(0);
-                    let lower = self.items_of(&lone).await?;
-                    let next = self.items_of(&first).await?;
-                    let inner = self.join(lower, next).await?;
-                    let mut pages = self.cut(inner).await?;
-                    pages.extend(right);
-                    Items::Edges(pages)
+                split_step::JoinStep::GraftLeft => {
+                    let Run { items: Items::Edges(edges), held } = right else {
+                        return Err(invalid("A run above another holds no edges"));
+                    };
+                    let mut rest = edges.into_iter();
+                    let Some(first) = rest.next() else {
+                        return Err(invalid("A run above another holds no edges"));
+                    };
+                    let lower = self.items_of(&first).await?;
+                    let inner = self.join(left, lower).await?;
+                    let mut pages = self.cut(inner, first.root.height).await?;
+                    pages.extend(rest);
+                    Ok(Run { items: Items::Edges(pages), held })
                 }
-                (Items::Edges(mut left), Items::Edges(mut right)) if right.len() == 1 && !left.is_empty() => {
-                    let lone = right.remove(0);
-                    let last = left.pop().expect("a run of edges that is not empty has a last one");
-                    let before = self.items_of(&last).await?;
-                    let lower = self.items_of(&lone).await?;
-                    let inner = self.join(before, lower).await?;
-                    left.extend(self.cut(inner).await?);
-                    Items::Edges(left)
+                split_step::JoinStep::GraftRight => {
+                    let Run { items: Items::Edges(mut edges), held } = left else {
+                        return Err(invalid("A run above another holds no edges"));
+                    };
+                    let Some(last) = edges.pop() else {
+                        return Err(invalid("A run above another holds no edges"));
+                    };
+                    let lower = self.items_of(&last).await?;
+                    let inner = self.join(lower, right).await?;
+                    edges.extend(self.cut(inner, last.root.height).await?);
+                    Ok(Run { items: Items::Edges(edges), held })
                 }
-                (Items::Edges(left), Items::Edges(right)) => {
-                    Items::Edges(split_step::join_runs(left, right, MAX_FANOUT))
-                }
-                (Items::Rows(rows), Items::Edges(edges)) | (Items::Edges(edges), Items::Rows(rows))
-                    if rows.is_empty() || edges.is_empty() =>
-                {
-                    if rows.is_empty() { Items::Edges(edges) } else { Items::Rows(rows) }
-                }
-                _ => return Err(invalid("Runs of different heights are joined")),
-            };
-            Ok(Run { items, held })
+            }
         })
     }
 
-    /// The root over `run`, the rewritten content of the old root: a root left with one child is that child (as far
-    /// down as a page holds one), and a run wider than a page grows levels above it.
+    /// The root over `run`, the rewritten content of the old root (`split_step::top`): no item is no tree, one edge
+    /// is a page cut below a root and stands as the root, and anything else is cut and lifted until one page is left.
     async fn root(&mut self, run: Run) -> Result<Option<Edge>> {
-        let Run { mut items, mut held } = run;
-        loop {
-            match items {
-                Items::Edges(mut edges) if edges.len() == 1 => {
-                    let only = edges.remove(0);
-                    let lower = self.items_of(&only).await?;
-                    if !matches!(&lower.items, Items::Edges(below) if below.len() == 1) {
-                        return Ok(Some(only));
-                    }
-                    items = lower.items;
-                    held.extend(lower.held);
+        match split_step::top(&run.shape()) {
+            split_step::Top::Empty => Ok(None),
+            split_step::Top::Edge => match run.items {
+                Items::Edges(mut edges) => Ok(edges.pop()),
+                Items::Rows(_) => Err(invalid("A run of rows is no edge")),
+            },
+            split_step::Top::Pages => {
+                let mut edges = self.publish(run).await?;
+                while edges.len() > 1 {
+                    edges = self.publish(Run::new(Items::Edges(edges), None)).await?;
                 }
-                other => {
-                    items = other;
-                    break;
-                }
+                Ok(edges.pop())
             }
         }
-        let mut edges = self.cut(Run { items, held }).await?;
-        while edges.len() > 1 {
-            edges = self.cut(Run::new(Items::Edges(edges), None)).await?;
-        }
-        Ok(edges.pop())
     }
 
     fn merge_leaf(
@@ -293,9 +315,10 @@ impl Writer<'_> {
         Ok((merge(rows, edits), scratch))
     }
 
-    /// What `root`'s page holds after `edits`, uncut. In a branch every touched child is rewritten, and a child's run
-    /// shorter than half a page is joined with the next sibling's run (or, for the last child, the one before it)
-    /// before it is cut, so every page it publishes holds at least half a page (`split_step::under_half`).
+    /// What `root`'s page holds after `edits`, uncut: its run at its own level, or, when everything under it is less
+    /// than half a page, that short run at a lower level, for the parent to graft. In a branch every touched child is
+    /// rewritten and placed by `split_step::placement`: a full run is cut, and a short one is carried into the next
+    /// sibling's run, joined with the page before it when it is the last, or handed up when it is all there is.
     fn rewrite<'a>(
         &'a mut self,
         root: &'a RootRef,
@@ -330,21 +353,27 @@ impl Writer<'_> {
                 } else {
                     self.rewrite(&child.root, Some(&child), touching).await?
                 };
-                let mut run = match carry.take() {
+                let run = match carry.take() {
                     Some(short) => self.join(short, run).await?,
                     None => run,
                 };
-                if run.short() {
-                    if children.peek().is_some() {
-                        carry = Some(run);
-                        continue;
-                    }
-                    if let Some(left) = out.pop() {
+                let height = child.root.height;
+                let (shape, max) = (run.shape(), run.max());
+                let (next, left) = (children.peek().is_some(), !out.is_empty());
+                match split_step::placement(&shape, usize::from(height), max, next, left) {
+                    split_step::Placement::Skip => {}
+                    split_step::Placement::Cut => out.extend(self.cut(run, height).await?),
+                    split_step::Placement::Carry => carry = Some(run),
+                    split_step::Placement::JoinLeft => {
+                        let Some(left) = out.pop() else {
+                            return Err(invalid("A short run has no page before it"));
+                        };
                         let left = self.items_of(&left).await?;
-                        run = self.join(left, run).await?;
+                        let run = self.join(left, run).await?;
+                        out.extend(self.cut(run, height).await?);
                     }
+                    split_step::Placement::Return => return Ok(run),
                 }
-                out.extend(self.cut(run).await?);
             }
             Ok(Run::new(Items::Edges(out), charge))
         })
