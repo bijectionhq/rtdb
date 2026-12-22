@@ -3844,3 +3844,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   By reading: that an owner's record precedes the root that drops its objects and stays open while a member reads one of them; that a restore reads the birth root only while the database has published none; that the owner outlives the leaf.
   Not measured: once its pages are gone, a birth catalog filters nothing. Each candidate of a parent with 1,000 rooted branches then costs up to 1,000 member projections and at least 1,000 root walks, and the pass caches the names of 16 roots. A pass with 100 candidates walks about 100,000 roots, where a birth catalog that all branches share needed one walk for each object that they do not share.
   Open: an attempt that was admitted and stalls past the deadline of its fork edge can store its birth object after the parent let the files go, because until then the child has no root and only the edge keeps them.
+- proof(log): the signatures of a commit proof say the truth of the log, derived from Logkeeper's contracts.
+  Nothing was compiled or proved.
+  Owes the Lean build of `RTDB.Log.CommitEvidence` (its `Faithful` changed) and of the new `RTDB.Log.SignedCommits` against the Logkeeper pin of `verification/rtdb/lakefile.lean`.

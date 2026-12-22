@@ -1,9 +1,8 @@
 //! What a caller may conclude from the signed statements beside an answer.
 //!
 //! The statements passed here already verified: a tip under its segment's certified writer, a claim under a pool signer the
-//! caller holds. Verus area `answer_evidence` proves each decision. Lean `RTDB.Log.CommitEvidence.shown_in_journal`
-//! places a cut that [`reaches`] calls committed in the journal, from the premise that a certified writer signs no commit
-//! above what it observed.
+//! caller holds. Verus area `answer_evidence` proves each decision. Lean `RTDB.Log.SignedCommits.shown_in_journal`
+//! places a cut that [`reaches`] calls committed in the journal, given that a certified writer runs Logkeeper's code.
 
 #![allow(unexpected_cfgs)]
 

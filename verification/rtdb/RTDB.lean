@@ -178,6 +178,7 @@ import RTDB.Log.MessagePosition
 import RTDB.Log.PacketCover
 import RTDB.Log.Settle
 import RTDB.Log.CommitEvidence
+import RTDB.Log.SignedCommits
 import RTDB.Reclaim
 import RTDB.Reclaim.Compaction
 import RTDB.Reclaim.LinkReference

@@ -12,11 +12,11 @@ commit at or above it, or when the writer of the segment that continues `S` from
 own first record, or when a quorum's votes hold the batch. `Claims.shown` is that answer as the function's Verus contract
 gives it.
 
-`Faithful` is the whole trusted statement: a certified writer signs no commit above what it observed, a segment that is
-installed under a genesis naming the end of `S` was installed over that sealed end, and the votes come from a quorum of `S`
-that admitted appends through the end they show. Logkeeper's `HeldVotes::check` answers the last from keeper signatures. A
-proof that carries votes needs no word of a writer (`votes_need_no_writer`). In the other two cases a certified writer that
-signs a false commit is outside this law.
+`Faithful` is what the law asks of the signatures: a commit that the writer of `S` signed lies in the sealed log of `S` or a
+quorum admitted it, a segment whose writer signed a commit of its own continues `S` from its sealed end, and the votes come
+from a quorum of `S` that admitted appends through the end they show. `RTDB.Log.SignedCommits.faithful` derives all three
+from Logkeeper's contracts, given that a certified writer runs Logkeeper's code. A proof that carries votes needs nothing of
+a writer (`votes_need_no_writer`).
 
 The law places the position in the journal. That the record there is the one the seal signs is the frame evidence's
 (`RTDB.Log.FrameCommitment`).
@@ -41,53 +41,42 @@ def Claims.shown (claims : Claims) (position : Nat) : Prop :=
 
 variable {W R D X : Type} {H : ChainHash D R} {d0 : D} {a : Sys Nat W R X}
 
-/-- What certified writers owe the statements they sign, and what a round of votes that verifies shows. -/
+/-- What the signatures say of the log. `RTDB.Log.SignedCommits.faithful` derives it from Logkeeper's contracts. -/
 structure Faithful (a : Sys Nat W R X) (S : Nat) (claims : Claims) : Prop where
-  own : ∀ c, c ∈ claims.commits → c ≤ a.wcommit S
-  next : ∀ T base commit, claims.next = some (T, base, commit) →
-    commit ≤ a.wcommit T ∧ ((∃ t, a.installed T = some t) → ∃ sr, a.sealed S = some sr ∧ base = sr.E + 1)
+  own : ∀ c, c ∈ claims.commits → (∀ g, a.gen S = some g → g.base ≤ c) →
+    (∃ sr, a.sealed S = some sr ∧ c ≤ sr.E) ∨ ((∃ t, a.installed S = some t) ∧ Committed a S c)
+  next : ∀ T base commit, claims.next = some (T, base, commit) → base ≤ commit →
+    ∃ sr, a.sealed S = some sr ∧ base = sr.E + 1
   votes : ∀ last, claims.held = some last → (∃ t, a.installed S = some t) ∧ Committed a S last
-
-private theorem observed (inv : Inv a) {S p : Nat} (positive : 0 < p) (claim : p ≤ a.wcommit S) :
-    (∃ t, a.installed S = some t) ∧ Committed a S p := by
-  rcases inv.wcommit_src S with none | ⟨f, member, segment, position⟩
-  · omega
-  · subst segment
-    obtain ⟨_, t, _, installed, _⟩ := inv.facts_ok f member
-    obtain ⟨g, gen, votes, quorum, accepted⟩ := inv.fact_committed member
-    exact ⟨⟨t, installed⟩, g, gen, votes, quorum, fun k present vote =>
-      Nat.le_trans claim (Nat.le_trans (Nat.le_of_eq position.symm) (accepted k present vote))⟩
-
-/-- A position that signatures show committed is in the journal, unless its segment ended in a declared loss below it. -/
-theorem shown_in_journal (inj : ChainInjective H) (reach : Reachable H d0 a) {S p : Nat} {claims : Claims}
-    (faithful : Faithful a S claims) (positive : 0 < p) (shown : claims.shown p) :
-    p ≤ (journal a).head ∨
-      ∃ loss, a.lost S = some loss ∧ (journal a).head = loss.through ∧ loss.through < p := by
-  have inv := reachable_inv inj reach
-  rcases shown with ⟨c, member, reaches⟩ | ⟨T, base, commit, next, past, reaches⟩ | ⟨last, held, reaches⟩
-  · obtain ⟨⟨t, installed⟩, committed⟩ := observed inv positive (Nat.le_trans reaches (faithful.own c member))
-    exact journal_committed inj reach installed committed
-  · obtain ⟨claimed, names⟩ := faithful.next T base commit next
-    have ready : 0 < base := Nat.lt_of_le_of_lt (Nat.zero_le p) past
-    obtain ⟨sr, sealedAt, ends⟩ := names (observed inv ready (Nat.le_trans reaches claimed)).1
-    have within : p ≤ sr.E := by omega
-    exact .inl ((journal_head_iff inv p).mpr (.inl (Nat.le_trans within (inv.history_agree sealedAt).2)))
-  · obtain ⟨⟨t, installed⟩, g, gen, votes, quorum, accepted⟩ := faithful.votes last held
-    exact journal_committed inj reach installed
-      ⟨g, gen, votes, quorum, fun k present vote => Nat.le_trans reaches (accepted k present vote)⟩
 
 /-- Votes alone place a position in the journal: nothing is asked of any writer's signed commit. -/
 theorem votes_need_no_writer (inj : ChainInjective H) (reach : Reachable H d0 a) {S p t last : Nat}
-    (installed : a.installed S = some t) (votes : Committed a S last) (positive : 0 < p) (within : p ≤ last) :
+    (installed : a.installed S = some t) (votes : Committed a S last) (within : p ≤ last) :
     p ≤ (journal a).head ∨
-      ∃ loss, a.lost S = some loss ∧ (journal a).head = loss.through ∧ loss.through < p :=
-  shown_in_journal inj reach (claims := ⟨[], none, some last⟩)
-    { own := fun _ member => by simp at member
-      next := fun _ _ _ next => by simp at next
-      votes := fun other held => by
-        have same : last = other := by simpa using held
-        exact same ▸ ⟨⟨t, installed⟩, votes⟩ }
-    positive (.inr (.inr ⟨last, rfl, within⟩))
+      ∃ loss, a.lost S = some loss ∧ (journal a).head = loss.through ∧ loss.through < p := by
+  obtain ⟨g, gen, voters, quorum, accepted⟩ := votes
+  exact journal_committed inj reach installed
+    ⟨g, gen, voters, quorum, fun k present vote => Nat.le_trans within (accepted k present vote)⟩
+
+/-- A position that signatures show committed is in the journal, unless its segment ended in a declared loss below it.
+`above` says that the position is one of the segment's own. Every seal that production reads gives it: `VerifiedSeal::checked`
+ensures that the batch fits the segment's range. -/
+theorem shown_in_journal (inj : ChainInjective H) (reach : Reachable H d0 a) {S p : Nat} {claims : Claims}
+    (faithful : Faithful a S claims) (above : ∀ g, a.gen S = some g → g.base ≤ p) (shown : claims.shown p) :
+    p ≤ (journal a).head ∨
+      ∃ loss, a.lost S = some loss ∧ (journal a).head = loss.through ∧ loss.through < p := by
+  have inv := reachable_inv inj reach
+  have ended : ∀ sr, a.sealed S = some sr → p ≤ sr.E → p ≤ (journal a).head := fun sr sealedAt within =>
+    (journal_head_iff inv p).mpr (.inl (Nat.le_trans within (inv.history_agree sealedAt).2))
+  rcases shown with ⟨c, member, reaches⟩ | ⟨T, base, commit, next, past, reaches⟩ | ⟨last, held, reaches⟩
+  · rcases faithful.own c member (fun g gen => Nat.le_trans (above g gen) reaches) with
+      ⟨sr, sealedAt, within⟩ | ⟨⟨t, installed⟩, committed⟩
+    · exact .inl (ended sr sealedAt (Nat.le_trans reaches within))
+    · exact votes_need_no_writer inj reach installed committed reaches
+  · obtain ⟨sr, sealedAt, ends⟩ := faithful.next T base commit next reaches
+    exact .inl (ended sr sealedAt (by omega))
+  · obtain ⟨⟨t, installed⟩, votes⟩ := faithful.votes last held
+    exact votes_need_no_writer inj reach installed votes reaches
 
 /-- What the production `attests` answers for a frame whose decision commitment no longer opens: nothing when the header
 commits to no decision, else whether signatures show the frame committed. -/

@@ -1,8 +1,9 @@
 //! What signatures say about a batch's commit, and what a reply that states a decision may claim from it.
 //!
 //! The seals passed here already verified under their segment's writer key. That the key belongs to a certified writer is
-//! the caller's check, and that such a writer signs only commits it observed is the premise of
-//! `RTDB.Log.CommitEvidence.shown_in_journal`. A round of keeper votes needs no such premise: `HeldVotes::check` answered it.
+//! the caller's check. That such a writer signs only a commit that it counted is Logkeeper's contract, and Lean
+//! `RTDB.Log.SignedCommits.shown_in_journal` puts the position in the journal by it. Keeper votes need nothing of a writer:
+//! `HeldVotes::check` answered for them.
 
 #![allow(unexpected_cfgs)]
 
