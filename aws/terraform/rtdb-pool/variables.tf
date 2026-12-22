@@ -27,6 +27,12 @@ variable "cell" {
     node_configuration_secret  = optional(string)
     grants                     = object({ node = string, worker = string, follower = string, node_disposal = string, recovery_node = optional(string, "[]") })
     client_hostname            = string
+    metrics = optional(object({
+      image            = string
+      region           = string
+      remote_write_url = string
+      workspace_arn    = string
+    }))
   })
 }
 

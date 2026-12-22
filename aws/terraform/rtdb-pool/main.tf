@@ -183,6 +183,32 @@ locals {
     }
   }
 
+  # The metrics agent beside each process (README, "Metrics"): a Prometheus in agent mode that takes the process's OTLP
+  # on loopback and sends it to the cell's workspace. The process never waits for it. The agent has its own memory, in
+  # a task made larger by the smallest step that Fargate offers at the task's CPU, and at most a small share of a busy CPU.
+  # It promotes the resource attributes that RTDB's alert rules group by (monitoring/prometheus.yml).
+  agent = {
+    port   = 9090
+    cpu    = 64
+    memory = 512
+    config = var.cell.metrics == null ? null : jsonencode({
+      otlp = {
+        translation_strategy        = "UnderscoreEscapingWithSuffixes"
+        promote_resource_attributes = ["rtdb.role", "rtdb.cell", "rtdb.pool", "rtdb.node.id"]
+      }
+      remote_write = [{ url = var.cell.metrics.remote_write_url, sigv4 = { region = var.cell.metrics.region } }]
+    })
+  }
+  task_memory = { for role, unit in local.units : role => unit.size.memory + (
+    var.cell.metrics == null ? 0 : unit.size.cpu >= 16384 ? 8192 : unit.size.cpu >= 8192 ? 4096 : 1024
+  ) }
+  metrics_modules = var.cell.metrics == null ? null : <<-YAML
+    modules:
+      - !Otlp
+        endpoint: http://[::1]:${local.agent.port}/api/v1/otlp/v1/metrics
+        interval: PT1M
+  YAML
+
   # ECS secrets are resolved by the pool's account-local node execution role.
   secrets = {
     node     = local.node_configuration_secret == null ? {} : { RTDB_ENGINE = local.node_configuration_secret }
@@ -214,7 +240,7 @@ resource "aws_ecs_task_definition" "unit" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = each.value.size.cpu
-  memory                   = each.value.size.memory
+  memory                   = local.task_memory[each.key]
   task_role_arn            = aws_iam_role.unit[each.key].arn
   execution_role_arn       = local.member ? aws_iam_role.member_execution[each.key].arn : var.cell.execution_roles[each.key]
   # Leave room for the image and scratch I/O outside the disk cache.
@@ -225,7 +251,7 @@ resource "aws_ecs_task_definition" "unit" {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
   }
-  container_definitions = jsonencode([{
+  container_definitions = jsonencode(concat([merge({
     name       = "rtdb"
     image      = var.image
     essential  = true
@@ -239,6 +265,7 @@ resource "aws_ecs_task_definition" "unit" {
         RTDB_DEPLOYMENT = var.cell.deployment
         RTDB_PROCESS    = local.process[each.key]
         RTDB_ZONES      = local.member ? jsonencode(local.zone_names) : null
+        RTDB_MODULES    = local.metrics_modules
       },
       local.environment[each.key],
     ) : { name = name, value = value } if value != null]
@@ -251,7 +278,38 @@ resource "aws_ecs_task_definition" "unit" {
       awslogs-region        = var.cell.region
       awslogs-stream-prefix = "${var.pool}-${each.key}"
     } }
-  }])
+    }, {
+    # Beside an agent, the process keeps the memory that it has without one.
+    for name, value in { cpu = each.value.size.cpu - local.agent.cpu, memory = each.value.size.memory } :
+    name => value if var.cell.metrics != null
+    })], [for metrics in var.cell.metrics == null ? [] : [var.cell.metrics] : {
+    name       = "metrics"
+    image      = metrics.image
+    essential  = false
+    cpu        = local.agent.cpu
+    memory     = local.agent.memory
+    entryPoint = ["/bin/sh", "-ec"]
+    command = [<<-SH
+      printf '%s' "$AGENT_CONFIG" > /prometheus/agent.json
+      exec /bin/prometheus --agent --config.file=/prometheus/agent.json --storage.agent.path=/prometheus/agent \
+        --storage.agent.wal-truncate-frequency=5m --storage.agent.retention.min-time=1m --storage.agent.retention.max-time=30m \
+        --web.enable-otlp-receiver --web.listen-address='[::1]:${local.agent.port}' --log.level=warn
+    SH
+    ]
+    environment = [
+      { name = "AGENT_CONFIG", value = local.agent.config },
+      { name = "AWS_REGION", value = metrics.region },
+      { name = "GOMAXPROCS", value = "1" },
+      { name = "GOMEMLIMIT", value = "400MiB" },
+    ]
+    restartPolicy   = { enabled = true, restartAttemptPeriod = 60 }
+    linuxParameters = { capabilities = { drop = ["ALL"] } }
+    logConfiguration = { logDriver = "awslogs", options = {
+      awslogs-group         = aws_cloudwatch_log_group.unit[each.key].name
+      awslogs-region        = var.cell.region
+      awslogs-stream-prefix = "${var.pool}-${each.key}"
+    } }
+  }]))
   lifecycle {
     precondition {
       condition     = data.aws_region.current.region == var.cell.region
@@ -340,6 +398,7 @@ resource "aws_ecs_service" "unit" {
     aws_iam_role_policy.node_disposal,
     aws_iam_role_policy.recovery_node,
     aws_iam_role_policy.follower_pool,
+    aws_iam_role_policy.metrics,
   ]
   tags = var.tags
 }

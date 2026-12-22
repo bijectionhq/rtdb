@@ -453,6 +453,36 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
   }
 }
 
+run "a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it" {
+  command = apply
+  variables {
+    cell = merge(var.cell, { metrics = {
+      image            = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/prometheus@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      region           = "eu-north-1"
+      remote_write_url = "https://aps-workspaces.eu-north-1.amazonaws.com/workspaces/ws-1/api/v1/remote_write"
+      workspace_arn    = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-1"
+    } })
+  }
+  assert {
+    condition = alltrue([for role, task in aws_ecs_task_definition.unit : (
+      jsondecode(task.container_definitions)[0].essential &&
+      !contains(keys(jsondecode(task.container_definitions)[0]), "dependsOn") &&
+      !jsondecode(task.container_definitions)[1].essential &&
+      jsondecode(task.container_definitions)[0].memory + jsondecode(task.container_definitions)[1].memory <= tonumber(task.memory) &&
+      jsondecode(task.container_definitions)[0].cpu + jsondecode(task.container_definitions)[1].cpu <= tonumber(task.cpu)
+    )])
+    error_message = "The agent is not essential, no process waits for it, and both containers fit their limits in the task."
+  }
+  assert {
+    condition = alltrue([for role in ["node", "worker", "follower"] : (
+      jsondecode(aws_ecs_task_definition.unit[role].container_definitions)[0].memory == jsondecode(file("pool-classes.json")).classes.installation[role == "follower" ? "followers" : role].memory &&
+      strcontains(aws_ecs_task_definition.unit[role].container_definitions, "http://[::1]:9090/api/v1/otlp/v1/metrics") &&
+      jsondecode(aws_iam_role_policy.metrics[role].policy).Statement[0].Resource == var.cell.metrics.workspace_arn
+    )])
+    error_message = "Each process keeps its class's memory, exports to its own agent, and may write to the cell's workspace only."
+  }
+}
+
 run "a_pool_given_no_limits_or_sizing_takes_its_classs_published_defaults" {
   command = apply
   variables {

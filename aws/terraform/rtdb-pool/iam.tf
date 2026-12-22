@@ -177,6 +177,18 @@ resource "aws_iam_role_policy" "worker_pool" {
   })
 }
 
+# The agent beside each process writes samples to the cell's workspace, and reads nothing in it. A member account's
+# roles also need the workspace's own resource policy to admit them.
+resource "aws_iam_role_policy" "metrics" {
+  for_each = var.cell.metrics == null ? {} : local.units
+  name     = "rtdb-metrics"
+  role     = aws_iam_role.unit[each.key].id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Sid = "SendMetrics", Effect = "Allow", Action = "aps:RemoteWrite", Resource = var.cell.metrics.workspace_arn }]
+  })
+}
+
 resource "aws_iam_role_policy" "node_disposal" {
   name   = "rtdb-node-disposal"
   role   = aws_iam_role.unit["node"].id

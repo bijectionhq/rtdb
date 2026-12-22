@@ -4126,3 +4126,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `due_marker` (and controls), `cargo test -p rtdb-cell-due`, shell `s3e-typed-refusals`. Not compiled.
 - fix(cell): a suspension and a resume take the dues under the turn that seals, after the version they replace, so a restore by another process cannot leave them older. Nothing was compiled or run.
   Owes the build and tests of `rtdb-cell` (new: `a_restore_during_the_wait_for_the_turn_changes_the_dues_that_an_act_seals`; one call in `logical_census/tests.rs` named an epoch where a `ResumeTarget` belongs and did not compile), and the gate `hold-private-rewind` with three changed mutants.
+- feat(aws, monitoring): a metrics agent beside each pool process sends its series to the cell's Prometheus workspace (`pool_contract.metrics`, `rtdb-pool`), the new alert `RtdbPoolSilent`, and the region alerts group by `rtdb_cell`, the label that exists. Nothing was planned, applied or run.
+  Owes the Terraform validation and tests of `rtdb-cell`, `rtdb-cell/keeper-fleet` and `rtdb-pool` (new: `a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it`), and `promtool check rules` over `monitoring/rtdb-alerts.yml`.
+  Owes one Fargate task with the agent: that it accepts OTLP on `[::1]`, signs with the task role and starts again after a kill, and that RTDB goes on without it.

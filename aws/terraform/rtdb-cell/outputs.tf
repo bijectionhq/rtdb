@@ -11,7 +11,8 @@ output "pool_contract" {
     `domain_storage` the engine's `domainStorage` timings; `configured_access` the cell's one access policy, which
     every pool's nodes take as their engine `authn` and Control records; `node_configuration_secret` the optional node
     engine settings other than `authn`; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal, and a partner Cell's designated recovery node's `recovery_node`);
-    `client_hostname` the name under which clients reach pool `p` as `p.<client_hostname>`.
+    `client_hostname` the name under which clients reach pool `p` as `p.<client_hostname>`; `metrics` the workspace of
+    `keepers.metrics` and the agent image, for the agent beside each pool process, null when it is unset.
   EOT
   value = {
     name                       = var.name
@@ -56,6 +57,12 @@ output "pool_contract" {
       recovery_node = jsonencode(local.recovery_node_statements)
     }
     client_hostname = var.ingress.dns.hostname
+    metrics = var.keepers.metrics == null ? null : {
+      image            = module.keepers.metrics.image
+      region           = module.keepers.metrics.region
+      remote_write_url = module.keepers.metrics.remote_write_url
+      workspace_arn    = var.keepers.metrics.workspace_arn
+    }
   }
   depends_on = [
     aws_ram_principal_association.member_ou,

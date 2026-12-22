@@ -86,6 +86,24 @@ It certifies `.follower` as a follower and `.analytical` as an analytical reader
 Any other role name is refused, and a keeper takes no write under a certificate that does not say `writer`.
 A follower's `process` section names no role: a process runs only as its certificate names it, so a follower certificate starts only a follower, and a node's or worker's certificate never starts one.
 
+[[metrics]]
+=== Metrics
+
+If the cell sets `keepers.metrics`, `cell.metrics` names its Prometheus workspace and the agent image, and each task of the pool runs that image as a second container, `metrics`.
+RTDB sends its series to the agent on loopback once a minute, and the agent sends them to the workspace over HTTPS with the task role, which may write there and read nothing.
+Without `cell.metrics` a task has no agent, and the series reach CloudWatch only.
+
+* The container is not essential, so its end does not stop the task, and ECS starts it again if it ran for a minute.
+RTDB never waits for it: a failed export is counted in `rtdb.metrics.otlp.errors` and logged.
+* The task is larger by the smallest step that Fargate offers at its CPU, 1 GiB up to 4 vCPU. `node.memory` stays the memory of RTDB, and Fargate must offer the sum.
+The agent may use 512 MiB, and at most about a thirtieth of a busy node's CPU.
+* *A task does not start if ECS cannot pull the agent image.* Keep that image as long as the RTDB image, for Linux ARM64, with a shell in it, and let the execution roles of member accounts pull it.
+* A member account also needs the workspace's resource policy to admit `aps:RemoteWrite` from its task roles.
+* An engine secret must state no `modules`, because the launcher adds that section.
+* The agent stops with the first `SIGTERM`, so what a node counts while it drains is in CloudWatch and in its log only.
+
+Load link:../../../monitoring/rtdb-alerts.yml[RTDB's rules] in the workspace.
+
 [[followers]]
 === Read followers scale on their pool's read demand
 

@@ -41,3 +41,8 @@ output "ca_certificate" {
   description = "PEM trust bundle of the cell CA."
   value       = var.issuer.cell_ca_pem
 }
+
+output "metrics" {
+  description = "The agent image, the workspace's region and its remote write URL, or null without `metrics`."
+  value       = local.metrics
+}

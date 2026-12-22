@@ -55,6 +55,13 @@ No rule here covers a keeper whose instance stays retained after a refused termi
 Set `keepers.retained_alarm_topic_arn` for that alarm, as link:../aws/terraform/rtdb-cell/README.adoc#_keepers[the cell module] says.
 The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at 74021c74. Change them there and copy them again.
 
+== Metrics of a cloud pool
+
+With `keepers.metrics` set, each node, worker and follower of the cell sends its series to the same workspace, through link:../aws/terraform/rtdb-pool/README.adoc#metrics[an agent in its task].
+`RtdbPoolSilent` fires if all nodes or all workers of a pool stop sending. It also fires for up to an hour after a pool was removed on purpose.
+No rule tells that one task of several is silent, because a task that scaling ended looks the same.
+The process also counts in CloudWatch what its agent did not take, as `rtdb.metrics.otlp.errors.count`.
+
 == Process probes
 
 Set the optional `probe` field under the process role, for example `probe: '[::1]:8081'` under `process.node`.

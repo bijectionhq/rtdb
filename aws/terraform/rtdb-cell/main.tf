@@ -80,7 +80,8 @@ locals {
   # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor to a private directory, then the configuration document:
   # the deployment, the process section with the task's address and zone filled in, and the engine settings indented
   # under the process section's `engine`, followed by the node's `authn` section from the cell's one access policy
-  # (`RTDB_AUTHN`); engine settings that also state `authn` repeat the key, and the process refuses the document. Every process of the cell, the pools' included, runs it.
+  # (`RTDB_AUTHN`) and the `modules` section of a pool that sends its metrics to the cell's workspace (`RTDB_MODULES`).
+  # Engine settings that also state one of these repeat the key, and the process refuses the document. Every process of the cell, the pools' included, runs it.
   s3_primary = "s3.${local.region}.${local.aws_suffix}"
   s3_replica = "s3.${var.recovery_region}.${local.aws_suffix}"
   # The designated recovery node's serving-region recovery bucket, and a partner Cell's source buckets and its
@@ -126,7 +127,7 @@ locals {
     {
       printf '%s\n' "$RTDB_DEPLOYMENT"
       printf '%s\n' "$RTDB_PROCESS" | sed -e "s/@ADVERTISE_HOST@/$address/" -e "s/@ZONE@/$zone/"
-      if [ -n "$${RTDB_ENGINE:-}$${RTDB_AUTHN:-}" ]; then
+      if [ -n "$${RTDB_ENGINE:-}$${RTDB_AUTHN:-}$${RTDB_MODULES:-}" ]; then
         printf '    engine:\n'
       fi
       if [ -n "$${RTDB_ENGINE:-}" ]; then
@@ -135,8 +136,11 @@ locals {
       if [ -n "$${RTDB_AUTHN:-}" ]; then
         printf '%s\n' "$RTDB_AUTHN" | sed 's/^/      /'
       fi
+      if [ -n "$${RTDB_MODULES:-}" ]; then
+        printf '%s\n' "$RTDB_MODULES" | sed 's/^/      /'
+      fi
     } > config.yaml
-    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE RTDB_AUTHN
+    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE RTDB_AUTHN RTDB_MODULES
     exec /usr/local/bin/rtdb run --config "$PWD/config.yaml"
   SH
 

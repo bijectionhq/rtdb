@@ -5,6 +5,14 @@ groups:
         expr: absent_over_time(rtdb_allocator_root_memory_limit_bytes{job="rtdb"}[5m])
         annotations:
           summary: No RTDB memory budget samples arrived in the last five minutes
+      - alert: RtdbPoolSilent
+        # Tasks come and go with scaling, so the rule asks for each pool's nodes and workers, not for one task. Followers may be none.
+        expr: |
+          group by (rtdb_cell, rtdb_pool, rtdb_role) (last_over_time(rtdb_allocator_root_memory_limit_bytes{job="rtdb", rtdb_role=~"node|worker"}[1h]))
+          unless group by (rtdb_cell, rtdb_pool, rtdb_role) (rtdb_allocator_root_memory_limit_bytes{job="rtdb"})
+        for: 5m
+        annotations:
+          summary: No node, or no worker, of a pool that sent metrics in the last hour sends any now
       - alert: RtdbMemoryBudgetNearLimit
         expr: rtdb_allocator_root_memory_allocated_bytes{job="rtdb"} / rtdb_allocator_root_memory_limit_bytes{job="rtdb"} > 0.9
         for: 10m
@@ -112,12 +120,12 @@ groups:
           summary: An erase ledger lost an entry or its masking mark, so an erase can be owed that nothing names, and the files its jobs claimed are kept until an operator acts
       - alert: RtdbRegionCoverageStale
         # In a cell that ships recovery images. Compare the age with three shipping periods if yours exceeds ten minutes.
-        expr: time() - max by (cell) (rtdb_region_covered_timestamp_seconds{job="rtdb"}) > 1800
+        expr: time() - max by (rtdb_cell) (rtdb_region_covered_timestamp_seconds{job="rtdb"}) > 1800
         for: 10m
         annotations:
           summary: The newest recovery image is more than 30 minutes old, so a region loss would cost every commit since
       - alert: RtdbRegionUncovered
-        expr: max by (cell) (rtdb_region_uncovered_commits{job="rtdb"}) > 0 unless on (cell) rtdb_region_covered_timestamp_seconds{job="rtdb"}
+        expr: max by (rtdb_cell) (rtdb_region_uncovered_commits{job="rtdb"}) > 0 unless on (rtdb_cell) rtdb_region_covered_timestamp_seconds{job="rtdb"}
         for: 30m
         annotations:
           summary: The cell ships recovery images but has no valid certified cut, so a region loss would cost every commit

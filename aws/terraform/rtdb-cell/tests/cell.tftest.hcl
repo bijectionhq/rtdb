@@ -850,6 +850,25 @@ run "the_cell_composes_logkeeper_by_zone" {
   }
 }
 
+run "every_pool_takes_the_keepers_metrics_workspace" {
+  command = apply
+  variables {
+    keepers = merge(var.keepers, { metrics = {
+      workspace_arn         = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-11111111"
+      image_repository_name = "prometheus"
+      image_digest          = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    } })
+  }
+  assert {
+    condition = (
+      output.pool_contract.metrics.workspace_arn == var.keepers.metrics.workspace_arn &&
+      endswith(output.pool_contract.metrics.image, "prometheus@${var.keepers.metrics.image_digest}") &&
+      strcontains(output.pool_contract.metrics.remote_write_url, "/workspaces/ws-11111111/api/v1/remote_write")
+    )
+    error_message = "The pools send to the keepers' workspace with the same agent image."
+  }
+}
+
 run "the_cell_refuses_fewer_than_three_keeper_zones" {
   command = plan
   variables {
