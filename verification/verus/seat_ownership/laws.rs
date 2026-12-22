@@ -6,7 +6,7 @@
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
-use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_can_land, loss_route, loss_waits_fit, move_step, stand};
+use crate::succession::{Landing, LossCall, LossRecord, LostHead, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_call, loss_can_land, loss_route, loss_waits_fit, move_step, stand};
 use vstd::prelude::*;
 
 verus! {
@@ -212,6 +212,25 @@ pub fn a_loss_ends_no_parked_or_ended_head(stage: Stage, covered: bool, onward: 
 {
     let route = loss_route(stage, covered, onward, declared);
     assert(!(route is Declare));
+}
+
+// Whoever holds a recorded plan sends exactly that plan, and acts only while the head is at the recorded version.
+pub fn a_loss_acts_only_with_its_recorded_plan(successor: u128, version: u64, found: u64)
+    requires found != version,
+{
+    let planned = LossRecord::Planned { successor, version };
+    let sent = loss_call(planned, LostHead::Unread);
+    assert(sent == LossCall::Dispatch { successor, version });
+    let later = loss_call(planned, LostHead::Open { version: found });
+    assert(later is Superseded);
+}
+
+// An End that names another successor, or another order, is no answer to this call.
+pub fn another_loss_never_answers_the_call(successor: u128, version: u64, named: u128, same_order: bool)
+    requires named != successor || !same_order,
+{
+    let judged = loss_call(LossRecord::Planned { successor, version }, LostHead::Lost { successor: named, same_order });
+    assert(!(judged is Answer));
 }
 
 // A successor may not end while the hot head is at the version its loss seal replaces, or while nobody recorded that version.

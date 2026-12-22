@@ -51,6 +51,9 @@
     "proof::succession::ends_unplaced": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_reachable_or_unmarked_fork_never_ends_by_itself": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_route": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_call": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::a_loss_acts_only_with_its_recorded_plan": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::another_loss_never_answers_the_call": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_can_land": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_loss_that_can_land_keeps_its_successor": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_waits_fit": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -393,6 +396,40 @@
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
           "function": "loss_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "superseded_loss_acts": {
+      "defect": "A recorded loss acts on a later head than the one its operator declared lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "                if found == version {\n",
+          "replace": "                if found >= version {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "loss_call",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "planned_loss_takes_a_new_successor": {
+      "defect": "A call under a key that already has a plan records another successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            LostHead::Unread => LossCall::Dispatch { successor, version },\n            LostHead::Open { version: found } => {\n",
+          "replace": "            LostHead::Unread => LossCall::Record,\n            LostHead::Open { version: found } => {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "loss_call",
           "category": "postcondition not satisfied"
         }
       ]

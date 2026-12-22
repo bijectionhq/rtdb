@@ -11,6 +11,7 @@ use super::*;
 use crate::decide::LossEvidence;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, IdClaim};
+use crate::lifecycle::succession::{LossCall, LossRecord, LostHead, loss_call};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::seat::SeatKind;
@@ -260,16 +261,13 @@ impl LifecycleActs {
             &original.name == name && original.successor_name == successor_name && original.successor == successor
                 && original.window == window && original.custody_edep == custody_edep && original.evidence == evidence
         };
-        if let Some(outcome) = self.finish_declared_loss(db, version, &current, name, successor, &declared).await? {
+        if let Some(outcome) = self.finish_declared_loss(db, version, &current, name, successor, expected_version, &declared).await? {
             return Ok(outcome);
         }
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
         let source = self.records.require_rebuildable(&self.cell, db).await?;
-        if version != expected_version {
-            return Err(crate::decide::loss_superseded(db, expected_version, version));
-        }
         self.retain_completed_resume(db, &current).await?;
         self.heads.admit_loss(db, version, successor, &evidence).await?;
         self.heads.await_quiet(db).await?;
@@ -306,39 +304,50 @@ impl LifecycleActs {
             {
                 let (found, _, standing) = self.heads.read_standing(db).await?;
                 // A concurrent call under the same retry key can have sealed this very loss.
-                if let Some(outcome) = self.finish_declared_loss(db, found, &standing, name, successor, &declared).await? {
-                    return Ok(outcome);
-                }
+                // What the head says now goes before what this seal met.
+                let refusal = match self.finish_declared_loss(db, found, &standing, name, successor, expected_version, &declared).await {
+                    Ok(Some(outcome)) => return Ok(outcome),
+                    Ok(None) => error,
+                    Err(judged) => judged,
+                };
                 // Ends the successor only if no seal to it can land any more. Otherwise its timer does that later.
                 let _ = self.end_unbound(successor).await;
-                Err(if error.code == rtdb_log::errors::HEAD_MOVED && found != version {
-                    crate::decide::loss_superseded(db, version, found)
-                } else {
-                    error
-                })
+                Err(refusal)
             }
             Err(error) => Err(error),
         }
     }
 
-    /// The outcome of the loss that already ended `db`, when `declared` says that its order is the caller's. Completes the
-    /// records that a crash after the seal left out. `None` when `db` did not end in a loss.
+    /// Judges a call that declares the loss of `db` to `successor` at the head version `planned`, over the `current`
+    /// standing read at `version` ([`loss_call`]). Answers the outcome of the loss that already ended `db`, and completes
+    /// the records that a crash after its seal left out. `None` when the call is to act. `declared` says whether an order
+    /// is the caller's.
     async fn finish_declared_loss(
-        &self, db: Db, version: u64, current: &Standing, name: &DatabaseName, successor: Db,
+        &self, db: Db, version: u64, current: &Standing, name: &DatabaseName, successor: Db, planned: u64,
         declared: &(dyn Fn(&LossOrder) -> bool + Send + Sync),
     ) -> Result<Option<LifecycleOutcome>> {
-        let Standing::Ended(TerminalDecision::Lost { successor: sealed, end_position }) = current else { return Ok(None) };
-        if *sealed != successor.0 {
-            return Err(ended(db));
+        let (head, sealed) = match current {
+            Standing::Ended(TerminalDecision::Lost { successor: named, end_position }) => {
+                let order = if *named == successor.0 { Some(self.heads.selected_loss(db, version).await?) } else { None };
+                (
+                    LostHead::Lost { successor: named.as_u128(), same_order: order.as_ref().is_some_and(|order| declared(order)) },
+                    order.map(|order| (*end_position, order.born)),
+                )
+            }
+            Standing::Ended(_) => (LostHead::Ended, None),
+            Standing::Live { .. } => (LostHead::Open { version }, None),
+        };
+        match (loss_call(LossRecord::Planned { successor: successor.0.as_u128(), version: planned }, head), sealed) {
+            (LossCall::Act, _) => Ok(None),
+            (LossCall::Superseded, _) => Err(crate::decide::loss_superseded(db, planned, version)),
+            (LossCall::Answer, Some((end_position, born))) => {
+                let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
+                let records = succession_records(name, db, successor, &born);
+                self.finish_standing_seal(db, version, end_position, &after, records).await?;
+                Ok(Some(loss_outcome(&self.pool, db, successor, end_position, born)))
+            }
+            _ => Err(ended(db)),
         }
-        let original = self.heads.selected_loss(db, version).await?;
-        if !declared(&original) {
-            return Err(ended(db));
-        }
-        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
-        let records = succession_records(name, db, successor, &original.born);
-        self.finish_standing_seal(db, version, *end_position, &after, records).await?;
-        Ok(Some(loss_outcome(&self.pool, db, successor, *end_position, original.born)))
     }
 
     /// Accepts the history bounded by the held batch `seal` of a quarantined database and clears

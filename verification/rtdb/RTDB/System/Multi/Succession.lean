@@ -88,53 +88,135 @@ def adoption (landing : Landing) (committed : Bool) : Adoption :=
 /-! ## The plan of a declared loss
 
 An operator repeats a declaration under one retry key. `LifecycleDesk::declare_loss` records a plan under the key, and
-every call dispatches the recorded one. The record is created only where none stands, and it lies in the control scope,
-whose receipts have no watermark, so nothing removes it (shell rules `lifecycle-receipts`). `P` is the plan with its
-successor. -/
+`loss_call` decides each call from that record and from the head that the node reads. The record is created only where none
+stands, and it lies in the control scope, whose receipts have no watermark, so nothing removes it (shell rules
+`lifecycle-receipts`). -/
+
+inductive LossRecord where
+  | absent | other | unplanned
+  | planned (successor version : Nat)
+  deriving DecidableEq
+
+inductive LostHead where
+  | unread
+  | open_ (version : Nat)
+  | lost (successor : Nat) (sameOrder : Bool)
+  | ended
+  deriving DecidableEq
+
+inductive LossCall where
+  | record
+  | dispatch (successor version : Nat)
+  | act | answer | superseded | conflict | unsettled | ended
+  deriving DecidableEq
+
+/-- `loss_call`: the one next step of a call. -/
+def lossCall (record : LossRecord) (head : LostHead) : LossCall :=
+  match record with
+  | .absent => .record
+  | .other => .conflict
+  | .unplanned => .unsettled
+  | .planned successor version =>
+    match head with
+    | .unread => .dispatch successor version
+    | .open_ found => if found = version then .act else .superseded
+    | .lost named sameOrder => if named = successor ∧ sameOrder = true then .answer else .ended
+    | .ended => .ended
+
+/-- What a retry key fixes: the successor and the version of the lost head. -/
+structure LossPlan where
+  successor : Nat
+  version : Nat
+  deriving DecidableEq
+
+def LossPlan.held : Option LossPlan → LossRecord
+  | none => .absent
+  | some plan => .planned plan.successor plan.version
 
 /-- One step of any call under the key, in any order between the calls. -/
-inductive PlanStep (P : Type) where
-  /-- Create the record with a plan of the call's own. -/
-  | create (fresh : P)
-  /-- Read the record and dispatch its plan. Without a record nothing is dispatched. -/
+inductive PlanStep where
+  /-- Record a plan of the call's own, if `lossCall` says so. -/
+  | create (fresh : LossPlan)
+  /-- Read the record and send the plan that `lossCall` answers. -/
   | dispatch
 
-/-- The plans that the steps dispatch. -/
-def dispatched {P : Type} : Option P → List (PlanStep P) → List P
+/-- The plans that the steps send to a node. -/
+def dispatched : Option LossPlan → List PlanStep → List LossPlan
   | _, [] => []
-  | recorded, .create fresh :: rest => dispatched (some (recorded.getD fresh)) rest
-  | none, .dispatch :: rest => dispatched none rest
-  | some plan, .dispatch :: rest => plan :: dispatched (some plan) rest
+  | recorded, .create fresh :: rest =>
+    dispatched (if lossCall (LossPlan.held recorded) .unread = .record then some fresh else recorded) rest
+  | recorded, .dispatch :: rest =>
+    match lossCall (LossPlan.held recorded) .unread with
+    | .dispatch successor version => ⟨successor, version⟩ :: dispatched recorded rest
+    | _ => dispatched recorded rest
 
-theorem a_recorded_plan_is_the_only_one {P : Type} {plan : P} {steps : List (PlanStep P)} :
+theorem a_recorded_plan_is_the_only_one {plan : LossPlan} {steps : List PlanStep} :
     ∀ each ∈ dispatched (some plan) steps, each = plan := by
   induction steps with
   | nil => intro each found; cases found
   | cons step rest ih =>
+    intro each found
     cases step with
-    | create fresh => exact ih
+    | create fresh => exact ih each (by simpa [dispatched, LossPlan.held, lossCall] using found)
     | dispatch =>
-      intro each found
-      rcases List.mem_cons.mp found with first | later
+      have found : each = plan ∨ each ∈ dispatched (some plan) rest := by
+        simpa [dispatched, LossPlan.held, lossCall] using found
+      rcases found with first | later
       · exact first
       · exact ih each later
 
 /-- **One key, one successor.** No two dispatches under one retry key carry different plans, however the calls interleave. -/
-theorem one_retry_key_gives_one_successor {P : Type} {steps : List (PlanStep P)} {first second : P}
+theorem one_retry_key_gives_one_successor {steps : List PlanStep} {first second : LossPlan}
     (one : first ∈ dispatched none steps) (two : second ∈ dispatched none steps) : first = second := by
   induction steps with
   | nil => cases one
   | cons step rest ih =>
     cases step with
-    | create fresh => exact (a_recorded_plan_is_the_only_one first one).trans (a_recorded_plan_is_the_only_one second two).symm
-    | dispatch => exact ih one two
+    | create fresh =>
+      have opened : dispatched none (.create fresh :: rest) = dispatched (some fresh) rest := by
+        simp [dispatched, LossPlan.held, lossCall]
+      rw [opened] at one two
+      exact (a_recorded_plan_is_the_only_one first one).trans (a_recorded_plan_is_the_only_one second two).symm
+    | dispatch =>
+      have opened : dispatched none (.dispatch :: rest) = dispatched none rest := by
+        simp [dispatched, LossPlan.held, lossCall]
+      rw [opened] at one two
+      exact ih one two
 
-/-- **Control.** Calls that each dispatch their own plan, as they did without a retry key, name two successors. -/
+/-- A node acts on a plan at the recorded head version alone. -/
+theorem a_loss_acts_only_at_its_recorded_version {plan : LossPlan} {head : LostHead} :
+    lossCall (LossPlan.held (some plan)) head = .act ↔ head = .open_ plan.version := by
+  cases head with
+  | unread => simp [LossPlan.held, lossCall]
+  | open_ found => by_cases same : found = plan.version <;> simp [LossPlan.held, lossCall, same]
+  | lost named sameOrder =>
+    by_cases same : named = plan.successor ∧ sameOrder = true <;> simp [LossPlan.held, lossCall, same]
+  | ended => simp [LossPlan.held, lossCall]
+
+/-- **One key, one answer.** Two calls under one retry key that an End answers were answered with one successor. -/
+theorem answers_under_one_key_name_one_successor {steps : List PlanStep} {first second : LossPlan} {one two : Nat}
+    {here there : Bool}
+    (sent : first ∈ dispatched none steps) (again : second ∈ dispatched none steps)
+    (answered : lossCall (LossPlan.held (some first)) (.lost one here) = .answer)
+    (repeated : lossCall (LossPlan.held (some second)) (.lost two there) = .answer) : one = two := by
+  have same := one_retry_key_gives_one_successor sent again
+  subst same
+  have left : one = first.successor := by
+    by_cases named : one = first.successor
+    · exact named
+    · simp [LossPlan.held, lossCall, named] at answered
+  have right : two = first.successor := by
+    by_cases named : two = first.successor
+    · exact named
+    · simp [LossPlan.held, lossCall, named] at repeated
+  exact left.trans right.symm
+
+/-- **Control.** Calls that each send their own plan, as they did without a retry key, name two successors. -/
 theorem calls_without_a_record_give_two_successors :
-    ∃ first ∈ [PlanStep.create 1, .create 2].filterMap (fun | .create fresh => some fresh | .dispatch => none),
-      ∃ second ∈ [PlanStep.create 1, .create 2].filterMap (fun | .create fresh => some fresh | .dispatch => none),
+    ∃ first ∈ [PlanStep.create ⟨1, 7⟩, .create ⟨2, 7⟩].filterMap (fun | .create fresh => some fresh | .dispatch => none),
+      ∃ second ∈ [PlanStep.create ⟨1, 7⟩, .create ⟨2, 7⟩].filterMap (fun | .create fresh => some fresh | .dispatch => none),
         first ≠ second :=
-  ⟨1, by simp, 2, by simp, by decide⟩
+  ⟨⟨1, 7⟩, by simp, ⟨2, 7⟩, by simp, by decide⟩
 
 /-- `loss_can_land`: whether the seal of a loss can still land on a head at `version`, where it replaces `sealsAt`. -/
 def lossCanLand (stage : Stage) (version : Nat) (sealsAt : Option Nat) : Bool :=

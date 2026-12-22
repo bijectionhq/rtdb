@@ -120,6 +120,95 @@ pub fn loss_can_land(stage: Stage, version: u64, seals_at: Option<u64>) -> bool 
     }
 }
 
+/// What the record of an operator's retry key says to one call that declares a loss under it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum LossRecord {
+    Absent,
+    /// The key belongs to another statement.
+    Other,
+    /// The statement is this one, and the record holds no plan.
+    Unplanned,
+    /// The one successor and the version of the lost head that every call under the key acts with.
+    Planned { successor: u128, version: u64 },
+}
+
+/// What a call knows of the lost database's head.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum LostHead {
+    /// The control process has not asked. The node that runs the act reads it.
+    Unread,
+    /// Not ended, at `version`.
+    Open { version: u64 },
+    /// Ended lost to `successor`. `same_order` says that the End selects this declaration's own order.
+    Lost { successor: u128, same_order: bool },
+    /// Ended in another way.
+    Ended,
+}
+
+/// The one next step of a call that declares a loss.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum LossCall {
+    /// Record a plan with a fresh successor, create-only, and judge again.
+    Record,
+    /// Send the recorded plan to the node.
+    Dispatch { successor: u128, version: u64 },
+    /// Wait, birth the recorded successor and seal over the recorded version.
+    Act,
+    /// The End answers.
+    Answer,
+    /// The head left the recorded version. The key declares nothing any more.
+    Superseded,
+    Conflict,
+    Unsettled,
+    Ended,
+}
+
+/// Decides a call that declares a loss: the control process asks with the record it read and [`LostHead::Unread`], and the
+/// node with the plan it was sent and the head it read. Only [`LossCall::Record`] takes a new successor, and only where no
+/// record stands, so all calls under one key act with one (Lean `Succession.one_retry_key_gives_one_successor`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match record {
+        LossRecord::Absent => LossCall::Record,
+        LossRecord::Other => LossCall::Conflict,
+        LossRecord::Unplanned => LossCall::Unsettled,
+        LossRecord::Planned { successor, version } => match head {
+            LostHead::Unread => LossCall::Dispatch { successor, version },
+            LostHead::Open { version: found } => if found == version { LossCall::Act } else { LossCall::Superseded },
+            LostHead::Lost { successor: named, same_order } =>
+                if named == successor && same_order { LossCall::Answer } else { LossCall::Ended },
+            LostHead::Ended => LossCall::Ended,
+        },
+    },
+))]
+pub fn loss_call(record: LossRecord, head: LostHead) -> LossCall {
+    match record {
+        LossRecord::Absent => LossCall::Record,
+        LossRecord::Other => LossCall::Conflict,
+        LossRecord::Unplanned => LossCall::Unsettled,
+        LossRecord::Planned { successor, version } => match head {
+            LostHead::Unread => LossCall::Dispatch { successor, version },
+            LostHead::Open { version: found } => {
+                if found == version {
+                    LossCall::Act
+                } else {
+                    LossCall::Superseded
+                }
+            }
+            LostHead::Lost { successor: named, same_order } => {
+                if named == successor && same_order {
+                    LossCall::Answer
+                } else {
+                    LossCall::Ended
+                }
+            }
+            LostHead::Ended => LossCall::Ended,
+        },
+    }
+}
+
 /// What a declared loss does with a head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -284,6 +373,25 @@ mod tests {
         assert!(loss_can_land(Stage::Hot, 7, Some(7)) && !loss_can_land(Stage::Hot, 8, Some(7)));
         assert!(loss_can_land(Stage::Hot, 8, None), "an unrecorded version keeps the successor");
         assert!(!loss_can_land(Stage::Cold, 7, Some(7)) && !loss_can_land(Stage::End, 7, None));
+    }
+
+    #[test]
+    fn a_loss_call_acts_only_with_its_recorded_plan() {
+        let planned = LossRecord::Planned { successor: 4, version: 7 };
+        assert_eq!(loss_call(LossRecord::Absent, LostHead::Unread), LossCall::Record);
+        assert_eq!(loss_call(planned, LostHead::Unread), LossCall::Dispatch { successor: 4, version: 7 });
+        assert_eq!(loss_call(planned, LostHead::Open { version: 7 }), LossCall::Act);
+        for found in [6, 8] {
+            assert_eq!(loss_call(planned, LostHead::Open { version: found }), LossCall::Superseded);
+        }
+        assert_eq!(loss_call(planned, LostHead::Lost { successor: 4, same_order: true }), LossCall::Answer);
+        assert_eq!(loss_call(planned, LostHead::Lost { successor: 5, same_order: true }), LossCall::Ended);
+        assert_eq!(loss_call(planned, LostHead::Lost { successor: 4, same_order: false }), LossCall::Ended);
+        assert_eq!(loss_call(planned, LostHead::Ended), LossCall::Ended);
+        for head in [LostHead::Unread, LostHead::Open { version: 7 }, LostHead::Ended] {
+            assert_eq!(loss_call(LossRecord::Other, head), LossCall::Conflict);
+            assert_eq!(loss_call(LossRecord::Unplanned, head), LossCall::Unsettled);
+        }
     }
 
     #[test]

@@ -3507,3 +3507,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(records): a reserved fork's disposition is replaced only by the completion of its own claim, so an attach publishes the binding it claimed.
   Nothing was compiled, tested, proved or generated.
   Owes `cargo test --locked -p rtdb-cell-records -p rtdb-cell` (new: `a_fork_binding_is_written_once`), Verus area `fork_step` with its three controls and the shell test `test_birth_audience_mutants`.
+- refactor(cell): each call that declares a loss is decided by `succession::loss_call`, in the control process and on the node. Nothing was compiled, proved, elaborated or run.
+  Owes the tests of `rtdb-cell` (new: `a_loss_call_acts_only_with_its_recorded_plan`), Verus and link `seat_ownership` (new `loss_call`: 2 Verus controls, 1 link control), the Lean build of `RTDB.System.Multi.Succession`, and the shell gates `lifecycle-receipts` and `scoped-delivery` with their mutants.

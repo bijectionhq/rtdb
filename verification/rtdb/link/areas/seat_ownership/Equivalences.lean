@@ -156,6 +156,45 @@ theorem link_loss_route (stage : Succession.Stage) (covered onward declared : Bo
   cases stage <;> cases covered <;> cases onward <;> cases declared <;>
     simp [loss_route, Succession.lossRoute, stageOf, lossRouteOf]
 
+def lossRecordOf : Succession.LossRecord -> LossRecord
+  | .absent => .Absent
+  | .other => .Other
+  | .unplanned => .Unplanned
+  | .planned successor version => .Planned successor version
+
+def lostHeadOf : Succession.LostHead -> LostHead
+  | .unread => .Unread
+  | .open_ version => .Open version
+  | .lost successor sameOrder => .Lost successor sameOrder
+  | .ended => .Ended
+
+def lossCallOf : Succession.LossCall -> LossCall
+  | .record => .Record
+  | .dispatch successor version => .Dispatch successor version
+  | .act => .Act
+  | .answer => .Answer
+  | .superseded => .Superseded
+  | .conflict => .Conflict
+  | .unsettled => .Unsettled
+  | .ended => .Ended
+
+theorem link_loss_call (record : Succession.LossRecord) (head : Succession.LostHead) :
+    loss_call (lossRecordOf record) (lostHeadOf head) = lossCallOf (Succession.lossCall record head) := by
+  cases record with
+  | absent => simp [loss_call, Succession.lossCall, lossRecordOf, lossCallOf]
+  | other => simp [loss_call, Succession.lossCall, lossRecordOf, lossCallOf]
+  | unplanned => simp [loss_call, Succession.lossCall, lossRecordOf, lossCallOf]
+  | planned successor version =>
+    cases head with
+    | unread => simp [loss_call, Succession.lossCall, lossRecordOf, lostHeadOf, lossCallOf]
+    | open_ found =>
+      by_cases same : found = version <;>
+        simp [loss_call, Succession.lossCall, lossRecordOf, lostHeadOf, lossCallOf, same]
+    | lost named sameOrder =>
+      by_cases same : named = successor <;> cases sameOrder <;>
+        simp [loss_call, Succession.lossCall, lossRecordOf, lostHeadOf, lossCallOf, same]
+    | ended => simp [loss_call, Succession.lossCall, lossRecordOf, lostHeadOf, lossCallOf]
+
 theorem link_loss_can_land (stage : Succession.Stage) (version : Nat) (sealsAt : Option Nat) :
     loss_can_land (stageOf stage) version sealsAt <-> Succession.lossCanLand stage version sealsAt = true := by
   cases stage <;> cases sealsAt <;> simp [loss_can_land, Succession.lossCanLand, stageOf]
@@ -199,6 +238,7 @@ theorem link_adoption (landing : Succession.Landing) (committed : Bool) :
 #print axioms link_end_route
 #print axioms link_ends_unplaced
 #print axioms link_loss_route
+#print axioms link_loss_call
 #print axioms link_loss_can_land
 #print axioms link_loss_waits_fit
 #print axioms link_move_step

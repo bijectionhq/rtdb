@@ -6,6 +6,7 @@ use rtdb_cell_records::standing::ReceiptKey;
 use super::admission::ReceiptClaim;
 use super::*;
 use crate::decide::check_loss_evidence;
+use crate::lifecycle::succession::{LossCall, LossRecord, LostHead, loss_call};
 
 /// Owns the retry record of every declared loss of the Cell. Operators share it, so a second operator who repeats a
 /// declaration finds the first one's record. An operator's own principal starts with `operator.`.
@@ -63,12 +64,30 @@ fn loss_receipt(retry_key: &[u8; 32], now_millis: i64, max_future_skew_millis: i
     })
 }
 
-/// The plan that `record` fixes for the statement `fingerprint` digests.
-fn recorded_plan(record: ReceiptRecord, fingerprint: [u8; 32]) -> Result<LossPlan> {
-    if record.request_fingerprint != fingerprint {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "This retry key declares another loss statement"));
+/// The plan that a call for the statement `fingerprint` digests acts with, as [`loss_call`] decides it from the retry
+/// key's `record`. `None` when the call has to record one first.
+fn recorded_plan(record: Option<ReceiptRecord>, fingerprint: [u8; 32]) -> Result<Option<LossPlan>> {
+    let held = match &record {
+        None => LossRecord::Absent,
+        Some(record) if record.request_fingerprint != fingerprint => LossRecord::Other,
+        Some(record) => record.loss_plan.as_ref().map_or(LossRecord::Unplanned, |plan| LossRecord::Planned {
+            successor: plan.successor.0.as_u128(), version: plan.expected_version,
+        }),
+    };
+    match (loss_call(held, LostHead::Unread), record.and_then(|record| record.loss_plan)) {
+        (LossCall::Record, _) => Ok(None),
+        (LossCall::Dispatch { successor, version }, Some(plan)) => {
+            Ok(Some(LossPlan { successor: Db(uuid::Uuid::from_u128(successor)), expected_version: version, ..plan }))
+        }
+        (LossCall::Conflict, _) => {
+            Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "This retry key declares another loss statement"))
+        }
+        _ => Err(plan_unavailable()),
     }
-    record.loss_plan.ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The recorded loss plan is unavailable"))
+}
+
+fn plan_unavailable() -> Anomaly {
+    Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The recorded loss plan is unavailable")
 }
 
 impl LifecycleDesk {
@@ -92,8 +111,9 @@ impl LifecycleDesk {
         let fingerprint = declaration.digest();
         let scope = Pool::new(rtdb_identity::CONTROL_POOL);
         let key = &self.records.receipt_key(&scope, receipt)?;
-        let plan = match self.records.receipts().read(key).await? {
-            Some(record) => recorded_plan(record.value, fingerprint)?,
+        let held = self.records.receipts().read(key).await?.map(|record| record.value);
+        let plan = match recorded_plan(held, fingerprint)? {
+            Some(plan) => plan,
             None => {
                 let Some((pool, database)) = locate.await? else { return Ok(None) };
                 self.plan_loss(pool, database, budget).await?
@@ -101,9 +121,9 @@ impl LifecycleDesk {
         };
         self.with_receipt(&scope, receipt, now_millis, fingerprint, ReceiptClaim::Loss(plan), move |_, _, _| async move {
             // Another call can have recorded its plan first. The recorded one is the only one that acts.
-            let record = self.records.receipts().read(key).await?
-                .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The recorded loss plan is unavailable"))?;
-            let LossPlan { database, pool, successor, expected_version, window } = recorded_plan(record.value, fingerprint)?;
+            let held = self.records.receipts().read(key).await?.map(|record| record.value);
+            let LossPlan { database, pool, successor, expected_version, window } =
+                recorded_plan(held, fingerprint)?.ok_or_else(plan_unavailable)?;
             let LossDeclaration { name, evidence, custody_edep } = declaration;
             self.dispatch(&pool, LifecycleAct::DeclareLost {
                 custody_edep, successor: (name.clone(), successor), name, db: database, expected_version, window, evidence,

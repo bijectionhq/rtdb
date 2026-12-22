@@ -63,6 +63,13 @@
     "theorem": "link_loss_route"
   },
   {
+    "name": "superseded_loss_acts",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "if found == version { LossCall::Act } else { LossCall::Superseded },",
+    "replace": "if found >= version { LossCall::Act } else { LossCall::Superseded },",
+    "theorem": "link_loss_call"
+  },
+  {
     "name": "successor_ended_at_its_loss",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
     "find": "Some(sealed) => version <= sealed, None => true }",
