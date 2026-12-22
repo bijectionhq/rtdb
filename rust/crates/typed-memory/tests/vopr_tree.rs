@@ -2583,7 +2583,6 @@ struct RunStats {
     covered_buckets: usize,
     edge_digest: u64,
     extremity_watermarks: BTreeMap<String, i64>,
-    frontier_records: Vec<FrontierRecord>,
 }
 
 impl RunStats {
@@ -2781,17 +2780,7 @@ fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
         covered_buckets: global_edges.covered_buckets(),
         edge_digest: global_edges.digest(),
         extremity_watermarks: extremities.max_watermarks().clone(),
-        frontier_records: Vec::new(),
     }
-}
-
-fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
-    let max_tree_depth: u32 = std::env::var("RTDB_VOPR_MAX_DEPTH")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .filter(|&d| d >= 1)
-        .unwrap_or(DEFAULT_MAX_TREE_DEPTH);
-    run_cow_tree_explorer_with_options(master_seed, budget_steps, max_tree_depth, None)
 }
 
 fn run_cow_tree_explorer_with_options(
@@ -3157,7 +3146,6 @@ fn run_cow_tree_explorer_with_options(
         covered_buckets: global_edges.covered_buckets(),
         edge_digest: global_edges.digest(),
         extremity_watermarks: extremities.max_watermarks().clone(),
-        frontier_records,
     }
 }
 
