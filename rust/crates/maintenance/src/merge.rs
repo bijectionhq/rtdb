@@ -14,7 +14,7 @@ use rtdb_fold_persisted::{PartitionValue, index::Maintained, snapshot::Snapshot}
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
-use rtdb_value::{calendar::CivilDate, error::{BusyKind, Kind, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp};
+use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{BusyKind, Kind, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp};
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
@@ -111,6 +111,8 @@ impl MergeConfig {
 
 #[derive(Clone)]
 pub struct SegmentCompactor {
+    /// The database whose files are rewritten: the account of their rows names it.
+    pub(crate) database: DatabaseId,
     pub(crate) store: Arc<UnitStore>,
     snapshots: Arc<dyn SnapshotSource>,
     pub(crate) memory: Arc<MemoryBudget>,
@@ -121,10 +123,10 @@ pub struct SegmentCompactor {
 }
 
 impl SegmentCompactor {
-    pub fn new(store: Arc<UnitStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
+    pub fn new(database: DatabaseId, store: Arc<UnitStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
         config: MergeConfig, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
         if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
-        Ok(Self { store, snapshots, memory, config, projections: None, monotonic })
+        Ok(Self { database, store, snapshots, memory, config, projections: None, monotonic })
     }
 
     pub(crate) fn with_projections(mut self, projections: Maintained, storage: Arc<rtdb_unit_store::cache::BufferPool>) -> Self {
@@ -183,10 +185,10 @@ struct RetainedPages {
     bytes: usize,
 }
 
-/// The outputs of a merge, and the account of the rows of every input ([`crate::compact::account`]).
+/// The outputs of a merge, and the account of the rows of every input file ([`crate::compact::account`]).
 pub(crate) struct Merged {
     pub(crate) outputs: Vec<MergeOutput>,
-    pub(crate) accounted: Accounted,
+    pub(crate) accounted: Accounted<rtdb_value::object::ObjectName>,
 }
 
 struct MergePlan {
@@ -567,19 +569,19 @@ impl SegmentCompactor {
             self.monotonic.yield_now().await;
         }
         // Every input is judged, so that one refusal names each file the next plan must leave out.
-        let (mut accounted, mut refused, mut found) = (Accounted::none(), Vec::new(), Vec::new());
+        let (mut accounted, mut refused, mut found) = (Accounted::none(self.database), Vec::new(), Vec::new());
         for (input, tally) in inputs.iter().zip(tallies) {
             let grants = Grants {
                 cap: input.cap.is_some(), cells: input.owned.is_some(), level_zero: input.key.level() == 0,
                 retry_floor: job.retry_floor.is_some(), mask: job.mask.is_some(), marker, horizon: job.horizon.is_some(),
             };
             let grants = if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) { grants.of_receipts() } else { grants };
-            accounted = match accounted.settle(tally, grants, input.rows) {
+            accounted = match accounted.settle(input.name, tally, grants, input.rows) {
                 Some(next) => next,
                 None => {
                     refused.push(UnaccountedFile::new(input.name, &input.key, input.rows, Some(tally.read))?);
                     found.push(format!("{}: {tally:?} under {grants:?}, of {:?} recorded", input.key, input.rows));
-                    Accounted::none()
+                    Accounted::none(self.database)
                 }
             };
         }

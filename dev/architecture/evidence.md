@@ -87,3 +87,26 @@ These parts are premises that the contracts do not check:
 - `RolledEvidence::kept` takes the fenced segments and their ends from the seat's stand.
 - The birth copy that a fenced segment owes is written before the evidence forms, but the evidence does not name it.
 - `FullEvidence` also forms while the work that keeps the packs still holds them. That work can be dropped, and the roll that fences the segment asks for every pack again.
+
+## The rows of a rewrite and of a flush
+
+A rewrite retires its input files, and the log may end below the tail of a flush. A row that no published file holds is then lost.
+
+| Type | Made by | Kind | Taken by |
+| --- | --- | --- | --- |
+| `account::Accounted` | `Accounted::none`, then `Accounted::settle` for each source | permanent | `Accounted::written` |
+| `account::Written` | `Accounted::written`, or `Written::of_flush` | permanent | `Written::recorded` |
+| `account::KeptRows` | `Written::recorded` | permanent | the publication, in `publish_outputs` and in `flush_cut` |
+
+The module is `rtdb_maintenance::compact::account`.
+A source is an input file's object name, or the tail of versions that a flush takes.
+The publication reads its inputs or its tail from `KeptRows`.
+`Written::recorded` compares the database with the one that the store's upload claims name, so `KeptRows` does not carry it further.
+
+These parts are premises:
+
+- The merge gives the right reason for each row that it leaves out.
+- The counts are those of the pages, and a frozen table's `row_count` is the number of its rows.
+- A store that makes no upload claim names no database. Tests publish through one.
+- The evidence does not cross the wire from the worker to the writer. The writer trusts the worker's record.
+- `PublishRecord::new` also serves callers without this evidence: the offload of cold runs, which moves files and writes no row, and the second upload of a flush, which copies the tail of an evidenced record.

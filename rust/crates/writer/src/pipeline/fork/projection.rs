@@ -124,7 +124,7 @@ impl<'a> Projection<'a> {
             let (keys, output) = self.units.publication(self.tag.clone());
             let names = output.object_allocator()?;
             let objects = stored.entry(table.clone()).or_default();
-            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), names.reserve_file()?, objects).await?;
+            let (mut file, _) = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), names.reserve_file()?, objects).await?;
             if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
                 let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
                 let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, cut.system_time, &rows)?;

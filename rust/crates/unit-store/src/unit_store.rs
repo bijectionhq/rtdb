@@ -471,6 +471,11 @@ impl UnitStore {
         Arc::new(Self { sealing: Some(Sealing { keys, tag: Some(tag) }), ..self.clone() })
     }
 
+    /// The database that this store's upload claims name; `None` for a store that makes no claim.
+    pub fn claims_for(&self) -> Option<uuid::Uuid> {
+        self.sealing.as_ref().and_then(|sealing| sealing.tag.as_ref()).map(UploadTag::database)
+    }
+
     #[cfg(test)]
     pub(crate) fn untagged_sealing(&self, keys: Arc<PublicationKeys>) -> Arc<UnitStore> {
         Arc::new(Self { sealing: Some(Sealing { keys, tag: None }), ..self.clone() })

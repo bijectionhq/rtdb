@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -35,7 +35,13 @@
     "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs",
     "proof::account::Accounted::none": "rust/crates/maintenance/src/compact/account.rs",
     "proof::account::Accounted::settle": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::account::Accounted::covers": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Accounted::kept": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Accounted::written": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Written::of_flush": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Written::recorded": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::KeptRows::into_sources": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::laws::a_retired_file_is_accounted_for": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_flushed_tail_is_whole": "verification/verus/compaction_step/laws.rs",
     "proof::account::Grants::of_receipts": "rust/crates/maintenance/src/compact/account.rs",
     "proof::laws::no_erase_drops_a_receipt": "verification/verus/compaction_step/laws.rs",
     "proof::fate_step::CellsSeen::none": "rust/crates/maintenance/src/compact/fate_step.rs",
@@ -220,6 +226,74 @@
         {
           "file": "rust/crates/maintenance/src/compact/account.rs",
           "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retire_an_input_not_counted": {
+      "defect": "A rewrite retires inputs of which one was not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "find": "self.sources.len() != sources || self.kept != rows",
+          "replace": "self.kept != rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flush_fewer_rows_than_frozen": {
+      "defect": "A flush writes fewer rows than it froze.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "find": "nothing, Some(frozen))",
+          "replace": "nothing, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "function": "of_flush",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_a_file_that_records_fewer_rows": {
+      "defect": "A stored file records fewer rows than were kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "find": "rows == self.rows, None => false",
+          "replace": "rows <= self.rows, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_objects_of_another_database": {
+      "defect": "The files were uploaded for another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "find": "if !whole || !own { return None; }",
+          "replace": "if !whole { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "function": "recorded",
           "category": "postcondition not satisfied"
         }
       ]

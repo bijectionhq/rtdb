@@ -11,6 +11,7 @@ use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_director
 use rtdb_format::trie::proto::TemporalMetadata;
 use rtdb_catalog::{PublishRecord, SegmentUnits, proto::publication};
 use rtdb_format::table_keys::TrieKey;
+use rtdb_maintenance::compact::account::Written;
 use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
@@ -26,7 +27,7 @@ use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::Version, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::{DatabaseId, Version}, value::Value},
     rtdb_value::object::{ObjectName, ObjectRef}, rtdb_catalog::publish::Publication,
 };
 use tokio_util::sync::CancellationToken;
@@ -79,7 +80,9 @@ impl<F: Fn(&TableRef) -> Arc<UnitStore> + Send + Sync> PublicationStores for F {
 /// Each file's meta blooms hash under `seed`, the database's lineage's.
 /// `catalog`'s registry holds every frozen table's oid, which its publication names it by.
 /// [`decide`] names the tables: the batch times first, then each table with a frozen row its files do not reach.
+/// A table is published only from the evidence that its file holds every frozen row, because the log ends below its tail.
 pub async fn flush_cut(
+    database: DatabaseId,
     frozen: &FrozenLive,
     through: Version,
     catalog: &BoundedCatalog,
@@ -147,16 +150,22 @@ pub async fn flush_cut(
         }
         pending.push_back(async move {
             let mut objects = InStore::default();
-            let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, reserved, &mut objects).await?;
+            let (mut file, written) = write_l0(live, Vec::new(), through, &store, memory, seed, reserved, &mut objects).await?;
             // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
             let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
             file.sections = write_sections(sections, &store, &names, &mut objects).await?;
+            let (rows, recorded) = (u64::from(live.row_count()), rtdb_maintenance::recorded_rows(std::slice::from_ref(&file)));
+            let kept = Written::of_flush(database, (flushed, through), rows, written)
+                .and_then(|kept| kept.recorded(recorded, store.claims_for().map(Into::into)))
+                .ok_or_else(|| invalid(format!(
+                    "A flush of {rows} rows for {database:?} writes {written}, and its file records {recorded:?} for {:?}", store.claims_for(),
+                )))?;
             let publication = Publication {
                 table_oid,
                 // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
                 base: rtdb_value::coord::Lsn(through.0),
                 inputs: Vec::new(),
-                tail: Some((flushed, through)),
+                tail: kept.into_sources().pop(),
                 outputs: vec![ObjectRef::try_from(&file)?],
                 drop_markers_below: None,
                 absorbs_erase: None,
@@ -196,7 +205,7 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
 }
 
 /// `part` is the trie partition every row of `live` falls in: empty but for a shard flushing placed rows. `objects` gains
-/// the name of each object put.
+/// the name of each object put. Answers the file and the rows its pages were written with.
 #[expect(clippy::too_many_arguments, reason = "the file's inputs and the evidence of its puts")]
 pub(crate) async fn write_l0(
     live: &LiveTable,
@@ -207,7 +216,7 @@ pub(crate) async fn write_l0(
     seed: StatsSeed,
     reserved: FileNames,
     objects: &mut InStore,
-) -> Result<publication::File> {
+) -> Result<(publication::File, u64)> {
     let cancellation = CancellationToken::new();
     let trie = TrieKey::l0_in(part, through)?;
     // The file is staged sealed: a flush that a crash interrupts leaves no row on the local disk.
@@ -218,13 +227,16 @@ pub(crate) async fn write_l0(
     let is_receipts = *live.table() == rtdb_fold_core::temporal::time_map::receipts_table();
     let mut earliest_retry_horizon: Option<rtdb_value::timestamp::Timestamp> = None;
     let mut retained = Vec::new();
+    let mut written = 0u64;
     let pages = live.block_pages(memory)?;
     let mut write = |page: &arrow_array::RecordBatch| {
         units.observe_page(page, memory)?;
         if is_receipts {
             observe_receipt_horizons(page, &mut earliest_retry_horizon)?;
         }
-        write_file_page(&mut writer, &scratch, memory, page)
+        write_file_page(&mut writer, &scratch, memory, page)?;
+        written += page.num_rows() as u64;
+        Ok(())
     };
     let (_, covered) = write_node(
         live.trie().root(),
@@ -265,7 +277,7 @@ pub(crate) async fn write_l0(
     }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     let evidence = units.finish()?;
     let unit_set = objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;
-    Ok(publication::File {
+    Ok((publication::File {
         data: Some(data),
         metadata: Some(metadata),
         unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),
@@ -289,7 +301,7 @@ pub(crate) async fn write_l0(
         run_index: Some(run_index.into()),
         unit_filter: Some(evidence.filter),
         ..Default::default()
-    })
+    }, written))
 }
 
 fn observe_receipt_horizons(
@@ -494,11 +506,11 @@ mod tests {
         );
 
         let stores = |_: &TableRef| Arc::clone(&store);
-        let error = flush_cut(&frozen, Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed())
+        let error = flush_cut(DatabaseId([1; 16]), &frozen, Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed())
             .await
             .unwrap_err();
         assert_eq!(error.code.name, "rtdb.replication/invalid-flush");
-        let records = flush_cut(&frozen, Version(3), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed())
+        let records = flush_cut(DatabaseId([1; 16]), &frozen, Version(3), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed())
             .await
             .unwrap();
         assert_eq!(records.len(), 1);
@@ -576,7 +588,7 @@ mod tests {
         assert_eq!(&life[57..65], &1u64.to_le_bytes());
         assert_eq!(&life[65..], &[3; 64]);
         assert!(
-            flush_cut(&frozen, Version(3), &applied, &stores, &memory, rtdb_keys::memory::stats_seed())
+            flush_cut(DatabaseId([1; 16]), &frozen, Version(3), &applied, &stores, &memory, rtdb_keys::memory::stats_seed())
                 .await
                 .unwrap()
                 .is_empty()
@@ -628,6 +640,7 @@ mod tests {
         let catalog = head.catalog().with_allocations_of(&tables).unwrap();
         let stores = |_: &TableRef| Arc::clone(&store);
         let records = flush_cut(
+            DatabaseId([1; 16]),
             &frozen,
             Version(1),
             &catalog,

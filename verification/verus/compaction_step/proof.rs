@@ -12,6 +12,16 @@ pub mod time {
     }
 }
 
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+mod coord {
+    pub use crate::{cut::DatabaseId, line::Version};
+}
+
 #[path = "../../../rust/crates/maintenance/src/compact/decision_step.rs"]
 mod decision_step;
 

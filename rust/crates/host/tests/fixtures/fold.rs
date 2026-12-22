@@ -119,10 +119,10 @@ impl FlushedDocs {
         };
         let mut catalog = BoundedCatalog::empty(SpaceId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stores = |_: &TableRef| Arc::clone(&store);
-        for (at, (record, _)) in (3..).zip(rtdb_writer::flush_cut::flush_cut(&frozen(None, [1, 2]), Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap()) {
+        for (at, (record, _)) in (3..).zip(rtdb_writer::flush_cut::flush_cut(rtdb_value::coord::DatabaseId([1; 16]), &frozen(None, [1, 2]), Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap()) {
             catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();
         }
-        let later = rtdb_writer::flush_cut::flush_cut(&frozen(Some(key(2)), [5, 6]), Version(6), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap();
+        let later = rtdb_writer::flush_cut::flush_cut(rtdb_value::coord::DatabaseId([1; 16]), &frozen(Some(key(2)), [5, 6]), Version(6), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap();
         let data = later.iter().find(|(record, _)| catalog.published_table(record).unwrap() == &docs()).unwrap().0.publication().outputs[0].name;
         for (at, (record, _)) in (7..).zip(later) {
             catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();

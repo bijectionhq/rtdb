@@ -30,6 +30,14 @@ fn unaccounted_inputs(job: &CompactionJob, message: String) -> rtdb_value::error
     }
 }
 
+/// The rows that `files` record that they hold, or `None` if one records no count.
+pub fn recorded_rows(files: &[publication::File]) -> Option<u64> {
+    files.iter().try_fold(0u64, |sum, file| {
+        let rows = file.summary.as_ref()?.metadata.as_ref()?.row_count?;
+        sum.checked_add(u64::try_from(rows).ok()?)
+    })
+}
+
 impl SegmentCompactor {
     pub(crate) async fn publish_outputs(
         &self,
@@ -45,9 +53,10 @@ impl SegmentCompactor {
         };
         let Merged { outputs, accounted } = merged;
         let written: usize = outputs.iter().flat_map(|output| &output.leaves).map(|leaf| leaf.rows).sum();
-        if !accounted.covers(job.inputs.len() as u64, written as u64) {
-            return Err(unaccounted_inputs(job, format!("A rewrite of {} inputs writes {written} rows and accounts for {accounted:?}", job.inputs.len())));
-        }
+        let counted = accounted.kept();
+        let Some(rows) = accounted.written(job.inputs.len(), written as u64) else {
+            return Err(unaccounted_inputs(job, format!("A rewrite of {} inputs writes {written} rows and accounts for {counted}", job.inputs.len())));
+        };
         let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
         // A file emptied by the system-time horizon or receipt reclamation is dropped rather than published,
         // or the next plan would offer it again.
@@ -57,8 +66,6 @@ impl SegmentCompactor {
         // Keep the publication's historical-then-primary order, and record the primary's routing index explicitly.
         outputs.sort_by_key(|output| output.recency == primary_recency);
         let primary = outputs.iter().position(|output| output.recency == primary_recency);
-        let kept = written as u64;
-        let mut recorded = Some(0u64);
         let mut files = Vec::new();
         let mut written = Vec::new();
         let mut pruned_sections = Vec::new();
@@ -97,8 +104,6 @@ impl SegmentCompactor {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let rows = summary.metadata.as_ref().and_then(|metadata| metadata.row_count).and_then(|rows| u64::try_from(rows).ok());
-            recorded = recorded.zip(rows).and_then(|(sum, rows)| sum.checked_add(rows));
             let data_pager: &'static dyn Paging = match format {
                 DataFormat::ArrowIpc => &ARROW_FILE,
                 DataFormat::Parquet => &PARQUET_FILE,
@@ -131,9 +136,12 @@ impl SegmentCompactor {
             });
         }
         // The next rewrite of these files is held to the counts they record, so those must be the rows kept here.
-        if recorded != Some(kept) {
-            return Err(unaccounted_inputs(job, format!("A rewrite keeps {kept} rows and its files record {recorded:?}")));
-        }
+        let recorded = recorded_rows(&files);
+        let Some(kept) = rows.recorded(recorded, self.store.claims_for().map(Into::into)) else {
+            return Err(unaccounted_inputs(job, format!(
+                "A rewrite for {:?} keeps {counted} rows, and its files record {recorded:?} for {:?}", self.database, self.store.claims_for(),
+            )));
+        };
         for (file, sections) in files.iter_mut().zip(pruned_sections) {
             for (key, entries) in sections.into_iter().flat_map(|sections| sections.entries) {
                 file.sections.push(put_section(&self.store, &names, &key, &Section::new(entries)).await?);
@@ -147,7 +155,7 @@ impl SegmentCompactor {
         let publication = Publication {
             table_oid: entry.oid,
             base: rtdb_value::coord::Lsn(job.base.0),
-            inputs: job.names().collect(),
+            inputs: kept.into_sources(),
             tail: None,
             outputs: files.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: None,

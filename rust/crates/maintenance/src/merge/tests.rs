@@ -87,12 +87,16 @@ fn layout_keeps_an_unrepresentable_historical_partition_current() {
         Some(CivilDate::from_ymd(1970, 1, 5).unwrap()));
 }
 
+/// The database whose files these tests rewrite.
+const OWNER: rtdb_value::coord::DatabaseId = rtdb_value::coord::DatabaseId([1; 16]);
+
 #[tokio::test]
 async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<()> {
     use rtdb_value::coord::Version;
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
+        OWNER,
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
@@ -168,6 +172,7 @@ async fn merged_recording(
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
+        OWNER,
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
@@ -254,6 +259,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
+        OWNER,
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
@@ -356,6 +362,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
+        OWNER,
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
@@ -449,6 +456,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
+        OWNER,
         rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
@@ -2007,6 +2015,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
     let arrow_bytes: Arc<[u8]> = rtdb_format::ipc::write_file(arrow_batch.schema_ref(), std::slice::from_ref(&arrow_batch))?.into();
 
     let compactor = SegmentCompactor::new(
+        OWNER,
         Arc::clone(&store),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         Arc::clone(&memory),
@@ -2283,7 +2292,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     // port on a paused current-thread runtime runs nothing beside its caller.
 
     assert!(!runtime.parallel(), "a paused current-thread runtime has no executor beside the caller");
-    let compactor = SegmentCompactor::new(delayed_store, state, memory, MergeConfig::default(), Arc::clone(&runtime))?;
+    let compactor = SegmentCompactor::new(OWNER, delayed_store, state, memory, MergeConfig::default(), Arc::clone(&runtime))?;
     let cancel = CancellationToken::new();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let watchdog = std::thread::spawn(move || {
@@ -2439,6 +2448,7 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
     let maintained = Maintained { keys: vec![key.clone()], derivation: Box::new(VersionCounts), declarations: Vec::new() };
     let pool = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
     let compactor = SegmentCompactor::new(
+        OWNER,
         Arc::clone(&store), Arc::new(Held(Arc::new(PartitionValue::at_head(&head, None, config)))), Arc::clone(&memory),
         MergeConfig::default(), rtdb_effects::system::monotonic(),
     )?.with_projections(maintained, pool);

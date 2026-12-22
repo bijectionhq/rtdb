@@ -655,7 +655,7 @@ impl CutUpload {
             Some(frozen) => {
                 let tx_through = frozen.hi().version()
                     .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
-                let records = flush_cut(&frozen, tx_through, &catalog, &stores, &self.memory, self.seed).await?;
+                let records = flush_cut(self.database.into(), &frozen, tx_through, &catalog, &stores, &self.memory, self.seed).await?;
                 let keys = records.iter().map(|(record, _)| published_keys(record)).collect::<Result<Vec<_>>>()?.concat();
                 CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.through, &keys).await?;
                 records

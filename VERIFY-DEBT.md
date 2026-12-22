@@ -3248,3 +3248,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the `rtdb-maintenance` jobs domain tests.
 - perf(format): the search of a page's block of entity ids compares two ids as big-endian numbers (`iid_native::before`), under a trusted contract, and calls no slice comparison. Nothing was compiled, proved, run or measured.
   Owes Verus `iid_block` with its controls, a regenerated `census.tsv` with the new trusted function, the build and tests of `rtdb-format` (new: `the_number_order_is_the_verified_order`), and a measurement of a selection over many pages.
+- feat(maintenance, writer)!: a rewrite's inputs and a flush's tail are published only from the evidence that the files record every row kept. Nothing was compiled, proved or run.
+  Owes the builds of `rtdb-unit-store`, `rtdb-maintenance` and `rtdb-writer`, the merge, domain job and flush tests, the host fold fixture, and Verus `compaction_step` with its four new controls.
+  Run a flush of masked rows first: a flush whose file records another count than its frozen table now fails instead of publishing.

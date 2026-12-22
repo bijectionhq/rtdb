@@ -1,4 +1,5 @@
-use crate::account::{Accounted, Grants, Tally, granted};
+use crate::account::{Accounted, Grants, Tally, Written, granted, settled};
+use crate::coord::DatabaseId;
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
 use crate::horizon_step::cell_closed_by_horizon;
@@ -38,10 +39,39 @@ pub proof fn a_closed_cell_is_never_read(lower: int, upper: int, system_to: int,
 
 /// A rewrite of the receipt register settles only when it dropped no receipt for an erase. What is left out is past a
 /// recorded floor, hidden by a birth's cut, read from another file, or replaced by a later receipt of the same key.
-pub fn no_erase_drops_a_receipt(account: Accounted, tally: Tally, grants: Grants, held: Option<u64>) {
+pub fn no_erase_drops_a_receipt<S>(account: Accounted<S>, source: S, tally: Tally, grants: Grants, held: Option<u64>) {
     let ghost counted = tally;
-    let settled = account.settle(tally, grants.of_receipts(), held);
+    let settled = account.settle(source, tally, grants.of_receipts(), held);
     assert(settled is Some ==> counted.masked == 0 && counted.marked == 0);
+}
+
+/// A rewrite of one file retires it only when every row it read was kept or left out for a granted reason, and its files
+/// record the rows kept.
+pub fn a_retired_file_is_accounted_for<S>(
+    database: DatabaseId, source: S, tally: Tally, grants: Grants, held: Option<u64>, rows: u64, recorded: Option<u64>,
+    claimed: Option<DatabaseId>,
+) {
+    let ghost (counted, reasons, named) = (tally, grants, source);
+    let kept = match Accounted::none(database).settle(source, tally, grants, held) {
+        Some(accounted) => match accounted.written(1, rows) {
+            Some(written) => written.recorded(recorded, claimed),
+            None => None,
+        },
+        None => None,
+    };
+    assert(kept matches Some(all) ==> settled(counted, reasons, held) && recorded == Some(counted.kept)
+        && all.sources_of() == Seq::<S>::empty().push(named));
+}
+
+/// The log may end below a flush only when the file records every frozen row.
+pub fn a_flushed_tail_is_whole<S>(
+    database: DatabaseId, tail: S, frozen: u64, rows: u64, recorded: Option<u64>, claimed: Option<DatabaseId>,
+) {
+    let kept = match Written::of_flush(database, tail, frozen, rows) {
+        Some(written) => written.recorded(recorded, claimed),
+        None => None,
+    };
+    assert(kept is Some ==> recorded == Some(frozen));
 }
 
 /// One version of a merge, as `MergeStep::visit` folds its cells and `historical_partition` dates it: left out only when

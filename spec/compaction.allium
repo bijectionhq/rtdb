@@ -124,6 +124,9 @@ rule PlanAvailableJob {
     -- A rewrite publishes only when it accounts for every row its inputs record: each is in an output or left out for a reason the job was granted.
     -- The reasons are a cap, the cells another file is read for, a same-time write in a level-0 file, a passed retry horizon, an erasure mask, an erase the rewrite keeps, and the horizon.
     -- A row lost for no reason, a page not read or an input not counted refuses the rewrite with rtdb.maintenance/unaccounted-row, and its inputs stay live.
+    -- The publication takes the inputs it retires from the evidence of that account, which names the database, and never from the job.
+    -- A flush publishes a table only when its file records every frozen row, because the log may end below its tail. No reason excuses a row there.
+    -- A store that claims its uploads for another database refuses either publication.
     -- The rows the output files record must also be the rows kept, because the next rewrite is held to those counts.
     -- The refusal names each input at fault with the rows it records and the rows read, or every input when only the outputs disagree.
     -- The node that plans the database raises rtdb_rewrite_unaccounted_total with the database, the table, the file and both counts.
