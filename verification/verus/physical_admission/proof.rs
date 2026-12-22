@@ -284,6 +284,21 @@ fn reencode<F: Fn(&[u8]) -> Option<String>>(input: &[u8], text: F)
         assert(input@ == wire@);
     }
 }
+
+// A known terminal name and an exhausted open register both refuse
+// edits. Only the former permits a writer to select another name.
+fn refusal<T>(sample: Option<(Admission, T)>, sending: bool)
+    requires Admission::prior(sample).valid(),
+{
+    let ghost state = Admission::prior(sample);
+    let retired = Admission::retired(&sample);
+    let change = if sending { Change::Send } else { Change::Admit };
+    let next = Admission::edit(sample, change);
+    let ghost cost: nat = if sending { 2nat } else { 1nat };
+    assert(retired == (state is Closed || state is Settled));
+    assert(next.is_none() == (retired || consumed(state) + cost > u64::MAX));
+    assert(retired ==> consumed(state) + cost <= u64::MAX);
+}
 }
 
 fn main() {}

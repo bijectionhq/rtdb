@@ -66,9 +66,45 @@
     "proof::transitions::local_path": "verification/verus/physical_admission/transitions.rs",
     "proof::transitions::consecutive": "verification/verus/physical_admission/transitions.rs",
     "proof::transitions::sharp": "verification/verus/physical_admission/transitions.rs",
-    "proof::transitions::distinct_contents": "verification/verus/physical_admission/transitions.rs"
+    "proof::transitions::distinct_contents": "verification/verus/physical_admission/transitions.rs",
+    "proof::admission::Admission::retired": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::refusal": "verification/verus/physical_admission/proof.rs"
   },
   "controls": {
+    "reopen_settled": {
+      "defect": "Treat a settled name as reusable.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "matches!(sample, Some((Self::Closed { .. } | Self::Settled, _)))",
+          "replace": "matches!(sample, Some((Self::Closed { .. }, _)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_open": {
+      "defect": "Select another name for a valid open register.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "matches!(sample, Some((Self::Closed { .. } | Self::Settled, _)))",
+          "replace": "sample.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "last_slot": {
       "defect": "Admit a create without room for all outstanding replies.",
       "mutate": [

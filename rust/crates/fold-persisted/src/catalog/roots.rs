@@ -467,9 +467,8 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 /// `through`, and returns the root an `RootPublish` with that `through` names with the image it is the root of: `catalog`
 /// holding each sketch page by the digest storing it gave, which is what the root commits to.
 ///
-/// If a prior uncommitted flush attempt left a conflicting or permanently settled admission register on one of the
-/// fresh catalog page names (including the top page), this rebases the fresh page sequence numbers to a fresh
-/// non-colliding range and retries so the database cannot be bricked by retired orphan pages.
+/// A validated closed admission can force publication to move past a retired orphan.
+/// An immutable collision, damaged register or exhausted open revision is a hard failure.
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
@@ -499,7 +498,7 @@ pub async fn write_root(
         }.await;
         match upload {
             Ok(result) => return Ok(result),
-            Err(error) if error.code == rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT && attempt < MAX_CONFLICT_RETRIES => {
+            Err(error) if error.code == rtdb_unit_store::retirement::ADMISSION_CLOSED && attempt < MAX_CONFLICT_RETRIES => {
                 attempt += 1;
                 let random = rtdb_effects::entropy::random_uuid_bytes();
                 let step = u64::from(u32::from_le_bytes([random[0], random[1], random[2], random[3]])).max(1);
@@ -508,7 +507,7 @@ pub async fn write_root(
                     attempt,
                     shift = cumulative_shift,
                     through = through.0,
-                    "Rebasing fresh catalog pages past an occupied or settled physical page name"
+                    "Moving fresh catalog pages past a closed admission"
                 );
             }
             Err(error) => return Err(error),
@@ -999,6 +998,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_different_immutable_winner_at_the_prepared_cursor_refuses_publication() {
+        let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
+        let before = BoundedCatalog::empty(
+            database_id(PARENT), Default::default(), Arc::clone(&catalogs.store),
+            catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        );
+        let registry = rtdb_catalog::TableCatalog::default().with_entries_for([table()]).unwrap();
+        let image = before.with_table_catalog(Arc::new(registry)).unwrap();
+        let delta = image.write_delta(&before, Lsn(7)).unwrap();
+        let mut objects = delta.objects().unwrap();
+        assert!(objects.len() >= 2);
+        let (key, bytes) = objects.remove(0);
+        let mut other = bytes.to_vec();
+        other[0] ^= 1;
+        catalogs.store.put_unit(&UnitName::new(key).unwrap(), &FIXED, other.into()).await.unwrap();
+        let refused = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
+    }
+
+    #[tokio::test]
     async fn write_root_rebases_fresh_pages_past_settled_uncommitted_orphan_pages() {
         use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
         use rtdb_unit_store::{
@@ -1041,7 +1060,7 @@ mod tests {
         }
 
         // Retrying `write_root` must rebase fresh pages past the settled physical names instead
-        // of permanently failing with `rtdb.storage/immutable-object-conflict`.
+        // of permanently failing with `rtdb.storage/admission-closed`.
         let (rebased_root, sealed) = write_root(&image, &before, through, &store).await.unwrap();
         assert!(sealed.next_page() > image.next_page());
 

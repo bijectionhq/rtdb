@@ -104,6 +104,8 @@ An open register at revision r with n outstanding sends has used r + n positions
 A send uses one revision immediately and reserves one for a definite answer.
 Admissions and recovery transfers use one immediately.
 A definite answer increases the revision and removes one reservation, so it leaves r + n unchanged.
+A claim, admission or send that observes a validated closed or settled register returns `rtdb.storage/admission-closed`.
+Conflicting immutable bytes, malformed records and exhausted open counters cannot authorize a writer to select another name.
 At r = 2^64 − 2 with no outstanding sends, accepting another create would leave no revision for its answer.
 The store refuses it before contacting the provider.
 An uncertain send can still block retirement indefinitely.

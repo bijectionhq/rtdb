@@ -155,6 +155,15 @@ impl Admission {
         matches!(self, Self::Open { sends, .. } if *sends != 0)
     }
 
+    /// A refusal permits choosing another name only for a terminal record.
+    /// Missing records and exhausted open counters are distinct cases.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == !(Self::prior(*sample) is Open),
+    ))]
+    pub(super) fn retired<T>(sample: &Option<(Self, T)>) -> bool {
+        matches!(sample, Some((Self::Closed { .. } | Self::Settled, _)))
+    }
+
     /// Hand back exactly the comparison tag of the inspected record.
     /// No later read can refresh the tag after a reachability probe.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

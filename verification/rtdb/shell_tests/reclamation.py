@@ -308,6 +308,8 @@ class ReclamationShellTests(ShellCase):
              "mount.replace(&self.register, &tag, Bytes::from(bytes))", "mount.create(&self.register, Bytes::from(bytes))"),
             ("all admission consumers read validated counters and targets",
              "Self::restore(&bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))", "Some(Self::initial())"),
+            ("only validated permanent refusals permit choosing a new name",
+             "if Self::retired(sample) {", "if sample.is_some() {"),
             ("admissions and exact provider sends invalidate the sampled revision",
              "Admission::edit(sample, change).ok_or_else(conflict)?", "Admission::edit(None, change).ok_or_else(conflict)?"),
             ("only a quiescent observed revision can close",

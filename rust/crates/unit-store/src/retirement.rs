@@ -14,9 +14,13 @@ use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
 use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
-use rtdb_value::error::{Anomaly, Code, Kind, Result, UnavailableKind};
+use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
 use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, FamilySpace, KeyFamily}};
+
+/// A validated, closed or settled register permanently excludes this name.
+/// No other storage conflict licenses selection of a replacement name.
+pub const ADMISSION_CLOSED: Code = Code::new("rtdb.storage/admission-closed", Kind::Conflict(ConflictKind::Conflict));
 
 /// The error code returned when a provider refuses physical deletion because an object hold is still active.
 pub const OBJECT_HELD: Code = Code::new("rtdb.storage/object-held", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -161,6 +165,13 @@ fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
 }
 
 impl Admission {
+    fn require_open(object: &ObjectKey, sample: &Option<(Self, Tag)>) -> StorageResult<()> {
+        if Self::retired(sample) {
+            return Err(Anomaly::from_code(ADMISSION_CLOSED, format!("Admission has closed for {object}")).into());
+        }
+        Ok(())
+    }
+
     fn encode(&self, key: &ObjectKey) -> StorageResult<Bytes> {
         self.payload().map(Bytes::from).ok_or_else(|| Error::ConflictingObject(key.to_string()))
     }
@@ -338,6 +349,9 @@ impl UnitStore {
         loop {
             backoff.wait().await;
             let sample = Admission::read(self, &key).await?;
+            if matches!(change, Change::Admit | Change::Send) {
+                Admission::require_open(object, &sample)?;
+            }
             let (tag, bytes) = Admission::edit(sample, change).ok_or_else(conflict)?;
             let bytes = Bytes::from(bytes);
             let mount = self.admission_mount();
@@ -351,10 +365,7 @@ impl UnitStore {
 
     pub(crate) async fn require_open_name(&self, object: &ObjectKey) -> StorageResult<()> {
         let key = admission_key(object)?;
-        if let Some((Admission::Closed { .. } | Admission::Settled, _)) = Admission::read(self, &key).await? {
-            return Err(Error::ConflictingObject(object.to_string()));
-        }
-        Ok(())
+        Admission::require_open(object, &Admission::read(self, &key).await?)
     }
 }
 
@@ -388,8 +399,33 @@ mod tests {
             Some((Admission::Open { revision: u64::MAX, sends: 0, .. }, _))
         ));
         assert!(!stale.close(&store).await.unwrap());
-        assert!(store.begin_create(&object).await.is_err());
+        assert!(matches!(store.begin_create(&object).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(store.admit_object(&object).await, Err(Error::ConflictingObject(_))));
         assert!(RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
+        assert_eq!(Anomaly::from(store.admit_object(&object).await.unwrap_err()).code, ADMISSION_CLOSED);
+    }
+
+    #[tokio::test]
+    async fn only_a_valid_terminal_sample_permits_selecting_another_name() {
+        let leaf = MemoryBlobStore::content_tagged("terminal-admission");
+        let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        for (index, terminal) in [Admission::Closed { target: RecoveryTarget::Local }, Admission::Settled]
+            .into_iter().enumerate()
+        {
+            let object = ObjectKey::new(format!("catalog/terminal-{index}")).unwrap();
+            let key = admission_key(&object).unwrap();
+            let bytes = terminal.encode(&key).unwrap();
+            assert!(matches!(store.admission_mount().create(&key, bytes).await.unwrap(), CreateOutcome::Created(_)));
+            for error in [
+                store.require_open_name(&object).await.unwrap_err(),
+                store.admit_object(&object).await.unwrap_err(),
+                store.begin_create(&object).await.err().unwrap(),
+            ] {
+                assert!(!error.is_unknown_write());
+                assert_eq!(Anomaly::from(error).code, ADMISSION_CLOSED);
+            }
+            assert!(matches!(store.register_transfer(&object, "other").await, Err(Error::ConflictingObject(_))));
+        }
     }
 
     #[test]

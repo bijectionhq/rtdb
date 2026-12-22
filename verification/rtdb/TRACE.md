@@ -1455,6 +1455,8 @@ These are tests of the internal transition, with no external authority to fabric
 The [physical admission proof](../verus/physical_admission/proof.rs) follows the [register transition](../../rust/crates/unit-store/src/retirement/admission.rs) before creating or retiring one name.
 `changed` admits a send exactly when two positions fit beyond the revision and its existing debt.
 Each successful change strictly advances the revision.
+`refusal` proves that `retired` distinguishes closure and settlement from missing and open records, including exhausted open counters.
+The storage caller validates bytes before the check and preserves the refusal code across the claim, admission and send paths.
 A transfer requires an unassigned or identical nonempty recovery bucket.
 `edit` consumes the whole sample before returning a comparison guard and bytes for exactly the requested transition.
 Absence alone selects create-only, and an existing record passes on its own observed tag.
