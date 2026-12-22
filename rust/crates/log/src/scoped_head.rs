@@ -1000,6 +1000,7 @@ impl ScopedHeadRegisters {
                 return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
             }
             HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
+            if !restore::wake_room(base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }
             let staged = PendingRestore { retry, predecessor_epoch, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
             match self.write_head(&key, &bytes, tag, staged).await {
                 Ok((stored, tag)) => return Ok((base.clone().into(), base.into(), RestoreClaim { registers: self, key, stored, tag })),
@@ -1071,9 +1072,6 @@ impl ScopedHeadRegisters {
         }
         let (Head::Cold(before), Head::Cold(after)) = (&base.head, &working.head) else { return Err(busy()); };
         if cut != evidence { return Err(corrupt()); }
-        let at = |version: HeadVersion, image: &logkeeper_contract::ColdImage| restore::Parked {
-            version: version.0, through: image.cut.through.0, masking: image.cut.last_masking.0, chain: image.cut.chain,
-        };
         let batch = if let Some(marker) = rewind {
             if marker.sealed.genesis.db != *db
                 || cut != RecordedCut::parked(marker.cap_time_micros(), marker.frame.opening.header.digest())
@@ -1086,7 +1084,7 @@ impl ScopedHeadRegisters {
             None
         };
         let epoch = restore::serving_epoch(
-            at(base.version, before), at(working.version, after), pending.predecessor_epoch, writer,
+            parked(base.version, before), parked(working.version, after), pending.predecessor_epoch, writer,
             last_seal.0, batch,
         ).ok_or_else(corrupt)?;
         let prior = split_birth(pending.working).ok_or_else(corrupt)?.0;
@@ -1194,6 +1192,52 @@ fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, 
         }
     }
     Ok(observed)
+}
+
+fn parked(version: HeadVersion, image: &logkeeper_contract::ColdImage) -> restore::Parked {
+    restore::Parked {
+        version: version.0, through: image.cut.through.0, masking: image.cut.last_masking.0, chain: image.cut.chain,
+    }
+}
+
+/// Both the read before fencing and the conditional write enforce the
+/// same private transition. The latter also sees the resulting segment
+/// or parked image after Logkeeper has determined the actual end.
+fn private_seal<'a>(
+    prior: &'a [u8], current: &HeadRecord, epoch: u64, envelope: &SealEnvelope, proposed: Option<&HeadRecord>,
+) -> Result<(PendingRestore<'a>, HeadRecord, u64), RegisterError> {
+    let pending = restore::decode(prior).ok_or(RegisterError::Busy)?;
+    let base = pending.base(&current.db).ok_or_else(malformed)?;
+    let Head::Cold(image) = &base.head else { return Err(malformed()); };
+    let original = parked(base.version, image);
+    let hot = match &current.head {
+        Head::Cold(_) => None,
+        Head::Hot { genesis, .. } => Some((genesis.base.0, genesis.masking_base.0)),
+        Head::End { .. } => return Err(RegisterError::Busy),
+    };
+    let park = match envelope.next() {
+        Next::Hot { checkpoint: None, last_allowed: None } => None,
+        Next::Park { through, last_masking, .. } => Some((through.0, last_masking.0)),
+        _ => return Err(RegisterError::Busy),
+    };
+    let writer = restore::staging_epoch(&pending, original, current.version.0, epoch, hot, park)
+        .ok_or(RegisterError::Busy)?;
+    if let Some(next) = proposed {
+        if next.db != current.db || next.feed_key != current.feed_key { return Err(malformed()); }
+        let installed = match (&next.head, envelope.next()) {
+            (Head::Hot { genesis, .. }, Next::Hot { .. }) => {
+                genesis.db == current.db && genesis.feed_key == current.feed_key
+                    && restore::installed(original, park, true, genesis.base.0, genesis.masking_base.0)
+            }
+            (Head::Cold(image), Next::Park { root, chain, .. }) => {
+                image.root == *root && image.cut.chain == *chain
+                    && restore::installed(original, park, false, image.cut.through.0, image.cut.last_masking.0)
+            }
+            _ => false,
+        };
+        if !installed { return Err(RegisterError::Busy); }
+    }
+    Ok((pending, base, writer))
 }
 
 pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
@@ -1609,7 +1653,7 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
             if let Some(head) = self.seal_read_head(key) {
                 return Ok(Some(head));
             }
-            self.read_head_slot(key, None).await
+            self.read_head_slot(key, None, None).await
         })
     }
 
@@ -1670,7 +1714,7 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         Box::pin(async move {
             if key != head_key(db) { return Err(malformed()); }
             let turn = RestoreTurn::from_register_input(db, input)?;
-            self.read_head_slot(key, Some(&turn)).await
+            self.read_head_slot(key, Some(&turn), None).await
         })
     }
 
@@ -1680,7 +1724,7 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         Box::pin(async move {
             if key != head_key(envelope.db()) { return Err(malformed()); }
             let turn = RestoreTurn::from_seal(envelope)?;
-            self.read_head_slot(key, turn.as_ref()).await
+            self.read_head_slot(key, turn.as_ref(), Some(envelope)).await
         })
     }
 
@@ -1711,14 +1755,20 @@ impl ScopedHeadRegisters {
     }
 
     async fn read_head_slot(
-        &self, key: &str, turn: Option<&RestoreTurn>,
+        &self, key: &str, turn: Option<&RestoreTurn>, seal: Option<&SealEnvelope>,
     ) -> Result<Option<(Bytes, Tag)>, RegisterError> {
         let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None); };
         if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
             if key != head_key(&receipt.child) { return Err(malformed()); }
+            if turn.is_some() { return Err(RegisterError::Busy); }
             return Ok(Some((bytes, tag)));
         }
-        let (_, _, _, raw, _) = visible(&bytes, HeadView::Current(turn))?;
+        let (head, epoch, _, raw, _) = visible(&bytes, HeadView::Current(turn))?;
+        // After the comparison loses, Logkeeper must still read the
+        // new version to settle the earlier seal without fencing again.
+        if turn.is_some() && let Some(envelope) = seal && head.version == envelope.expected() {
+            private_seal(&bytes, &head, epoch, envelope, None)?;
+        }
         Ok(Some((Bytes::copy_from_slice(raw), tag)))
     }
 
@@ -1774,6 +1824,12 @@ impl ScopedHeadRegisters {
                 }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
+            let private = if turn.is_some() {
+                let (head, epoch, ..) = before.as_ref().ok_or_else(malformed)?;
+                Some(private_seal(prior.ok_or_else(malformed)?, head, *epoch, envelope.ok_or_else(malformed)?, Some(&next))?)
+            } else {
+                None
+            };
             let source = self.source.get().map_or(CutSource::Untracked, |bound| bound.cut_source(&next.db));
             if matches!(source, CutSource::Served) {
                 // A served log is born empty and only rolls Hot. Its slot cannot import a
@@ -1973,19 +2029,10 @@ impl ScopedHeadRegisters {
             if !resumed && prepared.is_none()
                 && let Some((current, ..)) = before.as_ref()
             {
-                if let Some(pending) = prior.and_then(restore::decode) {
-                    let (base, ..) = decode(pending.base).ok_or_else(malformed)?;
-                    self.require_unfenced_write(&base).await?;
-                } else {
-                    self.require_unfenced_write(current).await?;
-                }
+                self.require_unfenced_write(private.as_ref().map_or(current, |(_, base, _)| base)).await?;
             }
-            if let Some(turn) = turn {
-                let prior = prior.ok_or_else(malformed)?;
-                let pending = restore::decode(prior).ok_or(RegisterError::Busy)?;
-                if turn.db != next.db || resumed { return Err(malformed()); }
-                let base = pending.base(&next.db).ok_or_else(malformed)?;
-                let restore_epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
+            if let Some((pending, _, restore_epoch)) = private {
+                if resumed { return Err(malformed()); }
                 let (epoch, birth) = match roll_epoch {
                     Some(epoch) => (epoch, birth),
                     None => (restore_epoch, birth.after_seal(&next.head, restore_epoch)),

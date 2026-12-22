@@ -168,14 +168,14 @@ fn parked_receipt(
         out.0 is Some <==> {
             &&& 0 < predecessor <= base.version && writer == base.version + 1
             &&& writer < seal && seal == next.version
-            &&& base.masking <= base.through && base.through + 1 == next.through
+            &&& base.masking <= base.through && base.through + 1 == next.through && next.through < u64::MAX
             &&& next.masking == base.masking
         },
         out.0 matches Some(epoch) ==> epoch == predecessor,
         out.1 is Some <==> {
             &&& 0 < predecessor <= base.version && writer == base.version + 1
             &&& writer < seal && seal == next.version
-            &&& base.masking <= base.through && base.through + 1 == marker
+            &&& base.masking <= base.through && base.through + 1 == marker && marker < u64::MAX
             &&& next.masking == marker && next.through == marker && first == marker
             &&& batch.previous_last.0 == base.through && batch.last.0 == marker
             &&& batch.chain@ == next.chain@
@@ -204,7 +204,7 @@ fn masking_witness<I>(
 ) -> (out: ((Option<u64>, Option<u64>), (Option<u64>, Option<u64>)))
     requires
         prior <= batch.previous_last.0,
-        batch.previous_last.0 + 1 == batch.last.0,
+        batch.previous_last.0 + 1 == batch.last.0, batch.last.0 < u64::MAX,
     ensures
         out.0 == (Some(1u64), None),
         out.1 == (None, Some(2u64)),
@@ -221,6 +221,164 @@ fn masking_witness<I>(
         parked_receipt(base, next, 1, 2, 3, marker, marker, batch),
         parked_receipt(base, masked, 1, 2, 3, marker, marker, batch),
     )
+}
+
+/// For any legal predecessor, the next hot writer can still park
+/// either outcome at its only position. The version bound is tight.
+/// An empty writer can be replaced again exactly when that replacement
+/// would itself retain a parking version.
+fn private_writer(
+    pending: &restore::PendingRestore<'_>, base: restore::Parked, version: u64, epoch: u64,
+    hot: Option<(u64, u64)>, first: u64, masking: u64, working: &[u8],
+) -> (out: Option<(u64, bool)>)
+    ensures
+        out is Some <==> {
+            &&& 0 < pending.predecessor_epoch <= base.version && base.masking <= base.through
+            &&& version + 2 <= u64::MAX
+            &&& first == base.through + 1 && first < u64::MAX && masking == base.masking
+            &&& match hot {
+                None => version == base.version && epoch == pending.predecessor_epoch
+                    && pending.base@ == pending.working@,
+                Some((start, mask)) => base.version < version && epoch == base.version + 1
+                    && start == first && mask == masking,
+            }
+        },
+        out matches Some((writer, again)) ==> writer == base.version + 1
+            && (again == (version + 3 <= u64::MAX)),
+{
+    let writer = restore::staging_epoch(pending, base, version, epoch, hot, None)?;
+    if !restore::installed(base, None, true, first, masking) { return None; }
+    let next = restore::PendingRestore {
+        retry: pending.retry, predecessor_epoch: pending.predecessor_epoch, base: pending.base, working,
+    };
+    let current = Some((first, masking));
+    let stamp = restore::staging_epoch(&next, base, version + 1, writer, current, Some((first, masking)));
+    let rewind = restore::staging_epoch(&next, base, version + 1, writer, current, Some((first, first)));
+    assert(stamp == Some(writer) && rewind == Some(writer));
+    let again = restore::staging_epoch(&next, base, version + 1, writer, current, None);
+    assert(again is Some ==> again == Some(writer));
+    Some((writer, again.is_some()))
+}
+
+/// A successful private park closes the seal sequence. Reopening its
+/// bytes under the same claim can neither wake nor park again. The only
+/// possible epoch follows from the actual batch and the parked cut.
+fn private_park(
+    pending: &restore::PendingRestore<'_>, base: restore::Parked, version: u64, epoch: u64,
+    first: u64, masking: u64, through: u64, mask: u64, chain: [u8; 32],
+    working: &[u8], batch: &BatchSeal,
+) -> (out: Option<(Option<u64>, Option<u64>)>)
+    ensures
+        out is Some <==> {
+            &&& 0 < pending.predecessor_epoch <= base.version < version < u64::MAX
+            &&& base.masking <= base.through && base.through + 1 == first && first < u64::MAX
+            &&& epoch == base.version + 1 && masking == base.masking
+            &&& through == first && (mask == masking || mask == first)
+        },
+        out matches Some((stamp, rewind)) ==> {
+            &&& stamp == if mask == masking { Some(pending.predecessor_epoch) } else { None }
+            &&& rewind == if mask == first && batch.previous_last.0 == base.through
+                && batch.last.0 == first && batch.chain@ == chain@ { Some(epoch) } else { None }
+        },
+{
+    let park = Some((through, mask));
+    let writer = restore::staging_epoch(pending, base, version, epoch, Some((first, masking)), park)?;
+    let installed = restore::installed(base, park, false, through, mask);
+    assert(installed);
+    let sealed = version + 1;
+    let next = restore::PendingRestore {
+        retry: pending.retry, predecessor_epoch: pending.predecessor_epoch, base: pending.base, working,
+    };
+    let wake = restore::staging_epoch(&next, base, sealed, writer, None, None);
+    let repeat = restore::staging_epoch(&next, base, sealed, writer, None, park);
+    assert(wake is None && repeat is None);
+    let image = restore::Parked { version: sealed, through, masking: mask, chain };
+    Some(parked_receipt(base, image, pending.predecessor_epoch, writer, sealed, through, first, batch))
+}
+
+/// Logkeeper reserves its final position. A successful wake also
+/// leaves one RTDB version for a later park. Admit exactly their
+/// intersection even at the last two values of either counter.
+fn private_start(
+    pending: &restore::PendingRestore<'_>, base: restore::Parked, working: &[u8],
+) -> (out: Option<(u64, bool)>)
+    ensures
+        out is Some <==> {
+            &&& 0 < pending.predecessor_epoch <= base.version && pending.base@ == pending.working@
+            &&& base.masking <= base.through && base.through + 1 < u64::MAX
+            &&& base.version + 2 <= u64::MAX
+        },
+        out matches Some((writer, again)) ==> writer == base.version + 1
+            && (again == (base.version + 3 <= u64::MAX)),
+{
+    let room = restore::wake_room(base.version, base.through);
+    let plan = head::transition(
+        HeadShape::Cold { through: base.through }, head::NextShape::Hot { handover: None }, head::Recovered::NotRun,
+    );
+    assert(room == (base.version + 2 <= u64::MAX && plan is Ok));
+    let Ok(head::Transition::Install { base: first }) = plan else { return None; };
+    private_writer(pending, base, base.version, pending.predecessor_epoch, None, first, base.masking, working)
+}
+
+/// Pass Logkeeper's actual replacement base into the RTDB check.
+/// An installed replacement requires an empty fence, independently
+/// of whether the caller or a prior owner knew its outcome.
+fn private_replacement(
+    pending: &restore::PendingRestore<'_>, base: restore::Parked, version: u64, epoch: u64,
+    hot: (u64, u64), recovered: head::Cut, recovered_mask: u64, working: &[u8],
+) -> (out: Option<(u64, bool)>)
+    ensures
+        out is Some <==> {
+            &&& 0 < pending.predecessor_epoch <= base.version < version
+            &&& base.masking <= base.through && base.through + 1 == hot.0 && hot.0 < u64::MAX
+            &&& epoch == base.version + 1 && version + 2 <= u64::MAX && hot.1 == base.masking
+            &&& recovered.through == base.through && recovered_mask == hot.1
+        },
+        out is Some ==> recovered.through + 1 == hot.0,
+        out matches Some((writer, again)) ==> writer == epoch && (again == (version + 3 <= u64::MAX)),
+{
+    let wake = head::NextShape::Hot { handover: None };
+    let initial = head::transition(HeadShape::Hot, wake, head::Recovered::NotRun);
+    assert(initial == Ok(head::Transition::Fence));
+    let plan = head::transition(HeadShape::Hot, wake, head::Recovered::Fenced(recovered));
+    let Ok(head::Transition::Install { base: first }) = plan else { return None; };
+    let result = private_writer(pending, base, version, epoch, Some(hot), first, recovered_mask, working);
+    let empty = restore::empty(hot.0, recovered.through);
+    assert(result is Some ==> empty);
+    result
+}
+
+/// Logkeeper checks the parked endpoint and chain. Its planner raises
+/// the requested masking position to the recovered one and clips it at
+/// through. RTDB must still recognize the exact requested singleton.
+fn fenced_park(
+    pending: &restore::PendingRestore<'_>, base: restore::Parked, version: u64, epoch: u64,
+    hot: (u64, u64), ask: head::Cut, masking: u64, recovered: head::Cut, recovered_mask: u64,
+    working: &[u8], batch: &BatchSeal,
+) -> (out: Option<(Option<u64>, Option<u64>)>)
+    ensures
+        out is Some <==> {
+            &&& 0 < pending.predecessor_epoch <= base.version < version < u64::MAX
+            &&& base.masking <= base.through && base.through + 1 == hot.0 && hot.0 < u64::MAX
+            &&& epoch == base.version + 1 && hot.1 == base.masking
+            &&& ask.through == hot.0 && recovered.through == hot.0 && ask.chain@ == recovered.chain@
+            &&& masking == hot.0 || (masking == hot.1 && recovered_mask <= hot.1)
+        },
+        out matches Some((stamp, rewind)) ==> {
+            &&& stamp == if masking == hot.1 { Some(pending.predecessor_epoch) } else { None }
+            &&& rewind == if masking == hot.0 && batch.previous_last.0 == base.through
+                && batch.last.0 == hot.0 && batch.chain@ == recovered.chain@ { Some(epoch) } else { None }
+        },
+{
+    let park = head::NextShape::Park { cut: ask };
+    let initial = head::transition(HeadShape::Hot, park, head::Recovered::NotRun);
+    assert(initial == Ok(head::Transition::Fence));
+    let plan = head::transition(HeadShape::Hot, park, head::Recovered::Fenced(recovered));
+    let Ok(head::Transition::Park { through }) = plan else { return None; };
+    let raised = if masking < recovered_mask { recovered_mask } else { masking };
+    let installed = if through < raised { through } else { raised };
+    if !restore::installed(base, Some((ask.through, masking)), false, through, installed) { return None; }
+    private_park(pending, base, version, epoch, hot.0, hot.1, through, installed, ask.chain, working, batch)
 }
 
 /// The kind octet in a bounded annex and in its control record

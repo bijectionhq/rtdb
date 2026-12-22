@@ -296,7 +296,7 @@ pub(super) open spec fn publishable(
     &&& writer == base.version + 1
     &&& writer < next.version && next.version == seal
     &&& base.masking <= base.through
-    &&& next.through == base.through + 1
+    &&& next.through == base.through + 1 && next.through < u64::MAX
     &&& match marker {
         None => next.masking == base.masking,
         Some((at, first, batch)) => {
@@ -306,6 +306,113 @@ pub(super) open spec fn publishable(
         },
     }
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (0 < epoch <= version),
+))]
+fn bounded_epoch(epoch: u64, version: u64) -> bool {
+    epoch > 0 && epoch <= version
+}
+
+/// A new segment must start strictly below Logkeeper's final position.
+/// A hot version and a later parking version must still be available.
+/// The final representable head version may be parked.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (version + 2 <= u64::MAX && through + 1 < u64::MAX),
+))]
+pub(super) fn wake_room(version: u64, through: u64) -> bool {
+    version.checked_add(2).is_some() && through < u64::MAX - 1
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn can_stage(
+    pending: PendingRestore<'_>, base: Parked, version: u64, epoch: u64,
+    hot: Option<(u64, u64)>, park: Option<(u64, u64)>,
+) -> bool {
+    &&& 0 < pending.predecessor_epoch <= base.version
+    &&& base.masking <= base.through && base.through + 1 < u64::MAX
+    &&& version < u64::MAX
+    &&& match hot {
+        None => {
+            &&& pending.base@ == pending.working@
+            &&& version == base.version && epoch == pending.predecessor_epoch
+        },
+        Some((first, masking)) => {
+            &&& base.version < version && epoch == base.version + 1
+            &&& first == base.through + 1 && masking == base.masking
+        },
+    }
+    &&& match park {
+        None => version + 2 <= u64::MAX,
+        Some((through, masking)) => {
+            &&& hot is Some
+            &&& through == base.through + 1
+            &&& masking == base.masking || masking == through
+        },
+    }
+}
+}
+
+/// A private working head can wake, replace an empty writer, or
+/// park the singleton. The first cold image must still be the entire
+/// claimed base. A later cold image is ready for publication only.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> can_stage(*pending, base, version, epoch, hot, park),
+        out matches Some(writer) ==> writer == base.version + 1 && writer <= version + 1,
+))]
+pub(super) fn staging_epoch(
+    pending: &PendingRestore<'_>, base: Parked, version: u64, epoch: u64,
+    hot: Option<(u64, u64)>, park: Option<(u64, u64)>,
+) -> Option<u64> {
+    let writer = base.version.checked_add(1)?;
+    let at = base.through.checked_add(1)?;
+    if !bounded_epoch(pending.predecessor_epoch, base.version)
+        || base.masking > base.through || version == u64::MAX || at == u64::MAX
+    {
+        return None;
+    }
+    match hot {
+        None => {
+            if version != base.version || epoch != pending.predecessor_epoch || !untouched(pending) {
+                return None;
+            }
+        }
+        Some((first, masking)) => {
+            if version < writer || epoch != writer || first != at || masking != base.masking {
+                return None;
+            }
+        }
+    }
+    match park {
+        None if wake_room(version, base.through) => Some(writer),
+        Some((through, masking)) if hot.is_some() && through == at
+            && (masking == base.masking || masking == at) => Some(writer),
+        _ => None,
+    }
+}
+
+/// A replacement hot writer must still begin at the same position.
+/// A writer that has already appended can therefore only park.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        first_or_through == base.through + 1 && first_or_through < u64::MAX
+        && match park {
+            None => hot && masking == base.masking,
+            Some((end, mask)) => !hot && end == first_or_through && mask == masking,
+        }
+    ),
+))]
+pub(super) fn installed(
+    base: Parked, park: Option<(u64, u64)>, hot: bool, first_or_through: u64, masking: u64,
+) -> bool {
+    if base.through.checked_add(1) != Some(first_or_through) || first_or_through == u64::MAX { return false; }
+    match park {
+        None => hot && masking == base.masking,
+        Some((end, mask)) => !hot && end == first_or_through && mask == masking,
+    }
 }
 
 /// A dependency stamp retains the old serving epoch. A restore
@@ -322,9 +429,9 @@ pub(super) open spec fn publishable(
 pub(super) fn serving_epoch(
     base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: Option<(u64, u64, &BatchSeal)>,
 ) -> Option<u64> {
-    if predecessor == 0 || predecessor > base.version
+    if !bounded_epoch(predecessor, base.version)
         || base.version.checked_add(1) != Some(writer) || next.version <= writer || next.version != seal
-        || base.masking > base.through || base.through.checked_add(1) != Some(next.through)
+        || base.masking > base.through || base.through.checked_add(1) != Some(next.through) || next.through == u64::MAX
     {
         return None;
     }
@@ -346,7 +453,7 @@ pub(super) fn serving_epoch(
     ensures out == (same_owner && cold && 0 < epoch <= version),
 ))]
 pub(super) fn basis(same_owner: bool, cold: bool, epoch: u64, version: u64) -> bool {
-    same_owner && cold && epoch > 0 && epoch <= version
+    same_owner && cold && bounded_epoch(epoch, version)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -371,6 +478,21 @@ pub(super) fn cancels(
     held.0 == fenced.0 && held.1 == fenced.1 && empty(fenced.1, end) && same_genesis && same_writer
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (pending.base@ == pending.working@),
+))]
+fn untouched(pending: &PendingRestore<'_>) -> bool {
+    let unchanged = pending.base == pending.working;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if unchanged { assert(pending.base@ =~= pending.working@); }
+        if pending.base@ == pending.working@ {
+            assert(unchanged);
+        }
+    }
+    unchanged
+}
+
 /// Releasing without a fence is permitted only while the working head
 /// is byte-for-byte identical to its parked base.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -382,13 +504,6 @@ pub(super) fn cancels(
 ))]
 pub(super) fn unstarted(bytes: &[u8]) -> Option<&[u8]> {
     let pending = decode(bytes)?;
-    let unchanged = pending.base == pending.working;
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if unchanged { assert(pending.base@ =~= pending.working@); }
-        if pending.base@ == pending.working@ {
-            assert(unchanged);
-        }
-    }
+    let unchanged = untouched(&pending);
     if unchanged { Some(pending.base) } else { None }
 }

@@ -492,6 +492,30 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     assert_eq!(reopened.head().await.unwrap(), head);
     assert_eq!(log.head().await, Err(Refusal::Busy));
     assert_eq!(reopened.segments.seal_holding(&second, at).await.unwrap().last, at);
+
+    let park = Next::Park {
+        root: Bytes::from_static(b"private checkpoint"), through: at, chain: recorded.recovered().1,
+        last_masking: logkeeper_contract::Lsn(0),
+    };
+    let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
+    let parked = reopened.seal_parked(head.version, park.clone(), cut).await.unwrap();
+    let input = next.turn(&registers, &log.db).unwrap().register_input();
+    let key = logkeeper::locator::head_key(&log.db);
+
+    // A readback settles the older park. A request over the new
+    // version cannot reopen it, even with a still valid turn.
+    let old = logkeeper_contract::SealEnvelope::new(&log.db, head.version, park)
+        .with_annex(parked.annex.clone()).with_register_input(input.clone());
+    let (raw, _) = logkeeper::HeadRegister::get_for_seal(registers.as_ref(), &key, &old).await.unwrap().unwrap();
+    let held = logkeeper_contract::HeadRecord::decode(&raw).unwrap();
+    assert_eq!(held.version, parked.version);
+    assert_eq!(held.head, parked.value);
+    let wake = Next::Hot { checkpoint: None, last_allowed: None };
+    let fresh = logkeeper_contract::SealEnvelope::new(&log.db, parked.version, wake).with_register_input(input);
+    assert!(matches!(logkeeper::HeadRegister::get_for_seal(registers.as_ref(), &key, &fresh).await,
+        Err(logkeeper::RegisterError::Busy)));
+    assert_eq!(reopened.head().await.unwrap(), parked);
+    assert_eq!(log.head().await, Err(Refusal::Busy));
 }
 
 #[tokio::test(start_paused = true)]

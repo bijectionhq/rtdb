@@ -232,6 +232,15 @@ This 56-byte input is unchanged across working edits because they retain that ba
 Changing the outer revision after cancellation changes the revision in the next parked base, even at the same logical version.
 The owner check compares the full input and database before a private read or seal.
 A delayed private request cannot fall back to a public head or use a subsequent claim.
+A private claim needs a new segment base strictly below the final log position reserved by Logkeeper.
+It needs two head versions, one for the hot writer and one for the later parked seal.
+The first wake starts from the exact parked bytes.
+An empty segment can roll again only while two versions remain.
+Each replacement must still start at the same physical position and carry the same masking base.
+If the old writer appended a frame, its successor would start one position later, so the register refuses the replacement.
+The parked seal closes this sequence.
+An attempt at the current version must pass these checks before any new fence and again under the conditional write.
+A read after a lost comparison can still see the newer version under the same claim.
 A selected public Resume stays public. Its control already fences restore admission, and its installation and replay use the ordinary handle.
 The same claim supplies authority for a private birth and exposure.
 A new birth must open the working segment's genesis.

@@ -3132,6 +3132,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Verus `parked_receipt` checks both exposed epochs over the pinned batch encoding.
   `masking_witness` distinguishes a stamp from a rewind by the final masking position.
   Birth, saved scope, root publication, caller authentication and delivery still require refinement.
+- Verus `private_writer` and `private_park` show every hot installation retains the original first position and the version needed for parking.
+  A parked seal ends the private sequence.
+  `private_start` proves exact agreement on available versions and positions with Logkeeper's transition.
+  `private_replacement` derives the required empty fence from its chosen segment base.
+  `fenced_park` checks both cut decisions against its recovered end and chain.
+  Mapping an actual quorum outcome into this transition, the plan into the head and the asynchronous read and write call sites still remain.
 
 ## P5-06-published-evidence Only a root the register records as published covers a drop or is handed over
 
