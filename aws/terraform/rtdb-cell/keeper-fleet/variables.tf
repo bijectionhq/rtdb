@@ -138,7 +138,7 @@ variable "metrics" {
 }
 
 variable "retained_alarm_topic_arn" {
-  description = "The SNS topic, in this region, that hears when a keeper's instance is retained and when none is left. Null creates no alarm."
+  description = "The SNS topic, in this region, that hears when a keeper's instance is retained, when a new keeper does not serve, and when each is over. Null tells nobody; an instance refresh still stops by these alarms."
   type        = string
   default     = null
 

@@ -263,7 +263,21 @@ The fleet grants access to owner-feed directories under `dir/<cell>/<storage.dom
 At startup, each keeper discovers application pools from the durable `PoolDomain` records in that domain.
 The pinned Logkeeper release loads this list at startup, so a pool added after startup requires a rolling keeper refresh to enable its owner feed on the running fleet.
 Pool-set changes require no cell apply.
-For a pool-set or launch-template change, start an ASG instance refresh for one availability zone at a time with `ScaleInProtectedInstances=Refresh` and `SkipMatching=false`.
+For a pool-set or launch-template change, start an ASG instance refresh for one availability zone at a time with `aws autoscaling start-instance-refresh --cli-input-json`, and give it the entry of that zone in `keepers.refreshes` of the module's outputs.
+Start none without that input: it names the alarm that stops the refresh.
+
+A new instance is in service only once its keeper serves, not when it runs.
+The launch hook `logkeeper-serves` holds it in `Pending:Wait` until its host reads `logkeeper_up 1` from the keeper and completes the hook.
+Auto Scaling starts the replacement first and takes an old keeper out only after that, so a replacement that does not serve costs the zone nothing.
+If a new keeper of any zone has not served for 15 minutes, `<name>-keepers-<zone>-not-serving` fires, and with it `<name>-keepers-refresh`.
+Auto Scaling then fails the running refresh, and starts none while the alarm lasts.
+A retained instance of any zone does the same.
+It rolls nothing back, because more replacements would wait for the same thing.
+Find out what the keeper waits for, in its log or in `logkeeper_start_waits`, and start the refresh again once the alarm is over. A refresh replaces every keeper of its zone, also those that the last one replaced.
+A keeper that does not serve within two hours is given up, and the group terminates its instance and starts another one.
+If that keeper never served, its host gives no permission, and the instance can be retained as below.
+The first instances of a new cell can start before the hook exists. They are in service at once.
+
 A keeper leaves only with its own permission.
 Its host drains it when Auto Scaling wants to terminate it, asks `logkeeper leave`, and completes the lifecycle action once the keeper says that each segment it holds keeps its two other members.
 Within 1800 seconds without that answer, the group retains the instance (`Terminating:Retained`) and terminates nothing.
@@ -272,17 +286,17 @@ The host's journal says how many segments that are.
 `keepers.leave_max_segments` refuses the permission while the keeper holds more, and `0` waits until it holds none.
 A segment of an idle database can stay for long, so with a low limit expect instances that are retained.
 So a second zone that is refreshed too early keeps its keepers: they are refused while a segment still names a store that the first zone lost.
-Auto Scaling still starts the replacements, and an instance refresh does not stop or fail because of a retained instance.
+Auto Scaling still starts the replacements, and a refresh can succeed before an old keeper is retained.
 So a refresh that succeeded does not say that its old keepers are gone.
 Start the next zone only when every instance of this zone is `InService`: none in `Terminating:Wait`, which can still become retained, and none in `Terminating:Retained`.
 `aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names <name>-keepers-<zone>` lists them with their state.
 
 Set `keepers.retained_alarm_topic_arn` to an SNS topic in the cell's region that a person reads, or nobody learns of a retained instance.
-The module then creates the CloudWatch alarm `<name>-keepers-<zone>-retained` for each zone, on the group metric `GroupTerminatingRetainedInstances`.
+The CloudWatch alarm `<name>-keepers-<zone>-retained` of each zone, on the group metric `GroupTerminatingRetainedInstances`, then tells it, and so does `<name>-keepers-<zone>-not-serving`.
 The topic's policy, and its KMS key if it has one, must let CloudWatch publish.
-The alarm tells the topic when the zone has a retained instance, and again when it has none left.
+The first alarm tells the topic when the zone has a retained instance, and again when it has none left.
 It says nothing of a second instance in a zone that already has one, and nothing during the 1800 seconds before the group retains an instance.
-Without the topic, which is the default, there is no alarm.
+Without the topic, which is the default, both alarms still stop a refresh and tell nobody.
 When it fires, start no other zone, and check the instance as follows.
 
 A retained keeper goes on serving its segments, drained, and its host goes on asking.
@@ -294,14 +308,14 @@ Logkeeper's operator guide, "When the next keeper may go", says how to free a se
 A dead host cannot answer, so its instance is retained too and never goes by a timeout.
 Its disk may be the second copy of a segment.
 First try to bring the host back, for example with a reboot, which keeps the disk.
-To give the disk up, first check that every other keeper answers its scrape and reports no `logkeeper_segments_shared{store="<store>"}` above 0 for its store.
+To give the disk up, first check that every other keeper shows `logkeeper_up` 1 and reports no `logkeeper_segments_shared{store="<store>"}` above 0 for its store.
 Then terminate the instance with the call above, and complete the new action by hand with `aws autoscaling complete-lifecycle-action --instance-id <id> --lifecycle-hook-name logkeeper-drain --auto-scaling-group-name <name>-keepers-<zone> --lifecycle-action-result CONTINUE`.
 The same two calls end the keepers of a cell that you destroy.
 
 Two ways to lose the second copy of a segment stay open, because nothing asks the keeper in them:
 
 - Terminating an instance directly in EC2, in the console or with `aws ec2 terminate-instances`. Always use the Auto Scaling call above.
-- Completing the action of a dead host by hand without the check of `logkeeper_segments_shared` on every other keeper. A keeper that does not answer its scrape is unknown, not 0.
+- Completing the action of a dead host by hand without the check of `logkeeper_segments_shared` on every other keeper. A keeper that does not answer its scrape, or shows `logkeeper_up` 0, is unknown, not 0.
 
 A segment that lost two of its three copies has no quorum.
 Its database then needs a declared loss, and every acknowledged commit after its last durable point is gone for good, even if the third copy holds it.
@@ -318,17 +332,17 @@ The copy takes up to 68 MiB of memory and of free disk, and up to 136 MiB in the
 The file `reserve` in the keeper's data directory holds that disk space.
 Do not delete it: without it a keeper on a full disk does not start until space is freed.
 Each start claims the keeper's entry under `hint/<cell>/` before it answers.
-After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start.
+After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start. The host extends that time while the keeper says that it waits.
 A running keeper that cannot reach that entry for `hint_ttl_secs` answers nobody, neither appends nor reads nor fences, until it reaches it again.
 So an outage of the registers bucket that lasts longer stops the databases of the cell until it ends, also for reads that need a keeper.
 Little of the cell would work without that bucket anyway: each data call looks up the binding and the access of its database there and fails at once, a read of the newest state needs the head, and a node appends nothing 15 seconds after it last read the store admission.
 If only the keepers cannot reach the bucket, appends stop within 30 seconds, and it is the silence that stops the reads.
-An instance refresh of a keeper zone does not stop by itself in such an outage.
-It starts replacements that wait for the bucket, and Auto Scaling counts them as healthy because it checks the instance only.
-No old keeper goes, because `logkeeper leave` fails, so each is retained after 1800 seconds.
-Cancel the refresh and start no other zone. Once every keeper answers its scrape, terminate the retained instances again as described above.
+An instance refresh that meets such an outage stops as described above: its replacement waits for the bucket and is not in service, and no old keeper goes for it.
+An old keeper that Auto Scaling was already terminating gets no permission, because `logkeeper leave` fails, and is retained after 1800 seconds.
+Once the bucket is back, terminate such an instance again as described above.
+A keeper that starts in the outage publishes `logkeeper_up` 0 and names the bucket, also while its host cannot read the pools of the cell. It serves by itself once the bucket answers.
 Nothing has to be done by hand: once the bucket answers, each keeper writes its entry again within about 10 seconds and answers, and the nodes retry by themselves.
-`LogkeeperHintBucketFailing` warns while the entries still stand, and `LogkeeperHintBucketOutage` fires when they run out. Both name the bucket.
+`LogkeeperHintBucketFailing` warns while the entries still stand, and `LogkeeperHintBucketOutage` fires when they run out in two zones. Both name the bucket and count a keeper that waits for it at its start.
 A keeper whose store stops ends its unit with status 75 if the disk hangs and 74 for any other reason, and says so in the host's journal.
 Neither shows that the disk is lost: never empty or replace it for that, and name no such keeper in a declared loss.
 The unit starts it again on the same disk. If the disk still hangs, reboot the host.

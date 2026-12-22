@@ -709,6 +709,7 @@ override_module {
     keeper_groups            = { "eun1-az1" = "rtdb-test-a", "eun1-az2" = "rtdb-test-b", "eun1-az3" = "rtdb-test-c" }
     keeper_security_group_id = "sg-33333333"
     keeper_role_arn          = "arn:aws:iam::123456789012:role/rtdb-test-keeper"
+    keeper_refreshes         = { "eun1-az1" = "{}", "eun1-az2" = "{}", "eun1-az3" = "{}" }
   }
 }
 

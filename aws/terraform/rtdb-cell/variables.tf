@@ -160,7 +160,7 @@ variable "keepers" {
       the image of the keeper hosts' agent (README, "Keeper metrics"). Null, the default, sends none, and then no
       alert can fire.
     - `retained_alarm_topic_arn`: the SNS topic, in the cell's region, that hears when a keeper's instance is retained
-      (README, "Keepers"). Null, the default, creates no alarm.
+      or a new keeper does not serve (README, "Keepers"). Null, the default, tells nobody.
     - `leave_max_segments`: the most segments that may go on with two copies when a keeper leaves. Null, the default,
       sets no limit (README, "Keepers").
     - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs` and every keeper's `quiet_ms`.

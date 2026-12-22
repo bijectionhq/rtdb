@@ -37,6 +37,7 @@ locals {
   port            = 5448
   metrics_port    = 9448
   drain_hook      = "logkeeper-drain"
+  launch_hook     = "logkeeper-serves"
   keeper_packages = var.packages_prebaked ? [] : ["awscli2", "docker", "jq", "openssl", "xfsprogs"]
   partition       = data.aws_partition.current.partition
   region          = data.aws_region.current.region
@@ -176,6 +177,7 @@ locals {
     log_group            = aws_cloudwatch_log_group.keeper.name
     group_prefix         = "${var.name}-keepers-"
     drain_hook           = local.drain_hook
+    launch_hook          = local.launch_hook
     leave_max_segments   = var.leave_max_segments
     quiet_ms             = var.timings.quiet_ms
     segment_expiry_secs  = var.timings.segment_expiry_secs
@@ -310,15 +312,19 @@ resource "aws_autoscaling_group" "keeper" {
   termination_policies             = ["Default"]
   max_instance_lifetime            = 0
   ignore_failed_scaling_activities = true
-  enabled_metrics                  = ["GroupTerminatingRetainedInstances"]
+  enabled_metrics                  = ["GroupPendingInstances", "GroupTerminatingRetainedInstances"]
 
   # Publish a new default without replacing stateful keepers in every zone at once.
-  # Operators start one zone's instance refresh at a time.
+  # Operators start one zone's instance refresh at a time, with the input that
+  # the output `keeper_refreshes` gives. An `instance_refresh` block here would
+  # start every zone at once.
   launch_template {
     id      = aws_launch_template.keeper.id
     version = "$Default"
   }
 
+  # A refresh starts the replacement first. It takes the old keeper out only
+  # when the new instance is in service, so only when the new keeper serves.
   instance_maintenance_policy {
     min_healthy_percentage = 100
     max_healthy_percentage = 200
@@ -338,6 +344,20 @@ resource "aws_autoscaling_group" "keeper" {
   }
 }
 
+# An instance that runs is not a keeper that serves. keeper.sh completes this
+# action once its keeper serves, and the instance is not in service before that.
+# The longest timeout there is: a keeper that serves already holds segments, so
+# a host that cannot reach Auto Scaling for a while must not lose its instance.
+# After it the group replaces the instance. The alarm below says so long before.
+resource "aws_autoscaling_lifecycle_hook" "serves" {
+  for_each               = aws_autoscaling_group.keeper
+  name                   = local.launch_hook
+  autoscaling_group_name = each.value.name
+  lifecycle_transition   = "autoscaling:EC2_INSTANCE_LAUNCHING"
+  heartbeat_timeout      = 7200
+  default_result         = "ABANDON"
+}
+
 # keeper.sh completes this action only when `logkeeper leave` permits it. A
 # refusal and a dead host both end in the timeout, and the group then retains
 # the instance until an operator terminates it.
@@ -354,7 +374,7 @@ resource "aws_autoscaling_lifecycle_hook" "drain" {
 # keeper, so no Prometheus rule can see it. Missing data keeps the last state:
 # a silent metric does not mean that the instance is gone.
 resource "aws_cloudwatch_metric_alarm" "retained" {
-  for_each            = var.retained_alarm_topic_arn == null ? {} : aws_autoscaling_group.keeper
+  for_each            = aws_autoscaling_group.keeper
   alarm_name          = "${each.value.name}-retained"
   alarm_description   = "A keeper in ${each.key} may not go yet, or its host is dead, and the group retains its instance. Refresh no other zone. RTDB's rtdb-cell README, Keepers, says what to check."
   namespace           = "AWS/AutoScaling"
@@ -366,6 +386,43 @@ resource "aws_cloudwatch_metric_alarm" "retained" {
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
   treat_missing_data  = "ignore"
-  alarm_actions       = [var.retained_alarm_topic_arn]
-  ok_actions          = [var.retained_alarm_topic_arn]
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
+# A new keeper serves a few minutes after its launch. One that does not within
+# 15 is waiting for something, such as the registers bucket, or its host is
+# broken. A replacement of that replacement would do no better.
+resource "aws_cloudwatch_metric_alarm" "not_serving" {
+  for_each            = aws_autoscaling_group.keeper
+  alarm_name          = "${each.value.name}-not-serving"
+  alarm_description   = "A new keeper in ${each.key} has not served for 15 minutes after its launch. Its instance refresh stops, and no other keeper goes. Read the keeper's log. RTDB's rtdb-cell README, Keepers, says what to check."
+  namespace           = "AWS/AutoScaling"
+  metric_name         = "GroupPendingInstances"
+  dimensions          = { AutoScalingGroupName = each.value.name }
+  statistic           = "Minimum"
+  period              = 60
+  evaluation_periods  = 15
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  treat_missing_data  = "ignore"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
+# What stops an instance refresh of any zone. Auto Scaling fails a running one
+# when this fires, and starts none while it does. It covers every zone, so no
+# zone is refreshed while another one is not back.
+resource "aws_cloudwatch_composite_alarm" "refresh" {
+  alarm_name        = "${var.name}-keepers-refresh"
+  alarm_description = "A keeper zone is not back: refresh none. The alarm of the zone says why."
+  alarm_rule = join(" OR ", [
+    for alarm in concat(values(aws_cloudwatch_metric_alarm.not_serving), values(aws_cloudwatch_metric_alarm.retained)) :
+    "ALARM(\"${alarm.alarm_name}\")"
+  ])
+}
+
+locals {
+  # The operators' topic, if there is one. An instance refresh reads the alarms either way.
+  alarm_actions = var.retained_alarm_topic_arn == null ? [] : [var.retained_alarm_topic_arn]
 }

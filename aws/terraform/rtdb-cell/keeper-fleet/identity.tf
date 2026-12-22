@@ -74,7 +74,8 @@ resource "aws_iam_role_policy" "keeper" {
         Resource = "*"
       },
       {
-        Sid       = "CompleteKeeperDrain"
+        # That its keeper serves, and that it may go.
+        Sid       = "CompleteKeeperLifecycle"
         Effect    = "Allow"
         Action    = "autoscaling:CompleteLifecycleAction"
         Resource  = "arn:${local.partition}:autoscaling:${local.region}:${local.account}:autoScalingGroup:*:autoScalingGroupName/${var.name}-keepers-*"

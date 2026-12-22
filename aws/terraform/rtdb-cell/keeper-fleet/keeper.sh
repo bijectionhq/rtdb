@@ -219,15 +219,18 @@ prepare_keeper() {
 
 # The pinned server loads its pool allowlist on startup. PoolDomain is the
 # durable source; neither the launch template nor the role names any pool.
+# The caller asks again after a failure, and Bash ignores `errexit` in such a
+# condition. So each step that can fail returns here: a list that was not read
+# must never look like an empty one.
 discover_pools() {
     local deployment=$1 work=$2 bucket prefix suffix domain prefixes pool key found
-    bucket=$(jq -er '.registers_bucket' "$deployment")
-    prefix=$(jq -er '.pool_register_prefix' "$deployment")
-    suffix=$(jq -er '.pool_binding_suffix' "$deployment")
-    domain=$(jq -er '.storage_domain' "$deployment")
+    bucket=$(jq -er '.registers_bucket' "$deployment") &&
+        prefix=$(jq -er '.pool_register_prefix' "$deployment") &&
+        suffix=$(jq -er '.pool_binding_suffix' "$deployment") &&
+        domain=$(jq -er '.storage_domain' "$deployment") || return 1
     prefixes=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "$prefix" --delimiter / --output json |
-        jq -r '.CommonPrefixes[]?.Prefix')
-    : > "$work/pools.jsonl"
+        jq -r '.CommonPrefixes[]?.Prefix') || return 1
+    : > "$work/pools.jsonl" || return 1
     while IFS= read -r pool; do
         pool=${pool#"$prefix"}
         pool=${pool%/}
@@ -235,14 +238,14 @@ discover_pools() {
         case "$pool" in control|ingress|keepers) continue ;; esac
         key="$prefix$pool$suffix"
         found=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "$key" --delimiter / --output json |
-            jq -r --arg key "$key" 'any(.Contents[]?; .Key == $key)')
+            jq -r --arg key "$key" 'any(.Contents[]?; .Key == $key)') || return 1
         [[ $found == true ]] || continue
-        aws s3api get-object --bucket "$bucket" --key "$key" "$work/pool-binding.json" >/dev/null
+        aws s3api get-object --bucket "$bucket" --key "$key" "$work/pool-binding.json" >/dev/null || return 1
         jq -c --arg domain "$domain" --arg name "$pool" '
             if .format != 1 or (.value.domain | type) != "string" then error("Invalid PoolDomain binding")
             elif .value.domain == $domain then {domain: $domain, name: $name}
             else null end
-        ' "$work/pool-binding.json" >> "$work/pools.jsonl"
+        ' "$work/pool-binding.json" >> "$work/pools.jsonl" || return 1
     done <<< "$prefixes"
     jq -sc 'map(select(. != null)) | sort_by(.name)' "$work/pools.jsonl"
 }
@@ -304,6 +307,18 @@ keeper_metrics() {
     local deployment=$1 endpoint
     endpoint=$(jq -er '.metrics_listen' "$deployment")
     curl --disable -gfsS --noproxy '*' --max-time 3 "http://$endpoint/metrics"
+}
+
+# Whether the keeper whose metrics are `$1` serves. One whose start waits
+# answers scrapes too, with 0.
+keeper_serves() {
+    grep -qx 'logkeeper_up 1' <<< "$1"
+}
+
+# Tells systemd that this start waits for something outside the host, so that
+# `TimeoutStartSec` ends only a start that hangs. A new process would wait too.
+start_waits() {
+    systemd-notify EXTEND_TIMEOUT_USEC=60000000 STATUS="Not serving: $1"
 }
 
 # The metrics agent's configuration (Prometheus reads JSON as YAML): the
@@ -400,22 +415,82 @@ may_leave() {
         { printf 'Unexpected answer of logkeeper leave: %s\n' "$answer"; return 1; }
 }
 
-# Watches the keeper, and lets Auto Scaling terminate the instance only once
-# the keeper has said that it may go. The host never says anything else: after
+# Starts the keeper's image on the rendered configuration, with the given
+# arguments in place of the image's own.
+#
+# Host networking: the keeper gets its S3 credentials from the
+# instance metadata service (whose hop limit stays 1) and listens on the
+# host's ports.
+run_keeper() {
+    local deployment=$1 runtime=$2 store=$3 image=$4 stream=$5 region log_group
+    shift 5
+    region=$(jq -er '.region' "$deployment") && log_group=$(jq -er '.log_group' "$deployment") || return 1
+    docker run --detach --name logkeeper --pull never --read-only --cap-drop ALL \
+        --log-driver awslogs --log-opt "awslogs-region=$region" --log-opt "awslogs-group=$log_group" \
+        --log-opt "awslogs-stream=$stream" --log-opt mode=non-blocking \
+        --security-opt no-new-privileges --network host \
+        --mount "type=bind,source=$store/keeper/data,target=/var/lib/logkeeper" \
+        --mount "type=bind,source=$runtime,target=/etc/logkeeper,readonly" \
+        --env "AWS_REGION=$region" \
+        "$image" "$@" >/dev/null
+}
+
+# Waits until the registers bucket answers, with the arguments of
+# `run_keeper`. The keeper cannot be configured before that, so the image runs
+# in the mode that opens no store and only publishes that this keeper does not
+# serve, and for which bucket.
+await_register() {
+    echo "Cannot read the pools of this cell: waiting for the registers bucket" >&2
+    run_keeper "$@" /etc/logkeeper/keeper.json --await-register
+    while container_running; do
+        start_waits "waiting for the registers bucket"
+        sleep 5
+    done
+    docker rm --force logkeeper >/dev/null
+}
+
+# Tells Auto Scaling that this keeper serves. Until then its instance is
+# `Pending:Wait`, so an instance refresh waits for it and takes no other keeper.
+# Fails while Auto Scaling has to be told again. After a restart there is no
+# action any more, which the caller finds by asking a few times.
+complete_launch() {
+    local instance=$1 hook=$2 group=$3
+    timeout 10 aws autoscaling complete-lifecycle-action --instance-id "$instance" \
+        --lifecycle-hook-name "$hook" --auto-scaling-group-name "$group" \
+        --lifecycle-action-result CONTINUE 2>&1
+}
+
+# Watches the keeper. Tells Auto Scaling once it serves, and lets Auto Scaling
+# terminate the instance only once the keeper has said that it may go. The host
+# never says anything else: after
 # a refusal, or if the host is dead, the lifecycle hook times out and the group
 # retains the instance. A retained keeper goes on serving, drained. When an
 # operator terminates it again, the new lifecycle action gets the answer.
 monitor_keeper() {
-    local deployment=$1 instance=$2 zone=$3 id=$4 group hook lifecycle answer segments said="" ready=0 draining=0
+    local deployment=$1 instance=$2 zone=$3 id=$4 group hook launch metrics lifecycle answer segments said=""
+    local ready=0 draining=0 launched=0 refused=0
     group=$(jq -er '.group_prefix' "$deployment")$zone
     hook=$(jq -er '.drain_hook' "$deployment")
+    launch=$(jq -er '.launch_hook' "$deployment")
     while container_running; do
-        if keeper_metrics "$deployment" >/dev/null 2>&1; then
-            if (( ready == 0 )); then
-                systemd-notify --ready
+        if metrics=$(keeper_metrics "$deployment" 2>/dev/null); then
+            if (( ready == 0 )) && keeper_serves "$metrics"; then
+                systemd-notify --ready STATUS="Serving"
                 ready=1
+            elif (( ready == 0 )); then
+                start_waits "the start of the keeper waits, and its metrics and log say for what"
             fi
             systemd-notify WATCHDOG=1
+        fi
+        if (( ready == 1 && launched == 0 )); then
+            if answer=$(complete_launch "$instance" "$launch" "$group"); then
+                echo "Keeper $id serves: Auto Scaling puts this instance in service"
+                launched=1
+            elif [[ $answer != *ValidationError* ]]; then
+                echo "Auto Scaling was not told that keeper $id serves, trying again: $answer" >&2
+            elif (( ++refused >= 12 )); then
+                launched=1
+            fi
         fi
         # Before it serves, the keeper has no handler for the drain signal.
         if (( ready == 1 )) && lifecycle=$(imds autoscaling/target-lifecycle-state 2>/dev/null) &&
@@ -452,7 +527,8 @@ monitor_keeper() {
 
 start_keeper() {
     local store=/mnt/logkeeper runtime=/run/logkeeper deployment=/etc/logkeeper/deployment.json
-    local region image id zone port ipv6 mac instance pools log_group
+    local region image id zone port ipv6 mac instance pools
+    local -a keeper
     # shellcheck source=issuer.sh
     source /usr/local/lib/logkeeper/issuer.sh
     keep_memory_off_disk
@@ -473,8 +549,7 @@ start_keeper() {
     ipv6=$(imds "network/interfaces/macs/$mac/ipv6s" | head -n 1) ||
         fail "No IPv6 address in instance metadata"
     [[ $ipv6 == *:* && $ipv6 != *.* ]] || fail "A keeper needs an IPv6 address"
-    pools=$(discover_pools "$deployment" "$runtime")
-    render_config "$deployment" "$id" "$pools" "[$ipv6]:$port" > "$runtime/keeper.json"
+    render_config "$deployment" "$id" '[]' "[$ipv6]:$port" > "$runtime/keeper.json"
 
     # Operators find a keeper's UUID on its instance.
     instance=$(imds instance-id)
@@ -487,18 +562,13 @@ start_keeper() {
     chmod 0750 "$runtime"
     chmod 0440 "$runtime/"{certificate.pem,private-key.pem,ca.pem,keeper.json}
 
-    # Host networking: the keeper gets its S3 credentials from the
-    # instance metadata service (whose hop limit stays 1) and listens on the
-    # host's ports.
-    log_group=$(jq -er '.log_group' "$deployment")
-    docker run --detach --name logkeeper --pull never --read-only --cap-drop ALL \
-        --log-driver awslogs --log-opt "awslogs-region=$region" --log-opt "awslogs-group=$log_group" \
-        --log-opt "awslogs-stream=$zone/$instance" --log-opt mode=non-blocking \
-        --security-opt no-new-privileges --network host \
-        --mount "type=bind,source=$store/keeper/data,target=/var/lib/logkeeper" \
-        --mount "type=bind,source=$runtime,target=/etc/logkeeper,readonly" \
-        --env "AWS_REGION=$region" \
-        "$image" >/dev/null
+    keeper=("$deployment" "$runtime" "$store" "$image" "$zone/$instance")
+    until pools=$(discover_pools "$deployment" "$runtime"); do
+        await_register "${keeper[@]}"
+        sleep 5
+    done
+    render_config "$deployment" "$id" "$pools" "[$ipv6]:$port" > "$runtime/keeper.json"
+    run_keeper "${keeper[@]}"
     monitor_keeper "$deployment" "$instance" "$zone" "$id"
 }
 

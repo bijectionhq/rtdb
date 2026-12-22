@@ -131,10 +131,11 @@ output "registers" {
 }
 
 output "keepers" {
-  description = "The composed Logkeeper module's serving VPC, zones, security group, role and timings."
+  description = "The composed Logkeeper module's serving VPC, zones, security group, role and timings. `refreshes` is the input of `aws autoscaling start-instance-refresh --cli-input-json` for each zone (README, \"Keepers\")."
   value = {
     vpc_id              = var.serving_network.vpc_id
     zones               = local.keeper_zones
+    refreshes           = module.keepers.keeper_refreshes
     security_group_id   = module.keepers.keeper_security_group_id
     role_arn            = module.keepers.keeper_role_arn
     q_ms                = var.keepers.q_ms

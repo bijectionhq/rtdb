@@ -92,6 +92,16 @@ aws() {
 
 pools=$(discover_pools "$scratch/registry.json" "$scratch/runtime")
 jq -e '. == [{domain: "main", name: "app"}]' <<< "$pools" >/dev/null
+# A read that fails is no empty list, also where the caller tests for it.
+for failing in list-objects-v2 get-object; do
+    if pools_of_an_outage=$(
+        eval "answering_$(declare -f aws)"
+        aws() { [[ $2 != "$failing" ]] && answering_aws "$@"; }
+        discover_pools "$scratch/registry.json" "$scratch/runtime"
+    ); then
+        fail "A failed $failing gave the pools $pools_of_an_outage"
+    fi
+done
 render_config "$scratch/deployment.json" "$node" "$pools" '[fd00::1]:5448' |
     jq -e --argjson pools "$pools" '.advance_directory.pools == $pools and .key_buckets.secondary == "s3://keys-replica"' >/dev/null
 

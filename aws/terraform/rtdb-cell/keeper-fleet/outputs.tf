@@ -18,6 +18,22 @@ output "keeper_groups" {
   value       = { for zone, group in aws_autoscaling_group.keeper : zone => group.name }
 }
 
+output "keeper_refreshes" {
+  description = "The input of `aws autoscaling start-instance-refresh --cli-input-json` for each regional Availability Zone ID. Start one zone at a time. The refresh stops by itself when a keeper of any zone is not back."
+  value = { for zone, group in aws_autoscaling_group.keeper : zone => jsonencode({
+    AutoScalingGroupName = group.name
+    Preferences = {
+      ScaleInProtectedInstances = "Refresh"
+      SkipMatching              = false
+      # No `AutoRollback`: a rollback starts more replacements, which wait for the
+      # same thing, and Auto Scaling has none for a group on `$Default`.
+      AlarmSpecification = { Alarms = [aws_cloudwatch_composite_alarm.refresh.alarm_name] }
+    }
+  }) }
+  # The hook is what makes a replacement wait until it serves.
+  depends_on = [aws_autoscaling_lifecycle_hook.serves]
+}
+
 output "keeper_image" {
   description = "The digest-pinned image embedded in the keeper launch template."
   value       = local.keeper_image

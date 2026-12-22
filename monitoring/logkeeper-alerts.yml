@@ -1,7 +1,8 @@
 # Logkeeper keeper alerts use metrics exported at `metrics_listen`
 # (`/metrics`, port 9448 in the Terraform module).
 # Gauges:
-#   logkeeper_up             1 while the keeper answers
+#   logkeeper_up             1 once the keeper serves, 0 while its start waits
+#   logkeeper_start_waits    1 for what that start waits for, by `reason`
 #   logkeeper_segments_live  live segments the keeper holds
 #   logkeeper_space_left_bytes, logkeeper_space_step_bytes  disk and memory left once
 #                            everything admitted is written, and the unit of its limits
@@ -13,7 +14,8 @@
 #   logkeeper_owner_pending_handoffs  owner handoffs awaiting acknowledgement
 #   logkeeper_entry_remaining_seconds, logkeeper_entry_lifetime_seconds  how long the
 #                            last entry in the hint bucket still lets the keeper answer
-#                            (0 while it is silent) and at most, by `bucket`
+#                            (0 while it is silent, and while a start does not reach
+#                            the bucket) and at most, by `bucket`
 #   logkeeper_witness_ahead_seconds  how far its last signed witness time is
 #                            ahead of its wall clock
 #   logkeeper_witness_stuck  1 while that is more than MAX_WITNESS_STEP (10 min)
@@ -35,16 +37,17 @@ groups:
   - name: logkeeper-keepers
     rules:
       - alert: LogkeeperKeeperDown
-        expr: up{job="logkeeper"} == 0
+        # A start that waits for the bucket has the alerts on the bucket.
+        expr: up{job="logkeeper"} == 0 or (logkeeper_up{job="logkeeper"} == 0 unless on (instance) logkeeper_entry_remaining_seconds{job="logkeeper"})
         for: 2m
         labels:
           severity: warning
         annotations:
-          summary: "Keeper {{ $labels.instance }} does not answer scrapes"
-          description: "Prometheus cannot scrape {{ $labels.instance }}. Writers on its segments keep writing on the other two members and self-seal onto fresh members; new segments skip it once its hint expires. Check the instance and logkeeper.service. If the journal shows status=75 the disk hangs, with 74 the store stopped: neither shows that the disk is lost, so do not empty or replace it, and reboot the host if it still hangs."
+          summary: "Keeper {{ $labels.instance }} does not serve"
+          description: "{{ $labels.instance }} does not answer scrapes, or its start waits: logkeeper_start_waits and its log then name the reason. Writers on its segments keep writing on the other two members and self-seal onto fresh members; new segments skip it once its hint expires. Check the instance and logkeeper.service. If the journal shows status=75 the disk hangs, with 74 the store stopped: neither shows that the disk is lost, so do not empty or replace it, and reboot the host if it still hangs."
 
       - alert: LogkeeperKeepersDownInSeveralZones
-        expr: count(count by (zone) (up{job="logkeeper"} == 0)) >= 2
+        expr: count(count by (zone) (up{job="logkeeper"} == 0 or (logkeeper_up{job="logkeeper"} == 0 unless on (instance) logkeeper_entry_remaining_seconds{job="logkeeper"}))) >= 2
         for: 2m
         labels:
           severity: critical
@@ -54,7 +57,8 @@ groups:
 
       - alert: LogkeeperHintBucketOutage
         # A keeper answers only for one lifetime after its last entry in the
-        # bucket. Two zones without an answer leave no segment a quorum.
+        # bucket, and one that starts not before its first. Two zones without
+        # an answer leave no segment a quorum.
         expr: count by (bucket) (count by (bucket, zone) (logkeeper_entry_remaining_seconds{job="logkeeper"} == 0)) >= 2
         labels:
           severity: critical
@@ -221,7 +225,8 @@ groups:
           description: "It started {{ $value }} more times in 15 minutes. A keeper whose disk is full fails at each checkpoint and restarts. Read the reason in its log. With exit status 75 its disk hangs: reboot the host, and do not empty or replace the disk."
 
       - alert: LogkeeperSpaceUnreported
-        expr: up{job="logkeeper"} == 1 unless on (instance) logkeeper_space_level{job="logkeeper"}
+        # A keeper that does not serve yet has no space to report.
+        expr: up{job="logkeeper"} == 1 unless on (instance) (logkeeper_space_level{job="logkeeper"} or logkeeper_up{job="logkeeper"} == 0)
         for: 10m
         labels:
           severity: warning

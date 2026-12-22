@@ -120,6 +120,29 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
     ])
     error_message = "A keeper that did not say that it may go, or a dead host, is retained when the hook times out."
   }
+
+  assert {
+    condition = length(aws_autoscaling_lifecycle_hook.serves) == 3 && alltrue([
+      for hook in aws_autoscaling_lifecycle_hook.serves :
+      hook.lifecycle_transition == "autoscaling:EC2_INSTANCE_LAUNCHING" && hook.default_result == "ABANDON" &&
+      hook.heartbeat_timeout == 7200 && hook.name == local.keeper_deployment.launch_hook
+    ]) && local.keeper_deployment.launch_hook != local.keeper_deployment.drain_hook
+    error_message = "An instance is in service only once its host says that the keeper serves."
+  }
+
+  assert {
+    condition = alltrue([
+      for zone, input in output.keeper_refreshes :
+      jsondecode(input).AutoScalingGroupName == aws_autoscaling_group.keeper[zone].name &&
+      jsondecode(input).Preferences.ScaleInProtectedInstances == "Refresh" &&
+      jsondecode(input).Preferences.SkipMatching == false &&
+      jsondecode(input).Preferences.AlarmSpecification.Alarms == [aws_cloudwatch_composite_alarm.refresh.alarm_name]
+      ]) && length(output.keeper_refreshes) == 3 && alltrue([
+      for alarm in concat(values(aws_cloudwatch_metric_alarm.not_serving), values(aws_cloudwatch_metric_alarm.retained)) :
+      strcontains(aws_cloudwatch_composite_alarm.refresh.alarm_rule, "ALARM(\"${alarm.alarm_name}\")")
+    ])
+    error_message = "A refresh of one zone stops while a keeper of any zone does not serve or is retained."
+  }
 }
 
 run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
@@ -187,12 +210,15 @@ run "no_metrics_leave_a_keeper_without_a_workspace" {
   }
 }
 
-run "no_topic_creates_no_retained_alarm" {
+run "without_a_topic_the_alarms_only_stop_a_refresh" {
   command = apply
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.retained) == 0
-    error_message = "Without a receiver the module creates no alarm."
+    condition = alltrue([
+      for alarm in concat(values(aws_cloudwatch_metric_alarm.not_serving), values(aws_cloudwatch_metric_alarm.retained)) :
+      length(coalesce(alarm.alarm_actions, [])) == 0 && length(coalesce(alarm.ok_actions, [])) == 0
+    ]) && length(aws_cloudwatch_metric_alarm.not_serving) == 3 && length(aws_cloudwatch_metric_alarm.retained) == 3
+    error_message = "Without a receiver the alarms exist and tell nobody."
   }
 }
 
@@ -215,6 +241,19 @@ run "a_retained_keeper_reaches_the_configured_topic" {
       toset(alarm.ok_actions) == toset([var.retained_alarm_topic_arn])
     ])
     error_message = "Each zone's alarm reads a metric that its group publishes, fires on one retained instance and tells the topic."
+  }
+
+  assert {
+    condition = length(aws_cloudwatch_metric_alarm.not_serving) == 3 && alltrue([
+      for zone, alarm in aws_cloudwatch_metric_alarm.not_serving :
+      alarm.namespace == "AWS/AutoScaling" &&
+      alarm.dimensions == tomap({ AutoScalingGroupName = aws_autoscaling_group.keeper[zone].name }) &&
+      contains(aws_autoscaling_group.keeper[zone].enabled_metrics, alarm.metric_name) &&
+      alarm.statistic == "Minimum" && alarm.evaluation_periods * alarm.period < 3600 &&
+      alarm.treat_missing_data == "ignore" &&
+      toset(alarm.alarm_actions) == toset([var.retained_alarm_topic_arn])
+    ])
+    error_message = "Each zone's alarm fires on a new keeper that does not serve, within the hour that Auto Scaling goes on trying."
   }
 }
 
