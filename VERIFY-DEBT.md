@@ -1369,3 +1369,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   the transaction clock tests and the `funded-clock-range` and `version-time` shell controls
   when authorized. The Verus kernel proofs cover the signed code, successful round trips
   and both batch passes. The native tests and shell controls remain unexecuted.
+- refactor(tx): run `an_order_rejects_stray_clock_fields_stale_assignments_and_wrapped_positions`,
+  the existing Submit frame and split rebind regressions and `version-time` shell controls when authorized.
+  The Verus proof covers the scalar fields after extraction, including exact recovery from a successful
+  rebind. The Protobuf codec and the native callers remain unexecuted.

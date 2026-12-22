@@ -6,22 +6,52 @@ use rtdb_typed::judge::{BatchOutcome, PreparedBatch};
 use rtdb_typed::submit::{Evidence, Head, Refusal, RetainedReceipt, WindowSide, Write};
 use crate::family::{proto, typed};
 use crate::family::proto::submit_frame::writes::EmptyOrder;
-use crate::system_time::{self, TimeReq};
+use crate::model::{FrameOrder, OrderFields};
+
+impl OrderFields {
+    /// Removing the exact nine order fields also gives the reusable
+    /// immutable middle of a split SubmitFrame.
+    pub(crate) fn take(frame: &mut proto::SubmitFrame) -> Self {
+        Self {
+            predecessor_position: frame.predecessor_position.take(),
+            predecessor_time: frame.predecessor_time.take(),
+            position: frame.position.take(),
+            time: frame.time.take(),
+            observed: frame.observed.take(),
+            effective_observed: frame.effective_observed.take(),
+            system_time_hint: frame.system_time_hint.take(),
+            system_time_lead: frame.system_time_lead.take(),
+            ordering_predecessor_time: frame.ordering_predecessor_time.take(),
+        }
+    }
+
+    pub(crate) fn write_head(&self, frame: &mut proto::SubmitFrame) {
+        frame.predecessor_position = self.predecessor_position;
+        frame.predecessor_time = self.predecessor_time;
+        frame.position = self.position;
+        frame.time = self.time;
+        frame.observed = self.observed;
+    }
+
+    pub(crate) fn write_tail(&self, frame: &mut proto::SubmitFrame) {
+        frame.effective_observed = self.effective_observed;
+        frame.system_time_hint = self.system_time_hint;
+        frame.system_time_lead = self.system_time_lead;
+        frame.ordering_predecessor_time = self.ordering_predecessor_time;
+    }
+}
 
 /// A durable Submit payload. The log binds its predecessor and payload to the writer's ordered cut.
 #[must_use]
 #[derive(Debug)]
 pub struct SubmitFrame {
-    predecessor: Head,
-    position: Version,
-    time: Timestamp,
-    observed: Timestamp,
+    log: LogId,
+    order: FrameOrder,
     principal: Digest,
     retry_key: rtdb_value::retry_identity::RetryIdentity,
     fingerprint: Digest,
     publication_manifest: Option<Digest>,
     metadata_digest: Option<Digest>,
-    time_assignment: Option<crate::model::GrantedTime>,
     fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
@@ -30,17 +60,18 @@ pub struct SubmitFrame {
 
 impl SubmitFrame {
     pub(crate) fn from_batch(batch: PreparedBatch) -> Self {
+        let predecessor = batch.predecessor();
         Self {
-            predecessor: batch.predecessor(),
-            position: batch.position(),
-            time: batch.time(),
-            observed: batch.observed(),
+            log: predecessor.cut.log,
+            order: FrameOrder {
+                predecessor_position: predecessor.cut.through, predecessor_time: predecessor.time,
+                position: batch.position(), time: batch.time(), observed: batch.observed(), assignment: None,
+            },
             principal: *batch.principal(),
             retry_key: batch.retry_key().clone(),
             fingerprint: *batch.fingerprint(),
             publication_manifest: None,
             metadata_digest: None,
-            time_assignment: None,
             fences: None,
             reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
             outcome: batch.into_outcome(),
@@ -93,7 +124,7 @@ impl SubmitFrame {
     }
 
     pub(crate) fn set_time_assignment(&mut self, time: crate::model::GrantedTime) {
-        self.time_assignment = Some(time);
+        self.order.assignment = Some(time);
     }
 
     pub(crate) fn check_metadata_digest(&self, expected: Option<Digest>) -> Result<()> {
@@ -109,7 +140,7 @@ impl SubmitFrame {
 
     /// Records a publication whose selected branch validated without row effects.
     pub(crate) fn validated_publication(
-        mut predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
+        predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
         submission: &crate::model::AdapterSubmission, branch: rtdb_typed::submit::Branch,
         tag: Option<[u8; 32]>,
     ) -> Result<Self> {
@@ -118,12 +149,15 @@ impl SubmitFrame {
         {
             return Err(invalid_frame());
         }
-        predecessor.cut.through = Version(position.0 - 1);
         Ok(Self {
-            predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
+            log: predecessor.cut.log,
+            order: FrameOrder {
+                predecessor_position: Version(position.0 - 1), predecessor_time: predecessor.time,
+                position, time, observed, assignment: None,
+            },
+            principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
             publication_manifest: submission.publication_manifest,
             metadata_digest: None,
-            time_assignment: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
             empty_order: EmptyOrder::Unspecified,
@@ -159,78 +193,36 @@ impl SubmitFrame {
             BatchOutcome::Refused(Refusal::Fence(cause)) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
-        let (effective_observed, system_time_hint) = match self.time_assignment.map(|time| time.request) {
-            Some(TimeReq::Observed(observed)) => (Some(observed), None),
-            Some(TimeReq::Hint { hint, observed }) => (Some(observed), Some(hint)),
-            None => (None, None),
-        };
-        Ok(proto::SubmitFrame {
-            database_id: Some(self.predecessor.cut.log.bytes().to_vec()),
-            predecessor_position: Some(self.predecessor.cut.through.0),
-            predecessor_time: self.predecessor.time.map(|time| time.0),
-            position: Some(self.position.0),
-            time: Some(self.time.0),
-            observed: Some(self.observed.0),
+        let mut frame = proto::SubmitFrame {
+            database_id: Some(self.log.bytes().to_vec()),
             principal: Some(self.principal.to_vec()),
             retry_key: Some(self.retry_key().as_bytes().to_vec()),
             fingerprint: Some(self.fingerprint.to_vec()),
             publication_manifest: self.publication_manifest.map(|digest| digest.to_vec()),
             metadata_digest: self.metadata_digest.map(|digest| digest.to_vec()),
-            effective_observed,
-            system_time_hint,
-            system_time_lead: self.time_assignment.and_then(|time| time.lead),
-            ordering_predecessor_time: self.time_assignment.and_then(|time| time.predecessor.map(|time| time.0)),
             fences: self.fences.as_ref().map(|states| proto::FenceOutcome {
                 states: states.iter().map(crate::family::fences::state).collect(),
             }),
             reclaimed_bounds: self.reclaimed_bounds.iter().map(typed::write).collect(),
             outcome: Some(outcome),
-        }.encode_to_vec())
+            ..Default::default()
+        };
+        let fields = self.order.fields();
+        fields.write_head(&mut frame);
+        fields.write_tail(&mut frame);
+        Ok(frame.encode_to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         use proto::submit_frame::Outcome;
-        let frame = proto::SubmitFrame::decode(bytes).map_err(|_| invalid_frame())?;
-        let predecessor_position = present(frame.predecessor_position)?;
-        let position = present(frame.position)?;
-        let time = Timestamp(present(frame.time)?);
-        let observed = Timestamp(present(frame.observed)?);
+        let mut frame = proto::SubmitFrame::decode(bytes).map_err(|_| invalid_frame())?;
+        let timed_refusal = matches!(&frame.outcome, Some(Outcome::Refused(_)));
+        let order = OrderFields::take(&mut frame).open(timed_refusal).ok_or_else(invalid_frame)?;
         let retry_key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&present(frame.retry_key)?)
             .map_err(|_| invalid_frame())?;
         let publication_manifest = frame.publication_manifest.map(|manifest| digest(Some(manifest))).transpose()?;
         let metadata_digest = frame.metadata_digest.map(|binding| digest(Some(binding))).transpose()?;
-        let predecessor = Head {
-            cut: LogCut {
-                log: LogId::from_bytes(digest(frame.database_id)?),
-                through: Version(predecessor_position),
-            },
-            time: frame.predecessor_time.map(Timestamp),
-        };
-        let previous = predecessor.time.map(|time| time.0);
-        let time_assignment = if let Some(observed) = frame.effective_observed {
-            let request = match frame.system_time_hint {
-                Some(hint) => TimeReq::Hint { hint, observed },
-                None => TimeReq::Observed(observed),
-            };
-            let assignment = crate::model::GrantedTime {
-                request, lead: frame.system_time_lead, predecessor: frame.ordering_predecessor_time.map(Timestamp),
-            };
-            if assignment.predecessor < predecessor.time || assignment.assigned() != Ok(time) {
-                return Err(invalid_frame());
-            }
-            Some(assignment)
-        } else {
-            if frame.system_time_hint.is_some() || frame.system_time_lead.is_some() || frame.ordering_predecessor_time.is_some() {
-                return Err(invalid_frame());
-            }
-            None
-        };
-        if predecessor_position.checked_add(1) != Some(position)
-            || time == Timestamp::MAX
-            || previous.is_some_and(|last| time.0 < last)
-        {
-            return Err(invalid_frame());
-        }
+        let log = LogId::from_bytes(digest(frame.database_id)?);
         let mut empty_order = EmptyOrder::Unspecified;
         let outcome = match present(frame.outcome)? {
             Outcome::Writes(applied) => {
@@ -269,11 +261,6 @@ impl SubmitFrame {
                 BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials }
             }
             Outcome::Refused(refusal) => {
-                let expected =
-                    system_time::assign(None, previous, TimeReq::Observed(observed.0));
-                if time_assignment.is_none() && expected != Ok(time.0) {
-                    return Err(invalid_frame());
-                }
                 let refusal = match proto::TimeRefusal::try_from(refusal) {
                     Ok(proto::TimeRefusal::OutsideEarly) => Refusal::OutsideWindow(WindowSide::Early),
                     Ok(proto::TimeRefusal::OutsideLate) => Refusal::OutsideWindow(WindowSide::Late),
@@ -308,16 +295,13 @@ impl SubmitFrame {
             return Err(invalid_frame());
         }
         let opened = Self {
-            predecessor,
-            position: Version(position),
-            time,
-            observed,
+            log,
+            order,
             principal: digest(frame.principal)?,
             retry_key,
             fingerprint: digest(frame.fingerprint)?,
             publication_manifest,
             metadata_digest,
-            time_assignment,
             fences,
             outcome,
             reclaimed_bounds,
@@ -333,25 +317,25 @@ impl SubmitFrame {
     }
 
     pub fn predecessor(&self) -> Head {
-        self.predecessor
+        Head {
+            cut: LogCut { log: self.log, through: self.order.predecessor_position },
+            time: self.order.predecessor_time,
+        }
     }
 
     pub fn head(&self) -> Head {
         Head {
-            cut: LogCut {
-                log: self.predecessor().cut.log,
-                through: self.position,
-            },
-            time: Some(self.time),
+            cut: LogCut { log: self.log, through: self.order.position },
+            time: Some(self.order.time),
         }
     }
 
     pub(crate) fn time(&self) -> Timestamp {
-        self.time
+        self.order.time
     }
 
     pub fn observed(&self) -> Timestamp {
-        self.observed
+        self.order.observed
     }
 
     pub fn fingerprint(&self) -> &Digest {
@@ -570,6 +554,30 @@ mod tests {
             let wrong = proto::SubmitFrame { time: Some(time + 1), ..wire };
             assert!(SubmitFrame::decode(&wrong.encode_to_vec()).is_err());
         }
+    }
+
+    #[test]
+    fn an_order_rejects_stray_clock_fields_stale_assignments_and_wrapped_positions() {
+        for wire in [
+            proto::SubmitFrame { ordering_predecessor_time: Some(100), ..valid() },
+            proto::SubmitFrame { system_time_hint: Some(101), ..valid() },
+            proto::SubmitFrame { system_time_lead: Some(0), ..valid() },
+            proto::SubmitFrame { predecessor_position: Some(u64::MAX), position: Some(u64::MAX), ..valid() },
+            proto::SubmitFrame { predecessor_position: Some(u64::MAX), position: Some(0), ..valid() },
+            proto::SubmitFrame { effective_observed: Some(101), ordering_predecessor_time: Some(99), ..valid() },
+            proto::SubmitFrame { effective_observed: Some(101), ordering_predecessor_time: None, ..valid() },
+        ] {
+            assert!(SubmitFrame::decode(&wire.encode_to_vec()).is_err());
+        }
+        let wire = proto::SubmitFrame {
+            effective_observed: Some(i64::MIN), ordering_predecessor_time: Some(100),
+            system_time_lead: Some(u64::MAX), ..valid()
+        };
+        let encoded = wire.encode_to_vec();
+        let decoded = SubmitFrame::decode(&encoded).unwrap();
+        assert_eq!(decoded.encode().unwrap(), encoded);
+        assert_eq!(decoded.predecessor().time, Some(Timestamp(100)));
+        assert_eq!(decoded.head().time, Some(Timestamp(101)));
     }
 
     #[test]

@@ -270,7 +270,7 @@ rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	retire	r-w4-
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time signed clock code, observation and successful predecessor (earliest, predecessor, assign)	design	active
-rust/crates/tx/src/model/granted.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time typed predecessor and assignment preservation (GrantedTime::assigned)	design	active
+rust/crates/tx/src/model/granted.rs	system_time	verus	keep	r-w4-temporal	Typed grant, rebind at the adjacent version and exact frame order projection (assigned, follows, rebound, fields, open)	design	active
 rust/crates/tx/src/time_window/fit.rs	system_time	verus	keep	r-w4-temporal	RTDB.Writer.Sequencer half-open time window with late verdict priority (TimeWindow::fit)	design	active
 rust/crates/value/src/timestamp.rs	system_time	verus	keep	r-w4-temporal	Typed timestamps consumed by GrantedTime::assigned and TimeWindow::fit	design	active
 rust/crates/writer/src/pipeline/sequencer.rs	system_time	verus	keep	r-w6-tenure	Constant-space reservations with one-word predecessor and exact signed, physical and clock endpoints (issue, grant, batch, next, paired, took, resume)	design	active
@@ -1219,7 +1219,7 @@ verification/verus/store_append_judge/proof.rs	store_append_judge	verus	retire	r
 verification/verus/system_time/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/area.json	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/system_time/laws.rs	system_time	verus	keep	r-w4-temporal	Clock code sufficiency, separation and lossless successful grants (clock_quotient, predecessor_roundtrip, paired, mapped_batch)	design	active
+verification/verus/system_time/laws.rs	system_time	verus	keep	r-w4-temporal	Clock code sufficiency, separation and lossless successful grants (clock_quotient, predecessor_roundtrip, paired, mapped_batch, order_inverse, rebound_order)	design	active
 verification/verus/system_time/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
 verification/verus/system_time/link_projection.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
 verification/verus/system_time/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active

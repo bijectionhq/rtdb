@@ -1,5 +1,5 @@
 {
-  "summary": "Exact one-word assignment clock, half-open windows and parallel reservation after recovery, repeated traversal and signed transaction keys through staging and replay.",
+  "summary": "Exact one-word assignment clock, half-open windows and parallel reservation after recovery, rebound and replay of SubmitFrame orders and signed keys through staging.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -7,7 +7,10 @@
     "rust/crates/writer/src/pipeline/writer/recovery.rs",
     "rust/crates/writer/src/speculation.rs",
     "rust/crates/history/src/frame_header.rs",
-    "rust/crates/tx/src/transact/decide.rs"
+    "rust/crates/tx/src/transact/decide.rs",
+    "rust/crates/tx/src/adapter/frame.rs",
+    "rust/crates/tx/src/transact/state.rs",
+    "rust/crates/tx/proto/outcome.proto"
   ],
   "flags": [
     "--no-external-by-default"
@@ -39,6 +42,12 @@
     "proof::laws::resumed_batch": "verification/verus/system_time/laws.rs",
     "proof::laws::before_bound": "verification/verus/system_time/laws.rs",
     "proof::transact::GrantedTime::assigned": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::GrantedTime::follows": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::GrantedTime::rebound": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::FrameOrder::fields": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::OrderFields::open": "rust/crates/tx/src/model/granted.rs",
+    "proof::laws::order_inverse": "verification/verus/system_time/laws.rs",
+    "proof::laws::rebound_order": "verification/verus/system_time/laws.rs",
     "proof::time_window::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
     "proof::production::earliest": "rust/crates/tx/src/system_time.rs",
     "proof::production::predecessor": "rust/crates/tx/src/system_time.rs",
@@ -62,6 +71,278 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "order_spare_hint": {
+      "defect": "An absent grant carries an unrelated hint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "self.system_time_hint.is_some() || self.system_time_lead.is_some()",
+          "replace": "self.system_time_lead.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_loses_raw": {
+      "defect": "An encoded assignment silently loses its ordering predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "(Some(observed), hint, g.lead, prior)",
+          "replace": "(Some(observed), hint, g.lead, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_loses_observation": {
+      "defect": "A hinted assignment records the requested time as the observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "=> (observed, Some(hint)),",
+          "replace": "=> (hint, Some(hint)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_refresh_hint": {
+      "defect": "The replayed observation replaces its hint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "TimeReq::Hint { hint, observed: sample },",
+          "replace": "TimeReq::Hint { hint: sample, observed: sample },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_skips_position": {
+      "defect": "Readback allows a version gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if previous.checked_add(1) != Some(position)",
+          "replace": "if previous >= position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_loses_time": {
+      "defect": "Replay accepts a granted timestamp different from its clock decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if !g.follows(prior) || g.assigned().ok()?.0 != time",
+          "replace": "if !g.follows(prior)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_ignores_stale": {
+      "defect": "Replay accepts assignments from before the application cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if !g.follows(prior) || g.assigned().ok()?.0 != time",
+          "replace": "if g.assigned().ok()?.0 != time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_ties": {
+      "defect": "A write without a grant incorrectly requires strict progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if time < last { return None; }",
+          "replace": "if time <= last { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_relaxes_refusal": {
+      "defect": "An ungranted time refusal is allowed the same tie as a write.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if timed_refusal {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_missing_sample": {
+      "defect": "A missing observed field is interpreted as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "let observed = self.observed?;",
+          "replace": "let observed = self.observed.unwrap_or(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_trusts_genesis": {
+      "defect": "A genesis placeholder becomes an actual predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "let prior = if previous.0 == 0 { None } else { Some(head) };\n        if",
+          "replace": "let prior = Some(head);\n        if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "rebound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_saturates": {
+      "defect": "The last possible position is allowed to follow itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if previous.0.checked_add(1) != Some(position.0)",
+          "replace": "if previous.0.checked_add(1).unwrap_or(u64::MAX) != position.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "rebound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_stale_error": {
+      "defect": "An exhausted assignment takes precedence over a stale grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if previous.0.checked_add(1) != Some(position.0)",
+          "replace": "let _ = self.assigned()?;\n        if previous.0.checked_add(1) != Some(position.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "rebound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_snapshot": {
+      "defect": "Rebinding admits an assignment below the prepared snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if time.0 < snapshot.0",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "rebound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_before": {
+      "defect": "Rebinding admits a deadline tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if time.0 >= end.0",
+          "replace": "if time.0 > end.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "rebound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_no_head": {
+      "defect": "A missing grant predecessor can follow any cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "(Some(_), None) => false,",
+          "replace": "(Some(_), None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "clock_end_closed": {
       "defect": "The last member of the batch uses the open time endpoint.",
       "mutate": [
@@ -634,6 +915,11 @@
         {
           "file": "verification/verus/system_time/laws.rs",
           "function": "predecessor_roundtrip",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "rebound_order",
           "category": "assertion failed"
         },
         {

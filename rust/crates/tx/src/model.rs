@@ -113,6 +113,7 @@ pub enum Decision {
 
 mod granted;
 pub use granted::GrantedTime;
+pub(crate) use granted::{FrameOrder, OrderFields};
 
 /// The version and time one decision takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

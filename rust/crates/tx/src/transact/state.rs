@@ -163,48 +163,18 @@ impl SplitSubmitFrame {
             ..Default::default()
         };
         let field1 = head.encode_to_vec();
-        frame.predecessor_position = None;
-        frame.predecessor_time = None;
-        frame.position = None;
-        frame.time = None;
-        frame.observed = None;
-        frame.effective_observed = None;
-        frame.system_time_hint = None;
-        frame.system_time_lead = None;
-        frame.ordering_predecessor_time = None;
+        crate::model::OrderFields::take(&mut frame);
         let middle = frame.encode_to_vec();
         Self { field1, middle }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn encode_rebound(
-        &self,
-        predecessor_position: Option<u64>,
-        predecessor_time: Option<i64>,
-        position: Option<u64>,
-        time: Option<i64>,
-        observed: Option<i64>,
-        effective_observed: Option<i64>,
-        system_time_hint: Option<i64>,
-        system_time_lead: Option<u64>,
-        ordering_predecessor_time: Option<i64>,
-    ) -> Vec<u8> {
+    fn encode_rebound(&self, order: crate::model::FrameOrder) -> Vec<u8> {
         use prost::Message as _;
-        let order_head = crate::family::proto::SubmitFrame {
-            predecessor_position,
-            predecessor_time,
-            position,
-            time,
-            observed,
-            ..Default::default()
-        };
-        let order_tail = crate::family::proto::SubmitFrame {
-            effective_observed,
-            system_time_hint,
-            system_time_lead,
-            ordering_predecessor_time,
-            ..Default::default()
-        };
+        let fields = order.fields();
+        let mut order_head = crate::family::proto::SubmitFrame::default();
+        let mut order_tail = crate::family::proto::SubmitFrame::default();
+        fields.write_head(&mut order_head);
+        fields.write_tail(&mut order_tail);
         let mut out = Vec::with_capacity(
             self.field1.len() + order_head.encoded_len() + self.middle.len() + order_tail.encoded_len(),
         );
@@ -1102,8 +1072,6 @@ impl RebindableAppend {
         tx_basis: Option<rtdb_value::position::TransactionKey>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<ReboundAdapterPayload>> {
-        use crate::system_time::TimeReq;
-
         let AdapterRebindable {
             split_frame,
             tables,
@@ -1117,8 +1085,7 @@ impl RebindableAppend {
         } = adapter_state;
         let TransactionRecord::Tx(tx) = &mut prepared.record;
         let check_meta = meta_for_checks.unwrap_or(&prepared.meta);
-        if frame.position.0 != predecessor.basis.position().saturating_add(1)
-            || check_meta.placed()
+        if check_meta.placed()
             || frame.witnessed_lower != Some(now)
             || tx.receipt.basis.database_id() != predecessor.basis.database_id()
             || request.adapter.is_none()
@@ -1132,23 +1099,14 @@ impl RebindableAppend {
         }
         let Some(time) = frame.time else { return Ok(None) };
         let Some(census_moment) = frame.census_moment else { return Ok(None) };
-        let predecessor_time = (predecessor.basis.position() > 0).then_some(predecessor.system_time);
-        if time.predecessor < predecessor_time {
-            return Ok(None);
-        }
+        let Some(order) = time.rebound(
+            rtdb_value::coord::Version(predecessor.basis.position()), predecessor.system_time,
+            frame.position, now, snapshot_cut.system_time, before_bound,
+        ).map_err(crate::system_time::time_refusal)? else { return Ok(None) };
         let cut = Cut {
-            basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
-            system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
+            basis: Basis::new(predecessor.basis.database_id(), order.position.0),
+            system_time: order.time,
         };
-        if cut.system_time == Timestamp::MAX
-            || cut.system_time < snapshot_cut.system_time
-            || predecessor_time.is_some_and(|prev| cut.system_time < prev)
-        {
-            return Ok(None);
-        }
-        if before_bound.is_some_and(|before| cut.system_time >= before) {
-            return Ok(None);
-        }
         // A rebound erase keeps its stamp only at the new frame's witness ceiling; otherwise it is decided afresh.
         if tx.effects.iter().any(Effect::records_erasure)
             && crate::time_window::erase_stamp(cut.system_time, frame.witnessed_upper).is_err()
@@ -1177,21 +1135,7 @@ impl RebindableAppend {
             }
         }
         let from_commit = Interval::new(cut.system_time, Timestamp::MAX)?;
-        let (effective_observed, system_time_hint) = match time.request {
-            TimeReq::Observed(observed) => (Some(observed), None),
-            TimeReq::Hint { hint, observed } => (Some(observed), Some(hint)),
-        };
-        let encoded_frame = split_frame.encode_rebound(
-            Some(cut.basis.position() - 1),
-            predecessor_time.map(|t| t.0),
-            Some(cut.basis.position()),
-            Some(cut.system_time.0),
-            Some(now.0),
-            effective_observed,
-            system_time_hint,
-            time.lead,
-            time.predecessor.map(|t| t.0),
-        );
+        let encoded_frame = split_frame.encode_rebound(order);
 
         let old_cut = tx.receipt.timed_cut();
         let basis_bytes = cut.basis.to_bytes();

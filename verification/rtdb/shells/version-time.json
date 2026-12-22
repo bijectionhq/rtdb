@@ -32,11 +32,18 @@
         "rust/crates/tx/src/adapter/frame.rs"
       ],
       "require": {
-        "a submit frame's time may tie its predecessor's, never fall below it": "\\|\\|\\s*previous\\.is_some_and\\(\\|last\\|\\s*time\\.0\\s*<\\s*last\\)",
-        "a refused frame must reproduce its assigned time": "let assignment = crate::model::GrantedTime \\{\\s*request, lead: frame\\.system_time_lead, predecessor: frame\\.ordering_predecessor_time\\.map\\(Timestamp\\),\\s*\\};\\s*if assignment\\.predecessor < predecessor\\.time \\|\\| assignment\\.assigned\\(\\) != Ok\\(time\\) \\{\\s*return Err\\(invalid_frame\\(\\)\\);[\\s\\S]*?if time_assignment\\.is_none\\(\\) && expected != Ok\\(time\\.0\\) \\{\\s*return Err\\(invalid_frame\\(\\)\\);"
-      },
-      "forbid": {
-        "no decoder requires a frame's time to advance strictly past its predecessor's": "system_time::earliest\\(previous\\)"
+        "the codec takes and emits all nine order fields": "pub\\(crate\\) fn take\\(frame: &mut proto::SubmitFrame\\) -> Self \\{\\s*Self \\{\\s*predecessor_position: frame\\.predecessor_position\\.take\\(\\),\\s*predecessor_time: frame\\.predecessor_time\\.take\\(\\),\\s*position: frame\\.position\\.take\\(\\),\\s*time: frame\\.time\\.take\\(\\),\\s*observed: frame\\.observed\\.take\\(\\),\\s*effective_observed: frame\\.effective_observed\\.take\\(\\),\\s*system_time_hint: frame\\.system_time_hint\\.take\\(\\),\\s*system_time_lead: frame\\.system_time_lead\\.take\\(\\),\\s*ordering_predecessor_time: frame\\.ordering_predecessor_time\\.take\\(\\),\\s*\\}\\s*\\}\\s*pub\\(crate\\) fn write_head\\(&self, frame: &mut proto::SubmitFrame\\) \\{\\s*frame\\.predecessor_position = self\\.predecessor_position;\\s*frame\\.predecessor_time = self\\.predecessor_time;\\s*frame\\.position = self\\.position;\\s*frame\\.time = self\\.time;\\s*frame\\.observed = self\\.observed;\\s*\\}\\s*pub\\(crate\\) fn write_tail\\(&self, frame: &mut proto::SubmitFrame\\) \\{\\s*frame\\.effective_observed = self\\.effective_observed;\\s*frame\\.system_time_hint = self\\.system_time_hint;\\s*frame\\.system_time_lead = self\\.system_time_lead;\\s*frame\\.ordering_predecessor_time = self\\.ordering_predecessor_time;\\s*\\}\\s*\\}",
+        "a submit encodes the complete frame order": "let fields = self\\.order\\.fields\\(\\);\\s*fields\\.write_head\\(&mut frame\\);\\s*fields\\.write_tail\\(&mut frame\\);\\s*Ok\\(frame\\.encode_to_vec\\(\\)\\)",
+        "only a time refusal requires a fallback observed assignment": "let timed_refusal = matches!\\(&frame\\.outcome, Some\\(Outcome::Refused\\(_\\)\\)\\);\\s*let order = OrderFields::take\\(&mut frame\\)\\.open\\(timed_refusal\\)\\.ok_or_else\\(invalid_frame\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "an immutable split omits the prior order and writes the new fields on either side": "crate::model::OrderFields::take\\(&mut frame\\);\\s*let middle = frame\\.encode_to_vec\\(\\);\\s*Self \\{ field1, middle \\}\\s*\\}\\s*fn encode_rebound\\(&self, order: crate::model::FrameOrder\\) -> Vec<u8> \\{\\s*use prost::Message as _;\\s*let fields = order\\.fields\\(\\);\\s*let mut order_head = crate::family::proto::SubmitFrame::default\\(\\);\\s*let mut order_tail = crate::family::proto::SubmitFrame::default\\(\\);\\s*fields\\.write_head\\(&mut order_head\\);\\s*fields\\.write_tail\\(&mut order_tail\\);",
+        "rebound carries the supplied cut through the prepared frame and receipt": "let Some\\(order\\) = time\\.rebound\\(\\s*rtdb_value::coord::Version\\(predecessor\\.basis\\.position\\(\\)\\), predecessor\\.system_time,\\s*frame\\.position, now, snapshot_cut\\.system_time, before_bound,\\s*\\)\\.map_err\\(crate::system_time::time_refusal\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let cut = Cut \\{\\s*basis: Basis::new\\(predecessor\\.basis\\.database_id\\(\\), order\\.position\\.0\\),\\s*system_time: order\\.time,\\s*\\};[\\s\\S]*?let encoded_frame = split_frame\\.encode_rebound\\(order\\);"
       }
     },
     {

@@ -1425,20 +1425,25 @@ class HistoryShellTests(ShellCase):
             "receipt.system_time < head.system_time)",
             ("receipt.system_time <= head.system_time)", "receipt.system_time > head.system_time)", "false)"),
         )
-        self.check_rejected_replacements(
-            shell, "a submit frame's time may tie its predecessor's, never fall below it",
-            "previous.is_some_and(|last| time.0 < last)",
-            ("previous.is_some_and(|last| time.0 <= last)", "previous.is_some_and(|last| time.0 > last)", "false"),
-        )
-        self.check_rejected_replacements(
-            shell, "a refused frame must reproduce its assigned time",
-            "assignment.assigned() != Ok(time)",
-            ("false", "assignment.assigned() == Ok(time)"),
-        )
-        self.check_forbidden_replacements(
-            shell, "no decoder requires a frame's time to advance strictly past its predecessor's",
-            "previous.is_some_and(|last| time.0 < last)", ("time.0 < system_time::earliest(previous)",),
-        )
+        for law, original, replacement in (
+            ("the codec takes and emits all nine order fields",
+             "effective_observed: frame.effective_observed.take(),", "effective_observed: frame.observed.take(),"),
+            ("the codec takes and emits all nine order fields",
+             "frame.ordering_predecessor_time = self.ordering_predecessor_time;",
+             "frame.ordering_predecessor_time = self.predecessor_time;"),
+            ("a submit encodes the complete frame order", "fields.write_tail(&mut frame);", ""),
+            ("only a time refusal requires a fallback observed assignment",
+             ".open(timed_refusal).ok_or_else(invalid_frame)?", ".open(false).ok_or_else(invalid_frame)?"),
+            ("an immutable split omits the prior order and writes the new fields on either side",
+             "crate::model::OrderFields::take(&mut frame);", ""),
+            ("an immutable split omits the prior order and writes the new fields on either side",
+             "fields.write_tail(&mut order_tail);", "fields.write_tail(&mut order_head);"),
+            ("rebound carries the supplied cut through the prepared frame and receipt",
+             "frame.position, now, snapshot_cut.system_time, before_bound,", "frame.position, now, snapshot_cut.system_time, None,"),
+            ("rebound carries the supplied cut through the prepared frame and receipt",
+             "let encoded_frame = split_frame.encode_rebound(order);", "let encoded_frame = Vec::new();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a time resolves to the last position whose batch time is at or below it",
             "let step = 1_u64 << (high.0 - low.0).ilog2();", ("let step = high.0 - low.0 + 1;",),

@@ -2,7 +2,7 @@ use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, earliest
 use crate::{coord::Version, cursor, sequencer::{self, Fault}, version_line};
 use crate::time_window::{TimeWindow, WindowFit};
 use crate::timestamp::Timestamp;
-use crate::transact::GrantedTime;
+use crate::transact::{FrameOrder, GrantedTime, OrderFields};
 use crate::position::TransactionKey;
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
@@ -159,6 +159,46 @@ pub fn a_write_admitted_at_its_window_is_never_before_not_before(
     }
 }
 
+// Accepted scalar fields are exactly the image of valid frame orders.
+// This quantifies over both ends, including absent mandatory fields.
+pub fn order_inverse(order: FrameOrder, wire: OrderFields, timed_refusal: bool) {
+    let encoded = order.fields();
+    let decoded = encoded.open(timed_refusal);
+    assert(decoded == if order.valid(timed_refusal) { Some(order) } else { None });
+    if let Some(recovered) = wire.open(timed_refusal) {
+        let back = recovered.fields();
+        assert(back == wire);
+        assert(recovered.valid(timed_refusal));
+    }
+}
+
+// Rebinding rejects a stale grant before assigning a time. Every
+// successful rebind can be reopened under either outcome tag.
+pub fn rebound_order(g: GrantedTime, prior: u64, head: Timestamp, position: u64, now: Timestamp,
+    snapshot: Timestamp, before: Option<Timestamp>, timed_refusal: bool,
+) {
+    let out = g.rebound(Version(prior), head, Version(position), now, snapshot, before);
+    let ghost last = if prior == 0 { None } else { Some(head) };
+    let ghost stale = last matches Some(t) && !(g.predecessor matches Some(p) && t.0 <= p.0);
+    if prior.checked_add(1) != Some(position) {
+        assert(out == Ok(None));
+        return;
+    }
+    let assigned = g.assigned();
+    assert(stale ==> out == Ok(None));
+    assert(!stale ==> (out is Err) == (assigned is Err));
+    assert((out matches Ok(Some(_))) == (!stale && (assigned matches Ok(t)
+        && snapshot.0 <= t.0 && !(before matches Some(end) && end.0 <= t.0))));
+    let Ok(Some(order)) = out else { return };
+    let wire = order.fields();
+    let replayed = wire.open(timed_refusal);
+    assert(replayed == Some(order));
+    assert(order.predecessor_position.0 == prior && order.predecessor_time == last);
+    assert(order.position.0 == position && order.observed == now);
+    assert(order.assignment == Some(g) && assigned == Ok(order.time));
+    assert(prior > 0 ==> head.0 < order.time.0 < i64::MAX);
+}
+
 // The writer prepares and stages by traversing two copies of the same
 // reservation. Both iterators yield exactly the same grant and key at
 // any ordinal, and neither can emit a spurious final item.
@@ -225,6 +265,14 @@ pub fn mapped_batch(last: u64, next: u64, offset: i64, previous: Option<Timestam
         let (_, prior) = paired(batch, i - 1).unwrap();
         assert(key.tx_id.0 == prior.tx_id.0 + 1 && key.system_time.0 == prior.system_time.0 + 1);
         assert(grant.time.predecessor == Some(prior.system_time));
+        let prev = prior.version().unwrap();
+        let rebound = grant.time.rebound(prev, prior.system_time, grant.version, floor, prior.system_time, None);
+        let frame = rebound.ok().unwrap().unwrap();
+        let fields = frame.fields();
+        let readback = fields.open(false).unwrap();
+        assert(readback == frame && readback.assignment == Some(grant.time));
+        assert(readback.position == grant.version && readback.time == key.system_time);
+        assert(readback.predecessor_position == prev && readback.predecessor_time == Some(prior.system_time));
         let ordered = crate::boundary::stage(Some(prior), key);
         let installed = crate::boundary::opened(Some(prior));
         let (applied, address) = installed.advance(ordered.unwrap()).ok().unwrap();
