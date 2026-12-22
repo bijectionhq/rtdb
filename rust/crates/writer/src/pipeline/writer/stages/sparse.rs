@@ -5,13 +5,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_history::frame_header::original_position;
-use rtdb_value::coord::Cut;
+use rtdb_value::{coord::Cut, retry_identity::RetryIdentity};
 use std::collections::VecDeque;
 #[cfg(verus_keep_ghost)]
-use {super::reply::{Fields, reads}, vstd::{prelude::*, std_specs::iter::IteratorSpec}};
+use {super::reply::{Fields, reads}, vstd::prelude::*};
 
 #[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(R))]
-pub(crate) struct Slots<R, P: Fn(&R) -> (Cut, bool)> {
+pub(crate) struct Slots<R, P: Fn(&R) -> (Cut, bool, &RetryIdentity)> {
     pending: VecDeque<R>,
     next: u64,
     end: u64,
@@ -52,7 +52,7 @@ verus! {
         else { lookup(rows.drop_first(), fields, offset, slot) }
     }
 
-    /// The iterator consumes a row precisely at its own position. In particular
+    /// The cursor consumes a row precisely at its own position. In particular
     /// lookup never returns a later row for an absent slot.
     pub(crate) proof fn lookup_exact<R>(
         rows: Seq<R>, database: [u8; 16], offset: i64, fields: Fields<R>, first: int, end: int, slot: int,
@@ -87,9 +87,8 @@ verus! {
         if first <= end { (end - first + 1) as nat } else { 0 }
     }
 
-    impl<R, P: Fn(&R) -> (Cut, bool)> Slots<R, P> {
-        #[verifier::type_invariant]
-        closed spec fn valid(&self) -> bool {
+    impl<R, P: Fn(&R) -> (Cut, bool, &RetryIdentity)> Slots<R, P> {
+        pub(crate) closed spec fn valid(&self) -> bool {
             &&& reads(self.project, self.fields@)
             &&& ordered(self.pending@, self.pending@.len() as int, self.database, self.offset,
                 self.fields@, self.next as int, self.end as int)
@@ -102,18 +101,15 @@ verus! {
             ))
         }
 
-        closed spec fn flags(&self) -> Seq<bool> {
-            Seq::new(length(self.next, self.end), |_: int| true)
-        }
+        pub(crate) closed spec fn projection(&self) -> Fields<R> { self.fields@ }
     }
 
-    impl<R, P: Fn(&R) -> (Cut, bool)> vstd::std_specs::iter::IteratorSpecImpl for Slots<R, P> {
-        open spec fn obeys_prophetic_iter_laws(&self) -> bool { true }
-        closed spec fn remaining(&self) -> Seq<Self::Item> { self.items() }
-        closed spec fn produces(&self) -> Seq<bool> { self.flags() }
-        closed spec fn decrease(&self) -> Option<nat> { Some(self.items().len()) }
-        closed spec fn peek(&self, i: int) -> Option<Self::Item> {
-            if 0 <= i < self.items().len() { Some(self.items()[i]) } else { None }
+    pub(crate) open spec fn requested_row<R>(
+        candidate: Option<R>, fields: Fields<R>, key: RetryIdentity,
+    ) -> Option<R> {
+        match candidate {
+            Some(row) if fields(row).2.wire() == key.wire() => Some(row),
+            _ => None,
         }
     }
 }
@@ -122,7 +118,7 @@ verus! {
     requires reads(project, fields@),
     ensures out == ordered(rows@, rows@.len() as int, database, offset, fields@, first as int, end as int),
 ))]
-fn check<R, P: Fn(&R) -> (Cut, bool)>(
+fn check<R, P: Fn(&R) -> (Cut, bool, &RetryIdentity)>(
     rows: &VecDeque<R>, first: u64, end: u64, database: [u8; 16], offset: i64, project: P,
     #[cfg(verus_keep_ghost)] fields: Ghost<Fields<R>>,
 ) -> bool {
@@ -136,11 +132,11 @@ fn check<R, P: Fn(&R) -> (Cut, bool)>(
         decreases rows.len() - i,
     ))]
     while i < rows.len() {
-        let (basis, replayed) = project(&rows[i]);
+        let (basis, replayed, _key) = project(&rows[i]);
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(call_ensures(project, (&rows@[i as int],), (basis, replayed)));
-            assert((fields@)(rows@[i as int]) == (basis, replayed));
+            assert(call_ensures(project, (&rows@[i as int],), (basis, replayed, _key)));
+            assert((fields@)(rows@[i as int]) == (basis, replayed, *_key));
         }
         let Some(slot) = original_position(database, offset, basis, replayed) else { return false; };
         if slot < first || slot > end || (i > 0 && previous >= slot) { return false; }
@@ -154,7 +150,7 @@ fn check<R, P: Fn(&R) -> (Cut, bool)>(
     requires reads(project, fields@),
     ensures ({
         let valid = ordered(rows@, rows@.len() as int, database, offset, fields@, first as int, end as int);
-        &&& out.remaining() == out.items()
+        &&& out.valid() && out.projection() == fields@
         &&& out.items().len() == length(first, end)
         &&& forall|i: int| 0 <= i < out.items().len() ==> {
             &&& (#[trigger] out.items()[i]).0 == first + i
@@ -162,7 +158,7 @@ fn check<R, P: Fn(&R) -> (Cut, bool)>(
         }
     }),
 ))]
-pub(crate) fn slots<R, P: Fn(&R) -> (Cut, bool) + Copy>(
+pub(crate) fn slots<R, P: Fn(&R) -> (Cut, bool, &RetryIdentity) + Copy>(
     rows: VecDeque<R>, first: u64, end: u64, database: [u8; 16], offset: i64, project: P,
     #[cfg(verus_keep_ghost)] fields: Ghost<Fields<R>>,
 ) -> Slots<R, P> {
@@ -171,32 +167,36 @@ pub(crate) fn slots<R, P: Fn(&R) -> (Cut, bool) + Copy>(
     Slots { pending, next: first, end, database, offset, project, #[cfg(verus_keep_ghost)] fields }
 }
 
-impl<R, P: Fn(&R) -> (Cut, bool)> Iterator for Slots<R, P> {
-    type Item = (u64, Option<R>);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        #[cfg(verus_keep_ghost)]
-        proof! { use_type_invariant(&*self); }
+impl<R, P: Fn(&R) -> (Cut, bool, &RetryIdentity)> Slots<R, P> {
+    /// Settle one waiter. A wrong key consumes that position, exactly like
+    /// a hole. Even an unexpected extra caller receives an explicit miss.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).valid(),
+        ensures
+            final(self).valid(),
+            final(self).projection() == old(self).projection(),
+            final(self).items() == if old(self).items().len() == 0 { old(self).items() }
+                else { old(self).items().drop_first() },
+            out == if old(self).items().len() == 0 { None }
+                else { requested_row(old(self).items()[0].1, old(self).projection(), *requested) },
+    ))]
+    pub(crate) fn answer(&mut self, requested: &RetryIdentity) -> Option<R> {
         if self.next > self.end {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(self.items().len() == 0); }
             return None;
         }
         let slot = self.next;
         let mut answer = None;
         if self.pending.len() > 0 {
-            let (basis, replayed) = (self.project)(&self.pending[0]);
+            let (basis, replayed, key) = (self.project)(&self.pending[0]);
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(call_ensures(self.project, (&self.pending@[0],), (basis, replayed)));
-                assert((self.fields@)(self.pending@[0]) == (basis, replayed));
+                assert(call_ensures(self.project, (&self.pending@[0],), (basis, replayed, key)));
+                assert((self.fields@)(self.pending@[0]) == (basis, replayed, *key));
             }
             if original_position(self.database, self.offset, basis, replayed) == Some(slot) {
-                // Keep the cursor valid even if the deque operation unwinds.
-                let mut pending = VecDeque::new();
-                std::mem::swap(&mut self.pending, &mut pending);
-                answer = pending.pop_front();
-                self.pending = pending;
+                let matches = super::reply::same_key(key, requested);
+                let row = self.pending.pop_front();
+                if matches { answer = row; }
             }
         }
         if slot == self.end {
@@ -207,10 +207,10 @@ impl<R, P: Fn(&R) -> (Cut, bool)> Iterator for Slots<R, P> {
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(old(self).items()[0] == (slot, answer));
+            assert(answer == requested_row(old(self).items()[0].1, self.fields@, *requested));
             assert forall|i: int| 0 <= i < self.items().len() implies
                 #[trigger] self.items()[i] == old(self).items()[i + 1] by {
-                if answer.is_some() {
+                if self.pending@.len() < old(self).pending@.len() {
                     assert(self.pending@ == old(self).pending@.drop_first());
                     assert(at(old(self).pending@[0], self.fields@, self.offset) == slot);
                     assert(lookup(old(self).pending@, self.fields@, self.offset, slot + i + 1)
@@ -218,8 +218,7 @@ impl<R, P: Fn(&R) -> (Cut, bool)> Iterator for Slots<R, P> {
                 }
             }
             assert(self.items() =~= old(self).items().drop_first());
-            assert(self.flags() =~= old(self).flags().drop_first());
         }
-        Some((slot, answer))
+        answer
     }
 }

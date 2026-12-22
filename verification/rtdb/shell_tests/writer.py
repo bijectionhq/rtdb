@@ -1317,18 +1317,17 @@ class WriterShellTests(ShellCase):
     def test_group_reply_requires_the_original_occurrence(self):
         law = "fresh replies require the original database key and mapped waiter position"
         for original, mutant in (
-            ("|receipt| (receipt.basis, receipt.replayed), |receipt| &receipt.key == key",
-             "|receipt| (receipt.basis, false), |receipt| &receipt.key == key"),
-            ("|receipt| &receipt.key == key", "|_| true"),
+            ("(receipt.basis, receipt.replayed, &receipt.key)", "(receipt.basis, false, &receipt.key)"),
+            ("key, receipt_fields,", "key, |row| (row.basis, false, &row.key),"),
             ("database.database_id(), database.state().stream.offset, position.0",
              "database.database_id(), 0, position.0"),
             ("database.state().stream.offset, position.0", "database.state().stream.offset, 1"),
             ("receipts, database.database_id(), database.state().stream.offset",
              "receipts, [0; 16], database.state().stream.offset"),
             ("VecDeque::from(receipts), first, end", "VecDeque::from(receipts), end, end"),
-            ("|receipt| (receipt.basis, receipt.replayed),\n    )\n}",
-             "|receipt| (receipt.basis, false),\n    )\n}"),
-            ("receipt.filter(|row| row.key == key.key)", "receipt"),
+            ("for work in waiters {\n            let key = work.key();\n            let result = answers.answer(&key.key)",
+             "for work in waiters.into_iter().skip(1) {\n            let key = work.key();\n            let result = answers.answer(&key.key)"),
+            ("answers.answer(&key.key)", "answers.answer(&key.key).and(None)"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 

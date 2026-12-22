@@ -6,6 +6,9 @@ extern crate self as rtdb_history;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
+#[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
+mod retry_identity;
+use retry_identity::RetryIdentity;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod line;
 #[path = "../../../rust/crates/value/src/coord/cut.rs"]
@@ -44,78 +47,80 @@ mod acknowledged;
 mod queue;
 
 use acknowledged::{Cut, Frame, admits_entry, belongs_to, bind, projects};
-use vstd::{prelude::*, std_specs::iter::IteratorSpec};
+use vstd::prelude::*;
 
 verus! {
 
-/// For any confirmed writer interval, advance the actual iterator through
-/// an arbitrary number of waiting callers. The last call cannot produce a
-/// spurious extra answer. Every malformed projection suppresses every slot.
-fn sparse_waiter<W, R, P: Fn(&R) -> (cut::Cut, bool) + Copy>(
-    accepted: acknowledged::Acknowledged<W>, epoch: u64, through: u64, count: usize,
+/// In a confirmed writer interval every waiter consumes exactly one slot.
+/// Prior misses and mismatches cannot change the slot selected by later keys.
+fn sparse_waiter<W, R, P: Fn(&R) -> (cut::Cut, bool, &RetryIdentity) + Copy>(
+    accepted: acknowledged::Acknowledged<W>, epoch: u64, through: u64,
     rows: std::collections::VecDeque<R>, database: [u8; 16], offset: i64,
-    project: P, fields: Ghost<reply::Fields<R>>, ordinal: usize,
+    project: P, fields: Ghost<reply::Fields<R>>, waiters: &[RetryIdentity], extra: &RetryIdentity,
 )
     requires reply::reads(project, fields@),
 {
-    if !accepted.confirms(epoch, through, count) { return; }
+    if !accepted.confirms(epoch, through, waiters.len()) { return; }
     let (first, end) = accepted.interval();
     let mut answers = sparse::slots(rows, first, end, database, offset, project, fields);
-    let ghost expected = answers.remaining();
-    assert(expected.len() == count);
-    let mut consumed = 0usize;
-    while consumed < ordinal && consumed < count
-        invariant
-            consumed <= ordinal,
-            consumed <= count,
-            expected.len() == count,
-            answers.remaining() == expected.skip(consumed as int),
-        decreases ordinal - consumed,
-    {
-        let next = answers.next();
-        assert(next.is_some());
-        consumed += 1;
-        assert(answers.remaining() =~= expected.skip(consumed as int));
-    }
-    let next = answers.next();
-    if ordinal >= count {
-        assert(next.is_none());
-        return;
-    }
-    let (position, answer) = next.unwrap();
-    assert(position == first + ordinal);
+    let ghost expected = answers.items();
     let ghost valid = sparse::ordered(rows@, rows@.len() as int,
         database, offset, fields@, first as int, end as int);
-    proof {
-        if valid {
-            sparse::lookup_exact(rows@, database, offset, fields@, first as int, end as int, position as int);
+    let mut consumed = 0usize;
+    while consumed < waiters.len()
+        invariant
+            consumed <= waiters.len(),
+            expected.len() == waiters.len(),
+            valid == sparse::ordered(rows@, rows@.len() as int, database, offset, fields@, first as int, end as int),
+            answers.valid() && answers.projection() == fields@,
+            answers.items() == expected.skip(consumed as int),
+            forall|i: int| 0 <= i < expected.len() ==> {
+                &&& (#[trigger] expected[i]).0 == first + i
+                &&& expected[i].1 == if valid { sparse::lookup(rows@, fields@, offset, first + i) } else { None }
+            },
+        decreases waiters.len() - consumed,
+    {
+        let key = &waiters[consumed];
+        let answer = answers.answer(key);
+        proof {
+            let at = first + consumed;
+            let matches = |i: int| sparse::hit(rows@, fields@, offset, at, i)
+                && (fields@)(rows@[i]).2.wire() == key.wire();
+            if valid {
+                sparse::lookup_exact(rows@, database, offset, fields@, first as int, end as int, at);
+            }
+            assert forall|i: int| valid && #[trigger] matches(i) implies answer == Some(rows@[i]) by {}
+            if answer.is_some() {
+                let i = choose|i: int| #[trigger] sparse::hit(rows@, fields@, offset, at, i);
+                assert(matches(i));
+            }
+            assert(answer.is_some() == (valid && exists|i: int| #[trigger] matches(i)));
         }
-        assert(answer.is_some() == (valid &&
-            exists|i: int| #[trigger] sparse::hit(rows@, fields@, offset, position as int, i)));
-        assert forall|i: int| valid && #[trigger] sparse::hit(rows@, fields@, offset, position as int, i)
-            implies answer == Some(rows@[i]) by {}
+        consumed += 1;
+        assert(answers.items() =~= expected.skip(consumed as int));
     }
+    let miss = answers.answer(extra);
+    assert(miss.is_none());
 }
 
-/// The key predicate denotes the exact caller key test. This instantiation
-/// reaches the production selector with arbitrary payloads, choices of that
-/// predicate, database cuts, replay bits, offsets and physical positions.
+fn project<T>(row: &(cut::Cut, bool, RetryIdentity, T)) -> (out: (cut::Cut, bool, &RetryIdentity))
+    ensures out == (row.0, row.1, &row.2),
+{
+    (row.0, row.1, &row.2)
+}
+
+/// Instantiate selection with the typed key and arbitrary payload. Two
+/// matching receipt occurrences are ambiguous, even if their payloads agree.
 fn serial_choice<T>(
-    rows: Vec<(cut::Cut, bool, bool, T)>, database: [u8; 16], offset: i64, position: u64,
+    rows: Vec<(cut::Cut, bool, RetryIdentity, T)>, database: [u8; 16], offset: i64, position: u64,
+    requested: &RetryIdentity,
 ) {
-    let get = |row: &(cut::Cut, bool, bool, T)| -> (answer: (cut::Cut, bool))
-        ensures answer == (row.0, row.1),
-    { (row.0, row.1) };
-    let test = |row: &(cut::Cut, bool, bool, T)| -> (answer: bool)
-        ensures answer == row.2,
-    { row.2 };
-    let ghost fields = |r: (cut::Cut, bool, bool, T)| (r.0, r.1);
-    let ghost keyed = |r: (cut::Cut, bool, bool, T)| r.2;
-    let selected = reply::unique(rows, database, offset, position, get, test, Ghost(fields), Ghost(keyed));
-    let ghost eligible = reply::same_receipt(database, offset, position, fields, keyed);
+    let ghost fields = |r: (cut::Cut, bool, RetryIdentity, T)| (r.0, r.1, r.2);
+    let selected = reply::unique(rows, database, offset, position, requested, project::<T>, Ghost(fields));
+    let ghost eligible = reply::same_receipt(database, offset, position, fields, *requested);
     assert forall|i: int| 0 <= i < rows@.len() implies
-        eligible(#[trigger] rows@[i]) == (rows@[i].2 && !rows@[i].1 && rows@[i].0.database.0 == database
-            && rows@[i].0.version.0 == position + offset) by {}
+        eligible(#[trigger] rows@[i]) == (rows@[i].2.wire() == requested.wire() && !rows@[i].1
+            && rows@[i].0.database.0 == database && rows@[i].0.version.0 == position + offset) by {}
     assert(selected.is_some() == (exists|i: int| #[trigger] reply::only(rows@, eligible, i)));
     assert forall|i: int| #[trigger] reply::only(rows@, eligible, i) implies selected == Some(rows@[i]) by {}
     assert forall|i: int, j: int| 0 <= i < j < rows@.len()

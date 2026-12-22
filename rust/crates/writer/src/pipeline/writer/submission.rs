@@ -1,6 +1,7 @@
 //! Orders queued submissions, stages distinct requests and settles exact append groups.
 
 use super::*;
+use rtdb_value::retry_identity::RetryIdentity;
 use super::stages::{queue, reply, sparse};
 use super::submission_time::{BurstTime, FrontierEvent};
 
@@ -428,14 +429,18 @@ pub(super) async fn burst(
     time.report(&database.options.database, elapsed, pipeline_depth);
 }
 
+fn receipt_fields(receipt: &Receipt) -> (Basis, bool, &RetryIdentity) {
+    (receipt.basis, receipt.replayed, &receipt.key)
+}
+
 /// The actor has already published. A missing or misdirected answer cannot certify non-application.
 pub(super) fn applied_receipt(
-    database: &WriterCore, key: &rtdb_value::retry_identity::RetryIdentity, position: Lsn,
+    database: &WriterCore, key: &RetryIdentity, position: Lsn,
     receipts: Vec<Receipt>,
 ) -> Result<Receipt> {
     reply::unique(
         receipts, database.database_id(), database.state().stream.offset, position.0,
-        |receipt| (receipt.basis, receipt.replayed), |receipt| &receipt.key == key,
+        key, receipt_fields,
     ).ok_or_else(missing_receipt)
 }
 
@@ -444,11 +449,11 @@ pub(super) fn applied_receipt(
 /// A later receipt stays pending until its own physical position is visited.
 fn burst_receipts(
     database: &WriterCore, (first, end): (u64, u64), receipts: Vec<Receipt>,
-) -> impl Iterator<Item = (u64, Option<Receipt>)> + use<> {
+) -> sparse::Slots<Receipt, impl Fn(&Receipt) -> (Basis, bool, &RetryIdentity) + use<>> {
     sparse::slots(
         VecDeque::from(receipts), first, end,
         database.database_id(), database.state().stream.offset,
-        |receipt| (receipt.basis, receipt.replayed),
+        receipt_fields,
     )
 }
 
@@ -747,7 +752,7 @@ async fn drive(
             }
         };
         let (receipts, interval, full_evidence) = applied.into_parts();
-        let answers = burst_receipts(database, interval, receipts);
+        let mut answers = burst_receipts(database, interval, receipts);
         if let Some(work) = full_evidence {
             evidence.enqueue(work);
         }
@@ -764,9 +769,9 @@ async fn drive(
         }
         let replying = clock.now();
         intake.published += waiters.len();
-        for (work, (_, receipt)) in waiters.into_iter().zip(answers) {
+        for work in waiters {
             let key = work.key();
-            let result = receipt.filter(|row| row.key == key.key).ok_or_else(missing_receipt);
+            let result = answers.answer(&key.key).ok_or_else(missing_receipt);
             let Work { origin, timing, .. } = work;
             joined.answer_parts(database, key, origin, timing, result).await;
         }
@@ -2408,17 +2413,24 @@ mod tests {
         let stream = writer.state().stream;
         let left = stream.lsn(first.version()).unwrap();
         let right = stream.lsn(second.version()).unwrap();
-        let answers = |rows| burst_receipts(&writer, (left.0, right.0), rows).collect::<Vec<_>>();
-        assert_eq!(answers(vec![a.clone(), b.clone()]), vec![(left.0, Some(a.clone())), (right.0, Some(b.clone()))]);
-        assert_eq!(answers(vec![b.clone()]), vec![(left.0, None), (right.0, Some(b.clone()))]);
-        assert_eq!(answers(vec![a.clone()]), vec![(left.0, Some(a.clone())), (right.0, None)]);
+        let answers = |rows| {
+            let mut slots = burst_receipts(&writer, (left.0, right.0), rows);
+            let pair = (slots.answer(&a.key), slots.answer(&b.key));
+            assert_eq!(slots.answer(&a.key), None);
+            pair
+        };
+        assert_eq!(answers(vec![a.clone(), b.clone()]), (Some(a.clone()), Some(b.clone())));
+        assert_eq!(answers(vec![b.clone()]), (None, Some(b.clone())));
+        assert_eq!(answers(vec![a.clone()]), (Some(a.clone()), None));
+        let wrong = Receipt { key: b.key.clone(), ..a.clone() };
+        assert_eq!(answers(vec![wrong, b.clone()]), (None, Some(b.clone())));
         for rows in [
             vec![], vec![b.clone(), a.clone()], vec![a.clone(), b.clone(), b.clone()],
             vec![a.clone(), Receipt { basis: Basis::new([0xff; 16], b.basis.position()), ..b.clone() }],
             vec![a.clone(), Receipt { basis: Basis::new(b.basis.database_id(), b.basis.position() + 1), ..b.clone() }],
-            vec![a, Receipt { replayed: true, ..b }],
+            vec![a.clone(), Receipt { replayed: true, ..b.clone() }],
         ] {
-            assert_eq!(answers(rows), vec![(left.0, None), (right.0, None)]);
+            assert_eq!(answers(rows), (None, None));
         }
         let view = writer.write_view();
         let first_frame = view.original_home_frame(first, view.cut_lsn(first.version()).unwrap(), HomeFrameLookup::Acknowledged, None)

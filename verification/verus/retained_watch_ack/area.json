@@ -1,5 +1,5 @@
 {
-  "summary": "The writer dequeues the longest admissible prefix, confirms the exact applied interval and releases original receipts at their own serial or sparse batch slots.",
+  "summary": "The writer confirms the longest admissible queue prefix and answers every serial or burst waiter at its original position only for that retry identity’s full ledger word.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -44,8 +44,13 @@
     "proof::sparse::check": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
     "proof::sparse::lookup_exact": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
     "proof::sparse::slots": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-    "proof::sparse::Slots::next": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-    "proof::sparse_waiter": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::sparse_waiter": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::sparse::Slots::answer": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+    "proof::reply::same_key": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+    "proof::retry_identity::PerpetualIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::retry_identity::BoundedIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::retry_identity::RetryIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::project": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -681,7 +686,7 @@
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
         "function": "slots",
-        "category": "constructed value may fail to meet its declared type invariant"
+        "category": "postcondition not satisfied"
       }]
     },
     "sparse_discard_valid": {
@@ -704,8 +709,8 @@
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "function": "next",
-        "category": "assertion failed"
+        "function": "answer",
+        "category": "postcondition not satisfied"
       }]
     },
     "sparse_shift_hole": {
@@ -716,31 +721,35 @@
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "function": "next",
+        "function": "answer",
         "category": "assertion failed"
       }]
     },
     "sparse_consume_back": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "find": "answer = pending.pop_front();",
-        "replace": "answer = pending.pop_back();"
+        "find": "let row = self.pending.pop_front();",
+        "replace": "let row = self.pending.pop_back();"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "function": "next",
-        "category": "value may fail to meet its declared type invariant after assignment"
+        "function": "answer",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "function": "answer",
+        "category": "postcondition not satisfied"
       }]
     },
     "sparse_drop_answer": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "find": "answer = pending.pop_front();",
-        "replace": "let _ = pending.pop_front();"
+        "find": "if matches { answer = row; }",
+        "replace": "if matches { answer = None; }"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "function": "next",
+        "function": "answer",
         "category": "assertion failed"
       }]
     },
@@ -752,7 +761,7 @@
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "function": "next",
+        "function": "answer",
         "category": "assertion failed"
       }]
     },
@@ -764,7 +773,7 @@
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "function": "next",
+        "function": "answer",
         "category": "assertion failed"
       }]
     },
@@ -777,7 +786,7 @@
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "sparse_waiter",
-        "category": "assertion failed"
+        "category": "invariant not satisfied before loop"
       }]
     },
     "drop_sparse_delivery": {
@@ -785,6 +794,106 @@
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
         "find": "&&& out.items()[i].1 == if valid { lookup(rows@, fields@, offset, first + i) } else { None }",
         "replace": "&&& !valid ==> out.items()[i].1.is_none()"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "sparse_waiter",
+        "category": "invariant not satisfied before loop"
+      }]
+    },
+    "sparse_wrong_key": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "find": "if matches { answer = row; }",
+        "replace": "answer = row;"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "function": "answer",
+        "category": "assertion failed"
+      }]
+    },
+    "sparse_hold_wrong_key": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "find": "let row = self.pending.pop_front();",
+        "replace": "let row = if matches { self.pending.pop_front() } else { None };"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "function": "answer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sparse_swap_key": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "find": "super::reply::same_key(key, requested)",
+        "replace": "super::reply::same_key(key, key)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "function": "answer",
+        "category": "assertion failed"
+      }]
+    },
+    "serial_swap_key": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "find": "let same = same_key(key, requested);",
+        "replace": "let same = same_key(requested, requested);"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "unique",
+        "category": "assertion failed"
+      }]
+    },
+    "same_length_key": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "find": "let same = a == b;",
+        "replace": "let same = a.len() == b.len();"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "same_key",
+        "category": "assertion failed"
+      }]
+    },
+    "drop_key_refinement": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "find": "out == (left.wire() == right.wire()),",
+        "replace": "out ==> left.wire() == right.wire(),"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "unique",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "function": "answer",
+        "category": "assertion failed"
+      }]
+    },
+    "drop_slot_result": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "find": "out == if old(self).items().len() == 0 { None }",
+        "replace": "out.is_some() ==> out == if old(self).items().len() == 0 { None }"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "sparse_waiter",
+        "category": "assertion failed"
+      }]
+    },
+    "drop_slot_progress": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+        "find": "final(self).items() == if old(self).items().len() == 0 { old(self).items() }",
+        "replace": "old(self).items().len() == 0 ==> final(self).items() == if old(self).items().len() == 0 { old(self).items() }"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",

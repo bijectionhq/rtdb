@@ -1399,12 +1399,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   position or byte sum. Native queue, stage and burst tests plus group-commit
   shell mutations remain unexecuted. Verify the estimate and stamp supplied
   by submission separately from the checked queue and acknowledgment bodies.
-- refactor(writer): select the exact original serial receipt. The signed-offset
-  regression and serial issuance tests, plus group-commit source mutations,
-  remain unexecuted. The Verus selector assumes the caller supplies the real
-  basis, replay flag and key equality result for each receipt.
-- refactor(writer): merge sparse fresh receipts with the acknowledged interval.
-  The native publication cases and group-commit source mutations are unexecuted.
-  Verus covers the actual iterator and arbitrary waiter ordinals. Projection of
-  the receipt, Vec-to-VecDeque conversion, zip and final reply dispatch remain
-  separate from that proof.
+- refactor(writer): select the unique serial receipt and answer every burst
+  waiter at its own position by the complete retry ledger word. The signed-offset
+  regression, wrong-key and missing-row publication cases, serial issuance tests
+  and group-commit source mutations remain unexecuted. Verus checks typed key
+  comparison and receipt selection for arbitrary ordered waiter requests.
+  Projection of receipt fields, scoped namespace binding before Apply, conversion
+  to a deque and the async delivery of the result remain outside that proof.
