@@ -1692,3 +1692,9 @@ The Drop takes that order only if nothing was committed under the epoch.
 Otherwise `Seats::seal_unopened` installs an empty segment and drops its writer, and the Drop is refused with the new epoch (`writer-epoch-stale`).
 Read the holds again and order the drop with that epoch.
 A suspension that already stands keeps its own rules: the order names the suspended epoch and its fence.
+
+A committed restore that is not finished hides the parked head, and a lost entry keeps every writer from finishing it.
+`PoolHeads::under_lost_restore` reads the parked base under the restore (`DatabaseLog::hidden_base`) and runs the same ledger check on it.
+`PoolHeads::drop_under_restore` judges the order over that base and seals the End through the log that `hidden_base` gave, which replaces only the object that was read.
+If the restore moved in the meantime, the Drop is refused and changes nothing.
+The envelope says `over_restore`, because the restore may have stored its pack or its root one position past the end, and the disposal accepts evidence there.

@@ -115,6 +115,9 @@ pub enum SealOp {
     Suspend { expected_version: u64, identity: SuspensionId },
     /// Seal a Drop using the evidence admitted for this database.
     Drop { expected_version: u64, standing: Standing, evidence: DropEvidence },
+    /// Seal a Drop at the parked base under a restore that no writer can finish
+    /// ([`HeadAuthority::base_under_lost_restore`]). The End takes the restore with it.
+    DropUnderRestore { expected_version: u64, evidence: DropEvidence },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
     /// Restore the database to `target_position`, `Cold{R} -> Cold{R'}` once its writer has parked. `admitted` says that
@@ -347,6 +350,9 @@ pub trait HeadAuthority: Send + Sync {
     /// keepers, under the caller's turn. The head returns to the state before the restore. `false` when that segment is not
     /// lost, so that [`Self::settle_standing_restore`] can end the restore.
     async fn give_up_lost_restore(&self, db: Db, evidence: &LossEvidence) -> Result<bool>;
+    /// The version, position and `Standing` of the parked head under a committed restore, if an erase ledger that every writer
+    /// of `db` reads lost an entry, so that nobody can finish the restore. Only a Drop may go on from it. It writes nothing.
+    async fn base_under_lost_restore(&self, _db: Db) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
     /// The logical frontier, last commit and writer epoch of the recorded head at `expected`.
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
@@ -625,8 +631,8 @@ impl LifecycleActs {
         plan: SealPlan<SealOp>,
         mut post_seal_records: Vec<PostSealRecord>,
     ) -> Result<SealOutcome> {
-        let dropped = matches!(plan.seal, SealOp::Drop { .. });
-        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });
+        let dropped = matches!(plan.seal, SealOp::Drop { .. } | SealOp::DropUnderRestore { .. });
+        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DropUnderRestore { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {

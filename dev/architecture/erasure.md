@@ -639,9 +639,10 @@ Dropping the database and all its descendants ends the state. Drop the descendan
 - A serving database can be suspended and then dropped while its writer still holds the lost entry in memory. Do not restart that writer, and send no other erase first.
 - A database whose head is hot and that no writer can open cannot be suspended. This happens when its writer stops after the loss. Order the drop with the writer epoch of the head and a hold decision without a fence. It can be refused with `writer-epoch-stale`, which tells another epoch: read the holds again and order the drop with that one. The drop waits until the writer is proven gone. [How it ends the head](control-plane.md#drop-at-the-last-head-versions).
 
+- A committed restore that is not finished hides the parked head, and only a writer can finish it. The drop ends the database under it. Without a suspension the order names the writer epoch of the parked head and a hold decision without a fence. The restore ends with the database: a retry of it is told that the database ended.
+
 These cases still have no way out, unless a copy of the entry is found:
 
-- A restore of the database was committed and is not finished. Every act finishes it first, and that needs a writer.
 - A resume had begun when the entry was lost. Only its own seat finishes it.
 - The keepers of the last segment have no quorum. Then only a declared loss ends the database.
 - The drop decided on `NoInstallation`, and frames that no root covers are unread. Its disposal waits.

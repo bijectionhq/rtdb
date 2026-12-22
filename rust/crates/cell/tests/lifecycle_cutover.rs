@@ -180,7 +180,7 @@ impl HeadAuthority for FakeHeads {
                 self.hot_dbs.lock().insert(db);
                 self.wakes.lock().push(db);
             }
-            SealOp::Drop { evidence, .. } => {
+            SealOp::Drop { evidence, .. } | SealOp::DropUnderRestore { evidence, .. } => {
                 self.drop_evidence.lock().insert(db, evidence);
                 entry.0 += 1;
                 entry.3 = Standing::Ended(TerminalDecision::Dropped { end_position: entry.1 });

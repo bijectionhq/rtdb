@@ -123,7 +123,7 @@ impl DisposalRunner {
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
     pub(crate) async fn dispose_until(&self, mut ended: LogEnded) -> Result<Option<Millis>> {
         let db = Db(ended.db());
-        let mut order = SelectedOrder::Unnamed;
+        let (mut order, mut over_restore) = (SelectedOrder::Unnamed, false);
         if ended.kind() != rtdb_log::ended::EndKind::Unborn {
             let log = self.log.database(db.0);
             let head = log.head().await.map_err(log_error)?;
@@ -139,6 +139,7 @@ impl DisposalRunner {
                 let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
                     .await.map_err(log_error)?;
                 let (selected, held) = crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, &head, &bytes)?;
+                over_restore = crate::lifecycle::pool_heads::ended_over_restore(&bytes);
                 use crate::lifecycle::{acts::DropEvidence, desk::DropScope};
                 // The End of an empty disputed segment names its incident too, and holds no batch.
                 if let DropEvidence::Named { scope: DropScope::Quarantined { evidence_digest, .. }, .. } = &selected {
@@ -208,7 +209,7 @@ impl DisposalRunner {
                 }
             }
         }
-        let step = self.dispose_step(ended, &order).await;
+        let step = self.dispose_step(ended, &order, over_restore).await;
         if !matches!(step, Ok(None)) {
             self.page_unfinished_drop(ended.db()).await;
             return step;
@@ -280,7 +281,7 @@ impl DisposalRunner {
         before
     }
 
-    async fn dispose_step(&self, ended: LogEnded, selected: &SelectedOrder) -> Result<Option<Millis>> {
+    async fn dispose_step(&self, ended: LogEnded, selected: &SelectedOrder, over_restore: bool) -> Result<Option<Millis>> {
         let records = self.registers.control_records();
         let holds = match records.dropped(&self.pool, Db(ended.db())).await {
             Ok(stored) => ordered_holds(Db(ended.db()), stored.as_ref(), selected),
@@ -291,7 +292,7 @@ impl DisposalRunner {
         };
         let destroyed = RecordedStores { records, cell: self.cell.clone() };
         let owed = EndedPublisher(Arc::clone(&self.databases));
-        let order = DropOrder { holds, destroyed: &destroyed, owed: &owed };
+        let order = DropOrder { holds, over_restore, destroyed: &destroyed, owed: &owed };
         let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let next = disposal_retry(step, self.deferrals(ended.db(), step), now);

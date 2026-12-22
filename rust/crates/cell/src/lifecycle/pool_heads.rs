@@ -150,7 +150,9 @@ fn not_parked(db: Db) -> Anomaly {
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum PreparedTerminal {
     Successor { predecessor: u64, evidence: rtdb_cell_records::records::TerminalSealEvidenceRecord },
-    Drop { predecessor: u64, database: Db, cut: u64, evidence: super::acts::DropEvidence },
+    /// `over_restore` says that the End took a committed restore with it, which may have stored its pack and its root at the
+    /// position after `cut`.
+    Drop { predecessor: u64, database: Db, cut: u64, over_restore: bool, evidence: super::acts::DropEvidence },
     HeldDrop { predecessor: u64, held: Vec<u8>, sent: Vec<u8>, evidence: DropEvidence },
     /// A Drop sealed straight from `Hot` at the end a keeper fence recovered: one that no writer can park ([`Unparkable`]), or one
     /// of a quarantined database whose `incident` selects no corroborated held batch of the last segment. `held` is the
@@ -175,6 +177,11 @@ pub(super) fn encode_terminal(prepared: &PreparedTerminal) -> Result<Bytes> {
         .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))
 }
 
+/// Whether the Drop whose checked envelope is `bytes` ended the database under a restore.
+pub(crate) fn ended_over_restore(bytes: &[u8]) -> bool {
+    matches!(serde_json::from_slice(bytes), Ok(PreparedTerminal::Drop { over_restore: true, .. }))
+}
+
 pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, bytes: &[u8]) -> Result<(DropEvidence, Option<BatchSeal>)> {
     let db = Db(uuid::Uuid::from_u128(address.db.0));
     let Head::End { end, root, cause: EndCause::Terminal { last, memo, held: selected }, .. } = &head.value else {
@@ -183,7 +190,7 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
     if !memo.is_empty() || head.pool != address.pool { return Err(terminal_unsettled()); }
     let prepared = serde_json::from_slice(bytes).map_err(|_| terminal_unsettled())?;
     match (prepared, root, last) {
-        (PreparedTerminal::Drop { predecessor, database, cut, evidence }, Some(_), None)
+        (PreparedTerminal::Drop { predecessor, database, cut, evidence, .. }, Some(_), None)
             if selected.is_none() && database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0
                 && !matches!(&evidence, DropEvidence::Named { scope: DropScope::Quarantined { version, .. }, .. }
                     if *version != predecessor) => Ok((evidence, None)),
@@ -615,6 +622,48 @@ impl PoolHeads {
         Ok(())
     }
 
+    /// The parked base under a committed restore, and the log that can end the database there, if an erase ledger that every
+    /// writer of `db` reads lost an entry. Such a restore cannot be finished, because that needs a writer. `None` where no
+    /// restore hides the head or the ledgers are whole. A ledger that cannot be read is an error.
+    pub(super) async fn under_lost_restore(&self, db: Db, ledgers: LedgerReads<'_>) -> Result<Option<(rtdb_log::HiddenBase, Committed)>> {
+        let Some(hidden) = self.log(db).hidden_base().await? else { return Ok(None) };
+        let base = &hidden.base;
+        let standing = Standing::read_live(&hidden.log, &base.head).await?;
+        standing.require_unquarantined(db)?;
+        standing.require_not_resuming()?;
+        if ledgers.lost_entry(db, &base.head.value).await?.is_none() { return Ok(None); }
+        let committed = Committed {
+            head: base.head.clone(), writer_epoch: base.writer_epoch, time_micros: base.cut.time_micros, standing,
+            sealed_at: base.last_seal.0,
+        };
+        Ok(Some((hidden, committed)))
+    }
+
+    /// Seals `db`'s Drop at the parked base under a restore that nobody can finish. The End replaces the very object that the
+    /// base, its standing and the ledgers were judged on. A restore that moved, ended or was given up since then refuses it,
+    /// and nothing changes.
+    ///
+    /// Nobody can suspend a head that a restore hides. Without a suspension the order names the writer epoch of the base. No
+    /// caller could read that epoch before the base was parked, and a parked head takes no commit of a writer, so the order
+    /// follows every commit that placed or lifted a hold. The restore's own record was never on a head that anybody could read.
+    pub(super) async fn drop_under_restore(
+        &self, db: Db, version: u64, evidence: DropEvidence, ledgers: LedgerReads<'_>,
+    ) -> Result<SealOutcome> {
+        let (hidden, base) = self.under_lost_restore(db, ledgers).await?
+            .filter(|(_, base)| base.version() == version)
+            .ok_or_else(|| head_moved(db, "the restore that hid it moved or ended"))?;
+        self.judge_drop(db, version, &base, Some(Unparkable::LostEntry), &evidence)?;
+        let through = base.head.value.recorded();
+        let envelope = encode_terminal(&PreparedTerminal::Drop {
+            predecessor: version, database: db, cut: through.0, over_restore: true, evidence,
+        })?;
+        match seal_end(&hidden.log, db, base.head.version, rtdb_log::terminal::drop_seal(through), envelope, None).await? {
+            Ok(ended) => Ok(SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: base.writer_epoch }),
+            Err(Refusal::HeadMoved { .. }) => Err(head_moved(db, "another seal won, or the restore that hid it moved or ended")),
+            Err(refusal) => Err(log_error(refusal)),
+        }
+    }
+
     /// The refusal of an order that [`order_may_precede_commits`]. Nothing was committed under `epoch`, unless an order that
     /// names it is refused again.
     pub(super) fn order_precedes_commits(&self, db: Db, epoch: u64) -> Anomaly {
@@ -655,7 +704,7 @@ impl PoolHeads {
         let (through, prepared, bound) = match (route, &committed.head.value, selected) {
             (EndRoute::Parked, _, _) => {
                 let through = committed.head.value.recorded();
-                (through, PreparedTerminal::Drop { predecessor: version, database: db, cut: through.0, evidence }, None)
+                (through, PreparedTerminal::Drop { predecessor: version, database: db, cut: through.0, over_restore: false, evidence }, None)
             }
             (EndRoute::Disputed, Head::Hot { genesis, .. }, DropScope::Quarantined { evidence_digest, .. }) => {
                 let incident = self.records.read_quarantine_evidence(&self.cell, db, &evidence_digest).await?;
@@ -1704,6 +1753,68 @@ mod tests {
         }
     }
 
+    /// A committed restore hides the head, and no writer can finish it over a lost entry. The Drop ends the parked base under
+    /// it, for an order that names the epoch of that base, or the frozen epoch of a suspension.
+    #[tokio::test(start_paused = true)]
+    async fn a_drop_ends_the_base_under_a_restore_that_nobody_can_finish_over_a_lost_erase_entry() {
+        for suspended in [false, true] {
+            let (store, db, log, _, _) = delayed_end().await;
+            *store.armed.lock().unwrap() = None;
+            if suspended {
+                let cold = log.head().await.unwrap();
+                let cut = SuspensionCut { head_position: 0, head_version: cold.version.0, time_micros: None, frame_digest: None };
+                let standing = Standing::default().suspend_at(SuspensionId {
+                    database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(),
+                    began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+                }, cut, None).unwrap();
+                log.compare_control_annex(cold, standing.encode().unwrap()).await.unwrap();
+            }
+            let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())),
+                rtdb_cell_records::registers::Registers::in_memory().control_records());
+            let base = heads.read(db).await.unwrap().unwrap();
+            let registers = rtdb_log::terminal_register::Registers::in_memory();
+            let (units, marks) = (rtdb_unit_store::memory::units(), marks(&registers));
+            let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
+            assert!(heads.under_lost_restore(db, ledgers).await.unwrap().is_none(), "no restore hides the head");
+
+            let scoped = log.scoped_heads.as_ref().unwrap();
+            let (_, _, claim) = scoped.begin_restore(&log.db, base.head.version, [9; 32], base.writer_epoch).await.unwrap();
+            let private = log.for_restore(&claim).unwrap();
+            let Sealed::Hot { writer, .. } = private.seal(base.head.version, Next::Hot { checkpoint: None, last_allowed: None })
+                .await.unwrap() else { panic!() };
+            let first = frame(writer.as_ref(), 1);
+            writer.send(writer.segment().genesis.base, vec![first]).unwrap().await.unwrap();
+            drop(writer);
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+
+            let order = |epoch| {
+                let mut record = Disputed::drop_record(77);
+                record.origin.scope_epoch = Some(epoch);
+                DropEvidence::Named {
+                    name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
+                }
+            };
+            let epoch = if suspended { 0 } else { base.writer_epoch };
+            assert!(heads.under_lost_restore(db, ledgers).await.unwrap().is_none(), "a whole ledger leaves the restore to a writer");
+            let whole = heads.drop_under_restore(db, base.version(), order(epoch), ledgers).await.unwrap_err();
+            assert_eq!(whole.code, rtdb_log::errors::HEAD_MOVED);
+
+            crate::test_support::hosted_cell::lose_erase_entry(&registers, "test", db.0, 5).await;
+            let (_, found) = heads.under_lost_restore(db, ledgers).await.unwrap().unwrap();
+            assert_eq!((found.version(), found.head.value.recorded(), &found.standing), (base.version(), Lsn(0), &base.standing));
+            let stale = heads.drop_under_restore(db, base.version(), order(epoch + 7), ledgers).await.unwrap_err();
+            assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+            assert_eq!(stale.context["writer-epoch"], epoch);
+
+            heads.drop_under_restore(db, base.version(), order(epoch), ledgers).await.unwrap();
+            let ended = log.head().await.unwrap();
+            assert_eq!((ended.version.0, ended.value.recorded()), (base.version() + 1, Lsn(0)), "the restore's record is above the end");
+            assert_eq!(heads.selected_drop(db, ended.version.0).await.unwrap(), order(epoch));
+            let bytes = scoped.read_control_record(&log.db, &ended.annex, rtdb_log::head_annex::ControlKind::Terminal).await.unwrap();
+            assert!(ended_over_restore(&bytes));
+        }
+    }
+
     /// An erase wake seats a writer under a suspension, and the ledger can lose an entry then. The suspension admitted no other
     /// commit, so the epoch and the fence that it froze stay the ones an order names.
     #[tokio::test(start_paused = true)]
@@ -2462,7 +2573,7 @@ mod tests {
             },
             scope: DropScope::Quarantined { version: 6, evidence_digest: [9; 32] },
         };
-        let bytes = encode_terminal(&PreparedTerminal::Drop { predecessor: 6, database: db, cut: 12, evidence }).unwrap();
+        let bytes = encode_terminal(&PreparedTerminal::Drop { predecessor: 6, database: db, cut: 12, over_restore: false, evidence }).unwrap();
         let address = DbRef { cell: logkeeper_contract::CellId::new("cell").unwrap(), pool: head.pool.clone(), db: DbId(db.0.as_u128()) };
         assert!(decode_drop_envelope(&address, &head, &bytes).is_err());
         let Head::End { root, .. } = &mut head.value else { unreachable!() };

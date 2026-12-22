@@ -125,15 +125,16 @@ impl StoredGenerations {
     }
 
     /// The inclusive ranges of `[1, end]` that nothing certifies, given a last segment opened from `held_from`. `None`
-    /// where the evidence contradicts the end or leaves no gap, which no exemption may explain.
-    pub(super) fn uncovered(&self, end: u64, held_from: Option<u64>) -> Option<Vec<(u64, u64)>> {
-        if self.sealed_through > end || self.newest_root.is_some_and(|root| root > end) { return None; }
+    /// where the evidence contradicts the end or leaves no gap, which no exemption may explain. `stored_through` is `end`, or
+    /// the position after it where a restore that ended with the database stored its record.
+    pub(super) fn uncovered(&self, end: u64, stored_through: u64, held_from: Option<u64>) -> Option<Vec<(u64, u64)>> {
+        if self.sealed_through > stored_through || self.newest_root.is_some_and(|root| root > stored_through) { return None; }
         let mut ranges = self.ranges.clone();
         if let Some(first) = held_from.filter(|&first| first != 0 && first <= end) { ranges.push((first, end)); }
         ranges.sort_unstable();
         let (mut gaps, mut next) = (Vec::new(), 1);
         for (first, last) in ranges {
-            if first > next && last >= first { gaps.push((next, first - 1)); }
+            if first > next && last >= first && next <= end { gaps.push((next, (first - 1).min(end))); }
             if last >= first { next = next.max(last.saturating_add(1)); }
         }
         if next <= end { gaps.push((next, end)); }

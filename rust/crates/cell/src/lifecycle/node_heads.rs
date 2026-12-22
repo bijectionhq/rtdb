@@ -105,6 +105,12 @@ impl HeadAuthority for NodeHeads {
         self.seats.give_up_lost_restore(db, evidence).await
     }
 
+    async fn base_under_lost_restore(&self, db: Db) -> Result<Option<(u64, u64, Standing)>> {
+        let ledgers = LedgerReads::of(self.seats.opener());
+        Ok(self.heads.under_lost_restore(db, ledgers).await?
+            .map(|(_, base)| (base.version(), base.head.value.recorded().0, base.standing)))
+    }
+
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         self.seats.restore_frontier(db, expected).await
     }
@@ -201,6 +207,10 @@ impl HeadAuthority for NodeHeads {
                 let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
                 self.heads.drop_selected(db, version, evidence, ledgers).await
+            }
+            SealOp::DropUnderRestore { expected_version, evidence } => {
+                self.seats.require_hold_drained(db).await?;
+                self.heads.drop_under_restore(db, expected_version, evidence, LedgerReads::of(self.seats.opener())).await
             }
             SealOp::End { expected_version, decision } => {
                 self.seats.require_hold_drained(db).await?;

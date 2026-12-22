@@ -14,6 +14,8 @@ use super::owed_erase::{NoPublisher, OwedErases};
 /// What the order of a drop lets its disposal conclude when part of the log is not certified.
 pub struct DropOrder<'a> {
     pub holds: OrderedHolds,
+    /// Whether the End took a committed restore with it. That restore may have stored its one record after the end.
+    pub over_restore: bool,
     /// The operator's records of keeper stores that no longer exist.
     pub destroyed: &'a dyn DestroyedStores,
     /// Publishes the erase that the ended log may still owe its relatives.
@@ -22,7 +24,7 @@ pub struct DropOrder<'a> {
 
 impl DropOrder<'_> {
     /// No order was read, which counts as a legal hold.
-    pub fn unknown() -> Self { Self { holds: OrderedHolds::Unknown, destroyed: &NoneDestroyed, owed: &NoPublisher } }
+    pub fn unknown() -> Self { Self { holds: OrderedHolds::Unknown, over_restore: false, destroyed: &NoneDestroyed, owed: &NoPublisher } }
 }
 
 /// Passive: coordinates the domain's erase and disposal passes over its storage.
@@ -118,7 +120,7 @@ impl Collector {
         lineage::close_to_readers(self.storage.store().as_ref(), database).await?;
         // The mark closes before anything is judged. Read open, it could still rise for an erase under way at the End.
         let mark = self.settle_issuer(log, ended, &order).await?;
-        let inquiry = UnreadInquiry { log, ended, holds: order.holds, mark, destroyed: order.destroyed };
+        let inquiry = UnreadInquiry { log, ended, holds: order.holds, over_restore: order.over_restore, mark, destroyed: order.destroyed };
         let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
         if let DisposalVerdict::RecordUnread(admission) = verdict {
             let Some(Finding::Incident(incident)) = finding.filter(|_| admission.database() == database) else {

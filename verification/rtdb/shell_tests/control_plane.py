@@ -2607,15 +2607,15 @@ class ControlPlaneShellTests(ShellCase):
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
-        evidence = "evidence: DropEvidence::Named { name: name.clone(), record, scope },"
+        evidence = "let evidence = DropEvidence::Named { name: name.clone(), record, scope };"
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
             evidence, ("// omitted",),
         )
         self.check_rejected_replacements(
             "drop-deadline", "Drop selects its evidence at the exact keeper predecessor",
-            "predecessor: version, database: db, cut: through.0, evidence },",
-            ("predecessor: version + 1, database: db, cut: through.0, evidence },",),
+            "predecessor: version, database: db, cut: through.0, over_restore: false, evidence },",
+            ("predecessor: version + 1, database: db, cut: through.0, over_restore: false, evidence },",),
         )
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
@@ -4143,6 +4143,14 @@ class ControlPlaneShellTests(ShellCase):
              "|| found != *standing {", ("{",)),
             ("only an entry that the mark counts and the ledger lacks is answered as lost",
              "Counted::First(_) | Counted::Retired => None,", ("_ => None,",)),
+            ("a Drop under a restore ends the base that the ledger, the standing and the order were judged on",
+             "if ledgers.lost_entry(db, &base.head.value).await?.is_none() { return Ok(None); }", ("",)),
+            ("a Drop under a restore ends the base that the ledger, the standing and the order were judged on",
+             "self.judge_drop(db, version, &base, Some(Unparkable::LostEntry), &evidence)?;", ("",)),
+            ("a Drop under a restore ends the base that the ledger, the standing and the order were judged on",
+             "match seal_end(&hidden.log, db, base.head.version,", ("match seal_end(&self.log(db), db, base.head.version,",)),
+            ("only the one record of a restore that ended with the database may lie past its end",
+             "end.saturating_add(u64::from(inquiry.over_restore))", ("end.saturating_add(1)", "u64::MAX")),
             ("a status over a ledger that lost an entry is refused, never answered as no erase",
              "None => lost_entry(store, &self.domain, self, issuer).await?.map_or(Ok(None), Err),", ("None => Ok(None),",)),
             ("a last Park repeats its seal with the cut root before it releases the writer",

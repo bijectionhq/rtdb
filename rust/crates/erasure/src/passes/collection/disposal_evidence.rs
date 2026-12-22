@@ -29,6 +29,7 @@ pub(in crate::passes) struct UnreadInquiry<'a> {
     pub(in crate::passes) log: &'a DatabaseLog,
     pub(in crate::passes) ended: LogEnded,
     pub(in crate::passes) holds: OrderedHolds,
+    pub(in crate::passes) over_restore: bool,
     pub(in crate::passes) mark: Option<ClosedMark>,
     pub(in crate::passes) destroyed: &'a dyn DestroyedStores,
 }
@@ -291,7 +292,9 @@ impl Reader<'_, '_> {
         if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::LaterHold)); }
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
         let end = inquiry.ended.end().0;
-        let Some(uncovered) = generations.uncovered(end, inquiry.ended.certified_from().map(|first| first.0)) else {
+        // A restore appends exactly one record after its parked base, and may have stored it before the Drop.
+        let stored_through = end.saturating_add(u64::from(inquiry.over_restore));
+        let Some(uncovered) = generations.uncovered(end, stored_through, inquiry.ended.certified_from().map(|first| first.0)) else {
             return Ok(self.waits(UnreadWait::StoredPastEnd));
         };
         let relatives = match relatives(store, &CollectionRecords::new(store), database).await {

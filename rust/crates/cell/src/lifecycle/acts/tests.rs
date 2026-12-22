@@ -28,6 +28,8 @@ struct Trace {
     pending_restore: Mutex<bool>,
     /// The keepers of the pending restore's own segment, when they are lost. No act but a declared loss ends it then.
     lost_restore_keepers: Mutex<Vec<u128>>,
+    /// An erase ledger lost an entry, so no writer finishes the pending restore. A Drop alone passes it.
+    lost_erase_entry: Mutex<bool>,
     events: Mutex<Vec<String>>,
     reports: Mutex<Vec<ReportPosition>>,
     standing: Mutex<(u64, u64, Standing)>,
@@ -100,7 +102,14 @@ impl HeadAuthority for Trace {
         Ok(self.standing.lock().clone())
     }
 
+    async fn base_under_lost_restore(&self, _db: Db) -> Result<Option<(u64, u64, Standing)>> {
+        Ok((*self.pending_restore.lock() && *self.lost_erase_entry.lock()).then(|| self.standing.lock().clone()))
+    }
+
     async fn settle_standing_restore(&self, _db: Db) -> Result<()> {
+        if *self.pending_restore.lock() && *self.lost_erase_entry.lock() {
+            return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "an entry is lost"));
+        }
         if *self.pending_restore.lock() && !self.lost_restore_keepers.lock().is_empty() {
             return Err(Anomaly::from_code(UNAVAILABLE, "the restore's keepers do not answer"));
         }
@@ -258,8 +267,9 @@ impl HeadAuthority for Trace {
                     return Err(resume_unsettled());
                 }
             }
-            SealOp::Drop { expected_version, evidence, .. } => {
+            SealOp::Drop { expected_version, evidence, .. } | SealOp::DropUnderRestore { expected_version, evidence } => {
                 assert_eq!(state.0, expected_version);
+                *self.pending_restore.lock() = false;
                 state.0 += 1;
                 state.2 = Standing::Ended(TerminalDecision::Dropped { end_position: state.1 });
                 *self.drop_evidence.lock() = Some(evidence);
@@ -1957,6 +1967,31 @@ async fn a_terminal_seal_and_a_fork_settle_the_restore_another_caller_left() {
     };
     acts.prepare_fork(child, prepared()).await.unwrap_err();
     assert!(*trace.pending_restore.lock() && trace.births.lock().is_empty(), "no fork is taken from a head that cannot be read");
+}
+
+/// Nobody can finish a committed restore over a lost erase entry. Every act is refused and leaves it, and a Drop ends the
+/// database under it. A repeated Drop finds its own End.
+#[tokio::test]
+async fn a_drop_ends_a_database_under_a_restore_that_a_lost_erase_entry_keeps_from_finishing() {
+    let db = Db(Uuid::from_u128(108));
+    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+    records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    records.bind_name(acts.cell(), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
+    *trace.pending_restore.lock() = true;
+    *trace.lost_erase_entry.lock() = true;
+    let refused = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+    assert!(*trace.pending_restore.lock());
+
+    let record = rtdb_cell_records::records::DropRecord {
+        unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
+        holds: rtdb_cell_records::records::DropHolds::Unbound,
+    };
+    let order = async || acts.drop_database(db, &name("orders"), record.clone(), crate::lifecycle::desk::DropScope::Ordinary).await;
+    let dropped = order().await.unwrap();
+    assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
+    assert!(!*trace.pending_restore.lock() && trace.standing.lock().2.is_ended());
+    assert_eq!(order().await.unwrap(), dropped);
 }
 
 /// The restore's own segment lost its keepers, so no act can end the restore. Only a declaration whose evidence names that

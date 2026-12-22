@@ -83,14 +83,19 @@ impl LifecycleActs {
     pub async fn drop_database(&self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.heads.settle_standing_restore(db).await.map_err(|error| {
-            if error.code != rtdb_erase_ledger::errors::ERASE_LEDGER { return error; }
-            Anomaly::from_code(error.code, format!(
-                "{db} has a committed restore that is not finished, and no writer can finish it because an erase ledger it reads lost an \
-                    entry. The drop cannot end the head that this restore hides"
-            ))
-        })?;
-        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let hidden = match self.heads.settle_standing_restore(db).await {
+            Ok(()) => None,
+            // Nobody can finish the restore, so the Drop ends the parked head under it.
+            Err(unfinished) if unfinished.code == rtdb_erase_ledger::errors::ERASE_LEDGER => {
+                Some(self.heads.base_under_lost_restore(db).await?.ok_or(unfinished)?)
+            }
+            Err(error) => return Err(error),
+        };
+        let under_restore = hidden.is_some();
+        let (version, lsn, current) = match hidden {
+            Some(base) => base,
+            None => self.heads.read_standing(db).await?,
+        };
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
             let evidence = self.heads.selected_drop(db, version).await?;
@@ -110,13 +115,14 @@ impl LifecycleActs {
         current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
             .map_err(|refusal| refusal.into_anomaly())?;
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let evidence = DropEvidence::Named { name: name.clone(), record, scope };
         let plan = SealPlan::for_drop(
             &standing,
             dropped.clone(),
-            SealOp::Drop {
-                expected_version: version,
-                standing: current,
-                evidence: DropEvidence::Named { name: name.clone(), record, scope },
+            if under_restore {
+                SealOp::DropUnderRestore { expected_version: version, evidence }
+            } else {
+                SealOp::Drop { expected_version: version, standing: current, evidence }
             },
             version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
         );

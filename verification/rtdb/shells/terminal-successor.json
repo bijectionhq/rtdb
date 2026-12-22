@@ -351,6 +351,22 @@
       "require": {
         "a status over a ledger that lost an entry is refused, never answered as no erase": "None\\s*=>\\s*lost_entry\\(store,\\s*\\&self\\.domain,\\s*self,\\s*issuer\\)\\.await\\?\\.map_or\\(Ok\\(None\\),\\s*Err\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "a Drop under a restore ends the base that the ledger, the standing and the order were judged on": "let\\s*Some\\(hidden\\)\\s*=\\s*self\\.log\\(db\\)\\.hidden_base\\(\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(None\\)\\s*\\};[\\s\\S]*?standing\\.require_unquarantined\\(db\\)\\?;[\\s\\S]*?if\\s*ledgers\\.lost_entry\\(db,\\s*\\&base\\.head\\.value\\)\\.await\\?\\.is_none\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}[\\s\\S]*?let\\s*\\(hidden,\\s*base\\)\\s*=\\s*self\\.under_lost_restore\\(db,\\s*ledgers\\)\\.await\\?\\s*\\.filter\\(\\|\\(_,\\s*base\\)\\|\\s*base\\.version\\(\\)\\s*==\\s*version\\)[\\s\\S]*?self\\.judge_drop\\(db,\\s*version,\\s*\\&base,\\s*Some\\(Unparkable::LostEntry\\),\\s*\\&evidence\\)\\?;[\\s\\S]*?predecessor:\\s*version,\\s*database:\\s*db,\\s*cut:\\s*through\\.0,\\s*over_restore:\\s*true,\\s*evidence,[\\s\\S]*?match\\s*seal_end\\(\\&hidden\\.log,\\s*db,\\s*base\\.head\\.version,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
+      ],
+      "require": {
+        "only the one record of a restore that ended with the database may lie past its end": "let\\s*stored_through\\s*=\\s*end\\.saturating_add\\(u64::from\\(inquiry\\.over_restore\\)\\);\\s*let\\s*Some\\(uncovered\\)\\s*=\\s*generations\\.uncovered\\(end,\\s*stored_through,"
+      }
     }
   ]
 }

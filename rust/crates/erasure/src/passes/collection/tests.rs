@@ -1600,13 +1600,17 @@ fn without_roots_the_stored_generations_start_at_the_first_pack() {
 fn the_uncovered_ranges_of_a_drop_are_every_gap_through_its_end() {
     use super::coverage::StoredGenerations;
     let gapped = StoredGenerations::from_evidence(Some(4), 0, &[(7, 9), (12, 12)]);
-    assert_eq!(gapped.uncovered(15, None), Some(vec![(5, 6), (10, 11), (13, 15)]));
-    assert_eq!(gapped.uncovered(15, Some(13)), Some(vec![(5, 6), (10, 11)]), "the opened last segment is no gap");
+    assert_eq!(gapped.uncovered(15, 15, None), Some(vec![(5, 6), (10, 11), (13, 15)]));
+    assert_eq!(gapped.uncovered(15, 15, Some(13)), Some(vec![(5, 6), (10, 11)]), "the opened last segment is no gap");
     // `stored` starts at the first pack when no root is left; the end still sees the gap below it.
-    assert_eq!(StoredGenerations::from_evidence(None, 3, &[(6, 9)]).uncovered(9, None), Some(vec![(4, 5)]));
-    assert_eq!(StoredGenerations::from_evidence(None, 0, &[]).uncovered(9, None), Some(vec![(1, 9)]));
-    assert_eq!(StoredGenerations::from_evidence(Some(9), 0, &[]).uncovered(9, None), None, "nothing to excuse");
-    assert_eq!(gapped.uncovered(11, None), None, "evidence past the end contradicts it");
+    assert_eq!(StoredGenerations::from_evidence(None, 3, &[(6, 9)]).uncovered(9, 9, None), Some(vec![(4, 5)]));
+    assert_eq!(StoredGenerations::from_evidence(None, 0, &[]).uncovered(9, 9, None), Some(vec![(1, 9)]));
+    assert_eq!(StoredGenerations::from_evidence(Some(9), 0, &[]).uncovered(9, 9, None), None, "nothing to excuse");
+    assert_eq!(gapped.uncovered(11, 11, None), None, "evidence past the end contradicts it");
+    assert_eq!(gapped.uncovered(11, 12, None), Some(vec![(5, 6), (10, 11)]), "the record of a restore that ended with the database");
+    assert_eq!(gapped.uncovered(10, 11, None), None, "a restore stores one record");
+    let below = StoredGenerations::from_evidence(None, 0, &[(1, 3), (9, 9)]);
+    assert_eq!(below.uncovered(8, 9, None), Some(vec![(4, 8)]));
 }
 
 #[test]
