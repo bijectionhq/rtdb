@@ -24,6 +24,7 @@ tokio-util.workspace = true
 [dev-dependencies]
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

@@ -30,10 +30,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::{Buf, BufMut, Bytes};
+use following::{Cancellation, End, FeedAct, FeedNews, Following};
+use futures::{FutureExt, future::BoxFuture};
 use logkeeper_contract::{
     BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope,
     SegmentGenesis, SegmentRef, chain_base, root_digest,
 };
+use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_log::{feed_key::FeedInterval, head_annex::HeadAnnex};
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
@@ -44,6 +47,7 @@ use tokio_util::sync::CancellationToken;
 
 mod advance;
 pub use advance::{IncompleteHistory, SealStep};
+mod following;
 mod head_read;
 pub use head_read::{Claim, FeedPoint, HeadReads, HeadSweeps, OwnerWord};
 pub mod errors;
@@ -993,8 +997,9 @@ impl Default for SubscriptionConfig {
     }
 }
 
-/// Per-subscriber Active Object selecting over the keeper's bounded advance wait, bounded backoff
+/// Per-subscriber Active Object over the keeper's bounded advance wait, bounded backoff
 /// deadline, and cancellation, with inline lossless repair (Pass C §2, §3.3, §3.5).
+/// [`Following`] decides, and [`drive_exclusive`] is its loop.
 pub struct FeedSubscription {
     feed: Arc<PoolFeed>,
     selection: Vec<FeedInterval>,
@@ -1024,81 +1029,114 @@ impl FeedSubscription {
     /// A scope denial, malformed request, or integrity failure immediately ends a read, replay, or wait.
     /// Other keeper refusals from waits count toward the same bounded backoff as a failed read.
     pub async fn run<F, Fut>(
-        mut self,
+        self,
         cancellation: CancellationToken,
-        mut deliver: F,
+        deliver: F,
     ) -> FeedEnd
     where
-        F: FnMut(FeedPage) -> Fut,
-        Fut: std::future::Future<Output = bool>,
+        F: FnMut(FeedPage) -> Fut + Send,
+        Fut: std::future::Future<Output = bool> + Send,
     {
-        let mut consecutive_failures: u32 = 0;
-        let mut delivered_horizons = FeedHorizons::new();
-        loop {
-            let page = tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return FeedEnd::Cancelled,
-                page = self.feed.read_page(&self.selection, self.position.as_ref(), self.config.page_limit) => page,
-            };
-            let step = match page {
-                Ok(page) => {
-                    let is_reset = matches!(page.continuity, Continuity::Reset { .. });
-                    let wait = (page.changes.is_empty() && page.end == FeedPageEnd::CaughtUp) || is_reset;
-                    let horizon_advanced = page.horizons != delivered_horizons
-                        && page.horizons.values().any(OwnerWord::is_given);
-                    let position = if !page.changes.is_empty() || is_reset || horizon_advanced {
-                        let position = self.position.insert(page.position.clone());
-                        delivered_horizons.clone_from(&page.horizons);
-                        if !deliver(page).await {
-                            return FeedEnd::Cancelled;
-                        }
-                        position
-                    } else {
-                        self.position.insert(page.position)
-                    };
-                    if wait {
-                        tokio::select! {
-                            biased;
-                            _ = cancellation.cancelled() => return FeedEnd::Cancelled,
-                            waited = self.feed.await_advance(position, self.config.advance_wait) => waited.map(|_| ()),
-                        }
-                    } else {
-                        Ok(())
-                    }
-                }
-                Err(error) => Err(error),
-            };
-            match step {
-                Ok(()) => consecutive_failures = 0,
-                Err(FeedPollError::MalformedFrame { detail }) => {
-                    return FeedEnd::MalformedFrame { detail };
-                }
-                Err(FeedPollError::InvalidReplaySpan) => return FeedEnd::MalformedRequest,
-                Err(FeedPollError::KeeperRefused(Refusal::NotInScope)) => return FeedEnd::NotInScope,
-                Err(FeedPollError::KeeperRefused(Refusal::Malformed)) => return FeedEnd::MalformedRequest,
-                Err(FeedPollError::KeeperRefused(Refusal::Corrupted)) => return FeedEnd::Corrupted,
-                Err(FeedPollError::KeeperRefused(Refusal::StorageDenied { operation, object })) => {
-                    return FeedEnd::StorageDenied { operation, object };
-                }
-                Err(FeedPollError::KeeperRefused(_)) => {
-                    consecutive_failures = consecutive_failures.saturating_add(1);
-                    if consecutive_failures >= self.config.max_consecutive_failures {
-                        return FeedEnd::Unavailable { position: self.position };
-                    }
-                    let shift = (consecutive_failures - 1).min(16);
-                    let delay = self
-                        .config
-                        .initial_backoff
-                        .saturating_mul(1u32 << shift)
-                        .min(self.config.max_backoff);
-                    tokio::select! {
-                        biased;
-                        _ = cancellation.cancelled() => return FeedEnd::Cancelled,
-                        _ = tokio::time::sleep(delay) => {}
-                    }
+        let most = self.config.max_consecutive_failures;
+        let mut desk = FeedDesk { subscription: self, deliver, horizons: FeedHorizons::new(), page: None, broken: None };
+        let followed = drive_exclusive(Following::new(most), &mut desk, &mut Cancel(cancellation)).await;
+        match followed.end().expect("the subscription has ended") {
+            End::Cancelled => FeedEnd::Cancelled,
+            End::Unavailable => FeedEnd::Unavailable { position: desk.subscription.position },
+            End::Broken => desk.broken.expect("a broken subscription has its answer"),
+        }
+    }
+}
+
+/// The owner's cancellation of a subscription.
+struct Cancel(CancellationToken);
+
+impl Sources<Following, FeedNews> for Cancel {
+    fn sources(&mut self, _: &Following) -> Vec<(Cancellation, BoxFuture<'_, FeedNews>)> {
+        vec![(Cancellation, self.0.cancelled().map(|()| FeedNews::Cancelled).boxed())]
+    }
+}
+
+/// Reads, delivers and waits for one subscription, as its [`Following`] decides.
+struct FeedDesk<F> {
+    subscription: FeedSubscription,
+    deliver: F,
+    /// The horizons of the last page that was delivered.
+    horizons: FeedHorizons,
+    /// The page to deliver.
+    page: Option<FeedPage>,
+    broken: Option<FeedEnd>,
+}
+
+impl<F> Sources<Following, FeedNews> for FeedDesk<F> {
+    fn sources(&mut self, _: &Following) -> Vec<(Cancellation, BoxFuture<'_, FeedNews>)> {
+        Vec::new()
+    }
+}
+
+impl<F, Fut> Desk<Following, FeedNews> for FeedDesk<F>
+where
+    F: FnMut(FeedPage) -> Fut + Send,
+    Fut: std::future::Future<Output = bool> + Send,
+{
+    fn hear(&mut self, news: FeedNews) -> FeedNews {
+        news
+    }
+
+    async fn carry_out(&mut self, act: FeedAct) -> FeedNews {
+        let FeedSubscription { feed, selection, position, config } = &mut self.subscription;
+        match act {
+            FeedAct::Read => match feed.read_page(selection, position.as_ref(), config.page_limit).await {
+                Ok(page) => self.take_in(page),
+                Err(error) => self.refused(error),
+            },
+            FeedAct::Deliver => {
+                let page = self.page.take().expect("a page to deliver");
+                FeedNews::Delivered { more: (self.deliver)(page).await }
+            }
+            FeedAct::Wait => {
+                let position = position.as_ref().expect("a page was read");
+                match feed.await_advance(position, config.advance_wait).await {
+                    Ok(_) => FeedNews::Waited,
+                    Err(error) => self.refused(error),
                 }
             }
+            FeedAct::Pause { refusals } => {
+                let pause = config.initial_backoff.saturating_mul(1u32 << (refusals - 1).min(16)).min(config.max_backoff);
+                tokio::time::sleep(pause).await;
+                FeedNews::Paused
+            }
         }
+    }
+}
+
+impl<F> FeedDesk<F> {
+    fn take_in(&mut self, page: FeedPage) -> FeedNews {
+        let is_reset = matches!(page.continuity, Continuity::Reset { .. });
+        let caught_up = (page.changes.is_empty() && page.end == FeedPageEnd::CaughtUp) || is_reset;
+        let horizon_advanced = page.horizons != self.horizons && page.horizons.values().any(OwnerWord::is_given);
+        let tells = !page.changes.is_empty() || is_reset || horizon_advanced;
+        self.subscription.position = Some(page.position.clone());
+        if tells {
+            self.horizons.clone_from(&page.horizons);
+            self.page = Some(page);
+        }
+        FeedNews::Page { tells, caught_up }
+    }
+
+    fn refused(&mut self, error: FeedPollError) -> FeedNews {
+        let end = match error {
+            FeedPollError::MalformedFrame { detail } => FeedEnd::MalformedFrame { detail },
+            FeedPollError::InvalidReplaySpan | FeedPollError::KeeperRefused(Refusal::Malformed) => FeedEnd::MalformedRequest,
+            FeedPollError::KeeperRefused(Refusal::NotInScope) => FeedEnd::NotInScope,
+            FeedPollError::KeeperRefused(Refusal::Corrupted) => FeedEnd::Corrupted,
+            FeedPollError::KeeperRefused(Refusal::StorageDenied { operation, object }) => {
+                FeedEnd::StorageDenied { operation, object }
+            }
+            FeedPollError::KeeperRefused(_) => return FeedNews::Refused,
+        };
+        self.broken = Some(end);
+        FeedNews::Broken
     }
 }
 
