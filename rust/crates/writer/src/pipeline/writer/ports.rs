@@ -1476,4 +1476,49 @@ mod local_head_tests {
         second.shutdown().await.unwrap();
         assert!(second.local_committed_head().is_none(), "shut down writer must not expose a local committed head");
     }
+
+    async fn visible_docs(writer: &WriterHandle, head: &HeadState) -> u64 {
+        use rtdb_catalog::{Limits, UnpublishedBudget};
+        use rtdb_fold_persisted::persisted::{CountRange, ReadKey, prefetch};
+
+        let key = ReadKey::Count {
+            table: crate::pipeline::tests::table(),
+            range: CountRange::Present { columns: vec!["text".into()], valid_at: None },
+        };
+        let limits = Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX };
+        let mut admission = UnpublishedBudget::new(limits).unwrap().admit(0, 0).unwrap();
+        let reads = prefetch(head, &writer.buffers(), &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission).await.unwrap();
+        reads.count(&key).expect("the count was prefetched")
+    }
+
+    /// A restore below an erase leaves the erase ledger as it is, and a writer that starts afterwards reads it before it
+    /// shows its local head. `admit_local_write_cut` opens that head as it stands, since this database has no family.
+    #[tokio::test]
+    async fn the_local_head_of_a_writer_started_after_a_restore_below_an_erase_hides_the_erased_row() {
+        use crate::pipeline::tests::erase;
+
+        for parked in [false, true] {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let mut first = cell.writer(DATABASE, 1).await;
+            first.apply_transaction(&put(1, 1, "the person")).await.unwrap();
+            first.apply_transaction(&put(2, 2, "somebody else")).await.unwrap();
+            first.flush_writer().flush().await.unwrap();
+            let below = first.applied_head().unwrap().cut().system_time;
+            let erased = first.apply_transaction(&erase(3, 1)).await.unwrap();
+            let restored = first.forks().restore_to(below).await.unwrap();
+            assert!(restored.cap < erased.system_time, "the restore goes below the erase");
+            if parked {
+                let cold = first.seat_lifecycle().park_cold().await.unwrap();
+                first.seat_lifecycle().seal_parked(cold).await.unwrap();
+            }
+            drop(first);
+
+            let second = WriterHandle::new(cell.writer(DATABASE, 2).await);
+            let head = second.local_committed_head().expect("the started writer shows its local head");
+            assert!(head.meta.ancestors().is_empty() && head.meta.succeeds_loss().is_none(), "the head opens alone");
+            assert_eq!(visible_docs(&second, &head).await, 1, "parked: {parked}: only the row of the other person is read");
+            second.shutdown().await.unwrap();
+        }
+    }
 }
