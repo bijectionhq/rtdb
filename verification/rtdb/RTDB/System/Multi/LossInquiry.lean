@@ -44,19 +44,13 @@ theorem readablePage {s : Keeper R} {cp : Checkpoint (List R) R}
     simp only [List.getElem_map, List.getElem_range', Nat.one_mul]
     exact matchesLog (floor+1+i) (by omega) (by omega)
       (read _ (by omega) (by omega))
-  refine ⟨⟨cp, verified, floor, slots.map (history s), ?_, ?_⟩, rfl, rfl, same.symm, rfl⟩
+  refine ⟨Log.Logkeeper.VerifiedPage.ofHistory HistoryA.inj reach verified
+    (after := floor) (records := slots.map (history s)) ?_ ?_, rfl, rfl, same.symm, rfl⟩
   · simp only [slots, List.length_map, List.length_range']
     omega
-  · intro i hi
-    have inside : i < target - floor := by simpa [slots] using hi
-    refine ⟨chainTo HistoryA.hash [] (history s) (floor+i), history s, ?_⟩
-    unfold slots
-    simp only [List.getElem_map, List.getElem_range', Nat.one_mul,
+  · intro i _
+    simp only [slots, List.getElem_map, List.getElem_range', Nat.one_mul,
       show floor + 1 + i = floor + i + 1 by omega]
-    have walk := chainTo_eq_extend HistoryA.hash [] (history s) (floor+i+1)
-      (cp.through - (floor+i+1))
-    rw [Nat.add_sub_of_le (by omega : floor+i+1 ≤ cp.through)] at walk
-    exact walk.symm.trans ((reachable_inv HistoryA.inj reach).verified_history verified).1
 
 /-- A direct page requires current custody even when the ideal checkpoint
 alone could authenticate an earlier response. -/

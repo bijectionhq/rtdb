@@ -72,13 +72,13 @@ private def suffixPage (floor target : Nat) (afterData : 8 ≤ floor) (le : floo
     (installed : (Evidence.committed 2 attestation).Installed HistoryA.hash []
       (controlState row boundary b suffix target) target attestation.chain) :
     Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix target) := by
-  classical
   let s := controlState row boundary b suffix target
   let cp : Checkpoint (List R) R :=
     ⟨target, attestation.chain, history s, .committed 2 attestation⟩
   have verified : cp.Verified HistoryA.hash [] s := verified_cut HistoryA.inj reached installed
   let slots := List.range' (floor+1) (target-floor)
-  refine ⟨cp, verified, floor, slots.map suffix, ?_, ?_⟩
+  refine Log.Logkeeper.VerifiedPage.ofHistory HistoryA.inj reached verified
+    (after := floor) (records := slots.map suffix) ?_ ?_
   · simp only [slots, List.length_map, List.length_range', cp]
     omega
   · intro i hi
@@ -88,14 +88,8 @@ private def suffixPage (floor target : Nat) (afterData : 8 ≤ floor) (le : floo
       rw [history, hot]
       exact (readyAt row boundary b suffix 8 (Nat.le_refl _)).runRows suffix
         (target - 8) (floor+i+1) (by omega) (by omega)
-    refine ⟨chainTo HistoryA.hash [] (history s) (floor+i), history s, ?_⟩
-    simp only [slots, List.getElem_map, List.getElem_range', Nat.one_mul,
-      show floor + 1 + i = floor + i + 1 by omega, ← inLog]
-    have walk := chainTo_eq_extend HistoryA.hash [] (history s) (floor+i+1)
-      (cp.through - (floor+i+1))
-    have covered : floor+i+1 ≤ cp.through := by change _ ≤ target; omega
-    rw [Nat.add_sub_of_le covered] at walk
-    exact walk.symm.trans ((reachable_inv HistoryA.inj reached).verified_history verified).1
+    simpa only [slots, List.getElem_map, List.getElem_range', Nat.one_mul,
+      show floor + 1 + i = floor + i + 1 by omega] using inLog
 
 def page18 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix 18) :=
   suffixPage row boundary b suffix 15 18 (by decide) (by decide) (seal18 row boundary b suffix)
