@@ -2184,6 +2184,15 @@ mod batch_tests {
                 if run_idx == 1 && p == 0 {
                     rows.push(make_row(places[0], b"r0-1", 50, 50, (100, 200), b"unit-closed", 999));
                 }
+                // Run 0's `r0-2` holds over [100, 350), and Run 1's page 1, valid from 300, ends it at 300. A window
+                // before 300 does not meet that page, yet the slice it answers ends where the page says.
+                if run_idx == 0 && p == 0 {
+                    rows.pop();
+                    rows.push(make_row(places[0], b"r0-2", 10 + tx_base, tx_base, (100, 350), units[0], 10));
+                }
+                if run_idx == 1 && p == 1 {
+                    rows.push(make_row(places[0], b"r0-2", 60, 60, (300, 400), units[1], 998));
+                }
                 rows.sort_by_key(|e| (e.iid, std::cmp::Reverse(e.system_from)));
                 page_batches.push(build_event_batch(&rows, Some(fields.clone()), None).unwrap());
             }
@@ -2303,13 +2312,16 @@ mod batch_tests {
                     if !chosen_places.is_empty() && !chosen_places.contains(place) {
                         continue;
                     }
-                    let matching: Vec<(i64, i64, EventOp)> = events
-                        .into_iter()
-                        .filter(|ev| {
-                            valid_range.is_none_or(|vr| vr.intersects(ev.valid_time.lower().0, ev.valid_time.upper().0))
-                        })
-                        .map(|ev| (ev.valid_time.lower().0, ev.valid_time.upper().0, ev.header().op))
-                        .collect();
+                    // The slices a read answers: what no newer version covers, with its whole extent.
+                    let mut covered = rtdb_index::derive::ValidCoverage::default();
+                    let mut matching = Vec::<(i64, i64, EventOp)>::new();
+                    for ev in events {
+                        let (lo, hi) = (ev.valid_time.lower().0, ev.valid_time.upper().0);
+                        matching.extend(covered.uncovered(lo, hi).into_iter()
+                            .filter(|&(from, to)| valid_range.is_none_or(|vr| vr.intersects(from, to)))
+                            .map(|(from, to)| (from, to, ev.header().op)));
+                        covered.cover(lo, hi);
+                    }
                     if !matching.is_empty() {
                         out.insert(key, matching);
                     }

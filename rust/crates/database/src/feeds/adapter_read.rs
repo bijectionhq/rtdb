@@ -746,7 +746,8 @@ async fn read_typed_at_mode_inner(
         let mut fallback = if fallback_queries.is_empty() {
             read::ReadResult { answers: Vec::new(), fuse_inputs: BTreeMap::new(), work: Vec::new() }
         } else {
-            source.populate_table_zone_maps(&fallback_queries, &definitions);
+            // Recording reads every query's dependencies through this source, the fast-path ones included.
+            source.populate_table_zone_maps(if record_answers { queries } else { &fallback_queries }, &definitions);
             let fb_report = read::ReadReport::from(work.enabled());
             match read::TypedPages::plan(&fallback_queries)
                 .with_max_page_bytes(max_page_bytes)
@@ -1114,6 +1115,13 @@ impl DurableSections<'_> {
     fn populate_table_zone_maps(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
         self.table_zone_maps.clear();
         for predicate in queries.iter().flat_map(Query::predicates) {
+            // A membership reads its registry at places and valid times the batch's own selections of that table do not
+            // name, so none of them may prune it.
+            for (_, membership) in predicate.memberships() {
+                self.table_zone_maps.insert(
+                    membership.registry.table.table_ref(), rtdb_format::zone_map::ZoneMapQuery::unrestricted(),
+                );
+            }
             let Some(defined) = definitions.get(&predicate.table) else { continue; };
             let table = defined.def.table.table_ref();
             let visibility = visibility_at_cut(self.head, &table, self.cut.basis);

@@ -2187,3 +2187,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): a root rebuilt from a whole state writes every live table and batch time, or is refused.
   Unbuilt. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_boundary_root_holds_a_table_no_flush_ever_wrote`, `a_replacement_holds_a_table_its_source_never_flushed`, `a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake` and `a_rebuilt_root_is_refused_while_one_live_table_or_batch_time_has_no_file`,
   Verus `root_cover` (baseline + 12 controls) and the shell gates `inherited-restore` and `staging-disposal` (matched by text only).
+- fix(read): never prune a version that bounds an answered slice, nor a table another read of the batch depends on.
+  Owes `cargo test --locked -p rtdb-format zone_map`, `cargo test --locked -p rtdb-fold-persisted seek_projected_with_zone_map_matches_unpruned`, `cargo test --locked -p rtdb-fold-persisted seek_with_zone_map` and `cargo test --locked -p rtdb-database adapter_read`.
+  No test drives the registry and recorded-answer half end to end: it needs a flushed registry, a membership query and a direct read of that registry in one recorded batch.
+  Nothing was compiled or run.

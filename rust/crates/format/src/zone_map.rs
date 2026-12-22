@@ -309,8 +309,9 @@ impl ZoneMapQuery {
     }
 
     /// Derives the sound pruning query for history-coverage resolution (Pass 2):
-    /// - Retains `valid_range` (disjoint versions cannot cover any instant in `valid_range`, and `Erase` spans all valid time).
     /// - Retains `LabelDomain::Place` (an entity's `_place` is immutable across all its versions).
+    /// - Drops `valid_range`: a newer version outside the range covers no instant of it, but still ends or starts the
+    ///   slice an older version shows there, and that slice is answered with its whole extent.
     /// - Drops `LabelDomain::VisibilityLabel` and `closed_unit_digests` so newer higher-label or unit-redacted puts still cover older puts.
     pub fn for_history_resolution(&self) -> Self {
         let labels = match &self.labels {
@@ -319,7 +320,7 @@ impl ZoneMapQuery {
         };
         Self {
             labels,
-            valid_range: self.valid_range,
+            valid_range: None,
             erasure_epoch: self.erasure_epoch,
             closed_unit_digests: Vec::new(),
             prune_closed_units: false,
@@ -1655,18 +1656,22 @@ mod tests {
         let other_vis = ZoneMapQuery::unrestricted().with_visibility_labels([b"public".to_vec()]);
         assert_eq!(other_vis.evaluate_page(&zm_vis, &salt), ZoneMapDecision::SkipLabelClearance);
 
-        // History resolution keeps place & valid_range, drops visibility labels & closed units.
+        // History resolution keeps the place, and drops the valid range, visibility labels and closed units.
         let hist_vis = other_vis
             .with_valid_range(ValidTimeRange::half_open(150, 160).unwrap())
             .with_closed_units(vec![UnitDigest::of(b"u1").0])
             .for_history_resolution();
         assert!(hist_vis.labels.is_none());
         assert!(!hist_vis.prune_closed_units);
-        assert!(hist_vis.valid_range.is_some());
+        assert!(hist_vis.is_unrestricted());
 
         let hist_place = other_place
             .with_valid_range(ValidTimeRange::half_open(150, 160).unwrap())
             .for_history_resolution();
+        assert!(hist_place.valid_range.is_none());
+        // One reader of a table that names no bound leaves nothing to prune by.
+        assert!(other_place.union(&ZoneMapQuery::unrestricted()).is_unrestricted());
+        assert!(ZoneMapQuery::unrestricted().union(&other_place).is_unrestricted());
         assert_eq!(hist_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::SkipLabelClearance);
 
         // Erase event widens valid-time bounds to all valid time so narrow windows never skip it.
