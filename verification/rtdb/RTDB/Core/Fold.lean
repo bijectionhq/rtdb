@@ -63,6 +63,8 @@ theorem replay_from_exact (codec : ChainCodec) (d : Incarnation) (h : List (Stor
 
 namespace Intake
 
+/-- A model only. Production carries no intake number. What applies a request once is its receipt
+(`RTDB.System.OneDecision.one_decision_per_slot`). -/
 abbrev Watermarks := Src → Option Coord
 
 def empty : Watermarks := fun _ => none

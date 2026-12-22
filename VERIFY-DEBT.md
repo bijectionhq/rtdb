@@ -3352,3 +3352,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test runs a loss through the control process, restarts it inside a wait and repeats the key.
 - refactor(fold)!: `fold-core/src/intake.rs` is deleted with its Verus functions and links, and the catalog digest takes the last folded batch as a `Coord`. The bytes under the digest do not change. Nothing was compiled, proved or run.
   Owes the build and tests of `rtdb-fold-core`, `rtdb-value` and `rtdb-fold-persisted` (`fold_metadata_and_sigma_cat_are_restored_by_install`), Verus `fold`, link `--area fold`, shell `multi-replay`, and the census.
+- verify(system): `OneDecision.one_decision_per_slot` says that the settled history decides a slot at one position at every later instant, and `lapsed_stays_refused` that a key whose bound was reached stays refused after a recovery. Not elaborated.
+  Owes the Lean build of `RTDB.System`.
