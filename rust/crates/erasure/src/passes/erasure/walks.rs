@@ -19,7 +19,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Lsn, error::Result, unit_digest::UnitDigest};
 use uuid::Uuid;
 
-use super::{images, joins::{ListedRoot, OpenedRoot, OwedRoot, collect, starts_clean, tells_later}, plan::{ErasePlan, Erased, Member}};
+use super::{audit::AuditedRoots, images, joins::{ListedRoot, OpenedRoot, OwedRoot, collect, starts_clean, tells_later}, plan::{ErasePlan, Erased, Member}};
 use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collector::Collector}, progress::{EraseEvidence, EraseProgress, EraseProgressRecords, Walk}};
 
 type Roots = BTreeSet<(u64, [u8; 32])>;
@@ -147,33 +147,34 @@ impl ErasureStorage {
 }
 
 impl Collector {
-    /// Records the pending and owed roots of each database in `reached` as judged. `evidence` was read before the pass, and
-    /// its audit passed: it read the files of every root kept since. A root of `evidence` that is kept no more has left its
-    /// files to those, or to nothing.
+    /// Records the pending and owed roots of each database in `reached` that the pass's audit judged. `evidence` was read
+    /// before the pass, and says which roots are owed. A root that the audit did not open stays unjudged, whatever the plan
+    /// of the pass read: a takeover can drop it from the register and the next writer can register it again.
     pub(super) async fn record_judged(
-        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>,
+        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, audited: &AuditedRoots, reached: &BTreeSet<Uuid>,
         evidence: &EraseEvidence,
     ) -> Result<()> {
-        for member in members.iter().filter(|member| reached.contains(&member.database)) {
-            let roots: Roots = member.pending.iter().copied().chain(evidence.owed_of(member.database)).collect();
-            if super::joins::all_judged(&evidence.judged(member.database, &roots)) { continue; }
-            progress.write(erased.issuer, erased.position, &EraseProgress::RootsJudged { db: *member.database.as_bytes(), roots }).await?;
+        for &database in reached {
+            let mut roots = audited.judged(database, &evidence.owed_of(database));
+            roots.extend(audited.judged_pending(database));
+            if super::joins::all_judged(&evidence.judged(database, &roots)) { continue; }
+            progress.write(erased.issuer, erased.position, &EraseProgress::RootsJudged { db: *database.as_bytes(), roots }).await?;
         }
         Ok(())
     }
 
     /// Proves and records the roots of each database in `reached` that `walks` does not hold yet, or that owes a root no
     /// walk of it knew. Call it once the walk's audit passed: a root listed now was retained through the walk or is newer
-    /// than the one the walk opened. `evidence` was read before the walk.
+    /// than the one the walk opened. `evidence` was read before the walk. The walk knew an owed root only if its audit judged it.
     pub(super) async fn record_walks(
-        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>,
-        evidence: &EraseEvidence, walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
+        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, members: &[Member], audited: &AuditedRoots,
+        reached: &BTreeSet<Uuid>, evidence: &EraseEvidence, walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
     ) -> Result<()> {
         for member in members.iter().filter(|member| reached.contains(&member.database)) {
-            let owed = evidence.owed_of(member.database);
-            if walks.get(&member.database).is_some_and(|walks| walks.iter().any(|walk| owed.is_subset(&walk.knew))) { continue; }
+            let knew = audited.judged(member.database, &evidence.owed_of(member.database));
+            if walks.get(&member.database).is_some_and(|walks| walks.iter().any(|walk| knew.is_subset(&walk.knew))) { continue; }
             let Some(walk) = self.walk(erased, member).await? else { continue };
-            let walk = Walk { knew: owed, ..walk };
+            let walk = Walk { knew, ..walk };
             self.record_walk(progress, erased, member.database, &walk).await?;
             walks.entry(member.database).or_default().insert(walk);
         }

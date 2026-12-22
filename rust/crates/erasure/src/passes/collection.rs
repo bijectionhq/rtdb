@@ -1139,6 +1139,9 @@ async fn refuse_owner_references(store: &UnitStore, owner: Uuid) -> Result<()> {
 #[derive(Clone)]
 pub(super) struct MemberRoots {
     pub(super) cut: RootSet,
+    /// The roots of `cut` that the register protects and has not published, from the same reading. A pin of a superseded
+    /// root is none of them.
+    pub(super) pending: BTreeSet<RegisteredRoot>,
     fork_pins: BTreeSet<CatalogRoot>,
     pub(super) birth: Option<CatalogRoot>,
     /// No root object was found, and the member has not ended.
@@ -1339,7 +1342,9 @@ async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: boo
 async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limit: usize) -> Result<Option<MemberRoots>> {
     let records = CollectionRecords::new(store);
     // A pin is acquired before the checkpoint releases it, and birth references precede admission.
-    let mut cut = read_cut(store, member).await?;
+    let register = records.read_root_register(member).await?;
+    let pending: BTreeSet<_> = register.as_ref().map(|register| register.pending().iter().copied().collect()).unwrap_or_default();
+    let mut cut = retained_cut(member, register.as_ref());
     admit_entries(0, cut.live.len(), limit)?;
     let manifest = lineage::lineage(store, member).await?;
     let fork_pins: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
@@ -1367,7 +1372,7 @@ async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limi
     };
     cut.live.extend(birth);
     admit_entries(0, cut.live.len(), limit)?;
-    Ok(Some(MemberRoots { cut, fork_pins, birth, unborn, ended }))
+    Ok(Some(MemberRoots { cut, pending, fork_pins, birth, unborn, ended }))
 }
 
 /// Refuses each birth that referenced a catalog of `owner` and stopped before its manifest admitted it, once nothing else

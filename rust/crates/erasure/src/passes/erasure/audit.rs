@@ -19,7 +19,7 @@ use super::{
     SUCCESSOR_CHAIN, condemned_by, corrupt, data_key, data_object, sealed_object,
     content::FileContent,
     patch::{SectionKeys, read_metadata_patch},
-    plan::{ErasePlan, Erased, Member, SourceCut, SourceCuts, in_subtree},
+    plan::{ErasePlan, Erased, Member, RootsRead, SourceCut, SourceCuts, in_subtree},
 };
 use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
@@ -67,6 +67,25 @@ impl EraseAudit {
     pub fn failed(&self) -> bool {
         self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
             || self.index_sections > 0 || self.value_bearing_records > 0
+    }
+}
+
+/// The roots whose files a passed audit read, of each database. Only [`ErasureAudit::audit_erased_content`] makes one, and
+/// only where it passed, so a list of roots that was read before the audit cannot be recorded as judged.
+#[derive(Debug)]
+pub(super) struct AuditedRoots(BTreeMap<Uuid, RootsRead>);
+
+impl AuditedRoots {
+    /// The roots of `owed`, roots of `database` that hold a decision, that the audit judged.
+    pub(super) fn judged(&self, database: Uuid, owed: &BTreeSet<(u64, [u8; 32])>) -> BTreeSet<(u64, [u8; 32])> {
+        let Some(read) = self.0.get(&database) else { return BTreeSet::new() };
+        owed.iter().copied()
+            .filter(|root| super::joins::audit_judged(read.opened.contains(root), root.0, read.newest)).collect()
+    }
+
+    /// The pending roots of `database` that the audit judged.
+    pub(super) fn judged_pending(&self, database: Uuid) -> BTreeSet<(u64, [u8; 32])> {
+        self.0.get(&database).map(|read| self.judged(database, &read.pending)).unwrap_or_default()
     }
 }
 
@@ -305,14 +324,16 @@ impl<'a> ErasureAudit<'a> {
             let clean = EraseProgressRecords::new(self.storage.store().as_ref(), domain).audited(issuer, position).await?;
             let mut content = self.content_audit(&subjects, closed_units, clean, None);
             let erased = Erased { issuer, position, subjects: &subjects, closed_units };
-            audits.insert(position, self.audit_erased_content(&erased, &family, &mut content).await?);
+            audits.insert(position, self.audit_erased_content(&erased, &family, &mut content).await?.0);
         }
         Ok(audits)
     }
 
     /// The audit after an erase pass, over every database of the issuer's subtree with a root, each read as it is
-    /// now: see [`EraseAudit`].
-    pub(super) async fn audit_erased_content(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
+    /// now: see [`EraseAudit`]. Where it passed it names the roots that each of its readings opened.
+    pub(super) async fn audit_erased_content(
+        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>,
+    ) -> Result<(EraseAudit, Option<AuditedRoots>)> {
         let mut audit = EraseAudit::default();
         let (mut files, mut held, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let (mut replaced, mut leftover, mut sectioned) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
@@ -404,7 +425,11 @@ impl<'a> ErasureAudit<'a> {
         audit.replaced_objects = leftover.len();
         audit.value_bearing_records = bearing.len();
         audit.unfinished = content.unfinished;
-        Ok(audit)
+        // The search for readers outside the subtree opened catalogs too, and the audit read none of their files.
+        let mut read = plan.into_readings();
+        read.retain(|database, _| subtree.contains(database));
+        let roots = audit.passed().then_some(AuditedRoots(read));
+        Ok((audit, roots))
     }
 
     /// What the metadata patches of `issuer`'s erases took out of the views of `file`, an original: walking every

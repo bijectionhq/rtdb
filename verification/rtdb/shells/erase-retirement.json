@@ -59,6 +59,7 @@
     {
       "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
       "require": {
+        "the settled disposal of an issuer pays the roots it owes": "(?s)async fn discharge_issuer\\(.*?database_owes_a_root\\(issuer\\).*?settled_family_disposals\\(&BTreeSet::from\\(\\[issuer\\]\\)\\)\\.await\\?;.*?EraseProgress::Disposed \\{ db: \\*issuer\\.as_bytes\\(\\), end \\};.*?self\\.storage\\.record_progress\\(issuer, &facts\\)\\.await",
         "an early invitation completes publication before review": "(?s)async fn resume_archive\\(.*?marks\\.committed_entry\\(store, issuer, position\\).*?Ok\\(None\\) => return Ok\\(ArchiveVisit::Pending\\).*?let receipt = self\\.paging\\(issuer, position, marks\\.purge_archive\\(store\\)\\.publish\\(issuer, position, &entry\\)\\.await\\)\\.await\\?;\\s*Ok\\(if self\\.settle_archived\\(&receipt, turn\\)\\.await\\?"
       }
     },

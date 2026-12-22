@@ -48,6 +48,19 @@ pub(super) fn pass_due(covered: Option<u64>, through: u64, judged: &[bool]) -> b
     later || !all_judged(judged)
 }
 
+/// Whether a passed audit judged the root at `at`. `opened` says that each reading of the register that the audit made named
+/// the root, so the audit read its files. `newest` is the newest published root that each reading named. A published root
+/// at or above `at` holds what is left of the files of the root, and no register takes a root back below it.
+///
+/// The caller relies on `false` for a root that the audit did not read and that a writer can still register: a takeover
+/// drops a pending root from the register, and the next writer can register the same root again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (opened || (newest matches Some(newest) && at <= newest)),
+))]
+pub(super) fn audit_judged(opened: bool, at: u64, newest: Option<u64>) -> bool {
+    opened || match newest { None => false, Some(newest) => at <= newest }
+}
+
 /// An owed root, and whether it was recorded before the walk that is asked began, so that the walk read its files.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
@@ -230,6 +243,16 @@ impl From<Collected> for crate::progress::Walk {
 mod tests {
     use super::*;
     use crate::progress::Walk;
+
+    #[test]
+    fn an_audit_judges_what_it_opened_and_what_a_published_root_replaced() {
+        for (opened, at, newest, judged) in [
+            (true, 9, Some(4), true), (true, 9, None, true), (false, 9, Some(9), true), (false, 9, Some(12), true),
+            (false, 9, Some(8), false), (false, 9, None, false),
+        ] {
+            assert_eq!(audit_judged(opened, at, newest), judged, "{at} below {newest:?}");
+        }
+    }
 
     #[test]
     fn a_walk_names_the_resolved_roots_of_its_own_database_and_no_other() {

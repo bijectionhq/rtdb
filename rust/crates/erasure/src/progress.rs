@@ -88,7 +88,7 @@ pub enum EraseProgress {
     /// walked its roots with a clean audit once its history had resolved the erase, or it was born on such a root.
     /// `newest` is the position of its newest root at that walk, absent where it had published none. A fork of `db` that
     /// a pass did not walk is judged by this alone.
-    /// `knew` names the owed roots recorded before the walk. A root above one it did not know is not proven by position.
+    /// `knew` names the owed roots that the audit of the walk judged. A root above one it did not know is not proven by position.
     Walked {
         db: [u8; 16],
         newest: Option<u64>,
@@ -101,7 +101,8 @@ pub enum EraseProgress {
     /// writer records it before it publishes the root with the job only armed. Until a [`Self::RootsJudged`] names the
     /// root, every pass is due for `db` and the erase has no receipt.
     RootOwed { db: [u8; 16], at: u64, root: [u8; 32] },
-    /// An audit passed over the files that these roots of `db` name, each pending or owed when its pass began.
+    /// An audit passed over the files that these roots of `db` name, each pending or owed. It opened each of them itself, or a
+    /// published root above it.
     RootsJudged { db: [u8; 16], roots: BTreeSet<(u64, [u8; 32])> },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
@@ -181,7 +182,7 @@ pub struct EraseEvidence {
 pub struct Walk {
     pub newest: Option<u64>,
     pub held: BTreeSet<(u64, [u8; 32])>,
-    /// The owed roots recorded before the walk.
+    /// The owed roots that the audit of the walk judged.
     pub knew: BTreeSet<(u64, [u8; 32])>,
 }
 
@@ -243,10 +244,13 @@ impl EraseEvidence {
     /// Whether a database published a root over files that can lack the erase's mask, which no audit passed over since. A
     /// settled disposal ends its roots.
     pub fn owes_a_root(&self) -> bool {
-        self.owed_roots.iter().any(|(database, roots)| {
-            !self.disposed.contains_key(database.as_bytes())
-                && !crate::passes::erasure::joins::all_judged(&self.judged(*database, roots))
-        })
+        self.owed_roots.keys().any(|database| self.database_owes_a_root(*database))
+    }
+
+    /// [`Self::owes_a_root`] for `database` alone.
+    pub(crate) fn database_owes_a_root(&self, database: Uuid) -> bool {
+        !self.disposed.contains_key(database.as_bytes())
+            && !crate::passes::erasure::joins::all_judged(&self.judged(database, &self.owed_of(database)))
     }
 
     /// Whether `database`'s frames at or before the erase are destroyed: by recorded covered drops, or by its settled disposal.

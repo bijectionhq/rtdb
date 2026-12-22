@@ -554,13 +554,41 @@ pub(super) fn in_subtree(family: &BTreeSet<Uuid>, member: &Member) -> bool {
     family.contains(&member.database) || member.chain.iter().any(|db| family.contains(db))
 }
 
+/// The roots of one database that every reading of its register named, over the readings that one walk made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RootsRead {
+    /// The roots of its own that each reading named.
+    pub(super) opened: BTreeSet<(u64, [u8; 32])>,
+    /// Those that the last reading named without a publication.
+    pub(super) pending: BTreeSet<(u64, [u8; 32])>,
+    /// The newest published root that each reading named.
+    pub(super) newest: Option<u64>,
+}
+
+impl RootsRead {
+    /// Keeps what this reading named too. A root can leave the register between two readings and come back, so one reading
+    /// that lacks it is enough to say that the walk did not read all of it.
+    pub(super) fn again(&mut self, reading: Self) {
+        self.opened.retain(|root| reading.opened.contains(root));
+        self.pending = reading.pending;
+        self.newest = self.newest.min(reading.newest);
+    }
+}
+
 pub struct ErasePlan<'a> {
     storage: &'a ErasureStorage,
+    /// What [`Self::retained_catalogs`] read of each database, for a walk that has to say which roots it opened.
+    readings: Mutex<BTreeMap<Uuid, RootsRead>>,
 }
 
 impl<'a> ErasePlan<'a> {
     pub fn over(storage: &'a ErasureStorage) -> Self {
-        Self { storage }
+        Self { storage, readings: Mutex::default() }
+    }
+
+    /// The roots that this walk opened, of each database whose retained catalogs it read.
+    pub(super) fn into_readings(self) -> BTreeMap<Uuid, RootsRead> {
+        self.readings.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The oldest loss predecessor reaches the successor and all intervening forks.
@@ -704,6 +732,7 @@ impl<'a> ErasePlan<'a> {
         let retained = collection::current_roots_unbounded(
             self.storage.store(), member.database, self.storage.disposed(member.database).await?,
         ).await?;
+        self.note_reading(member.database, &retained);
         for (owner, through, digest) in retained.cut.live {
             let root = root_ref(owner, Lsn(through), digest);
             if root == member.root { continue; }
@@ -712,6 +741,20 @@ impl<'a> ErasePlan<'a> {
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }
         Ok(catalogs)
+    }
+
+    /// Notes the roots of `retained`, which this walk opens now. A root that does not open fails the walk.
+    fn note_reading(&self, database: Uuid, retained: &collection::MemberRoots) {
+        let reading = RootsRead {
+            opened: retained.cut.live.iter().filter(|(owner, ..)| *owner == database).map(|&(_, at, digest)| (at, digest)).collect(),
+            pending: retained.pending.clone(),
+            newest: retained.cut.published.last().map(|&(at, _)| at),
+        };
+        let mut readings = self.readings.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match readings.get_mut(&database) {
+            Some(read) => read.again(reading),
+            None => { readings.insert(database, reading); }
+        }
     }
 
     /// What the erase may puncture: which of the objects it might change are read outside its scope. Refuses the pass while a
@@ -861,6 +904,20 @@ mod tests {
     use {rtdb_value::id::Iid, rtdb_value::object::ObjectName};
 
     use super::*;
+
+    #[test]
+    fn a_root_that_left_the_register_and_came_back_was_not_read() {
+        let (lost, kept) = ((7, [7; 32]), (8, [8; 32]));
+        let reading = |opened: &[(u64, [u8; 32])], newest| RootsRead {
+            opened: opened.iter().copied().collect(), pending: opened.iter().copied().collect(), newest,
+        };
+        let mut read = reading(&[lost, kept], Some(5));
+        read.again(reading(&[kept], Some(6)));
+        read.again(reading(&[lost, kept], Some(6)));
+        assert_eq!(read, RootsRead { opened: BTreeSet::from([kept]), pending: BTreeSet::from([lost, kept]), newest: Some(5) });
+        read.again(reading(&[kept], None));
+        assert_eq!(read.newest, None);
+    }
 
     #[tokio::test]
     async fn a_loss_successor_cannot_purge_an_aliased_suffix_of_the_shared_source_line() {

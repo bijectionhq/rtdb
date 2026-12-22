@@ -317,7 +317,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "settlement spends the finished walk of the whole scope, after the judged roots are readable": "(?s)let scope = plan\\.scope\\(issuer\\)\\.await\\?;.*?EraseAudit::passed\\) \\{[^{}]*self\\.record_judged\\(&facts, &erased, &members, &outcome\\.reached, &prior\\)\\.await\\?;\\s*self\\.record_walks\\(&facts, &erased, &members, &outcome\\.reached, &prior, &mut walks\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*marks\\.publish\\(\\)\\.await\\?;.*?if let Some\\(closed\\) = self\\.close_scope\\(&facts, &scope, &members, &source_cuts, &erased, &mut walks\\)\\.await\\? \\{.*?\\.write\\(issuer, position, &closed\\.settled\\("
+        "settlement spends the finished walk of the whole scope, after the judged roots are readable": "(?s)let scope = plan\\.scope\\(issuer\\)\\.await\\?;.*?EraseAudit::passed\\) \\{[^{}]*if let Some\\(audited\\) = &audited \\{\\s*self\\.record_judged\\(&facts, &erased, audited, &outcome\\.reached, &prior\\)\\.await\\?;\\s*self\\.record_walks\\(&facts, &erased, &members, audited, &outcome\\.reached, &prior, &mut walks\\)\\.await\\?;\\s*\\}\\s*(?://[^\\n]*\\s*)*marks\\.publish\\(\\)\\.await\\?;.*?if let Some\\(closed\\) = self\\.close_scope\\(&facts, &scope, &members, &source_cuts, &erased, &mut walks\\)\\.await\\? \\{.*?\\.write\\(issuer, position, &closed\\.settled\\("
       }
     },
     {

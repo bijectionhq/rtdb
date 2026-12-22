@@ -23,7 +23,7 @@
     {
       "paths": ["rust/crates/erasure/src/passes/collection.rs"],
       "require": {
-        "the retained cut precedes pin enumeration and retains birth reach": "(?s)let mut cut = read_cut\\(store, member\\)\\.await\\?;.*?let manifest = lineage::lineage\\(store, member\\)\\.await\\?;.*?cut\\.live\\.extend\\(fork_pins\\.iter\\(\\)\\.copied\\(\\)\\);.*?if !disposed && cut\\.published\\.is_empty\\(\\) && !records\\.has_final_retirement\\(member\\)\\.await\\? \\{\\s+match covered_image\\(store, member, &cut\\)\\.await\\?.*?cut\\.live\\.extend\\(birth\\);"
+        "the retained cut precedes pin enumeration and retains birth reach": "(?s)let register = records\\.read_root_register\\(member\\)\\.await\\?;\\s*let pending[^;]+;\\s*let mut cut = retained_cut\\(member, register\\.as_ref\\(\\)\\);.*?let manifest = lineage::lineage\\(store, member\\)\\.await\\?;.*?cut\\.live\\.extend\\(fork_pins\\.iter\\(\\)\\.copied\\(\\)\\);.*?if !disposed && cut\\.published\\.is_empty\\(\\) && !records\\.has_final_retirement\\(member\\)\\.await\\? \\{\\s+match covered_image\\(store, member, &cut\\)\\.await\\?.*?cut\\.live\\.extend\\(birth\\);"
       }
     },
     {
@@ -156,7 +156,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "K11 reads the root registry before the pins and includes registered birth catalogs": "(?s)let retained = collection::current_roots_unbounded\\(\\s+self\\.storage\\.store\\(\\), member\\.database, self\\.storage\\.disposed\\(member\\.database\\)\\.await\\?,\\s+\\)\\.await\\?;\\s+for \\(owner, through, digest\\) in retained\\.cut\\.live \\{\\s+let root = root_ref\\(owner, Lsn\\(through\\), digest\\);"
+        "K11 reads the root registry before the pins and includes registered birth catalogs": "(?s)let retained = collection::current_roots_unbounded\\(\\s+self\\.storage\\.store\\(\\), member\\.database, self\\.storage\\.disposed\\(member\\.database\\)\\.await\\?,\\s+\\)\\.await\\?;\\s+self\\.note_reading\\(member\\.database, &retained\\);\\s+for \\(owner, through, digest\\) in retained\\.cut\\.live \\{\\s+let root = root_ref\\(owner, Lsn\\(through\\), digest\\);"
       }
     },
     {

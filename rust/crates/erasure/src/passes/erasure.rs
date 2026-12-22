@@ -1042,7 +1042,9 @@ impl Collector {
             None => None,
         };
         let Some((own, own_meta)) = resolved else {
-            return plan.unresolved_issuer(issuer, inventory.keys().copied().collect(), &self.time).await.map(|()| outcomes);
+            plan.unresolved_issuer(issuer, inventory.keys().copied().collect(), &self.time).await?;
+            self.discharge_issuer(issuer, inventory.keys().copied()).await?;
+            return Ok(outcomes);
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
@@ -1165,6 +1167,7 @@ impl Collector {
                 incident.raise(self.storage.incidents());
                 incidents.push(incident);
             }
+            let mut audited = None;
             if !self.settle_recovery(issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
                     "A send remains outstanding or recovery has not confirmed the puncture");
@@ -1177,7 +1180,7 @@ impl Collector {
             }
             if !outcome.reached.is_empty() {
                 content.after_swap(&self.storage);
-                let audit = match auditor.audit_erased_content(&erased, &family, &mut content).await {
+                let (audit, roots) = match auditor.audit_erased_content(&erased, &family, &mut content).await {
                     Ok(audit) => {
                         content.checkpoint().await?;
                         audit
@@ -1208,13 +1211,16 @@ impl Collector {
                     unfinished.push(position);
                 }
                 outcome.audit = Some(audit);
+                audited = roots;
             }
             if !outcome.lost.is_empty() {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASURE_INCIDENT.name);
             } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 // Proved for every later root of each database, so it is kept even where this pass settles nothing.
-                self.record_judged(&facts, &erased, &members, &outcome.reached, &prior).await?;
-                self.record_walks(&facts, &erased, &members, &outcome.reached, &prior, &mut walks).await?;
+                if let Some(audited) = &audited {
+                    self.record_judged(&facts, &erased, audited, &outcome.reached, &prior).await?;
+                    self.record_walks(&facts, &erased, &members, audited, &outcome.reached, &prior, &mut walks).await?;
+                }
                 // The last read of the scope judges births by these records.
                 marks.publish().await?;
                 if let Some(retired) = self.settled_family_disposals(&window_retired).await? {
@@ -1367,6 +1373,31 @@ impl Collector {
             }
         }
         Ok(false)
+    }
+
+    /// Records the settled disposal of `issuer` for each erase of `positions` that waits for a root of it: no pass opens that
+    /// root any more, and a receipt that relatives read would wait for it for good. A family without a birth record has lost
+    /// the key that its records are sealed under, so nothing asks for them.
+    async fn discharge_issuer(&self, issuer: Uuid, positions: impl Iterator<Item = u64>) -> Result<()> {
+        let store = self.storage.store().as_ref();
+        match rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await {
+            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(()),
+            founder => { founder?; }
+        }
+        let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
+        let mut owing = Vec::new();
+        for position in positions {
+            if records.evidence(issuer, position).await?.database_owes_a_root(issuer) { owing.push(position); }
+        }
+        if owing.is_empty() { return Ok(()); }
+        let settled = self.settled_family_disposals(&BTreeSet::from([issuer])).await?;
+        let Some(&end) = settled.as_ref().and_then(|settled| settled.get(&issuer)) else {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                format!("The disposal of {issuer} has not settled, and its erases at {owing:?} wait for a root of it")));
+        };
+        let disposed = crate::progress::EraseProgress::Disposed { db: *issuer.as_bytes(), end };
+        let facts: Vec<_> = owing.into_iter().map(|position| (position, disposed.clone())).collect();
+        self.storage.record_progress(issuer, &facts).await
     }
 
     /// Disposal evidence covers a departed member only after its regional key leases have elapsed.

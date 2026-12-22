@@ -21,8 +21,10 @@ Rules, and what they stand for in the code:
 `a_published_root_is_clean` is what a birth asks (`joins::tells_later`), since a later root names the files of the roots
 before it.
 
-Premises: an audit that passes read the files of every root that the register protects, and a root is registered before its
-job runs. An upload that no root names yet is held by its claim, which this model does not contain.
+Premises: an audit that passes read the files of every root that it judges, and a root is registered before its job runs.
+An upload that no root names yet is held by its claim, which this model does not contain. A pass is one step here, and no
+root leaves the register before it is published. `RTDB.Erase.DroppedRoot` splits the pass and the receipt, and lets a
+takeover drop a pending root between their readings.
 -/
 
 namespace RTDB.Erase.PendingRoot

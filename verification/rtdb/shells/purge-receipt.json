@@ -104,7 +104,7 @@
     {
       "paths": ["rust/crates/erasure/src/passes/erasure/images.rs"],
       "require": {
-        "a retained image holds the erase until each pending and owed root is judged": "let mut unread = pending_roots\\(store\\.as_ref\\(\\), member\\)\\.await\\?;\\s*let evidence = [^;]+\\.evidence\\(issuer, position\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*unread\\.extend\\(evidence\\.owed_of\\(member\\)\\);\\s*if !super::joins::all_judged\\(&evidence\\.judged\\(member, &unread\\)\\) \\{ return Ok\\(Err\\(ImagesHeld::Root\\)\\); \\}"
+        "a retained image holds the erase until each pending and owed root is judged": "let mut unread = retained\\.pending;\\s*unread\\.extend\\(pending_roots\\(store\\.as_ref\\(\\), member\\)\\.await\\?\\);\\s*let evidence = [^;]+\\.evidence\\(issuer, position\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*unread\\.extend\\(evidence\\.owed_of\\(member\\)\\);\\s*if !super::joins::all_judged\\(&evidence\\.judged\\(member, &unread\\)\\) \\{ return Ok\\(Err\\(ImagesHeld::Root\\)\\); \\}"
       }
     },
     {

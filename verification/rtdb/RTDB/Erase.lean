@@ -25,6 +25,7 @@ import RTDB.Erase.DeclarationHistory
 import RTDB.Erase.OrdinalAllocation
 import RTDB.Erase.Meta
 import RTDB.Erase.PageSuccessors
+import RTDB.Erase.DroppedRoot
 import RTDB.Erase.PendingRoot
 import RTDB.Erase.PunctureCover
 import RTDB.Erase.ReverseBirth

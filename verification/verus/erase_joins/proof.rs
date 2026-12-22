@@ -55,6 +55,11 @@ fn a_pass_that_is_not_due_judged_every_root(covered: Option<u64>, through: u64, 
     }
 }
 
+/// The two facts that `RTDB.Erase.DroppedRoot` takes of a judged root: the audit opened it, or a published root replaced it.
+fn a_judged_root_was_opened_or_replaced(opened: bool, at: u64, newest: Option<u64>) {
+    if production::audit_judged(opened, at, newest) && !opened { assert(newest matches Some(newest) && at <= newest); }
+}
+
 /// `first` is the owed root whose files a later root at `at` still names (`RTDB.Erase.PendingRoot`, field `told`).
 fn a_walk_that_tells_knew_the_first_owed_root(owed: &[production::OwedRoot], at: u64, Ghost(first): Ghost<int>)
     requires 0 <= first < owed@.len(), owed@[first].at <= at,
