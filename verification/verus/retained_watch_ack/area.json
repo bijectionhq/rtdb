@@ -126,7 +126,9 @@
     "proof::identity::TxKey::eq": "rust/crates/tx/src/model/slot_order.rs",
     "proof::identity::TxKey::partial_cmp": "rust/crates/tx/src/model/slot_order.rs",
     "proof::identity::TxKey::cmp": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::identity::TxKey::ordered_slots": "rust/crates/tx/src/model/slot_order.rs"
+    "proof::identity::TxKey::ordered_slots": "rust/crates/tx/src/model/slot_order.rs",
+    "proof::identity::TxKey::clone": "rust/crates/tx/src/model/identity.rs",
+    "proof::ledger::RetryIdentity::clone": "rust/crates/value/src/retry_identity/ledger.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -2618,6 +2620,45 @@
       "expect": [{
         "file": "rust/crates/tx/src/model/slot_order.rs",
         "function": "cmp",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "clone_drops_namespace": {
+      "defect": "Forget the namespace in the index copy of a retry slot.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "Self { namespace: self.namespace, key: self.key.clone() }",
+        "replace": "Self { namespace: None, key: self.key.clone() }"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "clone",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "clone_drops_nonce": {
+      "defect": "Lose the bounded nonce when a slot is cloned.",
+      "mutate": [{
+        "file": "rust/crates/value/src/retry_identity/ledger.rs",
+        "find": "BoundedIdentity { bytes: b.bytes.clone() }",
+        "replace": "BoundedIdentity { bytes: Vec::new() }"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/retry_identity/ledger.rs",
+        "function": "clone",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "clone_changes_lifetime": {
+      "defect": "Reclassify the unmodified perpetual bytes as a bounded key.",
+      "mutate": [{
+        "file": "rust/crates/value/src/retry_identity/ledger.rs",
+        "find": "Self::Perpetual(PerpetualIdentity { bytes: p.bytes.clone() })",
+        "replace": "Self::Bounded(BoundedIdentity { bytes: p.bytes.clone() })"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/retry_identity/ledger.rs",
+        "function": "clone",
         "category": "postcondition not satisfied"
       }]
     }

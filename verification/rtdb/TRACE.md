@@ -881,6 +881,7 @@ The [slot comparison](../../rust/crates/value/src/retry_identity/slot.rs) is sha
 The [retry order](../../rust/crates/tx/src/model/slot_order.rs) uses the same slot equality and the [byte comparator](../../rust/crates/value/src/lex.rs) shared with primary queries.
 `TxKey::ordered_slots` establishes the Verus ordered-collection laws and exact equality on the pair of optional namespace and full ledger word.
 An absent namespace compares as an empty word, strictly before every 32-byte namespace including all zeroes.
+Both production `Clone` implementations preserve the complete ledger word and lifetime class, and the slot copy preserves its namespace.
 In [the writer proof](../verus/retained_watch_ack/proof.rs), `retained_probe` proves that after a successful binding every candidate slot matches the stored transaction exactly when it matches the caller.
 The caller's own slot distinguishes every difference in namespace or full retry word.
 The staged word, basis and request-only status come directly from the [native receipt](../../rust/crates/tx/src/model/receipt.rs).

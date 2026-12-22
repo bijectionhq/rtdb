@@ -67,10 +67,24 @@ pub struct BoundedIdentity {
 }
 
 /// Sealed retry identity carrying its lifetime class explicitly.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, Hash))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Hash))]
 pub enum RetryIdentity {
     Perpetual(PerpetualIdentity),
     Bounded(BoundedIdentity),
+}
+
+impl Clone for RetryIdentity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.wire() == self.wire(),
+        (out is Perpetual) == (self is Perpetual),
+        out.valid() == self.valid(),
+    ))]
+    fn clone(&self) -> Self {
+        match self {
+            Self::Perpetual(p) => Self::Perpetual(PerpetualIdentity { bytes: p.bytes.clone() }),
+            Self::Bounded(b) => Self::Bounded(BoundedIdentity { bytes: b.bytes.clone() }),
+        }
+    }
 }
 
 /// Verdict for a fresh attempt, after proving the receipt slot is empty.

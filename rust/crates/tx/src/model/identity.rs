@@ -13,10 +13,20 @@ use rtdb_value::{
 use vstd::prelude::*;
 
 /// A transaction's identity is the retry word within its optional receipt namespace.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct TxKey {
     pub namespace: Option<[u8; 32]>,
     pub key: RetryIdentity,
+}
+
+impl Clone for TxKey {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.deep_view() == self.deep_view(),
+        (out.key is Perpetual) == (self.key is Perpetual),
+    ))]
+    fn clone(&self) -> Self {
+        Self { namespace: self.namespace, key: self.key.clone() }
+    }
 }
 
 #[cfg(verus_keep_ghost)]
