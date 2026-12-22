@@ -1,0 +1,75 @@
+{
+  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix.",
+  "caller_sources": [
+    "rust/crates/format/src/timeseries.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "retraction_cut",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::retraction_cut::seen_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::laws::a_delta_is_seen_iff_committed_by_the_cut": "verification/verus/retraction_cut/laws.rs",
+    "proof::laws::a_later_cut_sees_more": "verification/verus/retraction_cut/laws.rs",
+    "proof::laws::a_delta_at_the_cut_is_the_last_seen": "verification/verus/retraction_cut/laws.rs",
+    "proof::laws::a_new_delta_goes_after_the_seen_prefix": "verification/verus/retraction_cut/laws.rs"
+  },
+  "controls": {
+    "a_delta_at_the_cut_is_unseen": {
+      "defect": "A read at a delta's own version misses it, so a retraction committed at the cut is not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "        if deltas[middle].0.0 <= cut.0 {",
+          "replace": "        if deltas[middle].0.0 < cut.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "seen_at",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "every_delta_is_seen": {
+      "defect": "A read sees every delta, including those committed after its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "    low\n}",
+          "replace": "    deltas.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "seen_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_seen_delta_is_dropped": {
+      "defect": "The search stops one delta short, so the newest delta at or before the cut is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "            low = middle + 1;",
+          "replace": "            low = middle;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "seen_at",
+          "category": "decreases not satisfied at end of loop"
+        }
+      ]
+    }
+  }
+}

@@ -505,6 +505,46 @@ theorem held_cutoff_exact (closed : Bool) (cutoffs : List Nat) (grantsLive : Boo
 theorem latest_cutoff_leaks : 7 < 10 ∧ ¬ (∀ cutoff ∈ [5, 10], 7 < cutoff) := by
   decide
 
+/-! ### Retractions seen at a cut
+
+A time series block keeps cut-stamped retraction deltas, ascending by version (its decoder refuses any other order).
+A read at `cut` applies every delta committed at or before it. Every `VersionedRetractions` operation
+(`format/src/timeseries.rs`: mask, point and range checks, count, delta recording, compaction, fork truncation,
+rewind) takes the deltas' prefix of length `seenAt cut` (`format/src/retraction_cut.rs` `seen_at`, Verus area
+`retraction_cut`). On ascending versions that prefix is exactly the deltas at or before the cut. -/
+
+/-- The number of leading versions at or before `cut`. -/
+def seenAt (cut : Nat) : List Nat → Nat
+  | [] => 0
+  | v :: rest => if v ≤ cut then seenAt cut rest + 1 else 0
+
+theorem none_seen_after (cut v : Nat) (late : cut < v) :
+    ∀ rest : List Nat, (∀ w ∈ rest, v < w) → rest.filter (fun w => decide (w ≤ cut)) = []
+  | [], _ => rfl
+  | w :: ws, above => by
+    have later : v < w := above w (by simp)
+    have unseen : ¬ w ≤ cut := by omega
+    have tail := none_seen_after cut v late ws (fun x member => above x (by simp [member]))
+    simp [List.filter_cons, unseen, tail]
+
+/-- On ascending versions, the prefix a read at `cut` takes is exactly the deltas committed at or before `cut`. -/
+theorem seen_prefix_is_filter (cut : Nat) :
+    ∀ versions : List Nat, versions.Pairwise (· < ·) →
+      versions.take (seenAt cut versions) = versions.filter (fun v => decide (v ≤ cut))
+  | [], _ => by simp [seenAt]
+  | v :: rest, ascending => by
+    have parts := List.pairwise_cons.mp ascending
+    by_cases seen : v ≤ cut
+    · have tail := seen_prefix_is_filter cut rest parts.2
+      simp [seenAt, seen, List.filter_cons, tail]
+    · have none := none_seen_after cut v (by omega) rest parts.1
+      simp [seenAt, seen, List.filter_cons, none]
+
+/-- Control: without ascending versions the prefix misses a delta the cut should see. -/
+theorem seen_needs_ascending :
+    ([2, 1] : List Nat).take (seenAt 1 [2, 1]) ≠ ([2, 1] : List Nat).filter (fun v => decide (v ≤ 1)) := by
+  decide
+
 /-- Control: reading a zero request as a zero-item page stalls a reader that still has items. -/
 theorem zero_as_empty_stalls :
     ([1] : List Nat).take (if (0 : Nat) = 0 then 0 else min 0 5) = [] := by

@@ -34,6 +34,8 @@ use crate::zone_map::{
     label_mask, salted_unit_tag, unit_mask,
 };
 
+mod retraction_cut;
+
 const MAGIC: &[u8; 8] = b"RTDBTS03";
 /// Magic (8), row count (4), column count (2), primary value type (1), block flags (1),
 /// first timestamp (8), last timestamp (8), and timestamp stream byte length (4).
@@ -744,14 +746,18 @@ impl VersionedRetractions {
         self.base.is_empty() && self.deltas.is_empty()
     }
 
+    /// The deltas a read at `cut` sees: the ascending prefix committed at or before it
+    /// ([`retraction_cut::seen_at`], the one rule every operation below decides by).
+    #[inline]
+    fn seen(&self, cut: Version) -> &[(Version, RoaringBitmap)] {
+        &self.deltas[..retraction_cut::seen_at(&self.deltas, cut)]
+    }
+
     /// Computes the full effective retraction mask at MVCC snapshot `cut`
     /// (`base` union all deltas with `committed_at <= cut`).
     pub fn effective_at(&self, cut: Version) -> RoaringBitmap {
         let mut out = self.base.clone();
-        for (ver, bm) in &self.deltas {
-            if *ver > cut {
-                break;
-            }
+        for (_, bm) in self.seen(cut) {
             out |= bm;
         }
         out
@@ -760,18 +766,7 @@ impl VersionedRetractions {
     /// O(1) point check (with zero heap allocation) whether `row_idx` is retracted at `cut`.
     #[inline]
     pub fn is_retracted_at(&self, row_idx: u32, cut: Version) -> bool {
-        if self.base.contains(row_idx) {
-            return true;
-        }
-        for (ver, bm) in &self.deltas {
-            if *ver > cut {
-                break;
-            }
-            if bm.contains(row_idx) {
-                return true;
-            }
-        }
-        false
+        self.base.contains(row_idx) || self.seen(cut).iter().any(|(_, bm)| bm.contains(row_idx))
     }
 
     /// Returns whether any row in half-open index range `start..end` is retracted at `cut`.
@@ -781,23 +776,13 @@ impl VersionedRetractions {
             return false;
         }
         let range = start as u32..end as u32;
-        if self.base.range_cardinality(range.clone()) > 0 {
-            return true;
-        }
-        for (ver, bm) in &self.deltas {
-            if *ver > cut {
-                break;
-            }
-            if bm.range_cardinality(range.clone()) > 0 {
-                return true;
-            }
-        }
-        false
+        self.base.range_cardinality(range.clone()) > 0
+            || self.seen(cut).iter().any(|(_, bm)| bm.range_cardinality(range.clone()) > 0)
     }
 
     /// Count of retracted rows visible at `cut`.
     pub fn retracted_count_at(&self, cut: Version) -> usize {
-        if self.deltas.first().is_none_or(|(ver, _)| *ver > cut) {
+        if self.seen(cut).is_empty() {
             return self.base.len() as usize;
         }
         self.effective_at(cut).len() as usize
@@ -811,34 +796,28 @@ impl VersionedRetractions {
         if retracted.is_empty() {
             return 0;
         }
-        // Strip rows already retracted in `base` or any delta strictly before `committed_at`.
+        // Strip rows already retracted in `base` or any delta seen at `committed_at`.
         retracted -= &self.base;
-        for (ver, bm) in &self.deltas {
-            if *ver > committed_at {
-                break;
-            }
-            if *ver <= committed_at {
-                retracted -= bm;
-            }
+        let seen = retraction_cut::seen_at(&self.deltas, committed_at);
+        for (_, bm) in &self.deltas[..seen] {
+            retracted -= bm;
         }
         if retracted.is_empty() {
             return 0;
         }
         let added = retracted.len() as usize;
-        match self.deltas.binary_search_by_key(&committed_at, |(v, _)| *v) {
-            Ok(idx) => {
-                self.deltas[idx].1 |= retracted;
-            }
-            Err(idx) => {
-                self.deltas.insert(idx, (committed_at, retracted));
-            }
+        // The deltas ascend strictly, so a delta at `committed_at` is the last one seen, and a new one goes right
+        // after the seen prefix.
+        match seen.checked_sub(1).filter(|&last| self.deltas[last].0 == committed_at) {
+            Some(last) => self.deltas[last].1 |= retracted,
+            None => self.deltas.insert(seen, (committed_at, retracted)),
         }
         added
     }
 
     /// Folds all deltas with `committed_at <= floor` into `base`, pruning them from `deltas`.
     pub fn compact_through(&mut self, floor: Version) {
-        let split = self.deltas.partition_point(|(v, _)| *v <= floor);
+        let split = retraction_cut::seen_at(&self.deltas, floor);
         if split == 0 {
             return;
         }
@@ -849,17 +828,15 @@ impl VersionedRetractions {
 
     /// Returns a cloned copy retaining only deltas with `committed_at <= cut` (for fork inheritance).
     pub fn truncated_at(&self, cut: Version) -> Self {
-        let keep = self.deltas.partition_point(|(v, _)| *v <= cut);
         Self {
             base: self.base.clone(),
-            deltas: self.deltas[..keep].to_vec(),
+            deltas: self.seen(cut).to_vec(),
         }
     }
 
     /// Rewinds in place by dropping all deltas committed strictly after `cut` (for in-place restore).
     pub fn rewind(&mut self, cut: Version) {
-        let keep = self.deltas.partition_point(|(v, _)| *v <= cut);
-        self.deltas.truncate(keep);
+        self.deltas.truncate(retraction_cut::seen_at(&self.deltas, cut));
     }
 
     /// Validates that every row index in `base` and every delta lies strictly below `row_count`.
