@@ -200,6 +200,29 @@ pub struct DropPlan {
     pub record: DropRecord,
 }
 
+/// What the operator who declares a loss answers about legal holds. The commits after the surviving point exist nowhere
+/// else, and the loss destroys the keys of their log. RTDB keeps no record of the holds in force, so it records the answer
+/// and judges nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LossHolds {
+    /// The operator looked, and no legal hold is known that can cover a commit after the surviving point.
+    NoneKnown,
+    /// A legal hold may cover such commits, or nobody could find out, and the loss is accepted all the same.
+    LossAccepted,
+}
+
+/// The answer about legal holds with which a loss was declared, who gave it, and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LossStated {
+    pub holds: LossHolds,
+    /// The principal of the operator whose call recorded the plan of the loss.
+    pub stated_by: String,
+    /// When that call was judged, in Unix milliseconds by the wall clock of the process that recorded it.
+    pub stated_at_millis: i64,
+}
+
 /// What an operator's retry key fixes about a declared loss before anything irreversible: the lost database, the one
 /// successor every call under the key uses, and the version of the lost head that the loss seal replaces.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,8 +233,7 @@ pub struct LossPlan {
     pub successor: Db,
     pub expected_version: u64,
     pub window: std::time::Duration,
-    /// The principal of the operator whose call recorded this plan.
-    pub stated_by: String,
+    pub stated: LossStated,
 }
 
 /// One persisted idempotent lifecycle receipt (`ControlFamily::Receipt`).

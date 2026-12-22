@@ -91,7 +91,9 @@ pub enum Request {
     /// time it was made, in Unix milliseconds as 8 big-endian bytes, and then 24 random bytes. Any other form, such as a
     /// digest, is refused `rtdb.multi/loss-retry-key`. A key of a loss never expires.
     /// Repeat a call without an answer with the same key and statement: any operator then gets the one outcome. The key refuses any other statement, and a head that moved on needs a new key.
-    /// It ends the lost log for good: its keys are destroyed soon after the successor has its first root, no legal hold is asked, and an encrypted copy made before cannot be read after that.
+    /// It ends the lost log for good: its keys are destroyed soon after the successor has its first root, and an encrypted copy made before cannot be read after that. RTDB looks at no legal hold, so `holds` says what the
+    /// operator found: `none_known`, or `loss_accepted` when one may cover commits after the surviving point or nobody can tell.
+    /// A call without it is refused. The End keeps the answer, who gave it and when.
     /// `replaced` names every member of the segment before, and only when those are gone for good too and no checkpoint covers
     /// that segment's end. The successor then starts at the newest checkpoint, and acknowledged commits above it are lost.
     /// When only a pending restore lost its keepers and `keepers` names them, the call gives that restore up, declares nothing
@@ -104,6 +106,7 @@ pub enum Request {
         terminated: Vec<String>,
         statement: String,
         confirmed: bool,
+        holds: rtdb_cell_records::records::LossHolds,
         retry_key: [u8; 32],
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
@@ -294,11 +297,15 @@ mod tests {
         assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5,"holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":"no_installation"}}"#).is_err(),
             "the decision names the last commit that the operator saw");
         let key = serde_json::to_string(&[7u8; 32]).unwrap();
-        let wire = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"retry_key":{key}}}"#);
+        let wire = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"holds":"none_known","retry_key":{key}}}"#);
         let request: Request = serde_json::from_str(&wire).unwrap();
         assert!(matches!(request, Request::DeclareLoss { confirmed: true, retry_key: [7, ..], .. }));
         let keyless = wire.replace(&format!(r#","retry_key":{key}"#), "");
         assert!(serde_json::from_str::<Request>(&keyless).is_err(), "an operator can repeat only a loss with a retry key");
+        let unasked = wire.replace(r#","holds":"none_known""#, "");
+        assert!(serde_json::from_str::<Request>(&unasked).is_err(), "nobody declares a loss without an answer about legal holds");
+        let accepted = serde_json::from_str::<Request>(&wire.replace("none_known", "loss_accepted")).unwrap();
+        assert!(matches!(accepted, Request::DeclareLoss { holds: rtdb_cell_records::records::LossHolds::LossAccepted, .. }));
         assert_eq!(serde_json::to_string(&request).unwrap(), wire);
         assert!(serde_json::from_str::<Request>(&wire.replace(r#""confirmed":true"#, r#""confirmed":true,"shard":2"#)).is_err());
         assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
@@ -450,7 +457,7 @@ mod tests {
     #[test]
     fn declare_loss_accepts_present_zero_and_rejects_the_retired_object() {
         let key = serde_json::to_string(&[7u8; 32]).unwrap();
-        let request = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":[],"terminated":[],"statement":"","confirmed":true,"retry_key":{key}"#);
+        let request = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":[],"terminated":[],"statement":"","confirmed":true,"holds":"loss_accepted","retry_key":{key}"#);
         let decode = |field| serde_json::from_str::<Request>(&format!("{request}{field}}}"));
         assert!(matches!(decode(r#","custody_edep":0"#).unwrap(), Request::DeclareLoss { custody_edep: Some(0), .. }));
         assert!(matches!(decode("").unwrap(), Request::DeclareLoss { custody_edep: None, .. }));

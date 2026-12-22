@@ -374,6 +374,15 @@ The same holds for each keeper that you name in `replaced`, the members of the s
 Look up each instance in the provider's own record (`aws ec2 describe-instances`), and name it only when that says `terminated` and its volumes are deleted.
 If a statement is false and the keeper stays silent, the acknowledged commits above the newest checkpoint are destroyed for good, although that keeper still held them.
 
+Look for legal holds before you declare, because the loss also destroys the keys of the lost log.
+The holds of a hosted installation are in Bijection's custody journal, which is a database of its own.
+Read them there, because the last commits of the lost database cannot be read.
+A hold that was placed just before the loss may not have reached the journal. If you cannot exclude one, that is `loss_accepted`.
+Then set `holds` in the request.
+`none_known` says that no hold is known that can cover a commit after the surviving point.
+`loss_accepted` says that one may, or that you could not find out, and that the loss is accepted all the same.
+RTDB does not check the answer. It keeps it with your principal and the time.
+
 === Keeper metrics
 
 Keepers serve their metrics on `[::1]:9448` of their own host, and no security group admits that port.

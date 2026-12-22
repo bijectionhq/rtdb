@@ -48,7 +48,7 @@ the keepers' writer silence q, and keepers.zones the cell's keeper zones, where 
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, holds), fork\n\
-(tier, window_secs), restore (holds, keep_undone), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, retry_key),\n\
+(tier, window_secs), restore (holds, keep_undone), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, holds, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool) or settle_member (pool, node, instance, because); see `admin::Request`.\n\
 drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then look at its legal\n\
@@ -97,6 +97,9 @@ its first root, RTDB destroys the keys of that log. RTDB asks for no legal hold 
 of the bucket or of a keeper's disk does not help, because it is encrypted and nobody can read it without those keys. So\n\
 look at the legal holds first. If one can cover the last commits, they must be saved as readable data before you declare the\n\
 loss. No RTDB command does that. If they are not saved, do not declare the loss before the owner of the holds has decided.\n\
+State what you found in holds: \"none_known\" when no hold is known that can cover commits after the surviving point, or\n\
+\"loss_accepted\" when one may, or when you cannot tell, and the loss is accepted all the same. RTDB does not check it. A call\n\
+without it is refused, and the End keeps your answer, your principal and the time.\n\
 If the keepers of the segment before are lost for good as well, and no checkpoint covers its end, the call is refused. Then\n\
 name each member of that segment that is gone in replaced, a second list beside keepers, under a new key. Name them one by\n\
 one, and only after the cloud provider's own record shows for each that its instance is terminated and its store deleted. That\n\

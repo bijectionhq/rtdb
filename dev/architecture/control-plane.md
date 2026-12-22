@@ -205,7 +205,10 @@ It holds the id, the id of the database it was forked from, a digest of the birt
 A later end of a child or a successor does not change it. A lost database keeps its birth record and its loss record, so none is written for it.
 Only a grant that names exactly this id and its birth key, with the right to read, is told of it. Every other caller gets the answer of an unknown database.
 A declared loss ends the lost log for good. Once its successor is rooted or has ended and nothing else needs the lost database, collection destroys the segment keys of that log (`retire_lost_log`).
-No legal hold is asked, neither by the declaration nor by collection, although commits after the surviving point exist nowhere else.
+RTDB looks at no legal hold, neither in the declaration nor in collection, although commits after the surviving point exist nowhere else.
+The operator therefore answers for them in the statement (`holds`): `none_known`, or `loss_accepted` when a hold may cover such commits or nobody can tell.
+A call without the answer is refused, and "unknown" is never a default. RTDB records the answer and judges nothing.
+The lost log's keys are not kept under a hold. No code reads a lost segment again, and kept keys would hold up every erase that covers its frames. The session decided this under the owner's delegation on 22 Dec 2026, and the owner has not reviewed it.
 A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that, so commits that a hold can cover must be saved as readable data before the declaration. No RTDB command does that.
 The segment before the lost one can be lost too, before any checkpoint covers its end.
 RTDB first tries to recover the boundary from the keepers of that segment, so a member that answers with the records keeps them, whatever the operator named.
@@ -213,7 +216,7 @@ Only a recovery that got nothing from the keepers leads further (`decide::keeper
 Then every member of that segment is asked once in the birth of the successor and once more right before the seal (`Seats::give_up_replaced`, `DatabaseLog::account_replaced`). The head, the key home and the listing of stored roots must answer first.
 A root object at or below the end of that segment that does not open refuses the loss with its own error, even when nobody published it: put back from an older version of the object, it can hold the records.
 A signed absence settles a member. Silence settles only a member that `replaced` names by its own id, under the confirmed statement that its instance is terminated and its store gone (premise X-4). A silent member that nobody named refuses the loss (`rtdb.multi/loss-evidence`), and any other answer outranks the statement and refuses it (`rtdb.multi/loss-refuted`). Both name the member.
-The End's control record keeps what was given up: the segment, the first and last lost position, the silent members and the absent ones with their stores (`GivenUp`), and the principal whose call recorded the plan (`LossOrder::stated_by`). A reader of an End without a root refuses a record that does not account for every member.
+The End's control record keeps what was given up: the segment, the first and last lost position, the silent members and the absent ones with their stores (`GivenUp`), and the answer about legal holds with the principal whose call recorded the plan and the time of that call (`LossOrder::stated`). A reader of an End without a root refuses a record that does not account for every member.
 A member that first answers during the seal's own fence round is not asked again.
 Otherwise the successor starts at the newest checkpoint and the End stands, without a root, at the end that the lost segment's genesis records for the segment before it. The commits between the two were acknowledged and are lost. The control record of the End names where the successor starts (`Survivor`), because the End does not show it.
 Without `replaced` such a loss is refused, and nothing ends the head.

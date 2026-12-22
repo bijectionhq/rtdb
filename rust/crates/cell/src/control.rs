@@ -1005,11 +1005,11 @@ impl ControlPlane {
                     Err(error) => Err(error),
                 }
             }
-            Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, retry_key, custody_edep } => {
+            Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, holds, retry_key, custody_edep } => {
                 let declaration = LossDeclaration {
                     name: DatabaseName::parse(&name)?,
                     evidence: LossEvidence::from_operator(keepers, replaced, terminated, statement, confirmed)?,
-                    custody_edep,
+                    holds, custody_edep,
                 };
                 self.require_operator(operator).await?;
                 let locate = async {

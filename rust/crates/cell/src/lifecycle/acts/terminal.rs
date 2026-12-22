@@ -279,14 +279,16 @@ impl LifecycleActs {
         expected_version: u64,
         window: Duration,
         evidence: LossEvidence,
-        stated_by: String,
+        stated: rtdb_cell_records::records::LossStated,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
         let (version, lsn, current) = self.loss_standing(db, name, &evidence).await?;
+        let holds = stated.holds;
         let declared = |original: &LossOrder| {
             &original.name == name && original.successor_name == successor_name && original.successor == successor
                 && original.window == window && original.custody_edep == custody_edep && original.evidence == evidence
+                && original.stated.holds == holds
         };
         if let Some(outcome) = self.finish_declared_loss(db, version, &current, successor, expected_version, &declared).await? {
             return Ok(outcome);
@@ -316,7 +318,7 @@ impl LifecycleActs {
                     expected_version: version, end_position: lsn,
                     order: Box::new(LossOrder {
                         name: name.clone(), successor_name: successor_name.clone(), successor, window, custody_edep,
-                        evidence: evidence.clone(), stated_by, born: born.clone(),
+                        evidence: evidence.clone(), stated, born: born.clone(),
                     }),
                 },
                 after,

@@ -664,8 +664,8 @@ pub enum LifecycleAct {
         /// The version of the lost head that the loss seal replaces.
         expected_version: u64,
         window: Duration, evidence: LossEvidence,
-        /// The principal of the operator who made the statement. The End records it.
-        stated_by: String },
+        /// What the operator answered about legal holds, who it was and when. The End records it.
+        stated: rtdb_cell_records::records::LossStated },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
     Extension { name: DatabaseName, db: Db, order: ExtensionPayload },
 }

@@ -1,3 +1,4 @@
+use rtdb_cell_records::records::LossHolds;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_value::error::{OutcomeEffect, Retry};
 use rtdb_domain::tenant::TenantSelectors;
@@ -1082,7 +1083,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
         assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
     }
     let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
-    let lost = LossDeclaration { name: journal, evidence: complete_evidence(), custody_edep: None };
+    let lost = LossDeclaration { name: journal, evidence: complete_evidence(), holds: LossHolds::NoneKnown, custody_edep: None };
     let refused = desk.declare_loss(&operator, &loss_key(1), 1_000, lost, async { Ok(Some((Pool::new("p1"), ledger))) },
         &DispatchBudget::standard(rtdb_effects::system::effects().monotonic())).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
@@ -1160,7 +1161,7 @@ fn hex_digest(hex: &str) -> [u8; 32] {
 }
 
 fn declared_loss(evidence: LossEvidence) -> LossDeclaration {
-    LossDeclaration { name: DatabaseName::parse("orders").unwrap(), evidence, custody_edep: None }
+    LossDeclaration { name: DatabaseName::parse("orders").unwrap(), evidence, holds: LossHolds::NoneKnown, custody_edep: None }
 }
 
 /// A retry key issued at 1000 ms.
@@ -1188,6 +1189,7 @@ fn a_loss_digest_binds_every_part_of_the_statement() {
     let others = [
         LossDeclaration { name: DatabaseName::parse("other").unwrap(), ..base.clone() },
         LossDeclaration { custody_edep: Some(0), ..base.clone() },
+        LossDeclaration { holds: LossHolds::LossAccepted, ..base.clone() },
         declared_loss(LossEvidence { statement: "another statement".into(), ..evidence.clone() }),
         declared_loss(LossEvidence { keepers: vec![1, 3], ..evidence.clone() }),
         declared_loss(LossEvidence { replaced: vec![4, 5, 6], ..evidence.clone() }),
@@ -1313,8 +1315,11 @@ async fn a_loss_key_refuses_another_statement_and_another_form() {
     let key = loss_key(3);
     desk.declare_loss(&operator, &key, 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap();
     let other = declared_loss(LossEvidence { statement: "another statement".into(), ..complete_evidence() });
-    let refused = desk.declare_loss(&operator, &key, 1_000, other, bound(), &budget).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::RETRY_CONFLICT);
+    let accepted = LossDeclaration { holds: LossHolds::LossAccepted, ..declared_loss(complete_evidence()) };
+    for other in [other, accepted] {
+        let refused = desk.declare_loss(&operator, &key, 1_000, other, bound(), &budget).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::RETRY_CONFLICT);
+    }
     // Two digests, one before 1970 and one in the far future, and a key without a time.
     for unstamped in [[0xff; 32], [0x5a; 32], [0; 32]] {
         let refused = desk.declare_loss(&operator, &unstamped, 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
