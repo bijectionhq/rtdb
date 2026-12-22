@@ -327,7 +327,7 @@ Every path that writes rows into files of its own follows one rule, because no e
 | Path | How it follows the rule |
 | --- | --- |
 | Flush and checkpoint | Resolves family erases, checks `root_erasure_current` before `RootPublish` and runs `cover_unrooted` after it |
-| Compaction and other derived files | Plan under each ancestor's ledger through its masking mark, as reads do. `publish_derived` refuses `rtdb/publish-ledger-overtaken` when that is no longer exactly what counts, and the next root covers the entry |
+| Compaction and other derived files | Plan under each ancestor's ledger through its masking mark, as reads do. `publish_derived` first resolves every pending family erase, because a file built under the masks leaves out the closed rows and their units, and a later resolution would name none of them. It refuses `rtdb/publish-ledger-overtaken` when that is no longer exactly what counts, and the next root covers the entry |
 | Writer opening over a log tail | Where the tail published files no root names, owes the chain's jobs from the start of every ledger to its next root |
 | Writerless boundary root | Masks, registers the root pending, checks `masking_current`, writes the object, runs the jobs, then publishes |
 | Filtered fork | Masks, checks `masking_current`, and arms the jobs once the birth object is listed and before the child's head is adopted |

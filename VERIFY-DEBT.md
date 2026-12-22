@@ -3704,3 +3704,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Not covered: collection claims (`active_erases`, `holds_unarchived`) and `ProgressCoverage::lines` list a ledger without its mark, so there a missing entry reads as finished.
 - refactor(tx): the author of a typed put and a node that replays it encode its document with one function, from the cells of the record. The author's own encoder is gone. Nothing was compiled or run.
   Owes the build and tests of `rtdb-tx` (new: `a_put_has_one_document_before_and_after_the_record`), the shell laws `adapter-window`, `anchored-receipts`, `authz-ordered-admission`, `global-expectation`, `held-image-erasure`, `receipt-handoff`, `staged-publication` and `timed-global` with their mutants, the census, and a measurement of the commit path of a typed put and of a replay.
+- fix(writer)!: a compaction or other derived file is published only after the database resolved every family erase (`publish_derived`). Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-writer` (new: `a_fork_resolves_a_family_erase_before_a_rewrite_that_leaves_out_its_own_row`), and the shell gate `k12-refreeze-after-clear` with its three new mutants.
+  No Verus contract states the order: the shell rule and the test hold it.
+  Open: a root cut without a writer (`fork/boundary.rs`) is still written before any resolution.

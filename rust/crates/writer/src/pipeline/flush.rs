@@ -1666,9 +1666,20 @@ impl FlushWriter<'_> {
     /// is possible, since an ancestor's ledger is another database's: an entry that lands after this read is covered
     /// by this writer's next root, since an applied job's mark is kept unrooted, and each derived file it adds carries
     /// `planned`, by which that root's erase pass holds it whatever its file's content reads.
+    ///
+    /// Every pending family erase is resolved here first, as before a flush. A job built under the chain's masks redacts
+    /// the rows a family erase closed, and a redacted row no longer carries its unit. A resolution after the file is live
+    /// would find none of this database's own rows: it would refund no bound, and a feed resumed past it would never be
+    /// told. The resolution is an erase of this database's own ledger, which the job was not planned against, so the job
+    /// is refused as overtaken and planned again. Each family erase is resolved once, so it costs a job at most one refusal.
     pub(super) async fn publish_derived(&mut self, prepared: PreparedPublication) -> Result<Decision> {
         self.database.refresh().await?;
         let (writer_epoch, successor) = self.database.flush_read().publication_order()?;
+        self.database.erasure_work().hold_family_closure().await?;
+        self.database.erasure_work().require_family_resolved()?;
+        if self.database.flush_read().publication_order()?.1 != successor {
+            return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
+        }
         let state = self.database.require_prefix()?;
         let at = state.stream.version(successor)?;
         let compaction_horizon = self.database.flush_read().compaction_horizon()?;

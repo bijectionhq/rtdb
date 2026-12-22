@@ -480,6 +480,8 @@ rule MemberResolvesFamilyEraseInOrder {
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
     -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
     -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
+    -- A compaction or other derived file is published only after the member resolved every family erase, because a file built under the family mask leaves out the closed rows and their units.
+    -- A resolution made there refuses that job as overtaken, so one family erase plans a job again at most once.
     -- A member resolves on its next write or flush without an erase-specific wake.
     -- A burst that meets the erase while its earlier writes are in flight refuses the new group Busy, and the resolution takes its position once those writes landed.
     -- Until then the writer takes no further group, so the resolution waits for at most the writes that were in flight when it was met. The drained writer resolves it without waiting for another write or a flush.

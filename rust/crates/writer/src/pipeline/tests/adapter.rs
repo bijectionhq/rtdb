@@ -5740,6 +5740,51 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     assert_eq!(newest_erase(&fork, CHILD).await, resolved, "a member resolves each family erase once");
 }
 
+/// A compaction planned after the root's erase and before the fork resolved it leaves out the fork's own row, whose unit is
+/// then in no file. Published first, it would leave a resolution that names no row. So the fork resolves before the file is
+/// live, and the job is planned again once.
+#[tokio::test(start_paused = true)]
+async fn a_fork_resolves_a_family_erase_before_a_rewrite_that_leaves_out_its_own_row() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let own = submission(&cell, &fork, 1, vec![], vec![put_in_family(b"bob", b"erase", &[UNIT])]);
+    assert!(matches!(submit(&mut fork, fork_epoch, own).await.adapter, Some(Evidence::Applied { .. })));
+    let authority = fork.authority().unwrap();
+    fork.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    let prepare = async |fork: &WriterCore| {
+        let planned = fork.flush_read().job_root().unwrap();
+        let request = cell.jobs.compaction_requests(CHILD, planned).await.unwrap().into_iter()
+            .find(|request| matches!(&request.job, JobKind::Compaction { table, .. } if *table == adapter_table().table_ref())).unwrap();
+        let record = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
+        let request = rtdb_catalog::PublicationRequest::prepare(record, request.ledger.clone()).unwrap();
+        fork.flush_read().publication_basis().unwrap().prepare(request, &fork.buffers).await.unwrap()
+    };
+    let rewrite = prepare(&fork).await;
+    assert_eq!(resolution_of(&fork, CHILD, DATABASE, position).await, None, "the job is planned before the resolution");
+
+    let refused = fork.flush_writer().publish_derived(rewrite).await.unwrap_err();
+    assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)), "{refused:?}");
+    let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the refusal follows the resolution");
+    let named = rtdb_erase_ledger::erase_ledger::places(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
+    assert_eq!(named.len(), 1, "the resolution names the row that the rewrite leaves out");
+
+    let authority = fork.authority().unwrap();
+    fork.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
+    let again = prepare(&fork).await;
+    assert_eq!(fork.flush_writer().publish_derived(again).await.unwrap(), rtdb_catalog::Decision::Applied);
+    assert_eq!(newest_erase(&fork, CHILD).await, resolved, "one family erase refuses a job once");
+}
+
 /// The resolution of a family erase met while a write is in flight takes no position, and that write still lands. The
 /// resolution then follows it.
 #[tokio::test(start_paused = true)]

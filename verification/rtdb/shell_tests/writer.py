@@ -297,6 +297,11 @@ class WriterShellTests(ShellCase):
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('k12-refreeze-after-clear', "E.9 K12 flush requires the member's resolution", 'erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()', ('erasure.resolve_family_erasures().await?;\n        Ok(())',)),
+            # The separating history: the rewrite is published first, and the resolution after it finds no row.
+            ('k12-refreeze-after-clear', "a derived file is published only after the member's resolution, and a job that met one is planned again",
+             "        self.database.erasure_work().hold_family_closure().await?;\n        self.database.erasure_work().require_family_resolved()?;\n        if self",
+             ("        if self", "        self.database.erasure_work().hold_family_closure().await?;\n        if self",
+              "        self.database.erasure_work().require_family_resolved()?;\n        if self")),
             ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", ("self.closed.contains_key(unit) && !self.family.iter().any(|(key, units)| {\n"
                                                                                                                      "            !self.resolved.contains_key(key) && units.contains(unit)\n"
                                                                                                                      "        })"), ("self.closed.contains_key(unit)", "self.closes(unit)",),),
