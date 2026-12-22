@@ -664,6 +664,10 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
             panic!("unexpected read {read:?}")
         }
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
+            // A keyless move first asks whether the head still selects a move that the route released.
+            if let LifecycleAct::SettleMove { db, .. } = &act {
+                return Ok(LifecycleOutcome::MoveMarked { database: *db, to_pool: pool.clone() });
+            }
             self.calls.lock().push((pool.clone(), act.clone()));
             match act {
                 LifecycleAct::MovePool { db, to_pool, .. } => {
@@ -1330,6 +1334,10 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     assert_eq!(dispatcher.clock_reads.load(Ordering::SeqCst), 1);
 }
 
+fn refused() -> LifecycleOutcome {
+    LifecycleOutcome::Refused { code: rtdb_cell_records::errors::MOVE_CONFLICT.name.into(), message: "The source refused the Move".into() }
+}
+
 #[tokio::test]
 async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
     struct EndedSource(Db);
@@ -1337,16 +1345,15 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
     #[async_trait]
     impl ActDispatcher for EndedSource {
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-            assert!(matches!(read, LifecycleRead::Head { db } if db == self.0));
-            Ok(LifecycleReadAnswer::Head(Some(HeadView {
-                version: 3, position: 9, time_micros: None, writer_epoch: 2,
-                standing: rtdb_cell_records::standing::Standing::Ended(rtdb_cell_records::standing::TerminalDecision::Dropped { end_position: 9 }),
-            })))
+            panic!("unexpected read {read:?}")
         }
 
         async fn dispatch(&self, _: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
-            assert!(matches!(act, LifecycleAct::MovePool { db, .. } if db == self.0));
-            Err(Anomaly::ended())
+            match act {
+                LifecycleAct::MovePool { db, .. } if db == self.0 => Err(Anomaly::ended()),
+                LifecycleAct::RefuseMove { db, .. } if db == self.0 => Ok(refused()),
+                other => panic!("unexpected act {other:?}"),
+            }
         }
     }
 
@@ -1375,17 +1382,12 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
 
 #[tokio::test]
 async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
-    struct QuarantinedSource { source: Pool, destination: Pool, database: Db }
+    struct QuarantinedSource { source: Pool, destination: Pool, database: Db, asked: AtomicUsize }
 
     #[async_trait]
     impl ActDispatcher for QuarantinedSource {
-        async fn read(&self, pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-            assert_eq!(pool, &self.source);
-            assert!(matches!(read, LifecycleRead::Head { db } if db == self.database));
-            let standing = rtdb_cell_records::standing::Standing::default().step(rtdb_cell_records::standing::StandingEvent::RecordQuarantine(
-                rtdb_cell_records::standing::Quarantine { evidence_digest: [8; 32], verified_through: None },
-            )).unwrap();
-            Ok(LifecycleReadAnswer::Head(Some(HeadView { version: 3, position: 9, time_micros: None, writer_epoch: 2, standing })))
+        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
+            panic!("unexpected read {read:?}")
         }
 
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
@@ -1395,6 +1397,13 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
                 }
                 LifecycleAct::Adopt { db, .. } if pool == &self.destination && db == self.database => {
                     Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The prepared Move was cancelled"))
+                }
+                // The first question finds the quarantine cleared: the move can still be made, and its route must stay.
+                LifecycleAct::RefuseMove { db, .. } if pool == &self.source && db == self.database => {
+                    if self.asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "The Move can still be made"));
+                    }
+                    Ok(refused())
                 }
                 other => panic!("unexpected dispatch {other:?}"),
             }
@@ -1410,14 +1419,17 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
     let db = Db(Uuid::from_u128(78));
     records.publish_unnamed_route(&cell, &source, db).await.unwrap();
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), Arc::new(QuarantinedSource { source: source.clone(), destination: destination.clone(), database: db }),
+        Arc::new(AllowAll), Arc::new(QuarantinedSource { source: source.clone(), destination: destination.clone(), database: db, asked: AtomicUsize::new(0) }),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: "operator".into() };
     let key = ReceiptKey { issued_at_millis: 10, principal: "operator".into(), key: "quarantine-race".into() };
     let request = LifecycleRequest::MovePool {
         name: None, from_pool: source.clone(), to_pool: destination.clone(), db, route_generation: RouteGeneration::FIRST,
     };
-    let refused = desk.admit(&caller, &key, 10, request).await.unwrap();
+    assert_eq!(desk.admit(&caller, &key, 10, request.clone()).await.unwrap_err().code, rtdb_log::errors::HEAD_MOVED);
+    assert!(records.holds_move_reservation(&cell, db, &Relocation::Lifecycle(key.clone())).await.unwrap());
+    assert_eq!(records.receipts().read(&records.receipt_key(&source, &key).unwrap()).await.unwrap().unwrap().value.outcome, None);
+    let refused = desk.admit(&caller, &key, 11, request).await.unwrap();
     assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
     let receipt = records.receipt_key(&source, &key).unwrap();
     assert_eq!(records.receipts().read(&receipt).await.unwrap().unwrap().value.outcome, Some(refused));

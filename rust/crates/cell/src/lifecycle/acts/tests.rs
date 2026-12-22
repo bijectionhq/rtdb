@@ -175,11 +175,14 @@ impl HeadAuthority for Trace {
     }
 
     async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
-        if matches!(&op, SealOp::PrepareMove { .. }) {
+        if let SealOp::PrepareMove { authority, .. } = &op {
             self.require_visible_head()?;
             let standing = &self.standing.lock().2;
             if standing.is_ended() { return Err(Anomaly::ended()); }
             standing.require_unquarantined(_db)?;
+            if standing.retired_move(crate::lifecycle::move_fence::move_id(_db, authority)?) {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "the move was refused"));
+            }
         }
         if matches!(&op, SealOp::End { .. }) {
             let gate = self.terminal_cas_gate.lock().take();
@@ -582,7 +585,7 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     assert_eq!(error.category(), AnomalyCategory::Unavailable);
     assert!(matches!(
         trace.standing.lock().2,
-        Standing::Live { service: Service::Resuming { retired_through: 20, .. }, quarantine: None }
+        Standing::Live { service: Service::Resuming { retired_through: 20, .. }, quarantine: None, .. }
     ), "the resume retires the head's epoch, not only the older one that the suspension names");
     assert_eq!(*trace.events.lock(), vec!["seal:v22", "seat-failed:e23"]);
     let competing = acts.resume(db, 12, cut, test_resume_order(2), DueSet::empty()).await.unwrap_err();
@@ -674,7 +677,7 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
     assert!(residency.get(db).is_none(), "released tenancy must be pruned from Residency");
     assert!(matches!(
         trace.standing.lock().2,
-        Standing::Live { service: Service::Suspended { .. }, quarantine: None }
+        Standing::Live { service: Service::Suspended { .. }, quarantine: None, .. }
     ));
     assert_eq!(*trace.events.lock(), vec!["cover:v5", "seal:v5", "exact-failed:v5"]);
 
@@ -1021,6 +1024,7 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
     acts.restore(db, order(6)).await.unwrap();
     assert_eq!(trace.standing.lock().2, Standing::Live {
         service: Service::Serving { retired_through: 3, resumed: None }, quarantine: None,
+        retired_move: None,
     });
 }
 
@@ -1267,6 +1271,7 @@ async fn accepting_quarantine_reseats_above_an_interrupted_resume_epoch() {
     assert!(trace.events.lock().iter().any(|event| event.starts_with("seat:") && event.ends_with(":e7")));
     assert!(matches!(&trace.standing.lock().2, Standing::Live {
         service: Service::Serving { retired_through: 6, resumed: None }, quarantine: None,
+        ..
     }));
 }
 

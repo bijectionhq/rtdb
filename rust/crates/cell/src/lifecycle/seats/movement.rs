@@ -203,6 +203,10 @@ impl Seats {
         self.require_hold_drained(db).await?;
         let standing = Standing::read_live(&log, &observed.head).await?;
         standing.require_unquarantined(db)?;
+        // A desk refused this move while the database was quarantined, and the route may be released already.
+        if standing.retired_move(crate::lifecycle::move_fence::move_id(db, &authority)?) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} was refused before it fenced its source")));
+        }
         if matches!(standing, Standing::Live { service: Service::Resuming { .. }, .. }) {
             return Err(log_error(Refusal::Busy));
         }

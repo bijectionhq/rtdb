@@ -236,13 +236,16 @@ pub enum Standing {
     Live {
         service: Service,
         quarantine: Option<Quarantine>,
+        /// The keeper id of the last pool move that a desk refused while this head was quarantined. No fence of that move
+        /// can take the head, whoever still carries it and whatever becomes of the quarantine.
+        retired_move: Option<Uuid>,
     },
     Ended(TerminalDecision),
 }
 
 impl Default for Standing {
     fn default() -> Self {
-        Self::Live { service: Service::default(), quarantine: None }
+        Self::Live { service: Service::default(), quarantine: None, retired_move: None }
     }
 }
 
@@ -281,6 +284,8 @@ pub enum StandingEvent {
     VerifyQuarantine { verified_through: u64 },
     /// Operator-admitted clearance of quarantine.
     ClearQuarantine,
+    /// Refuse the pool move `id` for good. Only a quarantined database refuses one: elsewhere the move can still be made.
+    RetireMove { id: Uuid },
     /// Seal a terminal decision (`End{Terminal}` / `Dropped` / `Moved` / `Lost`).
     End(TerminalDecision),
 }
@@ -385,7 +390,7 @@ impl Standing {
 
     /// Total pure state transition over `Standing::Live`, refusing every event on `Standing::Ended`.
     pub fn step(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
-        let Self::Live { service, quarantine } = self else {
+        let Self::Live { service, quarantine, retired_move } = self else {
             let Self::Ended(decision) = self else { unreachable!() };
             return Err(StandingRefusal::Ended(decision.clone()));
         };
@@ -404,6 +409,7 @@ impl Standing {
                 Service::Serving { retired_through, .. } => Ok(Self::Live {
                     service: Service::Suspending { identity, cut, retired_through: *retired_through },
                     quarantine: *quarantine,
+                    retired_move: *retired_move,
                 }),
                 Service::Suspending { identity: existing, .. } if *existing == identity => Ok(self.clone()),
                 _ => Err(StandingRefusal::InvalidState { expected: "serving" }),
@@ -422,6 +428,7 @@ impl Standing {
                             fence_sealed,
                         },
                         quarantine: *quarantine,
+                        retired_move: *retired_move,
                     })
                 }
                 Service::Suspended { identity: existing, .. } if *existing == identity => Ok(self.clone()),
@@ -459,6 +466,7 @@ impl Standing {
                             fence_sealed: fence_sealed.clone(),
                         },
                         quarantine: *quarantine,
+                        retired_move: *retired_move,
                     })
                 }
                 _ => Err(StandingRefusal::InvalidState { expected: "suspended" }),
@@ -488,7 +496,7 @@ impl Standing {
                         return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
                     }
                 };
-                Ok(Self::Live { service: next_service, quarantine: *quarantine })
+                Ok(Self::Live { service: next_service, quarantine: *quarantine, retired_move: *retired_move })
             }
 
             StandingEvent::Restore { replaced_epoch } => match service {
@@ -496,6 +504,7 @@ impl Standing {
                 Service::Suspended { retired_through, .. } => Ok(Self::Live {
                     service: Service::Serving { retired_through: (*retired_through).max(replaced_epoch), resumed: None },
                     quarantine: *quarantine,
+                    retired_move: *retired_move,
                 }),
                 _ => Err(StandingRefusal::InvalidState { expected: "serving or suspended" }),
             },
@@ -536,6 +545,7 @@ impl Standing {
                 Ok(Self::Live {
                     service: Service::Resuming { identity: identity.clone(), retired_through, selected },
                     quarantine: None,
+                    retired_move: *retired_move,
                 })
             }
 
@@ -558,6 +568,7 @@ impl Standing {
                         })),
                     },
                     quarantine: None,
+                    retired_move: *retired_move,
                 })
             }
 
@@ -570,6 +581,7 @@ impl Standing {
                     _ => service.clone(),
                 },
                 quarantine: Some(quarantine.unwrap_or(mark)),
+                retired_move: *retired_move,
             }),
 
             StandingEvent::QuarantineUnseatedResume { mark, next_head_version } => {
@@ -587,6 +599,7 @@ impl Standing {
                         fence_sealed: selected.fence_sealed.clone(),
                     },
                     quarantine: Some(quarantine.unwrap_or(mark)),
+                    retired_move: *retired_move,
                 })
             }
 
@@ -597,6 +610,7 @@ impl Standing {
                         evidence_digest: existing.evidence_digest,
                         verified_through: Some(existing.verified_through.map_or(verified_through, |v| v.max(verified_through))),
                     }),
+                    retired_move: *retired_move,
                 }),
                 None => Err(StandingRefusal::InvalidState { expected: "quarantined" }),
             },
@@ -604,7 +618,15 @@ impl Standing {
             StandingEvent::ClearQuarantine => Ok(Self::Live {
                 service: service.clone(),
                 quarantine: None,
+                retired_move: *retired_move,
             }),
+
+            StandingEvent::RetireMove { id } => {
+                if quarantine.is_none() {
+                    return Err(StandingRefusal::InvalidState { expected: "quarantined" });
+                }
+                Ok(Self::Live { service: service.clone(), quarantine: *quarantine, retired_move: Some(id) })
+            }
 
             StandingEvent::End(decision) => {
                 // Terminal seal requests are refused while quarantined; operator-approved drops
@@ -632,6 +654,10 @@ impl Standing {
 
     pub fn is_ended(&self) -> bool { matches!(self, Self::Ended(_)) }
     pub fn is_quarantined(&self) -> bool { matches!(self, Self::Live { quarantine: Some(_), .. }) }
+
+    /// Whether a desk refused the pool move `id` on this head.
+    pub fn retired_move(&self, id: Uuid) -> bool { matches!(self, Self::Live { retired_move: Some(retired), .. } if *retired == id) }
+
     pub fn is_suspended(&self) -> bool { matches!(self, Self::Live { service: Service::Suspended { .. }, .. }) }
 
     pub fn held_at(&self, db: rtdb_store::register::Db, version: u64, position: u64) -> Option<HeldSuspension> {
@@ -707,7 +733,7 @@ impl Standing {
         let standing: Self = serde_json::from_slice(body)
             .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))?;
         let ordered = match &standing {
-            Self::Live { service: Service::Resuming { identity, retired_through, selected }, quarantine } =>
+            Self::Live { service: Service::Resuming { identity, retired_through, selected }, quarantine, .. } =>
                 quarantine.is_none() && selected.ordered(identity, *retired_through),
             Self::Live { service: Service::Serving { resumed: Some(done), retired_through }, .. } =>
                 done.selected.ordered(&done.identity, *retired_through)
@@ -825,7 +851,7 @@ mod tests {
         let Standing::Live { service: Service::Serving { resumed: Some(done), .. }, .. } = &mut late else { unreachable!() };
         done.completion_version += 1;
         assert!(Standing::decode(&late.encode().unwrap()).is_err());
-        assert!(matches!(serving, Standing::Live { service: Service::Serving { retired_through: 8, resumed: Some(_) }, quarantine: None }));
+        assert!(matches!(serving, Standing::Live { service: Service::Serving { retired_through: 8, resumed: Some(_) }, quarantine: None, .. }));
     }
 
     #[test]
@@ -855,15 +881,17 @@ mod tests {
         assert!(matches!(unseated, Standing::Live {
             service: Service::Suspended { identity, fence, cut: restored, retired_through: 5, fence_sealed: Some(kept), .. },
             quarantine: Some(recorded),
+            ..
         } if kept == [5] && identity == id() && fence == parked_cut && restored == cut(10, 9) && recorded == mark));
 
         let quarantined = resuming.step(StandingEvent::RecordQuarantine(mark)).unwrap();
         assert_eq!(quarantined, Standing::Live {
             service: Service::Serving { retired_through: 9, resumed: None }, quarantine: Some(mark),
+            retired_move: None,
         });
         assert_eq!(Standing::decode(&quarantined.encode().unwrap()).unwrap(), quarantined);
         let Standing::Live { service: pending, .. } = &resuming else { unreachable!() };
-        let kept = Standing::Live { service: pending.clone(), quarantine: Some(mark) };
+        let kept = Standing::Live { service: pending.clone(), quarantine: Some(mark), retired_move: None };
         assert!(Standing::decode(&kept.encode().unwrap()).is_err(), "no head keeps a pending Resume under a mark");
         assert_eq!(
             quarantined.step(StandingEvent::CompleteResume { successor_epoch: 9, completion_version: 11 }),
@@ -873,6 +901,7 @@ mod tests {
         assert!(matches!(&verified, Standing::Live {
             service: Service::Serving { retired_through: 9, resumed: None },
             quarantine: Some(Quarantine { verified_through: Some(12), .. }),
+            ..
         }));
         let cleared = verified.step(StandingEvent::ClearQuarantine).unwrap();
         assert!(!cleared.is_quarantined());
@@ -921,6 +950,7 @@ mod tests {
         let quarantined = Standing::Live {
             service: Service::default(),
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
+            retired_move: None,
         };
         assert_eq!(quarantined.require_reader_scope(&db, 7, 7).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         // The log refuses a seal over this mark, and reads it from the same bytes.
@@ -946,6 +976,36 @@ mod tests {
             .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(vec![5]) }).unwrap();
         let bytes = suspended.encode().unwrap();
         assert_eq!(Standing::decode(&bytes).unwrap(), suspended);
-        assert_eq!(Standing::decode(b"rtdb/standing/v0\0{}").unwrap_err().code.name, "rtdb.directory/format-unsupported");
+        for tag in [b"rtdb/standing/v0\0{}".as_slice(), b"rtdb/standing/v1\0{}".as_slice()] {
+            assert_eq!(Standing::decode(tag).unwrap_err().code.name, "rtdb.directory/format-unsupported");
+        }
+    }
+
+    #[test]
+    fn a_retired_move_outlives_the_quarantine_it_was_refused_under() {
+        let retired = Uuid::from_u128(7);
+        assert_eq!(
+            Standing::default().step(StandingEvent::RetireMove { id: retired }),
+            Err(StandingRefusal::InvalidState { expected: "quarantined" }),
+        );
+        let marked = Standing::default()
+            .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap()
+            .step(StandingEvent::RetireMove { id: retired }).unwrap();
+        assert!(marked.is_quarantined() && marked.retired_move(retired) && !marked.retired_move(Uuid::from_u128(8)));
+        let mut standing = marked;
+        for event in [
+            StandingEvent::VerifyQuarantine { verified_through: 3 },
+            StandingEvent::ClearQuarantine,
+            StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) },
+            StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(vec![5]) },
+            StandingEvent::RaiseFloor { next_head_version: 6 },
+            StandingEvent::PoolMove { next_head_version: 7 },
+            StandingEvent::Restore { replaced_epoch: 7 },
+            StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [8; 32], verified_through: None }),
+        ] {
+            standing = standing.step(event.clone()).unwrap();
+            assert!(standing.retired_move(retired), "{event:?}");
+            assert_eq!(Standing::decode(&standing.encode().unwrap()).unwrap(), standing);
+        }
     }
 }

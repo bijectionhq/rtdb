@@ -306,7 +306,7 @@ It compares physical appends with R20 capacity, ingress reads with R13 serving c
 At 85 percent occupancy it ranks database contributions in the pressured dimensions.
 The same-class and same-domain destination must retain its placement headroom and stay at or below 70 percent after the move.
 An unobserved destination dimension cannot accept an incoming load in that dimension.
-The journal observer samples on membership publications and the balancer runs without a timer.
+The journal observer samples on membership publications and the balancer runs without a timer. Move recovery scans every five seconds beside it.
 
 Nodes include their [writer append capacity and submit grouping estimates](log.md) in member renewals.
 The observation follows the lease into the membership summary and does not enter the membership log.
@@ -536,6 +536,15 @@ A keyed loser records a route conflict before replying and can recover that deci
 After adoption, the desk records the outcome under the source pool's lifecycle retry key and publishes Moved in the destination.
 It then retires the source copies, marks the source name moved, and releases the source reference.
 After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or source cleanup.
+No database waits for that retry: every control process scans the routes, and finishes a lifecycle move that two scans in a row find.
+It acts under the order, principal and request that the receipt records, through the steps of the client's own retry.
+A failed move releases its admission only after the source refuses it.
+An ended source refuses at once.
+A quarantined source first writes the move's keeper id into its standing (`retired_move`), because an operator can clear the quarantine and another desk may still carry the move.
+Every fence reads the standing, then the route, then replaces the head at the version it read, so it finds the mark or loses to it.
+A head that still selects a move whose admission is gone opens no writer.
+A keyless operator move first settles it: a fenced source keeps the head and drops the fence, and an adopted head keeps its pool and the route follows it.
+The route follows only into an Open pool.
 A selected move keeps its receipt through completion even when the public receipt cutoff has passed.
 An exact authorized Move returns the recorded outcome after any remaining publication and cleanup.
 An expired Move with no available outcome leaves prior use indeterminate.

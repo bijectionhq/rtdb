@@ -87,7 +87,7 @@ pub use routes::{
 };
 pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAppendAuthority, RouteAppender, RouteAppends};
 pub use names::RoutePublication;
-pub use routes::{MoveAdmission, MovePhase, MoveReservation, NamedMove, Relocation};
+pub use routes::{MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
 pub use rtdb_writer::{ScopeRef, WriterAdmission};
 
 const OWNER: Owner = rtdb_store::register_owner!(persisted "rtdb-cell");

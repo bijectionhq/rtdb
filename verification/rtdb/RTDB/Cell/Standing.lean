@@ -15,7 +15,8 @@ Production correspondence (`shells/standing.json`):
 
 `StandingRefusal::Ended` is reachable only from an ended standing, so a live step's refusals are modelled by their own
 type, `LiveRefusal`, and `step` lifts them. `StandingEvent::End` is `Event.finish`. Digests and identities are
-naturals; a `SuspensionCut`'s time and frame digest are not read by `step` and are left out.
+naturals; a `SuspensionCut`'s time and frame digest are not read by `step` and are left out. So are `retired_move`, which every
+event carries and no other field depends on, and `StandingEvent::RetireMove`, which changes nothing else.
 -/
 
 namespace RTDB.Cell.Standing

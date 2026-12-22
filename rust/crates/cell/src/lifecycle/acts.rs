@@ -318,6 +318,16 @@ pub enum LossSuccessorStatus {
     Superseded,
 }
 
+/// The pool move that a head selects.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectedMove {
+    pub source: Pool,
+    pub destination: Pool,
+    pub authority: MoveAuthority,
+    pub step: crate::lifecycle::succession::MoveStep,
+    pub end_position: u64,
+}
+
 /// The one injected storage port backing [`LifecycleActs`] (Pass C §4: `seam` deleted, one
 /// injected storage port stays). It keeps `LifecycleActs` testable over in-memory or real
 /// Logkeeper heads.
@@ -428,6 +438,12 @@ pub trait HeadAuthority: Send + Sync {
     async fn await_quiet(&self, db: Db) -> Result<()>;
     /// The fenced source's head version, position and carried `Live` standing.
     async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &MoveAuthority) -> Result<u64>;
+    /// The move that `db`'s head selects, in whichever pool the head is.
+    async fn selected_move(&self, _db: Db) -> Result<Option<SelectedMove>> { Ok(None) }
+    /// Takes the fence of a move that lost its admission off its source head.
+    async fn release_move_fence(&self, guard: &MoveGuard<'_>) -> Result<()> {
+        Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, format!("{} has no move fence", guard.database())))
+    }
     /// Retires the source copies of a move whose destination has been published.
     async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;

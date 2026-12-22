@@ -24,27 +24,32 @@ pub(crate) struct MoveFence {
     #[serde(rename = "predecessor")]
     pub predecessor_head_version: u64,
     pub cut: SuspensionCut,
+    /// The name differs from the first version's, whose binary would drop the retired move of the standing it carries.
+    #[serde(rename = "carried_standing")]
     pub standing: Standing,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_digest: Option<[u8; 32]>,
 }
 
-impl MoveFence {
-    pub fn id(&self) -> Result<Uuid> {
-        match &self.authority {
-            MoveAuthority::Route(proof) => Ok(proof.destination()),
-            MoveAuthority::PreparedFork(receipt) => {
-                let key = serde_json::to_vec(receipt).map_err(codec)?;
-                let mut digest = Sha256::new();
-                digest.update(b"rtdb/fork-move/v1\0");
-                digest.update(self.database.0.as_bytes());
-                digest.update(key);
-                let bytes: [u8; 32] = digest.finalize().into();
-                let (id, _) = bytes.split_first_chunk::<16>().expect("a SHA-256 digest has 32 bytes");
-                Ok(Uuid::from_bytes(*id))
-            }
+/// The keeper id of the one move of `database` that `authority` admits.
+pub(crate) fn move_id(database: Db, authority: &MoveAuthority) -> Result<Uuid> {
+    match authority {
+        MoveAuthority::Route(proof) => Ok(proof.destination()),
+        MoveAuthority::PreparedFork(receipt) => {
+            let key = serde_json::to_vec(receipt).map_err(codec)?;
+            let mut digest = Sha256::new();
+            digest.update(b"rtdb/fork-move/v1\0");
+            digest.update(database.0.as_bytes());
+            digest.update(key);
+            let bytes: [u8; 32] = digest.finalize().into();
+            let (id, _) = bytes.split_first_chunk::<16>().expect("a SHA-256 digest has 32 bytes");
+            Ok(Uuid::from_bytes(*id))
         }
     }
+}
+
+impl MoveFence {
+    pub fn id(&self) -> Result<Uuid> { move_id(self.database, &self.authority) }
 
     pub fn encode(&self) -> Result<Bytes> {
         serde_json::to_vec(self).map(Bytes::from).map_err(codec)

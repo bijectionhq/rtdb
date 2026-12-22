@@ -325,7 +325,7 @@ async fn logical_census_compares_register_revisions_separately_from_retired_writ
     let fixture = Fixture::new().await;
     let head = fixture.log.head().await.unwrap();
     let next_revision = head.version.0 + 1;
-    let standing = Standing::Live { service: Service::Serving { retired_through: next_revision, resumed: None }, quarantine: None };
+    let standing = Standing::Live { service: Service::Serving { retired_through: next_revision, resumed: None }, quarantine: None, retired_move: None };
     let head = fixture_standing(&fixture.log, head, &standing).await;
     assert_eq!(next_revision, head.version.0);
     assert_docs(fixture.census(head.version).await, &head, 0);
@@ -709,7 +709,7 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     shared_logs.replace_keepers(30_000);
     let mut writer = shared_logs.writer(database, 1).await.unwrap();
     let resumed_head = fixture.log.head().await.unwrap();
-    let serving = Standing::Live { service: Service::Serving { retired_through: scope.writer_epoch, resumed: None }, quarantine: None };
+    let serving = Standing::Live { service: Service::Serving { retired_through: scope.writer_epoch, resumed: None }, quarantine: None, retired_move: None };
     fixture_standing(&fixture.log, resumed_head, &serving).await;
 
     writer.transact(put(3, 3, "after resume")).await.unwrap();

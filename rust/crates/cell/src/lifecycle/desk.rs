@@ -634,6 +634,10 @@ pub enum LifecycleAct {
     Adopt { name: Option<DatabaseName>, db: Db, from_pool: Pool, authority: MoveAuthority },
     /// The source pool's last step of a pool move, once the route names `to_pool`: its name says `Moved{to_pool}`.
     MarkMoved { name: Option<DatabaseName>, db: Db, to_pool: Pool, authority: MoveAuthority },
+    /// Refuses an admitted move at its source, so that no desk can make it any more.
+    RefuseMove { db: Db, to_pool: Pool, authority: MoveAuthority },
+    /// Ends a move that the head still selects although the route released it.
+    SettleMove { name: Option<DatabaseName>, db: Db },
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
     /// Accepts the history bounded by the held batch's `seal` and clears the quarantine.
     ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
@@ -666,6 +670,7 @@ impl LifecycleAct {
             Self::Create { db, .. } | Self::Fork { db, .. } | Self::Attach { db, .. } | Self::Drop { db, .. }
             | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
+            | Self::RefuseMove { db, .. } | Self::SettleMove { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. }
             | Self::Extension { db, .. } => Some(*db),
@@ -688,6 +693,8 @@ impl LifecycleAct {
                 | Self::MovePool { .. }
                 | Self::Adopt { .. }
                 | Self::MarkMoved { .. }
+                | Self::RefuseMove { .. }
+                | Self::SettleMove { .. }
         )
     }
 }
@@ -858,13 +865,37 @@ impl LifecycleDesk {
         }
     }
 
-    pub(crate) async fn move_source_ended_without_moving(&self, pool: &Pool, db: Db, budget: &DispatchBudget) -> Result<bool> {
-        match self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await? {
-            LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| {
-                head.standing.is_quarantined() || head.standing.is_ended()
-            })),
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
+    /// The refusal of an admitted move once its source excludes it for good, or `None` while the move can still be made or
+    /// the source does not answer. Only this refusal lets a desk release the route.
+    pub(crate) async fn refuse_move(
+        &self, pool: &Pool, db: Db, to_pool: &Pool, authority: &MoveAuthority, budget: &DispatchBudget,
+    ) -> Option<LifecycleOutcome> {
+        let act = LifecycleAct::RefuseMove { db, to_pool: to_pool.clone(), authority: authority.clone() };
+        match self.dispatcher.dispatch(pool, act, budget).await {
+            Ok(refused @ LifecycleOutcome::Refused { .. }) => Some(refused),
+            Ok(_) => None,
+            Err(error) => {
+                tracing::debug!(%db, code = %error.code, "The source did not refuse the Move");
+                None
+            }
         }
+    }
+
+    /// Ends a move that `db`'s head still selects although the route released it. The database stays with the pool that
+    /// holds its head, and the route follows.
+    pub(super) async fn settle_leftover_move(
+        &self, pool: &Pool, name: Option<&DatabaseName>, db: Db, budget: &DispatchBudget,
+    ) -> Result<()> {
+        for _ in 0..2 {
+            match self.dispatcher.dispatch(pool, LifecycleAct::SettleMove { name: name.cloned(), db }, budget).await? {
+                LifecycleOutcome::MoveMarked { database, .. } if database == db => return Ok(()),
+                LifecycleOutcome::Moved { database, to_pool, .. } if database == db => {
+                    self.records.route_to_holder(&self.cell, &to_pool, db).await?;
+                }
+                _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the move")),
+            }
+        }
+        Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, format!("{db}'s route changed while its last move was settled")))
     }
 
     pub fn new(

@@ -61,6 +61,22 @@ pub struct RouteMoveAdmission {
     pub(crate) destination: Uuid,
 }
 
+/// A lifecycle move that the route still holds and whose order has no recorded refusal. Its receipt says who ordered it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UnfinishedMove {
+    pub source: RouteRecord,
+    pub to: Pool,
+    pub receipt: ReceiptKey,
+}
+
+/// One page of the route slots that [`ControlRecords::recover_moves_page`] read.
+#[derive(Debug, Default)]
+pub struct MoveRecoveryPage {
+    /// Where the next page starts. `None` ends the scan.
+    pub next: Option<String>,
+    pub unfinished: Vec<UnfinishedMove>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MoveReservation {
     Selected(RouteMoveAdmission),
@@ -71,6 +87,12 @@ impl RouteMoveAdmission {
     pub fn destination_generation(&self) -> RouteGeneration { self.source.generation.next() }
 
     pub fn destination(&self) -> Uuid { self.destination }
+
+    /// Whether `route` is a later placement of the same database. The route slot then released this admission, and an
+    /// admission is never granted twice, so the move can do nothing more.
+    pub(crate) fn outlived_by(&self, route: &RouteRecord) -> bool {
+        route.incarnation == self.source.incarnation && route.generation > self.source.generation
+    }
 }
 
 /// Durable authority carried by a peer move act.
@@ -85,6 +107,10 @@ pub enum MoveAuthority {
 pub enum MovePhase {
     Adopt,
     MarkSource,
+    /// The route released the admission, and the keeper head still selects its move.
+    Outlived,
+    /// The same, and the route names the destination.
+    OutlivedAtDestination,
 }
 
 /// Reopens a move's authority after callers capture the predecessor they will act on.
@@ -133,7 +159,7 @@ impl<'a> MoveGuard<'a> {
             return Err(superseded());
         }
         let authorized = match (self.authority, self.phase, slot.value.state()) {
-            (MoveAuthority::Route(proof), phase, RouteState::Moving { source, to, admission, .. }) => {
+            (MoveAuthority::Route(proof), phase @ (MovePhase::Adopt | MovePhase::MarkSource), RouteState::Moving { source, to, admission, .. }) => {
                 let selected = match (phase, admission) {
                     (MovePhase::Adopt, Admission::DestinationAdmitted { reference }) => Some(*reference),
                     (MovePhase::MarkSource, Admission::Published { destination }) => Some(destination.admitted),
@@ -141,6 +167,12 @@ impl<'a> MoveGuard<'a> {
                 };
                 source.route.stamp() == proof.source && selected == Some(proof.destination)
                     && &source.route.pool == self.from && to == self.to
+            }
+            (MoveAuthority::Route(proof), MovePhase::Outlived, state) => {
+                state.standing_placement().is_some_and(|route| proof.outlived_by(route))
+            }
+            (MoveAuthority::Route(proof), MovePhase::OutlivedAtDestination, RouteState::Routed(placed)) => {
+                proof.outlived_by(&placed.route) && &placed.route.pool == self.to
             }
             (MoveAuthority::PreparedFork(_), MovePhase::Adopt, RouteState::BirthReserved(destination)) => {
                 destination.pool() == self.to
@@ -250,6 +282,14 @@ impl RouteState {
                 => Some(&placed.route),
             Self::Moving { source, .. } => Some(&source.route),
             Self::Vacant | Self::BirthReserved(_) | Self::Replacing { .. } => None,
+        }
+    }
+
+    /// The placement of a database that no lifecycle move or balance move holds. A directory move changes no head.
+    pub(super) fn standing_placement(&self) -> Option<&RouteRecord> {
+        match self {
+            Self::Routed(placed) | Self::Moving { source: placed, relocation: Relocation::DirectoryMove, .. } => Some(&placed.route),
+            _ => None,
         }
     }
 
@@ -711,35 +751,36 @@ impl ControlRecords {
         }
     }
 
-    /// Releases admitted lifecycle Moves whose original receipts have already recorded a loss.
-    pub async fn recover_refused_moves_page(&self, cell: &Cell, after: Option<&str>) -> Result<Option<String>> {
+    /// Releases admitted lifecycle Moves whose original receipts have already recorded a loss, and answers the others that
+    /// have not left their route slot.
+    pub async fn recover_moves_page(&self, cell: &Cell, after: Option<&str>) -> Result<MoveRecoveryPage> {
         let prefix = ControlFamily::Route.prefix(cell.as_str(), &[])?;
         let keys = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
         let next = if keys.len() == SCAN_PAGE { keys.last().cloned() } else { None };
-        stream::iter(&keys).for_each_concurrent(ROUTE_READS, |key| async move {
-            if let Err(error) = self.recover_refused_move(cell, key).await {
-                tracing::warn!(code = %error.code, "Could not release a refused Move reservation");
-            }
-        }).await;
-        Ok(next)
+        let unfinished = stream::iter(keys).map(|key| async move {
+            self.recover_refused_move(cell, &key).await.unwrap_or_else(|error| {
+                tracing::warn!(code = %error.code, "Could not recover a lifecycle Move");
+                None
+            })
+        }).buffer_unordered(ROUTE_READS).filter_map(std::future::ready).collect().await;
+        Ok(MoveRecoveryPage { next, unfinished })
     }
 
-    async fn recover_refused_move(&self, cell: &Cell, key: &str) -> Result<()> {
-        let Some(slot) = self.listed::<RouteSlot>(ControlFamily::Route, key).await? else { return Ok(()) };
-        let RouteState::Moving {
-            source, relocation: Relocation::Lifecycle(retry), admission: Admission::DestinationAdmitted { .. }, ..
-        } = slot.state() else { return Ok(()) };
+    async fn recover_refused_move(&self, cell: &Cell, key: &str) -> Result<Option<UnfinishedMove>> {
+        let Some(slot) = self.listed::<RouteSlot>(ControlFamily::Route, key).await? else { return Ok(None) };
+        let RouteState::Moving { source, to, relocation: Relocation::Lifecycle(retry), admission } = slot.state() else { return Ok(None) };
         let db = source.route.database;
         let from = &source.route.pool;
         if self.route_key(cell, db)?.as_str() != key { return Err(unavailable("Route slot names another database")); }
         let receipt = self.receipt_key(from, retry)?;
-        if self.receipts().read(&receipt).await?.is_some_and(|record| {
+        if matches!(admission, Admission::DestinationAdmitted { .. }) && self.receipts().read(&receipt).await?.is_some_and(|record| {
             record.value.planned == Some(db) && matches!(record.value.outcome,
                 Some(LifecycleOutcome::Refused { code, .. }) if code == crate::errors::MOVE_CONFLICT.name)
         }) {
             self.abort_admitted_move(cell, db, from, &Relocation::Lifecycle(retry.clone())).await?;
+            return Ok(None);
         }
-        Ok(())
+        Ok(Some(UnfinishedMove { source: source.route.clone(), to: to.clone(), receipt: retry.clone() }))
     }
 
     async fn trim_route_journal(&self, cell: &Cell, pool: &Pool, floor: RoutePosition) -> Result<()> {

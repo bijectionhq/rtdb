@@ -73,6 +73,13 @@ impl LifecycleDesk {
         if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to move this database"));
         }
+        if let Some(route) = self.records.read_named_route(&self.cell, name.as_str()).await? {
+            match self.settle_leftover_move(&route.value.pool, Some(&name), route.value.database, budget).await {
+                // A pending restore hides the head. A head has one control, so it selects no move then.
+                Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {}
+                settled => settled?,
+            }
+        }
         let (source, receipt) = match self.records.select_named_move(
             &self.cell, name.as_str(), &destination, caller.principal(),
         ).await? {
@@ -160,6 +167,37 @@ impl LifecycleDesk {
         Ok(outcome)
     }
 
+    /// Finishes a lifecycle move that no client came back for. It acts under the order, principal and request that the
+    /// receipt records, so it authorizes nothing new, and it takes the steps that a retry of that client takes. Every step
+    /// either repeats without effect or is decided by one compare-and-set, so a client may retry at the same time.
+    pub async fn resume_recorded_move(
+        &self, found: &rtdb_cell_records::records::UnfinishedMove, now_millis: i64, budget: &DispatchBudget,
+    ) -> Result<()> {
+        let source = &found.source;
+        let key = self.records.receipt_key(&source.pool, &found.receipt)?;
+        let Some(receipt) = self.records.receipts().read(&key).await?.map(|record| record.value)
+            .filter(|record| record.planned == Some(source.database))
+        else {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "The Move has no receipt"));
+        };
+        let recorded = self.records.binding(&self.cell, source.database).await?.and_then(|binding| binding.birth.name)
+            .map(|name| DatabaseName::parse(&name)).transpose()?;
+        for name in [recorded, None] {
+            let request = LifecycleRequest::MovePool {
+                name: name.clone(), from_pool: source.pool.clone(), to_pool: found.to.clone(), db: source.database,
+                route_generation: source.generation,
+            };
+            let fingerprint = request.fingerprint()?;
+            if fingerprint == receipt.request_fingerprint {
+                return self.settle_pool_move(
+                    name, source.pool.clone(), found.to.clone(), source.database, source.generation, &found.receipt,
+                    now_millis, fingerprint, budget,
+                ).await.map(drop);
+            }
+        }
+        Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "The Move's receipt records another request"))
+    }
+
     async fn resume_expired_pool_move(
         &self, source: &Pool, name: &Option<DatabaseName>, destination: &Pool, database: Db,
         generation: RouteGeneration, receipt: &ReceiptKey, relocation: &Relocation,
@@ -187,15 +225,12 @@ impl LifecycleDesk {
     async fn execute_selected_route_move(
         &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority, budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
-        match self.execute_admitted_pool_move(source, name, database, destination, authority, budget).await {
-            Err(error) if (error.code == STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED
-                || error.code == rtdb_log::errors::HEAD_MOVED || error.is_gone())
-                && self.move_source_ended_without_moving(source, database, budget).await? =>
+        match self.execute_admitted_pool_move(source, name, database, destination.clone(), authority.clone(), budget).await {
+            Err(error) if error.code == STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED
+                || error.code == rtdb_log::errors::HEAD_MOVED || error.code == rtdb_cell_records::errors::MOVE_CONFLICT
+                || error.is_gone() =>
             {
-                Ok(LifecycleOutcome::Refused {
-                    code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
-                    message: format!("{database} ended or was quarantined before the selected Move could adopt its source"),
-                })
+                self.refuse_move(source, database, &destination, &authority, budget).await.ok_or(error)
             }
             outcome => outcome,
         }
@@ -240,6 +275,11 @@ impl LifecycleDesk {
                 Err(error) => return Err(error),
             }
             self.records.release_route_move(&self.cell, pool, db, relocation).await?;
+            return Ok(());
+        }
+        // The slot no longer holds this move. A route that still names the source shows no publication, so the head decides.
+        if self.records.read_route(&self.cell, db).await?.is_some_and(|route| route.value.pool == *pool) {
+            self.settle_leftover_move(pool, name.as_ref(), db, budget).await?;
         }
         Ok(())
     }

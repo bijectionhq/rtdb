@@ -7,6 +7,8 @@ use rtdb_cell_due::due::{Disposition, DueSet};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
 use super::verbs::quarantined_during;
+use crate::lifecycle::move_fence::move_id;
+use crate::lifecycle::succession::{Leftover, MoveRefusal, leftover, move_refusal};
 
 impl LifecycleActs {
     /// Parks the source at a complete checkpoint before the destination pulls its head. A restore that another caller left
@@ -57,6 +59,79 @@ impl LifecycleActs {
                 Ok(LifecycleOutcome::Moved { database: db, to_pool: self.pool.clone(), end_position: lsn })
             }
             SealOutcome::Equivocated(_) => Err(quarantined_during("pool adopt")),
+        }
+    }
+
+    /// Refuses an admitted move for good, or fails while the move can still be made. The desk releases the route only after
+    /// this answers. A quarantine alone is no reason, since an operator can clear it: the head then names the move as
+    /// retired, so a fence that another desk still sends for it finds a newer head, or finds the mark.
+    ///
+    /// The head is read before the route is checked and written at the version read. So a late refusal cannot overwrite the
+    /// mark of a later move: that move's admission released this one, and the check fails.
+    pub async fn refuse_move(&self, db: Db, to_pool: Pool, authority: &MoveAuthority) -> Result<LifecycleOutcome> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        let id = move_id(db, authority)?;
+        let (version, _, standing) = self.heads.read_standing(db).await?;
+        MoveGuard::new(
+            &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::Adopt,
+        ).check().await?;
+        match move_refusal(standing.is_ended(), standing.retired_move(id), standing.is_quarantined()) {
+            MoveRefusal::Refused => {}
+            MoveRefusal::Retire => {
+                let next_standing = standing.step(rtdb_cell_records::standing::StandingEvent::RetireMove { id })
+                    .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+                let mark = SealOp::CommitStanding { expected_version: version, next_standing };
+                if let SealOutcome::Equivocated(_) = self.heads.apply_seal(db, mark).await? {
+                    return Err(quarantined_during("move refusal"));
+                }
+            }
+            MoveRefusal::Stands => {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} can still be made")));
+            }
+        }
+        Ok(LifecycleOutcome::Refused {
+            code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
+            message: format!("{db} ended or was quarantined before the selected Move could adopt its source"),
+        })
+    }
+
+    /// Ends a move that the head still selects although the route released its admission. Without this no writer opens the
+    /// database and no other move takes it. [`LifecycleOutcome::MoveMarked`] answers that no such move is left, and
+    /// [`LifecycleOutcome::Moved`] that the route must first name the pool that holds the head. A move that the route still
+    /// admits is left alone.
+    pub async fn settle_move(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
+        let settled = |to_pool| Ok(LifecycleOutcome::MoveMarked { database: db, to_pool });
+        let Some(selected) = self.heads.selected_move(db).await? else { return settled(self.pool.clone()) };
+        let MoveAuthority::Route(admission) = &selected.authority else { return settled(self.pool.clone()) };
+        let Some(route) = self.records.outlived_placement(&self.cell, db, admission).await? else {
+            return settled(self.pool.clone());
+        };
+        let guard = |phase| MoveGuard::new(
+            &self.records, &self.cell, db, &selected.source, &selected.destination, &selected.authority, phase,
+        );
+        match leftover(selected.step, route.pool == selected.destination) {
+            Leftover::Release => {
+                self.heads.release_move_fence(&guard(MovePhase::Outlived)).await?;
+                settled(selected.source.clone())
+            }
+            Leftover::Route => {
+                if let Some(name) = name {
+                    self.records.bind_adopted_name(name.as_str(), &guard(MovePhase::Outlived)).await?;
+                }
+                Ok(LifecycleOutcome::Moved {
+                    database: db, to_pool: selected.destination.clone(), end_position: selected.end_position,
+                })
+            }
+            Leftover::Finish => {
+                let guard = guard(MovePhase::OutlivedAtDestination);
+                if let Some(name) = name {
+                    self.records.bind_adopted_name(name.as_str(), &guard).await?;
+                    self.records.mark_name_moved(name.as_str(), &guard).await?;
+                }
+                self.heads.retire_moved_dues(&guard).await?;
+                settled(selected.destination.clone())
+            }
         }
     }
 

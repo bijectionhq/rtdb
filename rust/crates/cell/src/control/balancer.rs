@@ -10,11 +10,35 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use rtdb_cell_records::records::{ControlFamily, MoveAuthority, Relocation, RouteGeneration, RouteRecord};
+use rtdb_cell_records::records::{ControlFamily, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
 
 use pressure::{JournalWindow, PoolPressure};
 
 const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
+/// The lifecycle Moves that one control process finishes at a time.
+const RECOVERED_MOVES: usize = 8;
+
+/// The unfinished lifecycle Moves of the scan before this one and of this one so far. A Move that two scans in a row find is
+/// taken up. One scan alone also finds the Moves that a control process is making just now.
+#[derive(Debug, Default)]
+struct WaitingMoves {
+    before: BTreeMap<Db, UnfinishedMove>,
+    now: BTreeMap<Db, UnfinishedMove>,
+}
+
+impl WaitingMoves {
+    /// Takes one page and answers its Moves that the scan before also found. `ended` says that the page is the scan's last.
+    fn observe(&mut self, page: Vec<UnfinishedMove>, ended: bool) -> Vec<UnfinishedMove> {
+        let mut again = Vec::new();
+        for found in page {
+            let db = found.source.database;
+            if self.before.get(&db) == Some(&found) { again.push(found.clone()); }
+            self.now.insert(db, found);
+        }
+        if ended { self.before = std::mem::take(&mut self.now); }
+        again
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,35 +67,55 @@ struct BalanceMove {
 }
 
 impl ControlPlane {
-    /// Active Object driven by published membership and the due time for Move recovery.
+    /// Active Object driven by published membership and the due time for Move recovery. The two run beside each other: a slow
+    /// recovered Move delays no balance step.
     pub async fn run_balancer(&self, cancellation: CancellationToken) {
+        cancellation.run_until_cancelled(async {
+            tokio::select! {
+                () = self.balance_on_membership() => {}
+                () = self.recover_moves() => {}
+            }
+        }).await;
+    }
+
+    async fn balance_on_membership(&self) {
         let mut changes = self.membership().changes();
         let mut journals = BTreeMap::new();
+        loop {
+            if let Err(error) = self.balance_cell(&mut journals).await {
+                tracing::debug!(code = %error.code, "The balance view was unavailable");
+            }
+            if changes.changed().await.is_err() { return; }
+        }
+    }
+
+    /// Releases refused lifecycle Moves and finishes those whose control process stopped, so that no database waits for the
+    /// client that ordered its Move. Every control process does this, and the steps are safe side by side.
+    async fn recover_moves(&self) {
         let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
         recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut after = None;
-        cancellation.run_until_cancelled(async {
-            loop {
-                if let Err(error) = self.balance_cell(&mut journals).await {
-                    tracing::debug!(code = %error.code, "The balance view was unavailable");
+        let mut waiting = WaitingMoves::default();
+        loop {
+            recovery.tick().await;
+            let page = match self.desk.records().recover_moves_page(self.desk.cell(), after.as_deref()).await {
+                Ok(page) => page,
+                Err(error) => {
+                    tracing::warn!(code = %error.code, "Could not scan for unfinished Moves");
+                    continue;
                 }
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = recovery.tick() => {
-                            match self.desk.records().recover_refused_moves_page(self.desk.cell(), after.as_deref()).await {
-                                Ok(next) => after = next,
-                                Err(error) => tracing::warn!(code = %error.code, "Could not scan for refused Moves"),
-                            }
-                        }
-                        change = changes.changed() => {
-                            if change.is_err() { return; }
-                            break;
-                        }
-                    }
+            };
+            let stopped = waiting.observe(page.unfinished, page.next.is_none());
+            after = page.next;
+            stream::iter(stopped).for_each_concurrent(RECOVERED_MOVES, |found| async move {
+                let budget = &DispatchBudget::standard(self.dialer.monotonic());
+                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                match self.desk.resume_recorded_move(&found, now, budget).await {
+                    Ok(()) => tracing::info!(database = %found.source.database, "Finished a Move that its control process left"),
+                    Err(error) => tracing::warn!(database = %found.source.database, code = %error.code, "Could not finish a Move yet"),
                 }
-            }
-        }).await;
+            }).await;
+        }
     }
 
     async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<()> {
@@ -280,14 +324,43 @@ impl ControlPlane {
             }
             Err(error) => return Err(error),
         };
-        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), MoveAuthority::Route(source), budget).await {
+        let authority = MoveAuthority::Route(source);
+        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), authority.clone(), budget).await {
             Ok(LifecycleOutcome::PoolMoved { .. }) => Ok(true),
-            Err(_) if self.desk.move_source_ended_without_moving(&work.from, work.db, budget).await? => {
+            Err(error) => {
+                if self.desk.refuse_move(&work.from, work.db, &work.to, &authority, budget).await.is_none() { return Err(error); }
                 records.abort_admitted_move(cell, work.db, &work.from, &owner).await?;
                 Ok(false)
             }
-            Err(error) => Err(error),
             Ok(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell_records::records::RoutePosition;
+    use rtdb_cell_records::standing::ReceiptKey;
+
+    fn found(db: u128, key: &str) -> UnfinishedMove {
+        UnfinishedMove {
+            source: RouteRecord {
+                pool: Pool::new("a"), database: Db(Uuid::from_u128(db)), incarnation: Uuid::from_u128(9),
+                generation: RouteGeneration::FIRST, position: RoutePosition(1),
+            },
+            to: Pool::new("b"),
+            receipt: ReceiptKey { issued_at_millis: 1, principal: "p".into(), key: key.into() },
+        }
+    }
+
+    #[test]
+    fn only_a_move_that_two_scans_in_a_row_find_is_taken_up() {
+        let mut waiting = WaitingMoves::default();
+        assert!(waiting.observe(vec![found(1, "k")], false).is_empty());
+        assert!(waiting.observe(vec![found(2, "k")], true).is_empty(), "two pages are one scan");
+        assert_eq!(waiting.observe(vec![found(1, "k"), found(2, "later")], true), [found(1, "k")]);
+        assert!(waiting.observe(Vec::new(), true).is_empty());
+        assert!(waiting.observe(vec![found(1, "k")], true).is_empty(), "a scan without it starts the wait again");
     }
 }

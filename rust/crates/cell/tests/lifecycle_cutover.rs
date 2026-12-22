@@ -889,6 +889,7 @@ async fn quarantine_blocks_split_terminal_seal() {
             Standing::Live {
                 service: Default::default(),
                 quarantine: Some(rtdb_cell_records::standing::Quarantine { evidence_digest: [5; 32], verified_through: None }),
+                retired_move: None,
             },
         ),
     );

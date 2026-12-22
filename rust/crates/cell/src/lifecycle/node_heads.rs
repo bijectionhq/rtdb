@@ -401,6 +401,14 @@ impl HeadAuthority for NodeHeads {
         self.heads.prepared_move_version(db, from_pool, authority).await
     }
 
+    async fn selected_move(&self, db: Db) -> Result<Option<super::acts::SelectedMove>> {
+        self.heads.selected_move(db).await
+    }
+
+    async fn release_move_fence(&self, guard: &MoveGuard<'_>) -> Result<()> {
+        self.heads.release_move_fence(guard).await
+    }
+
     async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()> {
         self.seats.retire_moved_dues(guard, &self.pools.of(guard.destination()).await?).await
     }

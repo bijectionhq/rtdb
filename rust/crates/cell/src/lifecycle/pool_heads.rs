@@ -854,6 +854,36 @@ impl PoolHeads {
         Ok(fence.cut.head_version)
     }
 
+    /// The move that `db`'s head selects, in whichever pool the head is.
+    pub(super) async fn selected_move(&self, db: Db) -> Result<Option<super::acts::SelectedMove>> {
+        let log = self.log(db);
+        let observed = match log.observe_head().await {
+            Ok(observed) => observed,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(log_error(error)),
+        };
+        Ok(MoveFence::open(&log, &observed).await?.map(|(fence, step)| super::acts::SelectedMove {
+            source: fence.source, destination: fence.destination, authority: fence.authority, step,
+            end_position: fence.cut.head_position,
+        }))
+    }
+
+    /// Takes the fence of a move that lost its admission off its source head. The head keeps its pool, cut and standing.
+    pub(super) async fn release_move_fence(&self, guard: &rtdb_cell_records::records::MoveGuard<'_>) -> Result<()> {
+        let db = guard.database();
+        let source = self.pools.of(guard.source()).await?.database(db.0);
+        let observed = source.observe_head().await.map_err(log_error)?;
+        let Some((fence, step)) = MoveFence::open(&source, &observed).await? else { return Ok(()) };
+        fence.require_order(guard.source(), guard.destination(), guard.authority())?;
+        if step != MoveStep::Fenced { return Err(head_moved(db, "the destination adopted the move")); }
+        guard.check().await?;
+        let version = observed.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
+            .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+        source.finish_move(&observed, fence.id()?, standing.encode()?).await.map_err(rtdb_log::write_error)?;
+        Ok(())
+    }
+
     pub(super) async fn read_for_attach(&self, db: Db) -> Result<Option<Committed>> {
         use rtdb_cell_records::records::{MoveAuthority, MoveGuard, MovePhase};
         let log = self.log(db);
@@ -1875,6 +1905,7 @@ mod tests {
         let marked = disputed.heads(1).read(db).await.unwrap().unwrap().standing;
         assert!(matches!(marked, Standing::Live {
             service: Service::Serving { retired_through, resumed: None }, quarantine: Some(_),
+            ..
         } if retired_through == version + 2));
 
         Disputed::silence().await;

@@ -3,8 +3,9 @@
 
 use serde::{Deserialize, de::IgnoredAny};
 
-/// The tag of an encoded Standing. An empty control is the default Standing.
-pub const STANDING_TAG: &[u8] = b"rtdb/standing/v1\0";
+/// The tag of an encoded Standing. An empty control is the default Standing. Version 2 names the move that a quarantined head
+/// refused. A binary that knows only version 1 would drop that name when it edits the head, so it must not read one.
+pub const STANDING_TAG: &[u8] = b"rtdb/standing/v2\0";
 
 #[derive(Deserialize)]
 enum Mark {

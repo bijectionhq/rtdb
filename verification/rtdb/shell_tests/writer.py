@@ -762,7 +762,7 @@ class WriterShellTests(ShellCase):
 
     def test_standing_ends_only_by_end_and_keeps_a_suspension_under_its_cas(self):
         shell = "standing"
-        ended = ("let Self::Live { service, quarantine } = self else {\n"
+        ended = ("let Self::Live { service, quarantine, retired_move } = self else {\n"
                  "            let Self::Ended(decision) = self else { unreachable!() };\n"
                  "            return Err(StandingRefusal::Ended(decision.clone()));\n        };")
         erase_cas = "\n                    if expected_head.position != cut.head_position || expected_head.version != cut.head_version {"
@@ -770,8 +770,8 @@ class WriterShellTests(ShellCase):
         release = "if releases_tenancy {\n            self.release_sealed_tenancy(tenancy).await;\n        }"
         for law, original, replacement in (
             ("an ended standing refuses every event with its decision before any event is read", ended,
-             "let (service, quarantine) = match self {\n            Self::Live { service, quarantine } => (service, quarantine),\n"
-             "            Self::Ended(_) => (&Service::Serving { retired_through: 0 }, &None),\n        };"),
+             "let (service, quarantine, retired_move) = match self {\n            Self::Live { service, quarantine, retired_move } => (service, quarantine, retired_move),\n"
+             "            Self::Ended(_) => (&Service::Serving { retired_through: 0 }, &None, &None),\n        };"),
             ("a quarantine blocks a terminal seal",
              "if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. })",
              "if false && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. })"),

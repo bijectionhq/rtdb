@@ -59,7 +59,7 @@ pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
             TerminalDecision::Lost { .. } => FeedEndKind::Lost,
         }),
         Standing::Live { quarantine: Some(_), .. } => FeedStanding::Quarantined,
-        Standing::Live { service, quarantine: None } => match service {
+        Standing::Live { service, quarantine: None, .. } => match service {
             Service::Serving { .. } => FeedStanding::Serving,
             Service::Suspending { .. } | Service::Suspended { .. } => FeedStanding::Suspended,
             Service::Resuming { .. } => FeedStanding::Resuming,

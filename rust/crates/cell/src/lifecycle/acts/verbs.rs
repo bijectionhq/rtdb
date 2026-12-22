@@ -67,6 +67,8 @@ impl LifecycleActs {
             }
             LifecycleAct::MovePool { db, to_pool, authority } => self.move_out(db, to_pool, &authority).await,
             LifecycleAct::Adopt { name, db, from_pool, authority } => self.adopt(db, name.as_ref(), from_pool, &authority).await,
+            LifecycleAct::RefuseMove { db, to_pool, authority } => self.refuse_move(db, to_pool, &authority).await,
+            LifecycleAct::SettleMove { name, db } => self.settle_move(db, name.as_ref()).await,
             LifecycleAct::MarkMoved { name, db, to_pool, authority } => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,

@@ -31,7 +31,10 @@ async fn due_recovery_releases_a_recorded_move_loser_without_a_client_retry() {
     assert!(matches!(records.reserve_route_move(
         &cell, &source, &destination, database, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
     ).await.unwrap(), MoveReservation::Selected(_)));
-    records.recover_refused_moves_page(&cell, None).await.unwrap();
+    let page = records.recover_moves_page(&cell, None).await.unwrap();
+    assert!(page.next.is_none());
+    let source_route = records.read_route(&cell, database).await.unwrap().unwrap().value;
+    assert_eq!(page.unfinished, [UnfinishedMove { source: source_route, to: destination.clone(), receipt: retry.clone() }]);
     assert!(records.holds_move_reservation(&cell, database, &order).await.unwrap());
     assert_eq!(records.retire_route_pool(&cell, &destination).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
 
@@ -40,8 +43,9 @@ async fn due_recovery_releases_a_recorded_move_loser_without_a_client_retry() {
     records.advance_receipt_watermark(&source, retry.issued_at_millis).await.unwrap();
     assert!(records.holds_move_reservation(&cell, database, &order).await.unwrap());
 
-    records.recover_refused_moves_page(&cell, None).await.unwrap();
-    records.recover_refused_moves_page(&cell, None).await.unwrap();
+    for _ in 0..2 {
+        assert!(records.recover_moves_page(&cell, None).await.unwrap().unfinished.is_empty(), "a refused move is released, not resumed");
+    }
     assert!(!records.holds_move_reservation(&cell, database, &order).await.unwrap());
     let route = records.read_route(&cell, database).await.unwrap().unwrap().value;
     assert_eq!((route.pool, route.generation), (source.clone(), RouteGeneration::FIRST.next()));

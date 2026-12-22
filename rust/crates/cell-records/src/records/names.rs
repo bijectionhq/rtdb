@@ -587,6 +587,18 @@ impl ControlRecords {
         })).await
     }
 
+    /// The placement of `db` once the route released `admission`, or `None` while a move is under way there.
+    pub async fn outlived_placement(&self, cell: &Cell, db: Db, admission: &super::RouteMoveAdmission) -> Result<Option<RouteRecord>> {
+        self.transit_route(cell, db, None, |state| {
+            Ok(RouteStep::Done(state.standing_placement().filter(|route| admission.outlived_by(route)).cloned()))
+        }).await
+    }
+
+    /// Routes `db` to the pool whose keeper head holds it, after a move that adopted it lost its admission.
+    pub async fn route_to_holder(&self, cell: &Cell, holder: &Pool, db: Db) -> Result<RouteRecord> {
+        self.move_registered_route(cell, None, holder, db).await
+    }
+
     /// Publishes an admitted move whose keeper result is already durable under its retry key.
     /// The published state still holds the source until its name has been marked moved.
     pub async fn publish_route_move(
@@ -603,7 +615,7 @@ impl ControlRecords {
                         Admission::SourceReserved => return Err(move_conflict(db)),
                     }
                 }
-                // A receipt predates publication, so only this move could have released its own route intent.
+                // Published and released, or refused. The slot alone does not say which: the caller asks the keeper head.
                 _ => RouteStep::Done(None),
             })
         }).await

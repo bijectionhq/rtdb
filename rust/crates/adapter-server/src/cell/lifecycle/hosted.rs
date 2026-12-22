@@ -855,6 +855,7 @@ mod tests {
         let suspended = Standing::Live {
             service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0, fence_sealed: kept.bytes() },
             quarantine: None,
+            retired_move: None,
         };
         let read = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, &suspended, &pool, &cell).unwrap().unwrap();
         let Done::SuspensionRead(SuspensionRead::Suspended(receipt)) = read else {

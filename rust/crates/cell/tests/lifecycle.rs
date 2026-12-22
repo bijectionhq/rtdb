@@ -148,6 +148,234 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
     assert_eq!(y.wake(db).await.expect("wake in B"), Outcome::Writing { db });
 }
 
+/// Two pools with one node each, and a parked database `n` in the first whose move to the second the route admits.
+struct AdmittedMove {
+    registers: DueStore,
+    x: Node<logkeeper::Log>,
+    y: Node<logkeeper::Log>,
+    a: Pool,
+    b: Pool,
+    db: Db,
+    order: rtdb_cell_records::records::Relocation,
+    authority: rtdb_cell_records::records::MoveAuthority,
+}
+
+impl AdmittedMove {
+    async fn new() -> Self {
+        let registers = registers();
+        let storage = Arc::new(FakeStorage::default());
+        let (a, b) = (pool("a"), pool("b"));
+        let logs = ScopedLogs::new();
+        let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
+        let y = logs.node(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2));
+        let db = created(&registers, &x, "n").await;
+        let (order, authority) = admit_move(&registers, x.acts.cell(), &a, &b, db, 1).await;
+        Self { registers, x, y, a, b, db, order, authority }
+    }
+
+    async fn fence(&self) -> Result<LifecycleOutcome> {
+        self.x.acts.act(LifecycleAct::MovePool { db: self.db, to_pool: self.b.clone(), authority: self.authority.clone() }).await
+    }
+
+    async fn adopt(&self) -> Result<LifecycleOutcome> {
+        self.y.acts.act(LifecycleAct::Adopt {
+            name: Some(DatabaseName::parse("n").unwrap()), db: self.db, from_pool: self.a.clone(), authority: self.authority.clone(),
+        }).await
+    }
+
+    async fn refuse(&self) -> Result<LifecycleOutcome> {
+        self.x.acts.act(LifecycleAct::RefuseMove { db: self.db, to_pool: self.b.clone(), authority: self.authority.clone() }).await
+    }
+
+    async fn settle(&self) -> LifecycleOutcome {
+        self.x.acts.act(LifecycleAct::SettleMove { name: Some(DatabaseName::parse("n").unwrap()), db: self.db }).await.unwrap()
+    }
+
+    async fn abort(&self) {
+        self.registers.control_records().abort_admitted_move(self.x.acts.cell(), self.db, &self.a, &self.order).await.unwrap();
+    }
+
+    async fn quarantine(&self) {
+        use rtdb_cell_records::{records::QuarantineEvidenceRecord, standing::Quarantine};
+        let incident = QuarantineEvidenceRecord { database: self.db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
+        let evidence_digest = incident.digest();
+        let records = self.registers.control_records();
+        let at = records.quarantine_evidence_key(self.x.acts.cell(), self.db, &evidence_digest).unwrap();
+        records.quarantine_evidence().create(&at, &incident).await.unwrap();
+        let mark = Quarantine { evidence_digest, verified_through: None };
+        self.x.acts.heads().apply_seal(self.db, rtdb_cell::lifecycle::acts::SealOp::RecordQuarantine { mark }).await.unwrap();
+    }
+
+    /// The operator accepts the disputed history.
+    async fn clear(&self) {
+        let (expected_version, _, standing) = self.x.acts.heads().read_standing(self.db).await.unwrap();
+        let next_standing = standing.step(rtdb_cell_records::standing::StandingEvent::ClearQuarantine).unwrap();
+        self.x.acts.heads().apply_seal(self.db, rtdb_cell::lifecycle::acts::SealOp::CommitStanding { expected_version, next_standing }).await.unwrap();
+    }
+}
+
+async fn admit_move(
+    registers: &DueStore, cell: &rtdb_store::register::Cell, from: &Pool, to: &Pool, db: Db, order: u128,
+) -> (rtdb_cell_records::records::Relocation, rtdb_cell_records::records::MoveAuthority) {
+    use rtdb_cell_records::records::{MoveAdmission, MoveAuthority, MoveReservation, Relocation};
+    let records = registers.control_records();
+    let generation = records.read_route(cell, db).await.unwrap().unwrap().value.generation;
+    let order = Relocation::Balance(uuid::Uuid::from_u128(order));
+    let MoveReservation::Selected(admission) = records.reserve_route_move(
+        cell, from, to, db, generation, &order, MoveAdmission::Order { name: None },
+    ).await.unwrap() else { panic!("expected an admitted move") };
+    (order, MoveAuthority::Route(admission))
+}
+
+/// Desk A judges the quarantined source, the operator clears the quarantine, and desk B sends the same move again before A
+/// releases the route. B finds the refusal on the head, so the route and the head stay in one pool. A later move is free.
+#[tokio::test]
+async fn a_refused_move_is_never_made_after_its_quarantine_is_cleared() {
+    let m = AdmittedMove::new().await;
+    m.quarantine().await;
+    let refused = m.refuse().await.unwrap();
+    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
+    m.clear().await;
+
+    let before = head(&m.x.log, m.db).await;
+    assert_eq!(m.fence().await.unwrap_err().code, rtdb_cell_records::errors::MOVE_CONFLICT);
+    assert!(m.adopt().await.is_err());
+    assert_eq!(head(&m.x.log, m.db).await, before);
+    assert_eq!(m.refuse().await.unwrap(), refused, "a retry of either desk gets the same refusal");
+    m.abort().await;
+    assert!(m.refuse().await.is_err(), "a late refusal cannot touch a head whose route left the move");
+
+    let (_, authority) = admit_move(&m.registers, m.x.acts.cell(), &m.a, &m.b, m.db, 2).await;
+    let next = AdmittedMove { authority, ..m };
+    next.fence().await.unwrap();
+    next.adopt().await.unwrap();
+    assert_eq!(head(&next.x.log, next.db).await.pool, pool_id(&next.b).unwrap());
+}
+
+/// The other orders of the same race: the clearance or the fence comes before the refusal. The move then stands, and the desk
+/// must not release its route.
+#[tokio::test]
+async fn a_move_that_can_still_be_made_is_not_refused() {
+    let cleared = AdmittedMove::new().await;
+    cleared.quarantine().await;
+    cleared.clear().await;
+    assert!(cleared.refuse().await.is_err());
+    cleared.fence().await.unwrap();
+    assert!(cleared.refuse().await.is_err());
+    cleared.adopt().await.unwrap();
+    assert!(cleared.refuse().await.is_err());
+}
+
+/// The state that a release without a refusal left behind: the route names the source, and the head selects the dead move.
+#[tokio::test]
+async fn a_database_whose_move_lost_its_route_stays_with_the_pool_that_holds_its_head() {
+    for adopted in [false, true] {
+        let m = AdmittedMove::new().await;
+        m.fence().await.unwrap();
+        if adopted { m.adopt().await.unwrap(); }
+        assert!(matches!(m.settle().await, LifecycleOutcome::MoveMarked { .. }), "an admitted move is left alone");
+        m.abort().await;
+        for node in [&m.x, &m.y] {
+            assert!(!matches!(node.wake(m.db).await, Ok(Outcome::Writing { .. })), "no writer opens it");
+        }
+
+        let records = m.registers.control_records();
+        let holder = if adopted {
+            assert!(matches!(m.settle().await, LifecycleOutcome::Moved { to_pool, .. } if to_pool == m.b));
+            records.route_to_holder(m.x.acts.cell(), &m.b, m.db).await.unwrap();
+            &m.b
+        } else {
+            &m.a
+        };
+        for _ in 0..2 {
+            assert!(matches!(m.settle().await, LifecycleOutcome::MoveMarked { .. }));
+        }
+        assert_eq!(&records.read_named_route(m.x.acts.cell(), "n").await.unwrap().unwrap().value.pool, holder);
+        assert_eq!(records.name(holder, "n").await.unwrap().and_then(|name| name.value.serving()), Some(m.db));
+        let node = if adopted { &m.y } else { &m.x };
+        assert_eq!(node.wake(m.db).await.unwrap(), Outcome::Writing { db: m.db });
+    }
+}
+
+/// Where the control process stops in [`a_move_whose_control_process_stopped_is_finished_without_its_client`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stop {
+    BeforeAdoption,
+    BeforeReceipt,
+    BeforeMark,
+    Never,
+}
+
+struct StoppingDispatch {
+    source: Arc<LifecycleActs>,
+    destination: Arc<LifecycleActs>,
+    stop: Mutex<Stop>,
+}
+
+#[async_trait::async_trait]
+impl ActDispatcher for StoppingDispatch {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
+        let stop = *self.stop.lock();
+        let stopped = || Err(Anomaly::from_code(rtdb_log::errors::REFUSED_UNAVAILABLE, "the control process stopped"));
+        if matches!((stop, &act), (Stop::BeforeAdoption, LifecycleAct::Adopt { .. }) | (Stop::BeforeMark, LifecycleAct::MarkMoved { .. })) {
+            return stopped();
+        }
+        let adoption = matches!(&act, LifecycleAct::Adopt { .. });
+        let acts = if pool == self.source.pool() { &self.source } else { &self.destination };
+        let outcome = acts.act(act).await?;
+        if stop == Stop::BeforeReceipt && adoption { return stopped(); }
+        Ok(outcome)
+    }
+
+    async fn read(&self, _: &Pool, read: LifecycleRead, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
+        panic!("unexpected read {read:?}");
+    }
+}
+
+/// The client never comes back. The recovery page finds the move and finishes it under the client's order, twice at once
+/// and again later, and the client's own retry gets the same answer.
+#[tokio::test]
+async fn a_move_whose_control_process_stopped_is_finished_without_its_client() {
+    for stop in [Stop::BeforeAdoption, Stop::BeforeReceipt, Stop::BeforeMark] {
+        let registers = registers();
+        let storage = Arc::new(FakeStorage::default());
+        let (a, b) = (pool("a"), pool("b"));
+        let logs = ScopedLogs::new();
+        let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
+        let y = logs.node(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2));
+        let db = created(&registers, &x, "n").await;
+        let records = registers.control_records();
+        for pool in [&a, &b] {
+            records.bind_pool_domain(pool, &rtdb_store::register::Domain::new("one")).await.unwrap();
+        }
+        let dispatch = Arc::new(StoppingDispatch { source: x.acts.clone(), destination: y.acts.clone(), stop: Mutex::new(stop) });
+        let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), x.acts.cell().clone(), records.clone(), HistoryPolicy::default(),
+            30_000, Arc::new(AllowAuthorized), dispatch.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        let caller = CallerScope::Control { principal: "operator".into() };
+        let key = ReceiptKey { issued_at_millis: 1, principal: caller.principal().into(), key: "move".into() };
+        let request = LifecycleRequest::MovePool {
+            name: Some(DatabaseName::parse("n").unwrap()), db, from_pool: a.clone(), to_pool: b.clone(),
+            route_generation: RouteGeneration::FIRST,
+        };
+        assert!(desk.admit(&caller, &key, 1, request.clone()).await.is_err(), "{stop:?}");
+        *dispatch.stop.lock() = Stop::Never;
+
+        let page = records.recover_moves_page(x.acts.cell(), None).await.unwrap();
+        assert!(page.next.is_none());
+        let [found] = page.unfinished.as_slice() else { panic!("{stop:?}: expected one unfinished move, got {:?}", page.unfinished) };
+        assert_eq!((&found.source.pool, &found.to, &found.receipt), (&a, &b, &key));
+        let budget = rtdb_cell_membership::dispatch::DispatchBudget::standard(&rtdb_effects::system::monotonic());
+        desk.resume_recorded_move(found, 2, &budget).await.unwrap();
+        desk.resume_recorded_move(found, 3, &budget).await.unwrap();
+
+        assert!(records.recover_moves_page(x.acts.cell(), None).await.unwrap().unfinished.is_empty());
+        let route = records.read_named_route(x.acts.cell(), "n").await.unwrap().unwrap().value;
+        assert_eq!((&route.pool, route.generation), (&b, RouteGeneration(2)));
+        assert_eq!(y.wake(db).await.unwrap(), Outcome::Writing { db }, "{stop:?}");
+        assert!(matches!(desk.admit(&caller, &key, 4, request).await.unwrap(), LifecycleOutcome::PoolMoved { to_pool, .. } if to_pool == b));
+    }
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 3: forged head certificates are refused before any CAS or adoption
 

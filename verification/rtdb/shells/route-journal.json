@@ -19,7 +19,7 @@
         "rust/crates/cell/src/control/balancer.rs"
       ],
       "require": {
-        "due recovery proceeds independently of client replay or membership changes": "(?s)pub async fn run_balancer\\(.*?_ = recovery\\.tick\\(\\) => \\{\\s*match self\\.desk\\.records\\(\\)\\.recover_refused_moves_page\\("
+        "due recovery proceeds independently of client replay or membership changes": "(?s)pub async fn run_balancer\\(.*?tokio::select! \\{\\s*\\(\\) = self\\.balance_on_membership\\(\\) => \\{\\}\\s*\\(\\) = self\\.recover_moves\\(\\) => \\{\\}\\s*\\}.*?async fn recover_moves\\(&self\\) \\{.*?loop \\{\\s*recovery\\.tick\\(\\)\\.await;\\s*let page = match self\\.desk\\.records\\(\\)\\.recover_moves_page\\(.*?let stopped = waiting\\.observe\\(page\\.unfinished, page\\.next\\.is_none\\(\\)\\);.*?self\\.desk\\.resume_recorded_move\\(&found, now, budget\\)\\.await"
       }
     },
     {
@@ -27,7 +27,7 @@
         "rust/crates/cell-records/src/records/routes.rs"
       ],
       "require": {
-        "due recovery releases only an admitted Move with a matching durable loser receipt": "(?s)async fn recover_refused_move\\(.*?relocation: Relocation::Lifecycle\\(retry\\), admission: Admission::DestinationAdmitted \\{ \\.\\. \\}.*?let receipt = self\\.receipt_key\\(from, retry\\)\\?;.*?record\\.value\\.planned == Some\\(db\\) && matches!\\(record\\.value\\.outcome,\\s*Some\\(LifecycleOutcome::Refused \\{ code, \\.\\. \\}\\) if code == crate::errors::MOVE_CONFLICT\\.name\\).*?\\}\\) \\{\\s*self\\.abort_admitted_move\\(cell, db, from, &Relocation::Lifecycle\\(retry\\.clone\\(\\)\\)\\)\\.await\\?;"
+        "due recovery releases only an admitted Move with a matching durable loser receipt": "(?s)async fn recover_refused_move\\(.*?relocation: Relocation::Lifecycle\\(retry\\), admission \\}.*?let receipt = self\\.receipt_key\\(from, retry\\)\\?;.*?if matches!\\(admission, Admission::DestinationAdmitted \\{ \\.\\. \\}\\) && self\\.receipts\\(\\)\\.read\\(&receipt\\)\\.await\\?\\.is_some_and\\(\\|record\\| \\{\\s*record\\.value\\.planned == Some\\(db\\) && matches!\\(record\\.value\\.outcome,\\s*Some\\(LifecycleOutcome::Refused \\{ code, \\.\\. \\}\\) if code == crate::errors::MOVE_CONFLICT\\.name\\).*?\\}\\) \\{\\s*self\\.abort_admitted_move\\(cell, db, from, &Relocation::Lifecycle\\(retry\\.clone\\(\\)\\)\\)\\.await\\?;\\s*return Ok\\(None\\);"
       }
     },
     {
@@ -95,7 +95,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "a moved source is still eligible for adoption on retry": "head\\.standing\\.is_quarantined\\(\\) \\|\\| head\\.standing\\.is_ended\\(\\)"
+        "a move is lost only once its source refused it, and otherwise stays eligible for a retry": "(?s)async fn refuse_move\\(.*?LifecycleAct::RefuseMove \\{ db, to_pool: to_pool\\.clone\\(\\), authority: authority\\.clone\\(\\) \\};\\s*match self\\.dispatcher\\.dispatch\\(pool, act, budget\\)\\.await \\{\\s*Ok\\(refused @ LifecycleOutcome::Refused \\{ \\.\\. \\}\\) => Some\\(refused\\),\\s*Ok\\(_\\) => None,\\s*Err\\(error\\) => \\{[^{}]*None\\s*\\}"
       }
     },
     {
@@ -104,7 +104,7 @@
       ],
       "require": {
         "source sealing requires completed destination admission": "(?s)match self\\.records\\.reserve_route_move\\(\\s*&self\\.cell, pool, to, database, generation, order,\\s*MoveAdmission::Order.*?\\)\\.await\\? \\{\\s*MoveReservation::Selected\\(selected\\) => \\{\\s*let authority = MoveAuthority::Route\\(selected\\);\\s*match self\\.execute_selected_route_move\\(pool, name_ref\\.clone\\(\\), database, to\\.clone\\(\\), authority, budget\\)\\.await.*?pub\\(crate\\) async fn execute_admitted_pool_move\\(.*?let moved = self\\.dispatcher\\.dispatch\\(\\s*pool, LifecycleAct::MovePool",
-        "a published route is marked at its source before its reservation is released": "(?s)pub\\(crate\\) async fn finish_pool_move.*?if let Some\\(source\\) = self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*let authority = MoveAuthority::Route\\(source\\);\\s*match self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}, budget\\)\\.await \\{\\s*Ok\\(LifecycleOutcome::MoveMarked \\{ database, to_pool: marked \\}\\) if database == db && marked == to_pool => \\{\\}.*?self\\.records\\.release_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\?;",
+        "a published route is marked at its source before its reservation is released": "(?s)pub\\(crate\\) async fn finish_pool_move.*?if let Some\\(source\\) = self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*let authority = MoveAuthority::Route\\(source\\);\\s*match self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}, budget\\)\\.await \\{\\s*Ok\\(LifecycleOutcome::MoveMarked \\{ database, to_pool: marked \\}\\) if database == db && marked == to_pool => \\{\\}.*?self\\.records\\.release_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\?;\\s*return Ok\\(\\(\\)\\);\\s*\\}.*?if self\\.records\\.read_route\\(&self\\.cell, db\\)\\.await\\?\\.is_some_and\\(\\|route\\| route\\.value\\.pool == \\*pool\\) \\{\\s*self\\.settle_leftover_move\\(pool, name\\.as_ref\\(\\), db, budget\\)\\.await\\?;",
         "fork attachment is owned by the original reservation": "if reservation_receipt\\.principal != caller\\.principal\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::ACCESS_DENIED, \"Caller does not own this fork reservation\"\\)\\);\\s+\\}[\\s\\S]*?let binding = ForkPublication \\{[\\s\\S]*?owner: reservation_receipt\\.clone\\(\\),[\\s\\S]*?if prior\\.owner == \\*reservation_receipt && prior\\.name\\.as_deref\\(\\) == route_name && prior\\.audience == \\*audience\\s*&& prior\\.export\\.as_ref\\(\\)",
         "a fork reserves and adopts its destination before publication": "let destination = self\\.records\\.reserve_birth_pool\\(&self\\.cell, placement, child\\)\\.await\\?;[\\s\\S]*?if destination != \\*pool && self\\.records\\.read_route\\(&self\\.cell, child\\)\\.await\\?\\.is_none\\(\\) \\{\\s*let moved = match self\\.execute_admitted_pool_move\\(\\s*pool, None, child, destination\\.clone\\(\\), authority\\.clone\\(\\), budget,\\s*\\)\\.await \\{\\s*Err\\(error\\) if error\\.code == rtdb_cell_records::errors::FORK_DISCARD_SELECTED => \\{[^{}]*self\\.records\\.release_fork_placement\\(&self\\.cell, child, [^;]+\\)\\.await\\?;\\s*return Err\\(error\\);\\s*\\}\\s*moved => moved\\?,\\s*\\};\\s*if !matches!\\(moved, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*return Err\\([^;\\n]+\\);\\s*\\}\\s*\\}\\s*let outcome = self\\.dispatcher\\.dispatch\\(&destination, LifecycleAct::Attach \\{ name, db: child \\}, budget\\)\\.await\\?;"
       }
@@ -211,10 +211,10 @@
       "require": {
         "a class successor inherits the exact work of the prior tenure": "let observed = tenures\\.read\\(&key\\)\\.await\\?;[\\s\\S]*?Membership::resolve_control\\([\\s\\S]*?ControlQuery::Ranked\\(ControlRank::ClassBalance\\(class\\.as_str\\(\\)\\)\\)[\\s\\S]*?member\\.instance\\(\\) == self\\.instance[\\s\\S]*?work: previous\\.as_ref\\(\\)\\.and_then\\(\\|record\\| record\\.value\\.work\\.clone\\(\\)\\),[\\s\\S]*?tenures\\.cas\\(&key, tag, &value\\)",
         "only the exact class tenure orders and advances work": "let Some\\(tag\\) = tenures\\.cas\\(&key, Some\\(&held\\.tag\\), &value\\)\\.await\\?\\.applied\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};[\\s\\S]*?tenures\\.cas\\(&key, Some\\(&work\\.tag\\), &ClassTenure \\{ holder: self\\.instance, work: next \\}\\)",
-        "adoption under its exact route reservation precedes the class publication phase": "if self\\.execute_balance_move\\(&plan\\)\\.await\\? \\{ Some\\(BalanceWork::Publish\\(plan\\)\\) \\} else \\{ None \\}[\\s\\S]*?BalanceWork::Publish\\(plan\\) => \\{\\s+let budget = &DispatchBudget::standard\\(self\\.dialer\\.monotonic\\(\\)\\);\\s+self\\.desk\\.finish_pool_move[\\s\\S]*?let source = match records\\.reserve_route_move\\(\\s*cell, &work\\.from, &work\\.to, work\\.db, work\\.generation, &owner, MoveAdmission::Order \\{ name: None \\},\\s*\\)\\.await \\{\\s*Ok\\(MoveReservation::Selected\\(source\\)\\) => source,[\\s\\S]*?self\\.desk\\.execute_admitted_pool_move\\(&work\\.from, work\\.name\\.clone\\(\\), work\\.db, work\\.to\\.clone\\(\\), MoveAuthority::Route\\(source\\), budget\\)\\.await \\{\\s+Ok\\(LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) => Ok\\(true\\),",
-        "class balancing wakes on membership changes": "let mut changes = self\\.membership\\(\\)\\.changes\\(\\);[\\s\\S]*?self\\.balance_cell\\(&mut journals\\)\\.await[\\s\\S]*?change = changes\\.changed\\(\\) => \\{\\s*if change\\.is_err\\(\\) \\{ return; \\}\\s*break;",
+        "adoption under its exact route reservation precedes the class publication phase": "if self\\.execute_balance_move\\(&plan\\)\\.await\\? \\{ Some\\(BalanceWork::Publish\\(plan\\)\\) \\} else \\{ None \\}[\\s\\S]*?BalanceWork::Publish\\(plan\\) => \\{\\s+let budget = &DispatchBudget::standard\\(self\\.dialer\\.monotonic\\(\\)\\);\\s+self\\.desk\\.finish_pool_move[\\s\\S]*?let source = match records\\.reserve_route_move\\(\\s*cell, &work\\.from, &work\\.to, work\\.db, work\\.generation, &owner, MoveAdmission::Order \\{ name: None \\},\\s*\\)\\.await \\{\\s*Ok\\(MoveReservation::Selected\\(source\\)\\) => source,[\\s\\S]*?self\\.desk\\.execute_admitted_pool_move\\(&work\\.from, work\\.name\\.clone\\(\\), work\\.db, work\\.to\\.clone\\(\\), authority\\.clone\\(\\), budget\\)\\.await \\{\\s+Ok\\(LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) => Ok\\(true\\),",
+        "class balancing wakes on membership changes": "let mut changes = self\\.membership\\(\\)\\.changes\\(\\);[\\s\\S]*?loop \\{\\s*if let Err\\(error\\) = self\\.balance_cell\\(&mut journals\\)\\.await[\\s\\S]*?if changes\\.changed\\(\\)\\.await\\.is_err\\(\\) \\{ return; \\}\\s*\\}",
         "a hot database selects an open destination with spare headroom in the domain": "async fn find_pressure_work\\([\\s\\S]*?records\\.require_open_route_pool\\(cell, pool\\)\\.await[\\s\\S]*?if route\\.value\\.pool != \\*source \\{ continue; \\}[\\s\\S]*?pool != source && candidate_domain == domain && pressure\\[pool\\]\\.accepts\\(source_load, database\\)",
-        "a failed class move releases admission only after a different terminal seal": "Err\\(_\\) if self\\.desk\\.move_source_ended_without_moving\\(&work\\.from, work\\.db, budget\\)\\.await\\? => \\{\\s+records\\.abort_admitted_move\\(cell, work\\.db, &work\\.from, &owner\\)\\.await\\?;"
+        "a failed class move releases admission only after its source refused the move": "Err\\(error\\) => \\{\\s*if self\\.desk\\.refuse_move\\(&work\\.from, work\\.db, &work\\.to, &authority, budget\\)\\.await\\.is_none\\(\\) \\{ return Err\\(error\\); \\}\\s*records\\.abort_admitted_move\\(cell, work\\.db, &work\\.from, &owner\\)\\.await\\?;"
       }
     },
     {
@@ -258,7 +258,7 @@
         "rust/crates/cell-records/src/records/routes.rs"
       ],
       "require": {
-        "A peer can act only for its selected source stamp, pools and phase": "(?s)MoveAuthority::Route\\(proof\\), phase, RouteState::Moving \\{ source, to, admission, \\.\\. \\}.*?\\(MovePhase::Adopt, Admission::DestinationAdmitted \\{ reference \\}\\) => Some\\(\\*reference\\),\\s*\\(MovePhase::MarkSource, Admission::Published \\{ destination \\}\\) => Some\\(destination\\.admitted\\),\\s*_ => None,\\s*\\};\\s*source\\.route\\.stamp\\(\\) == proof\\.source && selected == Some\\(proof\\.destination\\)\\s*&& &source\\.route\\.pool == self\\.from && to == self\\.to"
+        "A peer can act only for its selected source stamp, pools and phase": "(?s)MoveAuthority::Route\\(proof\\), phase @ \\(MovePhase::Adopt \\| MovePhase::MarkSource\\), RouteState::Moving \\{ source, to, admission, \\.\\. \\}.*?\\(MovePhase::Adopt, Admission::DestinationAdmitted \\{ reference \\}\\) => Some\\(\\*reference\\),\\s*\\(MovePhase::MarkSource, Admission::Published \\{ destination \\}\\) => Some\\(destination\\.admitted\\),\\s*_ => None,\\s*\\};\\s*source\\.route\\.stamp\\(\\) == proof\\.source && selected == Some\\(proof\\.destination\\)\\s*&& &source\\.route\\.pool == self\\.from && to == self\\.to"
       }
     },
     {
@@ -283,7 +283,7 @@
       ],
       "require": {
         "the route reservation releases a terminal loser after receipt settlement": "(?s)let settlement = self\\.with_receipt\\(.*?let outcome = match settlement.*?else if matches!\\(outcome, LifecycleOutcome::Refused \\{ \\.\\. \\}\\) \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, database, pool, order\\)\\.await\\?;",
-        "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED\\s*\\|\\| error\\.code == rtdb_log::errors::HEAD_MOVED \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database, budget\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
+        "a move dispatch failure becomes a loser only on a refusal by its source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if error\\.code == STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED\\s*\\|\\| error\\.code == rtdb_log::errors::HEAD_MOVED \\|\\| error\\.code == rtdb_cell_records::errors::MOVE_CONFLICT\\s*\\|\\| error\\.is_gone\\(\\) =>\\s*\\{\\s*self\\.refuse_move\\(source, database, &destination, &authority, budget\\)\\.await\\.ok_or\\(error\\)\\s*\\}\\s*outcome => outcome,"
       }
     },
     {
@@ -292,6 +292,22 @@
       ],
       "require": {
         "placement weighs only current enumerated coverage and refuses to certify an unknown shortfall": "fn placement_capacity\\(&self, now: Millis\\) -> PlacementCapacity \\{\\s*if now >= self\\.refresh_by_millis \\{ return PlacementCapacity::Unknown; \\}\\s*let CensusCoverage::Enumerated\\(unreadable\\) = self\\.coverage else \\{ return PlacementCapacity::Unknown; \\};[\\s\\S]*?let saturated_bound = available_nodes \\+ unreadable as f64;[\\s\\S]*?self\\.free_node_capacity >= saturated_bound \\* ADMISSION_FREE_SHARE[\\s\\S]*?else if unreadable == 0 \\{\\s*PlacementCapacity::Insufficient\\s*\\} else \\{\\s*PlacementCapacity::Unknown"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
+      ],
+      "require": {
+        "a fence of a refused move never takes the head": "(?s)let standing = Standing::read_live\\(&log, &observed\\.head\\)\\.await\\?;\\s*standing\\.require_unquarantined\\(db\\)\\?;.*?if standing\\.retired_move\\(crate::lifecycle::move_fence::move_id\\(db, &authority\\)\\?\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::MOVE_CONFLICT"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/movement.rs"
+      ],
+      "require": {
+        "a source refuses a move over the head it read before it checked the route": "(?s)async fn refuse_move\\(.*?let \\(version, _, standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*MoveGuard::new\\(\\s*&self\\.records, &self\\.cell, db, &self\\.pool, &to_pool, authority, MovePhase::Adopt,\\s*\\)\\.check\\(\\)\\.await\\?;\\s*match move_refusal\\(standing\\.is_ended\\(\\), standing\\.retired_move\\(id\\), standing\\.is_quarantined\\(\\)\\).*?SealOp::CommitStanding \\{ expected_version: version, next_standing \\}"
       }
     }
   ],
