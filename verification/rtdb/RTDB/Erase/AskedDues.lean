@@ -110,7 +110,7 @@ theorem done_means_armed_or_not_owed (entitled here : Bool) (owed : Nat → Owed
     | due time => exact Or.inr (by cases held : q work <;> simp [serve, both.1, both.2, state, arm, held])
     | nothing => exact Or.inl rfl
     | unknown => simp [serve, both.1, both.2, state] at done
-  · rw [serve, if_neg right] at done
+  · rw [serve, ite_eq_right right] at done
     exact absurd done (by simp)
 
 /-- A request that arrives where the database is not changes nothing and is refused. -/

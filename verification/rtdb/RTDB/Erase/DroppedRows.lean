@@ -57,10 +57,10 @@ theorem newest_mem {p : Definition → Bool} {history : List Definition} {d : De
   | cons first rest ih =>
     simp only [newest] at found
     by_cases taken : p first = true
-    · rw [if_pos taken] at found
+    · rw [ite_eq_left taken] at found
       cases found
       exact List.mem_cons.mpr (Or.inl rfl)
-    · rw [if_neg taken] at found
+    · rw [ite_eq_right taken] at found
       exact List.mem_cons_of_mem _ (ih found)
 
 /-- A read at or after the horizon resolves to the definition in force there, or to a newer one. -/
@@ -74,17 +74,17 @@ theorem no_read_resolves_below {history : List Definition} (ordered : Ordered hi
     simp only [atHorizon, newest] at before
     simp only [inForce, newest] at read
     by_cases old : first.time < horizon
-    · rw [if_pos (decide_eq_true old)] at before
-      rw [if_pos (decide_eq_true (show first.time ≤ t by omega))] at read
+    · rw [ite_eq_left (decide_eq_true old)] at before
+      rw [ite_eq_left (decide_eq_true (show first.time ≤ t by omega))] at read
       cases before
       cases read
       exact Nat.le_refl _
-    · rw [if_neg (by simpa using old)] at before
+    · rw [ite_eq_right (by simpa using old)] at before
       by_cases shown : first.time ≤ t
-      · rw [if_pos (decide_eq_true shown)] at read
+      · rw [ite_eq_left (decide_eq_true shown)] at read
         cases read
         exact parts.1 held (newest_mem before)
-      · rw [if_neg (by simpa using shown)] at read
+      · rw [ite_eq_right (by simpa using shown)] at read
         exact ih parts.2 before read
 
 /-- **A dead row is never shown.** A row below the generation in force at the horizon is in no answer from there on. -/
@@ -101,7 +101,7 @@ theorem a_dropped_table_shows_nothing {last : Definition} {rest : List Definitio
     ¬ Shows (last :: rest) t version := by
   rintro ⟨seen, read, live, _⟩
   simp only [inForce, newest] at read
-  rw [if_pos (decide_eq_true (show last.time ≤ t by omega))] at read
+  rw [ite_eq_left (decide_eq_true (show last.time ≤ t by omega))] at read
   cases read
   rw [gone] at live
   cases live
@@ -116,17 +116,17 @@ theorem the_bound_rises_with_the_horizon {history : List Definition} (ordered : 
     have parts := List.pairwise_cons.mp ordered
     simp only [atHorizon, newest] at one other
     by_cases old : top.time < early
-    · rw [if_pos (decide_eq_true old)] at one
-      rw [if_pos (decide_eq_true (show top.time < later by omega))] at other
+    · rw [ite_eq_left (decide_eq_true old)] at one
+      rw [ite_eq_left (decide_eq_true (show top.time < later by omega))] at other
       cases one
       cases other
       exact Nat.le_refl _
-    · rw [if_neg (by simpa using old)] at one
+    · rw [ite_eq_right (by simpa using old)] at one
       by_cases past : top.time < later
-      · rw [if_pos (decide_eq_true past)] at other
+      · rw [ite_eq_left (decide_eq_true past)] at other
         cases other
         exact parts.1 first (newest_mem one)
-      · rw [if_neg (by simpa using past)] at other
+      · rw [ite_eq_right (by simpa using past)] at other
         exact ih parts.2 one other
 
 /-- An erase written at `erase` covers only rows of lower versions, so one below the bound covers no row that stays. -/

@@ -73,13 +73,13 @@ theorem a_refreshed_ledger_holds_every_counted_entry {ledger held listing : List
   unfold refresh
   cases enough : alreadyHolds newest mark retired with
   | true =>
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     have passed : mayPass newest mark = true := by
       unfold alreadyHolds at enough
       exact (Bool.and_eq_true_iff.mp enough).1
     exact holds e member (reached_through passed counted)
   | false =>
-    rw [if_neg Bool.false_ne_true]
+    rw [ite_eq_right Bool.false_ne_true]
     cases reached : reachesTo newest e.position with
     | true => exact List.mem_append_left _ (holds e member reached)
     | false =>

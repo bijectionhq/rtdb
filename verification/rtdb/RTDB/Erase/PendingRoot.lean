@@ -131,14 +131,14 @@ theorem write_keeps {s : State} (kept : Told s) (f : Nat) (masked : Bool) (fresh
     intro r g judged named
     have old : s.names r g = true := named
     show (if g = f then !masked else s.dirty g) = false
-    rw [if_neg (ne_of_fresh fresh old)]
+    rw [ite_eq_right (ne_of_fresh fresh old)]
     exact kept.clean r g judged old
   settled := kept.settled
   told := by
     intro passed r g named dirty
     have old : s.names r g = true := named
     have was : (if g = f then !masked else s.dirty g) = true := dirty
-    rw [if_neg (ne_of_fresh fresh old)] at was
+    rw [ite_eq_right (ne_of_fresh fresh old)] at was
     exact kept.told passed r g old was
 
 theorem register_keeps {s : State} (kept : Told s) (r : Nat) (carried : Nat → Bool) (unnamed : ∀ f, s.names r f = false)
@@ -152,7 +152,7 @@ theorem register_keeps {s : State} (kept : Told s) (r : Nat) (carried : Nat → 
       rw [same] at was
       exact both was unjudged
     have old : (if q = r then (s.loose f || carried f) else s.names q f) = true := named
-    rw [if_neg other] at old
+    rw [ite_eq_right other] at old
     exact kept.clean q f was old
   settled := by
     intro q covered
@@ -170,7 +170,7 @@ theorem register_keeps {s : State} (kept : Told s) (r : Nat) (carried : Nat → 
       show (q == r || s.pending q) = true
       simp [same]
     · have old : (if q = r then (s.loose f || carried f) else s.names q f) = true := named
-      rw [if_neg same] at old
+      rw [ite_eq_right same] at old
       rcases kept.told passed q f old dirty with waits | ⟨o, below, owed, unread, holds⟩
       · refine Or.inl ?_
         show (q == r || s.pending q) = true
@@ -181,7 +181,7 @@ theorem register_keeps {s : State} (kept : Told s) (r : Nat) (carried : Nat → 
           rw [equal] at holds
           exact both holds (unnamed f)
         show (if o = r then (s.loose f || carried f) else s.names o f) = true
-        rw [if_neg other]
+        rw [ite_eq_right other]
         exact holds
 
 theorem pass_keeps {s : State} (kept : Told s) : Told s.pass where

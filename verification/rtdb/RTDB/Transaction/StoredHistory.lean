@@ -134,9 +134,9 @@ def Unreached (stored : Stored) : Prop :=
 theorem an_unreached_version_is_untouched {clock : Int} {stored : Stored} (still : Unreached stored)
     (kept : gone stored = false) : Untouched (past clock stored) := by
   by_cases erases : stored.kind = .erase
-  · have whole : (past clock stored).left = .whole := if_pos erases
+  · have whole : (past clock stored).left = .whole := ite_eq_left erases
     exact ⟨by rw [whole]; decide, fun _ => whole⟩
-  · have left : (past clock stored).left = stored.masks.now := if_neg erases
+  · have left : (past clock stored).left = stored.masks.now := ite_eq_right erases
     have same : stored.masks.now = stored.masks.basis := still.2.resolve_left erases
     refine ⟨fun nothing => ?_, fun puts => ?_⟩
     · rw [left] at nothing
@@ -231,19 +231,19 @@ theorem every_mask_is_explained (old : Version V → Left) (f : Nat → Rec) (k 
     rw [before, joined_assoc]
     congr 1
     by_cases none_ : means.takes (f (basis + m + 1)) k v = .whole
-    · have same : later means f k basis (m + 1) v = later means f k basis m v := if_pos none_
+    · have same : later means f k basis (m + 1) v = later means f k basis m v := ite_eq_left none_
       rw [same, none_, joined_whole]
     · cases first : later means f k basis m v with
       | none =>
         have now : later means f k basis (m + 1) v = some ⟨means.takes (f (basis + m + 1)) k v, basis + m + 1⟩ := by
-          simp only [later, if_neg none_, first]
+          simp only [later, ite_eq_right none_, first]
         rw [now]
         show joined .whole (means.takes (f (basis + m + 1)) k v) = means.takes (f (basis + m + 1)) k v
         cases means.takes (f (basis + m + 1)) k v <;> decide
       | some hidden =>
         have now : later means f k basis (m + 1) v =
             some ⟨joined hidden.left (means.takes (f (basis + m + 1)) k v), hidden.at_⟩ := by
-          simp only [later, if_neg none_, first]
+          simp only [later, ite_eq_right none_, first]
         rw [now]
         rfl
 
@@ -290,7 +290,7 @@ theorem an_unposted_row_is_untouched {row : R → K} {entry : R → Nat → K} {
       · exact written p above (by omega) write member key
     · have whole : means.takes (f (basis + m + 1)) (row r) v = .whole :=
         Decidable.byContradiction fun taken => quiet (here.taken r v taken)
-      refine ⟨(if_pos whole : later means f (row r) basis (m + 1) v = _).trans (same v).1, ?_⟩
+      refine ⟨(ite_eq_left whole : later means f (row r) basis (m + 1) v = _).trans (same v).1, ?_⟩
       show joined (slot means old f (row r) (basis + m) v) (means.takes (f (basis + m + 1)) (row r) v) = _
       rw [whole, joined_whole]
       exact (same v).2
@@ -364,7 +364,7 @@ theorem an_entry_is_read [DecidableEq K] {entry : R → Nat → K} {f : Nat → 
       have defines : first.defines 0 = true := by simp [Version.defines, low, high]
       refine ⟨first, ?_, puts⟩
       show (if first.defines 0 = true then some first else show_ rest 0) = some first
-      exact if_pos defines
+      exact ite_eq_left defines
   obtain ⟨v, newest, puts⟩ := found
   refine ⟨v, ?_⟩
   obtain ⟨low, _, same⟩ := store.reads
@@ -455,7 +455,7 @@ theorem an_unnamed_row_is_untouched [DecidableEq K] {row : R → K} {entry : R �
     obtain ⟨write, mine, key, _⟩ := wrote own
     exact written p above within write mine key
   subst is
-  exact ⟨if_pos low, Or.inr (same v).2⟩
+  exact ⟨ite_eq_left low, Or.inr (same v).2⟩
 
 /-- **The sources of a guard's evidence**, from one contract of a batch, the induction over the log, and the reads of the
 predecessor. `handed` is the contract of `changed_slices`: each slice that it answers goes to the judge at its change. -/

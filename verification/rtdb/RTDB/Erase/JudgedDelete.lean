@@ -238,7 +238,7 @@ theorem holds_step {rules : Rules} (sound : rules.Sound) {s t : State} (h : Hold
         | inl yes => exact yes
         | inr once => rw [safe.1] at once; exact absurd once (by decide)
       unfold Rules.remove
-      exact if_pos ⟨compares, safe.2⟩
+      exact ite_eq_left ⟨compares, safe.2⟩
     have less : ∀ left, rules.remove (s.stored name) write = some left → s.stored name = some left := by
       intro left held
       unfold Rules.remove at held
@@ -285,7 +285,7 @@ theorem a_landing_removes_only_what_was_judged {rules : Rules} (compares : rules
     (write : Nat) (changed : rules.remove held write ≠ held) : held = some write := by
   by_cases same : held = some write
   · exact same
-  · exact absurd (if_pos ⟨compares, same⟩) changed
+  · exact absurd (ite_eq_left ⟨compares, same⟩) changed
 
 /-! ## Controls -/
 
