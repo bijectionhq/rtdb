@@ -114,10 +114,14 @@ def main():
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--logkeeper-objects", type=Path, help="include dependency areas using this local Git object store")
+    parser.add_argument("--profile", nargs="?", const="", metavar="FUNCTION",
+                        help="explain what the named areas' baselines spend Z3 on: FUNCTION, or the costliest functions")
     parser.add_argument("--no-cache", action="store_true", help="bypass S3 proof cache reads and writes")
     args = parser.parse_args()
     if args.no_cache:
         os.environ["BIJECTION_PROOF_CACHE_DISABLE"] = "1"
+    if args.profile is not None and not args.areas:
+        parser.error("--profile needs an area before it, as in `run_area.py codec --profile`")
     available = manifests(args.logkeeper_objects is not None)
     selected = set(args.areas)
     if missing := selected - available.keys():
@@ -170,8 +174,12 @@ def main():
 
             options = SimpleNamespace(
                 verus=env["RTDB_VERUS"], evidence=evidence,
-                verus_command=in_slot, verus_env=env, verus_wait=wait_for_disk,
+                verus_command=in_slot, verus_env=env, verus_wait=wait_for_disk, profile=args.profile,
+                verus_slot=lambda command: guarded(command, env, heavy=True),
             )
+            if args.profile is not None:
+                run.verify_verus(options, scratch, areas=selected, dependencies=dependencies)
+                return 0
             area_keys = {}
             uncached = set()
             for name in sorted(selected):

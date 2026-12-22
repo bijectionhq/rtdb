@@ -26,6 +26,7 @@ import tempfile
 if sys.version_info < (3, 11):
     raise SystemExit("verification/run.py requires Python 3.11 or newer")
 
+import blame
 from native_cases import CASES as NATIVE_CASES
 
 
@@ -160,6 +161,19 @@ def run_verus_in_slot(command):
             return VERUS_TIMEOUT_STATUS
 
 
+def explain(args, command, directory, case, *, timed_out=False, function=None):
+    """What the case spends Z3 on, from a replay that runs in a build slot when the cases do."""
+    program = [sys.executable, str(Path(blame.__file__).resolve()),
+               *(f"--log={args.evidence / f'{case}.{stream}'}" for stream in ("stdout", "stderr")),
+               *(["--timed-out"] if timed_out else []), *([f"--function={function}"] if function else []),
+               "--", *command]
+    if slot := getattr(args, "verus_slot", None):
+        program = slot(program)
+    result = run_case_with_timeout(program, directory, args.evidence, f"{case}-blame",
+                                   getattr(args, "verus_env", None), None)
+    return "\n" + (result.stdout or f"Z3 blame: replay failed: {result.stderr[-500:]}").rstrip()
+
+
 def logkeeper_sources(config):
     """Only direct modules from the pinned law and contract crates can be mounted."""
     paths = config.get("logkeeper_sources")
@@ -173,6 +187,7 @@ def logkeeper_sources(config):
 
 def verify_verus(args, scratch, areas=None, required_functions=None, dependencies=None):
     dependencies = dependencies or {}
+    profile = getattr(args, "profile", None)
     for manifest in sorted([*(ROOT / "verification/verus").glob("*/area.json"), *dependencies]):
         area = manifest.parent.relative_to(ROOT)
         if areas is not None and area.name not in areas:
@@ -206,7 +221,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                 if Path(leaf["model"]) not in paths:
                     raise ValueError(f"{area.name}: foreign contract {name} is absent from the harness")
             (args.evidence / f"{area.name}-foreign-contracts.json").write_text(json.dumps(selected, indent=2) + "\n")
-        for name, control in {"baseline": None, **config["controls"]}.items():
+        for name, control in {"baseline": None, **({} if profile is not None else config["controls"])}.items():
             case = f"{area.name}-{name}"
             directory = scratch / case
             for path, data in sources.items():
@@ -226,12 +241,17 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
             env = getattr(args, "verus_env", None)
             if wrap := getattr(args, "verus_command", None):
                 args.verus_wait()
-                command = wrap(command)
-                output = run_case_with_timeout(command, directory, args.evidence, case, env, None)
+                output = run_case_with_timeout(wrap(command), directory, args.evidence, case, env, None)
                 if output.returncode == VERUS_TIMEOUT_STATUS:
-                    raise TimeoutError(f"{case} Verus launcher timed out after {VERUS_TIMEOUT_SECONDS} seconds in a build slot")
+                    raise TimeoutError(f"{case} Verus launcher timed out after {VERUS_TIMEOUT_SECONDS} seconds in a build slot"
+                                       + explain(args, command, directory, case, timed_out=True))
             else:
-                output = run_case(command, directory, args.evidence, case, env)
+                try:
+                    output = run_case(command, directory, args.evidence, case, env)
+                except TimeoutError as error:
+                    raise TimeoutError(f"{error}{explain(args, command, directory, case, timed_out=True)}") from error
+            if profile is not None:
+                print(f"{case}:{explain(args, command, directory, case, function=profile)}", flush=True)
             report = json.loads(output.stdout)
             result = report["verification-results"]
             expected = sorted({
@@ -246,7 +266,9 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                 or result["errors"] != len(expected_failed_functions)
                 or observed != expected
             ):
-                raise ValueError(f"{case}: {result}, observed {observed}, expected {expected}")
+                ran_out = profile is None and blame.exhausted(output.stderr)
+                raise ValueError(f"{case}: {result}, observed {observed}, expected {expected}"
+                                 + (explain(args, command, directory, case) if ran_out else ""))
             if required:
                 require_verified_functions(report, required, case)
                 print(f"{case}: all required functions verified")
@@ -254,6 +276,8 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                 print(f"{case}: verifier passed, named coverage pending registration")
             else:
                 print(f"{case}: expected diagnostics matched")
+        if profile is not None:
+            continue
         # Only complete suites have an area record. A copied file is not solver coverage.
         (args.evidence / f"{area.name}-inputs.json").write_text(json.dumps({
             "manifest": hashlib.sha256(manifest_bytes).hexdigest(),
@@ -317,6 +341,9 @@ def verus_coverage_selftest():
                     self.verify_area({**manifest, "logkeeper_sources": invalid}, [], pinned={})
             with self.assertRaisesRegex(ValueError, "required functions lack solver evidence"):
                 self.verify_area(manifest, [], pinned={"law/src/lease.rs": b"pub fn grant() {}"})
+
+        def test_the_solver_profiler_reads_traces_and_names_functions(self):
+            blame.selftest()
 
         def test_caller_is_context_only_and_baseline_cannot_be_shadowed(self):
             self.verify_area({"caller_sources": ["caller.rs"]}, [])
