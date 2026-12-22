@@ -150,6 +150,9 @@ The resident fold reports `PageSpaceExhausted`, which loaded replay propagates a
 The [catalog page walk](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) holds one stack of pending references with their traversal roles.
 The root is emitted first, followed by terminal references, the census subtree and tables in registry order.
 Each table contributes its own reference before any leaves.
+A census task carries the number of row key bytes left, starting at 32.
+Every branch consumes one byte, even when it points into an inherited space.
+A branch at depth 32 fails publication, installation and streaming before the child is visited.
 The full walk schedules every direct child slot in the publication graph.
 The file-index walk skips sketch slots while retaining every other reference, including a page that appears in both roles.
 Readers refuse retired placed variants of format 27, format 28 and format 29 before using their graph.

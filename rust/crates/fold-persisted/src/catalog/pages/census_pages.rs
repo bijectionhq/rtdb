@@ -15,10 +15,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::census::{CensusFold, CensusSummary, Row, RowId};
-use super::{PageRef, PageStore, corrupt, decode, delta_page, encode, hex, root::RootImage, sha256};
+use super::{PageRef, PageStore, corrupt, decode, delta_page, encode, hex, root::RootImage, sha256, walk};
 
 const LEAF_ROWS: usize = 64;
-const KEY_BYTES: usize = 32;
+const KEY_BYTES: usize = walk::KEY_BYTES as usize;
 const SNAPSHOT_FORMAT: u32 = 3;
 
 #[derive(Clone, Debug, Default)]
@@ -105,14 +105,16 @@ impl CensusPages {
     pub(super) fn life_edges(
         page: PageRef, pages: &BTreeMap<ObjectName, &Bytes>, edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
     ) -> Result<()> {
-        let mut pending = vec![page];
-        while let Some(page) = pending.pop() {
+        let mut pending = vec![(walk::Task::Census(walk::KEY_BYTES), page)];
+        while let Some((task, page)) = pending.pop() {
             let Some(node): Option<CensusPage> = delta_page(pages, page)? else { continue; };
             let children = node.children(page)?;
             if edges.insert(page.name, children.iter().map(|&(_, page)| page.edge()).collect()).is_some() {
                 return Err(corrupt("The census continuation repeats a page"));
             }
-            pending.extend(children.into_iter().map(|(_, page)| page));
+            if !walk::descend(&mut pending, &children, task) {
+                return Err(corrupt("A census branch exceeds the row key width"));
+            }
         }
         Ok(())
     }

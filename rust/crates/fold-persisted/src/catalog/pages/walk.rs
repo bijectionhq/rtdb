@@ -15,16 +15,40 @@ pub(super) struct TopDependencies<P> {
     pub(super) tables: Vec<P>,
 }
 
+/// One branch byte for each byte of a census row key.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const KEY_BYTES: u8 = 32;
+
 #[derive(Clone, Copy)]
 pub(super) enum Task {
     Top,
     Table,
-    Census,
+    Census(u8),
     Page,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    pub(super) open spec fn child(parent: Task) -> Task {
+        match parent {
+            Task::Census(left) => Task::Census(if left > 0 { (left - 1) as u8 } else { 0 }),
+            _ => Task::Page,
+        }
+    }
+
+    pub(super) open spec fn accepted(parent: Task, count: int) -> bool {
+        count == 0 || parent == Task::Table || (parent matches Task::Census(left) && left > 0)
+    }
+
+    pub(super) open spec fn rank(task: Task) -> int {
+        match task {
+            Task::Top => 34,
+            Task::Census(left) => left + 1,
+            Task::Table => 1,
+            Task::Page => 0,
+        }
+    }
+
     pub(super) open spec fn single<P>(page: Option<P>) -> Seq<P> {
         match page { Some(p) => seq![p], None => Seq::empty() }
     }
@@ -45,7 +69,7 @@ verus! {
         }
 
         pub(super) open spec fn pending(&self, sketches: bool) -> Seq<(Task, P)> {
-            jobs(Task::Table, self.tables@.reverse()) + jobs(Task::Census, single(self.census))
+            jobs(Task::Table, self.tables@.reverse()) + jobs(Task::Census(KEY_BYTES), single(self.census))
                 + jobs(Task::Page, self.leaves(sketches))
         }
     }
@@ -118,7 +142,7 @@ impl<P: Copy> TopDependencies<P> {
             #[cfg(verus_keep_ghost)]
             proof! { assert(out@ =~= jobs(Task::Table, self.tables@.skip(i as int).reverse())); }
         }
-        if let Some(page) = self.census { out.push((Task::Census, page)); }
+        if let Some(page) = self.census { out.push((Task::Census(KEY_BYTES), page)); }
         leaves(&mut out, &self.meta);
         if let Some(page) = self.schema { out.push((Task::Page, page)); }
         if let Some(page) = self.stats { out.push((Task::Page, page)); }
@@ -129,14 +153,23 @@ impl<P: Copy> TopDependencies<P> {
     }
 }
 
-/// A census entry points to another census node. A table points to a
-/// terminal leaf. In both cases the directory's keys stay on the page.
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    ensures final(todo)@ == old(todo)@ +
-        rows@.map_values(|row: (K, P)| (if recursive { Task::Census } else { Task::Page }, row.1)),
+/// One census edge consumes one byte of row identity even across spaces.
+/// Reject an overlong branch before changing any pending work.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == accepted(parent, rows@.len() as int),
+        !out ==> final(todo)@ == old(todo)@,
+        out ==> final(todo)@ == old(todo)@ +
+            rows@.map_values(|row: (K, P)| (child(parent), row.1)),
+        out && rows.len() > 0 ==> rank(child(parent)) < rank(parent),
 ))]
-pub(super) fn descend<K, P: Copy>(todo: &mut Vec<(Task, P)>, rows: &[(K, P)], recursive: bool) {
-    let kind = if recursive { Task::Census } else { Task::Page };
+pub(super) fn descend<K, P: Copy>(todo: &mut Vec<(Task, P)>, rows: &[(K, P)], parent: Task) -> bool {
+    if rows.is_empty() { return true; }
+    let kind = match parent {
+        Task::Table => Task::Page,
+        Task::Census(left) if left > 0 => Task::Census(left - 1),
+        _ => return false,
+    };
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -152,4 +185,5 @@ pub(super) fn descend<K, P: Copy>(todo: &mut Vec<(Task, P)>, rows: &[(K, P)], re
             assert(todo@ =~= old(todo)@ + rows@.take(i as int).map_values(|row: (K, P)| (kind, row.1)));
         }
     }
+    true
 }

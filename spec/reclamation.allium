@@ -152,6 +152,7 @@
 -- For late catalog uploads the sweep takes the distinct listed keys outside all claims and retirement records.
 -- Each page reached by any live family root removes that key from consideration.
 -- An unreadable root walk leaves no candidate and an empty remainder permits immediate termination.
+-- A census branch beyond the row key width fails the walk, even across inherited catalog spaces.
 -- Given n distinct candidates the exact residual budget is n bits even when a continuation reveals only whether any candidate remains.
 -- A successful continuation visiting every candidate except one reveals whether that key survived the prefix.
 -- In a single page namespace a publication may issue zero or more consecutive names.

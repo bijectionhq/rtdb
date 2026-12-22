@@ -114,6 +114,8 @@
 -- The full catalog walk schedules every direct child slot in the publication graph and no other reference.
 -- A file-index walk skips only sketch slots, retaining every register, schema, stats, census and table reference.
 -- Each census child expands as a census node and each table leaf terminates after its name is reported.
+-- Every census edge consumes one of the 32 row key bytes, including an edge into another space.
+-- Publication, installation and the streaming walk refuse a branch at depth 32.
 -- Format 29 and the retired placement reference layouts in formats 27 and 28 refuse as unsupported.
 -- An authenticated checkpoint with a retired lazy family refuses before any register opens.
 -- At first open, replay checks the readable inventory of a tail admission before folding it.

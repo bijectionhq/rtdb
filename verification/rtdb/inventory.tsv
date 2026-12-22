@@ -1034,7 +1034,7 @@ verification/verus/page_reach/proof.rs	page_reach	verus	keep	r-w3-reclaim	Produc
 verification/verus/page_reach/schedule.rs	-	verus	keep	r-w3-reclaim	Catalog direct dependencies, order and descendant roles	design	active
 verification/verus/page_reach/schedule.rs	page_reach	verus	keep	r-w3-reclaim	The full worklist schedules every and only published reference, including every register child	design	active
 verification/verus/page_reach/visits.rs	-	verus	keep	r-w3-reclaim	Finite-path protection under an arbitrary prefix of the root walk	design	active
-verification/verus/page_reach/visits.rs	page_reach	verus	keep	r-w3-reclaim	Connect published dependencies and directory expansion to ordered candidate subtraction	design	active
+verification/verus/page_reach/visits.rs	page_reach	verus	keep	r-w3-reclaim	Connect directory expansion and depth refusal to ordered candidate subtraction	design	active
 verification/verus/page_reach/names.rs	-	verus	keep	r-w3-reclaim	Catalog namespace separation and exact fresh-page intervals	design	active
 verification/verus/page_reach/names.rs	page_reach	verus	keep	r-w3-reclaim	Exact staged allocation and disjoint delta composition for local and inherited pages	design	active
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	page_reach	verus	keep	r-w3-reclaim	Table and leaf allocation caller	design	active
@@ -1050,7 +1050,7 @@ rust/crates/unit-store/src/retirement.rs	page_reach	verus	keep	r-w3-reclaim	Admi
 rust/crates/unit-store/src/publication/claims.rs	page_reach	verus	keep	r-w3-reclaim	Canonical fixed-width erase claim position	design	active
 rust/crates/value/src/ordered_hex.rs	page_reach	verus	keep	r-w3-reclaim	Fixed-width physical key suffix parser for claims and catalog slots	design	active
 rust/crates/value/src/ordered_hex/fixed.rs	page_reach	verus	keep	r-w3-reclaim	Canonical sequence suffix encoding, injectivity, malformed component refusal and round trip	design	active
-rust/crates/fold-persisted/src/catalog/pages/walk.rs	page_reach	verus	keep	r-w3-reclaim	Publication edges, exact LIFO traversal order, optional sketches and descendant expansion	design	active
+rust/crates/fold-persisted/src/catalog/pages/walk.rs	page_reach	verus	keep	r-w3-reclaim	Publication edges, LIFO traversal, sketch selection and strict descent by row key byte	design	active
 rust/crates/fold-persisted/src/catalog/pages.rs	page_reach	verus	keep	r-w3-reclaim	Caller emits checked direct references in publication order	design	active
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	page_reach	verus	keep	r-w3-reclaim	Caller projects authenticated top fields into the dependency list	design	active
 rust/crates/fold-persisted/src/catalog/pages/root.rs	page_reach	verus	keep	r-w3-reclaim	Caller checks top, schema and register pages before traversal	design	active

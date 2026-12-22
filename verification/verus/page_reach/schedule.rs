@@ -43,14 +43,14 @@ pub(super) proof fn placement<P>(d: &TopDependencies<P>, sketches: bool, job: Ta
     ensures d.pending(sketches).contains((job, p)) == match job {
         Task::Top => false,
         Task::Table => d.tables@.contains(p),
-        Task::Census => d.census == Some(p),
+        Task::Census(left) => left == tasks::KEY_BYTES && d.census == Some(p),
         Task::Page => d.meta@.contains(p) || d.schema == Some(p) || d.stats == Some(p)
             || (sketches && d.sketches@.contains(p)),
     },
 {
     broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
     tagged(Task::Table, d.tables@.reverse(), job, p);
-    tagged(Task::Census, single(d.census), job, p);
+    tagged(Task::Census(tasks::KEY_BYTES), single(d.census), job, p);
     tagged(Task::Page, d.leaves(sketches), job, p);
     reversed(d.tables@, p);
     present(d.census, p);
@@ -60,13 +60,13 @@ pub(super) proof fn placement<P>(d: &TopDependencies<P>, sketches: bool, job: Ta
 }
 
 pub(super) proof fn published<P>(d: &TopDependencies<P>, sketches: bool, p: P)
-    ensures d.direct().contains(p) == (d.pending(sketches).contains((Task::Census, p))
+    ensures d.direct().contains(p) == (d.pending(sketches).contains((Task::Census(tasks::KEY_BYTES), p))
         || d.pending(sketches).contains((Task::Table, p))
         || d.pending(sketches).contains((Task::Page, p))
         || (!sketches && d.sketches@.contains(p))),
 {
     broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
-    placement(d, sketches, Task::Census, p);
+    placement(d, sketches, Task::Census(tasks::KEY_BYTES), p);
     placement(d, sketches, Task::Table, p);
     placement(d, sketches, Task::Page, p);
     present(d.census, p);
@@ -83,9 +83,13 @@ fn scheduled<P: Copy>(d: &TopDependencies<P>, sketches: bool, p: P) {
         published(d, sketches, p);
         placement(d, sketches, Task::Top, p);
         placement(d, sketches, Task::Page, p);
-        let visits = todo@.contains((Task::Census, p)) || todo@.contains((Task::Table, p))
+        let visits = todo@.contains((Task::Census(tasks::KEY_BYTES), p)) || todo@.contains((Task::Table, p))
             || todo@.contains((Task::Page, p));
         assert(!todo@.contains((Task::Top, p)));
+        assert forall|node: (Task, P)| #[trigger] todo@.contains(node)
+            implies tasks::rank(node.0) < tasks::rank(Task::Top) by {
+            placement(d, sketches, node.0, node.1);
+        }
         assert(written@.contains(p) == (visits || (!sketches && d.sketches@.contains(p))));
         assert(sketches ==> written@.contains(p) == visits);
         assert(d.meta@.contains(p) ==> visits);
@@ -93,12 +97,18 @@ fn scheduled<P: Copy>(d: &TopDependencies<P>, sketches: bool, p: P) {
     }
 }
 
-fn descendants<K, P: Copy>(earlier: Vec<(Task, P)>, rows: &[(K, P)], recursive: bool, p: P) {
+fn descendants<K, P: Copy>(earlier: Vec<(Task, P)>, rows: &[(K, P)], parent: Task, p: P) {
     let mut pending = earlier;
-    tasks::descend(&mut pending, rows, recursive);
+    let expanded = tasks::descend(&mut pending, rows, parent);
+    if !expanded {
+        assert(pending@ == earlier@);
+        assert(rows.len() > 0 && parent != Task::Table);
+        return;
+    }
     proof {
         let more = pending@.skip(earlier@.len() as int);
-        let kind = if recursive { Task::Census } else { Task::Page };
+        let kind = tasks::child(parent);
+        if rows.len() > 0 { assert(tasks::rank(kind) < tasks::rank(parent)); }
         assert(pending@.take(earlier@.len() as int) =~= earlier@);
         assert(more.len() == rows@.len());
         assert forall|i: int| 0 <= i < rows@.len() implies

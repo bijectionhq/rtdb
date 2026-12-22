@@ -206,7 +206,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
-          "find": "out.push((Task::Census, page));",
+          "find": "out.push((Task::Census(KEY_BYTES), page));",
           "replace": "out.push((Task::Page, page));"
         }
       ],
@@ -240,8 +240,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
-          "find": "let kind = if recursive { Task::Census } else { Task::Page };",
-          "replace": "let kind = Task::Page;"
+          "find": "Task::Census(left) if left > 0 => Task::Census(left - 1),",
+          "replace": "Task::Census(left) if left > 0 => Task::Page,"
         }
       ],
       "expect": [
@@ -274,8 +274,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/visits.rs",
-          "find": "    tasks::descend(pending, &rows, recursive);",
-          "replace": "    pending.clear();\n    tasks::descend(pending, &rows, recursive);"
+          "find": "    if !tasks::descend(pending, &rows, node.0) { return false; }",
+          "replace": "    pending.clear();\n    if !tasks::descend(pending, &rows, node.0) { return false; }"
         }
       ],
       "expect": [
@@ -308,8 +308,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/visits.rs",
-          "find": "Err(error) => return Err(error),",
-          "replace": "Err(_) => return Ok(()),"
+          "find": "Err(_) => return false,",
+          "replace": "Err(_) => return true,"
         }
       ],
       "expect": [
@@ -592,6 +592,40 @@
           "file": "verification/verus/page_reach/names.rs",
           "function": "component",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "too_deep": {
+      "defect": "Follow a nonempty branch after exhausting the row key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "        _ => return false,\n    };",
+          "replace": "        _ => return true,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "descend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignored_depth": {
+      "defect": "Preserve the candidates after refusing a census branch.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "find": "    if !tasks::descend(pending, &rows, node.0) { return false; }",
+          "replace": "    if !tasks::descend(pending, &rows, node.0) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "function": "expand",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -114,9 +114,11 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
                 Task::Top => {
                     pending = store.checked_top(page).await?.top.dependencies().schedule(sketches);
                 }
-                Task::Census => {
+                Task::Census(_) => {
                     let body: CensusPage = decode(&store.fetch(page).await?)?;
-                    walk::descend(&mut pending, &body.children(page)?, true);
+                    if !walk::descend(&mut pending, &body.children(page)?, task) {
+                        return Err(corrupt("A census branch exceeds the row key width"));
+                    }
                 }
                 Task::Table => match cache.table(&store.cache_key(page)) {
                     Some(body) if body.masks.is_empty() => {
@@ -124,7 +126,9 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
                     }
                     _ => {
                         let table = decode_table(page, &store.fetch(page).await?)?;
-                        walk::descend(&mut pending, &table.leaves, false);
+                        if !walk::descend(&mut pending, &table.leaves, task) {
+                            return Err(corrupt("A catalog table cannot schedule its leaves"));
+                        }
                     }
                 },
                 Task::Page => {}

@@ -11,15 +11,12 @@ use std::collections::BTreeSet;
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::btree_set_inv};
 
 verus! {
-type Link<P> = spec_fn(Task, P, P) -> bool;
+type Link<P> = spec_fn(bool, P, P) -> bool;
 type Hit<P> = spec_fn(P) -> bool;
 
 spec fn points<P>(node: (Task, P), child: (Task, P), links: Link<P>) -> bool {
-    links(node.0, node.1, child.1) && match node.0 {
-        Task::Table => child.0 == Task::Page,
-        Task::Census => child.0 == Task::Census,
-        _ => false,
-    }
+    links(node.0 is Census, node.1, child.1) &&
+        (node.0 is Census || node.0 == Task::Table) && child.0 == tasks::child(node.0)
 }
 
 // Arbitrary finite paths, including zero edges at the target. No
@@ -94,7 +91,7 @@ proof fn initial<P>(d: &TopDependencies<P>, links: Link<P>, hit: Hit<P>)
         schedule::published(d, true, p);
         assert(leads((Task::Table, p), 0, links, hit));
         assert(leads((Task::Page, p), 0, links, hit));
-        assert(leads((Task::Census, p), 0, links, hit));
+        assert(leads((Task::Census(tasks::KEY_BYTES), p), 0, links, hit));
     }
 }
 
@@ -105,7 +102,7 @@ spec fn protected<P>(d: &TopDependencies<P>, links: Link<P>, hit: Hit<P>) -> boo
     (exists|p: P, depth: nat| d.tables@.contains(p) &&
         #[trigger] leads((Task::Table, p), depth, links, hit)) ||
     (exists|p: P, depth: nat| d.census == Some(p) &&
-        #[trigger] leads((Task::Census, p), depth, links, hit))
+        #[trigger] leads((Task::Census(tasks::KEY_BYTES), p), depth, links, hit))
 }
 
 proof fn projection<P>(d: &TopDependencies<P>, links: Link<P>, hit: Hit<P>)
@@ -121,11 +118,11 @@ proof fn projection<P>(d: &TopDependencies<P>, links: Link<P>, hit: Hit<P>)
         assert(owed(d.pending(true), links, hit));
     }
     if exists|p: P, depth: nat| d.census == Some(p) &&
-        #[trigger] leads((Task::Census, p), depth, links, hit) {
+        #[trigger] leads((Task::Census(tasks::KEY_BYTES), p), depth, links, hit) {
         let (p, depth) = choose|p: P, depth: nat| d.census == Some(p) &&
-            #[trigger] leads((Task::Census, p), depth, links, hit);
-        schedule::placement(d, true, Task::Census, p);
-        assert(leads((Task::Census, p), depth, links, hit));
+            #[trigger] leads((Task::Census(tasks::KEY_BYTES), p), depth, links, hit);
+        schedule::placement(d, true, Task::Census(tasks::KEY_BYTES), p);
+        assert(leads((Task::Census(tasks::KEY_BYTES), p), depth, links, hit));
         assert(owed(d.pending(true), links, hit));
     }
     if owed(d.pending(true), links, hit) {
@@ -143,30 +140,30 @@ proof fn projection<P>(d: &TopDependencies<P>, links: Link<P>, hit: Hit<P>)
                 assert(hit(p));
             }
             Task::Table => { assert(leads((Task::Table, p), depth, links, hit)); }
-            Task::Census => { assert(leads((Task::Census, p), depth, links, hit)); }
+            Task::Census(_) => { assert(leads((Task::Census(tasks::KEY_BYTES), p), depth, links, hit)); }
         }
         assert(protected(d, links, hit));
     }
 }
 
 spec fn supplied<I, P>(node: (Task, P), rows: Seq<(I, P)>, links: Link<P>) -> bool {
-    forall|p: P| #[trigger] links(node.0, node.1, p) ==>
+    forall|p: P| #[trigger] links(node.0 is Census, node.1, p) ==>
         exists|i: int| 0 <= i < rows.len() && #[trigger] rows[i].1 == p
 }
 
 proof fn expanded<I, P>(
     earlier: Seq<(Task, P)>, node: (Task, P), rows: Seq<(I, P)>,
-    next: Seq<(Task, P)>, links: Link<P>, recursive: bool,
+    next: Seq<(Task, P)>, links: Link<P>,
 )
     requires
         below(earlier), supplied(node, rows, links),
-        node.0 == (if recursive { Task::Census } else { Task::Table }),
+        node.0 is Census || node.0 == Task::Table,
         next == earlier + rows.map_values(|row: (I, P)|
-            (if recursive { Task::Census } else { Task::Page }, row.1)),
+            (tasks::child(node.0), row.1)),
     ensures below(next), expands(earlier, node, next, links),
 {
     broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
-    let kind = if recursive { Task::Census } else { Task::Page };
+    let kind = tasks::child(node.0);
     let more = rows.map_values(|row: (I, P)| (kind, row.1));
     assert forall|job: (Task, P)| #[trigger] next.contains(job) implies job.0 != Task::Top by {
         if more.contains(job) {
@@ -186,37 +183,36 @@ proof fn expanded<I, P>(
 spec fn reader_contract<I, P, E, R: Fn(Task, P) -> Result<Vec<(I, P)>, E>>(
     open_page: &R, links: Link<P>,
 ) -> bool {
-    (forall|job: Task, p: P| (job == Task::Census || job == Task::Table) ==>
+    (forall|job: Task, p: P| (job is Census || job == Task::Table) ==>
         #[trigger] open_page.requires((job, p))) &&
-    (forall|job: Task, p: P, rows: Vec<(I, P)>| (job == Task::Census || job == Task::Table) &&
+    (forall|job: Task, p: P, rows: Vec<(I, P)>| (job is Census || job == Task::Table) &&
         #[trigger] open_page.ensures((job, p), Ok(rows)) ==> supplied((job, p), rows@, links))
 }
 
 fn expand<I, P: Copy, E, R: Fn(Task, P) -> Result<Vec<(I, P)>, E>>(
     pending: &mut Vec<(Task, P)>, node: (Task, P), open_page: &R,
     Ghost(links): Ghost<Link<P>>,
-) -> (out: Result<(), E>)
+) -> (out: bool)
     requires
         below(old(pending)@), reader_contract(open_page, links), node.0 != Task::Top,
     ensures
-        out is Ok ==> below(final(pending)@) && expands(old(pending)@, node, final(pending)@, links),
+        out ==> below(final(pending)@) && expands(old(pending)@, node, final(pending)@, links),
 {
-    let recursive = match node.0 {
-        Task::Page => return Ok(()),
-        Task::Census => true,
-        Task::Table => false,
+    match node.0 {
+        Task::Page => return true,
+        Task::Census(_) | Task::Table => {},
         Task::Top => unreachable!(),
-    };
+    }
     let rows = match open_page(node.0, node.1) {
         Ok(rows) => rows,
-        Err(error) => return Err(error),
+        Err(_) => return false,
     };
-    tasks::descend(pending, &rows, recursive);
+    if !tasks::descend(pending, &rows, node.0) { return false; }
     proof {
         assert(open_page.ensures((node.0, node.1), Ok(rows)));
-        expanded(old(pending)@, node, rows@, pending@, links, recursive);
+        expanded(old(pending)@, node, rows@, pending@, links);
     }
-    Ok(())
+    true
 }
 
 spec fn address_contract<P, K: Ord, E, A: Fn(P) -> Result<K, E>>(
@@ -229,21 +225,20 @@ spec fn address_contract<P, K: Ord, E, A: Fn(P) -> Result<K, E>>(
 // Failed fetches and failed key projections both flow through the
 // production failure path. False closes the walk with no candidates.
 fn visit<P: Copy, K: Ord, E, A: Fn(P) -> Result<K, E>>(
-    keys: &mut BTreeSet<K>, p: P, opened: Result<(), E>, address: &A, target: &K,
+    keys: &mut BTreeSet<K>, p: P, opened: bool, address: &A, target: &K,
     Ghost(hit): Ghost<Hit<P>>,
 ) -> (more: bool)
     requires
         obeys_cmp::<K>(), btree_set_inv(old(keys)), address_contract(address, target, hit),
     ensures
         btree_set_inv(final(keys)), final(keys)@.len() <= old(keys)@.len(),
-        more ==> opened is Ok,
+        more ==> opened,
         !more ==> final(keys)@.is_empty(),
         member(final(keys)@, *target) ==> member(old(keys)@, *target) && !hit(p),
 {
-    let key = match opened {
-        Ok(()) => address(p),
-        Err(error) => Err(error),
-    };
+    let key: Result<K, ()> = if opened {
+        match address(p) { Ok(key) => Ok(key), Err(_) => Err(()) }
+    } else { Err(()) };
     match catalog_candidates::protect(keys, key.as_ref()) {
         Ok(more) => more,
         Err(_) => false,
@@ -275,7 +270,7 @@ fn prefix<
             && forall|p: P| #[trigger] d.direct().contains(p) ==> !hit(p),
 {
     let mut keys = catalog_candidates::unaccounted(listed, accounted);
-    if !visit(&mut keys, root, Ok(()), address, target, Ghost(hit)) {
+    if !visit(&mut keys, root, true, address, target, Ghost(hit)) {
         return (keys, Vec::new(), 0);
     }
     let mut pending = d.schedule(true);

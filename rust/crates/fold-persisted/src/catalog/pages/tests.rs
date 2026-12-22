@@ -568,18 +568,72 @@ fn the_catalog_walk_schedules_every_publication_edge_with_the_right_role() {
     for page in [9, 8, 7, 6, 4, 3] {
         assert!(matches!(full.pop(), Some((Task::Page, p)) if p == page));
     }
-    assert!(matches!(full.pop(), Some((Task::Census, 5))));
-    descend(&mut full, &[(0, 10), (1, 11)], true);
-    assert!(matches!(full.pop(), Some((Task::Census, 11))));
-    assert!(matches!(full.pop(), Some((Task::Census, 10))));
+    assert!(matches!(full.pop(), Some((Task::Census(32), 5))));
+    assert!(descend(&mut full, &[(0, 10), (1, 11)], Task::Census(32)));
+    assert!(matches!(full.pop(), Some((Task::Census(31), 11))));
+    assert!(matches!(full.pop(), Some((Task::Census(31), 10))));
     assert!(matches!(full.pop(), Some((Task::Table, 1))));
-    descend(&mut full, &[(vec![0], 12)], false);
+    assert!(descend(&mut full, &[(vec![0], 12)], Task::Table));
     assert!(matches!(full.pop(), Some((Task::Page, 12))));
     assert!(matches!(full.pop(), Some((Task::Table, 2))));
     assert!(full.is_empty());
 
     let index: Vec<_> = top.schedule(false).into_iter().rev().map(|(_, page)| page).collect();
     assert_eq!(index, vec![7, 6, 4, 3, 5, 1, 2]);
+}
+
+#[test]
+fn the_last_census_key_byte_admits_only_terminal_pages_and_preserves_siblings() {
+    use super::walk::{Task, descend};
+
+    let mut pending = vec![(Task::Table, 1u8), (Task::Census(32), 2)];
+    for left in (1..=32).rev() {
+        let (task, page) = pending.pop().unwrap();
+        assert!(matches!(task, Task::Census(n) if n == left));
+        assert!(descend(&mut pending, &[(0u8, page + 1)], task));
+    }
+    let (task, page) = pending.pop().unwrap();
+    assert!(matches!(task, Task::Census(0)));
+    assert_eq!(page, 34);
+    assert!(descend::<u8, _>(&mut pending, &[], task));
+    assert!(!descend(&mut pending, &[(0u8, page + 1)], task));
+    assert!(matches!(pending.as_slice(), [(Task::Table, 1)]));
+}
+
+#[tokio::test]
+async fn inherited_census_branches_cannot_restart_the_depth_budget() -> Result<()> {
+    use futures::TryStreamExt as _;
+
+    let store = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let cache = PageCache::new(MemoryBudget::new(0));
+    let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), names.clone(), Arc::clone(&cache));
+    let mut delta = empty.write_delta(&empty, Lsn(1))?;
+    let (root_name, bytes) = delta.pages.pop().unwrap();
+    let mut top = decode_top(&bytes)?;
+
+    // Every edge crosses a space and every digest agrees. The child under
+    // branch 33 is absent, so the walk must refuse before fetching it.
+    let name = |byte| ObjectName { space: SpaceId([byte; 32]).into(), seq: LEAF_PAGE_SEQ };
+    let mut child = PageRef { name: name(4), digest: [0; 32] };
+    for byte in 5..=37 {
+        let bytes = encode(&census_pages::CensusPage::Branch(vec![(0, child)]))?;
+        child = PageRef { name: name(byte), digest: sha256(&bytes) };
+        delta.pages.push((child.name, bytes));
+    }
+    top.census = Some(child);
+    let bytes = encode_top(&top)?;
+    delta.top = sha256(&bytes);
+    delta.pages.push((root_name, bytes));
+
+    assert_eq!(delta.life_edges().unwrap_err().code, crate::errors::CORRUPT_PAGE);
+    for (key, bytes) in delta.objects()? { put_unit(&store, &key, bytes).await; }
+    let root = delta.root().unwrap();
+    let walk = read::reachable_pages(root, Arc::clone(&store), names.clone(), Arc::clone(&cache), &crate::BaseHead);
+    assert_eq!(walk.try_collect::<Vec<_>>().await.unwrap_err().code, crate::errors::CORRUPT_PAGE);
+    let error = BoundedCatalog::install(root, store, names, cache, &crate::BaseHead).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::CORRUPT_PAGE);
+    Ok(())
 }
 
 #[test]

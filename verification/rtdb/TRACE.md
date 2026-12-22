@@ -1359,13 +1359,16 @@ A full walk schedules every direct child and no other reference, preserving the 
 The index walk drops only sketch slots, so a page also needed by a register remains protected.
 No child task reopens a top page.
 Census descendants retain their recursive role and table children terminate.
+The worklist gives the census one level per row key byte across all spaces.
+Every successful expansion with children strictly decreases the role rank.
+An exhausted census accepts a leaf but refuses another branch without changing the stack.
 `descendants` proves that expansion keeps every prior task and adds exactly the directory's children in order.
 The [finite path proof](../verus/page_reach/visits.rs) composes the production scheduler, descendant expansion and candidate subtraction.
 `projection` derives equality of two predicates for any target key.
 One uses the published direct references and finite paths through its tables or census.
 The other starts at any pending task on the scheduled stack.
 `prefix` proves that a reachable candidate still present after any number of steps has a path from a remaining task.
-A drained stack rules out such a candidate, and read or address failures leave no candidates.
+A drained stack rules out such a candidate, and read, depth or address failures leave no candidates.
 The step limit observes a prefix of the proof harness.
 It imposes no timeout on the asynchronous stream.
 Successful directory reads must include all direct dependencies, and successful address lookup must give the target key for each reference known to name it.
