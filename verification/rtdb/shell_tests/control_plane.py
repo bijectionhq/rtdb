@@ -264,7 +264,7 @@ class ControlPlaneShellTests(ShellCase):
              'let left = if transient {\n            let parking = self.acts.park(issuer).await;\n            if parking.is_err() {\n                self.acts.release_unserved(issuer).await;\n            }',
              ('let left = if transient {\n            let parking = self.acts.park(issuer).await;',)),
             ('hold-close-due', 'A hold-close visit reparks a transient seat and retries only an unreachable Home',
-             'Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })',
+             'Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(now.0.saturating_add(5_000_000)) })',
              ('Ok(FireOutcome::Done)',)),
             ('hold-close-due', 'The base hold-close reply decodes only the existing Nothing and Elsewhere results',
              '    /// The visit needs a later attempt to reach Home.\n    Elsewhere,\n}',

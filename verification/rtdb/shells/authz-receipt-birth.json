@@ -45,7 +45,7 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "future horizons rearm above the pacing floor": "(?s)self\\.residency\\.maintain_held.*?maintenance_fire_outcome\\(work, progress, now, delay\\).*?MaintenanceProgress::RetryAt \\{ at_micros \\} => \\{\\s+let target = rtdb_cell_due::due_queue::pacing_millis\\(at_micros\\);\\s+let floor = now_millis\\.saturating_add\\(retry_delay_millis\\);\\s+FireOutcome::Later \\{ at: target\\.max\\(floor\\) \\}"
+        "future horizons rearm above the pacing floor": "(?s)self\\.residency\\.maintain_held.*?maintenance_fire_outcome\\(work, progress, now, delay\\).*?MaintenanceProgress::RetryAt \\{ at_micros \\} => \\{\\s+let target = rtdb_cell_due::pacing::pacing_millis\\(at_micros\\);\\s+let floor = now_millis\\.saturating_add\\(retry_delay_millis\\);\\s+FireOutcome::Later \\{ at: target\\.max\\(floor\\) \\}"
       }
     },
     {

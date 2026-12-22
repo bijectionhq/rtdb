@@ -1,0 +1,87 @@
+{
+  "summary": "Every due timer is armed at the millisecond its microsecond deadline is paced at: the earliest millisecond at or after the deadline, and zero at or before the epoch, so no timer fires before the deadline it stands for (RTDB System.Units ceilMillis, ceilMillis_spec; control floor_pacing_fires_early).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "pacing",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::pacing::pacing_millis": "rust/crates/cell-due/src/pacing.rs",
+    "proof::laws::a_timer_never_fires_before_its_deadline": "verification/verus/due_pacing/laws.rs",
+    "proof::laws::a_positive_deadline_is_paced_at_the_earliest_millisecond": "verification/verus/due_pacing/laws.rs",
+    "proof::laws::a_past_deadline_is_paced_at_zero": "verification/verus/due_pacing/laws.rs",
+    "proof::laws::a_whole_millisecond_is_paced_at_itself": "verification/verus/due_pacing/laws.rs"
+  },
+  "controls": {
+    "paced_by_the_floor": {
+      "defect": "A deadline is paced by the floor, so a timer fires up to 999 microseconds before its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/pacing.rs",
+          "find": "    (if at % 1_000 > 0 { whole + 1 } else { whole }) as i64\n",
+          "replace": "    whole as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/pacing.rs",
+          "function": "pacing_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_millisecond_is_delayed": {
+      "defect": "A deadline on a whole millisecond is paced one millisecond late.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/pacing.rs",
+          "find": "    (if at % 1_000 > 0 { whole + 1 } else { whole }) as i64\n",
+          "replace": "    (whole + 1) as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/pacing.rs",
+          "function": "pacing_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The pacing rule promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/pacing.rs",
+          "find": "verus_spec(out => ensures out as int == pacing_of(at_micros as int))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_pacing/laws.rs",
+          "function": "a_timer_never_fires_before_its_deadline",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/due_pacing/laws.rs",
+          "function": "a_positive_deadline_is_paced_at_the_earliest_millisecond",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/due_pacing/laws.rs",
+          "function": "a_past_deadline_is_paced_at_zero",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/due_pacing/laws.rs",
+          "function": "a_whole_millisecond_is_paced_at_itself",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

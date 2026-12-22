@@ -437,7 +437,7 @@ fn maintenance_fire_outcome(
             }
         }
         MaintenanceProgress::RetryAt { at_micros } => {
-            let target = rtdb_cell_due::due_queue::pacing_millis(at_micros);
+            let target = rtdb_cell_due::pacing::pacing_millis(at_micros);
             let floor = now_millis.saturating_add(retry_delay_millis);
             FireOutcome::Later { at: target.max(floor) }
         }

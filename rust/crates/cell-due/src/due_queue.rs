@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use crate::due_runner::LocalTimerNotices;
 use crate::selected_move::SelectedMove;
 use rtdb_cell_records::records::ControlFamily;
+use crate::pacing::pacing_millis;
 
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -184,12 +185,6 @@ pub struct DueMarker {
 /// The hashed timer prefix of an id: the first byte of SHA-256 over it.
 pub fn due_prefix(id: &str) -> u8 {
     Sha256::digest(id.as_bytes())[0]
-}
-
-/// Converts a microsecond Store-clock deadline to the earliest millisecond pacing instant at or after it.
-pub fn pacing_millis(at_micros: i64) -> Millis {
-    let at = at_micros.max(0);
-    at.div_euclid(1_000).saturating_add(i64::from(at.rem_euclid(1_000) > 0))
 }
 
 impl DueMarker {

@@ -16,6 +16,7 @@ pub use rtdb_writer::due::{
 
 use rtdb_store::register::Millis;
 use crate::due_queue::DueKind;
+use crate::pacing::pacing_millis;
 
 /// The cadence of the sampled erasure-verification sweep.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -27,32 +28,28 @@ pub struct Due {
     pub at: Millis,
 }
 
-fn pacing_millis(at_micros: Option<i64>) -> Millis {
-    at_micros.map_or(0, |micros| (micros / 1_000).max(0))
-}
-
 /// The commit-time pool due items derived from a whole [`DueSet`] without adding a sampled sweep.
 pub fn due_commit(set: &DueSet) -> Vec<Due> {
     let mut items = Vec::new();
     for purpose in &set.entries {
         match purpose {
             DuePurpose::Erase { due_at_micros } => {
-                items.push(Due { kind: DueKind::Erasure, at: pacing_millis(*due_at_micros) });
+                items.push(Due { kind: DueKind::Erasure, at: due_at_micros.map_or(0, pacing_millis) });
             }
             DuePurpose::Collect { due_at_micros } => {
-                items.push(Due { kind: DueKind::Collect, at: pacing_millis(*due_at_micros) });
+                items.push(Due { kind: DueKind::Collect, at: due_at_micros.map_or(0, pacing_millis) });
             }
             DuePurpose::PinExpiry { at_micros } => {
-                items.push(Due { kind: DueKind::Collect, at: pacing_millis(Some(*at_micros)) });
+                items.push(Due { kind: DueKind::Collect, at: pacing_millis(*at_micros) });
             }
             DuePurpose::Dispose { at_micros } => {
-                items.push(Due { kind: DueKind::Dispose, at: pacing_millis(Some(*at_micros)) });
+                items.push(Due { kind: DueKind::Dispose, at: pacing_millis(*at_micros) });
             }
             DuePurpose::RowExpiry { at_micros } => {
-                items.push(Due { kind: DueKind::RowExpiry, at: crate::due_queue::pacing_millis(*at_micros) });
+                items.push(Due { kind: DueKind::RowExpiry, at: pacing_millis(*at_micros) });
             }
             DuePurpose::ReceiptReclamation { at_micros } => {
-                items.push(Due { kind: DueKind::Maintenance, at: crate::due_queue::pacing_millis(*at_micros) });
+                items.push(Due { kind: DueKind::Maintenance, at: pacing_millis(*at_micros) });
             }
             _ => {}
         }

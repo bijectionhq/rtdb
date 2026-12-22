@@ -9,7 +9,8 @@ use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopi
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::due_queue::{DueMarker, ListedDeadline, pacing_millis};
+use crate::due_queue::{DueMarker, ListedDeadline};
+use crate::pacing::pacing_millis;
 use crate::fired_dues::{FiredDue, ListedFired};
 use crate::due_store::DueStore;
 use crate::selected_move::SelectedMove;

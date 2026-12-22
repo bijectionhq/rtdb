@@ -19,7 +19,8 @@ use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::Result;
 
-use rtdb_cell_due::due_queue::{DueMarker, pacing_millis};
+use rtdb_cell_due::due_queue::DueMarker;
+use rtdb_cell_due::pacing::pacing_millis;
 use rtdb_cell_due::due_runner::row_deadlines::*;
 use rtdb_cell_due::due_store::DueStore;
 
@@ -1447,7 +1448,7 @@ async fn fire(registers: &DueStore, logs: &PoolLog, marker: &DueMarker) -> Resul
     let Some(payload) = registers.timers().marker_name(marker).await? else { return Ok(true); };
     let due: RowDeadlineTimer = serde_json::from_str(&payload).map_err(|error| invalid(error.to_string()))?;
     require_home_target(due.target)?;
-    if due.event_id != event_id || due.at_micros < 0 || rtdb_cell_due::due_queue::pacing_millis(due.at_micros) > marker.at {
+    if due.event_id != event_id || due.at_micros < 0 || rtdb_cell_due::pacing::pacing_millis(due.at_micros) > marker.at {
         return Err(invalid("The row deadline payload does not match the marker".into()));
     }
     fire_due(registers, logs, &marker.pool, db, &(&due).into(), &MemoryBudget::new(1 << 20)).await

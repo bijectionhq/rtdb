@@ -50,6 +50,14 @@ theorem ceilMillis_spec (duration : Duration) (milliseconds : Nat) :
   simp only [ceilMillis, ofMillis]
   omega
 
+/-- A due timer is paced at `ceilMillis` of its deadline (`rtdb_cell_due::pacing::pacing_millis`, Verus area
+`due_pacing`): by `ceilMillis_spec` it is the earliest millisecond whose instant is at or after the deadline.
+Control: pacing by the floor, as `due.rs` once did, fires a timer up to 999 microseconds before its deadline. -/
+theorem floor_pacing_fires_early :
+    (ofMillis (floorMillis (Duration.mk 1001))).microseconds < 1001 /\
+      1001 <= (ofMillis (ceilMillis (Duration.mk 1001))).microseconds := by
+  decide
+
 theorem floorMillis_monotone {before after : Duration}
     (ordered : before.microseconds ≤ after.microseconds) : floorMillis before ≤ floorMillis after :=
   Nat.div_le_div_right ordered

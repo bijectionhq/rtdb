@@ -432,7 +432,7 @@ async fn arm_scope_job(
 ) -> Result<()> {
     let payload = serde_json::to_string(scope)
         .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}")))?;
-    let marker = DueMarker::scope_job(pool.clone(), crate::due_queue::pacing_millis(at_micros), scope);
+    let marker = DueMarker::scope_job(pool.clone(), crate::pacing::pacing_millis(at_micros), scope);
     if marker.db() != Some(issuer) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its report database"));
     }
@@ -909,14 +909,14 @@ impl DueReporter for CellDueReporter {
 
     fn arm_restore(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let marker = DueMarker::of_db(self.pool.clone(), crate::due_queue::pacing_millis(at_micros), DueKind::Restore, Db(database));
+            let marker = DueMarker::of_db(self.pool.clone(), crate::pacing::pacing_millis(at_micros), DueKind::Restore, Db(database));
             self.registers.timers().arm(&marker, &self.armed_by).await
         })
     }
 
     fn arm_row_expiry(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let marker = DueMarker::of_db(self.pool.clone(), crate::due_queue::pacing_millis(at_micros), DueKind::RowExpiry, Db(database));
+            let marker = DueMarker::of_db(self.pool.clone(), crate::pacing::pacing_millis(at_micros), DueKind::RowExpiry, Db(database));
             self.registers.timers().arm(&marker, &self.armed_by).await
         })
     }

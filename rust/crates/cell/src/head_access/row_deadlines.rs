@@ -223,7 +223,7 @@ impl HeadAccess {
         &self, pool: &str, window: (i64, i64), resume: Option<&ArmedDeadlinePosition>, limit: usize,
         select: impl Fn(Db, &RowDeadlineTimer) -> bool,
     ) -> Result<ArmedDeadlinePage> {
-        let window = (rtdb_cell_due::due_queue::pacing_millis(window.0), window.1.div_euclid(1_000));
+        let window = (rtdb_cell_due::pacing::pacing_millis(window.0), window.1.div_euclid(1_000));
         self.registers.timers()
             .armed_row_deadlines(&Pool::new(pool), window, resume, limit, ARMED_DEADLINE_SCAN, select).await
     }

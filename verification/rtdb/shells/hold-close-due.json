@@ -55,7 +55,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "A hold-close visit reparks a transient seat and retries only an unreachable Home": "(?s)async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\).*?let ran = self\\.work\\.hold_fence_close\\(due\\)\\.await;.*?let left = if transient \\{\\s*let parking = self\\.acts\\.park\\(issuer\\)\\.await;\\s*if parking\\.is_err\\(\\) \\{\\s+self\\.acts\\.release_unserved\\(issuer\\)\\.await;\\s+\\}\\s+let left = ran\\?;\\s*parking\\?;\\s*left\\s*\\} else \\{\\s*ran\\?\\s*\\};\\s*match left \\{\\s*HoldCloseOutcome::Nothing => Ok\\(FireOutcome::Done\\),\\s*HoldCloseOutcome::Elsewhere => \\{\\s*let now = self\\.work\\.hold_close_now\\(issuer\\)\\.await\\?;\\s*Ok\\(FireOutcome::Later \\{ at: rtdb_cell_due::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(5_000_000\\)\\) \\}\\)"
+        "A hold-close visit reparks a transient seat and retries only an unreachable Home": "(?s)async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\).*?let ran = self\\.work\\.hold_fence_close\\(due\\)\\.await;.*?let left = if transient \\{\\s*let parking = self\\.acts\\.park\\(issuer\\)\\.await;\\s*if parking\\.is_err\\(\\) \\{\\s+self\\.acts\\.release_unserved\\(issuer\\)\\.await;\\s+\\}\\s+let left = ran\\?;\\s*parking\\?;\\s*left\\s*\\} else \\{\\s*ran\\?\\s*\\};\\s*match left \\{\\s*HoldCloseOutcome::Nothing => Ok\\(FireOutcome::Done\\),\\s*HoldCloseOutcome::Elsewhere => \\{\\s*let now = self\\.work\\.hold_close_now\\(issuer\\)\\.await\\?;\\s*Ok\\(FireOutcome::Later \\{ at: rtdb_cell_due::pacing::pacing_millis\\(now\\.0\\.saturating_add\\(5_000_000\\)\\) \\}\\)"
       }
     },
     {

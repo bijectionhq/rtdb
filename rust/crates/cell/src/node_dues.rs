@@ -488,7 +488,7 @@ impl PoolDueWork for NodePoolDueWork {
                 tracing::warn!(%issuer, position, %member, code = %error.code.name,
                     "The work that a member still owes an erase did not finish; the next review retries it");
             }
-            return Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(review_at.0) });
+            return Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(review_at.0) });
         }
         // Both surfaces leave by the same work: collection takes what is superseded, and a parked member resolves the
         // erase, covers its last segment and publishes a root past it.
@@ -894,7 +894,7 @@ impl NodeDueExecutor {
             HoldCloseOutcome::Nothing => Ok(FireOutcome::Done),
             HoldCloseOutcome::Elsewhere => {
                 let now = self.work.hold_close_now(issuer).await?;
-                Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })
+                Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(now.0.saturating_add(5_000_000)) })
             }
         }
     }
@@ -1033,7 +1033,7 @@ impl DueExecutor for NodeDueExecutor {
             DuePurpose::Collect { .. } => {
                 let collected = self.work.collect(db).await?;
                 let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                Ok(match collected.revisit.map(|at| rtdb_cell_due::due_queue::pacing_millis(at.0)) {
+                Ok(match collected.revisit.map(|at| rtdb_cell_due::pacing::pacing_millis(at.0)) {
                     _ if collected.pending != 0 => FireOutcome::NotYet,
                     None => FireOutcome::Done,
                     // The keepers' lower bound can trail this node's clock past the instant.
