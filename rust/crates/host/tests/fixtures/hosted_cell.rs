@@ -221,8 +221,8 @@ impl HostedCell {
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_host::node_assembly::default_derived_kinds(), Arc::clone(&memory), settings.erase_ledger_bytes,
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
-            rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT),
-        ).with_masking_marks(opener.masking_marks().cloned()).with_head_codec(opener.head_codec());
+            rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
+        ).with_head_codec(opener.head_codec());
         if let Some(merge_config) = merge_config {
             jobs = jobs.with_merge_config(merge_config);
         }

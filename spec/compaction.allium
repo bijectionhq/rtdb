@@ -116,6 +116,7 @@ rule PlanAvailableJob {
     -- The output preserves recency and takes the last input position with its epoch incremented.
     -- A date is copied only from a file no cap covers, because the versions that closed its rows can lie above the cap.
     -- A capped historical file is rewritten with every file of its slot, and each row is dated from the versions the caps leave.
+    -- That rewrite takes an epoch above its planning base, so no archived run of the slot shares its trie key, and the writer admits it as a cap rewrite.
     -- This selection confers no additional pruning or retirement authority.
     when: JobPlanned(compactor, job)
     requires: not compactor.catalog.retired

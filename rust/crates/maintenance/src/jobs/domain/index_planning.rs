@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use logkeeper_contract::effects::Monotonic;
 use rtdb_fold_core::erasure::ErasurePolicy;
+use rtdb_erase_ledger::erase_ledger;
 use rtdb_catalog::{Decision, Retirement, PublishRecord, derived_retirement};
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::{catalog::PageCache, derived_kinds::DerivedKinds, head::HeadState, index::{Maintained, unsectioned}};
@@ -28,18 +29,21 @@ impl DomainJobs {
     /// `derived_kinds` within `memory`. `erase_ledger_bytes` bounds what one job reads of a chain's ledgers.
     /// `erasure` is the deployment's erasure policy, which every node and worker plans and builds the physical removal
     /// under: it has no default, so a role that builds jobs cannot silently plan them under another policy (lane 14,
-    /// wave-4 census D1).
+    /// wave-4 census D1). `masking_marks` say which of an ancestor's erases count, and for the same reason have no default:
+    /// a planner of a domain that keeps marks passes them, and a worker, which plans nothing, or a domain without marks
+    /// passes `None`.
     #[expect(clippy::too_many_arguments, reason = "each is a separate port the host assembles; no bundle type carries them")]
     pub fn new(
         domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
         successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
         monotonic: Arc<dyn Monotonic>, coverage: Arc<dyn ErasureCoverage>, erasure: ErasurePolicy,
+        masking_marks: Option<erase_ledger::MaskingMarks>,
     ) -> Self {
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let removal = Removal { purge: UnitPurge::new(erasure), standing: None };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
-            merge_config: MergeConfig::default(), erase_ledger_bytes, masking_marks: None, monotonic, removal, coverage,
+            merge_config: MergeConfig::default(), erase_ledger_bytes, masking_marks, monotonic, removal, coverage,
         }
     }
 

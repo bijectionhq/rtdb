@@ -2469,6 +2469,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   A rewrite of a capped historical file kept its old date, so later reads skipped a row the cap had made current again.
   A filtered fork kept its parent's cold archive, which held rows outside its filter. An imported database kept its source's archive without the caps.
   Owes `cargo test -p rtdb-maintenance`, `-p rtdb-writer` fork, filtered and import suites, and one end-to-end restore test with a cold manifest. None exists yet.
+- fix(maintenance): a slot rewrite gets an epoch above its base and is admitted as a cap rewrite, and the masking marks are a required argument of `DomainJobs::new`.
+  Nothing was compiled or run. Owes the tests of `rtdb-maintenance` (new: `the_publication_of_a_slots_rewrite_is_a_cap_rewrite`), and a build of `rtdb-host`, `rtdb-writer`, `rtdb-cell` and `rtdb-adapter-server` with their tests.
 - fix(scan): a filtered SQL scan no longer reads a page past its date without the page that superseded its rows.
   Nothing was compiled or run. Owes the tests of `rtdb-format` (new in `trie_contracts`: `a_page_past_its_date_is_never_read_without_the_page_that_superseded_it`, `two_pages_past_their_dates_bring_the_page_of_the_deletion_only_when_they_are_read`, `a_filtered_selection_answers_as_a_read_of_every_page`), `rtdb-catalog`, `rtdb-query-scan` and `rtdb-query`.
 - fix(maintenance): the merge itself refuses to copy a date from a capped file (`compact/kept_date.rs`), whatever job names it.

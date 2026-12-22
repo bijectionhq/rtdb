@@ -276,13 +276,6 @@ impl DomainJobs {
         self
     }
 
-    /// The masking marks that say which of an ancestor's erases count: every planner of a domain that keeps marks takes
-    /// them. A worker plans nothing and builds under the ledgers its request names.
-    pub fn with_masking_marks(mut self, marks: Option<erase_ledger::MaskingMarks>) -> Self {
-        self.masking_marks = marks;
-        self
-    }
-
     /// What a job of `chain` planned now applies of its ledgers: the erases that reads apply, no more.
     async fn counted_erases(&self, chain: &[Uuid]) -> Result<LedgerMark> {
         erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), self.masking_marks.as_ref(), chain).await
@@ -1477,7 +1470,7 @@ mod tests {
             DerivedKinds::default(),
             Arc::clone(&memory),
             64 << 20,
-            rtdb_effects::system::monotonic(), Arc::new(ErasureNotCovered), policy(),
+            rtdb_effects::system::monotonic(), Arc::new(ErasureNotCovered), policy(), None,
         );
         assert_eq!(jobs.cold_tier_policy(), Some(ColdTierPolicy::default()));
         let archive_cfg = jobs.merge_config_for(&head_meta, &archive_table);

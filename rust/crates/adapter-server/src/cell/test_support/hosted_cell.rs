@@ -99,8 +99,8 @@ impl HostedCell {
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_fold_persisted::derived_kinds::DerivedKinds::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
-            rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT),
-        ).with_masking_marks(opener.masking_marks().cloned()));
+            rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
+        ));
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store).with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);

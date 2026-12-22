@@ -151,9 +151,8 @@ pub fn node_domain(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
         collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         opened.settings.erase_ledger_bytes,
-        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal,
+        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal, opener.masking_marks().cloned(),
     ).with_head_codec(runtime.head_codec())
-        .with_masking_marks(opener.masking_marks().cloned())
         .with_merge_config(merge_config)
         .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), erasure_time));
     let qos = rtdb_budget::qos::SharedQosGovernor::new(
@@ -213,11 +212,12 @@ pub(crate) fn worker_jobs(
     let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory);
     let merge_config = crate::maintenance::merge_config(configuration)?;
     let erasure = erasure_policy(&configuration.domain_storage)?;
+    // A worker plans nothing: it builds under the ledgers its request names, so it reads no masking mark.
     Ok(Arc::new(DomainJobs::new(
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
         Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory), opened.settings.erase_ledger_bytes,
-        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), erasure,
+        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), erasure, None,
     ).with_head_codec(crate::database_runtime::install().head_codec())
         .with_merge_config(merge_config)))
 }

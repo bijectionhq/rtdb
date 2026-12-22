@@ -253,27 +253,34 @@ pub enum JobRank {
     Materialize,
 }
 
-/// A rewrite of one file a fork ancestor's cap covers, by whether its table declares an accelerated index.
+/// A rewrite of one file a fork ancestor's cap covers, or of every file of its slot ([`redate_capped`]), by whether its
+/// table declares an accelerated index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapRewrite { Indexed, Unindexed }
 
-/// For a publication that rewrites one file a fork ancestor's cap covers in `catalog`, under `meta`, whether that file's
-/// table declares an accelerated index at the head of `meta`. A re-seal, which copies its file under the same trie key,
-/// is not one.
+/// For a publication that rewrites one file a fork ancestor's cap covers in `catalog`, under `meta`, or every file of that
+/// file's slot, whether its table declares an accelerated index at the head of `meta`: the publications of the jobs
+/// [`CompactionJob::is_cap_rewrite`] names. A re-seal, which copies its file under the same trie key, is not one.
 pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &DbHead, record: &PublishRecord) -> Result<Option<CapRewrite>> {
     let publication = record.publication();
-    let ([input], None, None) = (publication.inputs.as_slice(), publication.tail, publication.absorbs_erase) else { return Ok(None) };
+    if publication.inputs.is_empty() || publication.tail.is_some() || publication.absorbs_erase.is_some() { return Ok(None) }
     let table = catalog.published_table(record).map_err(|refusal|
         Anomaly::from_code(crate::errors::PUBLICATION_TABLE, format!("A rewrite names no registered table: {:?}", refusal.0)))?;
     let tries = catalog.tries(table).await?;
-    let Some(file) = tries.files().iter().find(|file| file.meta.object.name == *input) else { return Ok(None) };
-    if meta.inherited_cap(file.capped_at).is_none()
-        && !(meta.fork_edge().is_some() && file.admitted == Version(0))
-    {
-        return Ok(None)
+    let files: Vec<_> = tries.files().iter().filter(|file| publication.inputs.contains(&file.meta.object.name)).collect();
+    if files.len() != publication.inputs.len() { return Ok(None) }
+    let capped = files.iter().any(|file| meta.inherited_cap(file.capped_at).is_some()
+        || (meta.fork_edge().is_some() && file.admitted == Version(0)));
+    if !capped { return Ok(None) }
+    let outputs = &record.wire().outputs;
+    if let [file] = files.as_slice() {
+        if outputs.first().is_some_and(|output| output.trie_key == file.descriptor.trie_key) { return Ok(None) }
+    } else {
+        let keys = files.iter().map(|file| &file.descriptor.trie_key).chain(outputs.iter().map(|output| &output.trie_key))
+            .map(|key| key.as_deref().ok_or_else(|| crate::invalid("A published file has no trie key"))?.parse::<TrieKey>())
+            .collect::<Result<Vec<_>>>()?;
+        if !keys.iter().all(|key| same_slot(key, &keys[0])) { return Ok(None) }
     }
-    let resealed = record.wire().outputs.first().is_some_and(|output| output.trie_key == file.descriptor.trie_key);
-    if resealed { return Ok(None) }
     Ok(Some(if meta.declares_accelerators(table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
 }
 
@@ -400,6 +407,10 @@ fn same_slot(left: &TrieKey, right: &TrieKey) -> bool {
 /// The rewrite of such a file takes every file of its slot and computes each date again from the rows the cap leaves.
 /// Taking the whole slot leaves no other live file at the undated key of the output. A row closed by a version in
 /// another file gets a later date than it needs, which hides nothing. A slot another job reads waits for a later plan.
+///
+/// The output's epoch is above the job's base. An archived run of the slot is not a live file, and a new date can meet its
+/// date. Every rewrite raises an epoch by one and takes a version of its own, or takes an epoch from here and publishes above
+/// its base, so no file's epoch passes the version that published it, and no run published by the base has this one's key.
 fn redate_capped(
     planned: Vec<CompactionJob>, tries: &TableTries, witness: Option<Version>, hits: &UnitHits, fold: Option<&DbHead>,
 ) -> Result<Vec<CompactionJob>> {
@@ -430,7 +441,7 @@ fn redate_capped(
         if redated.iter().any(|other| same_slot(&other.output, &job.output)) { continue; }
         let tainted = slot.iter().any(|(_, tainted)| *tainted);
         if (tainted && witness.is_none()) || slot.iter().any(|(input, _)| taken.contains(&input.meta.object.name)) { continue; }
-        let epoch = slot.iter().map(|(input, _)| input.trie.key.epoch()).max().unwrap_or(0)
+        let epoch = slot.iter().map(|(input, _)| input.trie.key.epoch()).max().unwrap_or(0).max(job.base.0)
             .checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
             .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
         job.output = TrieKey::new(job.output.level(), None, job.output.part().to_vec(), job.output.through())?.with_epoch(epoch);

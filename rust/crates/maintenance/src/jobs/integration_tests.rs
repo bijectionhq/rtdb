@@ -364,9 +364,29 @@ async fn a_capped_historical_file_is_rewritten_with_its_slot_and_dated_again() {
     assert_eq!(slots, [vec![1, 2, 3], vec![4]], "each slot is rewritten once and whole");
     for job in &jobs {
         assert_eq!(job.recency_mode(), RecencyMode::Partition);
-        assert_eq!((job.output().recency(), job.output().epoch()), (None, 1));
+        assert_eq!((job.output().recency(), job.output().epoch()), (None, job.base().0 + 1), "no archived run of the slot has this key");
         assert!(job.is_cap_rewrite());
     }
+}
+
+/// The writer admits a slot's rewrite in the class the planner offers it in, and an ordinary merge of capped files is not one.
+#[tokio::test]
+async fn the_publication_of_a_slots_rewrite_is_a_cap_rewrite() {
+    let inherited = catalog(vec![slot_file(1, 1, None, 3), slot_file(2, 1, Some(2), 3), slot_file(3, 1, Some(9), 3)]);
+    let fold = capped_fold(4);
+    let capped = inherited.with_head_image_with(&fold, &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
+    let jobs = available_jobs(&capped).await.unwrap();
+    let [job] = jobs.as_slice() else { panic!("expected one rewrite of the slot") };
+    let published = |key: TrieKey| {
+        let output = publication::File { trie_key: Some(key.to_string()), ..file(50, 1, &[]) };
+        let publication = Publication { table_oid: capped.table_catalog().entry(job.table()).unwrap().oid, base: rtdb_value::coord::Lsn(job.base().0),
+            inputs: job.names().collect(), tail: None, outputs: vec![ObjectRef::try_from(&output).unwrap()],
+            drop_markers_below: None, absorbs_erase: None, horizon: None };
+        PublishRecord::new(&publication, vec![output]).unwrap()
+    };
+    assert_eq!(crate::cap_rewrite(&capped, &fold, &published(job.output().clone())).await.unwrap(), Some(crate::CapRewrite::Unindexed));
+    let above = TrieKey::new(2, None, Vec::new(), Version(3)).unwrap();
+    assert_eq!(crate::cap_rewrite(&capped, &fold, &published(above)).await.unwrap(), None);
 }
 
 #[tokio::test]
