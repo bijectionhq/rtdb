@@ -2263,6 +2263,26 @@ Three facts about the page inventory remain premises: `fold` visits every presen
 The other premises are listed under [answer completeness](../../dev/architecture/read.md#answer-completeness).
 The harness and its controls have not been executed.
 
+## Counts over an ordered index
+
+A count or a total adds the signs of the index entries in its ranges at the cut, from the stored sum of a block where the range covers the block.
+
+| Law | Statement | Production |
+| --- | --- | --- |
+| `section_blocks` `the_blocks_add_up_to_the_range` | The clips of the blocks of a range add up to the range, so each entry counts once. A whole clip holds every entry of its block. | `blocks::covering`, `blocks::clip` in `Section::summarize` and `Section::candidates` |
+| `section_blocks` `a_skipped_block_shows_nothing` | A block whose enclosing slice and latest expiry show nothing holds no shown slice. | `EntryBlock::may_contribute`, `ValidSlice::live_width` |
+| `Read.SignedCount.a_count_is_the_number_of_standing_versions` | The sum of the signs at a cut is the number of versions that stand there. | `IndexRead::count`, `partial_with_contributors` |
+| `Read.SignedCount.a_dropped_pair_changes_no_later_count` | Compaction may drop a version's two entries when both lie at or below the oldest cut a reader takes. | `Section::merge` |
+
+These facts are read and not proved:
+
+- A block's stored sums and extrema are taken over its entries (`SummaryBlock::new`, `CutSummary`, `EntryBlock::new`).
+- A whole block's sum is used only when the reader admits each entry it selects, and the wide sums are exact.
+- Every write derives its version's assertion and the retraction of the one it ends, under the same key.
+
+Which runs a read holds is the subject of [`Sections`](RTDB/Read/Sections.lean) and `section_status`.
+The harness and the Lean file have not been executed.
+
 ## Visible slices of one row
 
 The `visible_slices` harness mounts `rtdb-index`'s [coverage](../../rust/crates/index/src/derive/coverage.rs) and [timeline](../../rust/crates/index/src/derive/timeline.rs), the reader's [start decision](../../rust/crates/fold-persisted/src/persisted/visible/start.rs) and the archive's [run test](../../rust/crates/catalog/src/cold_manifest/standing.rs).

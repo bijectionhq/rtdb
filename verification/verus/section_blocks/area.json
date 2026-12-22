@@ -1,0 +1,71 @@
+{
+  "summary": "The entries a count or a total takes from the summary blocks of a section: every entry of the range lies in one clip, a whole clip holds every entry of its block, and a block skipped by its bounds shows nothing.",
+  "caller_sources": [
+    "rust/crates/index/src/section.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::blocks::covering": "rust/crates/index/src/section/blocks.rs",
+    "proof::blocks::clip": "rust/crates/index/src/section/blocks.rs",
+    "proof::blocks::live_width": "rust/crates/index/src/section/blocks.rs",
+    "proof::laws::sums_join": "verification/verus/section_blocks/laws.rs",
+    "proof::laws::blocks_so_far": "verification/verus/section_blocks/laws.rs",
+    "proof::laws::the_blocks_add_up_to_the_range": "verification/verus/section_blocks/laws.rs",
+    "proof::laws::a_skipped_block_shows_nothing": "verification/verus/section_blocks/laws.rs"
+  },
+  "controls": {
+    "a_partial_block_passes_for_whole": {
+      "defect": "Take the stored sum of a block the range only starts in.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "whole: first <= start && end <= past,",
+          "replace": "whole: first <= start,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "function": "clip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_block_is_dropped": {
+      "defect": "Leave out the block that holds the last entry of a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "(past - 1) / 128 + 1)",
+          "replace": "(past - 1) / 128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "function": "covering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_skip_ignores_the_latest_expiry": {
+      "defect": "Bound a block by an expiry that some of its slices outlive.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "to <= block_to, expiry <= last_expiry,",
+          "replace": "to <= block_to,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "a_skipped_block_shows_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

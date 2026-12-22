@@ -1181,6 +1181,19 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (mutant,))
 
+    def test_signed_count_mutants(self):
+        for law, original, mutant in (
+            ('a count takes a stored block sum only for a whole block whose selected entries the reader admits',
+             'if clip.whole && ((read', 'if ((read'),
+            ('a count takes a stored block sum only for a whole block whose selected entries the reader admits',
+             '|| entries.iter().all(|entry| !selected(entry) || read.admits_version(entry))) {', '|| true) {'),
+            ('a count takes a stored block sum only for a whole block whose selected entries the reader admits',
+             'let selected = |entry: &SignedEntry| entry.at <= read.cut && selection.weight(entry) > 0;', 'let selected = |entry: &SignedEntry| entry.at < read.cut && selection.weight(entry) > 0;'),
+            ('compaction drops a pair only at or below the horizon',
+             'if first.time > horizon || second.time > horizon {', 'if first.time > horizon && second.time > horizon {'),
+        ):
+            self.check_rejected_replacements("section-coverage", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

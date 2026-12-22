@@ -178,6 +178,15 @@
       "require": {
         "the shared writer read opens the selected writer and verifies the scoped reply": "let \\(name, epoch, expected\\) = address\\(&body\\);\\s*match self\\.at_writer\\(&admitted, name, epoch\\)\\.await\\? \\{\\s*Placed::Here\\(call, _held\\) => \\{\\s*crate::protocol::database::admit\\(call\\.database_id\\(\\), expected\\)\\s*\\.map_err\\(\\|why\\| refusal\\(verb, why, explanation\\)\\)\\?;\\s*let database = call\\.database\\(\\)\\.clone\\(\\);\\s*let answer = run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*controls\\.deadline, local\\(call, body, admitted\\.clone\\(\\)\\), relay_effect\\(verb\\)\\)\\.await\\?\\?;\\s*let witness = if admitted\\.routed_delivery\\(\\) \\{[^{}]+\\} else \\{\\s*None\\s*\\};\\s*self\\.check_read\\(&admitted, &database\\)\\?;\\s*let mut reply = Response::new\\(released_reply\\(answer,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/section.rs"
+      ],
+      "require": {
+        "a count takes a stored block sum only for a whole block whose selected entries the reader admits": "let\\ \\(from,\\ to\\)\\ =\\ blocks::covering\\(range\\.start,\\ range\\.end\\);\\s*for index in from\\.\\.to \\{\\s*if\\ !self\\.data\\.blocks\\[index\\]\\.may_contribute\\(read\\.cut,\\ selection\\)\\ \\{\\ continue;\\ \\}\\s*let\\ clip\\ =\\ blocks::clip\\(index,\\ range\\.start,\\ range\\.end,\\ self\\.data\\.entries\\.len\\(\\)\\);\\s*let\\ entries\\ =\\ \\&self\\.data\\.entries\\[clip\\.first\\.\\.clip\\.past\\];\\s*let\\ selected\\ =\\ \\|entry:\\ \\&SignedEntry\\|\\ entry\\.at\\ <=\\ read\\.cut\\ \\&\\&\\ selection\\.weight\\(entry\\)\\ >\\ 0;[\\s\\S]{0,120}?if\\ clip\\.whole\\ \\&\\&\\ \\(\\(read\\.mask\\.is_empty\\(\\)\\ \\&\\&\\ read\\.admitted\\.is_none\\(\\)\\)\\s*\\|\\|\\ entries\\.iter\\(\\)\\.all\\(\\|entry\\|\\ !selected\\(entry\\)\\ \\|\\|\\ read\\.admits_version\\(entry\\)\\)\\)\\ \\{",
+        "compaction drops a pair only at or below the horizon": "if\\ first\\.time\\ >\\ horizon\\ \\|\\|\\ second\\.time\\ >\\ horizon\\ \\{\\s*kept\\.extend\\(\\[first,\\ second\\]\\);"
+      }
     }
   ]
 }

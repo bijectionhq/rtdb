@@ -21,6 +21,9 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use sha2::{Digest, Sha256};
 
 use super::{encoding::take, projection::VersionId};
+use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
+
+mod blocks;
 
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
 /// ([`super::projection::Projection::identity`]) and the generation of the table the entries were
@@ -221,7 +224,7 @@ impl ValidSlice {
 
     /// Exact for a decoded slice and an upper bound for a block's enclosing slice and latest expiry.
     fn live_width(self, window: Self, now: i64, expiry: i64) -> i128 {
-        if now < expiry { self.within(window) } else { 0 }
+        blocks::live_width(self.from, self.to, window.from, window.to, now, expiry)
     }
 
     fn moving_boundary(self, valid_at: i64, live_at: i64, expiry: i64) -> Option<i64> {
@@ -608,25 +611,24 @@ impl Section {
     /// also excludes any fragment of that block, including a partial key group.
     fn candidates<'a>(&'a self, range: &KeyRange, cut: u64, selection: Selection) -> impl DoubleEndedIterator<Item = &'a SignedEntry> + use<'a> {
         let span = self.indexes_in_range(range);
-        let blocks = span.start / SUMMARY_BLOCK_ENTRIES..span.end.div_ceil(SUMMARY_BLOCK_ENTRIES);
-        blocks.filter(move |&i| self.data.blocks[i].may_contribute(cut, selection)).flat_map(move |i| {
-            let start = i * SUMMARY_BLOCK_ENTRIES;
-            &self.data.entries[start.max(span.start)..(start + SUMMARY_BLOCK_ENTRIES).min(span.end)]
+        let (from, to) = blocks::covering(span.start, span.end);
+        (from..to).filter(move |&i| self.data.blocks[i].may_contribute(cut, selection)).flat_map(move |i| {
+            let clip = blocks::clip(i, span.start, span.end, self.data.entries.len());
+            &self.data.entries[clip.first..clip.past]
         })
     }
 
     fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
         let range = self.indexes_in_range(range);
-        if range.is_empty() { return; }
         let selection = window.map_or(Selection::All, |(window, now)| Selection::Valid { window, now });
-        for index in range.start / SUMMARY_BLOCK_ENTRIES..=(range.end - 1) / SUMMARY_BLOCK_ENTRIES {
+        let (from, to) = blocks::covering(range.start, range.end);
+        for index in from..to {
             if !self.data.blocks[index].may_contribute(read.cut, selection) { continue; }
-            let start = index * SUMMARY_BLOCK_ENTRIES;
-            let end = (start + SUMMARY_BLOCK_ENTRIES).min(self.data.entries.len());
-            let entries = &self.data.entries[start.max(range.start)..end.min(range.end)];
+            let clip = blocks::clip(index, range.start, range.end, self.data.entries.len());
+            let entries = &self.data.entries[clip.first..clip.past];
             let selected = |entry: &SignedEntry| entry.at <= read.cut && selection.weight(entry) > 0;
             // Only occurrences in this prefix can disqualify it. Never cache a reader's admission.
-            if entries.len() == end - start && ((read.mask.is_empty() && read.admitted.is_none())
+            if clip.whole && ((read.mask.is_empty() && read.admitted.is_none())
                 || entries.iter().all(|entry| !selected(entry) || read.admits_version(entry))) {
                 let block = self.data.blocks[index].summary.get_or_init(|| SummaryBlock::new(entries));
                 block.add_at(read.cut, window, total);
@@ -663,8 +665,6 @@ impl Section {
         Ok(Self::sorted(kept))
     }
 }
-
-const SUMMARY_BLOCK_ENTRIES: usize = 128;
 
 /// Signed prefix sums by commit position, including all signs written by a commit before publishing its prefix.
 #[derive(Clone, Debug, Default)]
