@@ -526,10 +526,10 @@ impl Forks<'_> {
 
     /// Appends `ForkReleased` for every pinned child that has a registered root of its own or has been disposed: the
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
-    /// Once the registry no longer pins them, the tombstone of each released child that has left the lineage goes.
+    /// A disposed child's tombstone is its disposal's to remove: that repeats until the tombstone is gone.
     pub(super) async fn release_forks(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let children: Vec<Uuid> = self.database.state().transactions.head().meta.fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
-        let mut released = Vec::new();
+        let mut released = false;
         for child in children {
             let store = self.database.store.as_ref();
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
@@ -539,15 +539,11 @@ impl Forks<'_> {
                     child: child.into(),
                 })?;
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-                released.push(child);
+                released = true;
             }
         }
-        if !released.is_empty() {
+        if released {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
-            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-            for child in released {
-                records.forget_left_child(self.database.options.database, child).await?;
-            }
             self.database.flush_read().collect_or_warn().await;
         }
         Ok(())

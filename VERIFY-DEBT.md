@@ -1928,3 +1928,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_write_whose_receipt_outlived_its_cut_names_that_cut`, and regeneration of the committed descriptor of `rust/proto/data` (comments only).
 - refactor(cell): refuse a quarantine held seal that ends before the withdrawn writer's sent batch, and state RTDB's side of Logkeeper's successor-cut contract.
   `Seats::quarantined` now decodes `evidence.sent` and refuses (QUARANTINE_OUTSIDE_BOUND) unless `reaches_acknowledged(held.last, sent.previous_last)`; unbuilt. Owes `cargo test --locked -p rtdb-cell` (a quarantine fixture with a valid sent seal), Lean `RTDB.System.SuccessorCut` against Logkeeper 94e39d04, and a Verus carving of `reaches_acknowledged` with a link to `reachesAcknowledged`.
+
+
+- refactor(writer): only a child's own disposal removes its last tombstone; `release_forks` no longer deletes it too.
+  Owes `cargo test --locked -p rtdb-writer -p rtdb-erasure`, including `a_child_disposal_can_resume_after_removing_its_lineage_and_birth`.

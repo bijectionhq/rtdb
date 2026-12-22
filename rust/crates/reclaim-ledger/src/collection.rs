@@ -2369,8 +2369,9 @@ impl<'a> CollectionRecords<'a> {
         Ok(())
     }
 
-    /// Parent pin release can race the disposer. Even an unlinked child needs a
-    /// permanent storage fence before losing its last tombstone.
+    /// Disposal's last step on a child. Until it runs the child is still disposed, so a pass stopped before it is
+    /// repeated ([`Self::finish_disposal`]). Even an unlinked child needs a permanent storage fence before losing its
+    /// last tombstone.
     pub async fn forget_left_child(&self, parent: Uuid, child: Uuid) -> Result<()> {
         let observed = self.tombstones(child).await?;
         if observed.is_empty()
