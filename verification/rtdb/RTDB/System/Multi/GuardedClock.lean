@@ -125,10 +125,9 @@ theorem cutover {R : Type} (r : ProducedSuffix.L0 R) (d : Nat) :
   unfold old tail
   rw [r.admitted.2] <;> rfl
 
-/-- No batch touch at 57. The intervening records are controls only. -/
+/-- The records between the tail and the erase are controls only. -/
 def resident (old tail : Nat) : Repr.Catalog.Bounded.State :=
-  let written := (Repr.Catalog.Bounded.step {} 48 .batchTouch).1
-  let base := (Repr.Catalog.Bounded.step written 49 (.publication (boundaryOutput old))).1
+  let base := (Repr.Catalog.Bounded.step {} 49 (.publication (boundaryOutput old))).1
   (Repr.Catalog.Bounded.step base 53 (.publication (tailRecord tail))).1
 
 theorem stale (old tail d : Nat) (s : Scope) (checked : Nat)
@@ -180,7 +179,7 @@ theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
     (r.readTable r.thirteen).map (fun e =>
       (Repr.Catalog.publish (CheckpointMaterial.before old) 53 e.2).1.live) =
         some ((inventory old tail).map Input.descriptor) ∧
-    c.lastWrite = 48 ∧ built = some (job d, bytes) ∧
+    c.lastWrite = 0 ∧ built = some (job d, bytes) ∧
     built.map Prod.fst = rollup 53 (inventory old tail) [file d] [] ∧
     Repr.Catalog.Bounded.step c 58 (.publication (job d)) =
       ({ c with

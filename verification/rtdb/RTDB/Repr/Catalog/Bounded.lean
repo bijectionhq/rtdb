@@ -122,7 +122,6 @@ def decideB (state : State) (position : Pos) (pub : Publication) : Catalog.Outco
 inductive Record where
   | publication (value : Publication)
   | removed (names : List Name)
-  | batchTouch
   | noteErase
   | noteFloor (floor : Pos)
   deriving DecidableEq, Repr
@@ -140,7 +139,6 @@ def step (state : State) (position : Pos) : Record → State × Catalog.Outcome
     match names.find? state.view.liveNames.contains with
     | none => ({ state with life := state.life.filter (fun entry => !names.contains entry.file.name) }, .applied)
     | some name => (state, .refused (.removedLive name))
-  | .batchTouch => ({ state with lastWrite := max state.lastWrite position }, .applied)
   | .noteErase => ({ state with lastErase := some position }, .applied)
   | .noteFloor floor =>
     if floor ≤ position then ({ state with floor := max state.floor floor }, .applied)

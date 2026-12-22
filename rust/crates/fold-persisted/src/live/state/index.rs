@@ -583,7 +583,7 @@ impl LiveIndex {
         Ok(events)
     }
 
-    /// Highest position written per table since the last absorb: the catalog's `lastWrite`.
+    /// Highest position written per table since the last absorb.
     pub fn last_writes(&self) -> &BTreeMap<TableRef, TransactionKey> { &self.last_writes }
 
     /// Every batch in no file: those above the last absorb, and any that cut left owed ([`Self::owed_times`]).

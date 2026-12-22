@@ -184,7 +184,8 @@ async fn a_pruning_frontier_requires_a_complete_rewrite_and_survives_root_instal
     assert_eq!(before.step(Version(8), &CatalogEvent::Publish(rewrite(6, &[1]))).unwrap_err(),
         CatalogRefusal::from(Decision::HorizonInputMissing(output(2).name)));
 
-    let unflushed = before.step(Version(8), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(8) }).unwrap();
+    let mut unflushed = before.step(Version(8), &CatalogEvent::Advance).unwrap();
+    unflushed.tables.edit_scalars(&table(), |scalars| Scalars { last_write: Version(8), ..scalars });
     assert_eq!(unflushed.decide(Version(9), &rewrite(7, &[1, 2])), BoundedCatalogDecision::Table(Decision::HorizonUnflushed));
 
     let after = before.step(Version(8), &CatalogEvent::Publish(rewrite(7, &[1, 2]))).unwrap();
@@ -752,9 +753,9 @@ async fn catalog_history_floor_is_monotone_and_scoped_to_its_table() {
     let catalog = empty
         .step(
             Version(1),
-            &CatalogEvent::BatchTouch {
-                tables: vec![other.clone()],
-                at: Version(1),
+            &CatalogEvent::TableFloor {
+                table: other.clone(),
+                through: Version(0),
             },
         )
         .unwrap()
@@ -856,13 +857,15 @@ fn checkpoint_pages_follow_table_addition_rewrite_and_removal_without_reopening_
     let empty = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
         PageCache::new(MemoryBudget::new(1 << 20)));
     let other = TableRef::new("public", "other");
-    let touched = |at| CatalogEvent::BatchTouch { tables: vec![table(), other.clone()], at: Version(at) };
-    let first = empty.step(Version(1), &touched(1)).unwrap();
+    let raised = |catalog: &BoundedCatalog, at| [table(), other.clone()].into_iter().fold(catalog.clone(), |catalog, table| {
+        catalog.step(Version(at), &CatalogEvent::TableFloor { table, through: Version(at) }).unwrap()
+    });
+    let first = raised(&empty, 1);
     let changed = |old: &BoundedCatalog, new: &BoundedCatalog| old.tables.changed_pages(&new.tables).cloned().collect::<Vec<_>>();
     assert_eq!(changed(&empty, &first), [table(), other.clone()]);
     let published = first.step(Version(2), &flush(0, 1, 100)).unwrap();
     assert_eq!(changed(&first, &published), [table()]);
-    let mut next = published.step(Version(3), &touched(3)).unwrap();
+    let mut next = raised(&published, 3);
     next.release_stored_bodies();
     assert!(changed(&published, &next).is_empty());
     assert_eq!(next.write_delta(&published, Lsn(3)).unwrap().pages.len(), 1);
@@ -901,8 +904,7 @@ async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_change
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), Arc::clone(&cache));
-    let first = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
-        .step(Version(2), &flush(0, 1, 100)).unwrap();
+    let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
     let root = written(&first, &empty, &store).await;
 
     let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
@@ -917,12 +919,13 @@ async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_change
     assert_eq!(tries.files().len(), 1);
     assert_eq!(tries.files()[0].descriptor.as_ref(), &l0(100), "a leaf page keeps the descriptor a file was published with");
 
-    let second = installed.step(Version(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(3) }).unwrap()
-        .step(Version(4), &flush(1, 3, 101)).unwrap();
+    let second = installed.step(Version(4), &flush(1, 3, 101)).unwrap();
     let delta = second.write_delta(&installed, Lsn(4)).unwrap();
     assert_eq!(delta.pages.len(), 3, "one changed leaf, its table page and the top page");
     assert!(second.image_complete(Version(4)));
-    assert!(!second.step(Version(5), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(5) }).unwrap().image_complete(Version(5)));
+    let mut unflushed = second.step(Version(5), &CatalogEvent::Advance).unwrap();
+    unflushed.tables.edit_scalars(&table(), |scalars| Scalars { last_write: Version(5), ..scalars });
+    assert!(!unflushed.image_complete(Version(5)));
 }
 
 #[tokio::test]
@@ -975,7 +978,7 @@ async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let other = TableRef::new("public", "other");
-    let parent = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table(), other.clone()], at: Version(1) }).unwrap()
+    let parent = empty.step(Version(1), &CatalogEvent::TableFloor { table: other.clone(), through: Version(0) }).unwrap()
         .step(Version(2), &flush(0, 1, 100)).unwrap();
     let root = written(&parent, &empty, &store).await;
 
@@ -988,8 +991,7 @@ async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own
         "an untouched fork writes only its top page");
 
     let loaded = BoundedCatalog { cache: Arc::clone(&installed.cache), ..forked.clone() };
-    let next = loaded.step(Version(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(3) }).unwrap()
-        .step(Version(4), &flush(1, 3, 101)).unwrap();
+    let next = loaded.step(Version(4), &flush(1, 3, 101)).unwrap();
     let delta = next.write_delta(&forked, Lsn(4)).unwrap();
     assert_eq!(delta.pages.len(), 3, "the changed leaf, its table page and the top page");
     assert!(delta.pages.iter().all(|(name, _)| name.space == rtdb_value::object::ObjectSpace::from(child)), "the child names every page it writes");
@@ -1014,8 +1016,7 @@ async fn reachable_pages_name_every_page_of_a_root_and_none_of_a_superseded_top(
     use futures::TryStreamExt as _;
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-    let first = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
-        .step(Version(2), &flush(0, 1, 100)).unwrap();
+    let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
     let first_delta = first.write_delta(&empty, Lsn(first.at().0)).unwrap();
     let root = written(&first, &empty, &store).await;
     let reach = |root, cache| read::reachable_pages(root, store.clone(), rtdb_keys::memory::object_name_key(), cache, &crate::BaseHead).try_collect::<std::collections::BTreeSet<_>>();
@@ -1026,8 +1027,7 @@ async fn reachable_pages_name_every_page_of_a_root_and_none_of_a_superseded_top(
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let installed = BoundedCatalog { cache: Arc::clone(&cache), ..installed };
     installed.tries(&table()).await.unwrap();
-    let second = installed.step(Version(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(3) }).unwrap()
-        .step(Version(4), &flush(1, 3, 101)).unwrap();
+    let second = installed.step(Version(4), &flush(1, 3, 101)).unwrap();
     let next = written(&second, &installed, &store).await;
     let reached = reach(next, cache).await.unwrap();
     assert!(reached.contains(&root_key(&next, &rtdb_keys::memory::object_name_key()).unwrap()) && !reached.contains(&root_key(&root, &rtdb_keys::memory::object_name_key()).unwrap()), "a superseded top page is not reached");
@@ -1060,8 +1060,7 @@ async fn one_top_page_published_at_two_cuts_is_two_roots() {
     let names = rtdb_keys::memory::object_name_key();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let catalog = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
-        .step(Version(2), &flush(0, 1, 100)).unwrap()
+    let catalog = empty.step(Version(2), &flush(0, 1, 100)).unwrap()
         .with_sealed_sketches(store.as_ref()).await.unwrap();
     let deltas = [Lsn(13), Lsn(18)].map(|cut| catalog.write_delta(&empty, cut).unwrap());
     let [first, second] = [deltas[0].root().unwrap(), deltas[1].root().unwrap()];
@@ -1084,8 +1083,7 @@ async fn one_top_page_is_named_apart_under_two_lineages_and_reached_only_under_i
     let empty = |names| BoundedCatalog::empty(database_id(), registry(), store.clone(), names, PageCache::new(MemoryBudget::new(1 << 20)));
     let delta = |names: &ObjectNameKey| {
         let empty = empty(names.clone());
-        let flushed = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
-            .step(Version(2), &flush(0, 1, 100)).unwrap();
+        let flushed = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
         flushed.write_delta(&empty, Lsn(flushed.at().0)).unwrap()
     };
     let (first, second) = (delta(&one), delta(&two));
@@ -1128,10 +1126,7 @@ async fn a_compaction_root_retires_its_inputs_and_the_pages_it_rewrote_and_adds_
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), Arc::clone(&cache));
-    let first = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
-        .step(Version(2), &flush(0, 1, 100)).unwrap()
-        .step(Version(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(3) }).unwrap()
-        .step(Version(4), &flush(1, 3, 101)).unwrap();
+    let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap().step(Version(4), &flush(1, 3, 101)).unwrap();
     let first_root = written(&first, &empty, &store).await;
     let compaction = Publication { table_oid: oid(&table()), base: Lsn(4), inputs: vec![output(100).name, output(101).name], tail: None,
         outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
@@ -1761,8 +1756,7 @@ async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
     let meta = DbHead::genesis([1; 16]);
     let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5,
         readable_from: Some(4), ..FoldImage::default() };
-    let first = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
-        .step(Version(2), &flush(0, 1, 100)).unwrap()
+    let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap()
         .with_fold(fold).with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     assert!(first.root.head.pages.len() > 1, "metadata past the inline bound is a subtree of pages");
     assert_eq!(first.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap().write_delta(&first, Lsn(first.at().0)).unwrap().pages.len(), 1,
@@ -1920,7 +1914,7 @@ async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_thr
             name: "secret_pin".into(), time: 0, expires: 1_000, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
             settling: None, account: None,
         }), 1).unwrap();
-    let catalog = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![secret.clone()], at: Version(1) }).unwrap()
+    let catalog = empty.step(Version(1), &CatalogEvent::TableFloor { table: secret.clone(), through: Version(0) }).unwrap()
         .with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();
     let schema = catalog.root.schema_page.page.expect("a catalog with a table names its schema page");
@@ -2343,7 +2337,7 @@ fn an_event_naming_a_table_no_transaction_registered_is_refused() {
     assert_eq!(publication.decide(Version(2), record).unwrap_err().code, crate::errors::UNREGISTERED_TABLE);
     assert_eq!(empty.step(Version(2), &event).unwrap_err(),
         CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid(&table()))));
-    assert_eq!(empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap_err(),
+    assert_eq!(empty.step(Version(1), &CatalogEvent::TableFloor { table: table(), through: Version(1) }).unwrap_err(),
         CatalogRefusal(BoundedCatalogDecision::Unregistered(table())));
     let registered = empty.with_allocations_of(&registry()).unwrap();
     assert!(registered.step(Version(2), &flush(0, 1, 100)).is_ok(), "once the allocator gave it an oid, the table folds");

@@ -261,7 +261,6 @@ pub struct CatalogRefusal(pub Decision);
 pub enum CatalogEvent {
     Publish(PublishRecord),
     Removed(Vec<ObjectName>),
-    BatchTouch { tables: Vec<TableRef>, at: Version },
     /// Steps a table's `last_erase`; only [`super::Taint`]'s constructors build one.
     Erase(super::Taint),
     /// Advances the ordered cursor without changing any table.
@@ -278,7 +277,6 @@ impl CatalogEvent {
     pub fn named_tables(&self) -> Vec<&TableRef> {
         match self {
             Self::Publish(_) => Vec::new(),
-            Self::BatchTouch { tables, .. } => tables.iter().collect(),
             Self::Erase(taint) => vec![taint.table()],
             Self::TableFloor { table, .. } => vec![table],
             Self::Removed(_) | Self::Advance | Self::Floor(_) | Self::DropSketches(_) => Vec::new(),

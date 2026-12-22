@@ -2308,3 +2308,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-cell-records -p rtdb-cell -p rtdb-erasure -p rtdb-writer -p rtdb-adapter-server -p rtdb-deploy -p rtdb-cli -p rtdb-host` (including `a_dropped_segments_key_leaves_its_keeper_bytes_unreadable`, `a_pool_move_rehomes_one_head_with_continuous_versions`, `a_pool_with_segments_left_behind_does_not_retire` and `a_destroyed_store_never_covers_its_replacement`), Verus `reclaim_kernel` (baseline + `release_forgets_missed_member`, `release_on_key_tombstone`, `release_before_key`), the persisted-names check and the allium check.
 - fix(writer): a retry that joined a failed write reports prior use unknown.
   Owes `cargo test --locked -p rtdb-writer submission::tests` (extended: `a_burst_that_staged_with_no_head_lease_fails_its_keys_as_unknown`).
+- refactor(catalog): `CatalogEvent::BatchTouch` is gone; no production path ever folded one.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-catalog -p rtdb-fold-persisted -p rtdb-maintenance`, first `checkpoint_pages_follow_table_addition_rewrite_and_removal_without_reopening_scalar_edits`,
+  and Lean `RTDB.Repr.Catalog.Bounded`, `RTDB.System.Multi.ExplicitCompaction` and `RTDB.System.Multi.GuardedClock`.

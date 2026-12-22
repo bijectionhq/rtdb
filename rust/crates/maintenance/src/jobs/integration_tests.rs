@@ -133,7 +133,7 @@ async fn a_job_is_planned_at_the_catalog_position_it_read() {
 }
 
 #[tokio::test]
-async fn a_horizon_requires_every_live_file_and_a_complete_flush() {
+async fn a_horizon_requires_every_live_file() {
     let horizon = Some(Timestamp(25));
     let complete = catalog(vec![file(1, 0, &[])]);
     let jobs = available_jobs_erasing(&complete, None, horizon).await.unwrap();
@@ -141,11 +141,6 @@ async fn a_horizon_requires_every_live_file_and_a_complete_flush() {
 
     let untouched = catalog(vec![file(1, 0, &[]), file(2, 2, &[1])]);
     let jobs = available_jobs_erasing(&untouched, None, horizon).await.unwrap();
-    assert_eq!(jobs[0].horizon(), None);
-
-    let touched = CatalogEvent::BatchTouch { tables: vec![TableRef::new("public", "foo")], at: Version(3) };
-    let unflushed = complete.step(Version(3), &touched).unwrap();
-    let jobs = available_jobs_erasing(&unflushed, None, horizon).await.unwrap();
     assert_eq!(jobs[0].horizon(), None);
 }
 

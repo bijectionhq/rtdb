@@ -686,7 +686,7 @@ impl HeadState {
             CatalogEvent::Publish(record) =>
                 self.snapshot().table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
             CatalogEvent::Removed(_) => self.catalog().tables().cloned().collect(),
-            CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
+            CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
             | CatalogEvent::Advance | CatalogEvent::DropSketches(_) => Vec::new(),
         }
     }

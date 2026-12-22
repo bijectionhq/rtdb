@@ -79,20 +79,18 @@ theorem no_shortcut (old tail digest : Nat) (p : Publication) (ordinary : p.inpu
   rw [live, List.mem_singleton] at kept
   exact (by decide : (1 : Nat) ≠ 3) (congrArg File.name kept)
 
-/-- Replaying the bounded table projection retains D as a write beyond the flush.
-The writer redecides at the successor of version 57. -/
+/-- The bounded table projection after the base file and the tail. A row written after them changes no
+catalog record. The writer redecides at the successor of version 57. -/
 def resident (old tail : Nat) : Bounded.State :=
-  let written := (Bounded.step {} 48 .batchTouch).1
-  let first := (Bounded.step written 49 (.publication (boundaryOutput old))).1
-  let second := (Bounded.step first 53 (.publication (tailRecord tail))).1
-  (Bounded.step second 57 .batchTouch).1
+  let first := (Bounded.step {} 49 (.publication (boundaryOutput old))).1
+  (Bounded.step first 53 (.publication (tailRecord tail))).1
 
 theorem redecided (old tail digest : Nat) :
     let c := resident old tail
     c.live = (l0Hot old tail).live ∧ c.life = (l0Hot old tail).life ∧
     Bounded.step c 58 (.publication (job digest)) =
       ({ c with live := (after old tail digest).live, life := (after old tail digest).life },
-       .applied) ∧ c.lastWrite = 57 ∧ c.flushed = 48 :=
+       .applied) ∧ c.lastWrite = 0 ∧ c.flushed = 48 :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem stale (old tail digest : Nat) :

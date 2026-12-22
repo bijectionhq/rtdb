@@ -726,12 +726,6 @@ impl BoundedCatalog {
                     next.tables.put_table(&table, cat, &mut next.root, &next.store, &next.cache)?;
                 }
             }
-            CatalogEvent::BatchTouch { tables, at } => {
-                for table in tables {
-                    next.tables.ensure_table(table, &mut next.root)?;
-                    next.tables.edit_scalars(table, |scalars| Scalars { last_write: (*at).max(scalars.last_write), ..scalars });
-                }
-            }
             CatalogEvent::Erase(taint) => {
                 let erase = taint.at();
                 if !accepts_erase_position(self.root.at, at, erase) {
