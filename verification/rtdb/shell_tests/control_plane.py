@@ -1344,6 +1344,15 @@ class ControlPlaneShellTests(ShellCase):
             "if !clear_unnamed(registers, &unnamed, &unfired).await? { head = moved; continue; }", ("",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "only a version after the erase and under no mask gives a counted key to live data",
+            "version > self.reflected_at && !self.masks.erases(table, iid, time, version, ordinal)",
+            ("version > self.reflected_at", "!self.masks.erases(table, iid, time, version, ordinal)"),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a place is live only by a row known to be there and under no mask",
+            "(alone || (told && iid.0[..4] == own)) && !self.masks", ("!self.masks",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a wake on an erased place keeps the review owed",
             "return Ok(waits_for_wake(&index, db, [roots, retained], kept, places).await?.unwrap_or(EndedCopies::Cleared));",
             ("return Ok(EndedCopies::Cleared);",),

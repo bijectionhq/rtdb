@@ -11,7 +11,6 @@ use rtdb_keys::lineage::ErasedPlaces;
 use rtdb_log::{DatabaseLog, Witnessed, deadline::EndedCopies};
 use sha2::{Digest, Sha256};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, history::DbHead};
-use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::Lsn;
@@ -44,7 +43,8 @@ pub enum ImagesHeld {
     /// A reaction wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
     /// handler consumes it, or an operator withdraws `enrollment`.
     Wake { enrollment: Uuid },
-    /// A census declaration a kept root carries names the key of an erased row. Only an operator changes a declaration.
+    /// A census declaration a kept root carries names the key or the place of an erased row, and no live row has it. Only an
+    /// operator changes a declaration.
     CensusKey,
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
     /// is the newest root, which the member replaces by publishing one past the turn's lapse.
@@ -112,22 +112,6 @@ fn image_inventory(
     hash.finalize().into()
 }
 
-/// The counters of `declarations` whose key is that of a row the erase names whole, by counter name.
-///
-/// A row's iid holds the same twelve bytes of its key's digest at every place, so no placement has to be known. An erase
-/// of single versions leaves the row, and its key with it.
-fn erased_counters<'a>(
-    declarations: impl IntoIterator<Item = &'a rtdb_format::census::CensusRegister>,
-    keys: &rtdb_keys::lineage::LineageKeys, subjects: &ErasedSubjects,
-) -> BTreeSet<&'a str> {
-    declarations.into_iter().flat_map(|declaration| declaration.counters()).filter(|counter| {
-        subjects.of(&counter.table).is_some_and(|erased| {
-            let home = keys.table(&counter.table).of(&rtdb_value::id::EntityId::Binary(counter.key.clone()));
-            erased.keys().any(|iid| *iid == home || iid.0[4..] == home.0[..12])
-        })
-    }).map(|counter| counter.name.as_str()).collect()
-}
-
 impl Collector {
     /// The places of the rows the erase at `position` of `issuer`, whose ledger entry is `entry`, ended in `member`'s history.
     ///
@@ -154,28 +138,6 @@ impl Collector {
         let Some(&(at, digest)) = cut.published.last() else { return Ok(false) };
         let image = self.root_image(member, at, digest, &crate::storage::page_cache(self.storage.options())).await?;
         Ok(image.is_some_and(|image| image.contains_origin(rtdb_value::coord::Basis::new(*issuer.as_bytes(), position))))
-    }
-
-    /// Whether a census declaration of a root `member` keeps names the key of a row the erase names whole. Each such
-    /// counter raises an incident that names it and not its key.
-    ///
-    /// A declaration is the operator's configuration, so no pass edits it. It leaves once the operator replaced it, and a
-    /// later edit past the history window dropped the replaced one from the declaration history.
-    async fn census_names_erased(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<bool> {
-        let store = self.storage.store();
-        let (_, subjects) = erase_ledger::subjects(store, self.storage.domain_name(), issuer, position).await?;
-        let keys = self.storage.lineage_keys(member).await?;
-        let cache = crate::storage::page_cache(self.storage.options());
-        let mut named = BTreeSet::new();
-        for (owner, at, digest) in current_roots_unbounded(store.as_ref(), member, false).await?.cut.live {
-            let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(true) };
-            named.extend(erased_counters(image.census_declarations(), &keys, &subjects).into_iter().map(str::to_owned));
-        }
-        for counter in &named {
-            let incident = ErasureIncident::CensusKeyErased { issuer, position, database: member, counter: counter.clone() };
-            incident.raise(self.storage.incidents());
-        }
-        Ok(!named.is_empty())
     }
 
     /// Whether a root `member` keeps holds a dedicated turn from before `reflected_at`, and whether the newest one does.
@@ -234,7 +196,9 @@ impl Collector {
                         return Ok(Standing::owed(ImagesHeld::Wake { enrollment }, entry.erase_by, now));
                     }
                 }
-                if kept.is_some() && self.census_names_erased(member, issuer, position).await? {
+                if let Some((_, places)) = &kept
+                    && self.census_names_erased(member, issuer, position, reflected_at, places).await?
+                {
                     return Ok(Standing::owed(ImagesHeld::CensusKey, entry.erase_by, now));
                 }
                 if kept.is_some() && let Some(held) = self.turns_before(member, reflected_at).await? {
@@ -258,11 +222,17 @@ impl Collector {
     pub(super) async fn root_image(
         &self, owner: Uuid, at: u64, digest: [u8; 32], cache: &Arc<PageCache>,
     ) -> Result<Option<DbHead>> {
+        self.storage.open_head(&self.root_catalog(owner, at, digest, cache).await?)
+    }
+
+    /// The catalog of `owner`'s root published through `at`.
+    pub(super) async fn root_catalog(
+        &self, owner: Uuid, at: u64, digest: [u8; 32], cache: &Arc<PageCache>,
+    ) -> Result<BoundedCatalog> {
         let names = self.storage.object_names(owner).await?;
-        let catalog = BoundedCatalog::install(
+        BoundedCatalog::install(
             root_ref(owner, Lsn(at), digest), self.storage.store().clone(), names, Arc::clone(cache), self.storage.head_codec(),
-        ).await?;
-        self.storage.open_head(&catalog)
+        ).await
     }
 
     /// The oldest root `member` keeps, zero where it keeps none, and the version from which its roots reflect the erase,
@@ -396,7 +366,7 @@ impl Collector {
 
     /// Every database `member` descends from, whose erase jobs reach its files: those its newest root names and those the
     /// lineage manifests record, since a released database has no root and a root can omit a lost predecessor.
-    async fn ancestors(&self, member: Uuid) -> Result<BTreeSet<Uuid>> {
+    pub(super) async fn ancestors(&self, member: Uuid) -> Result<BTreeSet<Uuid>> {
         let mut pending = vec![member];
         pending.extend(ErasePlan::over(&self.storage).member(member).await?.into_iter().flat_map(|member| member.chain));
         let mut seen = BTreeSet::new();
@@ -465,34 +435,6 @@ mod tests {
     fn equal_cut_and_count_do_not_identify_a_restored_image() {
         let inventory = |digest| image_inventory(DATABASE, &[(DATABASE, 7, digest)].into(), BTreeSet::new());
         assert_ne!(inventory([1; 32]), inventory([2; 32]));
-    }
-
-    #[test]
-    fn a_counter_on_an_erased_row_is_found_at_every_place_and_an_erased_version_names_none() {
-        use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusRegister};
-        use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp};
-
-        let table = TableRef::new("app", "totals");
-        let counter = |name: &str, key: &[u8]| CensusCounter {
-            name: name.into(), table: table.clone(), key: key.to_vec(), field: COUNTER_FIELD.into(),
-        };
-        let replaced = CensusRegister::with_counters(2, Vec::new(), vec![counter("ada", b"ada@x.org"), counter("bob", b"bob@x.org")]).unwrap();
-        let current = CensusRegister::with_counters(3, Vec::new(), vec![counter("bob", b"bob@x.org")]).unwrap();
-        let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
-        let ada = EntityId::Binary(b"ada@x.org".to_vec());
-        let erase = |iid| ErasedSubjects {
-            t_e: Timestamp(9), version: 9, tables: [(table.clone(), [(iid, 0)].into())].into(), versions: BTreeMap::new(),
-        };
-        for iid in [keys.table(&table).of(&ada), keys.table(&table).placed([1, 2, 3, 4], &ada)] {
-            assert_eq!(erased_counters([&replaced, &current], &keys, &erase(iid)), BTreeSet::from(["ada"]));
-            assert!(erased_counters([&current], &keys, &erase(iid)).is_empty(), "the replaced declaration left the history");
-        }
-        let mark = rtdb_fold_core::erasure::EraseMark { time: Timestamp(9), version: 9, ordinal: 0 };
-        let version = ErasedSubjects {
-            t_e: Timestamp(9), version: 9, tables: BTreeMap::new(),
-            versions: [(table.clone(), [(keys.table(&table).of(&ada), [mark].into())].into())].into(),
-        };
-        assert!(erased_counters([&replaced], &keys, &version).is_empty());
     }
 
     fn claims(claimants: &[Claimant]) -> Vec<Claim> {

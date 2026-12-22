@@ -15,6 +15,7 @@ pub(crate) mod audit;
 mod content;
 mod deadline;
 mod frame_bound;
+pub(crate) mod census_names;
 pub(crate) mod frames;
 pub(crate) mod holders;
 pub(crate) mod images;
@@ -649,9 +650,9 @@ pub enum ErasureIncident {
         issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld,
         holders: BTreeSet<holders::RootHolder>, code: Option<String>,
     },
-    /// The census declaration of `database` names, in the counter `counter`, the key of a row the erase at `position` of
-    /// `issuer` erased. The erase stays pending until an operator replaces the declaration.
-    CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, counter: String },
+    /// The entry `entry` of a census declaration of `database` names the key or the place of a row the erase at `position` of
+    /// `issuer` erased, and no live row has it. The erase stays pending until an operator replaces the declaration.
+    CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, entry: census_names::CensusEntry },
 }
 
 /// The family window one pass claims before its first rewrite (SHARD-v2 R53,
@@ -750,9 +751,9 @@ impl ErasureIncident {
                     ?held, ?holders, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
                 (IncidentKind::ImagesHeldLate, Some(*database))
             }
-            Self::CensusKeyErased { issuer, position, database, counter } => {
-                tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, %counter,
-                    "A census counter names an erased row, so the erase waits. Replace the census register without it, and edit the register once more after the history window");
+            Self::CensusKeyErased { issuer, position, database, entry } => {
+                tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, ?entry,
+                    "A census entry names an erased row or its place, so the erase waits. Replace the census register without it, and edit the register once more after the history window");
                 (IncidentKind::CensusKeyErased, Some(*database))
             }
         };

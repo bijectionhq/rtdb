@@ -1011,13 +1011,17 @@ rule PurgeWaitsForDeadlineCopies {
 }
 
 rule PurgeWaitsForCensusKeys {
-    -- A census counter names the key of the row it counts, and a declaration stays in the history of every kept root.
-    -- A declaration is the operator's configuration, so no pass edits it. An erase that names the row whole keeps its review owed (ImagesHeld::CensusKey) and raises rtdb_erasure_census_key_erased_total with the counter's name, never its key.
-    -- The operator replaces the register without the counter. The replaced declaration leaves the history at a later register edit, once the read floor passed it.
-    -- A row written again under the key does not lift the hold.
+    -- A census counter names the key of the row it counts, a census group names the places it covers, and a declaration stays in the history of every kept root.
+    -- A declaration is the operator's configuration, so no pass edits it. An erase that names a counter's row whole, or ends a row at a place a group spells, keeps its review owed (ImagesHeld::CensusKey) and raises rtdb_erasure_census_key_erased_total with the counter's or group's name, never the key or the place.
+    -- Places are compared by the keyed digests of the ledger entry (PurgeWaitsForDeadlineCopies). A family that is only the first part of a place does not spell it.
+    -- The operator replaces the register without the entry. The replaced declaration leaves the history at a later register edit, once the read floor passed it.
+    -- A key or place that live data has does not hold: it belongs to that data. The newest root has to show the row, at a version no erase of the member's ledger chain covers, read after the root.
+    -- A counter's row has to be written after the erase. A group's place has to have a live row, whenever it was written.
+    -- The census keeps a row's group and not its place. A group of one place proves the row's place, and so does the iid of a row of a placed table where no two places of the group share a prefix. Otherwise nothing proves it, and the erase waits.
     when: MemberImagesRetired(member, erase)
     ensures:
-        (for counter in member.kept_census_counters: not erase.names_whole(counter.row))
+        (for counter in member.kept_census_counters: not erase.names_whole(counter.row) or counter.row.live_after(erase))
+        (for group in member.kept_census_groups: (for place in group.spelled_places: not erase.ends_row_at(group.table, place) or place.has_live_row))
 }
 
 rule PurgeWaitsForTurns {

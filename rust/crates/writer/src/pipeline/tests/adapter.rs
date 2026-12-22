@@ -2575,6 +2575,40 @@ async fn the_late_alert_names_the_pin_that_keeps_an_older_root() {
     assert!(!collector().root_holders(DATABASE, DATABASE, position).await.unwrap().contains(&pin));
 }
 
+/// A census group spells the place of an erased row. The erase waits while no live row is there, and settles once a row is
+/// put there again: the place then belongs to live data.
+#[tokio::test]
+async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live_row_is_there() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_format::census::CensusRegister;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.edit_census_register(CensusRegister::new(2, vec![adapter_group("vip", places(&[b"ada"]))]).unwrap()).await.unwrap();
+    let subject = submission(&cell, &writer, 1, vec![], vec![put_in_family(b"ada", b"erase", &[UNIT])]);
+    submit(&mut writer, epoch, subject).await;
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    submit(&mut writer, epoch, erase).await;
+    writer.forks().retained_root(None).await.unwrap();
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let collect = async || for _ in 0..3 {
+        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    };
+    collect().await;
+    let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
+    assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::CensusKey, .. }), "{standing:?}");
+
+    let again = submission(&cell, &writer, 3, vec![], vec![put_in_family(b"ada", b"again", &[])]);
+    submit(&mut writer, epoch, again).await;
+    writer.forks().retained_root(None).await.unwrap();
+    collect().await;
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+}
+
 /// Two conflicts over an erased row, one decided just below the erase and one at it. The first is redeemed after the erase
 /// for a turn that names tables only: the erased place is in no root and no later footprint, the review settles while the
 /// turn lives, its holder commits, and another writer of the table waits. The second keeps its own footprint.

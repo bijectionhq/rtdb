@@ -290,6 +290,16 @@ impl CensusFold {
         self.rows.get(&(table, iid)).and_then(|row| row.timeline.contribution()).map(|version| (version.system_from, version.version, version.ordinal))
     }
 
+    /// The rows of the table `table` that contribute now and are counted at `bucket` of the register
+    /// ([`CensusRegister::bucket`]), each by its iid with its version as [`Self::visible_version`] gives it. No content.
+    pub fn visible_rows_in(&self, table: Iid, bucket: usize) -> impl Iterator<Item = (Iid, (Timestamp, u64, u64))> + '_ {
+        self.rows.range((table, Iid::MIN)..).take_while(move |((owner, _), _)| *owner == table)
+            .filter(move |(_, row)| row.bucket == bucket)
+            .filter_map(|((_, iid), row)| {
+                row.timeline.contribution().map(|version| (*iid, (version.system_from, version.version, version.ordinal)))
+            })
+    }
+
     pub(crate) fn visible_row(&self, id: RowId) -> bool {
         self.rows.get(&id).is_some_and(|row| row.timeline.contribution().is_some())
     }
