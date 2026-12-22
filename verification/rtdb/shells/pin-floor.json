@@ -35,6 +35,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
+        "a cursor pin takes the verified admission of a hold before its record": "async fn update_cursor_pin\\([\\s\\S]*?let read_floor = self\\.database\\.fork_history\\(\\)\\.restorable_range\\(\\)\\.await\\?\\.from;\\s*if !admits_hold\\(after\\.0, time\\.unwrap_or\\(Timestamp::MIN\\)\\.0, floor\\.position, read_floor\\.0\\) \\{\\s*return Err\\(basis_retired\\(\\)\\);[\\s\\S]*?order_cursor_pin\\(",
         "a held feed pin is confirmed only by a writer that read the log": "async fn pin_feed\\([^{]*\\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;"
       }
     },

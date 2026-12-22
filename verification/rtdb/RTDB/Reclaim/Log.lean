@@ -1,7 +1,6 @@
 import Logkeeper.KeyHome
 import RTDB.Reclaim.CheckpointReplayClosure
 import RTDB.Reclaim.CheckpointSourceHandoff
-import RTDB.Reclaim.CheckpointMetadataRetention
 import RTDB.Reclaim.ReplicaTrimAdmission
 import RTDB.Reclaim.Safety
 

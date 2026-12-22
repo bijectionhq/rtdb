@@ -22,6 +22,7 @@
     "release"
   ],
   "required_functions": {
+    "proof::production::admits_hold": "rust/crates/reclaim/src/history.rs",
     "proof::frontier::key_order": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::frontier::successor_index": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::frontier::lookup": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
@@ -1648,6 +1649,40 @@
           "file": "verification/verus/reclaim_kernel/provider_laws.rs",
           "function": "a_null_version_refuses",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "hold_admitted_below_the_floor": {
+      "defect": "Admit a hold at a version that collection may already have passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "    !below_history_floor(cut, floor, Some(time), read_floor)",
+          "replace": "    !below_history_floor(cut, 0, Some(time), read_floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "admits_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_ignores_its_time": {
+      "defect": "Admit a hold whose version stands but whose time lies below the read floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "    !below_history_floor(cut, floor, Some(time), read_floor)",
+          "replace": "    !below_history_floor(cut, floor, None, read_floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "admits_hold",
+          "category": "postcondition not satisfied"
         }
       ]
     },

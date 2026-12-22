@@ -7,11 +7,6 @@ lean-catalog-floor-preservation-rewind-the-floor
 lean-catalog-recovery-baseline
 lean-catalog-recovery-forget-pending
 lean-catalog-recovery-query-next-block
-lean-checkpoint-metadata-retention-allow-stale-admission
-lean-checkpoint-metadata-retention-baseline
-lean-checkpoint-metadata-retention-ignore-existing-holds
-lean-checkpoint-metadata-retention-ignore-pack-member-bound
-lean-checkpoint-metadata-retention-publish-backwards
 lean-checkpoint-replay-closure-baseline
 lean-checkpoint-replay-closure-omit-artefact
 lean-checkpoint-replay-closure-omit-retained-input

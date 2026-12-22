@@ -209,10 +209,13 @@ A disposed database is under [Whole-log disposal](#whole-log-disposal).
 | A pack of the archive | A read at or above the restorable floor, and a retry within 24 hours of its decision | The floor, then the keepers' lower bound on now | `Archive::evidence_bound`, `Serve.RestorableFloor.{a_retired_pack_is_strictly_below_its_own_committed_floor,a_pack_let_go_answers_no_live_retry}` |
 | A root object | A recovery and its fallback | The newest published root and the one before it | `rank_roots` (`root_may_retire`, area `reclaim_kernel_step`), `Reclaim.RootRetention.{newest_kept,previous_kept}` |
 | The same root | A restore point, a pin or backup pin, a scoped hold, a reader's lease | The newest root at or below the floor of all of them, and every root above that floor | The same function, `anchor_kept`, `uncovered_kept` |
+| The same root, for a pin or a cursor taken after the newest root was written | The holder of that pin, which the ranking does not see | A new hold starts at or above the restorable floor and the read floor, and the kept anchor serves both. The floor never passes a hold. | `history::admits_hold` (area `reclaim_kernel`), `the_anchor_serves_a_hold_it_never_saw` (area `reclaim_kernel_step`), `Reclaim.HoldAdmission.held_history_stands` |
+| The checkpoint of a head | A recovery that opens the head | A checkpoint has no object of its own. It names a root object by position and digest, so the rows of a root object decide it. | `rank_roots` |
 | The same root | A fork, a fork's birth, a registered root, a pending upload | Four holds, any one of which is enough | The same function, `independent_kept`, `fork_kept` |
 | A page, a file or a catalog object | Any reader that opens a kept root, a fork that shares the object, a pending upload | Reach from every kept root of every sharing database, and the claim of the upload. Unknown generations keep everything. | `removal_step` and `reach_step` (area `reclaim_kernel_step`), `Reclaim.Safety.reach_disjoint_granted`, `Reclaim.SharedReach` |
 
 An explicit floor raise is the one case in which the fallback root and the anchor go: the pruned root must then be the checked recovery basis, and the floor's seal must be archived.
+That the floor never passes a hold rests on `project_floor`, `floor_clamp` and the comparison of the head in `compare_hot_retention`. Shell gates `floor-raise` and `pin-floor` check their source, and no contract states it.
 A root alone does not let a log record go, because it holds rows and no frame.
 Before the archive check, only the order of the callers kept the packs ahead of the drop.
 The archive reads its index for the account and opens no pack, so the account says that a pack was stored and not that it can still be read.

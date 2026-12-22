@@ -59,7 +59,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "pin admission compares the cursor or surviving held version against the version floor": "let cut = match after \\{\\s*Some\\(position\\) => position,\\s*None => retention_version_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?\\.0,\\s*\\};[\\s\\S]*?if cut < floor\\.position \\{ return Err\\(basis_retired\\(\\)\\); \\}"
+        "pin admission compares the cursor or surviving held version against the version floor": "let cut = match after \\{\\s*Some\\(position\\) => position,\\s*None => retention_version_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?\\.0,\\s*\\};[\\s\\S]*?if !admits_hold\\(cut, time\\.0, floor\\.position, range\\.from\\.0\\) \\{ return Err\\(basis_retired\\(\\)\\); \\}"
       }
     },
     {

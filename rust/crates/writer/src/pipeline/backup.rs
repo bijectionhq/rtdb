@@ -8,6 +8,7 @@
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, PinClass, feed_renewal};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
+use rtdb_reclaim::history::admits_hold;
 use rtdb_value::{
     coord::Cut as Basis,
     error::{Anomaly, IncorrectKind, Kind, Result},
@@ -85,7 +86,8 @@ impl Forks<'_> {
         let time = if after.0 == 0 { None } else {
             Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?)
         };
-        if time.unwrap_or(Timestamp::MIN) < self.database.fork_history().restorable_range().await?.from {
+        let read_floor = self.database.fork_history().restorable_range().await?.from;
+        if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, floor.position, read_floor.0) {
             return Err(basis_retired());
         }
         let (started, window, append_before) = match existing {
@@ -136,7 +138,7 @@ impl Forks<'_> {
             };
             let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
             let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
-            if cut < floor.position { return Err(basis_retired()); }
+            if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }
             // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
             let meta = &self.database.require_prefix()?.transactions.head().meta;
             if meta.pin_closed(name, None) {

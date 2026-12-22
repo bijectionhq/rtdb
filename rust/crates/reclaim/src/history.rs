@@ -31,6 +31,11 @@ pub open spec fn history_floor_refuses(
     })
 }
 
+/// A hold starts at or above the floor that collection may already have reached, in position and in time.
+pub open spec fn hold_admitted(cut: u64, time: int, floor: u64, read_floor: int) -> bool {
+    floor <= cut && read_floor <= time
+}
+
 }
 
 /// A logical cut and its optional time cap must both reach the floor.
@@ -47,6 +52,17 @@ pub fn below_history_floor(cut: u64, floor: u64, cap: Option<i64>, floor_time: i
             Some(time) => time < floor_time,
             None => false,
         }
+}
+
+/// Whether a new hold on the history from version `cut` and time `time` may start. The caller relies on this to keep
+/// that history: a root written before the hold does not carry it, so collection may rank the roots without it, and it
+/// keeps the root that serves `floor` and every root above (`RTDB.Reclaim.HoldAdmission.held_history_stands`).
+/// `floor` is the restorable position on the head, and `read_floor` the read floor that the writer folded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == hold_admitted(cut, time as int, floor, read_floor as int),
+))]
+pub fn admits_hold(cut: u64, time: i64, floor: u64, read_floor: i64) -> bool {
+    !below_history_floor(cut, floor, Some(time), read_floor)
 }
 
 /// The same checked logical position must be used for the pruned image
@@ -141,6 +157,14 @@ mod tests {
         assert!(below_history_floor(49, 50, Some(12), 12));
         assert!(below_history_floor(50, 50, Some(11), 12));
         assert!(!below_history_floor(50, 50, Some(12), 12));
+    }
+
+    #[test]
+    fn a_hold_starts_at_or_above_the_floor_in_position_and_in_time() {
+        assert!(admits_hold(50, 12, 50, 12));
+        assert!(!admits_hold(49, 12, 50, 12));
+        assert!(!admits_hold(50, 11, 50, 12));
+        assert!(admits_hold(0, i64::MIN, 0, i64::MIN));
     }
 
     #[test]

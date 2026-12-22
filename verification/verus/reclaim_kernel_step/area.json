@@ -34,6 +34,7 @@
     "proof::production::within_time": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::below_restorable": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::restore_anchor": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::laws::the_anchor_serves_a_hold_it_never_saw": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::restore_selects_the_latest_usable_checkpoint": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::latest_publication": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::published_roots": "rust/crates/reclaim/src/kernel_step.rs",
@@ -370,6 +371,23 @@
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "restore_anchor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_hold_needs_no_time": {
+      "defect": "Let the anchor stand for a hold whose time lies below the floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "find": "        floor.time matches Some(t) && t <= time,",
+          "replace": "        floor.time is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "the_anchor_serves_a_hold_it_never_saw",
           "category": "postcondition not satisfied"
         }
       ]

@@ -201,6 +201,19 @@ pub(crate) proof fn duplicate_fallback_is_not_exact() {
     assert(!exact_at_key(entries, 7u64));
 }
 
+/// A hold that the ranking never saw is served by the anchor. The writer admits it at or above the floor that the ranking
+/// used, in version and in time (`rtdb_reclaim::history::hold_admitted`), and the anchor lies at or below that floor.
+pub(crate) proof fn the_anchor_serves_a_hold_it_never_saw(point: RootPoint, floor: RestoreFloor, cut: u64, time: i64)
+    requires
+        covered_by(point, floor),
+        floor.version <= cut,
+        floor.time matches Some(t) && t <= time,
+    ensures
+        point.birth_or_empty
+            || (point.version matches Some(v) && v <= cut) && (point.time matches Some(at) && at <= time),
+{
+}
+
 /// Instantiate the complete production pass on arbitrary aligned slices.
 /// The ordinal used for the anchor, the decision and the collector key is
 /// the same. The key itself need not equal the ordinal or physical position.

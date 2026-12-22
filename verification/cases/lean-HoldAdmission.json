@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/rtdb/RTDB/Reclaim/HoldAdmission.lean"
+    ],
+    "files": [
+      "verification/rtdb/RTDB/Reclaim/HoldAdmission.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 206,
+      "name": "lean-hold-admission-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 207,
+      "name": "lean-hold-admission-below-the-floor",
+      "expect": {
+        "failed_theorems": [
+          "step_keeps_the_order"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Reclaim/HoldAdmission.lean",
+          "find": "      state.floor ≤ first → Step state (setHold",
+          "replace": "      True → Step state (setHold"
+        }
+      ]
+    },
+    {
+      "order": 208,
+      "name": "lean-hold-admission-raise-past-a-hold",
+      "expect": {
+        "failed_theorems": [
+          "step_keeps_the_order"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Reclaim/HoldAdmission.lean",
+          "find": "state.held holder = some first → floor ≤ first) →",
+          "replace": "state.held holder = some first → True) →"
+        }
+      ]
+    },
+    {
+      "order": 209,
+      "name": "lean-hold-admission-lower-the-floor",
+      "expect": {
+        "failed_theorems": [
+          "step_keeps_the_order"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Reclaim/HoldAdmission.lean",
+          "find": "      state.floor ≤ floor → (∀",
+          "replace": "      True → (∀"
+        }
+      ]
+    },
+    {
+      "order": 210,
+      "name": "lean-hold-admission-plan-above-the-floor",
+      "expect": {
+        "failed_theorems": [
+          "step_keeps_the_order"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Reclaim/HoldAdmission.lean",
+          "find": "      observed ≤ state.floor → version < observed →",
+          "replace": "      True → version < observed →"
+        }
+      ]
+    }
+  ]
+}

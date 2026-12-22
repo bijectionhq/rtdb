@@ -1634,6 +1634,17 @@ class WriterShellTests(ShellCase):
             ("let time = cut.system_time;",
              "let time = if cut.basis.position() <= at.0 { cut.system_time } else { Timestamp::MIN };"))
 
+    def test_a_new_hold_takes_the_verified_admission(self):
+        self.check_rejected_replacements(
+            "pin-floor", "a cursor pin takes the verified admission of a hold before its record",
+            "if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, floor.position, read_floor.0) {",
+            ("if time.unwrap_or(Timestamp::MIN) < read_floor {",
+             "if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, 0, read_floor.0) {"))
+        self.check_rejected_replacements(
+            "writer-base-homes", "A named pin checks its local floor before appending the hold",
+            "if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }",
+            ("", "if !admits_hold(cut, time.0, 0, range.from.0) { return Err(basis_retired()); }"))
+
     def test_an_answer_that_appends_nothing_reads_the_log_first(self):
         shell = "pin-floor"
         window = "the window already in force is confirmed only by a writer that read the log"

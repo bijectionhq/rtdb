@@ -26,7 +26,7 @@ import RTDB.Reclaim.HostedTrieRelease
 import RTDB.Reclaim.Interval
 import RTDB.Reclaim.Process
 import RTDB.Reclaim.CatalogAdmissionFloor
-import RTDB.Reclaim.CheckpointMetadataRetention
+import RTDB.Reclaim.HoldAdmission
 import RTDB.Reclaim.CheckpointReplayClosure
 import RTDB.Reclaim.CheckpointSourceHandoff
 import RTDB.Reclaim.Classify
