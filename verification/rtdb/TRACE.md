@@ -1359,6 +1359,15 @@ Assume a stable finite directory and independent contributions from zero through
 `stop` proves that a listing determines the least cursor precisely when the running maximum covers every unread ceiling.
 For endpoints `lo` and `hi`, define `r(k) = min(h, c - k)`.
 `interval_codes` and `CatalogInventory.exact_codes` derive the exact residual code count `r(lo) - r(hi) + 1` for the same unit-issue observations.
+`Plan.stable` proves that any deterministic adaptive sequence of cell probes follows the same path on inventories agreeing at the probed addresses.
+`required` therefore forces each cell whose ceiling exceeds the final cursor to be probed.
+`optimal` gives the exact worst-case number of probes on distinct addresses, namely the count of ceilings above the source cursor.
+The all-zero assignment witnesses the lower bound even for a reader that may reorder or repeat probes.
+`scan` attains it by skipping ceilings at or below the running maximum.
+`full_scan` specializes to the common bound of 2^62, where every successful run with space remaining must visit every cell.
+The cost unit is a cell observation.
+Provider request counts, transfer sizes and the CPU cost of reading the ceilings are separate quantities.
+A provider that can certify a smaller ceiling, an exact high-water mark or a correlation among cells can change the cost.
 A concurrent provider may violate the stable-directory premise.
 A failed listing still aborts an attempt and any collision at a write remains a refusal.
 
