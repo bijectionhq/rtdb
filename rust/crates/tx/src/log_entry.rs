@@ -1183,6 +1183,34 @@ mod tests {
         assert_eq!((fields.marker_position, fields.cap_position, fields.marker_version), (Lsn(47), Version(30), Version(50)));
     }
 
+    #[test]
+    fn a_flush_control_opens_only_under_the_untimed_header_its_sections_determine() {
+        use rtdb_fold_persisted::sections::{FlushCut, RootCovered};
+        use rtdb_history::frame_header::ContinuingHeader;
+        use rtdb_log::segment_log::commitment::OpeningPurpose;
+
+        let database = uuid::Uuid::from_u128(7);
+        for entry in [
+            section_entry(&FlushCut::Own { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),
+            section_entry(&FlushCut::Boundary { end: rtdb_value::coord::Lsn(9), through_tx: None }),
+            section_entry(&root_publish()),
+            section_entry(&RootCovered { publication: 3, through: 1, root: [1; 32] }),
+        ] {
+            let body = OpenedBody::Sections(entry.sections);
+            let agrees = |time, purpose| {
+                let header = FrameHeader::Continuing(ContinuingHeader {
+                    segment: logkeeper_contract::SegmentId(1), idle_rounds: Vec::new(), time,
+                    coordinates: FrameCoordinates::aligned(0), digest: [3; 32], commitment: None,
+                });
+                agrees_with_header(database, 10, WriterEpoch(2), &body, &header, purpose, || unreachable!(), |_| unreachable!()).unwrap()
+            };
+            for purpose in [OpeningPurpose::Read, OpeningPurpose::OrderedReplay] {
+                assert!(agrees(ContinuingTime::Untimed, purpose));
+                assert!(!agrees(ContinuingTime::Committed(Timestamp(5)), purpose));
+            }
+        }
+    }
+
     fn root_publish() -> rtdb_fold_persisted::sections::RootPublish {
         rtdb_fold_persisted::sections::RootPublish(rtdb_catalog::publish::RootPublish {
             frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
