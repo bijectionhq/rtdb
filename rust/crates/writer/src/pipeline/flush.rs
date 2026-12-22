@@ -3307,7 +3307,7 @@ pub(super) mod publication_tests {
         assert_eq!(visible_docs_at(&reopened, historical).await, before);
         let end = reopened.state().head;
         let birth = rtdb_fold_persisted::durable_roots::birth_object(&cell.store, DATABASE).await.unwrap().unwrap();
-        let initial = Committed::from_cold(DATABASE, writer.catalogs(), retention, &birth.decode().unwrap()).await.unwrap();
+        let initial = Committed::from_cold(DATABASE, writer.catalogs(), retention, &birth.opened().unwrap()).await.unwrap();
         for start in [initial, earlier] {
             let at_cut = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, Some(start))
                 .await.map_err(ReplayError::into_anomaly).unwrap();

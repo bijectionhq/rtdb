@@ -178,7 +178,7 @@ impl WriterCore {
     pub(super) fn unresolved_birth_erases(&self, through: Version) -> Result<Vec<AppliedClosure>> {
         let opening = self.seat.opening_root.as_ref().ok_or_else(|| ambiguous("The reader has no opening image"))?;
         let masks = self.erasure_reader.current();
-        Ok(opening.root.owed().iter().filter(|owed| {
+        Ok(opening.root.root().owed().iter().filter(|owed| {
             !masks.resolved_by(owed.issuer.into_bytes(), owed.position, through)
         }).cloned().collect())
     }
@@ -255,7 +255,7 @@ impl WriterCore {
         let opened = self.seat.opening_root.as_ref().ok_or_else(|| ambiguous("The reader has no opening image"))?;
         let mut last = sealed.genesis.masking_base;
         let mut next = sealed.genesis.base;
-        if let ColdRoot::Root(root) = &opened.root && root.through >= next {
+        if let ColdRoot::Root(root) = opened.root.root() && root.through >= next {
             if root.through > end || opened.last_masking > root.through {
                 return Err(ambiguous("The opening image is outside the sealed prefix"));
             }

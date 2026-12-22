@@ -61,7 +61,7 @@ pub(super) enum FirstRecord {
 /// Keep the selected frontier with the decoded root. A park may have
 /// raised the checkpoint's marker over unchanged encoded bytes.
 pub(super) struct OpeningRoot {
-    pub(super) root: ColdRoot,
+    pub(super) root: rtdb_fold_persisted::durable_roots::Opened<ColdRoot>,
     pub(super) last_masking: Lsn,
 }
 
@@ -660,7 +660,7 @@ impl WriterCore {
     }
 
     async fn hydrate_reader(&mut self, database: Uuid, image: ColdImage) -> Result<(OpeningRoot, Committed)> {
-        let opening = OpeningRoot { root: image.decode()?, last_masking: image.last_masking };
+        let opening = OpeningRoot { root: image.opened()?, last_masking: image.last_masking };
         let state = Committed::from_cold(
             database, &self.catalogs, self.options.adapter_receipt_retention, &opening.root,
         ).await?;
@@ -717,7 +717,7 @@ impl SeatLifecycle<'_> {
             },
             _ => recorded,
         };
-        database.hold_birth_erases(&opening.root)?;
+        database.hold_birth_erases(opening.root.root())?;
         database.seat.opening_root = Some(opening);
         database.install_committed(state, observed).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
@@ -776,7 +776,7 @@ impl SeatLifecycle<'_> {
                 .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly)?;
             if state.head != through { return Err(incomplete()); }
         }
-        database.hold_birth_erases(&opening.root)?;
+        database.hold_birth_erases(opening.root.root())?;
         database.seat.opening_root = Some(opening);
         database.seat.register = Some(log);
         database.install_committed(state, observed).await?;
@@ -861,7 +861,8 @@ impl SeatLifecycle<'_> {
         let writer_epoch = observed.authority();
         self.database.seat.admission.suspension = self.database.seat.grant
             .to_admission(rtdb_store::register::Db(self.database.options.database), writer_epoch.epoch.0);
-        let cold = root.decode()?;
+        let base = root.opened()?;
+        let cold = base.root();
         let opened = root.through;
         let start = opened_from(&log, &oldest, &root)?;
         let clean_cold = empty_tail
@@ -893,7 +894,7 @@ impl SeatLifecycle<'_> {
         self.database.clear_exact_mirror();
         // A clean wake can use the parallel ledger refresh as its only refresh.
         // Changing the birth set afterwards would invalidate the merged masks.
-        self.database.hold_birth_erases(&cold)?;
+        self.database.hold_birth_erases(cold)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         // What follows reads a birth root from the store, and so will a recovery of this tenure.
         rtdb_fold_persisted::durable_roots::restore_birth_object(
@@ -920,7 +921,7 @@ impl SeatLifecycle<'_> {
             };
 
             let state_fut = Committed::from_cold(
-                db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold,
+                db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base,
             );
             let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
             let reservation_fut = async {
@@ -981,8 +982,8 @@ impl SeatLifecycle<'_> {
             let through = Lsn(claim.head());
             let prewarmed = match take_reusable_prewarmed(
                 &mut self.database.seat.phase,
-                prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking).map(|opening| &opening.root),
-                &cold,
+                prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking).map(|opening| opening.root.root()),
+                cold,
                 opened,
                 through,
                 writer_epoch.epoch,
@@ -997,7 +998,7 @@ impl SeatLifecycle<'_> {
                     opening = Some(WriterOpening::Prewarmed(state.head));
                     state
                 }
-                None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?,
+                None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base).await?,
             };
             (state, claim, false)
         };
@@ -1009,9 +1010,9 @@ impl SeatLifecycle<'_> {
         self.database.install_committed(state, observed).await?;
         if ledgers_preloaded { self.database.erasure().report_ledger_growth(0); }
         if let Some(basis) = &named {
-            self.check_root_basis(&cold, basis).await?;
+            self.check_root_basis(cold, basis).await?;
         }
-        if opening.is_none() && let ColdRoot::Root(root) = &cold {
+        if opening.is_none() && let ColdRoot::Root(root) = cold {
             opening = Some(WriterOpening::Checkpoint {
                 through: self.database.require_prefix()?.head,
                 digest: root.root_publish.root,
@@ -1051,7 +1052,7 @@ impl SeatLifecycle<'_> {
         let is_birth = !matches!(cold, ColdRoot::Root(_));
         // An unwritten birth appends its genesis first, whose birth root is the basis at the boundary its segment may
         // continue; any other claim of a segment that continues a sealed one opens it with the boundary cut.
-        let first = match self.database.prepare_birth_append(&cold, unwritten).await? {
+        let first = match self.database.prepare_birth_append(cold, unwritten).await? {
             Some(genesis) => Some(FirstRecord::Genesis(genesis)),
             None => match self.database.segment_opening()? {
                 SegmentOpening::Boundary(end) => Some(FirstRecord::Boundary { end: Lsn(end.0) }),
@@ -1547,14 +1548,14 @@ async fn prewarm_requires_the_applied_publication_and_cannot_infer_birth_debt() 
     changed = root.clone();
     changed.root_publish.chain[0] ^= 1;
     assert!(!reader.state().contains_root_publish(&changed.root_publish));
-    let reused = take_reusable_prewarmed(&mut reader.seat.phase, Some(&prior.root), &selected, root.through, through, epoch).unwrap();
+    let reused = take_reusable_prewarmed(&mut reader.seat.phase, Some(prior.root.root()), &selected, root.through, through, epoch).unwrap();
     reader.seat.phase.install(reused);
     let mut owing = root.clone();
     owing.owed.push(AppliedClosure {
         issuer: Uuid::from_u128(17), position: 3,
         erase: FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 5, units: [[1; 32]].into() },
     });
-    assert!(take_reusable_prewarmed(&mut reader.seat.phase, Some(&prior.root), &ColdRoot::Root(owing),
+    assert!(take_reusable_prewarmed(&mut reader.seat.phase, Some(prior.root.root()), &ColdRoot::Root(owing),
         root.through, through, epoch).is_none());
     let reopened = cell.reader(DATABASE).await;
     assert!(!reopened.state().contains_root_publish(&root.root_publish));

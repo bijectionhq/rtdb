@@ -473,8 +473,8 @@ impl FamilyCapture {
     /// units, undone intervals included (G10), is a superset of both outcomes of the rewind.
     async fn read_restore_base(&self, member: Uuid, base: &Head) -> Result<Committed> {
         let image = ColdImage::of_cold_head(base).ok_or_else(hold_fence::fenced)?;
-        let cold = image.decode()?;
-        if let ColdRoot::Root(_) = &cold {
+        let cold = image.opened()?;
+        if let ColdRoot::Root(_) = cold.root() {
             RegisteredRetainedRoot::parked(self.store.as_ref(), member, &image).await?;
         }
         Committed::from_cold(member, &self.catalogs, self.adapter_receipt_retention, &cold).await
@@ -539,7 +539,7 @@ impl FamilyCapture {
             member,
             &self.catalogs,
             self.adapter_receipt_retention,
-            &image.decode()?,
+            &image.opened()?,
         )
         .await?;
         if let Some(log) = reader.as_ref() {

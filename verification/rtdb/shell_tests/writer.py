@@ -2995,7 +2995,7 @@ class WriterShellTests(ShellCase):
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            "self.database.hold_birth_erases(&cold)?;", ("", "self.database.hold_birth_erases(&cold).ok();"),
+            "self.database.hold_birth_erases(cold)?;", ("", "self.database.hold_birth_erases(cold).ok();"),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",

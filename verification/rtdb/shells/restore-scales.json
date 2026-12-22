@@ -228,7 +228,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?if !unwritten \\{\\s+return Ok\\(None\\);\\s+\\}\\s+Ok\\(match cold \\{\\s+ColdRoot::Fork\\(fork\\) => \\{\\s+let \\(origin, catalog\\) = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else\\(.*?self\\.db_log\\.set_fork_birth\\(origin, staged\\);\\s+Some\\(rtdb_tx::log_entry::GenesisAppend::Forked \\{ catalog, opening \\}\\).*?self\\.database\\.prepare_birth_append\\(&cold, unwritten\\)\\.await\\?"
+        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?if !unwritten \\{\\s+return Ok\\(None\\);\\s+\\}\\s+Ok\\(match cold \\{\\s+ColdRoot::Fork\\(fork\\) => \\{\\s+let \\(origin, catalog\\) = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else\\(.*?self\\.db_log\\.set_fork_birth\\(origin, staged\\);\\s+Some\\(rtdb_tx::log_entry::GenesisAppend::Forked \\{ catalog, opening \\}\\).*?self\\.database\\.prepare_birth_append\\(cold, unwritten\\)\\.await\\?"
       }
     }
   ]

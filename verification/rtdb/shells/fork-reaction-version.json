@@ -10,7 +10,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/fork.rs"],
       "require": {
-        "writer checks the registered fork image through cold admission": "async fn opened_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[\\s\\S]*?Committed::from_cold\\([\\s\\S]*?&ColdRoot::Fork\\(birth\\.fork\\(\\)\\.clone\\(\\)\\),\\s*\\)\\.await\\s*\\}[\\s\\S]*?pub async fn folded_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[^{]*\\{\\s*Ok\\(Arc::clone\\(&self\\.opened_fork_birth\\(birth\\)\\.await\\?\\.transactions\\.head\\(\\)\\.meta\\)\\)"
+        "writer checks the registered fork image through cold admission": "async fn opened_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[\\s\\S]*?Committed::from_cold\\([\\s\\S]*?&ColdRoot::Fork\\(birth\\.fork\\(\\)\\.clone\\(\\)\\)\\.opened_birth\\(\\)\\?,\\s*\\)\\.await\\s*\\}[\\s\\S]*?pub async fn folded_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[^{]*\\{\\s*Ok\\(Arc::clone\\(&self\\.opened_fork_birth\\(birth\\)\\.await\\?\\.transactions\\.head\\(\\)\\.meta\\)\\)"
       }
     },
     {

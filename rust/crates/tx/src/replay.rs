@@ -755,10 +755,12 @@ fn invalid_import(reason: birth::Refusal) -> Anomaly {
 
 /// The birth root of a log that starts at its first position and names no other root. Its creator wrote that object before
 /// the log, so an absent one is a lost object and not a new database.
-async fn birth_root(database: Uuid, catalogs: &Catalogs) -> Result<birth::Opening<rtdb_fold_persisted::durable_roots::ColdRoot>> {
-    use rtdb_fold_persisted::durable_roots::{ColdRoot, birth_object};
-    let stored = birth_object(catalogs.store.as_ref(), database).await?.map(|image| image.decode()).transpose()?;
-    birth::opening(stored, |root: &ColdRoot| matches!(root, ColdRoot::Empty { .. } | ColdRoot::Imported(_)))
+async fn birth_root(
+    database: Uuid, catalogs: &Catalogs,
+) -> Result<birth::Opening<rtdb_fold_persisted::durable_roots::Opened<rtdb_fold_persisted::durable_roots::ColdRoot>>> {
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, Opened, birth_object};
+    let stored = birth_object(catalogs.store.as_ref(), database).await?.map(|image| image.opened()).transpose()?;
+    birth::opening(stored, |root: &Opened<ColdRoot>| matches!(root.root(), ColdRoot::Empty { .. } | ColdRoot::Imported(_)))
         .map_err(|refused| invalid(match refused {
             birth::Unopened::Missing => "The birth root of a log with no published root is missing",
             birth::Unopened::Foreign => "The birth root of a log with no published root begins another log",
@@ -1073,9 +1075,14 @@ impl Committed {
     pub fn pending_fork(&self) -> Option<(ForkedBirth, ForkCatalog)> { self.pending_fork }
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
-    /// root's `through`, and replay continues above it.
-    pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::durable_roots::ColdRoot) -> Result<Self> {
+    /// root's `through`, and replay continues above it. It takes only a root this build opened (`Opened`), so the state
+    /// it folds is one that a base of this build's fold encoder names.
+    pub async fn from_cold(
+        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        opened: &rtdb_fold_persisted::durable_roots::Opened<rtdb_fold_persisted::durable_roots::ColdRoot>,
+    ) -> Result<Self> {
         use rtdb_fold_persisted::durable_roots::ColdRoot;
+        let cold = opened.root();
         match cold {
             ColdRoot::Empty { window, lost, census, custody_edep, .. } => {
                 let head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
@@ -1358,15 +1365,15 @@ impl Committed {
             (None, None) => Some(birth_root(db_log.database, catalogs).await.map_err(|error| ReplayError::failed(error, None))?),
             _ => None,
         };
-        let imported = born.as_ref().map(birth::Opening::root).filter(|cold| cold.imported().is_some());
+        let imported = born.as_ref().map(|born| born.root().root()).filter(|cold| cold.imported().is_some());
         let (head, pending_fork) = match (&root, forked) {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None),
             (None, Some((parent, pin))) => {
                 let cold = rtdb_fold_persisted::durable_roots::birth_object(catalogs.store.as_ref(), db_log.database).await
                     .and_then(|image| image.ok_or_else(|| invalid("A fork child has no birth root")))
-                    .and_then(|image| image.decode()).map_err(|error| ReplayError::failed(error, None))?;
-                if !matches!(&cold, rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)
+                    .and_then(|image| image.opened()).map_err(|error| ReplayError::failed(error, None))?;
+                if !matches!(cold.root(), rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)
                     if fork.parent == parent && rtdb_value::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.genesis_cap_time() == pin.cap)
                 {
                     return Err(ReplayError::failed(invalid("The first fork record names another birth root"), None));
@@ -3414,7 +3421,7 @@ mod stream_index_tests {
         });
         let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint), cap: through }).unwrap();
         put_birth_root(store, child, &birth, None).await.unwrap();
-        let mut state = Committed::from_cold(child, &catalogs, window, &cold).await.unwrap();
+        let mut state = Committed::from_cold(child, &catalogs, window, &birth.opened().unwrap()).await.unwrap();
         let lsn = Lsn(8);
         assert_eq!(state.stream.version(lsn).unwrap(), Version(48));
         let coordinates = state.stream;

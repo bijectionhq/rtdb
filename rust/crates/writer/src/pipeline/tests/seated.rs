@@ -167,7 +167,7 @@ async fn cold_reader_decodes_only_the_selected_head_and_refuses_a_truncated_imag
     let selected = ColdImage::of_cold_head(&head.value).unwrap();
     let reader = cell.storage.reader_state_at_head(handle.clone(), head.clone(), cell.store.as_ref()).await.unwrap();
     let opening = reader.seat.opening_root.as_ref().unwrap();
-    assert_eq!(opening.root, selected.decode().unwrap());
+    assert_eq!(*opening.root.root(), selected.decode().unwrap());
     assert_eq!(opening.last_masking, selected.last_masking);
 
     // Keep the readable birth object and the earlier reader alive.
@@ -175,7 +175,7 @@ async fn cold_reader_decodes_only_the_selected_head_and_refuses_a_truncated_imag
     cold.root.truncate(1);
     let refused = cell.storage.reader_state_at_head(handle, head, cell.store.as_ref()).await;
     assert!(matches!(refused, Err(error) if error.code.name == rtdb_fold_persisted::errors::ROOT_MALFORMED.name));
-    assert_eq!(opening.root.encode().unwrap(), selected.root);
+    assert_eq!(opening.root.root().encode().unwrap(), selected.root);
 }
 
 /// Seals `log`'s head `Hot` from `version`, returning the head it installed and the capability to write its segment.
@@ -2509,7 +2509,7 @@ async fn takeover_replays_both_sides_of_the_root_after_a_lost_reply_and_re_elect
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
-    let birth = ColdImage::of_cold_head(&cold.value).unwrap().decode().unwrap();
+    let birth = ColdImage::of_cold_head(&cold.value).unwrap().opened().unwrap();
     let mut first = wake(&cell, &handle, cold).await;
     let base = Committed::from_cold(DATABASE, &first.catalogs, first.options.adapter_receipt_retention, &birth).await.unwrap();
     assert!(!base.verify_branch_prefix(&first.db_log).await.unwrap());
@@ -3941,7 +3941,7 @@ async fn an_unflushed_bitemporal_fork_keeps_its_cut_across_successive_losses() {
         let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(lost)).witness().await.unwrap();
         let (cold, basis) = put_unflushed_loss_successor(cell.store.as_ref(), lost, successor, witnessed, None).await.unwrap();
         handle.sibling(successor).adopt_fork(cold.root.clone(), basis).await.unwrap();
-        let root = cold.decode().unwrap();
+        let root = cold.opened().unwrap();
         let reopened = rtdb_tx::replay::Committed::from_cold(
             successor, writer.catalogs(), writer.options.adapter_receipt_retention, &root,
         ).await.unwrap();

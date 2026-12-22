@@ -141,7 +141,7 @@ impl WriterCore {
 
     async fn opened_fork_birth(&self, birth: &RegisteredForkBirth) -> Result<rtdb_tx::replay::Committed> {
         rtdb_tx::replay::Committed::from_cold(
-            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Fork(birth.fork().clone()),
+            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Fork(birth.fork().clone()).opened_birth()?,
         ).await
     }
 
@@ -164,7 +164,7 @@ impl WriterCore {
         &self, imported: &rtdb_fold_persisted::durable_roots::ImportedRoot,
     ) -> Result<rtdb_history::row_deadline::armings::WrittenArmings> {
         self.live_armings(&rtdb_tx::replay::Committed::from_cold(
-            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Imported(imported.clone()),
+            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Imported(imported.clone()).opened_birth()?,
         ).await?).await
     }
 

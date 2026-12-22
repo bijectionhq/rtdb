@@ -1724,8 +1724,8 @@ impl Forks<'_> {
         checked_head(log, &head.value)?;
         let image = ColdImage::of_cold_head(&head.value)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_AWAKE, "The restore needs a parked head"))?;
-        let cold = image.decode()?;
-        let parked = if let ColdRoot::Root(_) = &cold {
+        let cold = image.opened()?;
+        let parked = if let ColdRoot::Root(_) = cold.root() {
             let registered = RegisteredRetainedRoot::parked(self.database.store.as_ref(), log.database(), &image).await?;
             Some(self.install_registered_root(registered, &image).await?)
         } else {
@@ -1792,8 +1792,8 @@ impl Forks<'_> {
         self.database.require_locally_clear()?;
         let image = rtdb_fold_persisted::durable_roots::birth_object(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_ROOT, "The database has no registered birth root"))?;
-        let birth = image.decode()?;
-        if matches!(birth, ColdRoot::Root(_)) {
+        let birth = image.opened()?;
+        if matches!(birth.root(), ColdRoot::Root(_)) {
             return Err(invalid_restore());
         }
         self.install_cold(&birth).await
@@ -1803,15 +1803,15 @@ impl Forks<'_> {
         &mut self, registered: RegisteredRetainedRoot, image: &ColdImage,
     ) -> Result<rtdb_fold_persisted::durable_roots::RootRef> {
         let root = registered.bind(image)?;
-        self.install_cold(&ColdRoot::Root(root.clone())).await?;
+        self.install_cold(&image.opened()?).await?;
         Ok(root)
     }
 
     /// Installs `cold` with no writer seated, holding the family erases it still owes so that every read masks them.
-    async fn install_cold(&mut self, cold: &ColdRoot) -> Result<()> {
+    async fn install_cold(&mut self, cold: &rtdb_fold_persisted::durable_roots::Opened<ColdRoot>) -> Result<()> {
         let observed = self.database.db_log.observe();
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, cold).await?;
-        self.database.hold_birth_erases(cold)?;
+        self.database.hold_birth_erases(cold.root())?;
         self.database.install_committed(state, observed).await?;
         Ok(())
     }

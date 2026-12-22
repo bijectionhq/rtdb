@@ -210,7 +210,7 @@ impl ParkedFloor {
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
             Head::Hot { .. } => return Err(rtdb_log::no_writer()),
         };
-        let root = image.decode()?;
+        let root = image.opened()?;
         let db_id = log.database();
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let confined = self.units.clone().confined_to(LineageId(founder.into_bytes()));

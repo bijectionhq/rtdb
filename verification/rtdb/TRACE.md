@@ -3125,12 +3125,14 @@ on a running process (`serving_running`). The writer arm's session decision, rou
 5. Done, unchecked, first half: a floor released through the trim basis is covered (`Compose.TrimRelease.released_covered`,
    `released_step` is `KeeperRun.Execution.next`'s floor arm; `TrimCut::limit` linked, area `trim_release`); that
    `confirm_trim` is `Checkpoint.Verified` stays Logkeeper's. Second half, unchecked: the transaction codec's round trip (`entry.rs` `encode_tx_entry`/`encode_continuing`, `entry::reopen`) is Verus `codec` `a_record_is_read_back`, which since 6111c418f4 assumes the protobuf codec only for the record the writer encoded and covers sections after the batch. `CheckpointCovers` promises no stored image. Lean `StandingImage` states what RTDB owes instead.
-6. The fold encoder number derived from the fold; the seat taking the opened base as evidence. Round 21 scope: every
-   production `Committed` a seat installs comes from `Committed::from_cold` over a `ColdRoot`, whose variants are public,
-   so the evidence is a private-constructor `Opened<ColdRoot>` that only `ColdRoot::decode` (after `encoder::base`) and
-   this build's own birth encodings form, taken by `from_cold` (callers in `writer` seat, fork, restore, erasure hold,
-   parked floor and `tx` follower). A number derived from the fold needs a generator, which the no-codegen rule excludes;
-   until then replay's top and fold digests catch a forgotten advance.
+6. The fold encoder number derived from the fold; the seat taking the opened base as evidence. Done, unchecked (round
+   22): `Committed::from_cold` (and `Follower::from_cold`) take a `durable_roots::Opened<ColdRoot>`, whose field is private
+   to `durable_roots`; only `ColdRoot::open` and `ColdImage::opened` (both `ColdRoot::decode`, after `encoder::base` or
+   the `RootPublish` naming this build's encoder) and `ColdRoot::opened_birth` (this build's encoding of a birth root,
+   read back by the same decoder; a published root refuses) form one. Every caller (writer seat x3 and its reader
+   `OpeningRoot`, fork x2, restore, erasure hold x2, parked floor, tx follower and replay's birth) now passes one. No
+   number is derived from the fold (no generator, by the no-codegen rule); replay's top and fold digests catch a
+   forgotten advance.
 7. `space` = `catalog::database_id` as a linked injection; the recovery store's decoders and page key from
    `NativeOpening.Codecs`. Done, unchecked: the `members_not_empty` `Drop` question is the read-only signed absence
    (Logkeeper `SegRequest::Absence`, `law::absence_answer`).

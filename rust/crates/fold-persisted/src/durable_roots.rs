@@ -409,6 +409,20 @@ pub enum ColdRoot {
     Imported(ImportedRoot),
 }
 
+/// A root this build opened, the evidence the state a seat installs is folded from (`Committed::from_cold` takes only
+/// one). Its field is private to this module, and only the decoder of stored root bytes forms one: [`ColdRoot::open`]
+/// and [`ColdImage::opened`] go through [`ColdRoot::decode`], which reaches a birth root's body only through
+/// `encoder::base` and a published root's only through its `RootPublish`, both naming this build's fold encoder, and
+/// [`ColdRoot::opened_birth`] reads this build's own encoding of a birth root back through the same decoder. So no state
+/// that a base of another encoder names is ever opened, whatever variant of [`ColdRoot`] a caller builds by hand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opened<T>(T);
+
+impl<T> Opened<T> {
+    /// The root that was opened.
+    pub fn root(&self) -> &T { &self.0 }
+}
+
 /// Decodes a `Cold` head's root bytes through [`ColdRoot::decode`] and returns its committed system time,
 /// propagating decode errors instead of swallowing them.
 pub fn cold_root_time(bytes: &[u8]) -> Result<Option<i64>> {
@@ -631,6 +645,11 @@ impl ColdImage {
         }
         self.check_reference(&root)?;
         Ok(root)
+    }
+
+    /// [`Self::decode`], kept as the evidence that this build opened the root (see [`Opened`]).
+    pub fn opened(&self) -> Result<Opened<ColdRoot>> {
+        self.decode().map(Opened)
     }
 
     /// Extract the identity from a sealed head or the exact checkpoint a wake continued.
@@ -904,6 +923,20 @@ impl ColdRoot {
             }
         }
         Ok(bytes.freeze())
+    }
+
+    /// Stored root bytes as a root this build opens: [`Self::decode`], kept as evidence.
+    pub fn open(bytes: &[u8]) -> Result<Opened<Self>> {
+        Self::decode(bytes).map(Opened)
+    }
+
+    /// A birth root this build made, opened as a stored one would be: its own encoding, which names this build's fold
+    /// encoder, read back by [`Self::open`]. A published root opens only from the bytes its writer stored.
+    pub fn opened_birth(&self) -> Result<Opened<Self>> {
+        if let Self::Root(_) = self {
+            return Err(malformed("A published root opens only from its stored bytes"));
+        }
+        Self::open(&self.encode()?)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {

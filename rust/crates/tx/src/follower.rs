@@ -11,7 +11,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{
     catalog::roots::Catalogs,
     head::HeadState,
-    durable_roots::ColdRoot,
+    durable_roots::{ColdRoot, Opened},
 };
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_value::{
@@ -63,7 +63,7 @@ impl Follower {
 
     /// Opens a follower from a `Cold` head's root without reading the log yet.
     pub async fn from_cold(
-        cold: &ColdRoot,
+        cold: &Opened<ColdRoot>,
         db_log: SegmentLog,
         catalogs: Catalogs,
         receipt_retention: Duration,

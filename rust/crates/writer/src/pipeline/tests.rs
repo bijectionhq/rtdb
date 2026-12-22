@@ -68,7 +68,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
             class: rtdb_history::lineage::DatabaseClass::Data,
             census: rtdb_format::census::CensusRegister::ungrouped(),
             custody_edep: None,
-        },
+        }.opened_birth().unwrap(),
     ).await.unwrap();
     let (mut replay, _) = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, Some(birth))
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
@@ -2097,7 +2097,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let (_, expires) = parked_with_a_pin(&cell).await;
     let pinned = root_objects(&cell, DATABASE).await;
     let (_, at, _) = pinned[0].clone();
-    let oldest = crate::pipeline::test_support::root_object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.decode().unwrap();
+    let oldest = crate::pipeline::test_support::root_object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.opened().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_state(DATABASE).await.unwrap();
     let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
