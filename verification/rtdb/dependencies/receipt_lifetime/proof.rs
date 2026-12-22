@@ -89,6 +89,7 @@ extern crate self as rtdb_history;
 pub mod basis {
     pub use crate::interval::{RestoreLink, UndoneSpan};
     pub use crate::reverse::{RestoreBoundary, RestoreStep};
+    pub(crate) use crate::marker_bytes;
     pub(crate) use crate::reverse;
 }
 
@@ -101,8 +102,19 @@ mod interval;
 #[path = "../../../../rust/crates/history/src/basis/reverse.rs"]
 mod reverse;
 
+pub mod lineage {
+    pub use crate::interval::RestoreMark;
+}
+
+#[path = "../../../../rust/crates/history/src/basis/marker_bytes.rs"]
+mod marker_bytes;
+
 #[path = "../../../../rust/crates/history/src/frame_header/restored.rs"]
 mod restored;
+
+#[path = "../../../../verification/verus/restore_spans/width.rs"]
+mod width;
+mod opening;
 
 #[path = "../../../../rust/crates/fold-persisted/src/history/restore/chain.rs"]
 mod chain;

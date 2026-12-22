@@ -2,7 +2,11 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::basis::marker_bytes;
+#[cfg(verus_keep_ghost)]
+use crate::lineage::RestoreMark;
 use logkeeper_contract::Lsn;
+use rtdb_value::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
@@ -108,5 +112,141 @@ impl RestoredControlFields {
             newer, self.link(), self.predecessor(), self.marker_position.0,
             #[cfg(verus_keep_ghost)] all,
         )
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl RestoredControlFields {
+    pub open spec fn mark(self) -> RestoreMark {
+        RestoreMark {
+            position: self.cap_position.0,
+            at: self.marker_version.0,
+            cap: Timestamp(self.cap_time_micros.unwrap_or(i64::MIN)),
+        }
+    }
+
+    pub open spec fn suffix(self) -> Seq<u8> {
+        word::bytes(self.marker_position.0)
+            + word::bytes(self.named().unwrap_or(0))
+            + word::bytes(self.restore_time_micros.unwrap() as u64)
+    }
+
+    pub open spec fn image(self) -> Seq<u8> {
+        marker_bytes::frame(self.mark()) + self.suffix()
+    }
+
+    pub open spec fn width(self) -> int {
+        if self.cap_time_micros is None { 40int } else { 48int }
+    }
+
+    #[verifier::opaque]
+    pub open spec fn parse(raw: Seq<u8>) -> Option<Self> {
+        match marker_bytes::first(raw) {
+            Some((mark, tail)) if tail.len() == 24 => {
+                let name = word::value(tail.skip(8));
+                let fields = Self {
+                    marker_position: Lsn(word::value(tail)),
+                    marker_version: Version(mark.at),
+                    cap_position: Version(mark.position),
+                    cap_time_micros: if mark.cap.0 == i64::MIN { None } else { Some(mark.cap.0) },
+                    previous_marker: if name == 0 { None } else { Some(Version(name)) },
+                    restore_time_micros: Some(word::value(tail.skip(16)) as i64),
+                };
+                if fields.admitted() { Some(fields) } else { None }
+            },
+            _ => None,
+        }
+    }
+
+    pub proof fn inverse(self)
+        requires self.admitted(),
+        ensures Self::parse(self.image()) == Some(self), self.image().len() == self.width(),
+    {
+        reveal(RestoredControlFields::parse);
+        let slot = self.marker_position.0;
+        let name = self.named().unwrap_or(0);
+        let time = self.restore_time_micros.unwrap();
+        word::value_bytes(slot);
+        word::value_bytes(name);
+        word::value_bytes(time as u64);
+        assert(time as u64 as i64 == time) by (bit_vector);
+        assert(self.suffix().take(8) =~= word::bytes(slot));
+        assert(self.suffix().skip(8).take(8) =~= word::bytes(name));
+        assert(self.suffix().skip(16).take(8) =~= word::bytes(time as u64));
+        marker_bytes::recover(self.mark(), self.suffix());
+    }
+
+    pub proof fn closed(self, extra: Seq<u8>)
+        requires self.admitted(), extra.len() > 0,
+        ensures Self::parse(self.image() + extra) is None,
+    {
+        reveal(RestoredControlFields::parse);
+        vstd::seq_lib::lemma_concat_associative(marker_bytes::frame(self.mark()), self.suffix(), extra);
+        marker_bytes::recover(self.mark(), self.suffix() + extra);
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RestoredControlFields {
+    /// The common marker prefix determines the length. Three more words
+    /// bind the physical slot, previous version (zero at birth) and commit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some <==> self.admitted(),
+            out matches Some(raw) ==> raw@ == self.image()
+                && raw@.len() == self.width() && Self::parse(raw@) == Some(*self),
+    ))]
+    pub(super) fn write(&self) -> Option<Vec<u8>> {
+        if !self.valid() { return None; }
+        let mut bytes = Vec::with_capacity(if self.cap_time_micros.is_some() { 48 } else { 40 });
+        if !marker_bytes::append(&mut bytes, self.link().mark()) { return None; }
+        bytes.extend_from_slice(&word::encode(self.marker_position.0));
+        bytes.extend_from_slice(&word::encode(self.predecessor().unwrap_or(0)));
+        bytes.extend_from_slice(&word::encode(self.restore_time_micros? as u64));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            self.inverse();
+            assert(bytes@ =~= self.image());
+        }
+        Some(bytes)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == Self::parse(raw@),
+            out matches Some(fields) ==> fields.admitted()
+                && raw@ == fields.image() && raw@.len() == fields.width(),
+    ))]
+    pub(super) fn read(raw: &[u8]) -> Option<Self> {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(RestoredControlFields::parse); }
+        let (mark, tail) = marker_bytes::split(raw)?;
+        if tail.len() != 24 { return None; }
+        let (slot, rest) = word::split(tail)?;
+        let (name, rest) = word::split(rest)?;
+        let (time, _) = word::split(rest)?;
+        let fields = Self {
+            marker_position: Lsn(slot),
+            marker_version: Version(mark.at),
+            cap_position: Version(mark.position),
+            cap_time_micros: mark.cap_time_micros(),
+            previous_marker: if name == 0 { None } else { Some(Version(name)) },
+            restore_time_micros: Some(time as i64),
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(rest@ =~= tail@.skip(16)); }
+        if !fields.valid() { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            fields.inverse();
+            assert(time as i64 as u64 == time) by (bit_vector);
+            assert(fields.mark() == mark);
+            assert(tail@ =~= fields.suffix());
+        }
+        Some(fields)
     }
 }

@@ -2257,9 +2257,8 @@ class HistoryShellTests(ShellCase):
     def test_restored_records_open_canonically_and_are_never_punctured(self):
         closed = "the canonical restore encoding is closed: valid fields only, no trailing bytes"
         for law, original, replacement in (
-            (closed, "        if !cursor.is_empty() {\n            return Err(malformed());\n        }\n", ""),
-            (closed, "        if !fields.valid() {\n            return Err(malformed());\n        }\n        Ok(fields)",
-             "        Ok(fields)"),
+            (closed, "self.write().ok_or_else(malformed)", "Ok(Vec::new())"),
+            (closed, "Self::read(bytes).ok_or_else(malformed)", "Self::read(&bytes[..40]).ok_or_else(malformed)"),
             ("the restore digest of a plaintext decodes it canonically first",
              "    let fields = RestoredControlFields::decode_canonical(plaintext)?;\n    restore_digest(salt_r, &fields)",
              '    Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r, plaintext]))'),

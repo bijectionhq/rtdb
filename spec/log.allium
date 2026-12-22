@@ -331,6 +331,10 @@
 -- A move into the authenticated destination pool replaces the observed head by one conditional swap.
 -- A Hot move fences the source segment and installs the receiver's writer from the exact fenced cut.
 -- A Cold move carries the parked image with no keeper I/O.
+-- A signed restore opens to a compact marker and exactly three more big-endian words.
+-- The suffix carries the physical slot, the predecessor version (zero at birth) and the signed commit instant.
+-- An absent cap time takes 40 bytes and a present cap time takes 48, with no trailing bytes.
+-- The marker commits strictly after any data instant on the cap.
 -- A first restore has no signed predecessor.
 -- Each subsequent publication names the installed marker version and advances the physical position, logical version and marker commit instant.
 -- A later physical position grants no exception to the logical clock order, even after the preceding interval is subsumed.

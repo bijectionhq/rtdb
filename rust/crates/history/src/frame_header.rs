@@ -23,89 +23,25 @@ pub enum HeaderInput<'a> {
 mod restored;
 pub use restored::RestoredControlFields;
 
-const CANONICAL_RESTORE_VERSION: u8 = 3;
-
 impl RestoredControlFields {
-    /// Closed canonical encoding of `{marker_position, marker_version, cap, previous_marker, restore_time}`: no other fields,
-    /// no padding, no tenant-derived bytes.
+    /// A compact marker followed by the physical slot, previous version
+    /// and commit instant. The compact marker fixes the total length.
     pub fn encode_canonical(&self) -> Result<Vec<u8>> {
-        if !self.valid() {
-            return Err(malformed());
-        }
-        let mut bytes = Vec::with_capacity(1 + 8 + 8 + 8 + 9 + 9 + 9);
-        bytes.push(CANONICAL_RESTORE_VERSION);
-        bytes.extend_from_slice(&self.marker_position.0.to_be_bytes());
-        bytes.extend_from_slice(&self.marker_version.0.to_be_bytes());
-        bytes.extend_from_slice(&self.cap_position.0.to_be_bytes());
-        match self.cap_time_micros {
-            None => bytes.push(0),
-            Some(time) => {
-                bytes.push(1);
-                bytes.extend_from_slice(&time.to_be_bytes());
-            }
-        }
-        match self.previous_marker {
-            None => bytes.push(0),
-            Some(prev) => {
-                bytes.push(1);
-                bytes.extend_from_slice(&prev.0.to_be_bytes());
-            }
-        }
-        match self.restore_time_micros {
-            None => bytes.push(0),
-            Some(time) => {
-                bytes.push(1);
-                bytes.extend_from_slice(&time.to_be_bytes());
-            }
-        }
-        Ok(bytes)
+        self.write().ok_or_else(malformed)
     }
 
-    /// Decodes the closed canonical encoding of the restore's control fields,
-    /// refusing any trailing or extra bytes.
+    /// Rejects extra bytes and any opening with an invalid control field.
     pub fn decode_canonical(bytes: &[u8]) -> Result<Self> {
-        let mut cursor = bytes.strip_prefix(&[CANONICAL_RESTORE_VERSION]).ok_or_else(malformed)?;
-        let marker_position = Lsn(u64::from_be_bytes(take(&mut cursor)?));
-        let marker_version = Version(u64::from_be_bytes(take(&mut cursor)?));
-        let cap_position = Version(u64::from_be_bytes(take(&mut cursor)?));
-        let cap_time_micros = match take::<1>(&mut cursor)? {
-            [0] => None,
-            [1] => Some(i64::from_be_bytes(take(&mut cursor)?)),
-            _ => return Err(malformed()),
-        };
-        let previous_marker = match take::<1>(&mut cursor)? {
-            [0] => None,
-            [1] => Some(Version(u64::from_be_bytes(take(&mut cursor)?))),
-            _ => return Err(malformed()),
-        };
-        let restore_time_micros = match take::<1>(&mut cursor)? {
-            [0] => None,
-            [1] => Some(i64::from_be_bytes(take(&mut cursor)?)),
-            _ => return Err(malformed()),
-        };
-        if !cursor.is_empty() {
-            return Err(malformed());
-        }
-        let fields = Self {
-            marker_position,
-            marker_version,
-            cap_position,
-            cap_time_micros,
-            previous_marker,
-            restore_time_micros,
-        };
-        if !fields.valid() {
-            return Err(malformed());
-        }
-        Ok(fields)
+        Self::read(bytes).ok_or_else(malformed)
     }
 }
 
-const RESTORED_OPENING_VERSION: u8 = 3;
+const RESTORED_OPENING_VERSION: u8 = 4;
 
-/// Keyless opening of a `Record::Restored` control record's fields `{marker, cap, previous_marker, restore_time}`
-/// against `FrameHeader.restore_digest`. Carries the domain-separated derived sub-salt `salt_r`, never the
-/// record's salt, so `record_leaf` and `FrameHeader.digest` keep hiding the full record.
+/// Keyless opening of a `Record::Restored` through `FrameHeader.restore_digest`.
+/// The compact marker binds both logical endpoints and the optional data time.
+/// The suffix binds the physical slot, previous marker and commit time.
+/// Only the domain-separated sub-salt `salt_r` leaves the protected record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestoredRecordOpening {
     pub fields: RestoredControlFields,
@@ -1242,6 +1178,37 @@ mod tests {
     }
 
     #[test]
+    fn canonical_restore_reuses_the_marker_and_has_one_closed_tail() {
+        for cap_time_micros in [None, Some(-5)] {
+            for previous_marker in [None, Some(Version(7))] {
+                let fields = RestoredControlFields {
+                    marker_position: Lsn(90),
+                    marker_version: Version(11),
+                    cap_position: Version(4),
+                    cap_time_micros,
+                    previous_marker,
+                    restore_time_micros: Some(-1),
+                };
+                let bytes = fields.encode_canonical().unwrap();
+                let mut words = if cap_time_micros.is_some() {
+                    vec![11u64, 4, (-5i64) as u64]
+                } else {
+                    vec![4u64, 11]
+                };
+                words.extend([90, previous_marker.map_or(0, |p| p.0), u64::MAX]);
+                assert_eq!(bytes, words.into_iter().flat_map(u64::to_be_bytes).collect::<Vec<_>>());
+                assert_eq!(RestoredControlFields::decode_canonical(&bytes).unwrap(), fields);
+                for n in 0..bytes.len() {
+                    assert!(RestoredControlFields::decode_canonical(&bytes[..n]).is_err());
+                }
+                let mut extended = bytes;
+                extended.extend_from_slice(&5_u64.to_be_bytes());
+                assert!(RestoredControlFields::decode_canonical(&extended).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes() {
         let record_salt = [0xaa; 32];
         let salt_r = restore_open_salt(&record_salt);
@@ -1297,7 +1264,7 @@ mod tests {
         let encoded = opening.encode().unwrap();
         assert_eq!(RestoredRecordOpening::decode(&encoded).unwrap(), opening);
         let mut old = encoded.clone();
-        old[0] = 2;
+        old[0] = 3;
         assert!(RestoredRecordOpening::decode(&old).is_err());
         assert!(!encoded.windows(32).any(|window| window == record_salt));
         assert_ne!(opening.salt, record_salt);

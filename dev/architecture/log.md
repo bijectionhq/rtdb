@@ -257,6 +257,25 @@ Across successful checkpoint steps each removed interval leaves the stack once.
 Scoped publication truncates the opened vector in place and appends the previous signed marker only if it survives.
 Writing the retained bytes still takes work proportional to their length.
 
+The [signed restore plaintext](../../rust/crates/history/src/frame_header/restored.rs) starts with that same compact marker.
+Three big-endian words follow it.
+They carry the physical log slot, the previous logical marker version (zero at birth), and the signed commit instant.
+The slot can differ from the logical marker.
+The commit instant is mandatory and strictly follows any data instant on the cap.
+The two public cuts in `LastRestoreEvidence` carry the cap's data instant.
+The opening carries the marker's commit instant separately in `restore_time_micros`.
+The first two words determine the full length, so neither another presence flag nor a nested version is needed.
+The outer `RestoredRecordOpening` uses format 4.
+
+For `n` signed plaintexts with `t` timed caps the total is `40n + 8t` bytes.
+The first restore uses four more bytes than its old encoding and each subsequent restore saves four.
+The [field recovery bound](../../verification/rtdb/dependencies/receipt_lifetime/opening.rs) applies even to variable-length encodings of the parser's admitted inputs.
+Take `R = 2^63 - 2` choices independently for the slot, logical marker, cap, previous marker, commit instant and, when present, data instant.
+Place every logical marker above the caps and predecessor names and every commit after the data instants.
+The `R^5` untimed and `R^6` timed inputs each outnumber all byte strings shorter than their respective 40 and 48 byte encodings.
+This gives a matching worst-case bound in each class.
+A writer restricted to a smaller family of reachable states may admit a smaller bound.
+
 A history of `n` earlier marks with `t` timed caps occupies `16n + 8t` bytes after the count.
 It admits disjoint intervals in increasing order and no surviving marker above the newest cap.
 When the signed predecessor lies at or below that cap it must end the stored prefix.

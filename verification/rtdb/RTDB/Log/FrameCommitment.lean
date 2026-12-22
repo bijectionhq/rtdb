@@ -1,3 +1,4 @@
+import RTDB.Core.Values
 import RTDB.Erase.PageValues
 
 namespace RTDB.Log.FrameCommitment
@@ -541,88 +542,256 @@ theorem swapped_domains_make_the_restore_and_filter_sub_salts_coincide
     (restoredOpeningUnderTheFilterDomain hashes payload canonical).salt =
       (forkFilterOpening hashes payload filter).salt := rfl
 
-/-! RESTORE-OPEN: a `Record::Restored` control record opens keylessly through `FrameHeader.restore_digest`
-(`frame_header.rs` `RestoredControlFields`, `RestoredRecordOpening`; `log_entry.rs` `restored_control_fields`,
-`agrees_with_header`; `record_protection.rs` `LogRecordProtection::{open_payload, puncture}`;
-`reclaim.rs`/`placed.rs` `ReplicaFrame::is_restore`, `Clip::excludes_from_puncture`). -/
+/-! RESTORE-OPEN verifies the cleartext that a restored record opens through
+`FrameHeader.restore_digest`. The producer in `tx/src/log_entry.rs` projects the
+slot and both clocks. The closed byte language follows `frame_header/restored.rs`
+and the compact prefix in `basis/marker_bytes.rs`. -/
 
-/-- `RestoredControlFields`: `{marker, cap, cap_time, previous_marker, restore_time}`; u64 and i64 words as `Int`. -/
+namespace RestoreWord
+
+open RTDB.Core.Values
+
+abbrev limit : Nat := 18446744073709551616
+abbrev half : Nat := 9223372036854775808
+
+def pack (n : Nat) : Bytes := (bigEndian 8 n).map UInt8.ofFin
+
+def value (raw : Bytes) : Nat := unsignedWord ((raw.take 8).map UInt8.toFin)
+
+@[simp] theorem pack_length (n : Nat) : (pack n).length = 8 := by
+  simp [pack, big_endian_length]
+
+theorem value_pack (n : Nat) (fits : n < limit) (rest : Bytes) :
+    value (pack n ++ rest) = n := by
+  rw [value, List.take_left' (pack_length n), pack, List.map_map]
+  change unsignedWord ((bigEndian 8 n).map id) = n
+  rw [List.map_id]
+  exact big_endian_word _ _ fits
+
+theorem pack_value (raw : Bytes) (room : 8 ≤ raw.length) :
+    pack (value raw) = raw.take 8 ∧ value raw < limit := by
+  let digits : List Byte := (raw.take 8).map UInt8.toFin
+  have length : digits.length = 8 := by simp [digits, Nat.min_eq_left room]
+  have fits := unsigned_word_fits_in_its_bytes digits
+  rw [length] at fits
+  have same : bigEndian 8 (value raw) = digits := by
+    apply equal_width_words_are_injective
+    · simp [big_endian_length, length]
+    · exact big_endian_word 8 _ fits
+  refine ⟨?_, fits⟩
+  rw [pack, same]
+  unfold digits
+  rw [List.map_map]
+  change (raw.take 8).map id = raw.take 8
+  exact List.map_id _
+
+def serialize (xs : List Nat) : Bytes := xs.flatMap pack
+
+def parse : Nat → Bytes → List Nat
+  | 0, _ => []
+  | n + 1, bytes => value bytes :: parse n (bytes.drop 8)
+
+@[simp] theorem serialize_length (xs : List Nat) : (serialize xs).length = 8 * xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    change (pack x ++ serialize xs).length = _
+    rw [List.length_append, pack_length, ih, List.length_cons]
+    omega
+
+theorem parse_serialize (xs : List Nat) (fits : ∀ n ∈ xs, n < limit) :
+    parse xs.length (serialize xs) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    change parse (xs.length + 1) (pack x ++ serialize xs) = _
+    rw [parse, value_pack x (fits x (by simp)), List.drop_left' (pack_length x)]
+    exact congrArg (x :: ·) (ih (fun n mem => fits n (by simp [mem])))
+
+theorem serialize_parse (n : Nat) (raw : Bytes) (length : raw.length = 8 * n) :
+    serialize (parse n raw) = raw ∧ ∀ x ∈ parse n raw, x < limit := by
+  induction n generalizing raw with
+  | zero =>
+    have empty : raw = [] := by simpa using length
+    subst raw
+    simp [serialize, parse]
+  | succ n ih =>
+    have first := pack_value raw (by omega)
+    have rest := ih (raw.drop 8) (by rw [List.length_drop]; omega)
+    constructor
+    · change pack (value raw) ++ serialize (parse n (raw.drop 8)) = raw
+      rw [first.1, rest.1, List.take_append_drop]
+    · simp only [parse, List.mem_cons]
+      rintro x (rfl | mem)
+      · exact first.2
+      · exact rest.2 x mem
+
+def bits (t : Int) : Nat := if t < 0 then (t + limit).toNat else t.toNat
+def signed (n : Nat) : Int := if n < half then (n : Int) else n - (limit : Int)
+
+theorem signed_bits (t : Int) (lo : -(half : Int) < t) (hi : t < half) :
+    signed (bits t) = t ∧ bits t < limit := by
+  simp only [signed, bits, limit, half] at *
+  split <;> split <;> omega
+
+theorem bits_signed (n : Nat) (hn : n < limit) : bits (signed n) = n := by
+  simp only [signed, bits, limit, half] at *
+  split <;> split <;> omega
+
+end RestoreWord
+
+open RestoreWord
+
+/-- An admitted marker has a commit instant even at an untimed cap.
+The log slot and the logical marker version are independent. -/
 structure RestoredFields where
-  marker : Int
-  cap : Int
+  slot : Nat
+  marker : Nat
+  cap : Nat
   capTime : Option Int
-  previous : Option Int
-  restoreTime : Option Int
+  previous : Option Nat
+  restoreTime : Int
   deriving DecidableEq
 
-/-- `RestoredControlFields::valid`. -/
-def RestoredFields.valid (fields : RestoredFields) : Bool :=
-  decide (0 < fields.marker) && decide (fields.cap < fields.marker) &&
-    (decide (0 < fields.cap) || (fields.capTime.isNone && fields.restoreTime.isNone)) &&
-    (match fields.previous with
-      | none => true
-      | some previous => decide (0 < previous) && decide (previous < fields.marker)) &&
-    decide (fields.restoreTime = fields.capTime)
+def RestoredFields.valid (f : RestoredFields) : Bool :=
+  decide (0 < f.slot ∧ f.slot < limit ∧ f.cap < f.marker ∧ f.marker < limit ∧
+          -(half : Int) < f.restoreTime ∧ f.restoreTime < (half : Int) - 1) &&
+  (match f.previous with
+    | none => true
+    | some p => decide (0 < p ∧ p < f.marker)) &&
+  (match f.capTime with
+    | none => true
+    | some t => decide (0 < f.cap ∧ -(half : Int) < t ∧ t < f.restoreTime))
 
-/-- The canonical encoding at the granularity `take` reads it: a one-byte tag (the version, or an option's
-presence flag) or a fixed-width big-endian word. -/
-inductive Token where
-  | tag (value : Nat)
-  | word (value : Int)
-  deriving DecidableEq
+def RestoredFields.words (f : RestoredFields) : List Nat :=
+  let suffix := [f.slot, f.previous.getD 0, bits f.restoreTime]
+  match f.capTime with
+  | none => f.cap :: f.marker :: suffix
+  | some t => f.marker :: f.cap :: bits t :: suffix
 
-def encodeOption : Option Int → List Token
-  | none => [.tag 0]
-  | some value => [.tag 1, .word value]
+def restoreName (p : Nat) : Option Nat := if p = 0 then none else some p
 
-/-- `encode_canonical` of valid fields (version 1). -/
-def encodeCanonical (fields : RestoredFields) : List Token :=
-  [.tag 1, .word fields.marker, .word fields.cap] ++ encodeOption fields.capTime ++
-    encodeOption fields.previous ++ encodeOption fields.restoreTime
-
-/-- `decode_canonical`: the version tag, two words, three presence-tagged options, nothing after them (`cursor`
-must be empty), and `valid`. Each arm is one sequence of `take` calls the Rust decoder accepts. -/
-def decodeCanonical : List Token → Option RestoredFields
-  | [.tag 1, .word m, .word c, .tag 0, .tag 0, .tag 0] =>
-    if RestoredFields.valid ⟨m, c, none, none, none⟩ then some ⟨m, c, none, none, none⟩ else none
-  | [.tag 1, .word m, .word c, .tag 1, .word t, .tag 0, .tag 0] =>
-    if RestoredFields.valid ⟨m, c, (some t), none, none⟩ then some ⟨m, c, (some t), none, none⟩ else none
-  | [.tag 1, .word m, .word c, .tag 0, .tag 1, .word q, .tag 0] =>
-    if RestoredFields.valid ⟨m, c, none, (some q), none⟩ then some ⟨m, c, none, (some q), none⟩ else none
-  | [.tag 1, .word m, .word c, .tag 0, .tag 0, .tag 1, .word r] =>
-    if RestoredFields.valid ⟨m, c, none, none, (some r)⟩ then some ⟨m, c, none, none, (some r)⟩ else none
-  | [.tag 1, .word m, .word c, .tag 1, .word t, .tag 1, .word q, .tag 0] =>
-    if RestoredFields.valid ⟨m, c, (some t), (some q), none⟩ then some ⟨m, c, (some t), (some q), none⟩ else none
-  | [.tag 1, .word m, .word c, .tag 1, .word t, .tag 0, .tag 1, .word r] =>
-    if RestoredFields.valid ⟨m, c, (some t), none, (some r)⟩ then some ⟨m, c, (some t), none, (some r)⟩ else none
-  | [.tag 1, .word m, .word c, .tag 0, .tag 1, .word q, .tag 1, .word r] =>
-    if RestoredFields.valid ⟨m, c, none, (some q), (some r)⟩ then some ⟨m, c, none, (some q), (some r)⟩ else none
-  | [.tag 1, .word m, .word c, .tag 1, .word t, .tag 1, .word q, .tag 1, .word r] =>
-    if RestoredFields.valid ⟨m, c, (some t), (some q), (some r)⟩ then some ⟨m, c, (some t), (some q), (some r)⟩ else none
+def readFields : List Nat → Option RestoredFields
+  | [c, m, slot, p, r] =>
+    let f : RestoredFields := ⟨slot, m, c, none, restoreName p, signed r⟩
+    if f.valid then some f else none
+  | [m, c, t, slot, p, r] =>
+    let f : RestoredFields := ⟨slot, m, c, some (signed t), restoreName p, signed r⟩
+    if f.valid then some f else none
   | _ => none
+
+theorem words_valid (f : RestoredFields) (ok : f.valid = true) :
+    (∀ n ∈ f.words, n < limit) ∧ readFields f.words = some f := by
+  obtain ⟨slot, m, c, t, p, r⟩ := f
+  have bounds := ok
+  simp only [RestoredFields.valid, Bool.and_eq_true, decide_eq_true_eq] at bounds
+  have stamp := signed_bits r bounds.1.1.2.2.2.2.1 (by have := bounds.1.1.2.2.2.2.2; omega)
+  have named : restoreName (p.getD 0) = p ∧ p.getD 0 < limit := by
+    cases p with
+    | none => simp [restoreName, limit]
+    | some p =>
+      have named : 0 < p ∧ p < m := of_decide_eq_true bounds.1.2
+      simp only [Option.getD_some, restoreName, Nat.ne_of_gt named.1, ite_false]
+      exact ⟨trivial, by omega⟩
+  cases t with
+  | none =>
+    simp [RestoredFields.words, readFields, named.1, stamp.1, ok]
+    omega
+  | some t =>
+    have early : 0 < c ∧ -(half : Int) < t ∧ t < r := of_decide_eq_true bounds.2
+    have cap := signed_bits t early.2.1 (by omega)
+    simp [RestoredFields.words, readFields, named.1, cap.1, stamp.1, ok]
+    omega
+
+theorem restoreName_word (n : Nat) : (restoreName n).getD 0 = n := by
+  unfold restoreName
+  split <;> simp_all
+
+theorem read_fields_exact {words : List Nat} (fits : ∀ x ∈ words, x < limit)
+    {f : RestoredFields} (read : readFields words = some f) :
+    f.words = words ∧ f.valid = true := by
+  unfold readFields at read
+  split at read
+  · next c m slot p r =>
+      have commit := bits_signed r (fits _ (by simp))
+      dsimp only at read
+      split at read
+      · cases Option.some.inj read
+        exact ⟨by simp [RestoredFields.words, restoreName_word, commit], by assumption⟩
+      · contradiction
+  · next m c t slot p r =>
+      have commit := bits_signed r (fits _ (by simp))
+      have cap := bits_signed t (fits _ (by simp))
+      dsimp only at read
+      split at read
+      · cases Option.some.inj read
+        exact ⟨by simp [RestoredFields.words, restoreName_word, cap, commit], by assumption⟩
+      · contradiction
+  · contradiction
+
+def encodeCanonical (fields : RestoredFields) : Bytes := serialize fields.words
+
+def expectedBytes (raw : Bytes) : Nat :=
+  if value raw < value (raw.drop 8) then 40 else 48
+
+def decodeCanonical (raw : Bytes) : Option RestoredFields :=
+  if raw.length = expectedBytes raw then readFields (parse (raw.length / 8) raw) else none
+
+theorem canonical_length (f : RestoredFields) :
+    (encodeCanonical f).length = if f.capTime.isSome then 48 else 40 := by
+  rw [encodeCanonical, serialize_length]
+  cases h : f.capTime <;> simp [RestoredFields.words, h]
+
+theorem width_unchanged (f : RestoredFields) (valid : f.valid = true) (rest : Bytes) :
+    expectedBytes (encodeCanonical f ++ rest) = (encodeCanonical f).length := by
+  obtain ⟨slot, m, c, t, p, r⟩ := f
+  simp only [RestoredFields.valid, Bool.and_eq_true, decide_eq_true_eq] at valid
+  have lower := valid.1.1.2.2.1
+  have fits := valid.1.1.2.2.2.1
+  have cap := Nat.lt_trans lower fits
+  rw [canonical_length, expectedBytes, encodeCanonical]
+  cases t with
+  | none =>
+    let tail := serialize [slot, p.getD 0, bits r] ++ rest
+    have eq : serialize (RestoredFields.words ⟨slot, m, c, none, p, r⟩) ++ rest =
+        pack c ++ (pack m ++ tail) := by simp [RestoredFields.words, serialize, tail]
+    rw [eq, value_pack c cap, List.drop_left' (pack_length c), value_pack m fits, ite_eq_left lower]
+    rfl
+  | some t =>
+    let tail := serialize [bits t, slot, p.getD 0, bits r] ++ rest
+    have eq : serialize (RestoredFields.words ⟨slot, m, c, some t, p, r⟩) ++ rest =
+        pack m ++ (pack c ++ tail) := by simp [RestoredFields.words, serialize, tail]
+    rw [eq, value_pack m fits, List.drop_left' (pack_length m), value_pack c cap, ite_eq_right (by omega)]
+    rfl
 
 theorem decoding_the_canonical_encoding_of_valid_fields_returns_them
     (fields : RestoredFields) (valid : fields.valid = true) :
     decodeCanonical (encodeCanonical fields) = some fields := by
-  cases fields with
-  | mk marker cap capTime previous restoreTime =>
-    cases capTime <;> cases previous <;> cases restoreTime <;>
-      simp [encodeCanonical, encodeOption, decodeCanonical, valid]
+  have size := width_unchanged fields valid []
+  rw [List.append_nil] at size
+  have ⟨fits, read⟩ := words_valid fields valid
+  rw [decodeCanonical, ite_eq_left size.symm, encodeCanonical, serialize_length,
+    Nat.mul_div_cancel_left _ (by decide : 0 < 8), parse_serialize _ fits, read]
 
-/-- `canonical(4)` is closed: whatever decodes is exactly the canonical encoding of valid fields, with no extra
-or trailing token. -/
 theorem a_decoded_restore_plaintext_is_exactly_its_canonical_encoding
-    {tokens : List Token} {fields : RestoredFields} (decoded : decodeCanonical tokens = some fields) :
-    encodeCanonical fields = tokens ∧ fields.valid = true := by
+    {raw : Bytes} {fields : RestoredFields} (decoded : decodeCanonical raw = some fields) :
+    encodeCanonical fields = raw ∧ fields.valid = true := by
   unfold decodeCanonical at decoded
   split at decoded
-  all_goals first
-    | (cases decoded)
-    | (split at decoded
-       · cases decoded
-         subst_vars
-         exact ⟨rfl, by assumption⟩
-       · cases decoded)
+  · rename_i size
+    have len : raw.length = 8 * (raw.length / 8) := by
+      unfold expectedBytes at size
+      split at size <;> omega
+    obtain ⟨same, fits⟩ := serialize_parse (raw.length / 8) raw len
+    obtain ⟨canonical, valid⟩ := read_fields_exact fits decoded
+    exact ⟨by rw [encodeCanonical, canonical, same], valid⟩
+  · contradiction
+
+theorem trailing_bytes_never_decode (fields : RestoredFields) (valid : fields.valid = true)
+    (extra : UInt8) (rest : Bytes) :
+    decodeCanonical (encodeCanonical fields ++ extra :: rest) = none := by
+  rw [decodeCanonical, width_unchanged fields valid, ite_eq_right]
+  simp
 
 theorem the_canonical_encoding_is_injective {fields other : RestoredFields}
     (valid : fields.valid = true) (otherValid : other.valid = true)
@@ -632,60 +801,65 @@ theorem the_canonical_encoding_is_injective {fields other : RestoredFields}
   rw [same, right] at left
   exact (Option.some.inj left).symm
 
-theorem trailing_tokens_never_decode (fields : RestoredFields) (extra : Token) (rest : List Token) :
-    decodeCanonical (encodeCanonical fields ++ extra :: rest) = none := by
-  cases decoding : decodeCanonical (encodeCanonical fields ++ extra :: rest) with
-  | none => rfl
-  | some decodedFields =>
-    have canonical := (a_decoded_restore_plaintext_is_exactly_its_canonical_encoding decoding).1
-    cases decodedFields with
-    | mk marker cap capTime previous restoreTime =>
-      cases fields with
-      | mk marker' cap' capTime' previous' restoreTime' =>
-        cases capTime <;> cases previous <;> cases restoreTime <;>
-          cases capTime' <;> cases previous' <;> cases restoreTime' <;>
-          simp [encodeCanonical, encodeOption] at canonical
+theorem canonical_extension {a b : RestoredFields} {extra : Bytes}
+    (valid : a.valid = true) (otherValid : b.valid = true)
+    (same : encodeCanonical a ++ extra = encodeCanonical b) :
+    a = b ∧ extra = [] := by
+  cases extra with
+  | nil =>
+    rw [List.append_nil] at same
+    exact ⟨the_canonical_encoding_is_injective valid otherValid same, rfl⟩
+  | cons x xs =>
+    have refused := trailing_bytes_never_decode a valid x xs
+    rw [same, decoding_the_canonical_encoding_of_valid_fields_returns_them b otherValid] at refused
+    contradiction
 
-/-- The serialized bytes of a canonical token list; `Layout` is the fixed-width premise on that layout. -/
-structure Layout where
-  serialize : List Token → Bytes
-  injective : ∀ left right, serialize left = serialize right → left = right
+theorem restored_chain_bytes (chain : List RestoredFields) :
+    (chain.flatMap encodeCanonical).length =
+      40 * chain.length + 8 * (chain.filter fun f => f.capTime.isSome).length := by
+  induction chain with
+  | nil => rfl
+  | cons f fs ih =>
+    rw [List.flatMap_cons, List.length_append, canonical_length, ih, List.length_cons, List.filter_cons]
+    cases h : f.capTime.isSome <;> simp <;> omega
 
 /-- `restore_digest(salt_r, fields) = H("rtdb/restore-open/v1\0" || salt_r || canonical(fields))`. -/
-def restoreFieldsDigest (hashes : Hashes) (layout : Layout) (saltR : Bytes32) (fields : RestoredFields) : Bytes32 :=
-  hashes.restoreDigest saltR (layout.serialize (encodeCanonical fields))
+def restoreFieldsDigest (hashes : Hashes) (saltR : Bytes32) (fields : RestoredFields) : Bytes32 :=
+  hashes.restoreDigest saltR (encodeCanonical fields)
 
-/-- A verified opening determines its control fields uniquely: two valid openings with the header's digest open
-the same `{marker, cap, previous_marker, restore_time}`. -/
+/-- Under the digest premise, equal valid openings bind the physical slot, both logical
+versions, predecessor, data instant and commit instant. -/
 theorem a_verified_restore_opening_determines_its_fields
-    {hashes : Hashes} (separated : Separated hashes) (layout : Layout) {saltR saltR' : Bytes32}
+    {hashes : Hashes} (separated : Separated hashes) {saltR saltR' : Bytes32}
     {fields other : RestoredFields} (valid : fields.valid = true) (otherValid : other.valid = true)
-    (same : restoreFieldsDigest hashes layout saltR fields = restoreFieldsDigest hashes layout saltR' other) :
+    (same : restoreFieldsDigest hashes saltR fields = restoreFieldsDigest hashes saltR' other) :
     saltR = saltR' ∧ fields = other := by
   have parts := separated.domainDigest_injective .restoreOpen .restoreOpen saltR saltR'
-    (layout.serialize (encodeCanonical fields)) (layout.serialize (encodeCanonical other)) same
-  exact ⟨parts.2.1, the_canonical_encoding_is_injective valid otherValid (layout.injective _ _ parts.2.2)⟩
+    (encodeCanonical fields) (encodeCanonical other) same
+  exact ⟨parts.2.1, the_canonical_encoding_is_injective valid otherValid parts.2.2⟩
 
-/-- `restore_cap_time_micros`: the scoped restore's recorded cut time, else the awake cap time unless it is
-`i64::MIN`. `Heads` (`MultiDatabase::restore_cap_time`) and `restored_control_fields` call this one function. -/
-def restoreCapTime (minimum capMicros : Int) (scopeCutTime : Option (Option Int)) : Option Int :=
+/-- A scoped cut names its own instant. Only an unscoped cut consults the cap clock. -/
+def restoreCapTime (capMicros : Int) (scopeCutTime : Option (Option Int)) : Option Int :=
   match scopeCutTime with
   | some cutTime => cutTime
-  | none => if capMicros = minimum then none else some capMicros
+  | none => if capMicros = -(half : Int) then none else some capMicros
 
-/-- `restored_control_fields`: a cap at position 0 has no time; otherwise both times are `restoreCapTime`. -/
-def restoredControlFields (minimum : Int) (marker capPosition capMicros : Int)
-    (scopeCutTime : Option (Option Int)) (previous : Option Int) : RestoredFields :=
-  let time := if capPosition = 0 then none else restoreCapTime minimum capMicros scopeCutTime
-  ⟨marker, capPosition, time, previous, time⟩
+def restoredControlFields (slot marker capPosition : Nat) (capMicros commit : Int)
+    (scopeCutTime : Option (Option Int)) (previous : Option Nat) : RestoredFields :=
+  let time := if capPosition = 0 then none else restoreCapTime capMicros scopeCutTime
+  ⟨slot, marker, capPosition, time, previous, commit⟩
 
-theorem the_opened_restore_time_is_the_heads_cap_time (minimum marker capPosition capMicros : Int)
-    (scopeCutTime : Option (Option Int)) (previous : Option Int) (positioned : capPosition ≠ 0) :
-    (restoredControlFields minimum marker capPosition capMicros scopeCutTime previous).restoreTime =
-        restoreCapTime minimum capMicros scopeCutTime ∧
-      (restoredControlFields minimum marker capPosition capMicros scopeCutTime previous).capTime =
-        restoreCapTime minimum capMicros scopeCutTime := by
-  simp [restoredControlFields, positioned]
+theorem the_opened_restore_distinguishes_data_time_and_commit (slot marker capPosition : Nat)
+    (capMicros commit : Int) (scopeCutTime : Option (Option Int)) (previous : Option Nat) :
+    let f := restoredControlFields slot marker capPosition capMicros commit scopeCutTime previous
+    f.restoreTime = commit ∧
+      f.capTime = if capPosition = 0 then none else restoreCapTime capMicros scopeCutTime :=
+  ⟨rfl, rfl⟩
+
+theorem equating_the_clocks_or_positions_loses_a_valid_opening :
+    let f := restoredControlFields 99 11 4 0 (-1) (some (some (-5))) (some 7)
+    f.valid = true ∧ f.slot ≠ f.marker ∧ f.capTime ≠ some f.restoreTime := by
+  decide
 
 inductive RecordKind where
   | restored
@@ -764,17 +938,16 @@ theorem a_non_restored_frame_carrying_a_restore_digest_is_still_punctured (hasRe
 
 /-! Mutation controls: each mutant breaks a law above. -/
 
-/-- A decoder that ignores trailing tokens after the three options. -/
-def decodeIgnoringTrailing (tokens : List Token) : Option RestoredFields :=
-  match tokens with
-  | .tag 1 :: .word m :: .word c :: .tag 0 :: .tag 0 :: .tag 0 :: _ =>
-    if RestoredFields.valid ⟨m, c, none, none, none⟩ then some ⟨m, c, none, none, none⟩ else none
-  | _ => decodeCanonical tokens
+def decodeIgnoringTrailing (raw : Bytes) : Option RestoredFields :=
+  decodeCanonical (raw.take (expectedBytes raw))
 
-theorem ignoring_trailing_bytes_accepts_a_non_canonical_plaintext :
-    decodeIgnoringTrailing [.tag 1, .word 1, .word 0, .tag 0, .tag 0, .tag 0, .tag 7] = some ⟨1, 0, none, none, none⟩ ∧
-      encodeCanonical ⟨1, 0, none, none, none⟩ ≠ [.tag 1, .word 1, .word 0, .tag 0, .tag 0, .tag 0, .tag 7] := by
-  decide
+theorem ignoring_trailing_bytes_accepts_a_non_canonical_plaintext (f : RestoredFields)
+    (ok : f.valid = true) (extra : UInt8) :
+    decodeIgnoringTrailing (encodeCanonical f ++ [extra]) = some f ∧
+      decodeCanonical (encodeCanonical f ++ [extra]) = none := by
+  rw [decodeIgnoringTrailing, width_unchanged f ok, List.take_left,
+    decoding_the_canonical_encoding_of_valid_fields_returns_them f ok]
+  exact ⟨rfl, trailing_bytes_never_decode f ok extra []⟩
 
 /-- Skipping the recomputation releases a record whose header digest names other fields. -/
 def restoreAgreesWithoutRecomputing (kind : RecordKind) (headerDigest : Option Bytes32) : Bool :=
