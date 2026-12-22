@@ -10,7 +10,7 @@ use std::{
 use std::sync::atomic::Ordering;
 
 use logkeeper_contract::{
-    BoundedInterval, ClockBounds, DeadlineVerdict, EvidenceOrigin, OnlineBounds, RealTimeBounds, SafeLowerBound, SegmentRef, Stamps,
+    BoundedInterval, ClockBounds, DeadlineVerdict, EvidenceOrigin, MAX_CLOCK_RATE_PPM, OnlineBounds, RealTimeBounds, SafeLowerBound, SegmentRef, Stamps,
     VerifiedClockRound,
 };
 use rtdb_value::{
@@ -111,9 +111,11 @@ impl Witnessed {
         self.bounds
     }
 
-    /// True-time wait covering a cached KeyHome lease on the slowest allowed boot clock.
+    /// True-time wait covering a cached KeyHome lease on the slowest allowed boot clock. The reader times that lease on
+    /// its own clock under its own policy, which this round does not state, so the wait takes the largest rate any
+    /// [`ClockBounds`] admits and not this round's.
     pub fn key_lease_wait(self) -> Duration {
-        rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, self.effective_bounds().max_rate_ppm)
+        rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM)
     }
 
     /// Whether this interval came from a live measured online round or offline verification.
@@ -130,10 +132,11 @@ mod deadline;
 pub use deadline::WitnessedDeadline;
 
 impl WitnessedDeadline {
-    /// Bounds leases started before this round. Sample after the last key retirement.
+    /// Bounds leases started before this round, on any reader's clock ([`Witnessed::key_lease_wait`]). Sample after the
+    /// last key retirement.
     pub fn after_key_lease(now: Witnessed) -> Result<Self> {
         rtdb_value::lapse::deadline_with_rate_margin(
-            now.upper(), logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,
+            now.upper(), logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,
         ).map(Self::at).ok_or_else(Self::overflow)
     }
 
@@ -632,12 +635,23 @@ mod tests {
             EvidenceOrigin::Online { round_duration_us: 10 },
         ).unwrap();
         let deadline = WitnessedDeadline::after_key_lease(sample(90, 100)).unwrap();
-        let until = 100 + 30_150_754 + 1_000;
+        let until = 100 + 30_150_754 + i64::try_from(rtdb_value::lapse::LEASE_PRECISION_US).unwrap();
         assert_eq!(deadline.as_micros(), until);
         assert_eq!(deadline.judge(sample(30_000_100, 30_000_101)), DeadlineVerdict::NotYet);
         assert_eq!(deadline.judge(sample(until - 1, until)), DeadlineVerdict::Undetermined);
         assert_eq!(deadline.judge(sample(until, until)), DeadlineVerdict::Past);
         assert!(WitnessedDeadline::after_key_lease(sample(i64::MAX - 1, i64::MAX)).is_err());
+
+        // A collector at the default rate waits as long: its own rate says nothing of a reader under a wider policy,
+        // whose 5_000 ppm slow clock still counts less than `L_KEY` when the collector's own wait ends.
+        let own = Witnessed::from_verified_with_policy_and_origin(
+            Timestamp(90), Timestamp(100), ClockBounds::DEFAULT, ClockBounds::DEFAULT,
+            EvidenceOrigin::Online { round_duration_us: 10 },
+        ).unwrap();
+        assert_eq!(WitnessedDeadline::after_key_lease(own).unwrap().as_micros(), until);
+        let short = rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, own.effective_bounds().max_rate_ppm);
+        assert!(short.as_micros() * 995_000 / 1_000_000 < logkeeper_contract::L_KEY.as_micros());
+        assert!(own.key_lease_wait().as_micros() * 995_000 / 1_000_000 >= logkeeper_contract::L_KEY.as_micros());
     }
 
     #[test]

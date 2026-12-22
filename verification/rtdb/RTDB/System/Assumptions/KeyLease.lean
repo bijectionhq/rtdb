@@ -74,6 +74,30 @@ theorem regional_reader_expired
   have short : useNanos - startNanos < lease.microseconds * 1000 := live.2
   omega
 
+/-- The wait in production (`Witnessed::key_lease_wait`) takes the largest rate a policy admits, so it covers a reader
+whatever policy that reader runs under. The collector's own rate appears nowhere. -/
+theorem regional_reader_expired_under_any_policy
+    (shared : Assumptions params env)
+    (reader : env.Process) (lease : Duration) {requested settled upper lower now startNanos useNanos : Nat}
+    (before : requested ≤ settled) (postSettlement : settled ≤ upper)
+    (past : upper + keyLeaseWait lease 5000 ≤ lower) (witnessed : lower ≤ now)
+    (policy : params.rateErrorPpm ≤ 5000)
+    (requestRead : env.clockRead reader requested) (useRead : env.clockRead reader now)
+    (requestSample : env.monotonicReading reader requested = startNanos / 1000)
+    (useSample : env.monotonicReading reader now = useNanos / 1000) :
+    ¬ Serve.Lease.valid startNanos useNanos (lease.microseconds * 1000) :=
+  regional_reader_expired shared reader lease before postSettlement past witnessed policy
+    (Nat.le_refl 5000) requestRead useRead requestSample useSample
+
+/-- Control: a collector that waits at its own 500 parts per million leaves the lease live on a reader whose clock runs
+5000 parts per million slow. -/
+theorem a_collectors_own_rate_leaves_a_slower_reader_live :
+    keyLeaseWait (ofMillis 30_000) 500 = 30_016_008 ∧
+      RateBound 5000 30_016_008 29_865_928 ∧
+      Serve.Lease.valid 0 29_865_928_000 30_000_000_000 := by
+  unfold RateBound Serve.Lease.valid
+  decide
+
 example : keyLeaseWait (ofMillis 30_000) 5000 = 30_151_754 := by decide
 
 example : RateBound 5000 30_000_000 29_850_000 ∧

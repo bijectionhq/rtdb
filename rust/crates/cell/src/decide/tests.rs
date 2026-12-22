@@ -432,8 +432,8 @@ fn quiet_window_requires_non_zero_keeper_limits() {
     let zero = rtdb_log::CellLimits::from_quiet_ms(0, 1, 1);
     assert!(QuietWindow::from_limits(zero, 500).is_err());
     let valid = rtdb_log::CellLimits::from_quiet_ms(5_000, 1, 1);
-    assert_eq!(QuietWindow::from_limits(valid, 0).unwrap().duration(), Duration::from_millis(5_001));
-    assert_eq!(QuietWindow::from_limits(valid, 500).unwrap().duration(), Duration::from_micros(5_003_502));
+    assert_eq!(QuietWindow::from_limits(valid, 0).unwrap().duration(), Duration::from_micros(5_000_000 + rtdb_value::lapse::LEASE_PRECISION_US));
+    assert_eq!(QuietWindow::from_limits(valid, 500).unwrap().duration(), Duration::from_micros(5_002_502 + rtdb_value::lapse::LEASE_PRECISION_US));
 }
 
 #[test]

@@ -43,7 +43,7 @@
     {
       "paths": ["rust/crates/log/src/time.rs"],
       "require": {
-        "regional retirement covers the slowest reader from the settlement upper bound": "(?s)pub fn key_lease_wait\\(self\\) -> Duration \\{\\s+rtdb_value::lapse::rate_inflated\\(logkeeper_contract::L_KEY, self\\.effective_bounds\\(\\)\\.max_rate_ppm\\)\\s+\\}.*?pub fn after_key_lease\\(now: Witnessed\\) -> Result<Self> \\{\\s+rtdb_value::lapse::deadline_with_rate_margin\\(\\s+now\\.upper\\(\\), logkeeper_contract::L_KEY, now\\.effective_bounds\\(\\)\\.max_rate_ppm,\\s+\\)\\.map\\(Self::at\\)\\.ok_or_else\\(Self::overflow\\)\\s+\\}.*?pub fn after\\(now: Witnessed, duration: Duration\\).*?rtdb_value::lapse::arm\\(now\\.upper\\(\\), duration\\)\\.map\\(Self::at\\)\\.ok_or_else.*?pub fn judge\\(self, now: Witnessed\\) -> DeadlineVerdict \\{\\s+self\\.judge_interval\\(now\\.lower\\(\\), now\\.upper\\(\\)\\)"
+        "regional retirement covers the slowest reader from the settlement upper bound": "(?s)pub fn key_lease_wait\\(self\\) -> Duration \\{\\s+rtdb_value::lapse::rate_inflated\\(logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM\\)\\s+\\}.*?pub fn after_key_lease\\(now: Witnessed\\) -> Result<Self> \\{\\s+rtdb_value::lapse::deadline_with_rate_margin\\(\\s+now\\.upper\\(\\), logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,\\s+\\)\\.map\\(Self::at\\)\\.ok_or_else\\(Self::overflow\\)\\s+\\}.*?pub fn after\\(now: Witnessed, duration: Duration\\).*?rtdb_value::lapse::arm\\(now\\.upper\\(\\), duration\\)\\.map\\(Self::at\\)\\.ok_or_else.*?pub fn judge\\(self, now: Witnessed\\) -> DeadlineVerdict \\{\\s+self\\.judge_interval\\(now\\.lower\\(\\), now\\.upper\\(\\)\\)"
       }
     },
     {

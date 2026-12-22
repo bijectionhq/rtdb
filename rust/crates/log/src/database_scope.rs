@@ -1449,7 +1449,7 @@ impl DatabaseLog {
     }
 
     /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged,
-    /// inflating `L_KEY` by the witnessed round's actual X-5/X-7 boot-clock rate margin plus timer precision
+    /// inflating `L_KEY` by the largest boot-clock rate any policy admits (X-5) plus timer precision
     /// on top of `observed.upper()`.
     pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {
         let observed = crate::KeeperTime::new(self).witness().await?;

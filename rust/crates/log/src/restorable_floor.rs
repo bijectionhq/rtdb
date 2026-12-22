@@ -194,19 +194,19 @@ mod tests {
         assert!(record_release(&mut annex, 7, now(0)).unwrap());
         let mut reopened = HeadAnnex::decode(&annex.encode().unwrap()).unwrap();
         let bare = i64::try_from(logkeeper_contract::L_KEY.as_micros()).unwrap();
-        let default_wait = rtdb_value::lapse::rate_inflated(
-            logkeeper_contract::L_KEY,
-            logkeeper_contract::DEFAULT_MAX_RATE_PPM,
-        );
-        let wait = rtdb_value::lapse::rate_inflated(
+        let own_wait = rtdb_value::lapse::rate_inflated(
             logkeeper_contract::L_KEY,
             bounds.max_rate_ppm,
         );
-        let default_deadline = i64::try_from(default_wait.as_micros()).unwrap();
+        let wait = rtdb_value::lapse::rate_inflated(
+            logkeeper_contract::L_KEY,
+            logkeeper_contract::MAX_CLOCK_RATE_PPM,
+        );
+        let own_deadline = i64::try_from(own_wait.as_micros()).unwrap();
         let deadline = i64::try_from(wait.as_micros()).unwrap();
-        assert!(deadline > default_deadline && default_deadline > bare, "configured 3000 ppm strictly extends collection wait past 500 ppm and bare L_KEY");
+        assert!(deadline > own_deadline && own_deadline > bare, "the wait covers a reader under any policy, past the collector's own 3000 ppm and bare L_KEY");
         assert!(!record_release(&mut reopened, 11, now(bare)).unwrap());
-        assert!(!record_release(&mut reopened, 11, now(default_deadline)).unwrap(), "500 ppm deadline is too early under 3000 ppm bounds");
+        assert!(!record_release(&mut reopened, 11, now(own_deadline)).unwrap(), "the collector's own rate does not bound a reader's clock");
         assert!(!record_release(&mut reopened, 11, now(deadline - 1)).unwrap());
         assert_eq!(reopened.collected_before, 0);
         let mut exhausted = reopened.clone();

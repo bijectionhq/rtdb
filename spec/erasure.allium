@@ -1034,7 +1034,7 @@ rule FamilyEraseCompletesInTwoPhases {
     -- An issuer-only pass needs no claim unless an earlier pass named other members.
     -- A member named by an earlier claim still requires its own disposal evidence after its roots disappear, including when the issuer is the only rooted member.
     -- Disposal must settle and its regional key leases must have elapsed on witnessed keeper time.
-    -- For each image, swap and staged payload, add the boot-clock lease inflated by the round's effective rate bound and timer precision to the witnessed upper bound.
+    -- For each image, swap and staged payload, add the boot-clock lease inflated by the largest rate any clock policy admits and timer precision to the witnessed upper bound.
     -- Sample after regional settlement and retain the deadline until a witnessed lower bound reaches it.
     -- The puncture budget reserves the same adjusted lease interval before erase_by.
     -- A database is holding when any current, retained or inherited root names a file that may carry the erase's units.

@@ -308,11 +308,12 @@ mod tests {
 
     #[test]
     fn rate_inflated_covers_slow_boot_clock_and_timer_precision() {
-        // 600s at 500 ppm slow => ceil(600_000_000 * 1_000_000 / 999_500) + 1_000 = 600_301_151 µs
-        assert_eq!(rate_inflated(Duration::from_secs(600), DEFAULT_MAX_RATE_PPM), Duration::from_micros(600_301_151));
+        // 600s at 500 ppm slow => ceil(600_000_000 * 1_000_000 / 999_500) = 600_300_151 µs, plus the precision
+        let wait = 600_300_151 + LEASE_PRECISION_US;
+        assert_eq!(rate_inflated(Duration::from_secs(600), DEFAULT_MAX_RATE_PPM), Duration::from_micros(wait));
         assert_eq!(
             deadline_with_rate_margin(Timestamp(1_000_000), Duration::from_secs(600), DEFAULT_MAX_RATE_PPM),
-            Some(Timestamp(601_301_151)),
+            Some(Timestamp(1_000_000 + i64::try_from(wait).unwrap())),
         );
         assert_eq!(deadline_with_rate_margin(Timestamp(i64::MAX), Duration::from_secs(1), DEFAULT_MAX_RATE_PPM), None);
         assert_eq!(rate_inflated(Duration::from_secs(1), 1_000_000), Duration::from_micros(u64::MAX));

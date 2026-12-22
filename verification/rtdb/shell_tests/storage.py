@@ -249,13 +249,14 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("placed-ever", law, original, (mutant,))
 
-    def test_regional_reader_wait_uses_the_effective_rate_and_directional_bounds(self):
+    def test_regional_reader_wait_covers_every_policy_rate_and_uses_directional_bounds(self):
         law = "regional retirement covers the slowest reader from the settlement upper bound"
         for original, changed in (
-            ("logkeeper_contract::L_KEY, self.effective_bounds().max_rate_ppm", "logkeeper_contract::L_KEY, 0"),
-            ("now.upper(), logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,",
-             "now.lower(), logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,"),
-            ("logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,", "logkeeper_contract::L_KEY, 0,"),
+            ("logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM)", "logkeeper_contract::L_KEY, self.effective_bounds().max_rate_ppm)"),
+            ("now.upper(), logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,",
+             "now.lower(), logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,"),
+            ("logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,",
+             "logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,"),
             ("rtdb_value::lapse::arm(now.upper(), duration)", "rtdb_value::lapse::arm(now.lower(), duration)"),
             ("self.judge_interval(now.lower(), now.upper())",
              "self.judge_interval(now.upper(), now.upper())"),

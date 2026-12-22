@@ -770,9 +770,8 @@ pub struct LeaseProbe {
 /// window). The contract's `LeaseClock::holds` itself takes the bounds a `VerifiedAppend` signed, which no probe has;
 /// this copy goes once the scalar rule is re-exported (08-to-05).
 pub fn head_lease_rule(count_us: u64, quiet_us: u64, rate_ppm: u32) -> bool {
-    const LEASE_PRECISION_US: u64 = 1_000;
     rate_max_elapsed_us(count_us, rate_ppm)
-        .and_then(|inflated| inflated.checked_add(LEASE_PRECISION_US))
+        .and_then(|inflated| inflated.checked_add(rtdb_value::lapse::LEASE_PRECISION_US))
         .is_some_and(|ceiling| lease_holds_us(ceiling, quiet_us))
 }
 
