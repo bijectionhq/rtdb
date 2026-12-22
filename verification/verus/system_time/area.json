@@ -1,5 +1,5 @@
 {
-  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback.",
+  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback. Replay consumes one canonical erasure identifier for each original erase ordinal under the checked receipt position.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -97,9 +97,73 @@
     "proof::laws::an_advancing_hint_without_a_lead_limit_is_used_unchanged": "verification/verus/system_time/laws.rs",
     "proof::laws::a_witnessed_time_is_the_least_time_at_the_witness_and_after_the_predecessor": "verification/verus/system_time/laws.rs",
     "proof::laws::a_witness_behind_the_speculative_predecessor_steps_one_past_it": "verification/verus/system_time/laws.rs",
-    "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
+    "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs",
+    "proof::erasure::erasure_id": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::erasure_of": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::erasure_at": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::erasure_bytes": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::fields": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::canonical": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::erasures::take": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+    "proof::laws::consume_ids": "verification/verus/system_time/laws.rs",
+    "proof::laws::replay_erasures": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "erase_wrong_operation": {
+      "defect": "Accept any earlier operation in this batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+          "find": "issued as usize != ordinal",
+          "replace": "issued as usize > ordinal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_reuse_id": {
+      "defect": "Leave the consumed identifier available to the next erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+          "find": "    Some(rest)",
+          "replace": "    Some(ids)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_extra_id": {
+      "defect": "Accept an extra identifier after the selected arm ends.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "    rest.is_empty()",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "consume_ids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "response_replay": {
       "defect": "A retry is admitted as a new decision.",
       "mutate": [

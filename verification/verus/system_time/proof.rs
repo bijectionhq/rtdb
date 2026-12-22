@@ -4,6 +4,15 @@
 mod production;
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed;
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
+mod erasure;
+mod submit { pub use crate::erasure::erasure_at; }
+#[path = "../../../rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs"]
+mod erasures;
 extern crate self as rtdb_tx;
 use production as system_time;
 

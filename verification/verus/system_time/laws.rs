@@ -228,6 +228,68 @@ pub fn record_replay<G>(head: TimedCut, at: u64, receipt: TimedCut, replayed: bo
         && frame.position == receipt.basis.version && frame.time == receipt.system_time));
 }
 
+// The index always counts the entire selected arm. Only an erase
+// consumes a receipt. The caller projects the selected mutations to bool.
+spec fn erased(ops: Seq<bool>, i: int) -> int
+    decreases i,
+{
+    if i <= 0 { 0 } else { erased(ops, i - 1) + if ops[i - 1] { 1int } else { 0int } }
+}
+
+spec fn exact_id(ops: Seq<bool>, ids: Seq<[u8; 16]>, position: Version, i: int) -> bool {
+    let n = erased(ops, i);
+    &&& 0 <= n < ids.len()
+    &&& position.0 > 0
+    &&& i <= u32::MAX
+    &&& ids[n]@ == crate::erasure::wire(position.0, i as u32)
+}
+
+spec fn exact_ids(ops: Seq<bool>, ids: Seq<[u8; 16]>, position: Version) -> bool {
+    &&& ids.len() == erased(ops, ops.len() as int)
+    &&& forall|i: int| 0 <= i < ops.len() && #[trigger] ops[i] ==> exact_id(ops, ids, position, i)
+}
+
+// The production replay loop interleaves checks for adds and deadlines.
+// Here every operation is visited in that order, including non-erases.
+fn consume_ids(ops: &[bool], ids: &[[u8; 16]], position: Version) -> (out: bool)
+    ensures out == exact_ids(ops@, ids@, position),
+{
+    let mut rest = ids;
+    let mut i = 0;
+    while i < ops.len()
+        invariant
+            i <= ops.len(),
+            0 <= erased(ops@, i as int) <= ids@.len(),
+            rest@ == ids@.skip(erased(ops@, i as int)),
+            forall|k: int| 0 <= k < i && #[trigger] ops@[k] ==> exact_id(ops@, ids@, position, k),
+        decreases ops.len() - i,
+    {
+        if ops[i] {
+            let got = crate::erasures::take(rest, position, i);
+            assert(got.is_some() == exact_id(ops@, ids@, position, i as int));
+            let Some(next) = got else {
+                assert(!exact_ids(ops@, ids@, position));
+                return false;
+            };
+            assert(next@ =~= ids@.skip(erased(ops@, i as int + 1)));
+            rest = next;
+        }
+        i += 1;
+    }
+    rest.is_empty()
+}
+
+pub fn replay_erasures(order: &RecordOrder, wire: OrderFields, timed_refusal: bool, local: bool,
+    ops: &[bool], ids: &[[u8; 16]],
+) {
+    let Some(frame) = wire.open(timed_refusal) else { return };
+    if !order.accepts(frame, local) { return; }
+    let ghost issued = order.pair().1.basis.version;
+    assert(issued.0 > 0 && frame.position == issued);
+    let ok = consume_ids(ops, ids, frame.position);
+    assert(ok == exact_ids(ops@, ids@, issued));
+}
+
 // The writer prepares and stages by traversing two copies of the same
 // reservation. Both iterators yield exactly the same grant and key at
 // any ordinal, and neither can emit a spurious final item.

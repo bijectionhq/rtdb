@@ -4,6 +4,15 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_ordered_erasure_replay_mutants(self):
+        law = "ordered replay consumes one erasure at each original erase ordinal"
+        for original, mutant in (
+            ("let ops = submit.selected_ops(*branch)", "let ops = submit.selected_ops(adapter::Branch::Primary)"),
+            ("erased = erasures::take(erased, applied.cut.through, ordinal)", "erased = erasures::take(erased, applied.cut.through, 0)"),
+            ("|| !erased.is_empty() ||", "||"),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
+
     def test_temporal_change_summary_mutants(self):
         posting = "indexed puts, deletes and erases lower mandatory entries independently of guard seeks"
         edges = "temporal guards retain both new edges and reuse only recorded slices"

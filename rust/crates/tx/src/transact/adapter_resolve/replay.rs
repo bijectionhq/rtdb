@@ -3,6 +3,9 @@
 use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use rtdb_value::retry_identity::same_slot;
 use super::*;
+
+mod erasures;
+
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered storage definition and row effect in order.
 /// A record without a frame carries no adapter receipt.
@@ -175,7 +178,7 @@ pub(in crate::transact) fn check_record(
             }
             check_condition_adds(submit.selected_adds(*branch), condition_adds, writes, receipt.system_time)?;
             let mut adds = added.iter();
-            let mut erased = erasures.iter();
+            let mut erased = erasures.as_slice();
             let mut deadlines = row_deadlines.iter();
             for (ordinal, op) in ops.iter().enumerate() {
                 if let adapter::Mutation::Add(spec) = op {
@@ -188,10 +191,8 @@ pub(in crate::transact) fn check_record(
                         return Err(invalid_record());
                     }
                 }
-                if matches!(op, adapter::Mutation::Erase(_))
-                    && erased.next() != Some(&adapter::erasure_id(applied.cut.through, u32::try_from(ordinal).map_err(|_| invalid_record())?))
-                {
-                    return Err(invalid_record());
+                if matches!(op, adapter::Mutation::Erase(_)) {
+                    erased = erasures::take(erased, applied.cut.through, ordinal).ok_or_else(invalid_record)?;
                 }
                 if let adapter::Mutation::RowDeadline(edit) = op {
                     let expected = rtdb_typed::judge::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
@@ -199,7 +200,7 @@ pub(in crate::transact) fn check_record(
                     if deadlines.next() != Some(&expected) { return Err(invalid_record()); }
                 }
             }
-            if adds.next().is_some() || erased.next().is_some() || deadlines.next().is_some() {
+            if adds.next().is_some() || !erased.is_empty() || deadlines.next().is_some() {
                 return Err(invalid_record());
             }
             use rtdb_fold_persisted::history::CounterDecision;
