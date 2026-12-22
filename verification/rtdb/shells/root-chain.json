@@ -24,7 +24,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a missing digest window reads the entire range from the log": "if let Some\\(frames\\) = state\\.frame_digests\\(from, target\\) \\{\\s*return Ok\\(ChainScan::Applied \\{ chain, frames \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: self\\.database\\.db_log\\.clone\\(\\), chain, from, target \\}\\)[\\s\\S]*?Self::Applied \\{ chain, frames \\} => return resident::fold\\(chain, &frames, chain_link\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"[^\"]+\"\\)\\),"
+        "a missing digest window reads the entire range from the log": "if let Some\\(frames\\) = state\\.frame_digests\\(from, target\\) \\{\\s*return Ok\\(ChainScan::Applied \\{ chain, target, frames \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: self\\.database\\.db_log\\.clone\\(\\), chain, from, target \\}\\)[\\s\\S]*?Self::Applied \\{ chain, target, frames \\} => return chain\\.extended\\(target\\.0, &frames, chain_link\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"[^\"]+\"\\)\\),[\\s\\S]*?chain = chain\\.link\\(at\\.0, rtdb_log::segment_log::commitment::frame_digest\\(&bytes\\)\\?, chain_link\\)"
       }
     },
     {
@@ -32,7 +32,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "the anchor starts at the newest root's chain after its covered record, or the seed at an untrimmed or forked log": "\\(newest\\.root_publish\\.chain, next\\(Lsn\\(newest\\.root_publish\\.through\\.0\\)\\)\\?\\)[\\s\\S]*?\\(chain_seed\\(rtdb_fold_persisted::catalog::database_id\\(self\\.database\\.options\\.database\\)\\), state\\.log_floor\\)"
+        "the anchor starts at the newest root's chain after its covered record, or the seed at an untrimmed or forked log": "FrameChain::anchored\\(newest\\.root_publish\\.chain, newest\\.root_publish\\.through\\.0\\)[\\s\\S]*?let base = state\\.log_floor\\.0\\.checked_sub\\(1\\)[\\s\\S]*?FrameChain::anchored\\(chain_seed\\(rtdb_fold_persisted::catalog::database_id\\(self\\.database\\.options\\.database\\)\\), base\\)"
       }
     }
   ]

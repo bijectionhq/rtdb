@@ -2,7 +2,7 @@ use crate::checkpoint::{Announcement, Extent, Image, Opened, Projection, Refused
 use crate::frame_index::{Admission, Backfill, Index, admit, empty, retain, window};
 use crate::packet;
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
-use crate::resident::{Step, frames};
+use crate::resident::{FrameChain, Step, frames, linked};
 use crate::replay_order::{admits_entry, following};
 use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
@@ -304,6 +304,91 @@ fn link_resident_suffix<C: Copy, F: Fn(C, [u8; 32]) -> C>(
     } else {
         assert(target <= through);
     }
+}
+
+/// Folding `count` digests onto the chain at `mid` gives the chain at `mid + count`, where the digests are the log's.
+proof fn linked_frames<C>(
+    seed: C, step: Step<C>, log: spec_fn(int) -> Seq<u8>, base: int, mid: int, bytes: Seq<u8>, count: nat,
+)
+    requires
+        base <= mid,
+        forall |i: int| 0 <= i < count ==> #[trigger] frames(bytes, count)[i] == log(mid + 1 + i),
+    ensures
+        frames(bytes, count).fold_left(linked(seed, step, log, base, mid), step)
+            == linked(seed, step, log, base, mid + count),
+    decreases count
+{
+    let all = frames(bytes, count);
+    reveal_with_fuel(Seq::fold_left, 2);
+    if count > 0 {
+        let less = (count - 1) as nat;
+        assert(all.drop_last() =~= frames(bytes, less));
+        assert forall |i: int| 0 <= i < less implies #[trigger] frames(bytes, less)[i] == log(mid + 1 + i) by {
+            assert(frames(bytes, less)[i] == all[i]);
+        }
+        linked_frames(seed, step, log, base, mid, bytes, less);
+        assert(all.last() == log(mid + count));
+    }
+}
+
+/// `FlushRead::chain_scan` over resident digests: a root names, for its own cut, the seed linked over every frame of the
+/// log from the base through that cut, given that the root before it did.
+fn resident_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
+    before: FrameChain<C>, target: u64, bytes: &[u8], link: F,
+    Ghost(seed): Ghost<C>, Ghost(step): Ghost<Step<C>>, Ghost(log): Ghost<spec_fn(int) -> Seq<u8>>, Ghost(base): Ghost<int>,
+) -> (out: Option<C>)
+    requires
+        before.of(seed, step, log, base),
+        forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
+        forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next) ==> next == step(c, d@),
+        forall |i: int| 0 <= i < target - before.position() ==>
+            #[trigger] frames(bytes@, (target - before.position()) as nat)[i] == log(before.position() + 1 + i),
+    ensures
+        out.is_some() == (bytes@.len() == (target - before.position()) * 32),
+        out matches Some(chain) ==> chain == linked(seed, step, log, base, target as int),
+{
+    let ghost mid = before.position() as int;
+    let next = #[verus_spec(with Ghost(step))] before.extended(target, bytes, link);
+    match next {
+        Some(next) => {
+            proof { linked_frames(seed, step, log, base, mid, bytes@, (target - mid) as nat); }
+            next.covering(target)
+        }
+        None => None,
+    }
+}
+
+/// One step of `ChainScan::read` over the log: the frame it links is the next one, or the read is refused.
+fn scanned_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
+    before: FrameChain<C>, at: u64, frame: [u8; 32], link: F,
+    Ghost(seed): Ghost<C>, Ghost(step): Ghost<Step<C>>, Ghost(log): Ghost<spec_fn(int) -> Seq<u8>>, Ghost(base): Ghost<int>,
+) -> (out: Option<FrameChain<C>>)
+    requires
+        before.of(seed, step, log, base),
+        forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
+        forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next) ==> next == step(c, d@),
+        frame@ == log(at as int),
+    ensures
+        out.is_some() == (at == before.position() + 1),
+        out matches Some(next) ==> next.position() == at && next.of(seed, step, log, base),
+{
+    let next = #[verus_spec(with Ghost(step))] before.link(at, frame, link);
+    next
+}
+
+/// The first root's anchor: the seed stands before the log's first frame.
+fn seeded_root_chain<C: Copy>(
+    seed: C, base: u64, Ghost(step): Ghost<Step<C>>, Ghost(log): Ghost<spec_fn(int) -> Seq<u8>>,
+) -> (out: FrameChain<C>)
+    ensures out.position() == base, out.of(seed, step, log, base as int),
+{
+    FrameChain::anchored(seed, base)
+}
+
+/// A root takes no digest from a chain that stands at another position.
+fn root_chain_covers_its_cut<C: Copy>(chain: &FrameChain<C>, cut: u64) {
+    let named = chain.covering(cut);
+    assert(named.is_some() == (cut == chain.position()));
 }
 
 // The signed batch supplies all its digests. The archive and the root

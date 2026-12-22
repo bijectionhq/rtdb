@@ -11,7 +11,7 @@ the `RootPublish` at `p` with `through = p − 1`. `Home::append_rooted` appends
 `RootPublish` lands right after the record it covers (`through + 1 = at`, `from ≤ at`), reads the chain
 `fold(chain_link, c0, evidence(f) for f in from..=through)` back from the durable log (`HomeLog::chain`), seals it into
 the `RootPublish` and appends that alone. `(c0, from)` is the anchor `CatalogFlush` holds: at the start the newest
-root's `(chain, through + 1)` or `(chain_seed(database), log_floor)` (`FlushRead::chain_from`), after each flush the
+root's `(chain, through + 1)` or `(chain_seed(database), log_floor)` (`FlushRead::chain_scan`), after each flush the
 sealed chain and the `RootPublish`'s own position, `(sealed, p)`.
 
 Laws:
@@ -22,7 +22,8 @@ Laws:
 - the `RootPublish` covers exactly the records before it: every record of its group lies in `from..=through`;
 - a failed chain read appends no `RootPublish`, and its version leaves the outstanding set unappended: a hole.
 
-Production correspondence (`shells/root-chain.json`): `rust/crates/writer/src/pipeline/flush.rs` implements `FlushRead::{chain_from, chain_at}`.
+Production correspondence (`shells/root-chain.json`): `rust/crates/writer/src/pipeline/flush.rs` implements `FlushRead::{chain_scan, chain_at}`
+with `flush/resident.rs` `FrameChain`, whose Verus laws in area `fold` are `chainThrough` and `chains_compose` over the production type.
 -/
 
 namespace RTDB.Multi.RootChain
@@ -77,7 +78,7 @@ def afterFlush (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : 
 theorem the_sealed_chain_is_chain_at_the_beacon (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) :
     «seal» link ev anchor p = chainAt link ev anchor (p - 1) := rfl
 
-/-- The anchor after a flush is the new root's `(chain, through + 1)`, the one `chain_from` reads off it. -/
+/-- The anchor after a flush is the new root's `(chain, through + 1)`, the one `chain_scan` reads off it. -/
 theorem the_anchor_is_the_new_root_s (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) (hp : 1 ≤ p) :
     afterFlush link ev anchor p = («seal» link ev anchor p, (p - 1) + 1) := by
   simp only [afterFlush]

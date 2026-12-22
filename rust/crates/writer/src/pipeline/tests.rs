@@ -1517,10 +1517,12 @@ async fn a_flush_links_the_applied_frame_digests_while_keeper_reads_lag() {
     let receipt = writer.apply_transaction(&put(1, 1, "unpublished")).await.unwrap();
     let through = receipt.basis.version();
     cell.committed(DATABASE).await;
-    let expected = writer.flush_read().chain_at(through).await.unwrap();
+    let chain = writer.flush_read().chain_at(through).await.unwrap();
+    let expected = chain.covering(chain.through());
 
     faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
-    assert_eq!(writer.flush_read().chain_at(through).await.unwrap(), expected);
+    let chain = writer.flush_read().chain_at(through).await.unwrap();
+    assert_eq!(chain.covering(chain.through()), expected);
 }
 
 #[tokio::test]

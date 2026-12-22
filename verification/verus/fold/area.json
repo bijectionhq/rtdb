@@ -203,7 +203,17 @@
     "proof::root_rotation::a_later_equal_image_is_another_root": "verification/verus/fold/root_rotation.rs",
     "proof::root_rotation::trim_forgets_only_older_roots_below_the_floor": "verification/verus/fold/root_rotation.rs",
     "proof::root_rotation::the_opening_publication_is_not_journalled": "verification/verus/fold/root_rotation.rs",
-    "proof::root_rotation::a_journalled_publication_lies_inside_the_prefix": "verification/verus/fold/root_rotation.rs"
+    "proof::root_rotation::a_journalled_publication_lies_inside_the_prefix": "verification/verus/fold/root_rotation.rs",
+    "proof::resident::FrameChain::anchored": "rust/crates/writer/src/pipeline/flush/resident.rs",
+    "proof::resident::FrameChain::link": "rust/crates/writer/src/pipeline/flush/resident.rs",
+    "proof::resident::FrameChain::extended": "rust/crates/writer/src/pipeline/flush/resident.rs",
+    "proof::resident::FrameChain::through": "rust/crates/writer/src/pipeline/flush/resident.rs",
+    "proof::resident::FrameChain::covering": "rust/crates/writer/src/pipeline/flush/resident.rs",
+    "proof::journal_checkpoint::linked_frames": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::resident_root_chain": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::scanned_root_chain": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::seeded_root_chain": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::root_chain_covers_its_cut": "verification/verus/fold/journal_checkpoint.rs"
   },
   "controls": {
     "cursor_unreserved": {
@@ -3058,6 +3068,57 @@
         {
           "file": "rust/crates/tx/src/replay/roots.rs",
           "function": "keeps_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_names_the_chain_of_another_cut": {
+      "defect": "Hand a root the chain of whatever position it stands at.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "find": "if through == self.through { Some(self.digest) } else { None }",
+          "replace": "Some(self.digest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "function": "covering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chain_skips_a_frame": {
+      "defect": "Link a frame above the chain's next position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "find": "if at == 0 || at - 1 != self.through { return None; }",
+          "replace": "if at == 0 || at - 1 < self.through { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chain_names_a_cut_its_frames_do_not_reach": {
+      "defect": "Accept any whole number of digests for the target.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "find": "|| (bytes.len() / 32) as u64 != target - self.through {",
+          "replace": "{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "function": "extended",
           "category": "postcondition not satisfied"
         }
       ]

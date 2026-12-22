@@ -1955,6 +1955,10 @@ The native read contract covers nonempty inclusive intervals that fit one native
 It relies on Verus's standard vector and slice specifications and successful allocation.
 The [resident chain fold](../../rust/crates/writer/src/pipeline/flush/resident.rs) rejects a partial digest before consuming any frame.
 `link_resident_suffix` composes the checked successor, index read and ordered fold through the target for any total link operation matching its projection.
+`FrameChain` keeps that chain with the position it stands at, and every `RootPublish` the writer, a park, a restore or a writerless boundary cuts takes its `chain` from `FrameChain::covering` at the root's own `through`.
+`seeded_root_chain`, `resident_root_chain` and `scanned_root_chain` prove by induction over the roots that this digest is the seed linked over every frame of the log from its base through the cut.
+They assume that a root opened from the cold head or from replay carries the digest it was published with, which its certificate and `RetainedAdmissions::confirm` bind, and that the resident index and the scan supply the log's own frame digests.
+An import publishes the seed itself at position 0.
 The bit-level hash function, the correspondence between the mathematical option map and the Verus byte projection, the log's batch authentication, the caller's header projection and propagation through the asynchronous writer remain separate obligations.
 The caller bindings live in `root-chain` and `multi-replay`.
 The [installation law](RTDB/System/Compose/Installation.lean) gives an exact state after each ordinary restart, checkpoint, replay and head inquiry for any backend.

@@ -223,7 +223,7 @@ impl WriterCore {
             frontier,
             through,
             root: root.digest,
-            chain: self.flush_read().chain_at(version).await?,
+            chain: crate::pipeline::flush::root_chain(&self.flush_read().chain_at(version).await?, end)?,
             fold: written.fold_digest(through)?,
             t_through: cut.system_time,
             reader_lease_floor,

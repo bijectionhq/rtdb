@@ -5,6 +5,8 @@
 
 mod resident;
 
+pub(super) type FrameChain = resident::FrameChain<Digest>;
+
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -175,14 +177,20 @@ impl RootImage {
     }
 
     fn publish(
-        &self, covered: Covered, through: Lsn, t_through: Timestamp, chain: Digest,
+        &self, covered: Covered, through: Lsn, t_through: Timestamp, chain: &FrameChain,
         reader_lease_floor: Timestamp, writer_history_floor: u64,
-    ) -> RootPublish {
-        RootPublish {
+    ) -> Result<RootPublish> {
+        let chain = root_chain(chain, through)?;
+        Ok(RootPublish {
             frontier: Version(covered.through()), through: rtdb_value::coord::Lsn(through.0), root: self.root.digest,
             chain, fold: self.fold, t_through, reader_lease_floor, writer_history_floor,
-        }
+        })
     }
+}
+
+/// The chain digest a root covering `through` names.
+pub(super) fn root_chain(chain: &FrameChain, through: Lsn) -> Result<Digest> {
+    chain.covering(through.0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The frame chain stands at another position than its root"))
 }
 
 /// The immutable basis of a root. Later transactions may advance the live index
@@ -202,11 +210,11 @@ struct RootBasis {
 impl RootBasis {
     fn frontier(&self) -> Version { Version(self.covered.through()) }
 
-    fn publication(&self, image: &RootImage, chain: Digest, reader: Timestamp, history: u64) -> Result<RootPublish> {
+    fn publication(&self, image: &RootImage, chain: &FrameChain, reader: Timestamp, history: u64) -> Result<RootPublish> {
         let Some(existing) = &self.existing else {
-            return Ok(image.publish(self.covered, self.through, self.meta.head().system_time, chain, reader, history));
+            return image.publish(self.covered, self.through, self.meta.head().system_time, chain, reader, history);
         };
-        if existing.root != image.root.digest || existing.fold != image.fold || existing.chain != chain
+        if existing.root != image.root.digest || existing.fold != image.fold || existing.chain != root_chain(chain, self.through)?
             || existing.t_through != self.meta.head().system_time || existing.frontier != self.frontier()
         {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An existing cut changed during publication"));
@@ -247,7 +255,7 @@ pub(super) struct Checkpoint {
 pub(super) struct PreparedRoot {
     basis: RootBasis,
     image: RootImage,
-    chain: Digest,
+    chain: FrameChain,
     retirement: Option<RetirementWrite>,
     upload_expires: u64,
 }
@@ -480,7 +488,7 @@ impl RetentionPlan {
         let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));
         let reader = lane_time.into_iter().chain(self.pin).chain(head.meta.oldest_pin())
             .fold(history.read_floor(), Timestamp::min);
-        let publish = basis.publication(&self.pages.image, self.pages.chain, reader, in_force.position)?;
+        let publish = basis.publication(&self.pages.image, &self.pages.chain, reader, in_force.position)?;
 
         let retained = Version(floor.position.max(in_force.position));
         let mut trim = None;
@@ -1461,7 +1469,7 @@ impl FlushWriter<'_> {
         let lane = self.database.reaction_history_after().await?;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(meta, lane).await?;
         let writer_history_floor = history_floor_in_force(&self.database.db_log.seat().ok_or_else(no_writer)?.log).await?;
-        let root_publish = basis.publication(&image, chain, reader_lease_floor, writer_history_floor)?;
+        let root_publish = basis.publication(&image, &chain, reader_lease_floor, writer_history_floor)?;
         self.database.flush_read().require_settled_root(writer_epoch)?;
         self.database.flush_read().advance_restorable_floor(
             writer_epoch, t_through, meta.readable_window(),
@@ -2263,7 +2271,7 @@ pub(super) fn immediate_covered_predecessor(
 impl FlushWriter<'_> {
 
     /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
-    /// seal that installs it gives it a basis ([`rtdb_fold_persisted::durable_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
+    /// seal that installs it gives it a basis ([`rtdb_fold_persisted::durable_roots::publication::put_cold`]). `chain` is the log's frame chain, which must stand at `end` and which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
     /// A parked restore supplies the reopened checkpoint's lane hold, and a park supplies the current lane hold.
@@ -2271,7 +2279,7 @@ impl FlushWriter<'_> {
     /// it served, and those of the root a parked restore opened, since it seats no writer to resolve them.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn cut_root(
-        &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: rtdb_value::hash::Digest, last_masking: Lsn,
+        &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: FrameChain, last_masking: Lsn,
         writer_history_floor: u64, lane: Option<rtdb_value::coord::Version>,
         owed: Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
     ) -> Result<RootRef> {
@@ -2295,7 +2303,7 @@ impl FlushWriter<'_> {
         let previous = RootBasis::predecessor(state).map(|(_, root)| root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
         let image = RootImage::write(&catalog, &since, end, &publication).await?;
-        let root_publish = image.publish(covered, end, meta.head().system_time, chain, reader_lease_floor, writer_history_floor);
+        let root_publish = image.publish(covered, end, meta.head().system_time, &chain, reader_lease_floor, writer_history_floor)?;
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(
                 writer_epoch, meta.head().system_time, meta.readable_window(),
@@ -2755,7 +2763,7 @@ impl FlushRead<'_> {
 impl FlushRead<'_> {
 
     /// Links the retained frames between the newest root and the cut the next root covers.
-    pub(super) async fn chain_at(&self, through: Version) -> Result<Digest> {
+    pub(super) async fn chain_at(&self, through: Version) -> Result<FrameChain> {
         self.chain_scan(through)?.read().await
     }
 
@@ -2765,45 +2773,49 @@ impl FlushRead<'_> {
         if target > state.head {
             return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root covers a position above the applied head"));
         }
-        let (chain, from) = match state.root_publishes.as_ref() {
+        let chain = match state.root_publishes.as_ref() {
             Some((_, newest)) if newest.root_publish.frontier <= through => {
-                (newest.root_publish.chain, next(Lsn(newest.root_publish.through.0))?)
+                FrameChain::anchored(newest.root_publish.chain, newest.root_publish.through.0)
             }
             Some(_) => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(rtdb_fold_persisted::catalog::database_id(self.database.options.database)), state.log_floor)
+                let base = state.log_floor.0.checked_sub(1)
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log has no first position"))?;
+                FrameChain::anchored(chain_seed(rtdb_fold_persisted::catalog::database_id(self.database.options.database)), base)
             }
             None => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log was trimmed with no published root")),
         };
-        if from > target {
-            return Ok(ChainScan::Applied { chain, frames: Vec::new() });
+        if chain.covering(target.0).is_some() {
+            return Ok(ChainScan::Applied { chain, target, frames: Vec::new() });
         }
+        let from = next(Lsn(chain.through()))?;
         // Keep the authenticated prefix with the checkpoint. Keeper reads may
         // still lag these acknowledged frames while the beacon is in flight.
         if let Some(frames) = state.frame_digests(from, target) {
-            return Ok(ChainScan::Applied { chain, frames });
+            return Ok(ChainScan::Applied { chain, target, frames });
         }
         Ok(ChainScan::Log { log: self.database.db_log.clone(), chain, from, target })
     }
 }
 
 enum ChainScan {
-    Applied { chain: Digest, frames: Vec<u8> },
-    Log { log: rtdb_log::segment_log::SegmentLog, chain: Digest, from: Lsn, target: Lsn },
+    Applied { chain: FrameChain, target: Lsn, frames: Vec<u8> },
+    Log { log: rtdb_log::segment_log::SegmentLog, chain: FrameChain, from: Lsn, target: Lsn },
 }
 
 impl ChainScan {
-    async fn read(self) -> Result<Digest> {
+    async fn read(self) -> Result<FrameChain> {
         let (log, mut chain, from, target) = match self {
-            Self::Applied { chain, frames } => return resident::fold(chain, &frames, chain_link)
-                .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The applied range ends inside a frame digest")),
+            Self::Applied { chain, target, frames } => return chain.extended(target.0, &frames, chain_link)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The applied frames do not reach the root's cut")),
             Self::Log { log, chain, from, target } => (log, chain, from, target),
         };
         let mut records = log.records(from..=target);
         while let Some(record) = records.next().await {
-            let (_, bytes) = record.map_err(flush_chain_scan_error)?;
-            chain = chain_link(chain, rtdb_log::segment_log::commitment::frame_digest(&bytes)?);
+            let (at, bytes) = record.map_err(flush_chain_scan_error)?;
+            chain = chain.link(at.0, rtdb_log::segment_log::commitment::frame_digest(&bytes)?, chain_link)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log scan left the chain's next position"))?;
         }
         Ok(chain)
     }
@@ -3448,10 +3460,14 @@ mod scan_tests {
         let seed = [7; 32];
         let first = [1; 32];
         let second = [2; 32];
-        let read = |frames| ChainScan::Applied { chain: seed, frames }.read();
-        assert_eq!(read(Vec::new()).await.unwrap(), seed);
-        assert_eq!(read([first, second].concat()).await.unwrap(), chain_link(chain_link(seed, first), second));
-        assert_eq!(read(vec![0; 33]).await.unwrap_err().code.name, "rtdb/flush-chain");
+        let read = |target, frames| ChainScan::Applied { chain: FrameChain::anchored(seed, 4), target: Lsn(target), frames }.read();
+        assert_eq!(read(4, Vec::new()).await.unwrap().covering(4), Some(seed));
+        let linked = read(6, [first, second].concat()).await.unwrap();
+        assert_eq!(linked.covering(6), Some(chain_link(chain_link(seed, first), second)));
+        assert_eq!(linked.covering(5), None);
+        for (target, frames) in [(5, vec![0; 33]), (5, vec![0; 64]), (6, vec![0; 32]), (3, Vec::new())] {
+            assert_eq!(read(target, frames).await.err().unwrap().code.name, "rtdb/flush-chain");
+        }
     }
 
     #[test]

@@ -2606,3 +2606,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   The refusal of a settled decision whose folded head stands at another cut has no test. The census is not regenerated.
 - verify(sql-ident): the unquoted path of `parse_qualified`, `fold_unquoted_ident` and `is_unquoted_identifier` runs on verified `sql_ident::unquoted` (`skip_spaces`, `part_end`, `trim_end`, `admits`, `fold`, `simple`, proof `simple_reads_back`). Whitespace around a part is now SQL whitespace (ASCII), not Unicode White_Space. Nothing was compiled, proved or run.
   Owes Verus `sql_ident` (second module `unquoted`, 4 new controls), `cargo test --locked -p rtdb-sql-ident`, `-p rtdb-sql` (callers of `parse_qualified`).
+- refactor(writer): a root's `chain` comes from `FrameChain::covering` at the root's own cut, so it is the seed linked over every frame below it.
+  Owes Verus `fold` (10 new required functions, 3 new controls; risk: `linked_frames` and the length arithmetic of `extended`), Lean `RTDB.Multi.RootChain` (comment only), shell gate `root-chain` with its mutants, and `cargo test --locked -p rtdb-writer`. Nothing was compiled, proved or run.

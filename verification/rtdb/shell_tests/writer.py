@@ -2130,7 +2130,7 @@ class WriterShellTests(ShellCase):
         branch = "a warmed prefix must match masking and the won branch"
         debt = "reuse across openings requires the publication and no inherited debt"
         for law, original, mutant in (
-            (publication, "root.at.0 > root_publish.through.0", "root.at.0 >= root_publish.through.0"),
+            (publication, "roots::journals(root.at.0, root_publish.through.0,", "roots::journals(root.at.0, root_publish.through.0 - 1,"),
             (publication, "&root.root_publish == root_publish", "root.names_root_of(root_publish)"),
             (branch, "opening.last_masking == root.last_masking", "true"),
             (branch, "prefix.verify_branch_prefix(&self.database.db_log).await?", "true"),
@@ -2511,9 +2511,9 @@ class WriterShellTests(ShellCase):
             ("a missing digest window reads the entire range from the log",
              "state.frame_digests(from, target)", "state.frame_digests(from, from)"),
             ("a missing digest window reads the entire range from the log",
-             "resident::fold(chain, &frames, chain_link)", "resident::fold([0; 32], &frames, chain_link)"),
+             "chain.extended(target.0, &frames, chain_link)", "chain.extended(from.0, &frames, chain_link)"),
             ("a missing digest window reads the entire range from the log",
-             "resident::fold(chain, &frames, chain_link)", "resident::fold(chain, &[], chain_link)"),
+             "chain.extended(target.0, &frames, chain_link)", "chain.extended(target.0, &[], chain_link)"),
         ):
             self.check_rejected_replacements("root-chain", law, original, (mutant,))
 

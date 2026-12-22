@@ -642,7 +642,8 @@ impl Forks<'_> {
             None => (recorded, sealed_restore),
         };
 
-        let chain = rtdb_fold_core::digest::chain_link(parked.root_publish.chain, digest);
+        let chain = crate::pipeline::flush::FrameChain::anchored(parked.root_publish.chain, parked.root_publish.through.0)
+            .link(at.0, digest, rtdb_fold_core::digest::chain_link).ok_or_else(invalid_restore)?;
         // The restored root answers for the history the head it replaces held: the floor in force before the restore.
         let history_floor = RestorableFloor::from_head(&base).map_err(log_anomaly)?.position;
         let lane = self.require_restorable_lane_history(log, &base, Version(recorded.restore.position), history_floor).await?;
@@ -872,7 +873,8 @@ impl Forks<'_> {
         }
 
         let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
-        let chain = rtdb_fold_core::digest::chain_link(seed, digest);
+        let chain = crate::pipeline::flush::FrameChain::anchored(seed, through.0)
+            .link(at.0, digest, rtdb_fold_core::digest::chain_link).ok_or_else(invalid_restore)?;
         let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
         let lane = self.require_restorable_lane_history(log, base, cut, floor).await?;
         let root = self.database.flush_writer().cut_root(
