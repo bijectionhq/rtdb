@@ -1,5 +1,5 @@
 {
-  "summary": "A permanent object admission changes revision on every successful edit. Each outstanding send has one reserved answer, so a definite reply can always advance the revision. Retries preserve earlier debt and a closed record retains its selected recovery target.",
+  "summary": "Permanent admission encodes and restores the exact state. Each successful edit advances its revision, reserves space for every reply and preserves any selected target through closure. Strict prefixes, extra bytes and substituted leading tags refuse.",
   "flags": [
     "--edition",
     "2024",
@@ -22,7 +22,35 @@
     "proof::capacity": "verification/verus/physical_admission/proof.rs",
     "proof::retries": "verification/verus/physical_admission/proof.rs",
     "proof::last_reply": "verification/verus/physical_admission/proof.rs",
-    "proof::selected_bucket": "verification/verus/physical_admission/proof.rs"
+    "proof::selected_bucket": "verification/verus/physical_admission/proof.rs",
+    "proof::admission::destination": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::codec::Record::appended": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::codec::Record::extent": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::admission::RecoveryTarget::exact": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::admission::RecoveryTarget::bytes": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::admission::RecoveryTarget::read": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::admission::Admission::valid_record": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::admission::Admission::payload": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::admission::Admission::restore": "rust/crates/unit-store/src/retirement/codec.rs",
+    "proof::submessage::split": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::append": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::canonical": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::appended": "rust/crates/value/src/submessage.rs",
+    "proof::varint::append": "rust/crates/value/src/varint.rs",
+    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs",
+    "proof::varint::take": "rust/crates/value/src/varint.rs",
+    "proof::varint::split": "rust/crates/value/src/varint.rs",
+    "proof::varint::width": "rust/crates/value/src/varint.rs",
+    "proof::varint::fits": "rust/crates/value/src/varint.rs",
+    "proof::varint::prepend": "rust/crates/value/src/varint.rs",
+    "proof::varint::canonical": "rust/crates/value/src/varint.rs",
+    "proof::canonical": "verification/verus/physical_admission/proof.rs",
+    "proof::strict": "verification/verus/physical_admission/proof.rs",
+    "proof::wrong_tag": "verification/verus/physical_admission/proof.rs",
+    "proof::full_width": "verification/verus/physical_admission/proof.rs",
+    "proof::same_target": "verification/verus/physical_admission/proof.rs",
+    "proof::reopen": "verification/verus/physical_admission/proof.rs",
+    "proof::reencode": "verification/verus/physical_admission/proof.rs"
   },
   "controls": {
     "last_slot": {
@@ -183,14 +211,167 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/retirement/admission.rs",
-          "find": "=> sends < revision && !name.is_empty(),",
-          "replace": "=> !name.is_empty(),"
+          "find": "=> sends < revision && destination(name),",
+          "replace": "=> destination(name),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/unit-store/src/retirement/admission.rs",
           "function": "well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_reserve": {
+      "defect": "Leave only eighteen bytes for future counters.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "20 + varint::encoded_len(n as u64)",
+          "replace": "19 + varint::encoded_len(n as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "destination",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forgotten_debt": {
+      "defect": "Persist the revision again instead of the outstanding debt.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "varint::append(&mut bytes, n);",
+          "replace": "varint::append(&mut bytes, r);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "payload",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "forgotten_bucket": {
+      "defect": "Replace a recovery bucket with a local destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "Self::Bucket(name) => name.as_str().as_bytes(),",
+          "replace": "Self::Bucket(_) => &[],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closed_paid": {
+      "defect": "Offer a paid record in place of its outstanding erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "Self::Closed { target } => (CLOSED, target.bytes(), None),",
+          "replace": "Self::Closed { .. } => return Some(vec![SETTLED]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_suffix": {
+      "defect": "Accept a paid marker followed by extra bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "if input.len() != 1 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "restore",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "open_suffix": {
+      "defect": "Accept an open record with an unconsumed reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "if !end.is_empty() { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "restore",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "closed_suffix": {
+      "defect": "Treat an open record with a changed leading tag as closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "if !rest.is_empty() { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "restore",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "invalid_budget": {
+      "defect": "Install a decoded state without checking its revision and target.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "if !state.well_formed() { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "premature_refusal": {
+      "defect": "Reject every recovery bucket when reopening a permanent register.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "let decoded = text(bytes);",
+          "replace": "if !bytes.is_empty() { return None; }\n        let decoded = text(bytes);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "function": "read",
           "category": "postcondition not satisfied"
         }
       ]

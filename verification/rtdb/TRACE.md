@@ -1386,8 +1386,15 @@ A transfer requires an unassigned or identical nonempty recovery bucket.
 `last_reply` excludes every other change while the final revision is reserved.
 `retries` proves that any number of successful retries with their own replies preserves the earlier outstanding debt, subject to available space.
 `selected_bucket` rules out a different transfer destination and admission after closure.
-The caller must validate the decoded state, bind the register to the correct physical key, use its sampled tag, and discharge only the matching send on a definite reply.
-Serialization, conditional storage, the provider verdict and asynchronous execution remain outside the checked transition.
+The [physical codec](../../rust/crates/unit-store/src/retirement/codec.rs) uses the [same text decoder contract](../../rust/crates/value/src/submessage.rs) as checkpoint entries.
+`restore` accepts exactly one complete, valid record and `payload` refuses invalid states.
+`reopen` recovers the revision, debt, lifecycle and exact destination characters.
+`reencode` reproduces every accepted byte, and `canonical` recovers the consumed length even before state validation.
+`strict` rules out every strict prefix or nonempty suffix of a valid encoding, and `wrong_tag` rules out every leading byte substitution.
+`extent` and `full_width` show that the largest counter suffix needs exactly nineteen bytes.
+Destination admission reserves that much room up to the byte vector limit.
+The caller must bind the register to the right physical key, use the sampled tag, and discharge only the matching send on a definite reply.
+UTF-8 conversion, allocation success, byte buffer transfer, conditional storage, the provider verdict and asynchronous execution remain outside the checked transition.
 
 The [page worklist](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) supplies the publication edge sequence and the tasks for a root walk.
 [Schedule correspondence](../verus/page_reach/schedule.rs) runs both projections on the same dependency record.

@@ -742,6 +742,13 @@ rule CollectUnreachableObjects {
     -- An open record needs at least one revision per outstanding send and one additional revision for a selected recovery bucket.
     -- A selected bucket must be nonempty and cannot change.
     -- Reading an impossible counter pair or recovery target refuses before using that record for admission, transfer or retirement.
+    -- The open tag 10 and the closed tag 18 each precede an unsigned minimal base-128 length and that many UTF-8 bytes.
+    -- The empty destination means local storage.
+    -- A nonempty destination identifies one recovery bucket.
+    -- Only an open register carries a revision and a debt, in that order, as minimal unsigned base-128 integers.
+    -- Settlement is the single zero byte.
+    -- Strict prefixes, extra bytes, substitutions of the first byte and malformed fields refuse.
+    -- Every destination must leave room for the tag, its length and nineteen counter bytes within one byte vector.
     -- Internally, the answers for every length of a run of admissions and every length of a run of replies distinguish all reachable local open counter pairs.
     -- This observation requires exactly 127 fixed bits for the pair, excluding the recovery target and lifecycle tag.
     -- An unknown or interrupted send remains outstanding across process loss, including after another upload observes matching content.

@@ -3,17 +3,14 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, utf8::encode_utf8};
+use rtdb_value::varint;
 
-#[cfg_attr(not(verus_keep_ghost), derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
 pub(super) enum RecoveryTarget {
     Local,
     Bucket(String),
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
 pub(super) enum Admission {
     Open { revision: u64, sends: u64, target: RecoveryTarget },
     Closed { target: RecoveryTarget },
@@ -31,11 +28,21 @@ pub(super) enum Closing {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    pub(super) open spec fn fits_bucket(bytes: Seq<u8>) -> bool {
+        bytes.len() <= u64::MAX &&
+        bytes.len() + 20 + varint::bytes(bytes.len() as u64).len() <= isize::MAX
+    }
+
+    pub(super) open spec fn counter_budget(revision: u64, sends: u64, remote: bool) -> bool {
+        sends <= revision && revision as int + sends <= u64::MAX &&
+        (remote ==> sends < revision)
+    }
+
     impl RecoveryTarget {
         pub(super) open spec fn installed(&self) -> bool {
             match *self {
                 Self::Local => true,
-                Self::Bucket(name) => name@.len() > 0,
+                Self::Bucket(name) => name@.len() > 0 && fits_bucket(encode_utf8(name@)),
             }
         }
     }
@@ -44,8 +51,7 @@ verus! {
         pub(super) open spec fn valid(&self) -> bool {
             match *self {
                 Self::Open { revision, sends, target } =>
-                    sends <= revision && revision as int + sends <= u64::MAX &&
-                    target.installed() && (target is Bucket ==> sends < revision),
+                    target.installed() && counter_budget(revision, sends, target is Bucket),
                 Self::Closed { target } => target.installed(),
                 Self::Settled => true,
             }
@@ -61,7 +67,7 @@ verus! {
                         Change::Admit => spent < u64::MAX,
                         Change::Send => spent + 2 <= u64::MAX,
                         Change::Answer => sends > 0,
-                        Change::Ship(bucket) => spent < u64::MAX && bucket@.len() > 0 &&
+                        Change::Ship(bucket) => spent < u64::MAX && bucket@.len() > 0 && fits_bucket(encode_utf8(bucket@)) &&
                             match target {
                                 RecoveryTarget::Local => true,
                                 RecoveryTarget::Bucket(name) => name@ == bucket@,
@@ -90,6 +96,16 @@ verus! {
     }
 }
 
+/// Reserve room for the tag, the bucket length and every future counter
+/// pair, including a ten-byte revision and a nine-byte debt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (name@.len() > 0 && fits_bucket(encode_utf8(name@))),
+))]
+pub(super) fn destination(name: &str) -> bool {
+    let n = name.as_bytes().len();
+    !name.is_empty() && n <= isize::MAX as usize - (20 + varint::encoded_len(n as u64))
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Admission {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -108,10 +124,10 @@ impl Admission {
                 if sends > revision || *sends > u64::MAX - *revision { return false; }
                 match target {
                     RecoveryTarget::Local => true,
-                    RecoveryTarget::Bucket(name) => sends < revision && !name.is_empty(),
+                    RecoveryTarget::Bucket(name) => sends < revision && destination(name),
                 }
             }
-            Self::Closed { target: RecoveryTarget::Bucket(name) } => !name.is_empty(),
+            Self::Closed { target: RecoveryTarget::Bucket(name) } => destination(name),
             Self::Closed { target: RecoveryTarget::Local } | Self::Settled => true,
         }
     }
@@ -152,7 +168,7 @@ impl Admission {
             Change::Send => (sends.checked_add(1)?, target),
             Change::Answer => (sends.checked_sub(1)?, target),
             Change::Ship(bucket) => {
-                if bucket.is_empty() { return None; }
+                if !destination(bucket) { return None; }
                 match target {
                     RecoveryTarget::Local => (sends, RecoveryTarget::Bucket(bucket.to_owned())),
                     RecoveryTarget::Bucket(name) if name.as_str() == bucket => (sends, RecoveryTarget::Bucket(name)),

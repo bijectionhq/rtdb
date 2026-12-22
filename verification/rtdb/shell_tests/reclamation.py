@@ -307,7 +307,7 @@ class ReclamationShellTests(ShellCase):
             ("only a quiescent observed revision can close",
              "Admission::Closed { target }.encode(&self.register)?", "Admission::Closed { target: RecoveryTarget::Local }.encode(&self.register)?"),
             ("all admission consumers read validated counters and targets",
-             "if !state.well_formed()", "if false"),
+             "Self::restore(&bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))", "Some(Self::initial())"),
             ("admissions and exact provider sends invalidate the sampled revision",
              "current.changed(change).ok_or_else(conflict)?", "Admission::initial()"),
             ("only a quiescent observed revision can close",

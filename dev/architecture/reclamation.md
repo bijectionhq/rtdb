@@ -112,6 +112,16 @@ Even a probe that reports only whether k replies or k admissions could succeed d
 The reply threshold is n and the admission threshold is 2^64 − 1 − r − n.
 Thus the 2^63 × (2^63 + 1) reachable pairs require at least 127 bits in a fixed-width code, and reflecting the upper half of the revision range gives a code meeting the bound.
 This counts the counter state alone, without the recovery target or the lifecycle tag.
+The [physical codec](../../rust/crates/unit-store/src/retirement/codec.rs) starts each open or closed record with its tag and a length-delimited UTF-8 destination.
+Zero length denotes a local target.
+An open record also stores the revision and debt as minimal unsigned base-128 integers.
+Local open records occupy 4 to 21 bytes, a closed local record occupies two and a paid record occupies one.
+The revision can occupy ten bytes and the debt at most nine, since n ≤ r and r + n ≤ 2^64 − 1.
+The pair r = 2^63, n = 2^56 attains both maxima, even after a transfer.
+Every bucket must leave this much space in a byte vector so that an already reserved reply can grow the representation.
+A truncated object, a trailing byte or a substituted leading tag fails to authorize any operation.
+An arbitrary substitution inside the record can still yield another legal record.
+The provider must retain and return the exact bytes selected by its comparison tag.
 Root collection grants keys through the ranking of the [root retention model](../../verification/rtdb/RTDB/Reclaim/RootRetention.lean), and the retirement probe fixes the version, so the released campaign ranking, the probe, the certificate and the removal form one chain there.
 
 * **Authority.** Logkeeper `src/log/heads/seal.rs` (`seal_steps`, `seal_attempt`) checks scope and predecessor, relinquishes the old writer for fencing and reads back a lost comparison without retrying over a new version.

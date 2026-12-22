@@ -7,6 +7,7 @@ use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
 
 mod admission;
+mod codec;
 use admission::{Admission, Change, Closing, RecoveryTarget};
 
 use crate::unit_store::UnitStore;
@@ -161,13 +162,13 @@ fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
 
 impl Admission {
     fn encode(&self, key: &ObjectKey) -> StorageResult<Bytes> {
-        serde_json::to_vec(self).map(Bytes::from).map_err(|_| Error::ConflictingObject(key.to_string()))
+        self.payload().map(Bytes::from).ok_or_else(|| Error::ConflictingObject(key.to_string()))
     }
 
     async fn read(store: &UnitStore, key: &ObjectKey) -> StorageResult<Option<(Self, Tag)>> {
         let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None); };
-        let state: Self = serde_json::from_slice(&bytes).map_err(|_| Error::ConflictingObject(key.to_string()))?;
-        if !state.well_formed() { return Err(Error::ConflictingObject(key.to_string())); }
+        let state = Self::restore(&bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))
+            .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
         Ok(Some((state, tag)))
     }
 }
@@ -320,7 +321,7 @@ impl UnitStore {
     /// A delayed transfer cannot overwrite a recovery tombstone. Its destination
     /// stays owed through closure even if the transfer never returns.
     pub(crate) async fn register_transfer(&self, object: &ObjectKey, bucket: &str) -> StorageResult<()> {
-        if bucket.is_empty() { return Err(Error::InvalidKey(object.to_string())); }
+        if !admission::destination(bucket) { return Err(Error::InvalidKey(object.to_string())); }
         self.change_admission(object, Change::Ship(bucket)).await
     }
 
@@ -395,19 +396,58 @@ mod tests {
         assert!(RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
     }
 
+    #[test]
+    fn exact_admission_records_refuse_truncation_or_a_different_lifecycle() {
+        let local = RecoveryTarget::Local;
+        let bucket = || RecoveryTarget::Bucket("é".to_owned());
+        let decode = |bytes: &[u8]| Admission::restore(bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned));
+        for (state, expected) in [
+            (Admission::initial(), vec![10, 0, 0, 0]),
+            (Admission::Open { revision: 128, sends: 7, target: bucket() }, vec![10, 2, 0xc3, 0xa9, 128, 1, 7]),
+            (Admission::Closed { target: local }, vec![18, 0]),
+            (Admission::Closed { target: bucket() }, vec![18, 2, 0xc3, 0xa9]),
+            (Admission::Settled, vec![0]),
+        ] {
+            let bytes = state.payload().unwrap();
+            assert_eq!(bytes, expected);
+            assert_eq!(decode(&bytes).unwrap().payload().unwrap(), expected);
+            for end in 0..bytes.len() { assert!(decode(&bytes[..end]).is_none()); }
+            for tag in [0, 10, 18, 255] {
+                if tag == bytes[0] { continue; }
+                let mut other = bytes.clone();
+                other[0] = tag;
+                assert!(decode(&other).is_none());
+            }
+            let mut extended = bytes;
+            extended.push(0);
+            assert!(decode(&extended).is_none());
+        }
+        let wide = Admission::Open { revision: 1 << 63, sends: 1 << 56, target: bucket() };
+        assert_eq!(wide.payload().unwrap().len(), 2 + 2 + 19);
+        let empty = Admission::Closed { target: RecoveryTarget::Bucket(String::new()) };
+        assert!(empty.payload().is_none());
+    }
+
     #[tokio::test]
     async fn malformed_admission_counters_and_destinations_cannot_authorize_retirement() {
         let leaf = MemoryBlobStore::content_tagged("invalid-admission");
         let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let mut exhausted = vec![10, 0];
+        rtdb_value::varint::append(&mut exhausted, u64::MAX);
+        exhausted.push(1);
         for (index, invalid) in [
-            Admission::Open { revision: 0, sends: 1, target: RecoveryTarget::Local },
-            Admission::Open { revision: u64::MAX, sends: 1, target: RecoveryTarget::Local },
-            Admission::Open { revision: 1, sends: 1, target: RecoveryTarget::Bucket("other".to_owned()) },
-            Admission::Closed { target: RecoveryTarget::Bucket(String::new()) },
+            vec![10, 0, 0, 1],
+            exhausted,
+            vec![10, 1, b'x', 1, 1],
+            vec![18, 1, 0xff],
+            vec![10, 0, 0x80, 0, 0],
+            vec![18, 0, 0, 0],
+            vec![0, 0],
+            vec![],
         ].into_iter().enumerate() {
             let object = ObjectKey::new(format!("catalog/invalid-{index}")).unwrap();
             let key = admission_key(&object).unwrap();
-            let bytes = invalid.encode(&key).unwrap();
+            let bytes = Bytes::from(invalid);
             assert!(matches!(store.admission_mount().create(&key, bytes).await.unwrap(), CreateOutcome::Created(_)));
             assert!(matches!(RetirementProbe::begin(&store, &object).await, Err(Error::ConflictingObject(_))));
             assert!(matches!(store.admit_object(&object).await, Err(Error::ConflictingObject(_))));
