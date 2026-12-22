@@ -123,7 +123,6 @@
     "proof::path::ObjectKey::strip_prefix": "rust/crates/blob/src/key/path.rs",
     "proof::mounted::under": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::disjoint": "verification/verus/page_reach/mounted.rs",
-    "proof::mounted::hex_chars": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::hex_component": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::spelling": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::mounted": "verification/verus/page_reach/mounted.rs",
@@ -180,9 +179,82 @@
     "proof::register::separation": "verification/verus/page_reach/register.rs",
     "proof::permanent::mutation": "rust/crates/unit-store/src/retirement/permanent.rs",
     "proof::register::catalog": "verification/verus/page_reach/register.rs",
-    "proof::permanent::project": "rust/crates/unit-store/src/retirement/permanent.rs"
+    "proof::permanent::project": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::fixed::ascii_push": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::push_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::address::sequence": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::mounted::scope": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::leaf": "verification/verus/page_reach/mounted.rs"
   },
   "controls": {
+    "stale_buffer": {
+      "defect": "Reuse bytes left over in the supplied text allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "    out.clear();",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "start",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sequence_order": {
+      "defect": "Reverse the digits of the fixed-width sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "let byte = digits[i];",
+          "replace": "let byte = digits[15 - i];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "sequence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "top_capacity": {
+      "defect": "Leave no room for the delimiter before the opaque top name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "TOP_BYTES: usize = CHILD_BYTES + 1 + 64;",
+          "replace": "TOP_BYTES: usize = CHILD_BYTES + 64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nibble_order": {
+      "defect": "Repeat the low digit of every byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "push_digit(out, byte / 16);",
+          "replace": "push_digit(out, byte % 16);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "skip_bad_row": {
       "defect": "Treat an invalid register as the last successful reply.",
       "mutate": [
@@ -1140,8 +1212,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-          "find": "b'c', b'a', b't', b'a',",
-          "replace": "b'k', b'a', b't', b'a',"
+          "find": "out.push_str(\"catalog/\");",
+          "replace": "out.push_str(\"katalog/\");"
         }
       ],
       "expect": [
@@ -1157,15 +1229,15 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-          "find": "out.push(b'/');",
-          "replace": "out.push(b'-');"
+          "find": "out.push('/');",
+          "replace": "out.push('-');"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
           "function": "key",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

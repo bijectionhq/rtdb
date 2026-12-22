@@ -1,4 +1,4 @@
-use crate::{address, fixed, path::ObjectKey, permanent::{self, ADMISSION}, readback, register, retry};
+use crate::{address, fixed, mounted, path::ObjectKey, permanent::{self, ADMISSION}, readback, register, retry};
 use crate::listing::{ListContinuation, ListingCursors};
 use vstd::{laws_cmp::obeys_cmp, prelude::*, string::StringSliceAdditionalSpecFns};
 
@@ -262,17 +262,17 @@ proof fn absent(
 
 // The first subsequent allocation, even after further valid increments,
 // must differ from every entry of every consumed page.
-fn fresh(space: &[u8; 32], scope: &ObjectKey, base: u64, pages: &[Reply], bound: u64, later: u64)
-    requires scope.raw() == address::directory(space@), obeys_cmp::<String>(), base < 0x4000_0000_0000_0000u64,
+fn fresh(space: &[u8; 32], base: u64, pages: &[Reply], bound: u64, later: u64)
+    requires obeys_cmp::<String>(), base < 0x4000_0000_0000_0000u64,
 {
-    let directory = address::prefix(space);
-    let (end, result, _) = follow(scope, base, pages, bound);
+    let scope = mounted::scope(space);
+    let (end, result, _) = follow(&scope, base, pages, bound);
     let Some(Ok((cursor, _))) = result else { return; };
     let mut next = if later > cursor { later } else { cursor };
     if let Some(issued) = readback::issue(&mut next) {
-        let bytes = address::key(space, issued, None);
+        let page = mounted::leaf(space, issued);
         assert(issued as int >= 0x8000_0000_0000_0000u64 + cursor as int);
-        proof { absent(directory@, pages@, end as int, cursor, issued, bytes@); }
+        proof { absent(scope.raw(), pages@, end as int, cursor, issued, page.raw()); }
     }
 }
 
@@ -280,14 +280,14 @@ fn fresh(space: &[u8; 32], scope: &ObjectKey, base: u64, pages: &[Reply], bound:
 // into an arbitrary run. A budget failure consumes every observed row.
 // Any translated child in the resulting image clears every listed key.
 fn after_scan(
-    space: &[u8; 32], scope: &ObjectKey, base: u64, next: u64, pages: &[Reply], bound: u64, terminals: u64, child: u64,
+    space: &[u8; 32], base: u64, next: u64, pages: &[Reply], bound: u64, terminals: u64, child: u64,
 )
     requires
-        scope.raw() == address::directory(space@), obeys_cmp::<String>(), base <= next < 0x4000_0000_0000_0000u64,
+        obeys_cmp::<String>(), base <= next < 0x4000_0000_0000_0000u64,
         terminals > 0,
 {
-    let directory = address::prefix(space);
-    let (end, result, work) = follow(scope, next, pages, bound);
+    let scope = mounted::scope(space);
+    let (end, result, work) = follow(&scope, next, pages, bound);
     let Some(Ok((cursor, billed))) = result else { return; };
     let (moves, finish, outcome) = retry::attempts(base, next, cursor, billed, terminals);
     assert(moves <= work@);
@@ -297,8 +297,8 @@ fn after_scan(
     assert((shift > 0) == (moves > 0));
     if moves > 0 && readback::fresh(child, true, base, next) {
         let moved = readback::relocate(child, true, base, next, shift).unwrap();
-        let bytes = address::key(space, moved, None);
-        proof { absent(directory@, pages@, end as int, cursor, moved, bytes@); }
+        let page = mounted::leaf(space, moved);
+        proof { absent(scope.raw(), pages@, end as int, cursor, moved, page.raw()); }
     }
 }
 }

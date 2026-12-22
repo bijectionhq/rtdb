@@ -8,9 +8,9 @@ pub fn lex_hex(value: u64) -> String {
 }
 
 pub fn hex_bytes(bytes: &[u8]) -> String {
-    let mut encoded = Vec::with_capacity(bytes.len() * 2);
+    let mut encoded = String::with_capacity(bytes.len() * 2);
     fixed::append(&mut encoded, bytes);
-    String::from_utf8(encoded).expect("hexadecimal digits are ASCII")
+    encoded
 }
 
 /// Format a sequence number as the fixed-size suffix of a physical key.

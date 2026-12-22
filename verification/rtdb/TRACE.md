@@ -1674,7 +1674,11 @@ The production projection uses the same `representable` test as allocation and r
 `after_listing` proves that a successful issue from this or any later cursor emits a key distinct from every raw name in the listing.
 Only a complete stable inventory supports that conclusion about all prior sends.
 The [shared sequence codec](../../rust/crates/value/src/ordered_hex/fixed.rs) maps each 64-bit position to exactly sixteen lowercase ASCII hexadecimal digits.
-The [address codec](../../rust/crates/fold-persisted/src/catalog/pages/address.rs) appends the full space in lowercase hexadecimal, the position and any supplied opaque name.
+`ascii_push` proves that appending each character contributes its single byte in UTF-8.
+`append` preserves an arbitrary text prefix and adds exactly two bytes and two characters per input byte.
+The [address codec](../../rust/crates/fold-persisted/src/catalog/pages/address.rs) writes the full space in lowercase hexadecimal, the position and any supplied opaque name directly into a string.
+The writer clears the supplied buffer and the final byte counts match the directory, child, top and census allocation constants for all prior contents.
+The proof covers the emitted lengths. Allocator behavior and availability remain external.
 `locations` derives equality of all the inputs from equal page key bytes.
 `component` carries an arbitrary page number through both directions, checks exact directory identity and carries the cursor update into the next production issue.
 It excludes a top page or a census snapshot in any space, even with arbitrary caller-supplied name bytes.
@@ -1684,6 +1688,7 @@ The [object path operations](../../rust/crates/blob/src/key/path.rs) validate ca
 `combine` derives canonicality of joined keys, and `after_separator` proves that stripping starts at a UTF-8 boundary.
 An exposed private first component still refuses.
 The [mounted address proof](../verus/page_reach/mounted.rs) derives path validity of every catalog child and its directory from the physical hexadecimal spelling.
+`leaf` and `scope` feed the generated strings into production validation, without caller-supplied names or decoding assumptions.
 `under` and `disjoint` give the checked left inverse and injectivity at each directory.
 `mounted` runs the two qualifications for the admission directory and the provider mount, qualifies the listing prefix, strips both components, checks logical containment and feeds the actual bytes to `observe` before issuing a fresh number.
 The production [permanent directories](../../rust/crates/unit-store/src/retirement/permanent.rs) supply the admission root on both sides.
@@ -1708,7 +1713,7 @@ For canonical paths the former use sealed durable units that ship to recovery an
 The latter use durable registers without those gates.
 Only a lease has ephemeral custody, and the closure gate covers the units and root positions.
 `mounted` runs the selector on the written page, the register, the listing scope and the name recovered from that register.
-The physical mapping of family spaces, applying the guard on every raw write, the opaque name function, UTF-8 conversion, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
+The physical mapping of family spaces, applying the guard on every raw write, the opaque name function, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
 One page and the set of observed continuation tokens are retained independently of the allocation counter.
 The [token guard](../../rust/crates/blob/src/object/listing.rs) inserts exactly the previously unseen nonempty strings, assuming the standard comparison laws for owned strings.

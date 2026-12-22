@@ -1,6 +1,6 @@
 //! Catalog sequence reservations through the storage root and the
 //! permanent admission directory. The caller supplies the same mount
-//! on publication and listing, with faithful UTF-8 conversion.
+//! on publication and listing. The encoder supplies the exact text.
 
 use crate::{
     address, fixed, path::{self, ObjectKey}, permanent, readback, register, routing,
@@ -41,23 +41,6 @@ fn disjoint(root: &ObjectKey, left: &ObjectKey, right: &ObjectKey)
     }
 }
 
-proof fn hex_chars(bytes: Seq<u8>)
-    ensures forall|i: int| 0 <= i < 2 * bytes.len() ==> fixed::valid(#[trigger] fixed::hex(bytes)[i]),
-    decreases bytes.len(),
-{
-    if bytes.len() > 0 {
-        hex_chars(bytes.drop_last());
-        fixed::width(bytes.drop_last());
-        let n = 2 * bytes.len() - 2;
-        assert forall|i: int| 0 <= i < 2 * bytes.len() implies
-            fixed::valid(#[trigger] fixed::hex(bytes)[i]) by {
-            if i < n {
-                assert(fixed::hex(bytes)[i] == fixed::hex(bytes.drop_last())[i]);
-            } else if i == n {} else { assert(i == n + 1); }
-        }
-    }
-}
-
 proof fn hex_component(s: Seq<u8>)
     requires s.len() > 0, forall|i: int| 0 <= i < s.len() ==> fixed::valid(#[trigger] s[i]),
     ensures path::name(s),
@@ -82,7 +65,6 @@ proof fn spelling(space: Seq<u8>, id: u64)
     }
     assert(catalog.take(4)[0] == 99);
     assert(path::name(catalog));
-    hex_chars(space);
     fixed::width(space);
     hex_component(fixed::hex(space));
     fixed::spelling(id, 16);
@@ -90,6 +72,22 @@ proof fn spelling(space: Seq<u8>, id: u64)
     path::combine(catalog, fixed::hex(space));
     assert(address::directory(space) =~= catalog.push(47u8) + fixed::hex(space));
     path::combine(address::directory(space), fixed::digits(id, 16));
+}
+
+pub(super) fn scope(space: &[u8; 32]) -> (out: ObjectKey)
+    ensures out.raw() == address::directory(space@), out.raw().len() == 72,
+{
+    let name = address::prefix(space, String::new());
+    proof { spelling(space@, 0); }
+    ObjectKey::validated(name).ok().unwrap()
+}
+
+pub(super) fn leaf(space: &[u8; 32], seq: u64) -> (out: ObjectKey)
+    ensures out.raw() == address::base(space@, seq), out.raw().len() == 89,
+{
+    let name = address::key(space, seq, None, String::new());
+    proof { spelling(space@, seq); }
+    ObjectKey::validated(name).ok().unwrap()
 }
 
 // A provider may add another configured root before the mounted key.
@@ -148,23 +146,17 @@ fn sibling(dir: ObjectKey, raw: &str)
 // a surviving unit object is needed for this reservation.
 fn mounted(
     provider: Option<&ObjectKey>, mount: &ObjectKey, space: &[u8; 32], seq: u64,
-    directory: String, logical: String, base: u64,
+    base: u64,
 )
     requires
         0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64,
-        utf8::encode_utf8(directory@) == address::directory(space@),
-        utf8::encode_utf8(logical@) == address::base(space@, seq),
         mount.raw().len() + 118 <= isize::MAX,
         provider matches Some(root) ==> root.raw().len() + mount.raw().len() + 119 <= isize::MAX,
         base <= 0x4000_0000_0000_0000u64,
 {
-    let given = address::key(space, seq, None);
-    let prefix = address::prefix(space);
-    assert(given@ == utf8::encode_utf8(logical@));
-    assert(prefix@ == utf8::encode_utf8(directory@));
-    proof { spelling(space@, seq); }
-    let dir = ObjectKey::validated(directory).ok().unwrap();
-    let page = ObjectKey::validated(logical).ok().unwrap();
+    let dir = scope(space);
+    let page = leaf(space, seq);
+    let given = page.as_str().as_bytes();
 
     assert(given@.take(8) =~= routing::catalog().push(47u8));
     assert(routing::below(routing::catalog(), page.raw()));

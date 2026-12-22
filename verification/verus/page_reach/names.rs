@@ -140,9 +140,11 @@ fn locations(
     a: &[u8; 32], b: &[u8; 32], x: u64, y: u64,
     m: Option<&[u8; 32]>, n: Option<&[u8; 32]>,
 ) {
-    let first = address::key(a, x, m);
-    let second = address::key(b, y, n);
-    if first.as_slice() == second.as_slice() {
+    let first_text = address::key(a, x, m, String::new());
+    let second_text = address::key(b, y, n, String::new());
+    let first = first_text.as_str().as_bytes();
+    let second = second_text.as_str().as_bytes();
+    if first == second {
         assert(first@ == second@);
         proof {
             fixed::width(a@);
@@ -168,17 +170,19 @@ fn locations(
 
 // Every admission for a child makes its number unavailable.
 fn component(space: &[u8; 32], observed: &[u8; 32], suffix: &[u8; 32], value: u64, base: u64) {
-    let directory = address::prefix(observed);
+    let label = address::prefix(observed, String::new());
+    let directory = label.as_str().as_bytes();
     let encoded = fixed::encode(value);
     assert forall|i: int| 0 <= i < 16 implies
         (48 <= #[trigger] encoded@[i] <= 57 || 97 <= encoded@[i] <= 102) by {}
-    let raw = address::key(space, value, None);
-    let root = address::key(space, value, Some(suffix));
-    let snapshot = address::snapshot(space, suffix);
-    let top = address::listed(&directory, &root);
-    let census = address::listed(&directory, &snapshot);
+    let child = address::key(space, value, None, String::new());
+    let raw = child.as_str().as_bytes();
+    let root = address::key(space, value, Some(suffix), String::new());
+    let snapshot = address::snapshot(space, suffix, String::new());
+    let top = address::listed(directory, root.as_str().as_bytes());
+    let census = address::listed(directory, snapshot.as_str().as_bytes());
     assert(top.is_none() && census.is_none());
-    let read = address::listed(&directory, &raw);
+    let read = address::listed(directory, raw);
     proof {
         fixed::width(space@);
         assert(raw@.take(72) =~= address::directory(space@));
@@ -272,11 +276,13 @@ fn resume(directory: &[u8], base: u64, seen: &[Vec<u8>], bound: u64) -> (out: (u
 fn after_listing(space: &[u8; 32], base: u64, seen: &[Vec<u8>], limit: u64, later: u64)
     requires base <= 0x4000_0000_0000_0000u64,
 {
-    let directory = address::prefix(space);
-    let (cursor, _) = resume(&directory, base, seen, limit);
+    let label = address::prefix(space, String::new());
+    let directory = label.as_str().as_bytes();
+    let (cursor, _) = resume(directory, base, seen, limit);
     let mut next = if later > cursor { later } else { cursor };
     if let Some(issued) = readback::issue(&mut next) {
-        let bytes = address::key(space, issued, None);
+        let key = address::key(space, issued, None, String::new());
+        let bytes = key.as_str().as_bytes();
         assert forall|j: int| 0 <= j < seen.len() implies (#[trigger] seen@[j])@ != bytes@ by {
             assert(address::covered(directory@, seen@[j]@, cursor));
             assert(bytes@ == directory@.push(47u8) + fixed::digits(issued, 16));

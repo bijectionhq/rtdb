@@ -142,6 +142,8 @@ This directory occupies 72 bytes including the 64 lowercase digits of the space.
 Only a slash followed by exactly sixteen lowercase hexadecimal digits identifies a direct sequence in that directory.
 A child key occupies 89 bytes, a top key with its opaque name occupies 154 and a census snapshot key occupies 144.
 The latter two forms reserve no child ordinal.
+The encoder writes ASCII directly into a string reserved for the exact byte count.
+The directory and object key enter the same path validation used by register lookup.
 The cursor advances on the raw bytes of each observed key without constructing a suffix object.
 Every subsequent allocation in that space emits a name outside the listing, regardless of entry order or repetition.
 A stable, complete listing covers every previous attempt.

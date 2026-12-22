@@ -2,7 +2,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, utf8::{self, encode_utf8}};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -90,10 +90,20 @@ verus! {
     }
 
     pub proof fn width(bytes: Seq<u8>)
-        ensures hex(bytes).len() == 2 * bytes.len(),
+        ensures
+            hex(bytes).len() == 2 * bytes.len(),
+            forall|i: int| 0 <= i < 2 * bytes.len() ==> valid(#[trigger] hex(bytes)[i]),
         decreases bytes.len(),
     {
-        if bytes.len() > 0 { width(bytes.drop_last()); }
+        if bytes.len() > 0 {
+            width(bytes.drop_last());
+            let n = 2 * bytes.len() - 2;
+            assert forall|i: int| 0 <= i < 2 * bytes.len() implies valid(#[trigger] hex(bytes)[i]) by {
+                if i < n {
+                    assert(hex(bytes)[i] == hex(bytes.drop_last())[i]);
+                } else if i == n {} else { assert(i == n + 1); }
+            }
+        }
     }
 
     pub proof fn equal_bytes(left: Seq<u8>, right: Seq<u8>)
@@ -127,37 +137,73 @@ fn write_digit(digit: u8) -> u8 {
     if digit < 10 { b'0' + digit } else { b'a' - 10 + digit }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub proof fn ascii_push(text: Seq<char>, code: u8)
+        requires code < 128,
+        ensures encode_utf8(text.push(code as char)) == encode_utf8(text).push(code),
+    {
+        utf8::encode_utf8_push(text, code as char);
+        assert(utf8::leading_byte_width_1(code as u32) == code) by (bit_vector)
+            requires code < 128;
+        assert(utf8::encode_scalar(code as u32) =~= seq![code]);
+        assert(encode_utf8(text.push(code as char)) =~= encode_utf8(text).push(code));
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires digit < 16,
+    ensures
+        encode_utf8(final(out)@) == encode_utf8(old(out)@).push(ascii(digit as int)),
+        final(out)@.len() == old(out)@.len() + 1,
+))]
+fn push_digit(out: &mut String, digit: u8) {
+    let code = write_digit(digit);
+    out.push(code as char);
+    #[cfg(verus_keep_ghost)]
+    proof! { ascii_push(old(out)@, code); }
+}
+
 /// Append two lowercase digits for each byte, preserving the prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures
-        final(out)@ == old(out)@ + hex(bytes@),
+        encode_utf8(final(out)@) == encode_utf8(old(out)@) + hex(bytes@),
+        encode_utf8(final(out)@).len() == encode_utf8(old(out)@).len() + 2 * bytes@.len(),
+        forall|i: int| encode_utf8(old(out)@).len() <= i < encode_utf8(final(out)@).len() ==>
+            valid(#[trigger] encode_utf8(final(out)@)[i]),
         final(out)@.len() == old(out)@.len() + 2 * bytes@.len(),
-        forall|i: int| old(out)@.len() <= i < final(out)@.len() ==> valid(#[trigger] final(out)@[i]),
 ))]
-pub fn append(out: &mut Vec<u8>, bytes: &[u8]) {
+pub fn append(out: &mut String, bytes: &[u8]) {
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= bytes.len(), out@ == old(out)@ + hex(bytes@.take(i as int)),
+            i <= bytes.len(), encode_utf8(out@) == encode_utf8(old(out)@) + hex(bytes@.take(i as int)),
             out@.len() == old(out)@.len() + 2 * i,
-            forall|j: int| old(out)@.len() <= j < out@.len() ==> valid(#[trigger] out@[j]),
         decreases bytes.len() - i,
     ))]
     while i < bytes.len() {
         let byte = bytes[i];
-        out.push(write_digit(byte / 16));
-        out.push(write_digit(byte % 16));
+        push_digit(out, byte / 16);
+        push_digit(out, byte % 16);
         i += 1;
         #[cfg(verus_keep_ghost)]
         proof! {
             let part = bytes@.take(i as int);
             assert(part.drop_last() =~= bytes@.take(i as int - 1));
             assert(part.last() == byte);
-            assert(out@ =~= old(out)@ + hex(part));
+            assert(encode_utf8(out@) =~= encode_utf8(old(out)@) + hex(part));
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(bytes@.take(i as int) =~= bytes@); }
+    proof! {
+        assert(bytes@.take(i as int) =~= bytes@);
+        width(bytes@);
+        let start = encode_utf8(old(out)@).len();
+        assert forall|j: int| start <= j < encode_utf8(out@).len() implies
+            valid(#[trigger] encode_utf8(out@)[j]) by {
+            assert(encode_utf8(out@)[j] == hex(bytes@)[j - start]);
+        }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

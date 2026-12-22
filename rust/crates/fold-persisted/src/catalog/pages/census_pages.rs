@@ -295,7 +295,9 @@ enum SnapshotPage {
 }
 
 fn snapshot_key(catalog_id: SpaceId, names: &ObjectNameKey, digest: &Digest) -> Result<ObjectKey> {
-    super::object_key(super::address::snapshot(&catalog_id.0, &names.name(digest)))
+    super::object_key(super::address::snapshot(
+        &catalog_id.0, &names.name(digest), String::with_capacity(super::address::SNAPSHOT_BYTES),
+    ))
 }
 
 fn pack_snapshot(

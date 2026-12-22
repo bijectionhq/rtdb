@@ -82,15 +82,13 @@ const PAGE_FORMAT: u32 = 27;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
-fn object_key(bytes: Vec<u8>) -> Result<ObjectKey> {
-    let path = String::from_utf8(bytes)
-        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))?;
+fn object_key(path: String) -> Result<ObjectKey> {
     ObjectKey::new(path).map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
 /// The shared directory for publication, admission recovery and collection.
 pub fn page_directory(space: SpaceId) -> Result<ObjectKey> {
-    object_key(address::prefix(&space.0))
+    object_key(address::prefix(&space.0, String::with_capacity(address::DIRECTORY_BYTES)))
 }
 
 fn is_top(name: &ObjectName) -> bool { name.seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ }
@@ -100,7 +98,9 @@ pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
     if is_top(name) {
         return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest"));
     }
-    object_key(address::key(&name.space.bytes(), name.seq, None))
+    object_key(address::key(
+        &name.space.bytes(), name.seq, None, String::with_capacity(address::CHILD_BYTES),
+    ))
 }
 
 /// The object key the top page `root` names is stored under, in the lineage `names` keys.
@@ -108,7 +108,9 @@ pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if !is_top(&root.name) {
         return Err(Anomaly::from_code(crate::errors::ROOT_NAME, "A catalog root is named in the top-page subspace"));
     }
-    object_key(address::key(&root.name.space.bytes(), root.name.seq, Some(&names.name(&root.digest))))
+    object_key(address::key(
+        &root.name.space.bytes(), root.name.seq, Some(&names.name(&root.digest)), String::with_capacity(address::TOP_BYTES),
+    ))
 }
 
 fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
