@@ -73,6 +73,8 @@ its first root, RTDB destroys the keys of that log. RTDB asks for no legal hold 
 of the bucket or of a keeper's disk does not help, because it is encrypted and nobody can read it without those keys. So\n\
 look at the legal holds first. If one can cover the last commits, they must be saved as readable data before you declare the\n\
 loss. No RTDB command does that. If they are not saved, do not declare the loss before the owner of the holds has decided.\n\
+When only a pending restore lost its keepers, name those keepers: the call gives that restore up, declares nothing and answers\n\
+rtdb.multi/loss-refuted. The database is as it was before the restore. Order a new restore under a new key.\n\
 members prints every process advertised in the Cell's pools with the RTDB commit it was built from, as one JSON object.\n\
 A process whose lease lapsed is listed, because it may still run. One that is missing is not known to have stopped.\n\
 settle_member states that a lapsed process ended, by the pool, node and instance that members prints, and because says how\n\
