@@ -3751,7 +3751,7 @@ async fn a_root_reads_as_registered_until_its_registration_is_gone() {
     let root = writer.flush_read().job_root().expect("a flushed writer has a published root");
     assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, root.through, root.digest).await.unwrap());
     assert!(!Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, root.through + 1, root.digest).await.unwrap(), "another position is another root");
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE, &cell.keeper_time(DATABASE)).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
     assert!(!Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, root.through, root.digest).await.unwrap());
 }
 
@@ -4901,7 +4901,7 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     parent.flush_writer().flush().await.unwrap();
     let (at, root) = parent.state().root_history.newest_covered(None).unwrap();
     rtdb_lineage::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE, &cell.keeper_time(DATABASE)).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;

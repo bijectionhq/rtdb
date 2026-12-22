@@ -853,6 +853,8 @@ pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
 }
 
+mod ending;
+pub use ending::StoredEnding;
 mod frontier;
 pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
@@ -1192,6 +1194,12 @@ impl<'a> CollectionRecords<'a> {
         self.edit_roots(database, authority.epoch.0, RootEdit::Park(record)).await.map(drop)
     }
 
+    /// Takes a live database's register away, as a test's stand-in for losing it. Production has no such call.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn withdraw_root_register(&self, database: Uuid) -> Result<()> {
+        delete_missing_ok(self.store, &CollectionKey::RootRegister { database }.encode()?).await
+    }
+
     /// Installs a register outright. One that ends below the stored register replaces it through a deletion, since no
     /// edit may lower the newest covered cut.
     #[cfg(any(test, feature = "test-support"))]
@@ -1232,9 +1240,10 @@ impl<'a> CollectionRecords<'a> {
         Ok(self.read_root_register(database).await?.is_some_and(|register| register.protected().next().is_some()))
     }
 
-    /// Removes the root register after a terminal decision.
+    /// Removes the root register of a database whose ending is stored.
     /// A disposal tombstone authorizes puncture of the former writer's staged payloads before its birth record goes.
-    pub async fn delete_root_register(&self, database: Uuid, time: &rtdb_log::KeeperTime) -> Result<()> {
+    pub async fn delete_root_register(&self, ended: &StoredEnding, time: &rtdb_log::KeeperTime) -> Result<()> {
+        let database = ended.database();
         if self.is_disposed(database).await? {
             self.retire_disposed_payloads(database, time).await?;
         }
@@ -1668,21 +1677,11 @@ impl<'a> CollectionRecords<'a> {
 
     /// Retires only the exact local extents reached from a checked dropped ending.
     pub async fn retire_terminal_segments(&self, log: &DatabaseLog, ending: &Tombstone) -> Result<bool> {
-        let end = match ending.ending() {
-            DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
-            DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => return Ok(false),
-        };
+        let Some(given_up) = ending::given_up(ending) else { return Ok(false) };
         if ending.database != log.database() {
             return Err(malformed_retirement());
         }
-        self.retire_local_segments(log, &HistoryGivenUp::recorded(ending.database, Lsn(end))).await
-    }
-
-    /// The stored release of a declared loss. Its successor then rests on its own published root or has ended, so no read
-    /// goes to the lost log again.
-    pub async fn released_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<Option<HistoryGivenUp>> {
-        Ok((self.has_final_retirement(lost.db()).await? || self.is_disposed(lost.db()).await?)
-            .then(|| HistoryGivenUp::recorded(lost.db(), Lsn(lost.end()))))
+        self.retire_local_segments(log, &given_up).await
     }
 
     /// Drops the keys of every segment a released declared loss left, the lost one among them.
@@ -3010,6 +3009,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stored_ending_is_read_through_the_handoff_and_refused_when_its_records_disagree() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let (lost, dropped) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert_eq!(records.stored_ending(lost).await.unwrap(), None);
+
+        records.write_final_retirement(&FinalRetirement::from_keys(lost, DisposalEnd::DeclaredLoss, []).unwrap()).await.unwrap();
+        let ended = records.stored_ending(lost).await.unwrap().unwrap();
+        records.write_tombstone(lost, None, DisposalEnd::DeclaredLoss).await.unwrap();
+        assert_eq!(records.stored_ending(lost).await.unwrap(), Some(ended));
+        records.delete_final_retirement(lost).await.unwrap();
+        assert_eq!(records.stored_ending(lost).await.unwrap(), Some(ended), "the tombstone answers once the retirement is gone");
+
+        records.write_final_retirement(&FinalRetirement::from_keys(dropped, DisposalEnd::Dropped { end: 4 }, []).unwrap()).await.unwrap();
+        records.write_tombstone(dropped, None, DisposalEnd::Dropped { end: 5 }).await.unwrap();
+        assert!(records.stored_ending(dropped).await.is_err());
+    }
+
+    #[tokio::test]
     async fn terminal_root_removal_punctures_staged_custody_after_the_tombstone() {
         use rtdb_keys::keyrings::{Leaf, PublicationKeys};
         use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
@@ -3047,18 +3065,20 @@ mod tests {
             rtdb_log::CellLimits::TEST_DEFAULT, &scope, db,
         );
         let time = rtdb_log::KeeperTime::new(&log);
-        records.delete_root_register(db, &time).await.unwrap();
+        assert_eq!(records.stored_ending(db).await.unwrap(), None, "a live database gives nothing to delete its register with");
         assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_ok());
 
         records.write_tombstone(db, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
-        assert!(records.delete_root_register(db, &time).await.is_err());
+        let ended = records.stored_ending(db).await.unwrap().unwrap();
+        assert_eq!((ended.database(), ended.ending()), (db, DisposalEnd::DeclaredLoss));
+        assert!(records.delete_root_register(&ended, &time).await.is_err());
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
         assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
         let before = records.retired_key_leases(db).await.unwrap().max_deadline().unwrap();
         clock.set_target_lower(1_000_000_000);
         let restarted = rtdb_log::KeeperTime::new(&log);
-        records.delete_root_register(db, &restarted).await.unwrap();
+        records.delete_root_register(&ended, &restarted).await.unwrap();
         assert!(records.retired_key_leases(db).await.unwrap().max_deadline().unwrap() > before);
         assert!(records.staged_payload_page(db, None).await.unwrap().0.is_empty());
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());

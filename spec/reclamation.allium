@@ -264,6 +264,7 @@ entity ReclamationState {
 -- Collection binds the checked head to the database of the log that supplied it.
 -- A loss must have a final-retirement marker before collection, and a checked loss can establish that marker only through its release guards.
 -- Subsequent collection sweeps the predecessor after its last child and fork edge leave.
+-- A root register is deleted, and a log's history given up, only with an ending read back from the final retirement or the tombstone. Records that disagree are refused.
 -- A checked drop may release only a predecessor whose lost end names the dropped database.
 
 ---- Rules

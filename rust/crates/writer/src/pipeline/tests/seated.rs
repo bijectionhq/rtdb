@@ -2730,7 +2730,7 @@ async fn awake_fork_and_restore_refuse_a_publication_missing_from_the_root_inven
     let first = writer.apply_transaction(&put(1, 1, "before the cut")).await.unwrap();
     writer.apply_transaction(&put(2, 2, "after the cut")).await.unwrap();
     let at = writer.forks().fork_point(first.system_time).await.unwrap().at;
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE, &cell.keeper_time(DATABASE)).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
 
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
     assert_eq!(writer.forks().retained_root(Some(at)).await.unwrap_err().code.name, retired);
@@ -2753,7 +2753,7 @@ async fn parked_fork_restore_and_loss_refuse_a_checkpoint_missing_from_the_root_
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let head = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let durable = head.value.checkpoint().unwrap();
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE, &cell.keeper_time(DATABASE)).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
 
     let mut reader = cell.storage.reader_state(DATABASE).await.unwrap();
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
@@ -2987,7 +2987,7 @@ async fn a_fork_birth_cannot_register_a_source_root_removed_from_the_inventory()
     let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     let birth = writer.forks().shared_birth(CHILD, &picked, window, None).await.unwrap();
     rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE, &cell.keeper_time(DATABASE)).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
 
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
     let refused = writer.forks().shared_birth(CHILD, &picked, window, None).await;
@@ -3303,7 +3303,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let mut writer = wake(&cell, &handle, sealed).await;
     writer.apply_transaction(&put(2, 2, "after the fork")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE, &cell.keeper_time(DATABASE)).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
         Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle.sibling(db)).await.unwrap();
     }

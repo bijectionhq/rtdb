@@ -20,8 +20,13 @@ pub struct HistoryGivenUp {
 }
 
 impl HistoryGivenUp {
-    /// `end` is the ending the record names. Call this only on a record read back from the store.
+    /// `end` is the ending the record names. This crate cannot see the record, so it takes that on trust. Only the ledger's
+    /// `collection::ending` calls this, on a record it read back from the store, and a source rule refuses any other caller.
     pub fn recorded(db: Uuid, end: Lsn) -> Self { Self { db, end } }
+
+    /// An ending with no record, for tests of the log itself.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn fixture(db: Uuid, end: Lsn) -> Self { Self { db, end } }
 
     pub(super) fn db(&self) -> Uuid { self.db }
 

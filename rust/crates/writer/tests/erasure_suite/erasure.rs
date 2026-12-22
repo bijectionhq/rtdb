@@ -3056,7 +3056,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     cell.at(2_000);
     parent.transact(erase(20, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE, &cell.keeper_time(DATABASE)).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let reached = ErasePlan::over(&cell.erasure()).erased_data_pages(&catalog, &table(), &descriptor, &subjects)

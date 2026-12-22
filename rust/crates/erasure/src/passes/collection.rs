@@ -1529,7 +1529,10 @@ impl Reclamation<'_> {
 
     /// The ledger refreshes each disposed payload's lease before removing its custody marker.
     async fn delete_root_register_with_leases(&self, db_id: Uuid) -> Result<()> {
-        CollectionRecords::new(self.storage.store().as_ref()).delete_root_register(db_id, &self.time).await
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        // Without a stored ending another pass finished this disposal, and the register went first.
+        let Some(ended) = records.stored_ending(db_id).await? else { return Ok(()) };
+        records.delete_root_register(&ended, &self.time).await
     }
 
     async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication) -> Result<Collected> {

@@ -3064,7 +3064,7 @@ mod history_holding_tests {
                 Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }),
             ),
         ).await.unwrap();
-        let TerminalSegments::Local { ended, .. } = log_no_port.terminal_segments(&HistoryGivenUp::recorded(db, Lsn(0))).await.unwrap() else {
+        let TerminalSegments::Local { ended, .. } = log_no_port.terminal_segments(&HistoryGivenUp::fixture(db, Lsn(0))).await.unwrap() else {
             panic!("expected ended local log");
         };
 

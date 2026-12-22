@@ -757,7 +757,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert!(paid.missing.is_empty() && paid.selected().is_none());
     assert!(!store.unsettled_admissions(&directory).await.unwrap().contains(&key));
     assert!(super::covered_image(&store, CHILD, &family.root_set).await.is_err());
-    records.delete_root_register(CHILD, &cell.keeper_time(CHILD)).await.unwrap();
+    records.withdraw_root_register(CHILD).await.unwrap();
     family.refresh(CHILD).await.unwrap();
     assert!(matches!(pass.root_custody(&family, CHILD, &other_key).await.unwrap(), super::RootCustody::Unheld));
     assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), None, "a listed object cannot resurrect a withdrawn observation");

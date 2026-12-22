@@ -1362,7 +1362,7 @@ mod tests {
         let ended = published_held_tail(&records, &pool, Some(record), ended, &log, &head, &batch).await.unwrap().unwrap();
         assert_eq!(ended.certified_from(), Some(Lsn(1)));
         let rtdb_log::database_scope::TerminalSegments::Local { segments, ended: ended_log } = log.terminal_segments(
-            &rtdb_log::database_scope::HistoryGivenUp::recorded(db.0, ended.end()),
+            &rtdb_log::database_scope::HistoryGivenUp::fixture(db.0, ended.end()),
         ).await.unwrap() else { panic!() };
         assert_eq!(segments[0].id(), segment.id);
         keys.set_observe_override(log.db.db, segment.id, Some(Ok(SegmentKeyRetirement::Unsettled)));

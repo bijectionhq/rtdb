@@ -647,6 +647,8 @@ A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.
 It creates the permanent disposal receipt only after the tombstone, root objects, root register and final retirement are gone.
+The root register goes, and a log is given up, only with an ending read back from the final retirement or the tombstone.
+Records that disagree, or a lost log whose record names another ending, are refused.
 With no pending segment, the finisher first raises permanent Ready to the maximum of its prepared deadline and the observed lease entries.
 It then seals that exact row by conditional creation or tagged replacement.
 An interruption before the seal leaves the row open, and contention requires reconsidering the winning row, including any new segment.
