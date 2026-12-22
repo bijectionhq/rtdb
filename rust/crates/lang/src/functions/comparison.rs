@@ -53,11 +53,10 @@ fn eval_null_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     not_distinct(a, b, ctx).map(Value::Bool)
 }
 
-/// `IS NOT DISTINCT FROM`. `IS DISTINCT FROM` is its negation, and neither is ever unknown.
+/// `IS NOT DISTINCT FROM`. `IS DISTINCT FROM` is its negation, and neither is ever unknown. `OrderKey::not_distinct`
+/// decides it at every depth, NULL beside NULL included, through verified `truth::absent_equality`
+/// (`NullEquality::Grouped`, Lean `Operators.absentEquality`).
 fn not_distinct(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
-    if is_null(a) || is_null(b) {
-        return Ok(is_null(a) && is_null(b));
-    }
     Ok(OrderKey::from_value(a, ctx.timezone)?.not_distinct(&OrderKey::from_value(b, ctx.timezone)?))
 }
 

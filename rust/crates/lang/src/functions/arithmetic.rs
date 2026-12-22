@@ -1,6 +1,5 @@
 //! Arithmetic and mathematical scalar callables (Pass I §3.2).
 
-use std::cmp::Ordering;
 
 use arrow_array::{PrimitiveArray, types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type}};
 use rtdb_columnar::ChargedColumn;
@@ -10,6 +9,7 @@ use rtdb_value::{
     division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
+    extremum,
     instant_text::Instant,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::{floating_value, integer, number},
@@ -619,6 +619,9 @@ fn eval_sinh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f6
 fn eval_cosh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::cosh) }
 fn eval_tanh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::tanh) }
 
+/// `GREATEST` and `LEAST`: NULL beside any NULL argument, else the arguments folded by MAX's and MIN's verified rule
+/// (`extremum::replaces`, Lean `Aggregates.replaces`), so the answer is an argument at or beyond every other one
+/// (`extremum_mem`, `extremum_least`, `extremum_greatest`) and a tie keeps the earlier argument.
 fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> Result<Value> {
     let mut best: Option<(rtdb_value::order::OwnedOrderKey, &Value)> = None;
     for arg in args {
@@ -626,14 +629,8 @@ fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> R
             return Ok(Value::Null);
         }
         let key = OrderKey::from_value(arg, ctx.timezone)?.into_owned();
-        let replace = match &best {
-            None => true,
-            Some((cur, _)) => {
-                let ord = key.cmp(cur);
-                if pick_greater { ord == Ordering::Greater } else { ord == Ordering::Less }
-            }
-        };
-        if replace {
+        let order = best.as_ref().map(|(candidate, _)| key.cmp(candidate).into());
+        if extremum::replaces(order, !pick_greater) {
             best = Some((key, arg));
         }
     }
