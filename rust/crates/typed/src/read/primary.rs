@@ -542,7 +542,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
         }
         let more = walk.unresolved()?;
         let mask = self.predicate.row_filter()
-            .map(|filter| eval_filter_buf(batch, &self.defined.def, filter)).transpose()?;
+            .map(|filter| eval_filter_buf(batch, &self.defined.def, filter, true)).transpose()?;
         let (last, successor) = match &mask {
             Some(bits) => {
                 let mut hits = bits.set_indices();

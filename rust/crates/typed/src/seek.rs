@@ -277,19 +277,11 @@ impl PlaceSeeks {
 /// The expiry range `[from, to)` a filter's top-level conjunction bounds `_expires` to, when it bounds it above: the
 /// rows outside it never match, so an `expires` seek finds every row it can match.
 pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, i64)> {
-    let terms: Vec<(Compare, i64)> = conjuncts(filter).iter().filter_map(|term| match term {
+    let terms: Vec<(Compare, i64)> = conjuncts(filter).filter_map(|term| match term {
         Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at) } => Some((*op, *at)),
         _ => None,
     }).collect();
     term::expiry_window(&terms)
-}
-
-/// Terms that each hold of every row `filter` selects.
-fn conjuncts(filter: &Filter) -> &[Filter] {
-    match filter {
-        Filter::And(terms) => terms,
-        other => std::slice::from_ref(other),
-    }
 }
 
 /// The declared ordered indexes of `def`, by name and columns.
