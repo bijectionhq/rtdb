@@ -18,6 +18,9 @@ An opener computes the digest with `Audience::digest`, whose signature is unchan
 * The zone map of a stored instant-series block states its blooms, bounds and flags even when they are zero, and does not decode without them.
 * `ReactionDebtObservation` states zero counts.
 `armed` and `fired` are `Option<u64>`, and a client must refuse an observation without either.
+* `eedce3c090`: `PoolFeedShardHorizon.named_in_pages` (field 4) is new.
+`complete_through_us` covers the databases that the request resumed and those named in the first `named_in_pages` pages of the subscription.
+It says nothing about another database, and it is about when a change was acknowledged: a later page can carry an older commit time.
 
 === Store admission
 

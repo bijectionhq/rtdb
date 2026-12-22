@@ -2632,13 +2632,14 @@ A customer's feed of row changes does not use the owners.
 Its pages come from the database's own signed log, and the version through which a page is complete is that of the log (`feed_delivery`, and section "A whole answer").
 A lying owner can delay the wake-up of a reader that waits on the pool feed, not remove a change from the row feed.
 
-Logkeeper's Verus area `owner_checkpoints` states part of this, at the revision that `Cargo.toml` pins (`0f06f7fc19`):
+Logkeeper's Verus area `owner_checkpoints` states this, at the revision that `Cargo.toml` pins (`0f06f7fc19`):
 
+- `page_rules::translated_page` is the contract of the pages that RTDB reads. `KeeperAdvanceSource::read` always sends the vector of what it was delivered, and `OwnerStream::read_page` answers a vector with this function. Up to `next`, the page holds exactly the entries of the interval that the reader has not had. A page below its limit leaves none of them behind. If one of them may be gone, the reader is told that its position expired. An entry can come again past `next`, and RTDB drops it as a duplicate.
 - `journal.rs` steps one source through the decisions of `ingest`, `watermark` and `begin_backfill`. Its numbers have no gap since its registration, and no advance taken after a page was accepted before the page's `complete_through`.
-- `page_rules::journal_page` is the contract of a page of the owner's own journal. It does not cover this reader. `KeeperAdvanceSource::read` always sends the vector of what it was delivered, and `OwnerStream::read_page` answers a vector through `translate_vector`.
-- The contract of that translated page is `page_rules::translated_page`, from Logkeeper `c7ec742503`. The pin does not contain it, so the page this reader gets is matched by reading until the pin moves there.
+- `page_rules::journal_page` is the contract of a page without a vector. RTDB does not read one.
 
 These contracts are Logkeeper's. Their commits say that the proofs had not been run, and no RTDB area mounts them.
+That the maps of `OwnerStream` meet the premises of `translated_page` is read there, not proved.
 What `KeeperAdvanceSource::read` needs of a page read after `cursor` over `interval`, with a limit above zero:
 
 - the entries are the owner's journal entries in `interval` after `cursor`, in order and without a gap, up to `next`;
