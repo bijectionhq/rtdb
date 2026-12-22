@@ -34,7 +34,7 @@ pub(crate) struct Append {
     /// re-decoding `TxBatch` when no reaction enrollments are active.
     pub(super) skip_deadline_decode: bool,
     /// The transaction this append records, with its body until the frame takes it. `entry.sections` is empty until then.
-    pub(in crate::pipeline) decision: Option<rtdb_tx::replay::RecordedDecision>,
+    pub(in crate::pipeline) decision: Option<crate::speculation::HeadDecision>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(in crate::pipeline) _admission: Option<Admission>,
 }

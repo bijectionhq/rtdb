@@ -22,7 +22,7 @@ use rtdb_keys::claims::ClaimVerifier;
 use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
     ledger::TxKey,
-    replay::{Committed, RecordedDecision, StagedBatch, StagedFrame},
+    replay::{Committed, StagedBatch, StagedFrame},
     request::{PublicationDecision, Request},
     transact::{
         Frame, HeadState,
@@ -39,11 +39,13 @@ use crate::pipeline::writer::Append;
 
 mod adoption;
 mod applied;
+mod candidate;
 mod conflict_window;
 pub(crate) mod durable;
 mod order;
 mod promotion;
 
+pub(crate) use self::candidate::{HeadDecision, UnpublishedDecision};
 pub(crate) use self::conflict_window::SnapshotMark;
 use self::conflict_window::{ConflictWindow, WindowPremise};
 
@@ -274,21 +276,6 @@ impl InFlight {
     }
 
     fn write(&self) -> &Arc<StagedWrite> { self.batch.write() }
-}
-
-/// A decision still private to the ordering call, with all the state needed for its installation.
-pub(crate) struct UnpublishedDecision {
-    generation: SpeculativeGeneration,
-    predecessor: Arc<DbHead>,
-    pending: InFlight,
-    footprint: ReadFootprint,
-    decision: RecordedDecision,
-}
-
-impl UnpublishedDecision {
-    pub(crate) fn cut(&self) -> Cut { self.pending.cut() }
-
-    pub(crate) fn write(&self) -> &StagedWrite { self.pending.write() }
 }
 
 /// The writer actor's transient speculative head over the durable [`TransactState`].
@@ -749,14 +736,7 @@ impl SpeculativeHead {
             Some(existing) => existing,
             None => ReadFootprint::of(position, prepared.write())?,
         };
-        let meta = Arc::clone(prepared.meta());
-        let (batch, decision) = StagedBatch::from_decision(prepared)?;
-        let pending = InFlight::new(cut, identity, batch, meta);
-        Ok(UnpublishedDecision {
-            generation: self.generation(),
-            predecessor: Arc::clone(self.predecessor_meta()),
-            pending, footprint, decision,
-        })
+        UnpublishedDecision::of(self.generation(), Arc::clone(self.predecessor_meta()), identity, prepared, footprint)
     }
 
     fn require_append_room(&self) -> Result<()> {
@@ -770,7 +750,7 @@ impl SpeculativeHead {
     }
 
     /// Installs the candidate after checking admission and before consuming the grant.
-    pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> Result<RecordedDecision> {
+    pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> Result<HeadDecision> {
         let UnpublishedDecision { generation, predecessor, pending, footprint, decision } = candidate;
         // A witness can move the retry floor even at the same timed cut.
         if generation != self.generation() || !Arc::ptr_eq(&predecessor, self.predecessor_meta())
@@ -794,8 +774,8 @@ impl SpeculativeHead {
     /// Updates the pending record and its speculative metadata before either is exposed to append. Returns the settled
     /// decision to append: settling can change its evidence, which the frame header commits and the body records.
     pub(crate) fn settle_erased_staging(
-        &mut self, position: u64, decision: RecordedDecision, edit: rtdb_fold_persisted::history::StagingRootEdit,
-    ) -> Result<RecordedDecision> {
+        &mut self, position: u64, decision: HeadDecision, edit: rtdb_fold_persisted::history::StagingRootEdit,
+    ) -> Result<HeadDecision> {
         let n = self.in_flight();
         if n == 0 || self.in_flight.entries()[n - 1].position() != position {
             return Err(order_error("The staging release has no pending transaction"));
@@ -805,7 +785,7 @@ impl SpeculativeHead {
         let delta = rtdb_fold_persisted::history::StagingRootEdit::new(installed.clone(), edit.next.clone());
         let delta = rtdb_value::schema::Framed::encode(&delta)?;
         let meta = Arc::new(pending_meta.fold_control(&delta, position)?);
-        let decision = batch.settle_erased_staging(decision, edit)?;
+        let decision = decision.settle_erased_staging(batch, edit)?;
         *pending_meta = meta;
         self.invalidate_speculative_cache();
         Ok(decision)

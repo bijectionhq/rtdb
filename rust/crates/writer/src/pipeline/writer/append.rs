@@ -32,12 +32,12 @@ impl Append {
 
     /// The transaction this append records, read in memory rather than decoded from the entry.
     pub(super) fn transaction(&self) -> Option<&rtdb_tx::transact::ResolvedTransact> {
-        self.decision.as_ref().map(rtdb_tx::replay::RecordedDecision::transaction)
+        self.decision.as_ref().map(crate::speculation::HeadDecision::transaction)
     }
 
     /// The sections the frame carries. Empty while a decision's encoding is deferred.
     pub(super) fn sections(&self) -> &rtdb_history::Entry {
-        self.decision.as_ref().and_then(rtdb_tx::replay::RecordedDecision::body).unwrap_or(&self.entry.sections)
+        self.decision.as_ref().and_then(crate::speculation::HeadDecision::body).unwrap_or(&self.entry.sections)
     }
 
     /// Encodes the decision's body if that was deferred off the writer actor.
@@ -162,7 +162,7 @@ async fn encode_one_captured(
     }
     let frame = match write.decision.take() {
         Some(decision) => {
-            let (frame, decision) = rtdb_tx::log_entry::encode_decided(capture, &mut write.entry, decision).await?;
+            let (frame, decision) = decision.encode(capture, &mut write.entry).await?;
             write.decision = Some(decision);
             frame
         }
@@ -346,7 +346,7 @@ impl Authority {
             if !places_version(self.stream, &write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
-            let is_deferred = write.decision.as_ref().is_some_and(rtdb_tx::replay::RecordedDecision::is_deferred);
+            let is_deferred = write.decision.as_ref().is_some_and(crate::speculation::HeadDecision::is_deferred);
             let has_tx_batch = write.decision.is_some() || write.entry.sections.section(TxBatch::NAME).is_some();
             if has_tx_batch
                 && (write.decision.is_some()

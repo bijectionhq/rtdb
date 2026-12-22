@@ -23,6 +23,8 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             ("the writer's last decision is the queue's, over the durable cut",
              "self.in_flight.last_decided(self.durable.cut())", "self.durable.cut()"),
+            ("a candidate queues the batch, the cut and the metadata of the decision whose record it holds",
+             "let pending = InFlight::new(cut, identity, batch, meta);", "let pending = InFlight::new(self.cut(), identity, batch, meta);"),
             ("a candidate's record leaves it only once the queue holds its entry",
              "let pending = order::stage(&mut self.in_flight, pending).map_err(|why| match why {",
              "let pending = Ok(&pending).map_err(|why| match why {"),
@@ -35,14 +37,6 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "a decision whose record no append carries is refused where its record is made, before it is staged",
             "if defers && tx.recorded_bytes(rows) <= SMALL_RECORD_BYTES {", ("if defers {",),
-        )
-        made = "let (batch, decision) = StagedBatch::from_decision(prepared)?;"
-        self.check_forbidden_replacements(
-            shell, "one place makes the record of a decision", made, (made + "\n        " + made,),
-        )
-        self.check_forbidden_replacements(
-            shell, "only a candidate of the speculative head makes the record of a decision",
-            "pub(crate) fn candidate_position(", ("use rtdb_tx::replay::StagedBatch::from_decision;\npub(crate) fn candidate_position(",),
         )
 
     def test_signed_position_cutover_mutants(self):
@@ -4155,17 +4149,10 @@ class WriterShellTests(ShellCase):
              "        self.unpublished(identity, context.frame, prepared, Some(footprint), Some(request)).map(Some)",
              ("        if kept { return self.unpublished(identity, context.frame, prepared, None, None).map(Some); }\n"
               "        self.unpublished(identity, context.frame, prepared, Some(footprint), Some(request)).map(Some)",)),
-            ("a candidate is made in one place", "    fn require_append_room(&self) -> Result<()> {",
-             ("    fn copied(&self) -> Result<UnpublishedDecision> { Ok(UnpublishedDecision { generation, predecessor, pending, footprint, decision }) }\n\n"
-              "    fn require_append_room(&self) -> Result<()> {",)),
             ("a candidate is staged only by stage_ordered", "    admission.charge(charge)?;\n    Ok(Some(candidate))",
              ("    pipeline.stage_decided(candidate)?;",)),
-            ("an append that carries a decision is made only by stage_ordered", "    admission.charge(charge)?;\n    Ok(Some(candidate))",
-             ("    Ok(Append { decision: Some(candidate), ..append })",)),
             ("one call stages a candidate", "    let decision = writer.pipeline.stage_decided(candidate)?;",
              ("    let first = writer.pipeline.stage_decided(candidate)?;\n    let decision = writer.pipeline.stage_decided(first)?;",)),
-            ("one place makes an append that carries a decision", "        decision: Some(decision),",
-             ("        decision: Some(decision),\n        kept: Append { decision: Some(other), ..kept },",)),
             ("only a wave finishes a parallel move", "    admission.charge(charge)?;\n    Ok(Some(candidate))",
              ("    pipeline.finalize_parallel_rebound(identity, frame, payload, request)",)),
             ("only the grouped decision judges a moved candidate", "fn build_repair(",

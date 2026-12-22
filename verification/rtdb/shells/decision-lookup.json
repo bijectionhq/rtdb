@@ -52,8 +52,7 @@
         "a wave member's key is in no decision in flight and no earlier member, and its receipt is untouched": "pub\\(crate\\)\\s+fn\\s+validate_preresolved_for_parallel\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+self\\.is_deciding\\(\\&identity\\)\\s+\\|\\|\\s+wave_identities\\.contains\\(\\&identity\\)\\s+\\{\\s+return\\s+None;\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+reads\\.receipts_match_only\\(request\\.anchor,\\s+namespace,\\s+request\\.key\\.as_bytes\\(\\)\\)\\s+\\{\\s+true\\s+=>\\s+\\{\\}\\s+false\\s+=>\\s+return\\s+None,\\s+\\}\\s+if\\s+!index\\.reads_disjoint_after\\(reads,\\s+resolved\\.mark\\.position,\\s+Some\\(receipt_iid\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+if\\s+!wave_footprints\\.reads_disjoint_after\\(reads,\\s+0,\\s+Some\\(receipt_iid\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
       },
       "forbid": {
-        "a candidate comes from a decision at the head or from one of the two moves": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bself\\.unpublished\\([\\s\\S]*?){4}",
-        "a candidate is made in one place": "(?:\\bOk\\(UnpublishedDecision \\{[\\s\\S]*){2}"
+        "a candidate comes from a decision at the head or from one of the two moves": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bself\\.unpublished\\([\\s\\S]*?){4}"
       }
     },
     {
@@ -68,8 +67,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "forbid": {
-        "a candidate is staged only by stage_ordered": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.stage_decided\\(",
-        "an append that carries a decision is made only by stage_ordered": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bdecision: Some\\("
+        "a candidate is staged only by stage_ordered": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.stage_decided\\("
       }
     },
     {
@@ -80,8 +78,7 @@
         "a decision's append takes the position of the candidate that was staged, with no wait between": "fn\\s+stage_ordered\\((?:(?!\\n\\}\\n|\\.await\\b|\\blet\\s+(?:mut\\s+)?(?:version|decision)\\b(?!\\s*=\\s*(?:Version\\(candidate|writer\\.pipeline\\.stage_decided)))[\\s\\S])*?SpeculationDecision::Append\\(candidate\\)\\s+=>\\s+candidate,\\s+\\};\\s+let\\s+version\\s+=\\s+Version\\(candidate\\.cut\\(\\)\\.basis\\.position\\(\\)\\);\\s+let\\s+next\\s+=\\s+writer\\.after_grant\\(stream,\\s+grant,\\s+version\\)\\?;\\s+let\\s+at\\s+=\\s+writer\\.next;(?:(?!\\n\\}\\n|\\.await\\b|\\blet\\s+(?:mut\\s+)?(?:version|decision)\\b(?!\\s*=\\s*(?:Version\\(candidate|writer\\.pipeline\\.stage_decided)))[\\s\\S])*?let\\s+decision\\s+=\\s+writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;\\s+writer\\.take_grant\\(grant,\\s+next\\);\\s+Ok\\(Planned::Append\\(Append\\s+\\{(?:(?!\\n\\}\\n|\\.await\\b|\\blet\\s+(?:mut\\s+)?(?:version|decision)\\b(?!\\s*=\\s*(?:Version\\(candidate|writer\\.pipeline\\.stage_decided)))[\\s\\S])*?version,\\s+at,(?:(?!\\n\\}\\n|\\.await\\b|\\blet\\s+(?:mut\\s+)?(?:version|decision)\\b(?!\\s*=\\s*(?:Version\\(candidate|writer\\.pipeline\\.stage_decided)))[\\s\\S])*?decision:\\s+Some\\(decision\\),"
       },
       "forbid": {
-        "one call stages a candidate": "(?:\\.stage_decided\\([\\s\\S]*){2}",
-        "one place makes an append that carries a decision": "(?:\\bdecision: Some\\([\\s\\S]*){2}"
+        "one call stages a candidate": "(?:\\.stage_decided\\([\\s\\S]*){2}"
       }
     },
     {

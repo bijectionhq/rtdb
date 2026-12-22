@@ -22,6 +22,13 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `CondemnedSeries has no second construction site in disposal` | `disposal.rs` cannot name the private field. |
 | `the Gone branch mints the database's CondemnedSeries` | `reclaim-kernel-step` binds the call with the evidence's own database. |
 
+| Prior law of `decision-lookup` and `group-commit` | What enforces it now |
+| --- | --- |
+| `one place makes the record of a decision` | An `Append` takes a `HeadDecision`, whose field is private to `writer/src/speculation/candidate.rs`. `UnpublishedDecision::of` is the one function there that makes one from a decision. |
+| `only a candidate of the speculative head makes the record of a decision` | The same: a `RecordedDecision` made elsewhere fits no append. |
+| `a candidate is made in one place` | A candidate holds a `HeadDecision`, so nothing outside that module can build one. |
+| `an append that carries a decision is made only by stage_ordered` and `one place makes an append that carries a decision` | `stage_decided` takes the candidate by value and is what gives its `HeadDecision` out. It is not `Clone`. The laws that bind the call of `stage_decided` stay. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.
