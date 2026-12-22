@@ -436,28 +436,27 @@ proof fn delayed_claim(base: Seq<u8>, claim: Seq<u8>, cancelled: Seq<u8>)
     assert(replay(wrong, 4) == Some(claim));
 }
 
-proof fn frame_after_stamp(
-    draft: Seq<u8>, staged: Seq<u8>, retry: Seq<u8>, epoch: u64,
+pub(super) proof fn frame_after_stamp(
+    draft: Seq<u8>, staged: Seq<u8>, retry: Seq<u8>,
     base: Seq<u8>, working: Seq<u8>, original: Seq<u8>,
 )
     requires
         original.len() == 16, retry.len() == 32, 0 < base.len() <= u32::MAX, 0 < working.len(),
-        draft == restore::frame(original, retry, epoch, base, working),
+        draft == restore::frame(original, retry, base, working),
         draft.take(21) == staged.take(21), draft.skip(37) == staged.skip(37), draft.len() == staged.len(),
     ensures
-        staged == restore::frame(staged.subrange(21, 37), retry, epoch, base, working),
+        staged == restore::frame(staged.subrange(21, 37), retry, base, working),
         restore::fits(staged),
         staged.subrange(37, 69) == retry,
-        super::big_endian::value(staged.skip(69)) == epoch,
         restore::original(staged) == base,
         restore::current(staged) == working,
-        base == working ==> staged.skip(81) == base,
+        base == working ==> staged.skip(73) == base,
 {
     reveal(restore::frame);
-    restore::recover(original, retry, epoch, base, working);
+    restore::recover(original, retry, base, working);
     let stamp = staged.subrange(21, 37);
-    let expected = restore::frame(stamp, retry, epoch, base, working);
-    restore::recover(stamp, retry, epoch, base, working);
+    let expected = restore::frame(stamp, retry, base, working);
+    restore::recover(stamp, retry, base, working);
     assert(expected.skip(37) =~= draft.skip(37));
     assert(expected =~= staged) by {
         assert forall|i: int| 0 <= i < staged.len() implies expected[i] == staged[i] by {
@@ -476,27 +475,27 @@ proof fn frame_after_stamp(
 /// with that exact public value in both views. All rounds reuse one
 /// retry and epoch, with no logical head change.
 #[verifier::opaque]
-spec fn cycle_image(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int) -> Seq<u8> {
+spec fn cycle_image(raw: Seq<u8>, retry: Seq<u8>, i: int) -> Seq<u8> {
     if i % 2 == 0 {
         at_age(raw, i)
     } else {
         let base = at_age(raw, i - 1);
-        let draft = restore::frame(raw.subrange(21, 37), retry, epoch, base, base);
+        let draft = restore::frame(raw.subrange(21, 37), retry, base, base);
         at_age(draft, i)
     }
 }
 
 spec fn admissible_base(raw: Seq<u8>, retry: Seq<u8>) -> bool {
     &&& 37 <= raw.len() <= u32::MAX
-    &&& 81 + raw.len() <= isize::MAX
+    &&& 73 + raw.len() <= isize::MAX
     &&& !restore::wrapped(raw)
     &&& retry.len() == 32
 }
 
-proof fn cycle_shape(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int)
+proof fn cycle_shape(raw: Seq<u8>, retry: Seq<u8>, i: int)
     requires admissible_base(raw, retry), 0 <= i <= u128::MAX - 3,
     ensures ({
-        let bytes = cycle_image(raw, retry, epoch, i);
+        let bytes = cycle_image(raw, retry, i);
         &&& bytes.len() >= 37
         &&& revision::number(bytes) == i
         &&& if i % 2 == 0 {
@@ -505,10 +504,10 @@ proof fn cycle_shape(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int)
             &&& bytes.take(21) == raw.take(21)
             &&& bytes.skip(37) == raw.skip(37)
         } else {
-            let base = cycle_image(raw, retry, epoch, i - 1);
+            let base = cycle_image(raw, retry, i - 1);
             &&& revision::number(base) + 4 <= u128::MAX
             &&& restore::fits(bytes)
-            &&& bytes == restore::frame(bytes.subrange(21, 37), retry, epoch, base, base)
+            &&& bytes == restore::frame(bytes.subrange(21, 37), retry, base, base)
             &&& restore::original(bytes) == base
             &&& restore::current(bytes) == base
         }
@@ -523,46 +522,46 @@ proof fn cycle_shape(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int)
         age_bytes(raw, i - 1);
         let base = at_age(raw, i - 1);
         let stamp = raw.subrange(21, 37);
-        let draft = restore::frame(stamp, retry, epoch, base, base);
-        restore::recover(stamp, retry, epoch, base, base);
+        let draft = restore::frame(stamp, retry, base, base);
+        restore::recover(stamp, retry, base, base);
         age_bytes(draft, i);
-        frame_after_stamp(draft, at_age(draft, i), retry, epoch, base, base, stamp);
+        frame_after_stamp(draft, at_age(draft, i), retry, base, base, stamp);
     }
 }
 
-spec fn cycles(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, rounds: int) -> History {
+spec fn cycles(raw: Seq<u8>, retry: Seq<u8>, rounds: int) -> History {
     Seq::new((2 * rounds + 1) as nat, |i: int|
-        attempt(i, if i == 0 { None } else { Some(cycle_image(raw, retry, epoch, i - 1)) },
-            cycle_image(raw, retry, epoch, i)))
+        attempt(i, if i == 0 { None } else { Some(cycle_image(raw, retry, i - 1)) },
+            cycle_image(raw, retry, i)))
 }
 
-proof fn cycle_ordinal(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int)
+proof fn cycle_ordinal(raw: Seq<u8>, retry: Seq<u8>, i: int)
     requires admissible_base(raw, retry), 0 <= i <= u128::MAX - 3,
     ensures
-        cycle_image(raw, retry, epoch, i).len() >= 37,
-        revision::number(cycle_image(raw, retry, epoch, i)) == i,
+        cycle_image(raw, retry, i).len() >= 37,
+        revision::number(cycle_image(raw, retry, i)) == i,
 {
-    cycle_shape(raw, retry, epoch, i);
+    cycle_shape(raw, retry, i);
 }
 
-proof fn cycle_slot(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, rounds: int, i: int)
+proof fn cycle_slot(raw: Seq<u8>, retry: Seq<u8>, rounds: int, i: int)
     requires
         admissible_base(raw, retry), 0 <= i <= 2 * rounds, 2 * rounds + 3 <= u128::MAX,
     ensures ({
-        let h = cycles(raw, retry, epoch, rounds);
+        let h = cycles(raw, retry, rounds);
         &&& issued(h, i)
         &&& won(h, i)
-        &&& replay(h, i + 1) == Some(cycle_image(raw, retry, epoch, i))
+        &&& replay(h, i + 1) == Some(cycle_image(raw, retry, i))
     }),
     decreases i,
 {
-    let h = cycles(raw, retry, epoch, rounds);
-    cycle_ordinal(raw, retry, epoch, i);
+    let h = cycles(raw, retry, rounds);
+    cycle_ordinal(raw, retry, i);
     if i > 0 {
-        cycle_slot(raw, retry, epoch, rounds, i - 1);
-        cycle_ordinal(raw, retry, epoch, i - 1);
+        cycle_slot(raw, retry, rounds, i - 1);
+        cycle_ordinal(raw, retry, i - 1);
     }
-    let bytes = cycle_image(raw, retry, epoch, i);
+    let bytes = cycle_image(raw, retry, i);
     assert(0 <= i < h.len());
     assert(h[i] == attempt(i, replay(h, i), bytes));
     assert(offered(replay(h, i), bytes));
@@ -571,13 +570,13 @@ proof fn cycle_slot(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, rounds: int, i: in
 
 /// A complete history from birth, without assuming that a cancellation
 /// or repeated claim was reachable.
-proof fn cycle_history(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, rounds: int)
+proof fn cycle_history(raw: Seq<u8>, retry: Seq<u8>, rounds: int)
     requires admissible_base(raw, retry), 0 <= rounds, 2 * rounds + 3 <= u128::MAX,
-    ensures well_formed(cycles(raw, retry, epoch, rounds)),
+    ensures well_formed(cycles(raw, retry, rounds)),
 {
-    let h = cycles(raw, retry, epoch, rounds);
+    let h = cycles(raw, retry, rounds);
     assert forall |i: int| 0 <= i < h.len() implies #[trigger] issued(h, i) by {
-        cycle_slot(raw, retry, epoch, rounds, i);
+        cycle_slot(raw, retry, rounds, i);
     }
 }
 
@@ -597,30 +596,32 @@ proof fn repeated_delivery(h: History, at: int)
     no_crossing(delayed, at, h.len() as int);
 }
 
-proof fn public_shape(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, k: int)
+proof fn public_shape(raw: Seq<u8>, retry: Seq<u8>, k: int)
     requires admissible_base(raw, retry), 0 <= k, 2 * k + 3 <= u128::MAX,
     ensures ({
-        let base = cycle_image(raw, retry, epoch, 2 * k);
+        let base = cycle_image(raw, retry, 2 * k);
         &&& admissible_base(base, retry)
         &&& base.take(21) == raw.take(21)
         &&& base.skip(37) == raw.skip(37)
+        &&& restore::prior(base) == restore::prior(raw)
         &&& revision::number(base) == 2 * k
     }),
 {
-    cycle_shape(raw, retry, epoch, 2 * k);
+    cycle_shape(raw, retry, 2 * k);
+    reveal(super::evidence::encoded_epoch);
     assert((2 * k) % 2 == 0);
 }
 
 /// One request, applied immediately or delivered again after any
 /// positive number of round trips. Both deliveries use the same
 /// comparison and a provider willing to apply it on exact equality.
-proof fn public_probe(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int, j: int)
+proof fn public_probe(raw: Seq<u8>, retry: Seq<u8>, i: int, j: int)
     requires admissible_base(raw, retry), 0 <= i < j, 2 * j + 3 <= u128::MAX,
     ensures ({
-        let h = cycles(raw, retry, epoch, j);
+        let h = cycles(raw, retry, j);
         let q = h[2 * i + 1];
-        let first = cycle_image(raw, retry, epoch, 2 * i);
-        let later = cycle_image(raw, retry, epoch, 2 * j);
+        let first = cycle_image(raw, retry, 2 * i);
+        let later = cycle_image(raw, retry, 2 * j);
         &&& first.take(21) == later.take(21)
         &&& first.skip(37) == later.skip(37)
         &&& well_formed(h.push(q))
@@ -628,14 +629,14 @@ proof fn public_probe(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int, j: int)
         &&& !applied(Some(later), q)
     }),
 {
-    let h = cycles(raw, retry, epoch, j);
+    let h = cycles(raw, retry, j);
     let at = 2 * i + 1;
-    cycle_history(raw, retry, epoch, j);
-    public_shape(raw, retry, epoch, i);
-    public_shape(raw, retry, epoch, j);
-    cycle_slot(raw, retry, epoch, j, 2 * i);
-    cycle_slot(raw, retry, epoch, j, at);
-    cycle_slot(raw, retry, epoch, j, 2 * j);
+    cycle_history(raw, retry, j);
+    public_shape(raw, retry, i);
+    public_shape(raw, retry, j);
+    cycle_slot(raw, retry, j, 2 * i);
+    cycle_slot(raw, retry, j, at);
+    cycle_slot(raw, retry, j, 2 * j);
     assert(h.len() == 2 * j + 1);
     repeated_delivery(h, at);
 }
@@ -644,44 +645,44 @@ proof fn public_probe(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int, j: int)
 /// request. A representation may store its answer in the provider's
 /// tag, the register, or both.
 spec fn exact_probe<T>(
-    raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int, j: int,
+    raw: Seq<u8>, retry: Seq<u8>, i: int, j: int,
     project: spec_fn(Seq<u8>) -> T, answer: spec_fn(T, Option<Write>) -> bool,
 ) -> bool {
-    let q = cycles(raw, retry, epoch, j)[2 * i + 1];
-    let x = cycle_image(raw, retry, epoch, 2 * i);
-    let y = cycle_image(raw, retry, epoch, 2 * j);
+    let q = cycles(raw, retry, j)[2 * i + 1];
+    let x = cycle_image(raw, retry, 2 * i);
+    let y = cycle_image(raw, retry, 2 * j);
     &&& answer(project(x), q) == applied(Some(x), q)
     &&& answer(project(y), q) == applied(Some(y), q)
 }
 
 spec fn public_states<T>(
-    raw: Seq<u8>, retry: Seq<u8>, epoch: u64, rounds: int, project: spec_fn(Seq<u8>) -> T,
+    raw: Seq<u8>, retry: Seq<u8>, rounds: int, project: spec_fn(Seq<u8>) -> T,
 ) -> Set<T> {
-    vstd::set_lib::set_int_range(0, rounds + 1).map(|k: int| project(cycle_image(raw, retry, epoch, 2 * k)))
+    vstd::set_lib::set_int_range(0, rounds + 1).map(|k: int| project(cycle_image(raw, retry, 2 * k)))
 }
 
 proof fn public_count<T>(
-    raw: Seq<u8>, retry: Seq<u8>, epoch: u64, rounds: int,
+    raw: Seq<u8>, retry: Seq<u8>, rounds: int,
     project: spec_fn(Seq<u8>) -> T, answer: spec_fn(T, Option<Write>) -> bool,
 )
     requires
         admissible_base(raw, retry), 0 <= rounds, 2 * rounds + 3 <= u128::MAX,
         forall |i: int, j: int| 0 <= i < j <= rounds ==>
-            #[trigger] exact_probe(raw, retry, epoch, i, j, project, answer),
-    ensures public_states(raw, retry, epoch, rounds, project).len() == rounds + 1,
+            #[trigger] exact_probe(raw, retry, i, j, project, answer),
+    ensures public_states(raw, retry, rounds, project).len() == rounds + 1,
 {
     let domain = vstd::set_lib::set_int_range(0, rounds + 1);
-    let f = |k: int| project(cycle_image(raw, retry, epoch, 2 * k));
+    let f = |k: int| project(cycle_image(raw, retry, 2 * k));
     vstd::set_lib::lemma_int_range(0, rounds + 1);
     assert forall |a: int, b: int| domain.to_iset().contains(a) && domain.to_iset().contains(b)
         && #[trigger] f(a) == #[trigger] f(b) implies a == b by {
         assert(domain.contains(a) && domain.contains(b));
         if a < b {
-            public_probe(raw, retry, epoch, a, b);
-            assert(exact_probe(raw, retry, epoch, a, b, project, answer));
+            public_probe(raw, retry, a, b);
+            assert(exact_probe(raw, retry, a, b, project, answer));
         } else if b < a {
-            public_probe(raw, retry, epoch, b, a);
-            assert(exact_probe(raw, retry, epoch, b, a, project, answer));
+            public_probe(raw, retry, b, a);
+            assert(exact_probe(raw, retry, b, a, project, answer));
         }
     }
     assert(domain.injective_on(f));
@@ -696,61 +697,63 @@ spec fn ordinal_probe(k: int, q: Option<Write>) -> bool {
 /// With a four-comparison admission rule, there are exactly
 /// 2^127 - 1 public states in this language, counting the birth.
 /// Dividing the revision by two attains the lower bound here.
-proof fn returning_states(raw: Seq<u8>, retry: Seq<u8>, epoch: u64)
+proof fn returning_states(raw: Seq<u8>, retry: Seq<u8>)
     requires admissible_base(raw, retry),
     ensures ({
         let last = i128::MAX as int - 1;
         let rank = |bytes: Seq<u8>| revision::number(bytes) / 2;
         let decide = |k: int, q: Option<Write>| ordinal_probe(k, q);
         &&& 2 * last + 3 == u128::MAX
-        &&& well_formed(cycles(raw, retry, epoch, last))
+        &&& well_formed(cycles(raw, retry, last))
         &&& forall |k: int| 0 <= k <= last ==>
-            #[trigger] rank(cycle_image(raw, retry, epoch, 2 * k)) == k
+            #[trigger] rank(cycle_image(raw, retry, 2 * k)) == k
+                && restore::prior(cycle_image(raw, retry, 2 * k)) == restore::prior(raw)
         &&& forall |i: int, j: int| 0 <= i < j <= last ==>
-            #[trigger] exact_probe(raw, retry, epoch, i, j, rank, decide)
-        &&& public_states(raw, retry, epoch, last, rank).len() == i128::MAX
+            #[trigger] exact_probe(raw, retry, i, j, rank, decide)
+        &&& public_states(raw, retry, last, rank).len() == i128::MAX
     }),
 {
     let last = i128::MAX as int - 1;
     let rank = |bytes: Seq<u8>| revision::number(bytes) / 2;
     let decide = |k: int, q: Option<Write>| ordinal_probe(k, q);
-    cycle_history(raw, retry, epoch, last);
+    cycle_history(raw, retry, last);
     assert forall |k: int| 0 <= k <= last implies
-        #[trigger] rank(cycle_image(raw, retry, epoch, 2 * k)) == k by {
-        cycle_ordinal(raw, retry, epoch, 2 * k);
+        #[trigger] rank(cycle_image(raw, retry, 2 * k)) == k
+            && restore::prior(cycle_image(raw, retry, 2 * k)) == restore::prior(raw) by {
+        public_shape(raw, retry, k);
     }
     assert forall |i: int, j: int| 0 <= i < j <= last implies
-        #[trigger] exact_probe(raw, retry, epoch, i, j, rank, decide) by {
-        public_probe(raw, retry, epoch, i, j);
-        let x = cycle_image(raw, retry, epoch, 2 * i);
-        let y = cycle_image(raw, retry, epoch, 2 * j);
-        let q = cycles(raw, retry, epoch, j)[2 * i + 1];
-        cycle_ordinal(raw, retry, epoch, 2 * i);
-        cycle_ordinal(raw, retry, epoch, 2 * j);
+        #[trigger] exact_probe(raw, retry, i, j, rank, decide) by {
+        public_probe(raw, retry, i, j);
+        let x = cycle_image(raw, retry, 2 * i);
+        let y = cycle_image(raw, retry, 2 * j);
+        let q = cycles(raw, retry, j)[2 * i + 1];
+        cycle_ordinal(raw, retry, 2 * i);
+        cycle_ordinal(raw, retry, 2 * j);
         assert(rank(x) == i && rank(y) == j);
         assert(applied(Some(x), q));
         assert(decide(i, q));
         assert(!decide(j, q));
     }
-    public_count(raw, retry, epoch, last, rank, decide);
+    public_count(raw, retry, last, rank, decide);
 }
 
 /// The cancellation path in isolation costs two revisions. Admission
 /// also has to budget for success. All public fields except the
 /// physical generation survive a cancellation.
-fn claim_round(base: &[u8], retry: [u8; 32], epoch: u64) -> (out: (Vec<u8>, Vec<u8>))
+fn claim_round(base: &[u8], retry: [u8; 32]) -> (out: (Vec<u8>, Vec<u8>))
     requires
-        37 <= base@.len() <= u32::MAX, 81 + base@.len() <= isize::MAX,
+        37 <= base@.len() <= u32::MAX, 73 + base@.len() <= isize::MAX,
         !restore::wrapped(base@), revision::number(base@) + 2 <= u128::MAX,
     ensures
         offered(Some(base@), out.0@), offered(Some(out.0@), out.1@),
-        out.0@ == restore::frame(out.0@.subrange(21, 37), retry@, epoch, base@, base@),
-        out.0@.len() == 81 + base@.len(), out.0@.skip(81) == base@,
+        out.0@ == restore::frame(out.0@.subrange(21, 37), retry@, base@, base@),
+        out.0@.len() == 73 + base@.len(), out.0@.skip(73) == base@,
         out.1@.len() == base@.len(), !restore::wrapped(out.1@),
         out.1@.take(21) == base@.take(21), out.1@.skip(37) == base@.skip(37),
         revision::number(out.1@) == revision::number(base@) + 2,
 {
-    let pending = restore::PendingRestore { retry, predecessor_epoch: epoch, base, working: base };
+    let pending = restore::PendingRestore { retry, base, working: base };
     let empty = [0u8; 16];
     let Some(mut staged) = restore::encode(empty, &pending) else {
         assert(false); return (Vec::new(), Vec::new());
@@ -758,13 +761,13 @@ fn claim_round(base: &[u8], retry: [u8; 32], epoch: u64) -> (out: (Vec<u8>, Vec<
     let ghost draft = staged@;
     let Ok(()) = revision::stamp(Some(base), &mut staged) else { assert(false); return (staged, Vec::new()); };
     proof {
-        frame_after_stamp(draft, staged@, retry@, epoch, base@, base@, empty@);
-        assert(staged@.skip(81) == base@);
+        frame_after_stamp(draft, staged@, retry@, base@, base@, empty@);
+        assert(staged@.skip(73) == base@);
     }
     let Some(current) = restore::decode(&staged) else { assert(false); return (staged, Vec::new()); };
     assert(current.base@ == current.working@);
     assert(current.retry@ == retry@);
-    assert(current.predecessor_epoch == epoch);
+    assert(current.base@ == base@);
     let Some(untouched) = restore::unstarted(&staged) else { assert(false); return (staged, Vec::new()); };
     let mut released = Vec::new();
     released.extend_from_slice(untouched);
@@ -799,19 +802,19 @@ proof fn same_stamp(x: Seq<u8>, y: Seq<u8>)
     stamp_exact(y);
 }
 
-proof fn unique_claim(x: Seq<u8>, y: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>)
+proof fn unique_claim(x: Seq<u8>, y: Seq<u8>, retry: Seq<u8>, base: Seq<u8>)
     requires
         x.len() >= 37, y.len() >= 37, revision::number(x) == revision::number(y),
         retry.len() == 32, 0 < base.len() <= u32::MAX,
-        x == restore::frame(x.subrange(21, 37), retry, epoch, base, base),
-        y == restore::frame(y.subrange(21, 37), retry, epoch, base, base),
+        x == restore::frame(x.subrange(21, 37), retry, base, base),
+        y == restore::frame(y.subrange(21, 37), retry, base, base),
     ensures x == y,
 {
     reveal(restore::frame);
     let a = x.subrange(21, 37);
     let b = y.subrange(21, 37);
-    restore::recover(a, retry, epoch, base, base);
-    restore::recover(b, retry, epoch, base, base);
+    restore::recover(a, retry, base, base);
+    restore::recover(b, retry, base, base);
     assert(x.take(21) =~= y.take(21));
     assert(x.skip(37) =~= y.skip(37));
     same_stamp(x, y);
@@ -821,35 +824,35 @@ proof fn unique_claim(x: Seq<u8>, y: Seq<u8>, retry: Seq<u8>, epoch: u64, base: 
 /// cancellation on any even entry yields precisely the next two
 /// entries. The final public entry has no further claim.
 fn cycle_round(
-    base: &[u8], retry: [u8; 32], epoch: u64, version: u64, through: u64,
+    base: &[u8], retry: [u8; 32], version: u64, through: u64,
     Ghost(raw): Ghost<Seq<u8>>, Ghost(k): Ghost<int>,
 ) -> (out: Option<(Vec<u8>, Vec<u8>)>)
     requires
         admissible_base(raw, retry@), 0 <= k, 2 * k + 3 <= u128::MAX,
-        base@ == cycle_image(raw, retry@, epoch, 2 * k),
-        0 < epoch <= version, version + 2 <= u64::MAX, through + 1 < u64::MAX,
+        base@ == cycle_image(raw, retry@, 2 * k),
+        0 < restore::prior(raw) <= version, version + 2 <= u64::MAX, through + 1 < u64::MAX,
     ensures
         out is Some <==> 2 * (k + 1) + 3 <= u128::MAX,
         out matches Some((claimed, released)) ==> {
-            &&& claimed@ == cycle_image(raw, retry@, epoch, 2 * k + 1)
-            &&& released@ == cycle_image(raw, retry@, epoch, 2 * k + 2)
+            &&& claimed@ == cycle_image(raw, retry@, 2 * k + 1)
+            &&& released@ == cycle_image(raw, retry@, 2 * k + 2)
         },
 {
     proof {
-        public_shape(raw, retry@, epoch, k);
+        public_shape(raw, retry@, k);
     }
     if !restore::claim_room(base, version, through) { return None; }
-    let (claimed, released) = claim_round(base, retry, epoch);
+    let (claimed, released) = claim_round(base, retry);
     proof {
         assert(2 * k + 5 <= u128::MAX);
-        let x = cycle_image(raw, retry@, epoch, 2 * k + 1);
-        let y = cycle_image(raw, retry@, epoch, 2 * k + 2);
-        cycle_shape(raw, retry@, epoch, 2 * k + 1);
-        public_shape(raw, retry@, epoch, k + 1);
-        assert(y == cycle_image(raw, retry@, epoch, 2 * (k + 1)));
+        let x = cycle_image(raw, retry@, 2 * k + 1);
+        let y = cycle_image(raw, retry@, 2 * k + 2);
+        cycle_shape(raw, retry@, 2 * k + 1);
+        public_shape(raw, retry@, k + 1);
+        assert(y == cycle_image(raw, retry@, 2 * (k + 1)));
         assert((2 * k + 1) % 2 == 1);
-        assert(x == restore::frame(x.subrange(21, 37), retry@, epoch, base@, base@));
-        unique_claim(x, claimed@, retry@, epoch, base@);
+        assert(x == restore::frame(x.subrange(21, 37), retry@, base@, base@));
+        unique_claim(x, claimed@, retry@, base@);
         same_stamp(y, released@);
     }
     Some((claimed, released))
@@ -857,9 +860,9 @@ fn cycle_round(
 
 /// Exercise the production encoders, revision update, pending reader
 /// and exact base copy for every well-sized public object and turn.
-fn claim_and_cancel(base: &[u8], retry: [u8; 32], epoch: u64) -> (released: Vec<u8>)
+fn claim_and_cancel(base: &[u8], retry: [u8; 32]) -> (released: Vec<u8>)
     requires
-        37 <= base@.len() <= u32::MAX, 81 + base@.len() <= isize::MAX,
+        37 <= base@.len() <= u32::MAX, 73 + base@.len() <= isize::MAX,
         !restore::wrapped(base@),
     ensures
         !restore::wrapped(released@),
@@ -871,8 +874,8 @@ fn claim_and_cancel(base: &[u8], retry: [u8; 32], epoch: u64) -> (released: Vec<
     assert(initial@ =~= base@);
     let Ok(()) = revision::stamp(None, &mut initial) else { assert(false); return initial; };
     proof { restore::same_prefix(base@, initial@); }
-    let (staged, released) = claim_round(&initial, retry, epoch);
-    let (again, rebound) = claim_round(&released, retry, epoch);
+    let (staged, released) = claim_round(&initial, retry);
+    let (again, rebound) = claim_round(&released, retry);
     proof {
         delayed_claim(initial@, staged@, released@);
         delayed_release(initial@, staged@, released@, again@, rebound@);
@@ -920,18 +923,18 @@ proof fn delayed_release(
 
 /// The opaque provider input has exactly the retry, predecessor epoch
 /// and physical generation read from the immutable base.
-proof fn binding(held: restore::PendingRestore<'_>, input: Seq<u8>)
-    requires held.base@.len() >= 37, restore::matches_turn(held, input),
+pub(super) proof fn binding(held: restore::PendingRestore<'_>, input: Seq<u8>)
+    requires restore::matches_turn(held, input),
     ensures
         input.len() == 56,
         input.take(32) == held.retry@,
-        big_endian::value(input.skip(32)) == held.predecessor_epoch,
+        big_endian::value(input.skip(32)) == restore::prior(held.base@),
         revision::ordinal(big_endian::value(input.skip(40)), big_endian::value(input.skip(48)))
             == revision::number(held.base@),
 {
-    big_endian::value_bytes(held.predecessor_epoch);
+    reveal(super::evidence::encoded_epoch);
     assert(input.take(32) =~= held.retry@);
-    assert(input.skip(32).take(8) =~= big_endian::bytes(held.predecessor_epoch));
+    assert(input.skip(32).take(8) =~= held.base@.skip(37).take(8));
     assert(input.skip(40).take(8) =~= held.base@.skip(21).take(8));
     assert(input.skip(48).take(8) =~= held.base@.skip(29).take(8));
 }
@@ -941,31 +944,42 @@ proof fn binding(held: restore::PendingRestore<'_>, input: Seq<u8>)
 /// was acquired. No request crossing a release can use the new claim.
 fn reservation<I>(
     first: &restore::PendingRestore<'_>, later: &restore::PendingRestore<'_>,
-    Ghost(project): Ghost<spec_fn(Seq<u8>) -> I>,
+    Ghost(project): Ghost<spec_fn(Seq<u8>, Seq<u8>) -> I>,
     Ghost(answer): Ghost<spec_fn(I, Seq<u8>) -> bool>,
 ) -> (out: (bool, bool))
     requires
-        first.base@.len() >= 37, later.base@.len() >= 37,
-        first.retry@ == later.retry@, first.predecessor_epoch == later.predecessor_epoch,
+        restore::prior(first.base@) > 0, later.base@.len() >= 45,
     ensures
         out.0,
-        out.1 <==> first.base@.subrange(21, 37) == later.base@.subrange(21, 37),
+        out.1 <==> first.retry@ == later.retry@ && first.base@.subrange(21, 45) == later.base@.subrange(21, 45),
         revision::number(first.base@) != revision::number(later.base@) ==> !out.1,
         ({
-            let request = restore::ticket(first.retry@, first.predecessor_epoch, first.base@);
-            answer(project(first.base@), request) == out.0 && answer(project(later.base@), request) == out.1
+            let request = restore::ticket(first.retry@, first.base@);
+            answer(project(first.retry@, first.base@), request) == out.0
+                && answer(project(later.retry@, later.base@), request) == out.1
                 && !out.1
-        }) ==> project(first.base@) != project(later.base@),
+        }) ==> project(first.retry@, first.base@) != project(later.retry@, later.base@),
 {
     let Some(input) = restore::issue(first) else { assert(false); return (false, false); };
     let before = restore::owns(Some(first), Some(&input), true);
     let after = restore::owns(Some(later), Some(&input), true);
     proof {
         binding(*first, input@);
+        reveal(super::evidence::encoded_epoch);
+        if first.base@.subrange(21, 45) == later.base@.subrange(21, 45) {
+            assert(first.base@.subrange(21, 37) =~= later.base@.subrange(21, 37));
+            let identity = first.base@.subrange(21, 45);
+            assert(identity.skip(16) =~= first.base@.subrange(37, 45));
+            assert(identity.skip(16) =~= later.base@.subrange(37, 45));
+            assert(first.base@.skip(37).take(8) =~= later.base@.skip(37).take(8));
+        }
         if after {
             binding(*later, input@);
             assert(input@.skip(40) =~= first.base@.subrange(21, 37));
             assert(input@.skip(40) =~= later.base@.subrange(21, 37));
+            assert(input@.subrange(32, 40) =~= first.base@.subrange(37, 45));
+            assert(input@.subrange(32, 40) =~= later.base@.subrange(37, 45));
+            assert(first.base@.subrange(21, 45) =~= later.base@.subrange(21, 45));
         }
     }
     (before, after)
@@ -998,14 +1012,14 @@ fn untouched(write: [u8; 16], pending: &restore::PendingRestore<'_>) -> (out: Op
     ensures
         out is Some <==> 0 < pending.base@.len() <= u32::MAX
             && pending.working@.len() > 0
-            && 81 + pending.base@.len()
+            && 73 + pending.base@.len()
                 + (if pending.working@ == pending.base@ { 0int } else { pending.working@.len() as int })
                 <= isize::MAX,
         out matches Some(allowed) ==> allowed == (pending.base@ == pending.working@),
 {
     let stored = restore::encode(write, pending)?;
     proof {
-        restore::recover(write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@);
+        restore::recover(write@, pending.retry@, pending.base@, pending.working@);
     }
     let base = restore::unstarted(&stored);
     if let Some(selected) = base {
@@ -1024,10 +1038,10 @@ fn retry_refusal<I>(
 ) -> (out: Option<(bool, bool, bool)>)
     requires
         0 < at,
-        37 <= pending.base@.len() <= u32::MAX,
+        restore::prior(pending.base@) > 0, pending.base@.len() <= u32::MAX,
         pending.working@.len() > 0,
         pending.base@ != pending.working@,
-        81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        73 + pending.base@.len() + pending.working@.len() <= isize::MAX,
     ensures
         out == Some((false, true, false)),
         out matches Some((_, empty, landed))

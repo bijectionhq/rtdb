@@ -130,15 +130,15 @@ impl PendingRestore<'_> {
     }
 
     fn heads(&self, db: &DbRef) -> ReadResult<(Versioned<Head>, Versioned<Head>)> {
-        let base = self.base(db).ok_or(Refusal::Corrupted)?;
+        let (base, _) = self.base(db).ok_or(Refusal::Corrupted)?;
         let (working, ..) = decode(self.working).filter(|(head, ..)| head.db == *db).ok_or(Refusal::Corrupted)?;
         Ok((base.into(), working.into()))
     }
 
-    fn base(&self, db: &DbRef) -> Option<HeadRecord> {
-        let (head, _, _, _, _) = decode(self.base)?;
-        restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), self.predecessor_epoch, head.version.0)
-            .then_some(head)
+    fn base(&self, db: &DbRef) -> Option<(HeadRecord, u64)> {
+        let (head, epoch, ..) = decode(self.base)?;
+        restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), epoch, head.version.0)
+            .then_some((head, epoch))
     }
 }
 
@@ -947,7 +947,7 @@ impl ScopedHeadRegisters {
         let Some((stored, tag)) = self.store.get(&key).await.map_err(read_error)? else { return Ok(None) };
         if !restore::marked(&stored) { return Ok(None); }
         let pending = restore::decode(&stored).ok_or(Refusal::Corrupted)?;
-        if (pending.retry, pending.predecessor_epoch) != (retry, predecessor_epoch) { return Ok(None); }
+        if !restore::resumes(&pending, &retry, predecessor_epoch) { return Ok(None); }
         let (base, working) = pending.heads(db)?;
         Ok(Some((base, working, RestoreClaim { registers: self, key, stored, tag })))
     }
@@ -961,7 +961,7 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
             if let Some(pending) = restore::decode(&bytes) {
-                if (pending.retry, pending.predecessor_epoch) != (retry, predecessor_epoch) { return Err(Refusal::Busy); }
+                if !restore::resumes(&pending, &retry, predecessor_epoch) { return Err(Refusal::Busy); }
                 let (base, working) = pending.heads(db)?;
                 HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
                 return Ok((base, working, RestoreClaim { registers: self, key, stored: bytes, tag }));
@@ -973,7 +973,7 @@ impl ScopedHeadRegisters {
             }
             HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
             if !restore::claim_room(&bytes, base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }
-            let staged = PendingRestore { retry, predecessor_epoch, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
+            let staged = PendingRestore { retry, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
             match self.write_head(&key, &bytes, tag, staged).await {
                 Ok((stored, tag)) => return Ok((base.clone().into(), base.into(), RestoreClaim { registers: self, key, stored, tag })),
                 Err(RegisterError::Lost) => continue,
@@ -1034,7 +1034,7 @@ impl ScopedHeadRegisters {
             .ok_or_else(|| crate::log_error(Refusal::NotFound))?;
         if !restore::marked(&bytes) { return Err(busy()); }
         let pending = restore::decode(&bytes).ok_or_else(corrupt)?;
-        let base = pending.base(db).ok_or_else(corrupt)?;
+        let (base, predecessor_epoch) = pending.base(db).ok_or_else(corrupt)?;
         let (working, writer, cut, raw, last_seal) = decode(pending.working).ok_or_else(corrupt)?;
         if !restore::owns(Some(&pending), Some(&turn.input), working.db == *db)
             || pending.retry != retry || working.version != expected.version || working.db.pool != expected.pool
@@ -1056,7 +1056,7 @@ impl ScopedHeadRegisters {
             None
         };
         let epoch = restore::serving_epoch(
-            parked(base.version, before), parked(working.version, after), pending.predecessor_epoch, writer,
+            parked(base.version, before), parked(working.version, after), predecessor_epoch, writer,
             last_seal.0, batch,
         ).ok_or_else(corrupt)?;
         let prior = split_birth(pending.working).ok_or_else(corrupt)?.0;
@@ -1139,8 +1139,8 @@ fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, 
     let head = &observed.0;
     match view {
         HeadView::RestoreBasis(db) => {
-            if let Some(pending) = private
-                && !restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), pending.predecessor_epoch, head.version.0)
+            if private.is_some()
+                && !restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), observed.1, head.version.0)
             {
                 return Err(malformed());
             }
@@ -1169,7 +1169,7 @@ fn private_seal<'a>(
     prior: &'a [u8], current: &HeadRecord, epoch: u64, envelope: &SealEnvelope, proposed: Option<&HeadRecord>,
 ) -> Result<(PendingRestore<'a>, HeadRecord, u64), RegisterError> {
     let pending = restore::decode(prior).ok_or(RegisterError::Busy)?;
-    let base = pending.base(&current.db).ok_or_else(malformed)?;
+    let (base, _) = pending.base(&current.db).ok_or_else(malformed)?;
     let Head::Cold(image) = &base.head else { return Err(malformed()); };
     let original = parked(base.version, image);
     let hot = match &current.head {
@@ -2131,26 +2131,25 @@ mod tests {
     #[test]
     fn private_headers_preserve_both_views_and_reject_truncated_or_overstated_bases() {
         let pending = PendingRestore {
-            retry: [7; 32], predecessor_epoch: 0x0102_0304_0506_0708, base: b"original", working: b"working",
+            retry: [7; 32], base: b"original", working: b"working",
         };
         let mut bytes = restore::encode([9; HEADER_SIZE], &pending).unwrap();
-        assert_eq!(&bytes[..21], b"rtdb/head-pending/v1\x01");
+        assert_eq!(&bytes[..21], b"rtdb/head-pending/v2\x01");
         assert_eq!(&bytes[21..37], &[9; 16]);
         assert_eq!(&bytes[37..69], &[7; 32]);
-        assert_eq!(&bytes[69..77], &pending.predecessor_epoch.to_be_bytes());
-        assert_eq!(&bytes[77..81], &8u32.to_be_bytes());
+        assert_eq!(&bytes[69..73], &8u32.to_be_bytes());
         let (base, selected) = restore::select(&bytes, true).unwrap();
         assert_eq!(base, pending.base);
         assert_eq!(selected.as_ref(), Some(&pending));
         let (working, selected) = restore::select(&bytes, false).unwrap();
         assert_eq!(working, pending.working);
         assert_eq!(selected.as_ref(), Some(&pending));
-        for len in 20..=81 + pending.base.len() {
+        for len in 20..=73 + pending.base.len() {
             assert_eq!(restore::select(&bytes[..len], false), None);
             assert_eq!(restore::select(&bytes[..len], true), None);
             assert_eq!(restore::unstarted(&bytes[..len]), None);
         }
-        bytes[77..81].copy_from_slice(&u32::MAX.to_be_bytes());
+        bytes[69..73].copy_from_slice(&u32::MAX.to_be_bytes());
         assert_eq!(restore::select(&bytes, true), None);
         assert!(restore::marked(&bytes));
     }
@@ -2158,11 +2157,11 @@ mod tests {
     #[test]
     fn an_unedited_claim_keeps_one_copy_and_a_malformed_edit_can_never_open_as_that_claim() {
         let pending = PendingRestore {
-            retry: [7; 32], predecessor_epoch: 2, base: b"original", working: b"original",
+            retry: [7; 32], base: b"original", working: b"original",
         };
         let mut bytes = restore::encode([9; HEADER_SIZE], &pending).unwrap();
-        assert_eq!(&bytes[..21], b"rtdb/head-pending/v1\0");
-        assert_eq!(&bytes[81..], pending.base);
+        assert_eq!(&bytes[..21], b"rtdb/head-pending/v2\0");
+        assert_eq!(&bytes[73..], pending.base);
         assert_eq!(restore::decode(&bytes).as_ref(), Some(&pending));
         assert_eq!(restore::unstarted(&bytes), Some(pending.base));
         for len in 20..bytes.len() {
@@ -2184,7 +2183,7 @@ mod tests {
     #[test]
     fn scoped_revisions_cross_the_low_word_without_wraparound() {
         let mut before = encode_with_birth(1, RecordedCut::default(), b"head", BirthEvidence::default(), HeadVersion(1)).unwrap().to_vec();
-        let pending = PendingRestore { retry: [0; 32], predecessor_epoch: 1, base: &before, working: &before };
+        let pending = PendingRestore { retry: [0; 32], base: &before, working: &before };
         let mut staged = pending.encode().unwrap().to_vec();
         let original = staged.clone();
         let field = PREFIX..PREFIX + HEADER_SIZE;
@@ -2913,7 +2912,7 @@ mod tests {
         legacy.extend_from_slice(&current[PREFIX + HEADER_SIZE..]);
         assert!(decode_head_record(&legacy).is_none());
 
-        let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
+        let pending = PendingRestore { retry: [4; 32], base: &current, working: &current }.encode().unwrap();
         let mut legacy = b"rtdb/head-restore/v7\0".to_vec();
         legacy.extend_from_slice(&pending[PREFIX..PREFIX + HEADER_SIZE]);
         legacy.extend_from_slice(&[0u8; 24]);
@@ -2934,7 +2933,7 @@ mod tests {
         legacy.extend_from_slice(&current[PREFIX + HEADER_SIZE..]);
         assert_eq!(decode_head_record(&legacy), None);
 
-        let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
+        let pending = PendingRestore { retry: [4; 32], base: &current, working: &current }.encode().unwrap();
         let mut legacy = b"rtdb/head-restore/v4\0".to_vec();
         legacy.extend_from_slice(&pending[PREFIX..PREFIX + 16]);
         legacy.extend_from_slice(&pending[PREFIX + HEADER_SIZE..]);
@@ -2969,7 +2968,7 @@ mod tests {
         assert_eq!(decode_head_record(&current), Some(record));
         assert_eq!(decode_head_record(&legacy), None);
 
-        let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
+        let pending = PendingRestore { retry: [4; 32], base: &current, working: &current }.encode().unwrap();
         let mut legacy_restore = b"rtdb/head-restore/v6\0".to_vec();
         legacy_restore.extend_from_slice(&pending[PREFIX..]);
         assert!(restore::decode(&legacy_restore).is_none());
@@ -3096,21 +3095,24 @@ mod tests {
         let registers = ScopedHeadRegisters::new(store.clone());
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
-            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(7), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
-        let current = encode(1, RecordedCut::default(), &record.bytes());
-        let pending = PendingRestore { retry: [9; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
+        let current = encode(5, RecordedCut::default(), &record.bytes());
+        let pending = PendingRestore { retry: [9; 32], base: &current, working: &current }.encode().unwrap();
         store.put_if(&head_key(&db), pending, Condition::Absent).await.unwrap();
 
-        let (_, _, claim) = registers.restore_state(&db, [9; 32], 1).await.unwrap().unwrap();
+        assert!(registers.restore_state(&db, [9; 32], 6).await.unwrap().is_none());
+        let (_, _, claim) = registers.restore_state(&db, [9; 32], 5).await.unwrap().unwrap();
         let turn = claim.turn(&registers, &db).unwrap();
+        assert_eq!(&turn.input[32..40], &5u64.to_be_bytes());
+        assert_eq!(&turn.input[40..], &current[21..37]);
         let mut input = turn.input.to_vec();
         input[0] ^= 1;
         let wrong = RestoreTurn { db: db.clone(), input: input.into() };
         assert_eq!(registers.read(&db, None).await, Err(Refusal::Busy));
         assert_eq!(registers.read(&db, Some(&wrong)).await, Err(Refusal::Busy));
-        assert_eq!(registers.read(&db, Some(&turn)).await.unwrap().head.version, HeadVersion(1));
+        assert_eq!(registers.read(&db, Some(&turn)).await.unwrap().head.version, HeadVersion(7));
     }
 
     /// A store whose tags name content, as S3's do: equal bytes have equal tags.
@@ -3203,7 +3205,7 @@ mod tests {
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
-        let pending = PendingRestore { retry: [9; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
+        let pending = PendingRestore { retry: [9; 32], base: &current, working: &current }.encode().unwrap();
         store.put_if(&head_key(&db), pending, Condition::Absent).await.unwrap();
 
         let (base, working, unchanged) = registers.pending_restore(&db).await.unwrap().unwrap();

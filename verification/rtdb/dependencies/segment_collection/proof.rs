@@ -252,6 +252,7 @@ fn evidence_readback(
             && revision::readable(prior) && revision::start(prior) < u128::MAX,
         out matches Some((bytes, read, predecessor)) ==> {
             &&& revision::number(bytes@) == revision::start(prior) + 1
+            &&& bytes@.len() == evidence::size(epoch, source) + suffix@.len()
             &&& bytes@.len() == 53 + source.birth@.len() + source.restores@.len()
                 + (if predecessor is Some { 32int } else { 0int }) + suffix@.len()
             &&& read == epoch && evidence::encoded_epoch(bytes@) == epoch
@@ -292,6 +293,47 @@ fn evidence_readback(
     Some((bytes, read, predecessor))
 }
 
+/// Stamp a public scope, claim it and reopen the resulting bytes. The
+/// epoch read by a retry and the one in its seal ticket must come from
+/// the original scope. The outer comparison advances the revision once
+/// more without changing either field of the saved identity.
+fn nested_ticket(
+    prior: Option<&[u8]>, epoch: u64, source: evidence::BirthEvidence<'_>, suffix: &[u8],
+    retry: [u8; 32], candidate: &[u8], expected: u64,
+) -> (out: Option<(Vec<u8>, [u8; restore::TURN], bool)>)
+    ensures
+        out is Some <==> {
+            let bytes = evidence::size(epoch, source) + suffix@.len();
+            &&& evidence::representable(epoch, source) && revision::readable(prior)
+            &&& revision::start(prior) + 2 <= u128::MAX
+            &&& bytes <= u32::MAX && 73 + bytes <= isize::MAX
+        },
+        out matches Some((claimed, input, resumed)) ==> {
+            &&& claimed@.len() == 73 + evidence::size(epoch, source) + suffix@.len()
+            &&& revision::number(claimed@) == revision::start(prior) + 2
+            &&& input@.take(32) == retry@
+            &&& head_word::value(input@.skip(32)) == epoch
+            &&& revision::ordinal(head_word::value(input@.skip(40)), head_word::value(input@.skip(48)))
+                == revision::start(prior) + 1
+            &&& resumed == (candidate@ == retry@ && expected == epoch)
+        },
+{
+    let (base, _, _) = evidence_readback(prior, epoch, source, suffix)?;
+    let held = restore::PendingRestore { retry, base: &base, working: &base };
+    let empty = [0u8; 16];
+    let mut claimed = restore::encode(empty, &held)?;
+    let ghost draft = claimed@;
+    proof { restore::recover(empty@, retry@, base@, base@); }
+    if revision::stamp(Some(&base), &mut claimed).is_err() { return None; }
+    proof { rollback::frame_after_stamp(draft, claimed@, retry@, base@, base@, empty@); }
+    let pending = restore::decode(&claimed)?;
+    assert(pending.base@ == base@ && pending.working@ == base@);
+    let input = restore::issue(&pending)?;
+    proof { rollback::binding(pending, input@); }
+    let resumed = restore::resumes(&pending, candidate, expected);
+    Some((claimed, input, resumed))
+}
+
 /// Both views retain the base revision. A working edit changes the
 /// outer stamp, leaving exactly the original reservation in force.
 fn restore_readback(
@@ -301,7 +343,7 @@ fn restore_readback(
     ensures
         result is Some <==> 0 < pending.base@.len() <= u32::MAX
             && pending.working@.len() > 0
-            && 81 + pending.base@.len()
+            && 73 + pending.base@.len()
                 + (if pending.working@ == pending.base@ { 0int } else { pending.working@.len() as int })
                 <= isize::MAX,
         result matches Some(allowed) ==> allowed == (
@@ -310,7 +352,7 @@ fn restore_readback(
 {
     let bytes = restore::encode(write, pending)?;
     proof {
-        restore::recover(write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@);
+        restore::recover(write@, pending.retry@, pending.base@, pending.working@);
     }
     let private = restore::marked(&bytes);
     assert(private);
@@ -321,7 +363,6 @@ fn restore_readback(
     assert(selected@ == if base { pending.base@ } else { pending.working@ });
     assert(held.base@ == pending.base@);
     assert(held.retry@ == pending.retry@);
-    assert(held.predecessor_epoch == pending.predecessor_epoch);
     Some(restore::owns(Some(&held), Some(requested), same_database))
 }
 
@@ -333,23 +374,23 @@ fn partial_restore(
 ) -> (out: Option<bool>)
     requires
         restore::representable(pending.base@, pending.working@),
-        20 <= end <= 81 + pending.base@.len(),
+        20 <= end <= 73 + pending.base@.len(),
     ensures
-        out is Some <==> pending.base@ == pending.working@ && end == 81 + pending.base@.len(),
+        out is Some <==> pending.base@ == pending.working@ && end == 73 + pending.base@.len(),
         out matches Some(released) ==> released,
 {
     let Some(bytes) = restore::encode(write, pending) else { assert(false); return None; };
     proof {
-        restore::recover(write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@);
+        restore::recover(write@, pending.retry@, pending.base@, pending.working@);
     }
     let raw = &bytes[..end];
     proof {
         assert(raw@.take(20) =~= bytes@.take(20));
-        if end >= 81 {
+        if end >= 73 {
             assert(raw@[20] == bytes@[20]);
-            assert(raw@.skip(77).take(4) =~= bytes@.skip(77).take(4));
-            assert(evidence::length(raw@.skip(77)) == evidence::length(bytes@.skip(77)));
-            assert(restore::original(bytes@).len() == evidence::length(bytes@.skip(77)));
+            assert(raw@.skip(69).take(4) =~= bytes@.skip(69).take(4));
+            assert(evidence::length(raw@.skip(69)) == evidence::length(bytes@.skip(69)));
+            assert(restore::original(bytes@).len() == evidence::length(bytes@.skip(69)));
         }
         if end == bytes.len() { assert(raw@ =~= bytes@); }
     }
@@ -366,32 +407,32 @@ fn partial_restore(
 /// placeholder before a comparison. The phase is the only byte that
 /// separates a complete claim from an edit stripped of its working head.
 proof fn claim_boundary(
-    write: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>, working: Seq<u8>,
+    write: Seq<u8>, retry: Seq<u8>, base: Seq<u8>, working: Seq<u8>,
 )
     requires write.len() == 16, retry.len() == 32, restore::representable(base, working), base != working,
     ensures ({
-        let claim = restore::frame(write, retry, epoch, base, base);
-        let edit = restore::frame(write, retry, epoch, base, working);
+        let claim = restore::frame(write, retry, base, base);
+        let edit = restore::frame(write, retry, base, working);
         let short = edit.take(claim.len() as int);
-        &&& claim.len() == 81 + base.len()
+        &&& claim.len() == 73 + base.len()
         &&& edit.len() == claim.len() + working.len()
         &&& short.take(20) == claim.take(20) && short.skip(21) == claim.skip(21)
         &&& short[20] != claim[20]
         &&& restore::fits(claim) && !restore::fits(short)
     }),
 {
-    let claim = restore::frame(write, retry, epoch, base, base);
-    let edit = restore::frame(write, retry, epoch, base, working);
+    let claim = restore::frame(write, retry, base, base);
+    let edit = restore::frame(write, retry, base, working);
     let short = edit.take(claim.len() as int);
-    restore::recover(write, retry, epoch, base, base);
-    restore::recover(write, retry, epoch, base, working);
+    restore::recover(write, retry, base, base);
+    restore::recover(write, retry, base, working);
     reveal(restore::frame);
     assert(short.take(20) =~= claim.take(20));
     assert(short.skip(21) =~= claim.skip(21));
     assert(short[20] != claim[20]);
-    assert(short.skip(77).take(4) =~= edit.skip(77).take(4));
-    assert(evidence::length(short.skip(77)) == evidence::length(edit.skip(77)));
-    assert(restore::original(edit).len() == evidence::length(edit.skip(77)));
+    assert(short.skip(69).take(4) =~= edit.skip(69).take(4));
+    assert(evidence::length(short.skip(69)) == evidence::length(edit.skip(69)));
+    assert(restore::original(edit).len() == evidence::length(edit.skip(69)));
 }
 
 /// The private frame and a checked empty fence must name one turn and
@@ -406,7 +447,7 @@ fn cancel_original(
     ensures
         result is Some <==> 0 < pending.base@.len() <= u32::MAX
             && pending.working@.len() > 0
-            && 81 + pending.base@.len()
+            && 73 + pending.base@.len()
                 + (if pending.working@ == pending.base@ { 0int } else { pending.working@.len() as int })
                 <= isize::MAX,
         result matches Some(allowed) ==> allowed == (
@@ -445,7 +486,7 @@ fn eraser_readback(
 {
     let bytes = restore::encode(write, pending)?;
     proof {
-        restore::recover(write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@);
+        restore::recover(write@, pending.retry@, pending.base@, pending.working@);
     }
     let held = restore::decode(&bytes)?;
     let unchanged = restore::untouched(&held);
@@ -588,11 +629,11 @@ fn private_writer(
 ) -> (out: Option<(u64, bool)>)
     ensures
         out is Some <==> {
-            &&& 0 < pending.predecessor_epoch <= base.version && base.masking <= base.through
+            &&& 0 < restore::prior(pending.base@) <= base.version && base.masking <= base.through
             &&& version + 2 <= u64::MAX
             &&& first == base.through + 1 && first < u64::MAX && masking == base.masking
             &&& match hot {
-                None => version == base.version && epoch == pending.predecessor_epoch
+                None => version == base.version && epoch == restore::prior(pending.base@)
                     && pending.base@ == pending.working@,
                 Some((start, mask)) => base.version < version && epoch == base.version + 1
                     && start == first && mask == masking,
@@ -604,7 +645,7 @@ fn private_writer(
     let writer = restore::staging_epoch(pending, base, version, epoch, hot, None)?;
     if !restore::installed(base, None, true, first, masking) { return None; }
     let next = restore::PendingRestore {
-        retry: pending.retry, predecessor_epoch: pending.predecessor_epoch, base: pending.base, working,
+        retry: pending.retry, base: pending.base, working,
     };
     let current = Some((first, masking));
     let stamp = restore::staging_epoch(&next, base, version + 1, writer, current, Some((first, masking)));
@@ -625,13 +666,13 @@ fn private_park(
 ) -> (out: Option<(Option<u64>, Option<u64>)>)
     ensures
         out is Some <==> {
-            &&& 0 < pending.predecessor_epoch <= base.version < version < u64::MAX
+            &&& 0 < restore::prior(pending.base@) <= base.version < version < u64::MAX
             &&& base.masking <= base.through && base.through + 1 == first && first < u64::MAX
             &&& epoch == base.version + 1 && masking == base.masking
             &&& through == first && (mask == masking || mask == first)
         },
         out matches Some((stamp, rewind)) ==> {
-            &&& stamp == if mask == masking { Some(pending.predecessor_epoch) } else { None }
+            &&& stamp == if mask == masking { Some(restore::prior(pending.base@)) } else { None }
             &&& rewind == if mask == first && batch.previous_last.0 == base.through
                 && batch.last.0 == first && batch.chain@ == chain@ { Some(epoch) } else { None }
         },
@@ -642,13 +683,13 @@ fn private_park(
     assert(installed);
     let sealed = version + 1;
     let next = restore::PendingRestore {
-        retry: pending.retry, predecessor_epoch: pending.predecessor_epoch, base: pending.base, working,
+        retry: pending.retry, base: pending.base, working,
     };
     let wake = restore::staging_epoch(&next, base, sealed, writer, None, None);
     let repeat = restore::staging_epoch(&next, base, sealed, writer, None, park);
     assert(wake is None && repeat is None);
     let image = restore::Parked { version: sealed, through, masking: mask, chain };
-    Some(parked_receipt(base, image, pending.predecessor_epoch, writer, sealed, through, first, batch))
+    Some(parked_receipt(base, image, restore::predecessor(pending)?, writer, sealed, through, first, batch))
 }
 
 /// Logkeeper reserves its final position. A successful wake also
@@ -659,7 +700,7 @@ fn private_start(
 ) -> (out: Option<(u64, bool)>)
     ensures
         out is Some <==> {
-            &&& 0 < pending.predecessor_epoch <= base.version && pending.base@ == pending.working@
+            &&& 0 < restore::prior(pending.base@) <= base.version && pending.base@ == pending.working@
             &&& base.masking <= base.through && base.through + 1 < u64::MAX
             &&& base.version + 2 <= u64::MAX
         },
@@ -672,7 +713,7 @@ fn private_start(
     );
     assert(room == (base.version + 2 <= u64::MAX && plan is Ok));
     let Ok(head::Transition::Install { base: first }) = plan else { return None; };
-    private_writer(pending, base, base.version, pending.predecessor_epoch, None, first, base.masking, working)
+    private_writer(pending, base, base.version, restore::predecessor(pending)?, None, first, base.masking, working)
 }
 
 /// Pass Logkeeper's actual replacement base into the RTDB check.
@@ -684,7 +725,7 @@ fn private_replacement(
 ) -> (out: Option<(u64, bool)>)
     ensures
         out is Some <==> {
-            &&& 0 < pending.predecessor_epoch <= base.version < version
+            &&& 0 < restore::prior(pending.base@) <= base.version < version
             &&& base.masking <= base.through && base.through + 1 == hot.0 && hot.0 < u64::MAX
             &&& epoch == base.version + 1 && version + 2 <= u64::MAX && hot.1 == base.masking
             &&& recovered.through == base.through && recovered_mask == hot.1
@@ -713,14 +754,14 @@ fn fenced_park(
 ) -> (out: Option<(Option<u64>, Option<u64>)>)
     ensures
         out is Some <==> {
-            &&& 0 < pending.predecessor_epoch <= base.version < version < u64::MAX
+            &&& 0 < restore::prior(pending.base@) <= base.version < version < u64::MAX
             &&& base.masking <= base.through && base.through + 1 == hot.0 && hot.0 < u64::MAX
             &&& epoch == base.version + 1 && hot.1 == base.masking
             &&& ask.through == hot.0 && recovered.through == hot.0 && ask.chain@ == recovered.chain@
             &&& masking == hot.0 || (masking == hot.1 && recovered_mask <= hot.1)
         },
         out matches Some((stamp, rewind)) ==> {
-            &&& stamp == if masking == hot.1 { Some(pending.predecessor_epoch) } else { None }
+            &&& stamp == if masking == hot.1 { Some(restore::prior(pending.base@)) } else { None }
             &&& rewind == if masking == hot.0 && batch.previous_last.0 == base.through
                 && batch.last.0 == hot.0 && batch.chain@ == recovered.chain@ { Some(epoch) } else { None }
         },

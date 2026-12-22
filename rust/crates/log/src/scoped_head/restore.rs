@@ -4,25 +4,23 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{evidence::{append_field, split_length}, revision};
+use super::{evidence::{append_field, split_epoch, split_length}, revision};
 #[cfg(verus_keep_ghost)]
-use super::evidence::{length, length_width, width};
-use crate::head_word as big_endian;
+use super::evidence::{encoded_epoch, length, length_width, width};
 use logkeeper_contract::BatchSeal;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const RESTORE_TAG: &[u8; revision::PREFIX - 1] = b"rtdb/head-pending/v1";
+pub(super) const RESTORE_TAG: &[u8; revision::PREFIX - 1] = b"rtdb/head-pending/v2";
 pub(super) const CLAIM: u8 = 0;
 pub(super) const EDIT: u8 = 1;
 const HEADER_SIZE: usize = 16;
 // Metadata preceding the base and working byte strings.
-const FIXED: usize = 21 + HEADER_SIZE + 32 + 8 + 4;
+const FIXED: usize = 21 + HEADER_SIZE + 32 + 4;
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) struct PendingRestore<'a> {
     pub(super) retry: [u8; 32],
-    pub(super) predecessor_epoch: u64,
     pub(super) base: &'a [u8],
     pub(super) working: &'a [u8],
 }
@@ -30,7 +28,7 @@ pub(super) struct PendingRestore<'a> {
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn size(base: Seq<u8>, working: Seq<u8>) -> int {
-    81 + base.len() + (if working == base { 0int } else { working.len() as int })
+    73 + base.len() + (if working == base { 0int } else { working.len() as int })
 }
 
 pub(super) open spec fn representable(base: Seq<u8>, working: Seq<u8>) -> bool {
@@ -39,11 +37,11 @@ pub(super) open spec fn representable(base: Seq<u8>, working: Seq<u8>) -> bool {
 
 #[verifier::opaque]
 pub(super) open spec fn frame(
-    write: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>, working: Seq<u8>,
+    write: Seq<u8>, retry: Seq<u8>, base: Seq<u8>, working: Seq<u8>,
 ) -> Seq<u8> {
     let tag = RESTORE_TAG@ + seq![if working == base { CLAIM } else { EDIT }];
     let tail = if working == base { Seq::empty() } else { working };
-    tag + write + retry + big_endian::bytes(epoch) + width(base.len() as u32) + base + tail
+    tag + write + retry + width(base.len() as u32) + base + tail
 }
 
 pub(super) open spec fn claimed(raw: Seq<u8>) -> bool {
@@ -55,20 +53,20 @@ pub(super) open spec fn wrapped(raw: Seq<u8>) -> bool {
 }
 
 pub(super) open spec fn original(raw: Seq<u8>) -> Seq<u8> {
-    raw.skip(81).take(length(raw.skip(77)) as int)
+    raw.skip(73).take(length(raw.skip(69)) as int)
 }
 
 pub(super) open spec fn current(raw: Seq<u8>) -> Seq<u8> {
-    if claimed(raw) { original(raw) } else { raw.skip(81).skip(length(raw.skip(77)) as int) }
+    if claimed(raw) { original(raw) } else { raw.skip(73).skip(length(raw.skip(69)) as int) }
 }
 
 pub(super) open spec fn fits(raw: Seq<u8>) -> bool {
-    &&& raw.len() >= 81 && wrapped(raw)
-    &&& length(raw.skip(77)) > 0
+    &&& raw.len() >= 73 && wrapped(raw)
+    &&& length(raw.skip(69)) > 0
     &&& if claimed(raw) {
-        81 + length(raw.skip(77)) == raw.len()
+        73 + length(raw.skip(69)) == raw.len()
     } else {
-        raw[20] == EDIT && 81 + length(raw.skip(77)) < raw.len() && original(raw) != current(raw)
+        raw[20] == EDIT && 73 + length(raw.skip(69)) < raw.len() && original(raw) != current(raw)
     }
 }
 
@@ -82,39 +80,36 @@ pub(super) proof fn same_prefix(x: Seq<u8>, y: Seq<u8>)
 }
 
 pub(super) proof fn recover(
-    write: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>, working: Seq<u8>,
+    write: Seq<u8>, retry: Seq<u8>, base: Seq<u8>, working: Seq<u8>,
 )
     requires write.len() == 16, retry.len() == 32, 0 < base.len() <= u32::MAX, 0 < working.len(),
     ensures ({
-        let raw = frame(write, retry, epoch, base, working);
+        let raw = frame(write, retry, base, working);
         &&& wrapped(raw)
         &&& fits(raw)
         &&& raw.len() == size(base, working)
         &&& claimed(raw) == (base == working)
-        &&& base == working ==> raw.skip(81) == base
+        &&& base == working ==> raw.skip(73) == base
         &&& raw.subrange(21, 37) == write
         &&& raw.subrange(37, 69) == retry
-        &&& big_endian::value(raw.skip(69)) == epoch
         &&& original(raw) == base
         &&& current(raw) == working
     }),
 {
     reveal(frame);
-    let raw = frame(write, retry, epoch, base, working);
-    big_endian::value_bytes(epoch);
+    let raw = frame(write, retry, base, working);
     length_width(base.len() as u32);
     assert(raw.take(20) =~= RESTORE_TAG@);
     assert(raw[20] == if base == working { CLAIM } else { EDIT });
     assert(raw.subrange(21, 37) =~= write);
     assert(raw.subrange(37, 69) =~= retry);
-    assert(raw.skip(69).take(8) =~= big_endian::bytes(epoch));
-    assert(raw.skip(77).take(4) =~= width(base.len() as u32));
-    assert(length(raw.skip(77)) == base.len());
-    assert(raw.skip(81).take(base.len() as int) =~= base);
+    assert(raw.skip(69).take(4) =~= width(base.len() as u32));
+    assert(length(raw.skip(69)) == base.len());
+    assert(raw.skip(73).take(base.len() as int) =~= base);
     if base != working {
-        assert(raw.skip(81).skip(base.len() as int) =~= working);
+        assert(raw.skip(73).skip(base.len() as int) =~= working);
     } else {
-        assert(raw.skip(81) =~= base);
+        assert(raw.skip(73) =~= base);
     }
 }
 
@@ -131,7 +126,7 @@ pub(super) fn marked(bytes: &[u8]) -> bool {
     ensures
         out is Some <==> representable(pending.base@, pending.working@),
         out matches Some(bytes) ==> bytes@ == frame(
-            write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@,
+            write@, pending.retry@, pending.base@, pending.working@,
         ) && bytes@.len() == size(pending.base@, pending.working@),
 ))]
 pub(super) fn encode(write: [u8; HEADER_SIZE], pending: &PendingRestore<'_>) -> Option<Vec<u8>> {
@@ -149,7 +144,6 @@ pub(super) fn encode(write: [u8; HEADER_SIZE], pending: &PendingRestore<'_>) -> 
     bytes.push(if claim { CLAIM } else { EDIT });
     bytes.extend_from_slice(&write);
     bytes.extend_from_slice(&pending.retry);
-    bytes.extend_from_slice(&big_endian::encode(pending.predecessor_epoch));
     append_field(&mut bytes, pending.base);
     if !claim { bytes.extend_from_slice(pending.working); }
     Some(bytes)
@@ -159,9 +153,8 @@ pub(super) fn encode(write: [u8; HEADER_SIZE], pending: &PendingRestore<'_>) -> 
     ensures
         out is Some <==> fits(bytes@),
         out matches Some(pending) ==> bytes@ == frame(bytes@.subrange(21, 37),
-            pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@),
+            pending.retry@, pending.base@, pending.working@),
         out matches Some(pending) ==> pending.retry@ == bytes@.subrange(37, 69)
-            && pending.predecessor_epoch == big_endian::value(bytes@.skip(69))
             && pending.base@ == original(bytes@)
             && pending.working@ == current(bytes@)
             && claimed(bytes@) == (pending.base@ == pending.working@),
@@ -171,8 +164,7 @@ pub(super) fn decode(bytes: &[u8]) -> Option<PendingRestore<'_>> {
     let offset = RESTORE_TAG.len() + 1 + HEADER_SIZE;
     let mut retry = [0u8; 32];
     retry.copy_from_slice(&bytes[offset..offset + 32]);
-    let (predecessor_epoch, rest) = big_endian::split(&bytes[offset + 32..])?;
-    let (length, rest) = split_length(rest)?;
+    let (length, rest) = split_length(&bytes[offset + 32..])?;
     let (base, tail) = rest.split_at_checked(length as usize)?;
     if base.is_empty() { return None; }
     let working = if bytes[20] == CLAIM {
@@ -182,12 +174,12 @@ pub(super) fn decode(bytes: &[u8]) -> Option<PendingRestore<'_>> {
         if bytes[20] != EDIT || tail.is_empty() { return None; }
         tail
     };
-    let pending = PendingRestore { retry, predecessor_epoch, base, working };
+    let pending = PendingRestore { retry, base, working };
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(frame);
-        assert(rest@ =~= bytes@.skip(81));
-        assert(length == self::length(bytes@.skip(77)));
+        assert(rest@ =~= bytes@.skip(73));
+        assert(length == self::length(bytes@.skip(69)));
         assert(base@ == original(bytes@));
         assert(working@ == current(bytes@));
         assert(claimed(bytes@) == (bytes[20] == CLAIM));
@@ -205,7 +197,6 @@ pub(super) fn decode(bytes: &[u8]) -> Option<PendingRestore<'_>> {
         out matches Some((selected, None)) ==> selected@ == bytes@,
         out matches Some((selected, Some(pending))) ==> fits(bytes@)
             && bytes@.subrange(37, 69) == pending.retry@
-            && big_endian::value(bytes@.skip(69)) == pending.predecessor_epoch
             && pending.base@ == original(bytes@)
             && pending.working@ == current(bytes@)
             && selected@ == if base { pending.base@ } else { pending.working@ },
@@ -221,36 +212,68 @@ pub(super) const TURN: usize = 32 + 8 + HEADER_SIZE;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn ticket(retry: Seq<u8>, epoch: u64, base: Seq<u8>) -> Seq<u8>
-    recommends base.len() >= 37,
+pub(super) open spec fn prior(base: Seq<u8>) -> u64 {
+    if base.len() < 45 { 0u64 } else { encoded_epoch(base) }
+}
+
+pub(super) open spec fn ticket(retry: Seq<u8>, base: Seq<u8>) -> Seq<u8>
+    recommends base.len() >= 45,
 {
-    retry + big_endian::bytes(epoch) + base.subrange(21, 37)
+    retry + base.subrange(37, 45) + base.subrange(21, 37)
 }
 
 pub(super) open spec fn matches_turn(held: PendingRestore<'_>, input: Seq<u8>) -> bool {
-    held.base@.len() >= 37
-        && input == ticket(held.retry@, held.predecessor_epoch, held.base@)
+    prior(held.base@) != 0
+        && input == ticket(held.retry@, held.base@)
 }
+}
+
+/// The parked base is the only stored source of the predecessor epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> prior(pending.base@) != 0,
+        out matches Some(epoch) ==> epoch == prior(pending.base@),
+))]
+pub(super) fn predecessor(pending: &PendingRestore<'_>) -> Option<u64> {
+    let (epoch, _) = split_epoch(pending.base)?;
+    Some(epoch)
+}
+
+/// A retry must match the epoch in the same bytes from which its
+/// turn will be issued. An invalid base cannot match even epoch zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (pending.retry@ == retry@ && epoch > 0 && prior(pending.base@) == epoch),
+))]
+pub(super) fn resumes(pending: &PendingRestore<'_>, retry: &[u8], epoch: u64) -> bool {
+    let same_retry = retry == &pending.retry[..];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if same_retry { assert(pending.retry@ =~= retry@); }
+        if pending.retry@ == retry@ { assert(same_retry); }
+    }
+    if !same_retry { return false; }
+    let Some(prior) = predecessor(pending) else { return false; };
+    prior == epoch
 }
 
 /// The base revision identifies this reservation across recovery and
 /// private rolls. The outer revision changes on each working edit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> pending.base@.len() >= 37,
+        out is Some <==> prior(pending.base@) != 0,
         out matches Some(input) ==> matches_turn(*pending, input@),
 ))]
 pub(super) fn issue(pending: &PendingRestore<'_>) -> Option<[u8; TURN]> {
     let start = RESTORE_TAG.len() + 1;
     let end = start + HEADER_SIZE;
-    if pending.base.len() < end { return None; }
+    predecessor(pending)?;
     let mut input = [0u8; TURN];
     input[..32].copy_from_slice(&pending.retry);
-    input[32..40].copy_from_slice(&big_endian::encode(pending.predecessor_epoch));
+    input[32..40].copy_from_slice(&pending.base[end..end + 8]);
     input[40..].copy_from_slice(&pending.base[start..end]);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(input@ =~= ticket(pending.retry@, pending.predecessor_epoch, pending.base@));
+        assert(input@ =~= ticket(pending.retry@, pending.base@));
     }
     Some(input)
 }
@@ -369,13 +392,13 @@ pub(super) open spec fn can_stage(
     pending: PendingRestore<'_>, base: Parked, version: u64, epoch: u64,
     hot: Option<(u64, u64)>, park: Option<(u64, u64)>,
 ) -> bool {
-    &&& 0 < pending.predecessor_epoch <= base.version
+    &&& 0 < prior(pending.base@) <= base.version
     &&& base.masking <= base.through && base.through + 1 < u64::MAX
     &&& version < u64::MAX
     &&& match hot {
         None => {
             &&& pending.base@ == pending.working@
-            &&& version == base.version && epoch == pending.predecessor_epoch
+            &&& version == base.version && epoch == prior(pending.base@)
         },
         Some((first, masking)) => {
             &&& base.version < version && epoch == base.version + 1
@@ -407,14 +430,15 @@ pub(super) fn staging_epoch(
 ) -> Option<u64> {
     let writer = base.version.checked_add(1)?;
     let at = base.through.checked_add(1)?;
-    if !bounded_epoch(pending.predecessor_epoch, base.version)
+    let prior = predecessor(pending)?;
+    if !bounded_epoch(prior, base.version)
         || base.masking > base.through || version == u64::MAX || at == u64::MAX
     {
         return None;
     }
     match hot {
         None => {
-            if version != base.version || epoch != pending.predecessor_epoch || !untouched(pending) {
+            if version != base.version || epoch != prior || !untouched(pending) {
                 return None;
             }
         }

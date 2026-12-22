@@ -388,7 +388,8 @@
 -- Seals, control-only writes and restore exposure carry the floor and both collection fields.
 -- Public control edits require the entire matched object to be public and every observed field to equal its decoding.
 -- The administrative reader selects the restore base for evidence. Neither the base nor the working view confers public write authority.
--- The private wrapper's 81-byte header includes the 20-byte private tag, a phase and a four-byte big-endian base length.
+-- The private wrapper's 73-byte header holds a 20-byte private tag, a phase, a 16-byte revision, a 32-byte retry and a four-byte base length.
+-- Only the stored base supplies the predecessor epoch for reopening, private seals and exposure.
 -- A phase-zero claim stores only that nonempty base. Both views select it.
 -- Phase one stores a distinct nonempty working head after the base.
 -- A truncated edit, repeated base, trailing claim bytes or unknown phase cannot grant an unstarted cancellation.

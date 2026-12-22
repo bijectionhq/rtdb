@@ -147,6 +147,7 @@
     "proof::restore::select": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::owns": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::basis": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::nested_ticket": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::restore_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::restore::capture": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::eraser_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -183,6 +184,8 @@
     "proof::open_shape": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::competing_successor": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::seal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::restore::predecessor": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::resumes": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::issue": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::rollback::binding": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::reservation": "verification/rtdb/dependencies/segment_collection/rollback.rs",
@@ -1651,18 +1654,57 @@
         }
       ]
     },
-    "restore_owner_both": {
-      "defect": "Replace the epoch by zero in both the issued turn and its wire contract.",
+    "restore_working_epoch": {
+      "defect": "Issue private authority under the working epoch after a roll.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "retry + big_endian::bytes(epoch) + base.subrange",
-          "replace": "retry + big_endian::bytes(0) + base.subrange"
+          "find": "let (epoch, _) = split_epoch(pending.base)?;",
+          "replace": "let (epoch, _) = split_epoch(pending.working)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resumes_any_both": {
+      "defect": "Reopen the same retry with any positive epoch in both the implementation and local contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "    prior == epoch\n",
+          "replace": "    prior > 0 && epoch > 0\n"
         },
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "input[32..40].copy_from_slice(&big_endian::encode(pending.predecessor_epoch));",
-          "replace": "input[32..40].copy_from_slice(&big_endian::encode(0));"
+          "find": "pending.retry@ == retry@ && epoch > 0 && prior(pending.base@) == epoch",
+          "replace": "pending.retry@ == retry@ && epoch > 0 && prior(pending.base@) > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "nested_ticket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_owner_both": {
+      "defect": "Substitute revision bytes for the epoch in both the issued turn and its wire contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "retry + base.subrange(37, 45) + base.subrange(21, 37)",
+          "replace": "retry + base.subrange(21, 29) + base.subrange(21, 37)"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "input[32..40].copy_from_slice(&pending.base[end..end + 8]);",
+          "replace": "input[32..40].copy_from_slice(&pending.base[start..start + 8]);"
         }
       ],
       "expect": [
@@ -1670,6 +1712,21 @@
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
           "function": "binding",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "reservation",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "reservation",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -2223,8 +2280,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "retry + big_endian::bytes(epoch) + base.subrange(21, 37)",
-          "replace": "retry + big_endian::bytes(epoch) + base.take(16)"
+          "find": "retry + base.subrange(37, 45) + base.subrange(21, 37)",
+          "replace": "retry + base.subrange(37, 45) + base.take(16)"
         },
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
@@ -2372,8 +2429,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "|| epoch != pending.predecessor_epoch || !untouched(pending)",
-          "replace": "|| epoch != pending.predecessor_epoch"
+          "find": "|| epoch != prior || !untouched(pending)",
+          "replace": "|| epoch != prior"
         }
       ],
       "expect": [
@@ -2883,8 +2940,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "let pending = restore::PendingRestore { retry, predecessor_epoch: epoch, base, working: base };",
-          "replace": "let pending = restore::PendingRestore { retry, predecessor_epoch: epoch, base, working: &base[1..] };"
+          "find": "let pending = restore::PendingRestore { retry, base, working: base };",
+          "replace": "let pending = restore::PendingRestore { retry, base, working: &base[1..] };"
         }
       ],
       "expect": [

@@ -244,9 +244,11 @@ An implementation preserving those comparison answers needs that many distinguis
 The ordinal `k` suffices for this experiment, requiring 127 bits in a fixed-width code.
 The full protocol must also represent private working heads and unrelated edits.
 
-The [restore wrapper](../../rust/crates/log/src/scoped_head/restore.rs) adds 81 bytes of framing.
-Its 20-byte tag and one-byte phase precede a 16-byte revision, 32-byte retry identity, eight-byte predecessor epoch and four-byte base length.
-All three integers use big-endian order.
+The [restore wrapper](../../rust/crates/log/src/scoped_head/restore.rs) adds 73 bytes of framing.
+Its 20-byte tag and one-byte phase precede a 16-byte revision, 32-byte retry identity and four-byte base length.
+The revision and length use big-endian order.
+The saved base already contains its writer epoch.
+A retry, private seal and exposure all take the predecessor epoch from that same base, even after the working writer changes.
 Phase zero stores the exact parked base once, saving one entire head including its evidence.
 Both views select that base.
 Phase one requires a nonempty working head distinct from the stored base.
