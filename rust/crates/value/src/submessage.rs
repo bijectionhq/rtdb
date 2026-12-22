@@ -62,6 +62,13 @@ verus! {
         assert((value + tail).skip(n as int) =~= tail);
     }
 
+    pub proof fn sized(tag: u8, value: Seq<u8>)
+        requires value.len() <= u64::MAX,
+        ensures bytes(tag, value).len() == varint::delimited(value.len() as u64),
+    {
+        varint::measured(value.len() as u64);
+    }
+
     pub proof fn canonical(input: Seq<u8>, tag: u8)
         ensures parse(input, tag) matches Some((value, tail)) ==>
             input == bytes(tag, value) + tail && value.len() <= u64::MAX &&

@@ -222,7 +222,8 @@
     "proof::answer_writer::refusal_size": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::append_refusal": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer::marker_cost": "rust/crates/tx/src/transact/answer.rs",
-    "proof::transaction::request_only": "rust/crates/tx/src/transaction_api/settlement.rs"
+    "proof::transaction::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
     "drop_same_cut": {

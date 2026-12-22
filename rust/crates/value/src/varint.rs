@@ -77,6 +77,49 @@ verus! {
         fits(n, 10);
     }
 
+    // lean-link: batch_length = RTDB.Writer.BatchLength.reach
+    pub open spec fn reach(power: u64, n: u64) -> int {
+        if power <= n { 1 } else { 0 }
+    }
+
+    /// The length of [`bytes`] without its recursion: one byte, and one more for each power of 128 that `n` reaches.
+    // lean-link: batch_length = RTDB.Writer.BatchLength.width
+    pub open spec fn length(n: u64) -> int {
+        1 + reach(128, n) + reach(16384, n) + reach(2097152, n)
+            + reach(268435456, n) + reach(34359738368, n) + reach(4398046511104, n)
+            + reach(562949953421312, n) + reach(72057594037927936, n) + reach(9223372036854775808, n)
+    }
+
+    /// The length of a length-delimited field that holds `n` bytes under a one-byte key.
+    // lean-link: batch_length = RTDB.Writer.BatchLength.field
+    pub open spec fn delimited(n: u64) -> int {
+        1 + length(n) + n
+    }
+
+    pub proof fn measured(n: u64)
+        ensures bytes(n).len() == length(n),
+    {
+        assert(capacity(1) == 128int) by (compute_only);
+        assert(capacity(2) == 16384int) by (compute_only);
+        assert(capacity(3) == 2097152int) by (compute_only);
+        assert(capacity(4) == 268435456int) by (compute_only);
+        assert(capacity(5) == 34359738368int) by (compute_only);
+        assert(capacity(6) == 4398046511104int) by (compute_only);
+        assert(capacity(7) == 562949953421312int) by (compute_only);
+        assert(capacity(8) == 72057594037927936int) by (compute_only);
+        assert(capacity(9) == 9223372036854775808int) by (compute_only);
+        width(n);
+        fits(n, 1);
+        fits(n, 2);
+        fits(n, 3);
+        fits(n, 4);
+        fits(n, 5);
+        fits(n, 6);
+        fits(n, 7);
+        fits(n, 8);
+        fits(n, 9);
+    }
+
     /// The canonical representation followed by arbitrary bytes
     /// decodes to exactly the supplied value and those trailing bytes.
     pub proof fn prepend(n: u64, tail: Seq<u8>, limit: u64)

@@ -38,7 +38,8 @@
     "proof::varint::split_u128": "rust/crates/value/src/varint.rs",
     "proof::varint::consume_u128": "rust/crates/value/src/varint.rs",
     "proof::varint::zigzag_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::unzigzag_u128": "rust/crates/value/src/varint.rs"
+    "proof::varint::unzigzag_u128": "rust/crates/value/src/varint.rs",
+    "proof::varint::measured": "rust/crates/value/src/varint.rs"
   },
   "controls": {
     "empty": {

@@ -113,6 +113,22 @@ proof fn cut_size(db: [u8; 16], position: u64)
     assert(number(16, position).len() == 1 + varint::bytes(position).len());
 }
 
+/// The length of a receipt whose key has `key` bytes and whose answer has `answer`: `Origin::len`. The widths are those of
+/// the key's length, the position and the time's code.
+// lean-link: batch_length = RTDB.Writer.BatchLength.receipt
+pub(super) open spec fn origin_size(key: nat, key_width: nat, position_width: nat, time_width: nat, answer: nat) -> int {
+    key + 23 + key_width + position_width + time_width + answer
+}
+
+pub(super) proof fn origin_sized(stamp: Stamp, answer: nat)
+    requires stamp.key.len() <= u64::MAX,
+    ensures prefix(stamp).len() + answer == origin_size(
+        stamp.key.len(), varint::bytes(stamp.key.len() as u64).len(), varint::bytes(stamp.position).len(),
+        varint::bytes(varint::encoded_signed(stamp.time)).len(), answer),
+{
+    cut_size(stamp.database, stamp.position);
+}
+
 proof fn prefix_parts(stamp: Stamp, answer: Seq<u8>)
     ensures prefix(stamp) + answer == submessage::bytes(10, stamp.key) +
         (submessage::bytes(18, cut(stamp.database, stamp.position)) +

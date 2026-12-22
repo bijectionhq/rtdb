@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_power_is_reached_only_above_it",
+    "file": "rust/crates/value/src/varint.rs",
+    "find": "if power <= n { 1 }",
+    "replace": "if power < n { 1 }",
+    "theorem": "link_reach"
+  },
+  {
+    "name": "a_number_drops_its_second_byte",
+    "file": "rust/crates/value/src/varint.rs",
+    "find": "1 + reach(128, n) + ",
+    "replace": "1 + ",
+    "theorem": "link_length"
+  },
+  {
+    "name": "a_field_drops_its_key",
+    "file": "rust/crates/value/src/varint.rs",
+    "find": "1 + length(n) + n",
+    "replace": "length(n) + n",
+    "theorem": "link_delimited"
+  },
+  {
+    "name": "an_origin_drops_a_fixed_byte",
+    "file": "rust/crates/tx/src/transact/recorded.rs",
+    "find": "key + 23 + key_width",
+    "replace": "key + 22 + key_width",
+    "theorem": "link_origin_size"
+  }
+]

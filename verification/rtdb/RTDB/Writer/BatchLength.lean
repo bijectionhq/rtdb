@@ -15,6 +15,9 @@ an input. This module computes `r` for an application batch from the lengths of 
   `encode_tx_entry` builds it, rust/crates/tx/src/transact/entry.rs;
 * `wire::encode` of the owner sections followed by the batch section (`body`), rust/crates/history/src/entry/wire.rs.
 
+The link area `batch_length` proves `reach`, `width`, `field` and `receipt` equal to the lengths Verus holds the first two
+encoders to. `record`, `batch`, `part` and `body` are transcriptions.
+
 The leaves stay inputs: the key, the canonical request, the submit frame, the generated effect and unit messages and
 the owner sections, by length, and the position and times by their encoded `u64`.
 

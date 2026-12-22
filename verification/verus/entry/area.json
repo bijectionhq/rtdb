@@ -84,7 +84,8 @@
     "proof::head_pages::decode": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
     "proof::head_pages::append": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
     "proof::checkpoint::installed_bytes": "verification/verus/entry/checkpoint.rs",
-    "proof::checkpoint::renamed": "verification/verus/entry/checkpoint.rs"
+    "proof::checkpoint::renamed": "verification/verus/entry/checkpoint.rs",
+    "proof::submessage::sized": "rust/crates/value/src/submessage.rs"
   },
   "controls": {
     "substitute_family": {
