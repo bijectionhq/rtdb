@@ -301,6 +301,12 @@ impl Value {
         }
     }
 
+    /// What an ordered index holds of this value, and `None` where it holds none. A vector's field would copy it.
+    pub(crate) fn ordered_scalar(&self) -> Option<rtdb_value::index_key::Scalar<'_>> {
+        if matches!(self, Self::Vector(_)) { return None; }
+        rtdb_value::index_key::ordered_scalar(&self.field())
+    }
+
     /// The bytes this value holds in memory beyond its own slot, as a clone of it allocates them.
     pub fn heap_bytes(&self) -> usize {
         match self {

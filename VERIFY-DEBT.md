@@ -3429,3 +3429,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-cell-records -p rtdb-cell -p rtdb-writer -p rtdb-adapter-server` and `-p rtdb-host --test cell`, the shell gates `suspension` (8 changed rules, 2 new mutants) and `standing`.
   Regenerate `tools/crate-graph/persisted-names.json` for `Service::Suspended.fence_sealed` and `LifecycleOutcome::Suspended.sealed`.
   No test suspends a database whose seal is held only by the archive, or one whose fence has no exact seal. The seal is not in the Lean model of `Standing`.
+- verify(typed): two indexed values compare as their index keys sort (`index_key::compare_scalars`, READ-KEY-7), and `compare_values` uses it. Nothing was compiled, proved or run.
+  Owes Verus `ordered_selection` (two new functions, one law, two controls, `lex_native` mounted), a regenerated `census.tsv`, the tests of `rtdb-value` and `rtdb-typed`, and the shell gate `ordered-tuple-key` with its new mutants.

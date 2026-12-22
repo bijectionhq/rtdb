@@ -42,10 +42,12 @@ impl FieldValue<'_> {
 mod bound;
 mod comparison;
 mod field;
+mod order;
 mod ordered;
 pub use bound::successor;
 pub use comparison::{Comparison, compared_range};
 pub use field::{Scalar, append_scalar, ordered_instant};
+pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};
 
 #[inline]
@@ -139,17 +141,21 @@ pub fn ordered_float(float: f64) -> [u8; 8] { crate::float_order::f64_key(float)
 /// Appends the ordered form of one indexed value ([`append_scalar`]). Every NaN has one form, which sorts last.
 /// `false` for a value no ordered key holds (a decimal, a vector, a point, a geometry, a list or a struct), which appends nothing.
 pub fn ordered_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
-    append_field(value, out, crate::float_bits::key)
+    append_field(ordered_scalar(value), out)
 }
+
+/// What an ordered key holds of one indexed value: the scalar that [`ordered_field`] encodes and [`compare_scalars`]
+/// compares. `None` for a value that no ordered key holds.
+pub fn ordered_scalar<'a>(value: &FieldValue<'a>) -> Option<Scalar<'a>> { scalar(value, crate::float_bits::key) }
 
 /// Encodes a scalar in the stable Total ledger or residual index payload format.
 /// The format retains the original NaN bits, including group addresses whose source rows are gone.
 pub fn retained_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
-    append_field(value, out, |bits| if bits >> 63 == 0 { bits ^ (1 << 63) } else { !bits })
+    append_field(scalar(value, |bits| if bits >> 63 == 0 { bits ^ (1 << 63) } else { !bits }), out)
 }
 
-fn append_field(value: &FieldValue<'_>, out: &mut Vec<u8>, float_word: impl FnOnce(u64) -> u64) -> bool {
-    let scalar = match value {
+fn scalar<'a>(value: &FieldValue<'a>, float_word: impl FnOnce(u64) -> u64) -> Option<Scalar<'a>> {
+    Some(match value {
         FieldValue::Null => Scalar::Null,
         FieldValue::Bool(flag) => Scalar::Bool(*flag),
         FieldValue::Int64(number) => Scalar::Int64(*number),
@@ -159,9 +165,13 @@ fn append_field(value: &FieldValue<'_>, out: &mut Vec<u8>, float_word: impl FnOn
         FieldValue::Timestamp(micros) => Scalar::Timestamp(*micros),
         FieldValue::Id(bytes) => Scalar::Id(bytes),
         FieldValue::Decimal(_) | FieldValue::Vector(_) | FieldValue::Point { .. } | FieldValue::Geometry(_) | FieldValue::Composite => {
-            return false
+            return None
         }
-    };
+    })
+}
+
+fn append_field(scalar: Option<Scalar<'_>>, out: &mut Vec<u8>) -> bool {
+    let Some(scalar) = scalar else { return false };
     if let Scalar::Utf8(bytes) | Scalar::Binary(bytes) | Scalar::Id(bytes) = scalar {
         out.reserve(bytes.len().saturating_add(3));
     }

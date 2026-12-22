@@ -1,6 +1,7 @@
 use crate::bound::within;
 use crate::comparison::{Comparison, admits, compared_range};
-use crate::field::{Key, Scalar, code, key, key_before, row_before, row_code, rows_split, split_extends, tuple_before, tuple_code};
+use crate::field::{Key, Scalar, code, key, key_before, keys_split, row_before, row_code, rows_split, split_extends, tuple_before, tuple_code};
+use crate::order::compare_scalars;
 use crate::ordered::ordered_spec;
 use crate::float_bits;
 use crate::lex;
@@ -175,6 +176,30 @@ pub fn a_comparison_reads_the_rows_that_answer_it(prefix: &[u8], op: Comparison,
         }
     }
     range
+}
+
+// LAW READ-KEY-7-COMPARED. Two values compare as entries that hold them sort, whatever precedes and follows both. So the
+// first entry of a range holds a least value, and a walk that compares decoded values never disagrees with the key order.
+pub fn values_compare_as_their_entries_sort(
+    a: Scalar<'_>, b: Scalar<'_>, prefix: Ghost<Seq<u8>>, x: Ghost<Seq<u8>>, y: Ghost<Seq<u8>>,
+) -> (out: Ordering)
+    ensures
+        out == Ordering::Less ==> lex::before(prefix@ + code(key(a)) + x@, prefix@ + code(key(b)) + y@),
+        out == Ordering::Greater ==> lex::before(prefix@ + code(key(b)) + y@, prefix@ + code(key(a)) + x@),
+        (out == Ordering::Equal) == (code(key(a)) == code(key(b))),
+{
+    let out = compare_scalars(a, b);
+    proof {
+        let (left, right) = (key(a), key(b));
+        if left != right {
+            let i = keys_split(left, right);
+            split_extends(prefix@, code(left), x@, code(right), y@, i, key_before(left, right));
+            assert(code(left)[i] != code(right)[i]);
+            let j = keys_split(right, left);
+            split_extends(prefix@, code(right), y@, code(left), x@, j, key_before(right, left));
+        }
+    }
+    out
 }
 
 }

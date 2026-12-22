@@ -2537,7 +2537,7 @@ The fold and the merger share one equality of keys, `tuple_expr::GroupKey`, and 
 |---|---|---|
 | Count | The count of a range is that of its live entries: Verus `section_blocks`, `ended_slices`. | The ranges of one read do not overlap. |
 | Groups | The laws above, Verus and link areas `extremum` and `sum_total`. | Each index prefix is folded once with its count, and the fold refuses unless those counts add up to the section's (`remaining`). A page stops before a prefix, and the next one starts there. |
-| `LiveMin` | `a_live_minimum` over the ranges of a read, and `a_greater_value_changes_nothing` where a walk stops early. | An entry counts only with a live row. The bytes of the index order one column's values as `compare_values` does. |
+| `LiveMin` | `a_live_minimum` over the ranges of a read, and `a_greater_value_changes_nothing` where a walk stops early. | An entry counts only with a live row. Verus `ordered_selection` (READ-KEY-7) states that the bytes of the index order one column's values as `compare_values` does. |
 | `Total` | Verus `section_blocks`. | The entries of a total are the rows it sums. |
 | `InstantSeries` | `a_finished_series`: each sample once, by series and then by time. `RTDB.Read.SeriesInstant` for what one instant holds. | `select` walks the series in key order, and each series in time order. A cursor that names no visible sample is refused. |
 | Spatial join | `a_finished_join`, `each_pair_exactly_once`. | See below. |
@@ -2662,7 +2662,9 @@ Hydration is one function of the cut and the candidate there, with strictly asce
 `rows_split` finds a byte inside both suffixes of two different rows that orders them by value and then by id, so no suffix begins or equals another's.
 `a_sorted_range_always_continues` follows: the merge refuses only a range whose stored keys are out of order.
 `keyset_values_follow_the_suffix` and `the_row_test_resumes_at_the_next_slice` relate `Keyset::precedes_row` to the slice order through `page::refine` and `page::row_follows`.
-Four caller obligations remain: a typed value lowers to its scalar and compares as that scalar does, the keyset's columns are the suffix's, each range's iterator yields all of the range's admitted entries in page direction, and hydration is that function.
+[`compare_scalars`](../../rust/crates/value/src/index_key/order.rs) orders two values as entries that hold them sort (`values_compare_as_their_entries_sort`).
+`tuple_expr::compare_values` compares two indexed values with it, on the scalars that `ordered_scalar` gives. `ordered_field` encodes the same scalars, so one lowering serves both.
+Three caller obligations remain: the keyset's columns are the suffix's, each range's iterator yields all of the range's admitted entries in page direction, and hydration is that function.
 SQL index keys use the same encoder, with variants for wide integers, decimals, days and values without an order.
 [`compared_range`](../../rust/crates/value/src/index_key/comparison.rs) gives the range of one comparison, and `a_comparison_reads_the_rows_that_answer_it` states that it holds exactly the rows whose leading value answers it.
 That a SQL column and its bound share one variant, that SQL compares them as the encoder orders them, and that the row filter runs on every nominated row remain caller obligations.

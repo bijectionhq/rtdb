@@ -5469,6 +5469,12 @@ class TransactionShellTests(ShellCase):
             ("unique counts seek the same tuple as equality reads (R87 §5)",
              "let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;",
              ("let prefix = place.clone();",)),
+            ("the encoder writes the scalar that values compare by",
+             "append_field(ordered_scalar(value), out)",
+             ("append_field(scalar(value, |bits| bits), out)",)),
+            ("two indexed values compare as the scalars of their keys",
+             "(Some(left), Some(right)) => rtdb_value::index_key::compare_scalars(left, right),",
+             ("(Some(_), Some(_)) => left.cmp(right),",)),
         ):
             self.check_rejected_replacements("ordered-tuple-key", law, original, mutants)
 

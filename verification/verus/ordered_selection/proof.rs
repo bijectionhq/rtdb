@@ -5,6 +5,9 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/lex.rs"]
 pub mod lex;
 
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 pub mod big_endian;
 
@@ -19,6 +22,9 @@ pub mod ordered;
 
 #[path = "../../../rust/crates/value/src/index_key/field.rs"]
 pub mod field;
+
+#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+pub mod order;
 
 #[path = "../../../rust/crates/value/src/index_key/comparison.rs"]
 pub mod comparison;

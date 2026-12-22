@@ -1,8 +1,9 @@
 {
-  "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut. The encoders of indexed values and ids are injective, prefix-free and order preserving, so a stored suffix is its row's position.",
+  "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut. The encoders of indexed values and ids are injective, prefix-free and order preserving, so a stored suffix is its row's position. Two indexed values compare as their encodings sort.",
   "caller_sources": [
     "rust/crates/value/src/index_key.rs",
     "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs",
     "rust/crates/typed/src/ordered_merge.rs",
     "rust/crates/typed/src/seek.rs",
     "rust/crates/typed/src/read.rs",
@@ -79,6 +80,9 @@
     "proof::lex::first_difference": "rust/crates/value/src/lex.rs",
     "proof::lex::order": "rust/crates/value/src/lex.rs",
     "proof::lex::transitive": "rust/crates/value/src/lex.rs",
+    "proof::keys::values_compare_as_their_entries_sort": "verification/verus/ordered_selection/keys.rs",
+    "proof::order::compare_scalars": "rust/crates/value/src/index_key/order.rs",
+    "proof::order::variant": "rust/crates/value/src/index_key/order.rs",
     "proof::ordered::ordered_bytes": "rust/crates/value/src/index_key/ordered.rs",
     "proof::ordered::ordered_place": "rust/crates/value/src/index_key/ordered.rs",
     "proof::page::after": "rust/crates/typed/src/ordered_merge/page.rs",
@@ -108,6 +112,40 @@
     "proof::production::swap_keeps_occurrences": "rust/crates/typed/src/ordered_merge/selection.rs"
   },
   "controls": {
+    "compare_numbers_backwards": {
+      "defect": "Compare two integers in the other direction than their keys sort.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/order.rs",
+          "find": "(Scalar::Int64(a), Scalar::Int64(b)) => a.cmp(&b),",
+          "replace": "(Scalar::Int64(a), Scalar::Int64(b)) => b.cmp(&a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/order.rs",
+          "function": "compare_scalars",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tie_values_of_one_length": {
+      "defect": "Two identifiers of one length tie, although their keys sort apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/order.rs",
+          "find": "(Scalar::Id(a), Scalar::Id(b)) => lex_native::compare(a, b),",
+          "replace": "(Scalar::Id(a), Scalar::Id(b)) => a.len().cmp(&b.len()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/order.rs",
+          "function": "compare_scalars",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reverse_places": {
       "defect": "Order tied suffixes by descending place.",
       "mutate": [

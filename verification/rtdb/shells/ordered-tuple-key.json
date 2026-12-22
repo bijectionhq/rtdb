@@ -16,6 +16,22 @@
       "require": {
         "unique counts seek the same tuple as equality reads (R87 §5)": "(?s)fn check_unique.*?let prefix = crate::seek::ordered_tuple_key\\(place, values\\)\\.ok_or_else\\(invalid\\)\\?;.*?unique_holders\\(&UniqueRead \\{ table: table\\.clone\\(\\), projection, prefix,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/index_key.rs"
+      ],
+      "require": {
+        "the encoder writes the scalar that values compare by": "pub fn ordered_field\\(value: &FieldValue<'_>, out: &mut Vec<u8>\\) -> bool \\{\\s*append_field\\(ordered_scalar\\(value\\), out\\)\\s*\\}[\\s\\S]*?fn append_field\\(scalar: Option<Scalar<'_>>, out: &mut Vec<u8>\\) -> bool \\{\\s*let Some\\(scalar\\) = scalar else \\{ return false \\};[\\s\\S]*?append_scalar\\(scalar, out\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/query/tuple_expr.rs"
+      ],
+      "require": {
+        "two indexed values compare as the scalars of their keys": "pub fn compare_values\\((?:(?!\\n\\}\\n)[\\s\\S])*?_ => match \\(left\\.ordered_scalar\\(\\), right\\.ordered_scalar\\(\\)\\) \\{\\s*\\(Some\\(left\\), Some\\(right\\)\\) => rtdb_value::index_key::compare_scalars\\(left, right\\),\\s*_ => left\\.cmp\\(right\\),"
+      }
     }
   ]
 }

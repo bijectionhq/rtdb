@@ -466,6 +466,8 @@ const fn value_order_rank(value: &Value) -> u8 {
 /// `Null` is lowest and equals `Null`; decimals and integers share one exact numeric rank
 /// and compare numerically across scales without rounding; floats follow `F64`'s binary64
 /// total order (`-0 < +0 < +inf < NaN`); other same-variant values compare by `Value::cmp`.
+/// Two values that an ordered index holds compare as the scalars that it encodes, so a walk of the index meets one
+/// column's values in this order (Verus `ordered_selection`, READ-KEY-7).
 pub fn compare_values(left: &Value, right: &Value) -> Ordering {
     let rank_ord = value_order_rank(left).cmp(&value_order_rank(right));
     if rank_ord.is_ne() {
@@ -479,7 +481,10 @@ pub fn compare_values(left: &Value, right: &Value) -> Ordering {
         ) => compare_decimals(*u1, *s1, *u2, *s2),
         (Value::Decimal { scale, unscaled }, Value::Int64(n)) => compare_decimals(*unscaled, *scale, i128::from(*n), 0),
         (Value::Int64(n), Value::Decimal { scale, unscaled }) => compare_decimals(i128::from(*n), 0, *unscaled, *scale),
-        _ => left.cmp(right),
+        _ => match (left.ordered_scalar(), right.ordered_scalar()) {
+            (Some(left), Some(right)) => rtdb_value::index_key::compare_scalars(left, right),
+            _ => left.cmp(right),
+        },
     }
 }
 
@@ -1275,6 +1280,13 @@ mod tests {
             for b in &samples {
                 let ab = compare_values(a, b);
                 assert_eq!(ab.reverse(), compare_values(b, a));
+                // Values of one column, or beside an absent one, sort as their index keys do.
+                let (mut left, mut right) = (Vec::new(), Vec::new());
+                let keyed = rtdb_value::index_key::ordered_field(&a.field(), &mut left)
+                    && rtdb_value::index_key::ordered_field(&b.field(), &mut right);
+                if keyed && (std::mem::discriminant(a) == std::mem::discriminant(b) || a.is_null() || b.is_null()) {
+                    assert_eq!(ab, left.cmp(&right), "{a:?} {b:?}");
+                }
                 for c in &samples {
                     let bc = compare_values(b, c);
                     let ac = compare_values(a, c);
