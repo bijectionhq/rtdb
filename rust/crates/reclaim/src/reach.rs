@@ -15,7 +15,7 @@ use crate::{
 /// Missing or unreadable reachability evidence that aborts a removal check (Pass D N8).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MissingEvidence {
-    /// A visited lineage member has no projected current root set.
+    /// A visited lineage member has no projected current root set, or one that was read too early to say that it has none.
     MemberRoots(Uuid),
     /// A current root has no projected reachable object set.
     RootObjects(CatalogRoot),
@@ -38,6 +38,9 @@ pub struct ReachEvidence {
     /// The roots that keep each member's objects, with the place at which their reading began.
     pub member_roots: BTreeMap<Uuid, Dated<BTreeSet<CatalogRoot>>>,
     pub fork_pins: BTreeMap<Uuid, BTreeSet<CatalogRoot>>,
+    /// The members of which no root object was found and that have not ended. Each may be a fork under way, whose files its
+    /// parent's edge keeps until its first root object is stored.
+    pub unborn: BTreeSet<Uuid>,
     pub root_objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
     /// What each birth catalog names, its own pages included, with the replacements that erases recorded for it. A page or
     /// an original that was collected leaves a gap: only the page named what is behind it, and only the keyring of the
@@ -79,6 +82,18 @@ impl ReachEvidence {
         let shared = self.birth_historical_objects.entry(birth).or_default().seen_mut();
         shared.insert(manifest_key);
         shared.extend(referenced_objects);
+    }
+
+    /// A visited member without a root whose reading began before that of a member with one had ended. While it was read its
+    /// parent's edge may still have kept its files, and gone before the parent was read, with the member borne in between:
+    /// then neither reading shows who keeps them. So the word of a member without a root counts only after every other one's.
+    /// The parent is not asked for by name, because a birth can be referenced before its register records the parent.
+    fn read_too_early(&self, visited: &[Uuid]) -> Option<Uuid> {
+        visited.iter().copied().filter(|member| self.unborn.contains(member)).find(|member| {
+            self.member_roots.get(member).is_none_or(|read| visited.iter()
+                .filter(|other| !self.unborn.contains(*other))
+                .any(|other| self.outgoing_births.get(other).is_none_or(|births| !read.since().follows(births.answered()))))
+        })
     }
 
     fn roots_reach(&self, roots: &BTreeSet<CatalogRoot>, key: &ObjectKey) -> Result<bool, MissingEvidence> {
@@ -155,7 +170,12 @@ pub fn reach(
             }
         }
     }
-    Ok(None)
+    let visited: Vec<Uuid> = visited.iter()
+        .filter_map(|&id| usize::try_from(id).ok().and_then(|index| members.get(index)).copied()).collect();
+    match evidence.read_too_early(&visited) {
+        Some(member) => Err(MissingEvidence::MemberRoots(member)),
+        None => Ok(None),
+    }
 }
 
 /// The walk's integer id of `database`, interning it on first sight.
@@ -299,6 +319,44 @@ mod tests {
         // Births read before the roots are no evidence either.
         evidence.member_roots.insert(CHILD, dated(BTreeSet::new()));
         assert_eq!(reach(&evidence, CHILD, &key("x"), ReachReaders::Any), Err(MissingEvidence::MemberRoots(CHILD)));
+    }
+
+    /// An erase starts a walk at every member of its scope, so it can read a fork under way first. The walk finds a reader of
+    /// one file in the parent, whose edge has closed by then, and the next file is judged over what that walk read.
+    #[test]
+    fn a_fork_under_way_is_read_again_after_everyone_who_could_have_let_its_files_go() {
+        const OWNER: Uuid = Uuid::from_u128(5);
+        const OWNER_ROOT: CatalogRoot = (OWNER, 2, [2; 32]);
+        const PARENT_BIRTH: CatalogRoot = (OWNER, 1, [1; 32]);
+        let (first, second) = (key("first"), key("second"));
+        let births = |child, root| listed(vec![BirthReference { database: child, root }]);
+        let mut evidence = ReachEvidence::default();
+        member(&mut evidence, CHILD, BTreeSet::new());
+        evidence.unborn.insert(CHILD);
+        evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
+        member(&mut evidence, PARENT, BTreeSet::from([PARENT_ROOT]));
+        evidence.outgoing_births.insert(PARENT, births(CHILD, BIRTH));
+        evidence.incoming_birth.insert(PARENT, BirthReference { database: OWNER, root: PARENT_BIRTH });
+        evidence.root_objects.insert(PARENT_ROOT, BTreeSet::from([first.clone()]));
+        for birth in [BIRTH, PARENT_BIRTH] {
+            evidence.birth_historical_objects.insert(birth, Walked::Whole(BTreeSet::from([first.clone(), second.clone()])));
+        }
+        assert_eq!(reach(&evidence, CHILD, &first, ReachReaders::Any), Ok(Some(PARENT)));
+
+        member(&mut evidence, OWNER, BTreeSet::from([OWNER_ROOT]));
+        evidence.outgoing_births.insert(OWNER, births(PARENT, PARENT_BIRTH));
+        evidence.root_objects.insert(OWNER_ROOT, BTreeSet::new());
+        assert_eq!(reach(&evidence, OWNER, &second, ReachReaders::Any), Err(MissingEvidence::MemberRoots(CHILD)));
+
+        let mut borne = evidence.clone();
+        member(&mut borne, CHILD, BTreeSet::from([BIRTH]));
+        borne.unborn.remove(&CHILD);
+        borne.root_objects.insert(BIRTH, BTreeSet::from([second.clone()]));
+        assert_eq!(reach(&borne, OWNER, &second, ReachReaders::Any), Ok(Some(CHILD)));
+
+        // Read last and still without a root, it is never born with what the others have let go.
+        member(&mut evidence, CHILD, BTreeSet::new());
+        assert_eq!(reach(&evidence, OWNER, &second, ReachReaders::Any), Ok(None));
     }
 
     #[test]

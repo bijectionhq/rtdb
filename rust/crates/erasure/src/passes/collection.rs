@@ -720,6 +720,7 @@ impl<'a> Reachability<'a> {
         self.evidence.disposed.clear();
         self.evidence.member_roots.clear();
         self.evidence.fork_pins.clear();
+        self.evidence.unborn.clear();
         self.evidence.incoming_birth.clear();
         self.evidence.outgoing_births.clear();
         self.clear_memberships();
@@ -748,6 +749,7 @@ impl<'a> Reachability<'a> {
         if disposed {
             self.evidence.disposed.insert(member);
         }
+        if roots.unborn { self.evidence.unborn.insert(member); } else { self.evidence.unborn.remove(&member); }
         self.evidence.fork_pins.insert(member, roots.fork_pins.clone());
         self.evidence.member_roots.insert(member, roots.map(|roots| roots.cut.live));
         Ok(())
@@ -778,7 +780,8 @@ impl<'a> Reachability<'a> {
     /// Complete paginated sharing-lineage reachability walk used when a lineage's fan-out or depth exceeds the
     /// in-memory `ReachEvidence` projection workspace (`REACH_ENTRIES`). Streams `live_birth_catalogs_page`,
     /// deduplicates per-candidate `CatalogRoot` probes within a bounded cache, and fails closed with `reach_limit()`
-    /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation).
+    /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation). Members without a root are read
+    /// again after everyone with one, as [`rtdb_reclaim::reach`] asks for.
     async fn stream_reach(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Dated<Option<Uuid>>> {
         Dated::read(self.walk_closure(start, key, readers)).await
     }
@@ -788,8 +791,17 @@ impl<'a> Reachability<'a> {
         let mut frontier = vec![start];
         let mut visited = BTreeSet::new();
         let mut share_probes: BTreeMap<CatalogRoot, bool> = BTreeMap::new();
+        let mut unborn = Vec::new();
+        let mut rooted = false;
 
-        while let Some(member) = frontier.pop() {
+        loop {
+            let Some(member) = frontier.pop() else {
+                if unborn.is_empty() || !rooted { return Ok(None); }
+                rooted = false;
+                frontier = std::mem::take(&mut unborn);
+                for member in &frontier { visited.remove(member); }
+                continue;
+            };
             if !visited.insert(member) {
                 continue;
             }
@@ -799,6 +811,7 @@ impl<'a> Reachability<'a> {
             refuse_owner_references(store, member).await?;
             let disposed = CollectionRecords::new(store).is_disposed(member).await?;
             let roots = current_roots_unbounded(store, member, disposed).await?;
+            if roots.unborn { unborn.push(member); } else { rooted = true; }
             let check_roots = match readers {
                 ReachReaders::OtherThan(excluded) if member == excluded => Some(&roots.fork_pins),
                 ReachReaders::Live if disposed => None,
@@ -838,7 +851,6 @@ impl<'a> Reachability<'a> {
             }
             births.finish(None)?;
         }
-        Ok(None)
     }
 
     async fn decide_streaming(
@@ -1162,6 +1174,8 @@ pub(super) struct MemberRoots {
     pub(super) cut: RootSet,
     fork_pins: BTreeSet<CatalogRoot>,
     pub(super) birth: Option<CatalogRoot>,
+    /// No root object was found, and the member has not ended.
+    unborn: bool,
 }
 
 pub(super) async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<MemberRoots> {
@@ -1330,6 +1344,13 @@ pub(super) async fn covered_root(store: &UnitStore, member: Uuid, cut: &RootSet)
 }
 
 async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: bool, limit: usize) -> Result<MemberRoots> {
+    loop {
+        if let Some(roots) = read_member_roots(store, member, disposed, limit).await? { return Ok(roots); }
+    }
+}
+
+/// `None` when `member` published its first root while it was read.
+async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limit: usize) -> Result<Option<MemberRoots>> {
     let records = CollectionRecords::new(store);
     // A pin is acquired before the checkpoint releases it, and birth references precede admission.
     let mut cut = read_cut(store, member).await?;
@@ -1338,17 +1359,24 @@ async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: boo
     let fork_pins: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
         .map(|&(at, digest)| (member, at, digest)).collect();
     cut.live.extend(fork_pins.iter().copied());
+    let mut unborn = false;
     let birth = if !disposed && cut.published.is_empty() && !records.has_final_retirement(member).await? {
         match covered_image(store, member, &cut).await? {
             Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
             Some(durable_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
             Some(durable_roots::ColdRoot::Imported(imported)) => Some((imported.owner, 0, imported.root_publish.root)),
-            Some(durable_roots::ColdRoot::Empty { .. }) | None => None,
+            Some(durable_roots::ColdRoot::Empty { .. }) => None,
+            None => {
+                // The first publication lets the birth object go, so the two readings can miss both.
+                if !read_cut(store, member).await?.published.is_empty() { return Ok(None); }
+                unborn = true;
+                None
+            }
         }
     } else { None };
     cut.live.extend(birth);
     admit_entries(0, cut.live.len(), limit)?;
-    Ok(MemberRoots { cut, fork_pins, birth })
+    Ok(Some(MemberRoots { cut, fork_pins, birth, unborn }))
 }
 
 /// Refuses each birth that referenced a catalog of `owner` and stopped before its manifest admitted it, once nothing else

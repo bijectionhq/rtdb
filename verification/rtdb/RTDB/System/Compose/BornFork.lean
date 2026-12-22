@@ -23,8 +23,15 @@ Two rules are needed, and each control drops one:
 By reading, and not by this model. `letGo` is the instant at which the parent holds the files by no root and by no edge.
 A root that the parent let go is never registered or pinned again, and an attempt checks after it opened its edge that the
 root still is (`RegisteredRetainedRoot::require_published`), which is the guard `kept` of `start`. `delete` reads the root
-object of the fork after that instant. A collection pass that starts at the parent reads the parent's edges first and its
-children later. A pass that starts at another owner of the files and meets the fork before the parent is not covered.
+object of the fork after that instant.
+
+A pass does not read both at once, so its readings need an order: whoever has no root is read after everyone who could have
+let its files go (`a_fork_without_a_root_is_read_after_its_parent`). The walk keeps that order wherever it starts
+(`rtdb_reclaim::reach` over `ReachEvidence::unborn`, and `Reachability::walk_closure`): a member without a root counts only
+if its reading began after that of every visited member with a root had ended, and is read again otherwise. An erase starts a
+walk at every member of its scope, so it can read the fork first, and the next file is judged over what that walk read. The
+control `a_fork_read_before_its_parent_is_missed` is that sequence. By reading: the parent is visited whenever the fork is,
+because both are born of the one catalog that names the file, or one of the other's.
 `object` stands for any root object of the fork: collection takes the first one only once the fork published another.
 -/
 
@@ -175,7 +182,93 @@ theorem a_reported_fork_keeps_its_files {w v : World} (before : Runs production 
   · exact absurd (over.symm.trans lives) (by decide)
   · exact (inv.stands borne).2
 
+/-! ## A pass reads one member after another -/
+
+/-- The parent held the files no more when it was read, and the fork had no root at a later reading. -/
+structure Unneeded (w : World) : Prop where
+  gone : w.gone = true
+  over : w.started = true → w.fate ≠ .open_
+  notBorne : w.fate ≠ .borne
+  came : w.object = true → w.started = true
+
+theorem unneeded_step {w v : World} (inv : Unneeded w) (step : Step production w v) : Unneeded v := by
+  cases step with
+  | openEdge => exact ⟨inv.gone, inv.over, inv.notBorne, inv.came⟩
+  | start _ kept => exact absurd (inv.gone.symm.trans kept) (by decide)
+  | land started => exact ⟨inv.gone, inv.over, inv.notBorne, fun _ => started⟩
+  | confirm here undecided => exact absurd undecided (inv.over (inv.came here))
+  | refuse _ =>
+    exact ⟨inv.gone, fun _ o => absurd (show Fate.never = Fate.open_ from o) (by decide),
+      fun b => absurd (show Fate.never = Fate.borne from b) (by decide), inv.came⟩
+  | closeEdge _ => exact ⟨inv.gone, inv.over, inv.notBorne, inv.came⟩
+  | letGo _ => exact ⟨rfl, inv.over, inv.notBorne, inv.came⟩
+  | delete _ _ => exact ⟨inv.gone, inv.over, inv.notBorne, inv.came⟩
+  | report _ => exact ⟨inv.gone, inv.over, inv.notBorne, inv.came⟩
+  | endFork =>
+    exact ⟨inv.gone, fun _ o => absurd (show Fate.never = Fate.open_ from o) (by decide),
+      fun b => absurd (show Fate.never = Fate.borne from b) (by decide),
+      fun o => absurd (show false = true from o) (by decide)⟩
+
+theorem unneeded_runs {w v : World} (inv : Unneeded w) (runs : Runs production w v) : Unneeded v := by
+  induction runs with
+  | refl => exact inv
+  | step _ step ih => exact unneeded_step ih step
+
+/-- From the instant at which the parent let the files go, the birth is decided or no attempt passed its checks. -/
+structure LetGo (w : World) : Prop where
+  gone : w.gone = true
+  over : w.started = true → w.fate ≠ .open_
+
+theorem let_go_runs {w v : World} (inv : LetGo w) (runs : Runs production w v) : LetGo v := by
+  induction runs with
+  | refl => exact inv
+  | step _ step ih =>
+    cases step with
+    | openEdge => exact ⟨ih.gone, ih.over⟩
+    | start _ kept => exact absurd (ih.gone.symm.trans kept) (by decide)
+    | land _ => exact ⟨ih.gone, ih.over⟩
+    | confirm _ _ =>
+      exact ⟨ih.gone, fun _ o => absurd (show Fate.borne = Fate.open_ from o) (by decide)⟩
+    | refuse _ =>
+      exact ⟨ih.gone, fun _ o => absurd (show Fate.never = Fate.open_ from o) (by decide)⟩
+    | closeEdge _ => exact ⟨ih.gone, ih.over⟩
+    | letGo _ => exact ⟨rfl, ih.over⟩
+    | delete _ _ => exact ⟨ih.gone, ih.over⟩
+    | report _ => exact ⟨ih.gone, ih.over⟩
+    | endFork => exact ⟨ih.gone, fun _ o => absurd (show Fate.never = Fate.open_ from o) (by decide)⟩
+
+/-- **The order of a pass.** The parent is read at `u` and holds the files no more. The fork is read at `v`, no earlier, and
+has no root. Then no fork that lives is ever reported born, whenever the deletion comes and whatever lands meanwhile. -/
+theorem a_fork_without_a_root_is_read_after_its_parent {u v w : World} (parent : Runs production fresh u)
+    (gone : u.gone = true) (between : Runs production u v) (rootless : v.object = false) (later : Runs production v w)
+    (told : w.reported = true) : w.ended = true := by
+  have atParent := inv_runs inv_fresh parent
+  have let_ : LetGo u := ⟨gone, fun s o => absurd ((atParent.holds s o).2.symm.trans gone) (by decide)⟩
+  have atFork := inv_runs atParent between
+  have still := let_go_runs let_ between
+  have unneeded : Unneeded v := ⟨still.gone, still.over,
+    fun b => absurd ((atFork.stands b).1.symm.trans rootless) (by decide),
+    fun o => absurd (o.symm.trans rootless) (by decide)⟩
+  exact ((inv_runs atFork later).told told).elim id fun b => absurd b (unneeded_runs unneeded later).notBorne
+
 /-! ## The controls -/
+
+/-- An attempt runs, and only the edge keeps the files. -/
+def underWay : World := ⟨.open_, true, true, false, false, false, false, false⟩
+
+/-- The fork is born, and the parent held the files by its edge alone. -/
+def released : World := ⟨.borne, false, true, true, true, false, false, false⟩
+
+/-- The fork is read first and has no root. It is born, its edge closes, and the parent is read and holds nothing. The two
+readings name no reader, and a living fork that is reported born reads the files. -/
+theorem a_fork_read_before_its_parent_is_missed :
+    Runs production fresh underWay ∧ underWay.object = false ∧ Runs production underWay released ∧
+      released.edge = false ∧ released.gone = true ∧
+      ∃ w, Runs production released w ∧ w.reported = true ∧ w.ended = false :=
+  ⟨((Runs.refl (r := production) (w := fresh)).step .openEdge).step (.start rfl rfl), rfl,
+    ((((Runs.refl (r := production) (w := underWay)).step (.land rfl)).step (.confirm rfl rfl)).step
+      (.closeEdge (show Fate.borne ≠ Fate.open_ by decide))).step (.letGo rfl), rfl, rfl,
+    _, (Runs.refl (r := production) (w := released)).step (.report ⟨rfl, rfl⟩), rfl, rfl⟩
 
 /-- An edge goes with its attempt or with its deadline, whatever became of the put. -/
 def closesOnFailure : Rules := ⟨fun _ => True, production.reports⟩
