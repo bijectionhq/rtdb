@@ -47,14 +47,6 @@ impl WriterAdmission {
         }
     }
 
-    pub fn require_drop_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
-        let drop_epoch = match self {
-            Self::Suspended { scope, .. } => scope.writer_epoch,
-            Self::Serving { .. } => current_epoch,
-        };
-        self.require_epoch(db, drop_epoch, writer_epoch)
-    }
-
     fn require_epoch(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
         let error = if self.retired_through() != 0 && writer_epoch <= self.retired_through() {
             Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}"))

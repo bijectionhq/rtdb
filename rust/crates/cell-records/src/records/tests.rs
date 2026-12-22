@@ -730,6 +730,14 @@ fn a_hold_decision_drops_only_the_database_it_names() {
     for decision in [ledger, HoldDecision::Released { statement: [3; 32] }, HoldDecision::NoInstallation] {
         let statement = HoldStatement { dropped, decision };
         assert_eq!(DropHolds::ordered(statement.clone(), dropped).unwrap(), DropHolds::Ordered(statement.clone()));
+        for (scope_epoch, admitted) in [(None, false), (Some(0), false), (Some(3), true)] {
+            let order = DropRecord {
+                unreadable_by_micros: 7, origin: DropOrigin { scope_epoch, ..DropOrigin::default() },
+                holds: DropHolds::Ordered(statement.clone()),
+            };
+            assert_eq!(order.require_writer().map_err(|refused| refused.code), if admitted { Ok(()) } else { Err(crate::errors::DROP_WRITER) });
+        }
+        DropRecord { unreadable_by_micros: 7, origin: DropOrigin::default(), holds: DropHolds::Unbound }.require_writer().unwrap();
         assert_eq!(DropHolds::ordered(statement, other).unwrap_err().code, crate::errors::DROP_STATEMENT);
     }
 }

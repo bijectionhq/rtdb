@@ -45,6 +45,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_operators_drop_names_the_writer_it_suspended() {
+        let order = |writer: &str| format!(
+            r#"{{"operation":"drop","name":"orders",{writer}"holds":{{"dropped":"{}","decision":"no_installation"}}}}"#,
+            uuid::Uuid::from_u128(1),
+        );
+        let named: Request = serde_json::from_str(&order(r#""writer_epoch":4,"#)).unwrap();
+        assert!(matches!(&named, Request::Drop { writer_epoch, .. } if writer_epoch.get() == 4));
+        let missing = serde_json::from_str::<Request>(&order("")).unwrap_err().to_string();
+        assert!(missing.contains("writer_epoch"), "{missing}");
+        assert!(serde_json::from_str::<Request>(&order(r#""writer_epoch":0,"#)).is_err());
+    }
+
+    #[test]
     fn each_admin_request_names_its_exact_target_effect_and_request() {
         let moved = Request::Move { name: "orders".into(), to_pool: Pool::new("blue") };
         let other = Request::Move { name: "orders".into(), to_pool: Pool::new("green") };

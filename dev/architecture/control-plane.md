@@ -582,7 +582,10 @@ Serving ingress propagates the typed suspended refusal while an erase holds the 
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
 Drop receives the admitted scope and records its writer epoch with the original caller label.
-An operator's `Drop` and `DeleteInstallation` record no writer epoch, so an original dropped by one of them waits until its whole history is certified ([erasure](erasure.md)).
+An operator's `Drop` and `DeleteInstallation` name the writer epoch too (`writer_epoch`), and an order without one is refused (`rtdb.cell/drop-writer`).
+The operator suspends the database with `rtdb.cell.v1` `Suspend`, looks at its legal holds, and then orders the drop with the epoch in the suspension receipt.
+A database that was resumed or replaced in between refuses the drop, and the operator starts again ([erasure](erasure.md)).
+A quarantined database cannot be suspended, and `read_quarantine` answers the epoch that its drop names.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).
 The issuer states that id where it decides, because an id copied from the order proves nothing.

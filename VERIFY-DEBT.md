@@ -3268,3 +3268,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   By reading only: after a restore a store holds the standing writes and no others, and the marker's record writes no row.
 - verify(fold-persisted): `with_writes` calls one function whose contract says what every live table shows afterwards. Nothing was compiled or run.
   Owes Verus `live_install` (`install::install`, controls `last-write-skipped` and `built-table-not-shown`), shell `native-decisions` and the tests of `rtdb-fold-persisted`.
+- fix(cell,reclaim,adapter-server)!: every order that drops a database names the writer epoch that was suspended, and the End compares it with the suspension (`drop_writer_step`). Nothing was compiled, elaborated or run.
+  Owes Verus `reclaim_kernel_step` (new step, law, projection and 2 controls), link `--area reclaim_kernel_step` (new `link_writer_code` and control), the Lean build of `RTDB.Reclaim.Kernel` and `RTDB.Reclaim.UnreadDisposal`, the shell gates `suspension` (2 new rules and mutants), `drop-deadline` and `disposal-tombstone`.
+  Owes `cargo test --locked -p rtdb-reclaim -p rtdb-erasure -p rtdb-cell-records -p rtdb-cell -p rtdb-writer -p rtdb-adapter-server -p rtdb-cli`, and `-p rtdb-host --test flight --test noninterference`.
+  Regenerate `tools/crate-graph/persisted-names.json` for `rtdb.admin.v1.DeleteInstallationRequest.writer_epoch=3`.
+  No hosted test suspends a database through the wire and then drops it with the suspended epoch. That path was refused before this change.

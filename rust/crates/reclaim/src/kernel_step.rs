@@ -295,6 +295,14 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
     }
 }
 
+/// `dropWriter`: the order names the current writer epoch of the head, or the one that its suspension froze.
+pub open spec fn drop_writer_of(named: u64, current: u64, suspended: Option<u64>) -> bool {
+    match suspended {
+        Some(epoch) => named == current || named == epoch,
+        None => named == current,
+    }
+}
+
 /// `laterHolds`: an order that ends a branch is judged only as that. It must name this database and the parent it was
 /// forked from. Every other order is final only for a founder without a parent, and only if it names a writer epoch.
 pub open spec fn later_holds_of(origin: HoldOrigin) -> LaterHolds {
@@ -1053,7 +1061,8 @@ pub enum LaterHolds {
     /// covers that database can be committed after the read, unless no attempt of this drop order is ever sent. Bijection
     /// meets it with a frozen writer when an installation retires, and with the closing record for the members of a lost
     /// ledger's lineage. The epoch does not show the premise, but a frozen writer needs it: `drop_selected` refuses the drop
-    /// if another writer took over. An order without one can arrive after a live writer committed a hold.
+    /// if that writer was resumed or replaced ([`drop_writer_step`]). Every order must name one, and one without it would
+    /// arrive also after a live writer committed a hold.
     ClosedBeforeOrder,
     /// The database is a branch, and its original recorded the end of the branch before the drop was ordered. A hold placed
     /// after that record does not cover the branch, and one placed before it stops the record. This excuses the wait for
@@ -1081,7 +1090,7 @@ pub struct HoldOrigin {
     /// The database that its lineage says it was forked from.
     pub parent: Option<u128>,
     pub ended: Option<EndedBranch>,
-    /// The writer epoch that the order names. The drop was refused if another writer had taken over.
+    /// The writer epoch that the order names. The drop was refused if it had moved ([`drop_writer_step`]).
     pub writer_epoch: Option<u64>,
 }
 
@@ -1106,6 +1115,22 @@ pub fn later_holds_step(origin: &HoldOrigin) -> LaterHolds {
             }
         }
         _ => LaterHolds::Possible,
+    }
+}
+
+/// Whether the writer epoch that a drop's order names is still the last one that could commit. `current` is the epoch of the
+/// head the drop ends, and `suspended` the one its suspension froze. A suspension parks the head, and each erase during it
+/// seats a writer again. Both move the head's epoch and admit no other commit, so the frozen epoch stays good until a resume.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == drop_writer_of(named, current, suspended),
+))]
+pub fn drop_writer_step(named: u64, current: u64, suspended: Option<u64>) -> bool {
+    if named == current {
+        return true;
+    }
+    match suspended {
+        Some(epoch) => epoch == named,
+        None => false,
     }
 }
 
@@ -1315,6 +1340,16 @@ mod tests {
 
     const EXCUSED: UnreadFacts =
         UnreadFacts { recorded: true, no_hold: true, hold_current: true, readers: FamilyReaders::Living, accounted: true };
+
+    #[test]
+    fn a_drop_names_the_current_writer_or_the_one_that_the_suspension_froze() {
+        assert!(drop_writer_step(4, 4, None));
+        assert!(!drop_writer_step(4, 5, None), "another writer took over, or the head was parked");
+        assert!(drop_writer_step(4, 5, Some(4)), "the suspension parked the head");
+        assert!(drop_writer_step(4, 9, Some(4)), "erases seated the suspended database again");
+        assert!(drop_writer_step(9, 9, Some(4)), "the parked head itself is named");
+        assert!(!drop_writer_step(4, 12, Some(10)), "it was resumed and suspended again");
+    }
 
     #[test]
     fn an_order_stays_true_only_for_an_original_or_for_the_branch_whose_end_it_names() {

@@ -5,9 +5,9 @@ import RTDB.Reclaim.Kernel
 Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf) linked to `RTDB.Reclaim.Kernel`.
 
 `projects_known`, `compacts_through` and `hold_until` are the production contracts of `project_step`,
-`compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code`, `owed_code` and
-`later_code` are the coded projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step` and
-`later_holds_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
+`compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code`, `owed_code`,
+`later_code` and `writer_code` are the coded projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`,
+`owed_step`, `later_holds_step` and `drop_writer_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
 `disposal_step` is not linked: `verdictWith` decides over the whole `Evidence` (the ending's database, the keeper
 witness, the lineage's parent), which the kernel step receives already judged as `held` and booleans; its Verus
 contract `disposal_of` restates `verdictWith` clause for clause.
@@ -199,5 +199,14 @@ theorem link_later_code_with_an_end (database : Nat) (founder parent writer : Op
   | some source =>
     by_cases named : branch = database <;> by_cases recorded : original = source <;>
       simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode, named, recorded]
+
+/-- `drop_writer_step` is `dropWriter`. -/
+theorem link_writer_code (named current : Nat) (suspended : Option Nat) :
+    writer_code named current suspended = if RTDB.Reclaim.Kernel.dropWriter named current suspended then 1 else 0 := by
+  cases suspended with
+  | none => by_cases same : named = current <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter, same]
+  | some epoch =>
+    by_cases same : named = current <;> by_cases frozen : named = epoch <;>
+      simp_all [writer_code, RTDB.Reclaim.Kernel.dropWriter]
 
 end RTDB.Link.reclaim_kernel_step

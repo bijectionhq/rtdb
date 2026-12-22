@@ -45,10 +45,15 @@ A node places segments on the keepers that advertise themselves under hint/<cell
 the keepers' writer silence q, and keepers.zones the cell's keeper zones, where a node reads their hints.\n\
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
-An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (holds), fork\n\
+An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, holds), fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool) or settle_member (pool, node, instance, because); see `admin::Request`.\n\
+drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then look at its legal\n\
+holds. Then send drop with writer_epoch, the epoch in the suspension receipt, and holds, what the owner of the holds\n\
+decided. RTDB refuses a drop without an epoch, and one whose epoch has moved because the database was resumed: suspend it\n\
+and look at the holds again. It cannot check that no hold was placed between the look and the suspension, so never look\n\
+first. A quarantined database cannot be suspended: read_quarantine (name) answers the writer_epoch to name.\n\
 members prints every process advertised in the Cell's pools with the RTDB commit it was built from, as one JSON object.\n\
 A process whose lease lapsed is listed, because it may still run. One that is missing is not known to have stopped.\n\
 settle_member states that a lapsed process ended, by the pool, node and instance that members prints, and because says how\n\

@@ -22,6 +22,7 @@ use logkeeper_contract::{
     RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentRef, Versioned, WriteError,
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_erasure::drop_writer_step;
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
@@ -36,7 +37,7 @@ use super::move_fence::MoveFence;
 use super::succession::{EndRoute, MoveStep, end_route};
 use crate::PoolLogs;
 use crate::decide::QuietWindow;
-use rtdb_cell_records::records::{ControlRecords, ForkDiscard, QuarantineEvidenceRecord};
+use rtdb_cell_records::records::{ControlRecords, ForkDiscard, QuarantineEvidenceRecord, WriterAdmission};
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
@@ -506,8 +507,13 @@ impl PoolHeads {
         let selected = DropScope::observed(version, &committed.standing);
         if let DropEvidence::Named { record, scope, .. } = &evidence {
             if *scope != selected { return Err(rtdb_cell_records::standing::quarantined(db)); }
-            if record.origin.scope_epoch.is_some_and(|epoch| epoch != committed.writer_epoch) {
-                return Err(head_moved(db, "the admitted Drop writer epoch has retired"));
+            let suspended = match committed.standing.writer_admission() {
+                WriterAdmission::Suspended { scope, .. } => Some(scope.writer_epoch),
+                WriterAdmission::Serving { .. } => None,
+            };
+            if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended)) {
+                return Err(head_moved(db, "the drop names a writer epoch that is not frozen, or that has moved; suspend the \
+                    database, look at its legal holds again and order the drop with the suspended epoch"));
             }
         }
         let log = self.log(db);
@@ -1752,6 +1758,34 @@ mod tests {
         assert_eq!(disputed.head_version().await, disputed.version);
 
         heads.drop_selected(db, disputed.version, evidence).await.unwrap();
+    }
+
+    /// A suspension parks the head, which moves its epoch. The drop names the epoch that was frozen.
+    #[tokio::test]
+    async fn a_drop_names_the_writer_that_the_suspension_froze() {
+        let world = World::new();
+        let db = Db(uuid::Uuid::from_u128(22));
+        let log = world.log(1).database(db.0);
+        let born = log.create(Bytes::new()).await.unwrap();
+        let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
+        let suspended = Standing::default()
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec() }, cut).unwrap();
+        log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
+        let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
+        let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())), records);
+        let parked = heads.read(db).await.unwrap().unwrap();
+        assert_ne!(parked.writer_epoch, 0, "the parked head has an epoch of its own");
+        let order = |epoch| {
+            let mut record = Disputed::drop_record(77);
+            record.origin.scope_epoch = Some(epoch);
+            DropEvidence::Named {
+                name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
+            }
+        };
+        let moved = heads.drop_selected(db, parked.version(), order(parked.writer_epoch + 1)).await.unwrap_err();
+        assert_eq!(moved.code, rtdb_log::errors::HEAD_MOVED);
+        heads.drop_selected(db, parked.version(), order(0)).await.unwrap();
+        assert_eq!(heads.selected_drop(db, parked.version() + 1).await.unwrap(), order(0));
     }
 
     /// Node 2 seals over node 1's silent writer, which had committed positions 1 and 2.

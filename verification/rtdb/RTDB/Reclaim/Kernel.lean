@@ -230,6 +230,12 @@ def laterHolds (o : HoldOrigin) : LaterHolds :=
   | none, none, some founder, some _ => if founder = o.database then .closedBeforeOrder else .possible
   | _, _, _, _ => .possible
 
+/-- `drop_writer_step`: whether the writer epoch that a drop's order names still stands. `current` is the epoch of the head, and
+the last argument the one that its suspension froze. -/
+def dropWriter (named current : Nat) : Option Nat → Bool
+  | some epoch => named == current || named == epoch
+  | none => named == current
+
 /-- `kernel_step::UnreadFacts`: what was established about a range that nothing certifies. -/
 structure Unread where
   recorded : Bool

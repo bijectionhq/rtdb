@@ -180,6 +180,8 @@ message CreateReply {
 // Recovery of a lost reply uses the persisted Drop record, including after
 // disposal collects the database's sealed evidence archive.
 // The scope names the original writer epoch, including while a suspension runs an erase-only writer at a higher epoch.
+// Suspend the database first. A drop parks a serving database, which moves its epoch, so one that names the epoch of a
+// serving writer is refused.
 
 message DropRequest {
   reserved 1;

@@ -1452,6 +1452,12 @@ class ReclamationShellTests(ShellCase):
             ("an unread range is clear of holds only over a closed masking mark", "no_hold: self.mark_closed && matches!", "no_hold: matches!"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
+        for law, original, replacement in (
+            ("a drop is refused by the verified step unless it names the writer that the suspension froze or the head's own",
+             "Some(scope.writer_epoch),\n                WriterAdmission::Serving", "None,\n                WriterAdmission::Serving"),
+            ("an ordered drop without a writer epoch is refused before its receipt", "            record.require_writer()?;\n", ""),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "disposal-tombstone",
             "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end == inherited cut",

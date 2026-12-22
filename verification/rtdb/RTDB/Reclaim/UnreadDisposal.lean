@@ -206,80 +206,197 @@ theorem a_sent_order_carries_a_current_decision {o : Owner} {answer : Bool} (rea
       rw [same]
       exact ih fun id there => quiet id (List.mem_cons.mpr (Or.inr there))
 
-/-- The original of an installation as its orders meet it. `frozen` is the writer epoch that takes no hold any more. -/
+/-- What the head of an original lets happen. `suspended` keeps the writer epoch that the suspension froze. -/
+inductive Service where
+  | serving
+  | parked
+  | suspended (frozen : Nat)
+
+/-- The original of an installation as its orders meet it. `epoch` is the writer epoch of its head. -/
 structure Original where
   epoch : Nat
-  frozen : Option Nat
+  service : Service
   standing : List Nat
 
 /-- What can happen between the read of the holds and the drop. -/
 inductive Between where
   | hold (id : Nat)
   | takeover
+  | park
+  | wake
+  | suspend
+  | erase
+  | resume
 
-/-- A hold commits through the current writer, unless that one is frozen. The writer that takes over is not. -/
-def between (o : Original) : Between → Original
-  | .hold id => if o.frozen = some o.epoch then o else { o with standing := id :: o.standing }
-  | .takeover => { o with epoch := o.epoch + 1 }
+/-- Every seal moves the epoch of the head, also the one that parks or suspends it. Only a serving writer commits a hold. An
+erase seats a suspended original again and parks it, so it moves the epoch and commits no hold. -/
+def between (o : Original) (step : Between) : Original :=
+  match o.service, step with
+  | .serving, .hold id => ⟨o.epoch, .serving, id :: o.standing⟩
+  | .serving, .takeover => ⟨o.epoch + 1, .serving, o.standing⟩
+  | .serving, .park => ⟨o.epoch + 1, .parked, o.standing⟩
+  | .serving, .suspend => ⟨o.epoch + 1, .suspended o.epoch, o.standing⟩
+  | .parked, .wake => ⟨o.epoch + 1, .serving, o.standing⟩
+  | .suspended frozen, .erase => ⟨o.epoch + 1, .suspended frozen, o.standing⟩
+  | .suspended _, .resume => ⟨o.epoch + 1, .serving, o.standing⟩
+  | _, _ => o
 
-/-- `drop_selected`: a drop is refused if it names another writer epoch than the current one. One that names none is not. -/
-def accepts (named : Option Nat) (o : Original) : Bool :=
-  match named with
-  | some epoch => epoch == o.epoch
-  | none => true
+def frozenEpoch : Service → Option Nat
+  | .suspended frozen => some frozen
+  | _ => none
 
-theorem epoch_grows (later : List Between) (o : Original) : o.epoch ≤ (later.foldl between o).epoch := by
+/-- `drop_selected` over the head that the drop ends. -/
+def accepts (named : Nat) (o : Original) : Bool := Kernel.dropWriter named o.epoch (frozenEpoch o.service)
+
+/-- The drop arrives. A serving writer is parked first. A quarantined head and one without room for a park are not: they are
+judged by `accepts` as they stand, and only the premise about the owner covers them. -/
+def arrives (named : Nat) (o : Original) : Bool := accepts named (between o .park)
+
+/-- What stays true after an order named `named` over a halted original: either nothing was served since and the holds are the
+ones that were read, or the named epoch is gone for good. -/
+structure Halted (named : Nat) (read : List Nat) (o : Original) : Prop where
+  reached : named ≤ o.epoch
+  inside : ∀ frozen, o.service = .suspended frozen → frozen < o.epoch
+  kept : (o.service ≠ .serving ∧ o.standing = read) ∨
+    (named < o.epoch ∧ ∀ frozen, o.service = .suspended frozen → named ≠ frozen)
+
+theorem serves_past {named epoch : Nat} {read standing : List Nat} (past : named < epoch) :
+    Halted named read ⟨epoch, .serving, standing⟩ :=
+  ⟨Nat.le_of_lt past, fun frozen (same : Service.serving = .suspended frozen) => nomatch same,
+    .inr ⟨past, fun frozen (same : Service.serving = .suspended frozen) => nomatch same⟩⟩
+
+theorem halted_step {named : Nat} {read : List Nat} {o : Original} (now : Halted named read o) (step : Between) :
+    Halted named read (between o step) := by
+  obtain ⟨epoch, service, standing⟩ := o
+  have reached : named ≤ epoch := now.reached
+  cases service with
+  | serving =>
+    have past : named < epoch := by
+      rcases now.kept with ⟨halted, _⟩ | ⟨past, _⟩
+      · exact (halted rfl).elim
+      · exact past
+    have grown : named < epoch + 1 := Nat.lt_succ_of_lt past
+    cases step with
+    | hold id => exact serves_past past
+    | takeover => exact serves_past grown
+    | park =>
+      exact ⟨Nat.le_of_lt grown, fun frozen (same : Service.parked = .suspended frozen) => nomatch same,
+        .inr ⟨grown, fun frozen (same : Service.parked = .suspended frozen) => nomatch same⟩⟩
+    | suspend =>
+      refine ⟨Nat.le_of_lt grown, fun frozen (same : Service.suspended epoch = .suspended frozen) => ?_,
+        .inr ⟨grown, fun frozen (same : Service.suspended epoch = .suspended frozen) => ?_⟩⟩
+      · cases same
+        exact Nat.lt_succ_self _
+      · cases same
+        exact Nat.ne_of_lt past
+    | wake => exact now
+    | erase => exact now
+    | resume => exact now
+  | parked =>
+    cases step with
+    | wake => exact serves_past (Nat.lt_succ_of_le reached)
+    | hold id => exact now
+    | takeover => exact now
+    | park => exact now
+    | suspend => exact now
+    | erase => exact now
+    | resume => exact now
+  | suspended frozen =>
+    cases step with
+    | resume => exact serves_past (Nat.lt_succ_of_le reached)
+    | erase =>
+      have inside : ∀ other, Service.suspended frozen = .suspended other → other < epoch + 1 :=
+        fun other same => Nat.lt_succ_of_lt (now.inside other same)
+      rcases now.kept with left | ⟨past, others⟩
+      · exact ⟨Nat.le_succ_of_le reached, inside, .inl left⟩
+      · exact ⟨Nat.le_succ_of_le reached, inside, .inr ⟨Nat.lt_succ_of_lt past, others⟩⟩
+    | hold id => exact now
+    | takeover => exact now
+    | park => exact now
+    | wake => exact now
+    | suspend => exact now
+
+theorem halted_run (later : List Between) {named : Nat} {read : List Nat} {o : Original} (now : Halted named read o) :
+    Halted named read (later.foldl between o) := by
   induction later generalizing o with
-  | nil => exact Nat.le_refl _
-  | cons step rest ih =>
-    refine Nat.le_trans ?_ (ih (between o step))
-    cases step with
-    | hold id =>
-      by_cases closed : o.frozen = some o.epoch
-      · have same : between o (.hold id) = o := if_pos closed
-        exact Nat.le_of_eq (congrArg Original.epoch same.symm)
-      · have placed : between o (.hold id) = { o with standing := id :: o.standing } := if_neg closed
-        exact Nat.le_of_eq (congrArg Original.epoch placed.symm)
-    | takeover => exact Nat.le_succ _
+  | nil => exact now
+  | cons step rest ih => exact ih (halted_step now step)
 
-/-- How a frozen writer meets the premise of `ClosedBeforeOrder`: the drop that names it is accepted only while no hold
-followed the read. That the named writer was frozen is the owner's word, and nothing in RTDB checks it. -/
-theorem no_hold_follows_a_frozen_writer_that_the_order_names (later : List Between) {o : Original}
-    (closed : o.frozen = some o.epoch) (arrived : accepts (some o.epoch) (later.foldl between o) = true) :
+theorem an_accepted_order_kept_the_holds {named : Nat} {read : List Nat} {o : Original} (now : Halted named read o)
+    (accepted : accepts named o = true) : o.standing = read := by
+  obtain ⟨epoch, service, standing⟩ := o
+  rcases now.kept with ⟨_, kept⟩ | ⟨past, others⟩
+  · exact kept
+  · have past : named < epoch := past
+    cases service with
+    | serving =>
+      have same : (named == epoch) = true := accepted
+      exact absurd (eq_of_beq same) (Nat.ne_of_lt past)
+    | parked =>
+      have same : (named == epoch) = true := accepted
+      exact absurd (eq_of_beq same) (Nat.ne_of_lt past)
+    | suspended frozen =>
+      have either : (named == epoch || named == frozen) = true := accepted
+      have other : named ≠ frozen := others frozen rfl
+      simp only [Bool.or_eq_true, beq_iff_eq] at either
+      omega
+
+theorem park_keeps_the_holds (o : Original) : (between o .park).standing = o.standing := by
+  obtain ⟨epoch, service, standing⟩ := o
+  cases service <;> rfl
+
+/-- How a frozen writer meets the premise of `ClosedBeforeOrder`. The original is suspended or parked when the holds are read,
+and the order names the epoch it was suspended at, or the one of its head. Then the drop is accepted only while no hold
+followed the read, whatever erases came between. That the writer was frozen before the read is the owner's word, and nothing
+in RTDB checks it. -/
+theorem no_hold_follows_a_frozen_writer_that_the_order_names (later : List Between) {o : Original} {named : Nat}
+    (halted : o.service ≠ .serving) (inside : ∀ frozen, o.service = .suspended frozen → frozen < o.epoch)
+    (names : accepts named o = true) (arrived : arrives named (later.foldl between o) = true) :
     (later.foldl between o).standing = o.standing := by
-  induction later with
-  | nil => rfl
-  | cons step rest ih =>
-    cases step with
-    | hold id =>
-      have same : between o (.hold id) = o := if_pos closed
-      rw [List.foldl_cons, same] at arrived
-      rw [List.foldl_cons, same]
-      exact ih arrived
-    | takeover =>
-      have grown := epoch_grows rest (between o .takeover)
-      have equal : o.epoch = (rest.foldl between (between o .takeover)).epoch := by
-        simpa only [accepts, List.foldl_cons, beq_iff_eq] using arrived
-      rw [← equal] at grown
-      exact absurd grown (Nat.not_succ_le_self o.epoch)
+  have reached : named ≤ o.epoch := by
+    obtain ⟨epoch, service, standing⟩ := o
+    cases service with
+    | serving => exact (halted rfl).elim
+    | parked =>
+      have same : (named == epoch) = true := names
+      exact Nat.le_of_eq (eq_of_beq same)
+    | suspended frozen =>
+      have either : (named == epoch || named == frozen) = true := names
+      have older : frozen < epoch := inside frozen rfl
+      simp only [Bool.or_eq_true, beq_iff_eq] at either
+      show named ≤ epoch
+      omega
+  have start : Halted named o.standing o := ⟨reached, inside, .inl ⟨halted, rfl⟩⟩
+  have last : Halted named o.standing (between (later.foldl between o) .park) := halted_step (halted_run later start) .park
+  exact (park_keeps_the_holds (later.foldl between o)).symm.trans (an_accepted_order_kept_the_holds last arrived)
 
-/-- **Control.** The owner reads that no hold stands, the live original commits hold 7, and the drop arrives. If the order
-names no writer it is accepted, whether the original was never frozen or a new writer took over. So such an order leaves a
-later hold possible. The rule before did not look at the epoch and called it final. -/
+/-- The order of an operator from the suspension to the drop: suspend at epoch 1, read that no hold stands, drop with epoch 1.
+It is accepted, also after an erase. A resume in between refuses it, and so does a second suspension.
+**Control.** The rule before compared only the epoch of the head, which the suspension itself had moved. It refused each such
+order, so no frozen original could be dropped. -/
+theorem a_suspended_original_is_dropped_with_the_epoch_it_was_frozen_at :
+    let frozen := [Between.suspend].foldl between ⟨1, .serving, []⟩
+    let erased := [Between.erase].foldl between frozen
+    let resumed := [Between.resume, .hold 7].foldl between frozen
+    arrives 1 frozen = true ∧ arrives 1 erased = true ∧ arrives 1 resumed = false ∧
+      arrives 1 (between resumed .suspend) = false ∧ (1 == frozen.epoch) = false := by
+  decide
+
+/-- **Control.** The owner reads that no hold stands, and the live original commits hold 7. An order that names no writer says
+nothing about that, so it leaves a later hold possible, and RTDB no longer takes one (`DropRecord::require_writer`). An
+order that names the serving writer is refused. -/
 theorem an_order_that_names_no_writer_arrives_after_a_hold :
-    let live := [Between.hold 7].foldl between ⟨1, none, []⟩
-    let replaced := [Between.takeover, .hold 7].foldl between ⟨1, some 1, []⟩
-    accepts none live = true ∧ 7 ∈ live.standing ∧ accepts none replaced = true ∧ 7 ∈ replaced.standing ∧
-      accepts (some 1) replaced = false ∧
+    let live := [Between.hold 7].foldl between ⟨1, .serving, []⟩
+    7 ∈ live.standing ∧ arrives 1 live = false ∧
       laterHolds ⟨1, some 1, none, none, none⟩ = .possible ∧
       laterHolds ⟨1, some 1, none, none, some 1⟩ = .closedBeforeOrder := by
   decide
 
-/-- **Control.** A named writer that nobody froze commits a hold, and the drop that names it is accepted. So the epoch alone
-does not show that the decision is still true: the premise about the owner stays. -/
-theorem a_named_writer_that_is_not_frozen_still_takes_a_hold :
-    let live := [Between.hold 7].foldl between ⟨1, none, []⟩
-    accepts (some 1) live = true ∧ 7 ∈ live.standing := by
+/-- **Control.** The holds are read before the writer is frozen, and hold 7 commits in between. The drop names the frozen epoch
+and is accepted. So the epoch alone does not show that the decision is still true: the premise about the owner stays. -/
+theorem a_writer_frozen_after_the_read_has_taken_a_hold :
+    let live := [Between.hold 7, .suspend].foldl between ⟨1, .serving, []⟩
+    arrives 1 live = true ∧ 7 ∈ live.standing := by
   decide
 
 /-- A decision is used only for an original whose order names a writer epoch, or for a branch whose order names exactly that branch and the parent it was

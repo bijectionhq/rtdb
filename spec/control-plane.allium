@@ -1380,6 +1380,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- RTDB keeps no record of the legal holds in force, so every order that drops a named or census database carries what the owner of the holds decided: none stands at a position of the database that records them, a signed statement released them, the database belongs to no installation, or it is a branch whose parent recorded its end before the order.
 -- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteInstallation, the operator's drop and the disposal of a fence rebuild member.
+-- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names or the one of the parked or quarantined head.
 -- The holds of a quarantined installation are read from its custody ledger, and an owner that cannot read them orders no Drop.
 -- A retry may carry a later hold decision and keeps the one the first order recorded.
 -- An order that names the end of a branch must name the dropped database and the parent in its birth record. After disposal forgot that record, only the database is compared.

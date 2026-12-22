@@ -30,11 +30,26 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "a drop is refused by the verified step unless it names the writer that the suspension froze or the head's own": "let suspended = match committed\\.standing\\.writer_admission\\(\\) \\{\\s*WriterAdmission::Suspended \\{ scope, \\.\\. \\} => Some\\(scope\\.writer_epoch\\),\\s*WriterAdmission::Serving \\{ \\.\\. \\} => None,\\s*\\};\\s*if record\\.origin\\.scope_epoch\\.is_some_and\\(\\|named\\| !drop_writer_step\\(named, committed\\.writer_epoch, suspended\\)\\) \\{\\s*return Err\\(head_moved\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "an ordered drop without a writer epoch is refused before its receipt": "if let LifecycleRequest::Drop \\{ name, db, record, scope, \\.\\. \\} = &request \\{\\s*record\\.require_writer\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/grant.rs"
       ],
       "require": {
-        "the retired floor and exact epoch are checked before suspended admission": "self\\.require_epoch\\(db,\\s*current_epoch,\\s*writer_epoch\\)\\?;\\s*self\\.require_unsuspended\\(db\\)[\\s\\S]*?fn\\s+require_epoch[^{]+\\{[\\s\\S]*?if\\s+self\\.retired_through\\(\\)\\s*!=\\s*0\\s*&&\\s*writer_epoch\\s*<=\\s*self\\.retired_through\\(\\)\\s*\\{\\s*Anomaly::gone[\\s\\S]*?else\\s+if\\s+writer_epoch\\s*!=\\s*current_epoch\\s*\\|\\|\\s*current_epoch\\s*==\\s*0\\s*\\{\\s*Anomaly::from_code\\(crate::errors::WRITER_EPOCH_STALE\\b[\\s\\S]*?else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);",
-        "a suspended drop uses the original epoch through the same admission": "pub fn require_drop_scope[^{]+\\{\\s*let drop_epoch = match self \\{\\s*Self::Suspended \\{ scope, \\.\\. \\} => scope\\.writer_epoch,\\s*Self::Serving \\{ \\.\\. \\} => current_epoch,\\s*\\};\\s*self\\.require_epoch\\(db, drop_epoch, writer_epoch\\)"
+        "the retired floor and exact epoch are checked before suspended admission": "self\\.require_epoch\\(db,\\s*current_epoch,\\s*writer_epoch\\)\\?;\\s*self\\.require_unsuspended\\(db\\)[\\s\\S]*?fn\\s+require_epoch[^{]+\\{[\\s\\S]*?if\\s+self\\.retired_through\\(\\)\\s*!=\\s*0\\s*&&\\s*writer_epoch\\s*<=\\s*self\\.retired_through\\(\\)\\s*\\{\\s*Anomaly::gone[\\s\\S]*?else\\s+if\\s+writer_epoch\\s*!=\\s*current_epoch\\s*\\|\\|\\s*current_epoch\\s*==\\s*0\\s*\\{\\s*Anomaly::from_code\\(crate::errors::WRITER_EPOCH_STALE\\b[\\s\\S]*?else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);"
       }
     },
     {

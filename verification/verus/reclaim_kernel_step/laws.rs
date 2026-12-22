@@ -12,7 +12,7 @@ use crate::production::{
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
-    HoldOrigin, LaterHolds, later_holds_step,
+    HoldOrigin, LaterHolds, drop_writer_step, later_holds_step,
 };
 use vstd::prelude::*;
 
@@ -470,6 +470,21 @@ pub fn an_order_that_names_neither_a_writer_nor_an_end_is_never_final(origin: Ho
 {
     let later = later_holds_step(&origin);
     assert(later is Possible);
+}
+
+/// A suspension and the erases during it move the epoch of the head, and the frozen writer stays the one an order names. Once
+/// that writer was resumed or replaced, the order is refused.
+pub fn a_drop_names_the_frozen_writer_until_it_moves(named: u64, current: u64, suspended: Option<u64>) {
+    let accepted = drop_writer_step(named, current, suspended);
+    let frozen = match suspended {
+        Some(epoch) => epoch == named,
+        None => false,
+    };
+    if frozen {
+        assert(accepted);
+    } else if named != current {
+        assert(!accepted);
+    }
 }
 
 pub fn an_end_settles_only_the_branch_and_the_parent_it_names(origin: HoldOrigin)

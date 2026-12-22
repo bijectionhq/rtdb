@@ -216,6 +216,7 @@ impl LifecycleDesk {
         }
 
         if let LifecycleRequest::Drop { name, db, record, scope, .. } = &request {
+            record.require_writer()?;
             self.refuse_foreign_branch_end(*db, &record.holds).await?;
             let mut selected = record.clone();
             selected.origin.retry = Some(rtdb_cell_records::records::RetryId::new(

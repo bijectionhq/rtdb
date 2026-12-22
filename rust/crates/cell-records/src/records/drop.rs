@@ -88,17 +88,35 @@ impl DropRecord {
         let bound = i64::try_from(legal_erasure_bound.as_micros()).unwrap_or(i64::MAX);
         Self { unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), origin, holds }
     }
+
+    /// Refuses an order that names no writer epoch. Without one nothing ties its hold decision to a writer that stopped,
+    /// so a hold could follow the decision, and an original with a range that nobody can certify would wait for ever.
+    pub fn require_writer(&self) -> Result<()> {
+        match (&self.holds, self.origin.scope_epoch) {
+            (DropHolds::Ordered(_), None | Some(0)) => Err(DropOrigin::without_writer()),
+            (DropHolds::Ordered(_), Some(_)) | (DropHolds::Unbound, _) => Ok(()),
+        }
+    }
 }
 
-/// The admitted caller metadata of a drop, empty for an operator or timer drop.
+/// The admitted caller metadata of a drop, empty for a timer drop.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DropOrigin {
     #[serde(deserialize_with = "drop_caller_label")]
     pub caller_label: Vec<u8>,
     pub retry: Option<RetryId>,
+    /// The writer epoch that whoever ordered the drop froze before it looked at the holds. Only a drop nobody ordered has none.
     #[serde(deserialize_with = "Deserialize::deserialize")]
     pub scope_epoch: Option<u64>,
+}
+
+impl DropOrigin {
+    /// The refusal of an order that names no writer epoch.
+    pub fn without_writer() -> Anomaly {
+        Anomaly::from_code(crate::errors::DROP_WRITER,
+            "A drop names the writer epoch that was suspended before the legal holds were looked at (`writer_epoch`)")
+    }
 }
 
 fn drop_caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {

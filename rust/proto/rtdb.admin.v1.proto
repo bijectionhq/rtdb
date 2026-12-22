@@ -48,6 +48,9 @@ message DeleteInstallationRequest {
   string installation = 1;
   // Required. A retry keeps the decision the first call recorded.
   rtdb.admission.v1.HoldDecision holds = 2;
+  // Required: the writer epoch that `rtdb.cell.v1` `Suspend` froze before the owner looked at the holds. A call without it is
+  // refused `rtdb.cell/drop-writer`. The drop is refused if the epoch has moved.
+  uint64 writer_epoch = 3;
 }
 message ErasureProof {
   string installation = 1;

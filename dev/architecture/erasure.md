@@ -471,18 +471,23 @@ It needs all of these:
   No hold that covers that database can be committed after the read, unless no attempt of this drop order is ever sent.
   Bijection meets it in two ways: it freezes the writer when an installation retires, and it writes the closing record for the members of a lost ledger's lineage.
   The proof assumes the premise, RTDB cannot check it, and nothing here depends on which of the two carries it.
-  The order must also name the writer epoch it was decided against (`DropOrigin::scope_epoch`), and `drop_selected` refuses the drop if another writer took over.
-  The epoch does not show the premise, because a named writer that nobody froze still takes holds.
-  Without an epoch nothing ties the decision to a writer: the owner reads "no hold", the live original commits one, and the drop still arrives.
-  So an original whose order names no epoch waits (`LaterHolds::Possible`).
-  An operator's `Drop` and `DeleteInstallation` name none.
+  Every order names the writer epoch that was frozen before the holds were read (`DropOrigin::scope_epoch`), and an order without one is refused at once (`rtdb.cell/drop-writer`).
+  Whoever orders the drop of an original does three things in this order: suspend the database, look at the holds, then order the drop with the suspended epoch.
+  Bijection does so when an installation retires, and an operator's `Drop` and `DeleteInstallation` need the same.
+  `drop_selected` refuses the drop if that epoch has moved (`kernel_step::drop_writer_step`).
+  A suspension parks the head, and an erase seats it again for a moment, so the head's own epoch moves while the writer stays frozen.
+  The drop therefore compares its epoch with the one the suspension names, and with the head's own epoch for a database that is only parked.
+  A drop parks a serving database before it compares, so an order that names a serving writer is refused.
+  After a resume the frozen epoch is gone, and the holds have to be looked at again.
+  A quarantined database has no writer to suspend, and its order names the epoch of its head.
+  The epoch does not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
   A branch needs more, because a hold placed on its original can cover it.
   Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
   `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
   The order must name this branch, and as original the parent in the branch's own lineage.
   This is a premise too, which Bijection states as its law `BranchEnd.order`.
   A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.
-  A repeated order keeps the first decision, so only certified coverage ends that wait.
+  A repeated order keeps the first decision and the first epoch, so only certified coverage ends that wait.
   One limit remains when the original is restored.
   The drop of a branch can be admitted, and the original then restored in place to a position below its record of the branch's end.
   The restored original has no such record, so a hold placed after the restore can cover the branch again.

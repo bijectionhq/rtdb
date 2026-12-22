@@ -36,7 +36,9 @@ pub enum Request {
     /// End the database `name` binds, a quarantined one included; disposal follows from its timer.
     /// `holds` is what the owner of the legal holds decided, with the id of the database it decided about. It is refused if
     /// `name` binds another one. A hold decision never comes from RTDB.
-    Drop { name: String, holds: rtdb_cell_records::records::HoldStatement },
+    /// `writer_epoch` is the writer that was suspended before the owner looked at the holds. The drop is refused if that epoch
+    /// has moved. A quarantined database has no writer to suspend, and `ReadQuarantine` answers its epoch.
+    Drop { name: String, writer_epoch: NonZeroU64, holds: rtdb_cell_records::records::HoldStatement },
     /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
     /// `window_secs` defaults to the parent's window, capped by the pool's `HistoryPolicy`.
     Fork {
@@ -158,6 +160,8 @@ pub enum Reply {
     FounderTrustRotated { revision: NonZeroU64 },
     Quarantine {
         db: Db,
+        /// The writer epoch of the head. A drop of the quarantined database names it.
+        writer_epoch: u64,
         incident: Option<rtdb_cell_records::records::QuarantineRecord>,
     },
     LostErases { db: Db, lost: crate::lifecycle::desk::LostErases },

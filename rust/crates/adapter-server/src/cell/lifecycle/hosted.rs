@@ -172,7 +172,7 @@ impl LifecycleApi {
         let holds = DropHolds::ordered(holds, db).map_err(|e| refusal(&e))?;
         let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
-            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: None,
+            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch),
         }, holds);
         let (now, key) = self.receipt_key(caller, &[]);
         let req = LifecycleRequest::Drop {

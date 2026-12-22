@@ -826,7 +826,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Drop { name, holds } => {
+            Request::Drop { name, writer_epoch, holds } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Done) };
@@ -850,7 +850,9 @@ impl ControlPlane {
                     LifecycleReadAnswer::ForkTime { lo_micros, .. } => lo_micros,
                     other => return Err(unexpected_read(&other)),
                 };
-                let origin = DropOrigin { caller_label: caller.principal().as_bytes().to_vec(), ..Default::default() };
+                let origin = DropOrigin {
+                    caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(writer_epoch.get()),
+                };
                 let record = self.desk.drop_record(lo_micros, origin, holds);
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
@@ -1105,8 +1107,8 @@ impl ControlPlane {
                 let view = self.desk.read_until(caller, LifecycleReadRequest {
                     name: db_name, pool, read: LifecycleRead::Head { db },
                 }, budget).await?;
-                let incident = match view {
-                    LifecycleReadAnswer::Head(Some(view)) => match view.standing {
+                let (incident, writer_epoch) = match view {
+                    LifecycleReadAnswer::Head(Some(view)) => (match view.standing {
                         Standing::Live { quarantine: Some(mark), .. } => {
                             let evidence = records.read_quarantine_evidence(&self.control.cell, db, &mark.evidence_digest).await?;
                             let status = match mark.verified_through {
@@ -1121,10 +1123,10 @@ impl ControlPlane {
                             })
                         }
                         _ => records.quarantine(&self.control.cell, db).await?,
-                    },
+                    }, view.writer_epoch),
                     _ => return Err(rtdb_cell_records::standing::quarantined(db)),
                 };
-                Ok(Reply::Quarantine { db, incident })
+                Ok(Reply::Quarantine { db, writer_epoch, incident })
             }
             Request::ReadLostErases { name } => {
                 let db_name = DatabaseName::parse(&name)?;

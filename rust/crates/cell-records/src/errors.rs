@@ -24,6 +24,8 @@ pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbid
 pub const DATABASE_ID: Code = Code::new("rtdb.multi/database_id", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop order whose hold decision allows the drop of another database.
 pub const DROP_STATEMENT: Code = Code::new("rtdb.cell/drop-statement", Kind::Incorrect(IncorrectKind::Invalid));
+/// A drop order that names no writer epoch.
+pub const DROP_WRITER: Code = Code::new("rtdb.cell/drop-writer", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUE_CONFIG: Code = Code::new("rtdb.multi/due-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUE_EXECUTOR: Code = Code::new("rtdb.cell/due-executor", Kind::Fault(FaultKind::Internal));
 pub const DUE_KEY: Code = Code::new("rtdb.directory/due-key", Kind::Incorrect(IncorrectKind::Invalid));

@@ -172,7 +172,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+origin\\s*=\\s*DropOrigin\\s*\\{\\s*caller_label:\\s*caller\\.principal\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*\\.\\.Default::default\\(\\)\\s*\\};\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*origin,\\s*holds\\);"
+        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+origin\\s*=\\s*DropOrigin\\s*\\{\\s*caller_label:\\s*caller\\.principal\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*retry:\\s*None,\\s*scope_epoch:\\s*Some\\(writer_epoch\\.get\\(\\)\\),\\s*\\};\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*origin,\\s*holds\\);"
       }
     },
     {
