@@ -399,7 +399,7 @@ impl RootWrite {
 
 impl RootRegister {
     pub fn protected(&self) -> impl Iterator<Item = &RegisteredRoot> {
-        self.covered.iter().map(|record| &record.root).chain(&self.pending).chain(&self.first_split_scan)
+        self.covered.iter().map(|record| &record.root).chain(&self.pending)
     }
 
     pub fn pending(&self) -> &[RegisteredRoot] { &self.pending }
@@ -1115,31 +1115,7 @@ impl<'a> CollectionRecords<'a> {
         covered.sort_by_key(|entry| entry.root);
         pending.sort();
         self.edit_roots(database, epoch, |current| {
-            *current = RootRegister::successor(current, epoch, covered.clone(), pending.clone());
-            Ok(())
-        }).await
-    }
-
-    /// Holds this published home catalog in the collector's own root union.
-    pub async fn hold_first_split_root(&self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot) -> Result<()> {
-        self.edit_first_split_root(database, authority, None, Some(root)).await
-    }
-
-    /// Releases the matching hold after the scan stopped reading the catalog.
-    pub async fn release_first_split_root(&self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot) -> Result<()> {
-        self.edit_first_split_root(database, authority, Some(root), None).await
-    }
-
-    /// A hold followed by its release restores an equal register under fresh bytes, so a delayed send scheduled
-    /// against either revision cannot land on the other.
-    async fn edit_first_split_root(
-        &self, database: Uuid, authority: AppendAuthority, expected: Option<RegisteredRoot>, next: Option<RegisteredRoot>,
-    ) -> Result<()> {
-        let epoch = authority.epoch.0;
-        self.edit_roots(database, epoch, |current| {
-            if !current.edit_scan(epoch, expected, next) {
-                return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The root register holds a different first-split scan"));
-            }
+            *current = RootRegister { epoch, covered: covered.clone(), pending: pending.clone() };
             Ok(())
         }).await
     }
@@ -3611,7 +3587,6 @@ mod tests {
             epoch: 2,
             covered: vec![installed.recorded(), earlier.recorded(), highest.recorded()],
             pending: vec![newest, (3, [9; 32])],
-            first_split_scan: Some((20, [10; 32])),
         };
         prior.validate().unwrap();
         let required = BTreeSet::from([12]);
@@ -3622,11 +3597,9 @@ mod tests {
             if epoch == 2 {
                 assert_eq!(published, [installed.root, earlier.root, floor, highest.root]);
                 assert_eq!(book.pending(), &[newest, staged]);
-                assert_eq!(book.first_split_scan, prior.first_split_scan);
             } else {
                 assert_eq!(published, [installed.root, staged, floor, highest.root]);
                 assert_eq!(book.pending(), &[newest]);
-                assert_eq!(book.first_split_scan, None);
             }
             let bytes = book.encode(WriteId::fresh()).unwrap();
             let (installed_book, _) = RootRegister::decode(&bytes).unwrap();
@@ -3654,7 +3627,6 @@ mod tests {
                 seal,
             ],
             pending: vec![rival],
-            first_split_scan: Some((12, [8; 32])),
         };
         let mut second = RootRegister { epoch: 6, covered: vec![older, seal], ..RootRegister::default() };
         let restore = |register: &RootRegister, prior: &RootHistory| {
@@ -3772,7 +3744,7 @@ mod tests {
             let records = CollectionRecords::new(&store);
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
             let register = RootRegister {
-                epoch: 3, covered: live.into_iter().map(|root| test_seal(root).recorded()).collect(), pending, first_split_scan: None,
+                epoch: 3, covered: live.into_iter().map(|root| test_seal(root).recorded()).collect(), pending,
             };
             let bytes = Bytes::from(register.to_bytes(WriteId::fresh().as_uuid().as_bytes()));
             let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!("fresh store") };
@@ -3797,7 +3769,7 @@ mod tests {
         }
         let write = WriteId::fresh();
         let encoded = register.encode(write).unwrap();
-        assert_eq!(encoded.len(), 1 + 16 + 8 + (8 + 73) + (8 + 33 * 40) + 1);
+        assert_eq!(encoded.len(), 1 + 16 + 8 + (8 + 73) + (8 + 33 * 40));
         assert_eq!(RootRegister::decode(&encoded).unwrap(), (register.clone(), write));
         assert_eq!(register.encode(write).unwrap(), encoded);
         register.pending.push(root);
@@ -3808,31 +3780,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_delayed_release_cannot_land_on_a_rehold_with_content_derived_tags() {
+    async fn a_delayed_edit_cannot_land_on_an_equal_register_with_content_derived_tags() {
         let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("root-register-aba");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
-        let root = (5, [1; 32]);
+        let (root, upload) = ((5, [1; 32]), (8, [2; 32]));
         let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
         records.write_root_register(db, 2, [root], None).await.unwrap();
-        let (released, released_tag) = store.get_tagged(&key).await.unwrap().unwrap();
-        records.hold_first_split_root(db, AppendAuthority::fixture(2), root).await.unwrap();
+        let (settled, settled_tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        records.write_root_register(db, 2, [root], Some(upload)).await.unwrap();
         let (held, held_tag) = store.get_tagged(&key).await.unwrap().unwrap();
-        let delayed_release = RootRegister::decode(&released).unwrap().0.encode(WriteId::fresh()).unwrap();
+        let delayed = RootRegister::decode(&settled).unwrap().0.encode(WriteId::fresh()).unwrap();
 
-        records.release_first_split_root(db, AppendAuthority::fixture(2), root).await.unwrap();
-        let (again_released, again_released_tag) = store.get_tagged(&key).await.unwrap().unwrap();
-        assert_eq!(RootRegister::decode(&again_released).unwrap().0, RootRegister::decode(&released).unwrap().0);
-        assert_ne!((again_released, again_released_tag), (released, released_tag));
+        records.write_root_register(db, 2, [root], None).await.unwrap();
+        let (again_settled, again_settled_tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        assert_eq!(RootRegister::decode(&again_settled).unwrap().0, RootRegister::decode(&settled).unwrap().0);
+        assert_ne!((again_settled, again_settled_tag), (settled, settled_tag));
 
-        records.hold_first_split_root(db, AppendAuthority::fixture(2), root).await.unwrap();
+        records.write_root_register(db, 2, [root], Some(upload)).await.unwrap();
         let (reheld, reheld_tag) = store.get_tagged(&key).await.unwrap().unwrap();
         assert_eq!(RootRegister::decode(&reheld).unwrap().0, RootRegister::decode(&held).unwrap().0);
         assert_ne!(reheld_tag, held_tag, "an equal register is stored under fresh bytes");
-        assert_eq!(store.replace(&key, &held_tag, delayed_release).await.unwrap(), ReplaceOutcome::Conflict);
+        assert_eq!(store.replace(&key, &held_tag, delayed).await.unwrap(), ReplaceOutcome::Conflict);
         let current = records.read_root_register(db).await.unwrap().unwrap();
-        assert_eq!(current.protected().copied().collect::<Vec<_>>(), [root, root], "the rehold still protects the scan");
+        assert_eq!(current.protected().copied().collect::<Vec<_>>(), [root, upload], "the second hold still protects the upload");
     }
 
     #[test]
@@ -3881,52 +3853,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_an_accepted_boundary_takeover_releases_the_scan() {
+    async fn only_an_accepted_boundary_takeover_changes_the_register() {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
-        let (scan, boundary, later) = ((6, [1; 32]), (8, [2; 32]), (10, [3; 32]));
-        records.write_root_register(db, 1, [scan], None).await.unwrap();
-        records.hold_first_split_root(db, AppendAuthority::fixture(1), scan).await.unwrap();
-        records.write_root_register(db, 1, [], None).await.unwrap();
+        let (older, boundary, later) = ((6, [1; 32]), (8, [2; 32]), (10, [3; 32]));
         assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), boundary).await.unwrap(), Some(boundary));
         assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(boundary), true).await.unwrap(), None);
-        assert!(records.registered_root(db, scan.0, scan.1).await.unwrap());
+        assert_eq!(records.registered_epoch(db).await.unwrap(), 1);
+        assert!(records.registered_root(db, boundary.0, boundary.1).await.unwrap());
         assert!(!records.has_published_root(db).await.unwrap());
         assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(1), test_seal(boundary), true).await.unwrap(), Some(boundary));
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), scan).await.unwrap(), None);
-        assert!(records.registered_root(db, scan.0, scan.1).await.unwrap());
+        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), older).await.unwrap(), None);
+        assert_eq!(records.registered_epoch(db).await.unwrap(), 1);
         assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), later).await.unwrap(), Some(later));
-        assert!(!records.registered_root(db, scan.0, scan.1).await.unwrap());
-        records.hold_first_split_root(db, AppendAuthority::fixture(2), boundary).await.unwrap();
         assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(3), test_seal(later), false).await.unwrap(), Some(later));
         let current = records.read_root_register(db).await.unwrap().unwrap();
-        assert_eq!(current.first_split_scan, None);
+        assert_eq!(current.epoch, 3);
         assert_eq!(current.root_published().collect::<Vec<_>>(), [boundary, later]);
-    }
-
-    #[tokio::test]
-    async fn home_collection_keeps_the_scan_root_through_compaction_until_release_or_takeover() {
-        let store = rtdb_unit_store::memory::units();
-        let records = CollectionRecords::new(&store);
-        let database = Uuid::from_u128(1);
-        let (snapshot, compacted) = ((10, [1; 32]), (20, [2; 32]));
-        records.write_root_register(database, 1, [snapshot], None).await.unwrap();
-        records.hold_first_split_root(database, AppendAuthority::fixture(1), snapshot).await.unwrap();
-        records.write_root_register(database, 1, [compacted], None).await.unwrap();
-        let register = records.read_root_register(database).await.unwrap().unwrap();
-        assert_eq!(register.protected().copied().collect::<Vec<_>>(), vec![compacted, snapshot]);
-        assert_eq!(register.root_published().collect::<Vec<_>>(), vec![compacted]);
-        assert!(records.release_first_split_root(database, AppendAuthority::fixture(1), compacted).await.is_err());
-        records.release_first_split_root(database, AppendAuthority::fixture(1), snapshot).await.unwrap();
-        let register = records.read_root_register(database).await.unwrap().unwrap();
-        assert_eq!(register.protected().copied().collect::<Vec<_>>(), vec![compacted]);
-
-        records.hold_first_split_root(database, AppendAuthority::fixture(1), compacted).await.unwrap();
-        records.write_root_register(database, 2, [compacted], None).await.unwrap();
-        let register = records.read_root_register(database).await.unwrap().unwrap();
-        assert_eq!(register.first_split_scan, None);
-        assert_eq!(records.hold_first_split_root(database, AppendAuthority::fixture(1), snapshot).await.unwrap_err().code, crate::errors::WRITER_FENCED);
     }
 
     /// SHARD-v2 §2, K11 (unrun): a key a root both drops from one image and adds to another, as a merge re-admits the merged

@@ -526,7 +526,7 @@ impl RootRegister {
             self.consistent(), self.epoch <= epoch,
             coverage::ordered(history.covered@), btree_set_inv(required),
         ensures
-            self.advanced(out.0, epoch), out.0.consistent(),
+            out.0.epoch == epoch, out.0.consistent(),
             selects(self.covered@, self.epoch == epoch, history.covered@,
                 demands(required@, newest, staging), out.0.covered@),
             out.1 == reply(self.covered@, self.epoch == epoch, history.covered@, newest),

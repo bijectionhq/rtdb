@@ -1511,7 +1511,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - `refactor(recovery): verify register staging and promotion across retries`.
   Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger boundary_retry_distinguishes_the_incumbent_a_staged_loser_and_a_newer_cut`
   and `cargo test --locked -p rtdb-reclaim-ledger a_matching_catalog_retry_cannot_replace_the_installed_object`.
-  Unexecuted source guards include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Unexecuted source guards include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus checks the in-memory transitions and the reader after replay at an unchanged installation. Decoding, cloning, tagged writes, ambiguous provider outcomes and authentication of the checkpoint remain separate obligations.
 - refactor(writer): retire applied records only after a checked installation.
   The native changed-extension, replay, reorder, short, empty, stale and policy
@@ -1605,7 +1605,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - `refactor(recovery): consume register winners once and prove writer restart`.
   Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger writer_merges_register_and_replay_and_consumes_each_request_once`
   and `cargo test --locked -p rtdb-reclaim-ledger sparse_and_full_cuts_agree_across_late_coverage_and_replacement`.
-  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus now covers the winner choice, epoch transition, seal replay and repeated register edit directly.
   The proof starts with decoded inputs and counts explicit position entries. Serialization, tagged storage, demands from the live seat and the physical installation sequence still require refinement.
 
@@ -1618,7 +1618,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - `refactor(recovery): store only observable root constraints in the register`.
   Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger register_forgets_control_times_while_history_keeps_their_visibility`
   and `cargo test --locked -p rtdb-reclaim-ledger compact_register_refuses_impossible_positions_and_missing_evidence`.
-  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus covers the typed entry representation, readback, structural validation and repeated writer request.
   Version 4 serialization, write identities and provider operations remain external.
 
@@ -1830,3 +1830,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - refactor(writer): keep a serving pipeline's durable state moving forward.
   Owes: cargo check/test -p rtdb-writer (Publication::install post-check, follow_successors check, SpeculativeHead::durable_position); Verus segment_boundary baseline + `succession_durable_moves_back`, `succession_captures_any_prefix`, `succession_serving_contract_without_catch_up` (control `succession_retry_reads_below_prefix` retired: its premise is now proved); shell multi-replay + writer.py installation mutants.
+- refactor(reclaim): delete the root hold and file scan of the retired first split.
+  `RootRegister` loses its scan field and moves to format 7. Nothing was built, tested or proved.
+  Owes: `cargo test --locked -p rtdb-reclaim-ledger collection::`, `cargo test --locked -p rtdb-erasure passes::collection::`, `cargo check --locked -p rtdb-maintenance --all-targets`,
+  the Verus area `segment_collection` with its controls (the codec's last field is now the pending list, so `take_fields` owns the trailing-byte refusal), and
+  `python3.14 -B verification/rtdb/shell_gate.py lost-roots registered-retained-roots held-copy-subject-erase`.
+  `verification/rtdb/census.tsv` still lists `maintenance/src/unit_backfill.rs` until the census is next generated.

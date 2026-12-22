@@ -3966,9 +3966,6 @@ class TransactionShellTests(ShellCase):
                         (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
              "Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",
              ("Effect::Put { table,  .. } if *table != receipts => Vec::new().into_iter()",)),
-            (": the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)",
-             "for unit in unit_anchor_keys_of(table, event, memory)? {",
-             ("for unit in rtdb_catalog::event_units(event, memory)? {",)),
         ):
             self.check_rejected_replacements(shell, law + suffix, original, mutants)
         self.check_rejected_replacements(

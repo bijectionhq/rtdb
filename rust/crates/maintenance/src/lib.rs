@@ -9,7 +9,6 @@ pub mod jobs;
 mod key_tables;
 mod merge;
 pub mod page_values;
-pub mod unit_backfill;
 pub mod unit_purge;
 
 pub use compact::cold_tier::{

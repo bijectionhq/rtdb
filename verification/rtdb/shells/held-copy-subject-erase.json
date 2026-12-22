@@ -37,31 +37,13 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/maintenance/src/unit_backfill.rs"
-      ],
-      "require": {
-        "no subject erase masks, purges or refuses a held copy: the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)": "for unit in unit_anchor_keys_of\\(table, event, memory\\)\\? \\{"
-      }
-    },
-    {
-      "note": "Legal-hold final rule over SHARD-v2 §5.1 K3, K13, R57 §6, R75 (Bijection legal-hold contract, er-held): a held copy registers its hold's unit and its image's exact generation units at the place of its source row, where its owner decides it and where a split, merge or seat transfer carries it, never at Home or at a subject's place; the first split registers the same pairs; a held copy or posting with no hold unit is pre-cutover state and is refused with a typed code, with no backfill.",
+      "note": "Legal-hold final rule over SHARD-v2 §5.1 K3, K13, R57 §6, R75 (Bijection legal-hold contract, er-held): a held copy registers its hold's unit and its image's exact generation units at the place of its source row, where its owner decides it and where a split, merge or seat transfer carries it, never at Home or at a subject's place; a held copy or posting with no hold unit is pre-cutover state and is refused with a typed code, with no backfill.",
       "paths": [
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)": "if table\\.is_legal_hold\\(\\)\\s*&&\\s*let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self\\.view\\.head, &source, &key\\)\\);",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other put registers at its table's own row cell (K3)": "row_cell\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, &self\\.placement\\(table\\), id, Some\\(cells\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/maintenance/src/unit_backfill.rs"
-      ],
-      "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split registers a held copy at its source row's cell, by its source columns (K3, R57 §6)": "Locate::HeldSource\\(at\\) => match held_copy_source\\(table, event, memory\\)\\? \\{\\s*Some\\(\\(source, key\\)\\) => at\\(&source, &key\\),\\s*None => Cell::Home,",
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held posting registers nothing of its own, its copy registers the units it carries (R75)": "require_hold_selected\\(table, event, memory\\)\\?;\\s*if is_held_units\\(table\\) \\{\\s*continue;\\s*\\}",
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other table keeps its own cell, a placed table's by its iid and any other at Home (R56)": "Locate::Home => Cell::Home,\\s*Locate::Iid => Cell::At\\(event\\.iid\\.cell\\(\\)\\),"
       }
     },
     {

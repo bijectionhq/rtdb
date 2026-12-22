@@ -236,25 +236,6 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("placed-ever", law, original, (mutant,))
 
-    def test_first_split_live_scan(self):
-        shell = "first-split-live-scan"
-        for law, original, mutants in (
-            ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
-             ".chain(&self.pending).chain(&self.first_split_scan)", (".chain(&self.pending)",)),
-            ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
-             "current.for_writer(epoch, roots.history, roots.newest, roots.staging, &roots.required)",
-             ("initial.for_writer(epoch, roots.history, roots.newest, roots.staging, &roots.required)",)),
-            ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
-             "RootRegister::successor(current, epoch, covered.clone(), pending.clone())",
-             ("RootRegister::default()", "current.clone()")),
-            ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
-             "current.edit_scan(epoch, expected, next)", ("true", "current.edit_scan(epoch, None, next)")),
-            ("home collection walks the held scan root through the ordinary root union (R87 §8(b))",
-             "live: checkpoint.protected().map(|&(at, digest)| (member, at, digest)).collect(),",
-             ("live: BTreeSet::new(),",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
     def test_regional_reader_wait_uses_the_effective_rate_and_directional_bounds(self):
         law = "regional retirement covers the slowest reader from the settlement upper bound"
         for original, changed in (

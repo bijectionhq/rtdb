@@ -9,7 +9,6 @@
 //! | Writer epoch | 8 |
 //! | Covered count, then each entry | 8, then 41 for a catalog or 73 for a sealed image |
 //! | Pending count, then each root | 8, then 40 |
-//! | First-split scan | 1, then 40 when held |
 
 #![allow(unexpected_cfgs)]
 
@@ -21,7 +20,7 @@ use crate::head_word as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const FORMAT: u8 = 6;
+pub(super) const FORMAT: u8 = 7;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -32,10 +31,6 @@ spec fn entry(e: RegisteredEntry) -> Seq<u8> {
         ImageConstraint::Catalog => seq![0u8],
         ImageConstraint::Seal { object } => seq![1u8] + object@,
     }
-}
-
-spec fn scan(held: Option<RegisteredRoot>) -> Seq<u8> {
-    match held { None => seq![0u8], Some(r) => seq![1u8] + root(r) }
 }
 
 #[verifier::opaque]
@@ -55,7 +50,7 @@ spec fn entries() -> spec_fn(RegisteredEntry) -> Seq<u8> { |e: RegisteredEntry| 
 
 impl RootRegister {
     spec fn fields(self) -> Seq<u8> {
-        list(self.covered@, entries()) + (list(self.pending@, roots()) + scan(self.first_split_scan))
+        list(self.covered@, entries()) + list(self.pending@, roots())
     }
 
     pub(super) closed spec fn encoded(self, write: [u8; 16]) -> Seq<u8> {
@@ -73,7 +68,6 @@ impl RootRegister {
         &&& self.epoch == other.epoch
         &&& self.covered@ == other.covered@
         &&& self.pending@ == other.pending@
-        &&& self.first_split_scan == other.first_split_scan
     }
 }
 
@@ -286,24 +280,16 @@ impl RootRegister {
             separated();
             self.lengths();
             other.lengths();
-            let (a, b) = (scan(self.first_split_scan), scan(other.first_split_scan));
-            let (p, q) = (list(self.pending@, roots()) + a, list(other.pending@, roots()) + b);
+            let none = Seq::<u8>::empty();
+            let (p, q) = (list(self.pending@, roots()), list(other.pending@, roots()));
             let (e, f) = (word::bytes(self.epoch) + self.fields(), word::bytes(other.epoch) + other.fields());
             heads(seq![FORMAT], seq![FORMAT], write@ + e, peer@ + f);
             heads(write@, peer@, e, f);
             assert(write =~= peer);
             words(self.epoch, other.epoch, self.fields(), other.fields());
             list_ends(self.covered@, other.covered@, entries(), p, q);
-            list_ends(self.pending@, other.pending@, roots(), a, b);
-            assert(a[0] == b[0]);
-            match (self.first_split_scan, other.first_split_scan) {
-                (Some(l), Some(r)) => {
-                    heads(seq![1u8], seq![1u8], root(l), root(r));
-                    assert(root(l) + Seq::<u8>::empty() =~= root(r) + Seq::<u8>::empty());
-                    root_ends(l, r, Seq::empty(), Seq::empty());
-                },
-                _ => {},
-            }
+            assert(p + none =~= q + none);
+            list_ends(self.pending@, other.pending@, roots(), none, none);
         }
     }
 }
@@ -504,49 +490,11 @@ fn take_roots(data: &[u8]) -> Option<(Vec<RegisteredRoot>, &[u8])> {
     Some((items, rest))
 }
 
-/// The scan is the last field, so it must account for every byte left.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(held) ==> data@ == scan(held),
-    out is None ==> forall|held: Option<RegisteredRoot>| #[trigger] scan(held) != data@,
-))]
-fn take_scan(data: &[u8]) -> Option<Option<RegisteredRoot>> {
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|held: Option<RegisteredRoot>| #[trigger] scan(held) == data@ implies
-            data@.len() == (if held is Some { 41int } else { 1int }) && data@[0] == (if held is Some { 1u8 } else { 0u8 }) by {}
-    }
-    if data.len() == 1 && data[0] == 0 {
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(data@ =~= scan(None)); }
-        return Some(None);
-    }
-    if data.len() != 41 || data[0] != 1 { return None; }
-    let body = &data[1..];
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(data@ =~= seq![1u8] + body@);
-        assert forall|held: Option<RegisteredRoot>| #[trigger] scan(held) == data@ implies
-            exists|r: RegisteredRoot, x: Seq<u8>| #[trigger] (root(r) + x) == body@ by {
-            let r = held.unwrap();
-            assert(root(r) + Seq::<u8>::empty() =~= scan(held).skip(1));
-            assert(scan(held).skip(1) =~= body@);
-        }
-    }
-    let (held, _rest) = take_root(body)?;
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(root(held).len() == 40);
-        assert(_rest@.len() == 0);
-        assert(data@ =~= scan(Some(held)));
-    }
-    Some(Some(held))
-}
-
-type Fields = (Vec<RegisteredEntry>, Vec<RegisteredRoot>, Option<RegisteredRoot>);
+type Fields = (Vec<RegisteredEntry>, Vec<RegisteredRoot>);
 
 /// Everything after the epoch, through the last byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(held) ==> data@ == list(held.0@, entries()) + (list(held.1@, roots()) + scan(held.2)),
+    out matches Some(held) ==> data@ == list(held.0@, entries()) + list(held.1@, roots()),
     out is None ==> forall|register: RootRegister| #[trigger] register.fields() != data@,
 ))]
 fn take_fields(data: &[u8]) -> Option<Fields> {
@@ -561,9 +509,9 @@ fn take_fields(data: &[u8]) -> Option<Fields> {
     proof! {
         assert(covered.len() == covered@.len());
         assert forall|r: RootRegister| #[trigger] r.fields() == data@ implies
-            held@ == list(r.pending@, roots()) + scan(r.first_split_scan) by {
-            list_ends(r.covered@, covered@, entries(),
-                list(r.pending@, roots()) + scan(r.first_split_scan), held@);
+            held@ == list(r.pending@, roots()) + Seq::<u8>::empty() by {
+            list_ends(r.covered@, covered@, entries(), list(r.pending@, roots()), held@);
+            assert(list(r.pending@, roots()) + Seq::<u8>::empty() =~= held@);
         }
     }
     let (pending, last) = take_roots(held)?;
@@ -571,12 +519,15 @@ fn take_fields(data: &[u8]) -> Option<Fields> {
     proof! {
         assert(pending.len() == pending@.len());
         assert forall|r: RootRegister| #[trigger] r.fields() == data@ implies
-            last@ == scan(r.first_split_scan) by {
-            list_ends(r.pending@, pending@, roots(), scan(r.first_split_scan), last@);
+            last@.len() == 0 by {
+            list_ends(r.pending@, pending@, roots(), Seq::empty(), last@);
         }
     }
-    let first_split_scan = take_scan(last)?;
-    Some((covered, pending, first_split_scan))
+    // The holds are the last field, so they must account for every byte left.
+    if !last.is_empty() { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(held@ =~= list(pending@, roots())); }
+    Some((covered, pending))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -635,13 +586,6 @@ impl RootRegister {
         }
         #[cfg(verus_keep_ghost)]
         proof! { assert(self.pending@.take(j as int) =~= self.pending@); }
-        match self.first_split_scan {
-            None => bytes.push(0),
-            Some(held) => {
-                bytes.push(1);
-                put_root(&mut bytes, held);
-            }
-        }
         #[cfg(verus_keep_ghost)]
         proof! {
             reveal(list);
@@ -683,8 +627,8 @@ impl RootRegister {
         let (epoch, fields) = word::split(rest)?;
         #[cfg(verus_keep_ghost)]
         proof! { assert(body@.skip(24) =~= fields@); }
-        let (covered, pending, first_split_scan) = take_fields(fields)?;
-        let register = Self { epoch, covered, pending, first_split_scan };
+        let (covered, pending) = take_fields(fields)?;
+        let register = Self { epoch, covered, pending };
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(fields@ == register.fields());

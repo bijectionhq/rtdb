@@ -753,7 +753,7 @@ rule CollectUnreachableObjects {
     -- On a fresh register, demanding one cut and checking an image distinguishes exactly the catalog and any seal at that cut.
     -- Repeating a writer selection with identical answers to those checks preserves the reply and all ordered register fields.
     -- Repeating the same epoch, winner list and requests preserves the register value and therefore its tagged write identity.
-    -- A replacement writer starts without the predecessor's pending holds or first split scan.
+    -- A replacement writer starts without the predecessor's pending holds.
     -- Check unique covered positions, distinct pending identities and exclusion of every pending identity from coverage.
     -- At a valid register the temporary indexes hold one eight-byte position per covered root and one forty-byte identity per pending root, excluding tree overhead.
     -- A delayed same-epoch projection cannot demote a retained winner.

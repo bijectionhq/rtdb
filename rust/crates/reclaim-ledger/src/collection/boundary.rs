@@ -68,16 +68,8 @@ impl RootRegister {
             && (self.occupant(root.0) == Some(root) || self.withheld(root)))
     }
 
-    pub(super) open spec fn carried(self, epoch: u64) -> Option<RegisteredRoot> {
-        if self.epoch == epoch { self.first_split_scan } else { None }
-    }
-
-    pub(super) open spec fn advanced(self, next: Self, epoch: u64) -> bool {
-        next.epoch == epoch && next.first_split_scan == self.carried(epoch)
-    }
-
     pub(super) closed spec fn staged(self, next: Self, epoch: u64, root: RegisteredRoot) -> bool {
-        &&& self.advanced(next, epoch)
+        &&& next.epoch == epoch
         &&& next.covered@ == self.covered@
         &&& ascending(next.pending@)
         &&& forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
@@ -85,7 +77,7 @@ impl RootRegister {
     }
 
     pub(super) closed spec fn promoted(self, next: Self, epoch: u64, record: CoveredRoot) -> bool {
-        &&& self.advanced(next, epoch)
+        &&& next.epoch == epoch
         &&& !self.newer(record.root.0)
         &&& if self.occupant(record.root.0).is_some() {
             next.covered@ == self.covered@ && next.pending@ == self.pending@
@@ -419,7 +411,7 @@ impl RootRegister {
     pub(super) proof fn promotion_consistent(&self, next: &Self, epoch: u64, record: CoveredRoot)
         requires self.consistent(), record.well_formed(), self.promoted(*next, epoch, record),
         ensures
-            self.advanced(*next, epoch),
+            next.epoch == epoch,
             next.consistent(),
             next.occupant(record.root.0) == Some(self.answer(record.root)),
             !next.withheld(self.answer(record.root)),
@@ -494,7 +486,7 @@ impl RootRegister {
             self.epoch == epoch, self.occupant(record.root.0).is_some(),
             self.promoted(*next, epoch, record),
         ensures
-            next.epoch == self.epoch, next.first_split_scan == self.first_split_scan,
+            next.epoch == self.epoch,
             next.pending@ == self.pending@, next.covered@ == self.covered@,
             next.lookup(self.answer(record.root)) == self.lookup(self.answer(record.root)),
     {
@@ -543,60 +535,12 @@ impl RootRegister {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.epoch <= epoch)))]
     pub(super) fn permits(&self, epoch: u64) -> bool { self.epoch <= epoch }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.carried(epoch)))]
-    pub(super) fn scan_at(&self, epoch: u64) -> Option<RegisteredRoot> {
-        if self.epoch == epoch { self.first_split_scan } else { None }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        current.advanced(out, epoch),
-        out.covered@ == covered@, out.pending@ == pending@,
-    ))]
-    pub(super) fn successor(
-        current: &Self, epoch: u64, covered: Vec<RegisteredEntry>, pending: Vec<RegisteredRoot>,
-    ) -> Self {
-        Self { epoch, covered, pending, first_split_scan: current.scan_at(epoch) }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).epoch <= epoch,
-        ensures
-            out == (old(self).carried(epoch) == next
-                || expected.is_none() || old(self).carried(epoch) == expected),
-            final(self).covered@ == old(self).covered@,
-            final(self).pending@ == old(self).pending@,
-            if !out || old(self).carried(epoch) == next { *final(self) == *old(self) }
-            else { final(self).epoch == epoch && final(self).first_split_scan == next },
-    ))]
-    pub(super) fn edit_scan(
-        &mut self, epoch: u64, expected: Option<RegisteredRoot>, next: Option<RegisteredRoot>,
-    ) -> bool {
-        let held = self.scan_at(epoch);
-        if held == next { return true; }
-        if expected.is_some() && held != expected { return false; }
-        self.epoch = epoch;
-        self.first_split_scan = next;
-        true
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures
-            old(self).advanced(*final(self), epoch),
-            final(self).covered@ == old(self).covered@,
-            final(self).pending@ == old(self).pending@,
-    ))]
-    fn advance(&mut self, epoch: u64) {
-        self.first_split_scan = self.scan_at(epoch);
-        self.epoch = epoch;
-    }
-
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires self.consistent(), old(next).consistent(), old(next).pending@.len() == 0,
             btree_set_inv(required),
         ensures
             final(next).consistent(), final(next).covered@ == old(next).covered@,
             final(next).epoch == old(next).epoch,
-            final(next).first_split_scan == old(next).first_split_scan,
             forall|r: RegisteredRoot| #[trigger] final(next).withheld(r) ==
                 (Self::requested(required@, newest, staging, r) &&
                     self.withheld(r) && final(next).lookup(r).is_none()),
@@ -612,7 +556,6 @@ impl RootRegister {
             invariant
                 i <= self.pending@.len(), self.consistent(), next.consistent(),
                 next.covered@ == old(next).covered@, next.epoch == old(next).epoch,
-                next.first_split_scan == old(next).first_split_scan,
                 btree_set_inv(required), obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),
                 forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
                     (Self::requested(required@, newest, staging, r) &&
@@ -649,7 +592,7 @@ impl RootRegister {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.consistent(), self.epoch <= epoch, positioned(covered@), btree_set_inv(required),
         ensures
-            self.advanced(out.0, epoch), out.0.consistent(), out.0.covered@ == covered@,
+            out.0.epoch == epoch, out.0.consistent(), out.0.covered@ == covered@,
             out.0.settled_holds(required@, newest, staging),
             self.epoch == epoch && self.covered@ == covered@ && self.settled_holds(required@, newest, staging)
                 ==> out.0.pending@ == self.pending@,
@@ -662,7 +605,7 @@ impl RootRegister {
         &self, epoch: u64, covered: Vec<RegisteredEntry>, newest: Option<RegisteredRoot>,
         staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
     ) -> (Self, Option<RegisteredRoot>) {
-        let mut next = Self::successor(self, epoch, covered, Vec::new());
+        let mut next = Self { epoch, covered, pending: Vec::new() };
         if self.epoch == epoch { self.carry_pending(&mut next, required, newest, staging); }
         #[cfg(verus_keep_ghost)]
         let carried = verus_exec_expr! { Ghost(next) };
@@ -692,11 +635,10 @@ impl RootRegister {
     }
 
     /// Parking replaces the writer's obligations with one installed head.
-    /// The split scan belongs to this epoch independently of that head.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).epoch <= epoch, record.well_formed(),
         ensures
-            old(self).advanced(*final(self), epoch),
+            final(self).epoch == epoch,
             final(self).consistent(),
             final(self).covered@ == seq![record.observation()],
             final(self).pending@.len() == 0,
@@ -707,7 +649,7 @@ impl RootRegister {
             }),
     ))]
     pub(super) fn park(&mut self, epoch: u64, record: CoveredRoot) {
-        self.advance(epoch);
+        self.epoch = epoch;
         self.pending.clear();
         self.covered.clear();
         self.covered.push(record.recorded());
@@ -793,7 +735,6 @@ impl RootRegister {
             old(self).staged(*final(self), old(self).epoch, root),
             final(self).covered@ == old(self).covered@,
             final(self).epoch == old(self).epoch,
-            final(self).first_split_scan == old(self).first_split_scan,
             forall|r: RegisteredRoot| #[trigger] final(self).withheld(r) ==
                 (old(self).withheld(r) || (r == root && old(self).lookup(root).is_none())),
     ))]
@@ -846,7 +787,6 @@ impl RootRegister {
             final(self).consistent(), out == old(self).occupant(root.0),
             final(self).covered@ == old(self).covered@,
             final(self).epoch == old(self).epoch,
-            final(self).first_split_scan == old(self).first_split_scan,
             forall|r: RegisteredRoot| #[trigger] final(self).withheld(r) ==
                 (old(self).withheld(r) || (r == root && old(self).lookup(root).is_none())),
     ))]
@@ -869,7 +809,7 @@ impl RootRegister {
         self.hold(root);
         #[cfg(verus_keep_ghost)]
         let held = verus_exec_expr! { Ghost(*self) };
-        self.advance(epoch);
+        self.epoch = epoch;
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) == held@.withheld(r) by {}
@@ -896,7 +836,7 @@ impl RootRegister {
         let pending = if winner.is_none() || needs_hold { self.pending_slot(record.root) } else { None };
         if needs_hold && pending.is_none() { return None; }
 
-        self.advance(epoch);
+        self.epoch = epoch;
         if winner.is_some() { return winner; }
         if let Some(i) = pending {
             #[cfg(verus_keep_ghost)]

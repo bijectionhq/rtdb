@@ -260,7 +260,7 @@
 -- The birth opens the logical frontier through the registered image that its predecessor checkpoint names.
 -- A byte-identical settled fork or declared-loss birth reuses the lineage version published before its root.
 -- A new fork or direct loss birth checks publication or an admitted edge before opening the checkpoint and again after installing any borrowed reference.
--- A pending sibling and a scan hold protect files but neither supplies birth authority.
+-- A pending sibling protects files but supplies no birth authority.
 -- A cold fork chooses from published inventory entries; a checked cold head may name a catalog still registered as pending.
 -- Fork birth installs only the exact registered birth image until a published root of the child replaces it.
 -- An inherited birth catalog has an exact reverse reference under its owner.

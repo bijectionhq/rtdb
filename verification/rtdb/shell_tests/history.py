@@ -1295,17 +1295,6 @@ class HistoryShellTests(ShellCase):
             shell, read, "start: u32::from_be_bytes(*start),",
             ("start: u32::from_be_bytes(*start) >> 8,", "start: u32::from(start[0]),"))
 
-    def test_first_split_cell_coverage(self):
-        shell = "first-split-cell-coverage"
-        for law, original, mutants in (
-            ("the scan checks the selected source or iid cell before reading the row attachments (R87 §8(b))",
-             "if !selected(cell) {", ("if false {",)),
-            ("placed files use their page index to skip unrelated data pages and other tables read whole (R87 §8(b))",
-             "route_pages(storage, memory, || Ok(()), slug, trie, intersects).await?;",
-             ("route_pages(storage, memory, || Ok(()), slug, trie, |_, _| true).await?;",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
     def test_a_kept_event_settles_once_per_place_and_only_an_authenticated_identity_settles(self):
         shell = "kept-settlement"
         for law, original, mutants in (

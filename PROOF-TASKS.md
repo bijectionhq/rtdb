@@ -2063,12 +2063,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## Held copies register, are judged and are scanned by stored attachments (R75, K3, K9, X12)
 
 - status: todo
-- files: `rust/crates/typed/src/judge.rs` (`held_copy`), `rust/crates/tx/src/transact/candidate.rs` (`Candidate::execute_row`), `rust/crates/shard/src/multi/writer/fold_set.rs` (`written_units`), `rust/crates/maintenance/src/unit_backfill.rs` (`FileAttachments::observe`, `scan_file`).
+- files: `rust/crates/typed/src/judge.rs` (`held_copy`), `rust/crates/tx/src/transact/candidate.rs` (`Candidate::execute_row`), `rust/crates/shard/src/multi/writer/fold_set.rs` (`written_units`).
 - obligation: capture preserves the canonical image and stores the hold unit and the source generations that the capture decision leaves open.
   Every attachment is checked for closure and registered at the copy's owner.
   A write attached to a closed unit is refused `Erased`.
   A subsequent erase of the hold unit or a stored generation attachment reaches the copy.
-  Marker prefetch, registration, the K9 append check and the first split's file scan use the stored attachments.
+  Marker prefetch, registration and the K9 append check use the stored attachments.
 - maps-to: `spec/erasure.allium` `EraseByUnit`, `verification/rtdb/shells/held-copy-subject-erase.json`, `erased-units.json`, `scoped-erase.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_no_subject_erase_masks_purges_or_refuses_a_held_copy`.
 
@@ -3176,16 +3176,17 @@ Model reseal as replacement by an injective generation unit and prove that closi
   `writer_probe` applies the actual fresh writer edit and image lookup. `writer_residual` identifies the exact observations these probes distinguish.
   `writer_equivalence` proves that histories agreeing on all probes preserve every ordered field and the reply on retry, even if the historical visibility times differ.
   `independent_writers` runs the production edit twice from one register over two such histories, with neither writer seeing the other's result.
-  The epoch, replies, scan hold, winners and pending holds are equal. A register stores winners by position and holds by position, then catalog, so equal sets are equal lists.
+  The epoch, replies, winners and pending holds are equal. A register stores winners by position and holds by position, then catalog, so equal sets are equal lists.
   Both writers receive the same epoch, uploads and required positions. Within one tenure `edit_roots` borrows these inputs once and reuses them on every retry.
   Two successors never share an epoch, because each holds the head version its own seal installed. `rival_takeovers` therefore gives them different epochs, uploads and required positions.
   Both resume the installed seals of the shared register. The later epoch then stores the same register and returns the same reply, whether or not the earlier one landed first. If the later one landed first, the earlier one is fenced.
-  The theorem takes equal image observations and an epoch above the shared register. Deriving both from the head, the recovered log prefix and the installed checkpoint remains open.
+  The theorem takes equal image observations and an epoch above the shared register.
+  Production forms the epoch only from a head this writer's own seal installed (`AppendAuthority`), and takes uploads and required positions from one captured opening (`WriterRoots`). Neither derivation is proved.
   The newest upload comes from the applied log prefix. The staged upload is local and absent on every path except `register_pending`.
   Required positions come from the retained log floor and the segment chain of the seat, so writers that observe different trims can ask for different positions.
   Native object selection, I/O, publication ordering and retirement calls still require refinement.
-- [Register codec](rust/crates/reclaim-ledger/src/collection/codec.rs) writes format 6, the write identity and the register fields in one fixed binary layout.
-  `RootRegister::injective` shows that two stored forms are equal exactly when their write identities, epochs, winners, holds and scan are equal.
+- [Register codec](rust/crates/reclaim-ledger/src/collection/codec.rs) writes format 7, the write identity and the register fields in one fixed binary layout.
+  `RootRegister::injective` shows that two stored forms are equal exactly when their write identities, epochs, winners and holds are equal.
   `from_bytes` accepts exactly the outputs of `to_bytes`. `stored_register` decodes what was encoded and `canonical_register` encodes again to the same bytes.
   Each edit draws its own write identity, so two writers proposing equal fields store different bytes.
   The nil write identity and an invalid register are refused after the bytes are read. Conversion between `Uuid` and its sixteen bytes is external.
@@ -3207,7 +3208,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
   `Written r`, `Certified r` and `Published db r` are separate predicates.
   `Published db r` requires `(r.through, r.publication.root)` in the register's covered entries.
   A seal additionally requires `digest r.rootBytes` to equal the retained object digest.
-  Pending and first-split holds supply no authorization.
+  Pending holds supply no authorization.
 - obligation:
   1. **Soundness.** `of db p = some c → Published db r ∧ Written r ∧ r.publication = p ∧ c.root = digest r.rootBytes ∧ c.through = p.through ∧ c.db.db = db`, at the register read, for the `r` whose object was selected. `Certified r` is not a conclusion: it follows from the producer (`put_root` accepts only the writer's own checkpoint) or from `Checkpoint::verify`, which Logkeeper runs on every use.
   2. **Handover.** `newest_in db s = some c → Published db r ∧ c.root = digest r.rootBytes ∧ c.genesis.id = s`.
@@ -3221,6 +3222,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - `Won::failover` may open the newest listed object.
   The register update through `RootRegister::for_writer` protects a staged image separately from the replayed winners.
   Prove promotion from the recovered log or installed seal against the erase ledgers.
+- A declared loss takes its durable point only from a root the register publishes or a live fork edge admitted (`durable_roots::newest_owned_checkpoint`). Failover may open an unpublished certified root, but only as a replay base under the records above it.
 - `segment_collection::publication_restart` checks the production publication list across trim, checkpoint selection and replay.
   At every image cut from the opening onward the same references pass the recovered publication guard.
   This also proves a unique shortest ordered list for those queries.
@@ -3246,7 +3248,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The production constructor checks the offered database id, physical cut, masking frontier, successor space and nonempty object against the selected root.
   A rejected offer leaves the prior staging decision intact. The retry sees the same installed register.
 - `segment_collection::installed_checkpoint` composes that constructor with validation, epoch fencing, the park or wake edit and a reader's candidate.
-  A park replaces all holds except an independent same-epoch scan. A wake keeps an incumbent's exact object constraint.
+  A park replaces all holds. A wake keeps an incumbent's exact object constraint.
   The Logkeeper header fields for the feed key and writer node are opaque in this proof and neither is read.
   Authenticating evidence, binding the catalog to the fetched object, envelope decoding, CAS delivery and intervening edits remain open.
 - mutation-controls (to register, not run): return `some` for a pending root in `of` (fails `a_drop_rests_on_the_published_root_not_a_newer_unpublished_one`); match by catalog digest instead of the publication in `of` (an overtaken twin answers, same test); hand over `newest_checkpoint` in `roll` (fails `a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment`); drop before the register promotes the root (coverage is `none` and the segment stays, `an_idle_self_roll_publishes_its_empty_boundary_root_and_retires_the_old_segment_at_once`).

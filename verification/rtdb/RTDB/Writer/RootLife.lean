@@ -87,8 +87,8 @@ theorem positioned_checkpoint (id : RootId) (start : Positioned) (p q : List Obs
     replay id start (p ++ q) = replay id (replay id start p) q :=
   Logkeeper.Fold.machine_checkpoint (observe id) start p q
 
-/-- The register and the reader both project the resumed fold. Staging and
-scan holds enter the physical union but cannot supply coverage. -/
+/-- The register and the reader both project the resumed fold. Staging
+holds enter the physical union but cannot supply coverage. -/
 def retained (s : Positioned) (required stagedOrHeld : Bool) : Bool × Bool :=
   (project s && required, (project s && required) || stagedOrHeld)
 

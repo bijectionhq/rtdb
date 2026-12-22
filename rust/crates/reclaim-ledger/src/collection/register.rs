@@ -140,14 +140,13 @@ impl RegisteredEntry {
     }
 }
 
-/// A compact projection of the retained history. Staging and first-split
-/// leases protect bytes but cannot supply a publication to a reader.
+/// A compact projection of the retained history. Staging
+/// holds protect bytes but cannot supply a publication to a reader.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
 pub struct RootRegister {
     pub epoch: u64,
     pub(super) covered: Vec<RegisteredEntry>,
     pub(super) pending: Vec<RegisteredRoot>,
-    pub(super) first_split_scan: Option<RegisteredRoot>,
 }
 
 /// A publication and any additional whole-image constraint, borrowed

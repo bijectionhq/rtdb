@@ -983,7 +983,7 @@ rule FamilyEraseCompletesInTwoPhases {
     -- From then on no admitted read returns a version carrying the unit.
     -- It answers purged with its receipt only when durable records establish that its family window is purged.
     -- Before rewriting, a family pass claims its window from the current member roots and previously claimed members.
-    -- The erase planner and image reviewer consume collection's retained cut, including scan holds, staged catalogs, birth and fork pins.
+    -- The erase planner and image reviewer consume collection's retained cut, including staged catalogs, birth and fork pins.
     -- The primary image is the covered catalog or the unreplaced birth, even if a newer uncommitted checkpoint is listed.
     -- A provisional catalog alone supplies no review frontier.
     -- After disposal, an old Cold receipt can outlive the private catalog pages it names.

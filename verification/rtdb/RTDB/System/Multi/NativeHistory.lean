@@ -1251,7 +1251,7 @@ noncomputable section
 variable {R D : Type}
 
 /- One database. Live lists denote membership, including pending attempts.
-   Edges are independent of this register. The scan hold protects files only.
+   Edges are independent of this register.
    Epochs are ordered tenure labels, independent of annex revision numbers. -/
 structure Inventory (D : Type) where
   epoch : Nat

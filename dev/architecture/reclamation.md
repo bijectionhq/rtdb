@@ -274,7 +274,6 @@ A lost reply alone cannot select that opening.
 Only positions still required at every clean survive arbitrary prefix drops.
 Changing the physical position changes the publication even with identical catalog bytes.
 Hot register projection repeats first-winner selection after adding eligible installed observations.
-A late scan hold remains separate from coverage and survives a same-epoch register retry.
 The register still needs a complete read and tagged comparison, and protecting many pending roots can take quadratic work.
 
 A root upload writes its writer claim, admits the physical key and charges its strict create before dispatch.

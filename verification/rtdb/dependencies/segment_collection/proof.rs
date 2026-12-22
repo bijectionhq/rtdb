@@ -203,7 +203,7 @@ fn writer_probe(
     ensures accepted == register::accepts(coverage::lookup(history.covered@, root.0), root, image),
 {
     let empty = register::RootRegister {
-        epoch: 0, covered: Vec::new(), pending: Vec::new(), first_split_scan: None,
+        epoch: 0, covered: Vec::new(), pending: Vec::new(),
     };
     let required = std::collections::BTreeSet::new();
     proof { projection::key_order(); }
@@ -281,7 +281,6 @@ fn writer_equivalence(
     ensures
         out.0.consistent(), out.1.consistent(),
         out.0.epoch == epoch, out.1.epoch == epoch, out.2 == out.3,
-        out.0.first_split_scan == out.1.first_split_scan,
         out.0.covered@ == out.1.covered@, out.0.pending@ == out.1.pending@,
 {
     let (book, reply) = prior.for_writer(epoch, left, newest, staging, required);
@@ -311,7 +310,6 @@ fn independent_writers(
     ensures
         out.0.consistent(), out.1.consistent(),
         out.0.epoch == epoch, out.1.epoch == epoch, out.2 == out.3,
-        out.0.first_split_scan == out.1.first_split_scan,
         out.0.covered@ == out.1.covered@, out.0.pending@ == out.1.pending@,
 {
     let (first, reply) = prior.for_writer(epoch, left, newest, staging, required);
@@ -542,7 +540,6 @@ fn writer_retry(
                 book.covered@.len() <= other.len() && (book.covered@.len() == other.len() ==>
                     winners::positions(book.covered@).to_set() == other.to_set() && other.no_duplicates())
             &&& reply == winners::reply(prior.covered@, prior.epoch == epoch, checkpoint.covered@, newest)
-            &&& book.first_split_scan == if prior.epoch == epoch { prior.first_split_scan } else { None }
             &&& reply == match newest { Some(root) => book.occupant(root.0), None => None }
             &&& forall|r: RegisteredRoot| #[trigger] book.withheld(r) ==
                 (((prior.epoch == epoch && prior.withheld(r) && required@.contains(r.0))
@@ -564,7 +561,6 @@ fn writer_retry(
         winners::repeat(prior.covered@, prior.epoch == epoch, history.covered@,
             winners::demands(required@, newest, staging), &book, recovered.covered@, retry.covered@);
         assert(retry.epoch == book.epoch);
-        assert(retry.first_split_scan == book.first_split_scan);
         assert(retry.covered@ == book.covered@);
         assert(retry.pending@ == book.pending@);
         if let Some(root) = newest { book.same_winner(&retry, root.0); }
@@ -652,7 +648,7 @@ fn installed_checkpoint(
             && old(register).consistent() && old(register).epoch <= epoch
             && (park || !old(register).newer(root.0))),
         out.is_none() ==> *final(register) == *old(register),
-        out.is_some() ==> final(register).consistent() && old(register).advanced(*final(register), epoch),
+        out.is_some() ==> final(register).consistent() && final(register).epoch == epoch,
         out matches Some((winner, _)) ==> final(register).occupant(root.0) == Some(winner),
         out matches Some((winner, accepted)) ==> if park {
             &&& winner == root && accepted == (candidate == checkpoint.root)
