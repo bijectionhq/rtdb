@@ -894,6 +894,13 @@ The owner applies the selected branch's enrollments and withdrawals before match
 A consumer discovers pending wakes using Cell FiredDeadlines with its source table, purpose `reaction` and the row-key prefix `0xffff` followed by its 16-byte interest id.
 The remainder of the row key is the member place, and the due event carries the exact generation.
 The handler advances the cursor in the guarded Submit that records its own writes, naming the event and the consumed version.
+The writer's firing gate finds the changes such an Advance consumes by the signed row addresses of the place and takes at most 4,096 of them (`ChangeLimits::event_limit`): commits for a non-keyed reaction, events of the lane for a keyed one.
+Quiet versions between them count for nothing, and a range without a change passes when the signed addresses cover it.
+For a longer range the caller sends one Submit for each part, with an earlier `through` and its own effects and guards.
+A non-keyed part that spans at most 4,096 versions always fits.
+A keyed part ends at a commit cursor, or at an event cursor of a keyed Changes page when one commit alone holds more events of the lane.
+After a part commits, the change it left uncovered is armed under a new event at once, and the next part names that event.
+A range that starts below the history floor or before the signed line is refused, because it cannot be told from one without a change.
 The enroller can withdraw its interest through the same Submit route.
 
 ### Native retries after a name rebind

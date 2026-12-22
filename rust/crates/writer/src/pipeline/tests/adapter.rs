@@ -7309,6 +7309,182 @@ async fn non_keyed_firing(erase_source: bool) {
         [(b"a".to_vec(), b"source".to_vec()), (b"derived".to_vec(), b"effect".to_vec())]);
 }
 
+/// A database whose place [`ADAPTER_PLACE`] one non-keyed reaction follows, with an authority that admits every source.
+struct FollowedPlace {
+    cell: Cell,
+    writer: WriterCore,
+    epoch: u64,
+    commits: u128,
+}
+
+impl FollowedPlace {
+    const REACTION: Uuid = Uuid::from_u128(121);
+
+    async fn open() -> Self {
+        use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+        use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
+
+        struct Timers;
+        impl DueReporter for Timers {
+            fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+                Box::pin(async { Ok(()) })
+            }
+            fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+                Box::pin(async { Ok(()) })
+            }
+        }
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut writer, epoch) = writer_with_history(&cell).await;
+        writer.options.due_reporter = Some(Arc::new(Timers));
+        writer.options.firing_authority = Some(Arc::new(
+            crate::writer::firing_gate::test_support::Answering(crate::writer::firing_gate::SourceClass::Live)));
+        let mut followed = Self { cell, writer, epoch, commits: 1_000 };
+        let enroll = ReactionMutation::Enroll(ReactionInterest::new(Self::REACTION, adapter_table(), None, None).unwrap());
+        followed.write(vec![adapter::Mutation::Reaction(enroll)]).await.unwrap();
+        followed
+    }
+
+    /// Orders `ops` under their own recorded admission and a fresh key, and answers the version that applied them.
+    async fn write(&mut self, ops: Vec<adapter::Mutation>) -> Result<Version> {
+        use rtdb_domain::{admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::{AccountIncarnation, TenantSelector}};
+
+        self.commits += 1;
+        let mut submit = submission(&self.cell, &self.writer, 1, vec![], ops);
+        submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(self.commits.to_be_bytes()).unwrap();
+        let realm = CellName::try_from("cell".to_owned())?;
+        let actor = TenantSelector::Local { realm: realm.clone(), subject: "handler".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
+        let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
+            AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?, PermitOrigin::Configured { actor, grant: [3; 32] })?;
+        let request = GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionVisibility::unrestricted())
+            .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance))?;
+        let order = TransactionOrder::Bound { epoch: self.epoch };
+        let receipt = self.writer.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await?.into_receipt();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        Ok(receipt.basis.version())
+    }
+
+    /// Commits `count` changes of `place`, and answers the version of the last one.
+    async fn change(&mut self, place: &[u8], count: usize) -> Version {
+        let mut last = Version(0);
+        for _ in 0..count {
+            let mut put = put_value(b"a", b"source");
+            let adapter::Mutation::Put { row, .. } = &mut put else { panic!("a put") };
+            row.place = place.to_vec();
+            last = self.write(vec![put]).await.unwrap();
+        }
+        last
+    }
+
+    /// The reaction's roots with the armed wake of the followed place, fired, and the consumed position of the place.
+    async fn fire(&self) -> (Uuid, Option<Version>) {
+        use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+        use rtdb_log::deadline::RowDeadlineHead;
+        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_store::register::Db;
+        use rtdb_typed::submit::reaction::ReactionAddress;
+
+        let log = self.cell.logs.observer(DATABASE);
+        let objects = self.writer.options.row_deadline_store.clone().unwrap();
+        let index = RowDeadlineIndex::new(&objects, &self.writer.options.memory, log.db.cell.as_str(), Db(DATABASE))
+            .with_lineage(self.writer.head().snapshot().lineage_keys());
+        let address = ReactionAddress::new(adapter_table().table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
+        let observed = log.head().await.unwrap();
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+        let after = index.member_progress(roots, &address).await.unwrap().map(|progress| progress.after());
+        let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
+        let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 1 << 40).await.unwrap().unwrap();
+        log.publish_row_deadline_fire(observed, roots).await.unwrap();
+        (armed.event_id, after)
+    }
+
+    /// Consumes the place through `through` under the pending `event`, together with an effect, so the gate judges it.
+    async fn consume(&mut self, event: Uuid, through: Version) -> Result<Version> {
+        let mut effect = put_value(b"derived", b"effect");
+        let adapter::Mutation::Put { row, .. } = &mut effect else { panic!("a put") };
+        row.place = b"derived".to_vec();
+        let advance = rtdb_typed::submit::reaction::ReactionMutation::Advance {
+            interest: Self::REACTION, place: ADAPTER_PLACE.to_vec(), event, through,
+        };
+        self.write(vec![effect, adapter::Mutation::Reaction(advance)]).await
+    }
+}
+
+/// The gate counted the versions of the whole database, so the next change of a quiet place was refused on every retry.
+#[tokio::test]
+async fn a_firing_passes_after_more_quiet_versions_than_the_gate_takes_changes() {
+    let mut followed = FollowedPlace::open().await;
+    let first = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    followed.consume(event, first).await.unwrap();
+
+    let limit = rtdb_typed::changes::ChangeLimits::default().event_limit();
+    let quiet = followed.change(b"elsewhere", limit + 1).await;
+    let second = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(first));
+    // A page can end before the change that woke the place. It holds no source, and the wake is armed again.
+    followed.consume(event, quiet).await.unwrap();
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(quiet));
+    let stale = followed.consume(event, quiet).await.unwrap_err();
+    assert_eq!(stale.code, crate::errors::ROW_DEADLINE_EDIT, "a cursor that consumes no version stays refused");
+    followed.consume(event, second).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_firing_over_more_changes_than_the_limit_passes_in_parts() {
+    let mut followed = FollowedPlace::open().await;
+    let limit = rtdb_typed::changes::ChangeLimits::default().event_limit();
+    let full = followed.change(ADAPTER_PLACE, limit).await;
+    let last = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    let refused = followed.consume(event, last).await.unwrap_err();
+    assert!(refused.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowCount))), "{refused:?}");
+    followed.consume(event, full).await.unwrap();
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(full), "the next part starts where this one ended");
+    followed.consume(event, last).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_firing_steps_over_the_versions_that_a_restore_undid() {
+    let mut followed = FollowedPlace::open().await;
+    let kept = followed.change(ADAPTER_PLACE, 1).await;
+    let time = followed.writer.head().cut().system_time;
+    let undone = followed.change(ADAPTER_PLACE, 1).await;
+    followed.cell.reach(time.0 + 2_000);
+    followed.writer.forks().restore_to(time).await.unwrap();
+    let marker = followed.writer.head().meta.last_restore_marker().unwrap();
+
+    let (event, _) = followed.fire().await;
+    followed.consume(event, kept).await.unwrap();
+    let next = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(kept));
+    assert_eq!(followed.consume(event, undone).await.unwrap_err().kind, Kind::Conflict(ConflictKind::CutUndone));
+    followed.consume(event, marker).await.unwrap();
+    let (event, _) = followed.fire().await;
+    followed.consume(event, next).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_firing_over_history_below_the_raised_floor_is_refused() {
+    let mut followed = FollowedPlace::open().await;
+    let first = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    followed.consume(event, first).await.unwrap();
+    let quiet = followed.change(b"elsewhere", 3).await;
+    let second = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    followed.writer.raise_floor(quiet.0).await.unwrap();
+    for through in [quiet, second] {
+        let refused = followed.consume(event, through).await.unwrap_err();
+        assert_eq!(refused.kind, Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired), "through {through:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_its_writes() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};

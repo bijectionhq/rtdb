@@ -112,13 +112,12 @@ pub enum GateVerdict<C> {
 
 /// Decides one gated arm from its classified sources (G5): anomaly dominates drift and Withhold, which dominate
 /// Retire, and only an all-Live prefix judges the arm. The authority is consulted at most once.
+///
+/// `sources` are all that the arm consumes. The caller passes none only for a range that signed history shows to hold
+/// none. Such an arm still needs the authority's observation, as one over the writer's own orders alone does.
 pub async fn gate<C: Clone + Send + Sync>(
     sources: Vec<GatedSource<C>>, target: FiringTarget<'_>, authority: &dyn FiringAuthority,
 ) -> Result<GateVerdict<C>> {
-    if sources.is_empty() {
-        return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-            "The firing cursor does not bind an unconsumed reaction prefix"));
-    }
     if sources.iter().any(|source| source.evidence == SourceEvidence::CustodyBusy) {
         return Ok(GateVerdict::Withhold(authority.withheld()));
     }
@@ -300,7 +299,16 @@ mod tests {
         assert!(run(vec![source(1, recorded(1)), source(2, SourceEvidence::Absent)], &anomalous).is_err());
         let short = Authority::answering(decided(vec![]));
         assert!(run(vec![source(1, recorded(1))], &short).is_err(), "every recorded source needs its own class");
-        assert!(run(Vec::new(), &Authority::answering(decided(vec![]))).is_err(), "an empty prefix is refused");
+    }
+
+    #[test]
+    fn a_range_without_a_source_still_needs_the_one_observation() {
+        let authority = Authority::answering(decided(vec![]));
+        assert!(matches!(run(Vec::new(), &authority).unwrap(), GateVerdict::Live));
+        assert_eq!(authority.calls(), [0]);
+        assert!(matches!(run(Vec::new(), &Authority::answering(Ok(Observed::Withhold))).unwrap(), GateVerdict::Withhold(_)));
+        let drift = Anomaly::from_code(Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift).code(), "drift");
+        assert!(matches!(run(Vec::new(), &Authority::answering(Ok(Observed::Drift(drift)))).unwrap(), GateVerdict::Drift(_)));
     }
 
     #[test]

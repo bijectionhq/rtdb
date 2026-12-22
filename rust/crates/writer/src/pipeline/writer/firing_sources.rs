@@ -4,17 +4,26 @@
 //! The order is fixed (G1): the exact-retry dedupe and the request admission have run; then the structural lane check of
 //! every gated edit, read-only; then the sealed prefix of each edit, each source classified from the data that orders it
 //! (its mask fact, its committing entry, its recorded admission); then one authority observation for all of them.
+//!
+//! The signed row addresses name the sources, so a prefix costs its changes and not the versions it spans. One gate check
+//! takes at most [`ChangeLimits::event_limit`] of them: commits that changed the place for a non-keyed reaction, events of
+//! the lane for a keyed one. A longer range passes in parts, each an Advance to an earlier cursor under the wake pending
+//! then. The progress starts the next part where the last one ended, so no source is skipped or judged twice.
+//!
+//! A range without a source is admitted only where the signed line covers it whole. The line names every row that a write
+//! or an exact erase changed. A family erase that names no row of the place is not in it, and is the owner's own order.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Bound};
 
+use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::{KeyedRetirement, ReactionRetirements}};
+use rtdb_fold_persisted::{head::HeadState, history::{DbHead, IndexHead, KeyedRetirement, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::Db;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
-    changes::{ChangeLimits, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}},
+    changes::{ChangeLimits, KeySelector, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}},
     submit::{SWEEP_PRINCIPAL, Submit, reaction::{SourceConsume, gated_consumes}},
 };
 use rtdb_value::{
@@ -93,13 +102,14 @@ impl WriterCore {
         let limit = ChangeLimits::default().event_limit();
         let mut keyed = BTreeMap::new();
         let mut prefix = Vec::new();
+        // The home's signed line does not name what another owner of a placed database committed.
+        if head.meta.placed() {
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE,
+                "A reaction firing requires certified historical owner coverage"));
+        }
         for (edit, consume) in edits.iter().enumerate() {
             match consume {
                 SourceConsume::Keyed(mutation) => {
-                    if head.meta.placed() {
-                        return Err(Anomaly::from_code(crate::errors::INCOMPLETE,
-                            "Keyed Changes requires certified historical owner coverage"));
-                    }
                     let gated = index.gated_reaction_lane(roots, mutation.reaction, &mutation.place, *principal, at, mutation.commit).await?;
                     let table = gated.address.row().table.clone();
                     let place = keys.change_place(&table, &mutation.place);
@@ -115,6 +125,7 @@ impl WriterCore {
                     let (guard, firing) = mutation.commit.firing();
                     let windows = gated.lane.windows().filter(|(_, after)| *after < through)
                         .map(|(range, after)| (range, after.unconsumed())).collect::<Vec<_>>();
+                    let earlier = prefix.len();
                     for (version, row) in receipts.keyed_lane_row_addresses(&table, place, &gated.key, windows, through) {
                         let cursor = WriterChangeCursor::event(version, row.writer_receipt);
                         if gated.lane.is_retired(cursor) { continue; }
@@ -126,6 +137,13 @@ impl WriterCore {
                         });
                         if prefix.len() > limit { return Err(over_budget()); }
                     }
+                    if prefix.len() == earlier {
+                        // An event cursor, and any CheckFiring, names an owed event. Only a complete cut can pass none.
+                        if through.receipt().is_some() || matches!(mutation.commit, LaneCommit::CheckFiring { .. }) {
+                            return Err(unbound());
+                        }
+                        require_signed(&head.meta, &table, gated.lane.retained_after())?;
+                    }
                     keyed.insert(edit, KeyedEdit { address: gated.address, lane: guard, firing });
                 }
                 SourceConsume::Member { interest, place, event, through } => {
@@ -135,25 +153,27 @@ impl WriterCore {
                         return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
                             "A reaction cursor must consume history committed before its edit"));
                     }
-                    if usize::try_from(through.0 - after.0).map_or(true, |span| span > limit) { return Err(over_budget()); }
+                    head.meta.check_not_undone(through.0)?;
                     let matcher = ReactionInterests::from_durable(std::slice::from_ref(&entry))?;
                     let table = entry.interest.table.table_ref();
-                    for version in (after.0 + 1..=through.0).map(Version) {
+                    // Every commit that the matcher selects changed a row of the place and signed its address.
+                    require_signed(&head.meta, &table, WriterChangeCursor::commit(after))?;
+                    let digest = keys.change_place(&table, place);
+                    let left = limit.saturating_sub(prefix.len());
+                    for version in changed_commits(&receipts, &table, digest, entry.interest.range, after, through, left)? {
                         let transactions = self.retained_transactions(version).await?.ok_or_else(authority_unavailable)?;
                         for (transaction, tx) in transactions.iter().enumerate() {
                             if !matcher.decide(tx, keys)?.slots().contains_key(&address) { continue; }
                             prefix.push(Source {
                                 edit, enrollment: interest.into_bytes(), firing: event.into_bytes(),
                                 cursor: WriterChangeCursor::commit(version), hash: None, table: table.clone(), version,
-                                event: SourceEvent::Member { transaction, place: keys.change_place(&table, place) },
+                                event: SourceEvent::Member { transaction, place: digest },
                             });
-                            if prefix.len() > limit { return Err(over_budget()); }
                         }
                     }
                 }
             }
         }
-        if prefix.is_empty() { return Err(unbound()); }
         // The structural check above refuses a stale arm before anything below; a gated Submit without its own recorded
         // admission cannot bound the observation, so it never reaches the port, and a writer without a port fails closed.
         let submit_admission = request.write_admission.as_ref().ok_or_else(unadmitted)?;
@@ -265,6 +285,35 @@ impl WriterCore {
     }
 }
 
+/// The commits in `(after, through]` that signed a change of `place` in `range`, in order, at most `limit` of them. Each
+/// takes one seek into the postings of the place, so neither the versions between them nor the rows of one commit cost
+/// anything.
+fn changed_commits(
+    receipts: &IndexHead, table: &TableRef, place: Iid, range: Option<KeyHashRange>, after: Version, through: Version, limit: usize,
+) -> Result<Vec<Version>> {
+    let range = range.unwrap_or_else(|| KeyHashRange::new(0, PLACE_CELLS).expect("the whole key hash domain"));
+    let mut commits = Vec::new();
+    let mut last = after;
+    while let Some((version, _)) = receipts.keyed_row_addresses(
+        table, place, range, &KeySelector::RowId, Bound::Excluded((last, [u8::MAX; 32])), through,
+    ).next() {
+        if commits.len() == limit { return Err(over_budget()); }
+        commits.push(version);
+        last = version;
+    }
+    Ok(commits)
+}
+
+/// Refuses a range after `after` whose changes the signed line cannot all name: one that starts below the raised history
+/// floor, below the cut a fork inherits or before the writer signed, and one of an instant series, whose edits have no row
+/// address. Without this, history that is missing would read as a range without a change.
+fn require_signed(head: &DbHead, table: &TableRef, after: WriterChangeCursor) -> Result<()> {
+    let first = Version(after.version().0.saturating_add(u64::from(after.receipt().is_none())));
+    head.check_retained_version(first)?;
+    if head.index().addresses_cover(first) && !head.instant_series().is_instant_series_table(table) { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the reaction's last consumed change"))
+}
+
 /// The source-consuming edits of every gated arm of `submit`, each once: an arm is gated when it consumes a source and
 /// bears an effect, and a Submit consumes one reaction place at most once across its arms.
 fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
@@ -335,5 +384,91 @@ fn invalid_posting() -> Anomaly {
 
 fn over_budget() -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(LimitKind::RowCount)).code(),
-        "The firing's sealed prefix exceeds the firing budget; name a smaller cursor")
+        "The firing's sealed prefix exceeds the firing budget; advance to an earlier cursor first")
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddresses, RowSlot};
+    use rtdb_value::{coord::{Basis, TimedCut}, error::NotFoundKind, schema::Schema, timestamp::Timestamp};
+
+    use super::*;
+
+    const DATABASE: [u8; 16] = [1; 16];
+    const PLACE: Iid = Iid([5; 16]);
+    const OTHER: Iid = Iid([6; 16]);
+
+    fn table() -> TableRef { TableRef::new("app", "jobs") }
+
+    fn cut(at: u64) -> TimedCut { TimedCut { basis: Basis::new(DATABASE, at), system_time: Timestamp(at as i64) } }
+
+    /// A head at `head` whose line is signed after `unsigned`, with a change of each place at its versions.
+    fn signed(unsigned: u64, changes: impl IntoIterator<Item = (u64, Iid)>, head: u64) -> DbHead {
+        let admission = rtdb_history::admission::SchemaAdmitted::from_single(RowAddresses::NAME, RowAddresses::ID);
+        let mut meta = DbHead::genesis(DATABASE);
+        if unsigned > 0 { meta = meta.advance(cut(unsigned)).unwrap(); }
+        meta = meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
+        for (at, place) in changes {
+            meta = meta.advance(cut(at)).unwrap();
+            // Two rows of one commit are one source.
+            let receipts = [[1; 32], [2; 32]];
+            let slots = receipts.map(|writer_receipt| RowSlot { table: table(), writer_receipt }).to_vec();
+            let rows = receipts.map(|writer_receipt| KeyedRowAddress {
+                writer_receipt, iid: Iid([writer_receipt[0]; 16]), place_digest: place, row_hash: u32::from(writer_receipt[0]),
+                column_coordinates: Default::default(),
+            }).to_vec();
+            meta.record_row_addresses(RowAddresses::from_local_slots(DATABASE, Version(at), slots).unwrap().with_keyed_rows(rows).unwrap()).unwrap();
+        }
+        if meta.head().basis.position() < head { meta = meta.advance(cut(head)).unwrap(); }
+        meta
+    }
+
+    fn commits(head: &DbHead, after: u64, through: u64) -> Result<Vec<u64>> {
+        let limit = ChangeLimits::default().event_limit();
+        changed_commits(head.index(), &table(), PLACE, None, Version(after), Version(through), limit)
+            .map(|commits| commits.into_iter().map(|at| at.0).collect())
+    }
+
+    #[test]
+    fn a_range_costs_the_changes_of_its_place_and_not_its_versions() {
+        let limit = ChangeLimits::default().event_limit() as u64;
+        // Another place takes every commit of the quiet span.
+        let quiet = (2..limit + 10).map(|at| (at, OTHER));
+        let head = signed(0, std::iter::once((1, PLACE)).chain(quiet).chain([(1 << 20, PLACE)]), 1 << 20);
+        assert_eq!(commits(&head, 1, 1 << 20).unwrap(), [1 << 20], "the place was quiet for a million versions");
+        assert_eq!(commits(&head, 0, 1 << 20).unwrap(), [1, 1 << 20], "the start is excluded and the end included");
+        assert!(commits(&head, 1, (1 << 20) - 1).unwrap().is_empty(), "a full window can hold no change of the place");
+    }
+
+    #[test]
+    fn a_range_over_the_limit_passes_in_parts_that_neither_skip_nor_repeat_a_commit() {
+        let limit = ChangeLimits::default().event_limit() as u64;
+        let head = signed(0, (1..=limit + 1).map(|at| (at, PLACE)), limit + 1);
+        assert_eq!(commits(&head, 0, limit).unwrap().len() as u64, limit, "exactly the limit passes");
+        let refused = commits(&head, 0, limit + 1).unwrap_err();
+        assert_eq!(refused.kind, Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(LimitKind::RowCount)));
+        let parts = [(0, limit / 2), (limit / 2, limit + 1)].map(|(after, through)| commits(&head, after, through).unwrap());
+        assert_eq!(parts.concat(), (1..=limit + 1).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_ranged_interest_counts_only_the_rows_it_selects() {
+        let head = signed(0, [(1, PLACE)], 1);
+        let count = |start, end| changed_commits(head.index(), &table(), PLACE, KeyHashRange::new(start, end), Version(0), Version(1), 1)
+            .unwrap().len();
+        assert_eq!((count(0, 1), count(1, 2), count(0, 9)), (0, 1, 1));
+    }
+
+    #[test]
+    fn missing_history_is_refused_and_never_reads_as_a_range_without_a_change() {
+        let head = signed(4, [(7, PLACE)], 9);
+        let from = |after| require_signed(&head, &table(), after);
+        for after in [WriterChangeCursor::commit(Version(3)), WriterChangeCursor::event(Version(4), [1; 32])] {
+            let refused = from(after).unwrap_err();
+            assert_eq!((refused.code, refused.kind), (crate::errors::CHANGES_UNSIGNED, Kind::NotFound(NotFoundKind::IncompleteHistory)));
+        }
+        from(WriterChangeCursor::commit(Version(4))).unwrap();
+        from(WriterChangeCursor::event(Version(5), [1; 32])).unwrap();
+        assert!(commits(&head, 3, 6).unwrap().is_empty(), "the postings alone cannot tell missing from empty");
+    }
 }

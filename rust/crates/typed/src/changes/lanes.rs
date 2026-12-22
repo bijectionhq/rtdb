@@ -422,7 +422,8 @@ impl MemberProgress {
     /// Every consume, bare or gated, moves the position to at least its cursor in the consuming commit.
     pub fn consume(self, through: Version) -> Self { Self { after: self.after.max(through) } }
 
-    /// The sealed prefix `(after, through]` of a gated firing, refused when empty.
+    /// The sealed prefix `(after, through]` of a gated firing, refused when it spans no version. Whether it holds a change is
+    /// for the signed row addresses to say.
     pub fn sealed(self, through: Version) -> Result<(Version, Version)> {
         if through <= self.after {
             return Err(invalid("The firing cursor does not bind an unconsumed reaction prefix"));

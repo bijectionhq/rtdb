@@ -1561,12 +1561,21 @@ invariant SpeculativeReadObservesDecided {
 -- Apply and replay fold the recorded retirement into the lane's place progress and never re-observe the authority.
 -- A retirement names only owed events of a pending firing's lane, moves the lane guard to its version, keeps every frontier and leaves the wake pending.
 -- An arm computed before a retirement of its lane carries the old guard and is refused by the structural check before the gate.
--- A non-keyed prefix includes every matching transaction at each version.
+-- A non-keyed prefix includes every matching transaction at each commit that signed a change of the place.
+-- The gate finds those commits by the signed row addresses of the place, so the versions between them neither cost a read nor count against its limit.
+-- One gated decision takes at most `ChangeLimits::event_limit` sources: commits that changed the place for a non-keyed reaction, unretired events of the lane for a keyed one.
+-- A range over the limit is refused with LimitExceeded RowCount and passes in parts: each part is its own Submit, with an Advance to an earlier cursor under the wake that is pending then, and its own gate check.
+-- An Advance leaves an uncovered change armed under a new event, and the next part starts where the consumed cursor ended, so no source is skipped and none is judged twice.
+-- One commit that changed the place is one source however many of its rows it changed, so a non-keyed part that spans no more versions than the limit never exceeds it.
 -- Before owner or admission classification the gate tests the member's signed writer events against predecessor masks by table, place, IID and ordinal.
 -- A masked event refuses the entire firing, and unavailable prefix history withholds judgment.
 -- A non-keyed gated firing with a refused source commits the same frameless recorded refusal with no retirement, so its refused commit stays in every later sealed prefix until a consume passes it.
 -- A non-keyed reaction's member progress is reaction-cut state: every consume passes it in the consuming commit, a fresh slot starts it at the commit that created it, a restore takes it from the selected cut, a fork resets it and a withdrawal removes it.
--- A gated non-keyed arm whose sealed prefix after its member progress is empty is refused before the authority is consulted.
+-- A gated Advance over a range without a source is admitted when the signed row addresses cover the whole range, under the same one observation as a range that only the writer's own orders changed.
+-- The signed addresses name every row that a write or an exact erase changed. A family erase that names no row of the place is not among them, and is the owner's own order.
+-- A non-keyed range that starts below the raised history floor is refused as a retired cut, and one that starts before the signed line as `rtdb/changes-unsigned`, whether or not it holds a source. A keyed range without a source is refused alike.
+-- A cursor at or below the consumed one, a keyed event cursor or CheckFiring without an owed event, and a non-keyed cursor inside the versions a restore undid are refused.
+-- A gated firing of a placed database is refused as incomplete, because the home's line does not name what another owner committed.
 -- No retired cursor appears in a later sealed prefix, keyed feed page, due conversion or successor wake of its lane, and a firing cursor naming one is refused.
 -- It records a reaction cut at its version, so a restore at or after it selects a cut that contains it.
 -- An advance drops each retired event cursor at or below the new frontier of the window containing its key hash.

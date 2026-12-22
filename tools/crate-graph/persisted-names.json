@@ -1798,6 +1798,7 @@
    "rtdb/change-basis-ahead",
    "rtdb/change-limit",
    "rtdb/change-range",
+   "rtdb/changes-unsigned",
    "rtdb/claim-randomness",
    "rtdb/clock-time-in-transaction",
    "rtdb/collection-database",
