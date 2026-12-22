@@ -330,7 +330,8 @@ impl LogkeeperLogs {
             }
         };
         loop {
-            let wait = match revocations.settle_owed(segments.as_ref()).await {
+            let settled = revocations.settle_owed(segments.as_ref()).await;
+            let wait = match &settled {
                 Ok(()) => SERVED_SETTLER_IDLE,
                 Err(error) => {
                     tracing::warn!(code = %error.code.name, "The served log could not take a settlement; it is retried");
@@ -340,7 +341,9 @@ impl LogkeeperLogs {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => return Ok(()),
-                _ = revocations.owed() => {}
+                // After a failed settlement pass, wait out the retry backoff instead of
+                // spinning on every concurrent head check that notifies `owed()`.
+                _ = revocations.owed(), if settled.is_ok() => {}
                 _ = tokio::time::sleep(wait) => {
                     // A claim of a database this node no longer reads is settled by reading its head here.
                     if let Err(error) = self.settle_open_claims(revocations).await {
