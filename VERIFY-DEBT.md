@@ -3830,3 +3830,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): the word that a restore was given up names no segment, so a declared loss can also give up a later segment of the same restore. Before, a writer that still ran could reserve a second one, and if that one lost its keepers too, no call could store its word again and the head stayed hidden. Nothing was compiled, proved or run.
   Owes the build and tests of `rtdb-writer` (changed: `a_restore_that_was_given_up_is_never_finished_from_its_record`) and `rtdb-cell` (changed: `a_move_that_can_still_be_made_is_not_refused`), and the Lean build of `RTDB.System.PrivateRestore` (new: `release_keeps`, `given_up_restore_keeps`, `given_up_restore_keeps_answers`; risk: `NativeRun.dress` must unfold where `Cancelled.keeps` uses `inRun`).
   Stored format changed: the word under a restore's receipt key. Premises by reading: a restore is answered only after its exposure, and its receipt comes before any evidence by position.
+- verify(log): a fresh read joins no round that was sent before it asked, by one checked decision.
+  Nothing was compiled, tested, proved or generated.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-writer`, Verus area `fresh_cut` with its new function, law and two controls, and the shell mutants of `certified-read-index`.

@@ -20,6 +20,9 @@ use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{QuorumHead, checked_head, log_anomaly};
+use joining::{Join, join};
+
+mod joining;
 
 /// Where a fresh read answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -68,14 +71,15 @@ impl Inner {
     /// The round a read invoked now answers from: the one open to joiners, or a new one.
     fn join(self: &Arc<Self>) -> Round {
         let mut rounds = self.rounds();
-        if let Some(next) = rounds.next.as_ref().and_then(|next| next.read.upgrade()) {
+        let next = rounds.next.as_ref().and_then(|next| next.read.upgrade());
+        let after = rounds.sent.as_ref().and_then(|sent| sent.read.upgrade());
+        let joined = join(next.is_some(), after.is_some());
+        if let (Join::Share, Some(next)) = (joined, next) {
             return next;
         }
-        let after = rounds.sent.as_ref().and_then(|sent| sent.read.upgrade());
         let id = Arc::new(());
         let inner = Arc::clone(self);
         let landing = Landing { inner: Arc::downgrade(self), id: Arc::clone(&id) };
-        let opened = after.is_some();
         let round = async move {
             let _landing = landing;
             if let Some(after) = after {
@@ -87,7 +91,7 @@ impl Inner {
             inner.log.head_reads.fresh(&inner.log.db).await
         }.boxed().shared();
         let registered = RegisteredRound { id, read: round.downgrade().expect("an unpolled round is pending") };
-        if opened { rounds.next = Some(registered) } else { rounds.sent = Some(registered) }
+        if joined == Join::Queue { rounds.next = Some(registered) } else { rounds.sent = Some(registered) }
         round
     }
 }

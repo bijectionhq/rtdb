@@ -1,5 +1,5 @@
 {
-  "summary": "A fresh read answers only from an applied prefix that holds the head its round returned, and a writer only while that head is its own. With no round, a writer answers only under a held lease.",
+  "summary": "A fresh read answers only from an applied prefix that holds the head its round returned, and a writer only while that head is its own. It shares a round only while nobody has sent it. With no round, a writer answers only under a held lease.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -9,7 +9,9 @@
     "proof::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::leased": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::laws::an_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
-    "proof::laws::a_leased_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs"
+    "proof::laws::a_leased_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
+    "proof::joining::join": "rust/crates/log/src/fresh/joining.rs",
+    "proof::laws::the_round_of_a_read_is_sent_after_it": "verification/verus/fresh_cut/laws.rs"
   },
   "controls": {
     "a_lapsed_lease_answers": {
@@ -76,6 +78,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
           "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_joins_a_sent_round": {
+      "defect": "A read answers from a round that was sent before it asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh/joining.rs",
+          "find": "    } else if in_flight {\n        Join::Queue\n",
+          "replace": "    } else if in_flight {\n        Join::Share\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh/joining.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_round_overtakes": {
+      "defect": "A read sends its own round while another is in flight, so two rounds hold one place.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/fresh/joining.rs",
+          "find": "    } else if in_flight {\n        Join::Queue\n",
+          "replace": "    } else if in_flight {\n        Join::Send\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/fresh/joining.rs",
+          "function": "join",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,7 @@
 //! A fresh read holds every commit acknowledged before it was asked.
 
 use super::confirm_step::{confirm, leased, Confirm, Round};
+use super::joining::{join, Join};
 use vstd::prelude::*;
 
 verus! {
@@ -23,6 +24,23 @@ fn an_answer_holds_every_earlier_commit(
     match confirm(owns, applied, round) {
         Confirm::Answer => true,
         _ => false,
+    }
+}
+
+/// FRESH-CUT-3: the round a read answers from was not sent before the read was invoked, given that neither the round that
+/// waits nor the one opened now was. `Rounds::next` holds a round only until it is sent. `sent` gives the time a round was
+/// sent, if it was. With it the round's head covers every earlier commit, which FRESH-CUT-1 takes.
+fn the_round_of_a_read_is_sent_after_it(
+    waiting: Option<u64>, in_flight: bool, opened: u64, sent: Ghost<spec_fn(u64) -> Option<int>>, invoked: Ghost<int>,
+) -> (round: u64)
+    requires
+        waiting matches Some(open) ==> (sent@(open) matches Some(at) ==> invoked@ <= at),
+        sent@(opened) matches Some(at) ==> invoked@ <= at,
+    ensures sent@(round) matches Some(at) ==> invoked@ <= at,
+{
+    match (join(waiting.is_some(), in_flight), waiting) {
+        (Join::Share, Some(open)) => open,
+        _ => opened,
     }
 }
 
