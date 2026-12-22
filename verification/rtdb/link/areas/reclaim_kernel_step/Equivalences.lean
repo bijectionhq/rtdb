@@ -5,8 +5,8 @@ import RTDB.Reclaim.Kernel
 Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf) linked to `RTDB.Reclaim.Kernel`.
 
 `projects_known`, `compacts_through` and `hold_until` are the production contracts of `project_step`,
-`compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code` and `unread_code` are the coded
-projections of `removal_step`, `skips_coverage_step`, `lost_step` and `unread_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
+`compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code` and `owed_code` are the coded
+projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step` and `owed_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
 `disposal_step` is not linked: `verdictWith` decides over the whole `Evidence` (the ending's database, the keeper
 witness, the lineage's parent), which the kernel step receives already judged as `held` and booleans; its Verus
 contract `disposal_of` restates `verdictWith` clause for clause.
@@ -150,6 +150,19 @@ private def unreadStepCode : RTDB.Reclaim.Kernel.UnreadStep → Int
   | .keep => 0
   | .record => 1
   | .excused => 2
+
+private def owedStepCode : RTDB.Reclaim.Kernel.OwedStep → Int
+  | .close => 0
+  | .record => 1
+  | .wait => 2
+
+/-- `owed_step` is `owedStep`. -/
+theorem link_owed_code (o : RTDB.Reclaim.Kernel.Owed) :
+    owed_code (readersCode o.readers) o.masked o.published o.openedClear o.impossible o.recorded =
+      owedStepCode (RTDB.Reclaim.Kernel.owedStep o) := by
+  obtain ⟨readers, masked, published, openedClear, impossible, recorded⟩ := o
+  cases readers <;> cases masked <;> cases published <;> cases openedClear <;> cases impossible <;> cases recorded <;>
+    simp [owed_code, RTDB.Reclaim.Kernel.owedStep, readersCode, owedStepCode]
 
 /-- `unread_step` is `unreadStep`. -/
 theorem link_unread_code (dropped staging : Bool) (u : RTDB.Reclaim.Kernel.Unread) :

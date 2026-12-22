@@ -223,6 +223,28 @@ def unreadStep (dropped staging : Bool) (u : Unread) : UnreadStep :=
     | .unknown => .keep
     | .nobody | .living => if !u.accounted then .keep else if u.recorded then .excused else .record
 
+/-- `kernel_step::OwedFacts`: what is known, before the masking mark closes, about the erase an ended log may still owe. -/
+structure Owed where
+  readers : FamilyReaders
+  masked : Bool
+  published : Bool
+  openedClear : Bool
+  impossible : Bool
+  recorded : Bool
+  deriving DecidableEq
+
+inductive OwedStep where
+  | close
+  | record
+  | wait
+  deriving DecidableEq
+
+/-- `owed_step`: the one decision that the masking mark of an ended database closes. -/
+def owedStep (o : Owed) : OwedStep :=
+  if o.readers = .nobody ∨ o.masked = false ∨ o.published = true ∨ o.openedClear = true then .close
+  else if o.impossible = false ∨ o.readers = .unknown then .wait
+  else if o.recorded then .close else .record
+
 /-- `DisposalEvidence`, with `lineage.parent` as `parent` and `lineage.has_lineage_holds()` as `lineageHolds`. -/
 structure Evidence where
   ending : Ending
@@ -667,8 +689,9 @@ theorem gone_cases {e : Evidence} {d : Db} (h : verdict e = .gone d) :
             simp_all [admitted]
           · cases h
 
-/-- The sole series grant requires a tombstone even for a drop with no objects. -/
-theorem gone_only_with_complete_evidence {e : Evidence} {d : Db} (h : verdict e = .gone d) :
+/-- The sole series grant requires a tombstone even for a drop with no objects. The evidence may be incomplete in one way: an
+excused drop goes with a range that nothing certifies. `UnreadDisposal` says what excuses it. -/
+theorem gone_only_with_certified_or_excused_evidence {e : Evidence} {d : Db} (h : verdict e = .gone d) :
     d = e.ending.database ∧ witnessedHold e = none ∧ e.tombstone = true ∧
       (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true ∨ unreadOf e = .excused) ∧
       e.hasForkStagingWriters = false ∧ e.hasRootObjects = false ∧ e.hasRootRegister = false ∧
@@ -705,7 +728,7 @@ theorem same_inventory_observation {α : Type} (e : Evidence) (o p l o' p' l' : 
 theorem grant_inventory {α : Type} {e : Evidence} {d : Db} (objects progress ledger : List α)
     (grant : verdict { e with inventoryEmpty := inventoryEmpty objects progress ledger } = .gone d) :
     objects = [] ∧ progress = [] ∧ ledger = [] := by
-  obtain ⟨_, _, _, _, _, _, _, _, clear⟩ := gone_only_with_complete_evidence grant
+  obtain ⟨_, _, _, _, _, _, _, _, clear⟩ := gone_only_with_certified_or_excused_evidence grant
   cases objects <;> cases progress <;> cases ledger <;> simp [inventoryEmpty] at clear ⊢
 
 theorem retire_cases {e : Evidence} {p : Plan} (h : verdict e = .retire p) :
@@ -817,7 +840,7 @@ theorem admission_origin {passes : Nat → Evidence} (hrun : Run passes) :
 theorem grant_origin {passes : Nat → Evidence} (hrun : Run passes) {k : Nat} {d : Db}
     (grant : verdict (passes k) = .gone d) :
     ∃ j, j < k ∧ admitted (passes j) = false ∧ ∃ p, verdict (passes j) = .retire p ∧ p.database = d := by
-  obtain ⟨hd, _, ht, _⟩ := gone_only_with_complete_evidence grant
+  obtain ⟨hd, _, ht, _⟩ := gone_only_with_certified_or_excused_evidence grant
   obtain ⟨j, hj, fresh, p, hr⟩ := admission_origin hrun k (by simp [admitted, ht])
   obtain ⟨_, _, hp⟩ := retireStep_retire (retire_cases hr).2.2.2
   refine ⟨j, hj, fresh, p, hr, ?_⟩

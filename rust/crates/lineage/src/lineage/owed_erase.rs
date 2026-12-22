@@ -1,0 +1,87 @@
+//! The durable record of an erase that a dropped database committed and can never publish.
+//!
+//! The incident lives at `lineage/<dropped>/owed-erase` and outlives the database. Each living relative carries the same
+//! content at `lineage/<relative>/owed-erases/<dropped>`. The database's masking mark closes only after both, so an operator
+//! can always find out where the erase has to be repeated.
+
+use super::{*, unread::{UnreadableRange, read_record, write_record}};
+
+const RECORD_FORMAT: u8 = 1;
+pub(super) const OWED_ERASES: &str = "owed-erases";
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwedErase {
+    pub database: Uuid,
+    pub end: u64,
+    /// The last erase the database published to its relatives.
+    pub erased_through: Option<u64>,
+    /// The last masking record of the log. The owed erase stands at or below it, past `erased_through`.
+    pub last_masking: u64,
+    /// The parts of the log above its newest stored root that are lost for good. Where this is empty, the erase can still be
+    /// read in the log until the disposal destroys it.
+    pub unreadable: Vec<UnreadableRange>,
+    /// The code of the refusal that ended the last attempt to publish the erase.
+    pub refusal: String,
+    /// Every other member of the fork family that was not itself being disposed.
+    pub relatives: BTreeSet<Uuid>,
+}
+
+fn incident_key(database: Uuid) -> Result<ObjectKey> {
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/owed-erase", database.simple()))?.key().clone())
+}
+
+impl OwedErase {
+    /// Whether this record flags every living relative observed now, for the same end.
+    pub fn covers(&self, end: u64, relatives: &BTreeSet<Uuid>) -> bool {
+        self.end == end && relatives.is_subset(&self.relatives)
+    }
+
+    /// `database`'s incident. It is stored only after every flag it promises.
+    pub async fn of(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
+        let Some((record, _)) = read_record::<Self>(store, &incident_key(database)?, RECORD_FORMAT).await? else { return Ok(None) };
+        if record.database != database { return Err(malformed()); }
+        Ok(Some(record))
+    }
+
+    /// The disposed relatives whose last erase `database` never received.
+    pub async fn flagged(store: &UnitStore, database: Uuid) -> Result<Vec<Self>> {
+        let mut flags = Vec::new();
+        for dropped in indexed(store, database, OWED_ERASES).await? {
+            if let Some((record, _)) = read_record::<Self>(store, child_entry(database, OWED_ERASES, dropped)?.key(), RECORD_FORMAT).await? {
+                if record.database != dropped { return Err(malformed()); }
+                flags.push(record);
+            }
+        }
+        Ok(flags)
+    }
+
+    /// Flags the relatives first, then stores the incident, so that a stored incident proves the flags.
+    pub async fn record(&self, store: &UnitStore) -> Result<()> {
+        for &relative in &self.relatives {
+            write_record(store, child_entry(relative, OWED_ERASES, self.database)?.key(), RECORD_FORMAT, self).await?;
+        }
+        write_record(store, &incident_key(self.database)?, RECORD_FORMAT, self).await
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_the_database() {
+    let store = rtdb_unit_store::memory::units();
+    let (dropped, relative) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let owed = OwedErase {
+        database: dropped, end: 9, erased_through: Some(2), last_masking: 7, unreadable: Vec::new(),
+        refusal: "refused".into(), relatives: BTreeSet::from([relative]),
+    };
+    owed.record(&store).await.unwrap();
+    owed.record(&store).await.unwrap();
+    assert_eq!(OwedErase::of(&store, dropped).await.unwrap(), Some(owed.clone()));
+    assert_eq!(OwedErase::flagged(&store, relative).await.unwrap(), [owed.clone()]);
+    assert!(owed.covers(9, &BTreeSet::new()) && !owed.covers(8, &owed.relatives));
+    assert!(!owed.covers(9, &BTreeSet::from([Uuid::from_u128(3)])), "a relative without its flag");
+    remove(&store, relative).await.unwrap();
+    assert!(OwedErase::flagged(&store, relative).await.unwrap().is_empty());
+    remove(&store, dropped).await.unwrap();
+    assert_eq!(OwedErase::of(&store, dropped).await.unwrap(), Some(owed));
+}

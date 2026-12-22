@@ -318,6 +318,17 @@ impl MaskingMarks {
         Err(Anomaly::from_code(crate::errors::MASKING_MARK_MISSING, format!("The erase ledger of {db} has entries and no masking mark")))
     }
 
+    /// The mark of the database that `ended`. One that never wrote an entry has an open mark at no position.
+    pub async fn standing(&self, store: &UnitStore, ended: rtdb_log::ended::LogEnded) -> Result<super::masking_mark::MarkStanding> {
+        use super::masking_mark::MarkStanding;
+        let registers = MaskingMarkRegisters::new(self.registers.objects());
+        if let Some(standing) = registers.standing(&self.domain, ended).await? { return Ok(standing); }
+        let (retired, positions) = retained_positions(store, &self.domain, ended.db()).await?;
+        if retired.is_none() && positions.is_empty() { return Ok(MarkStanding::Open(MaskingMark::default())); }
+        // An entry follows its mark, so the register is read once more.
+        Ok(registers.standing(&self.domain, ended).await?.unwrap_or(MarkStanding::Lost))
+    }
+
     /// Closes the mark of the database that `ended`: none of its erases can be published after this. A ledger with entries
     /// and no mark lost its mark, and closing it at no position would hide that, so it refuses as every reader does.
     pub async fn close(&self, store: &UnitStore, ended: rtdb_log::ended::LogEnded) -> Result<super::masking_mark::ClosedMark> {

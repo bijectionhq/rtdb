@@ -93,7 +93,7 @@ impl StoredGenerations {
         Self { certified, newest_root: rooted, certified_before_first_gap, sealed_through, ranges }
     }
 
-    pub(super) fn newest_root(&self) -> Option<u64> { self.newest_root }
+    pub(crate) fn newest_root(&self) -> Option<u64> { self.newest_root }
 
     /// Coverage of every generation the database still stores evidence for.
     pub(crate) fn stored(&self) -> Coverage {

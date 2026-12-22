@@ -1,25 +1,28 @@
-use rtdb_erase_ledger::masking_mark::ClosedMark;
+use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
 use rtdb_log::{DatabaseLog, KeeperTime};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
-use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, OrderedHolds, Witness, retention_hold_active};
+use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
 use rtdb_lineage::lineage_secrets;
 use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::collection::{DisposalProgress, Reclamation, disposal_evidence::{self, Finding, UnreadInquiry, UnreadWait}};
+use super::owed_erase::{NoPublisher, OwedErases};
 
 /// What the order of a drop lets its disposal conclude when part of the log is not certified.
 pub struct DropOrder<'a> {
     pub holds: OrderedHolds,
     /// The operator's records of keeper stores that no longer exist.
     pub destroyed: &'a dyn DestroyedStores,
+    /// Publishes the erase that the ended log may still owe its relatives.
+    pub owed: &'a dyn OwedErases,
 }
 
 impl DropOrder<'_> {
     /// No order was read, which counts as a legal hold.
-    pub fn unknown() -> Self { Self { holds: OrderedHolds::Unknown, destroyed: &NoneDestroyed } }
+    pub fn unknown() -> Self { Self { holds: OrderedHolds::Unknown, destroyed: &NoneDestroyed, owed: &NoPublisher } }
 }
 
 /// Passive: coordinates the domain's erase and disposal passes over its storage.
@@ -112,7 +115,7 @@ impl Collector {
             return reclamation.disposal_progress(database).await;
         }
         // The mark closes before anything is judged. Read open, it could still rise for an erase under way at the End.
-        let mark = self.settle_issuer(ended).await?;
+        let mark = self.settle_issuer(&reclamation, log, ended, &order).await?;
         let inquiry = UnreadInquiry { log, ended, holds: order.holds, mark, destroyed: order.destroyed };
         let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
         if let DisposalVerdict::RecordUnread(admission) = verdict {
@@ -182,20 +185,40 @@ impl Collector {
         }
     }
 
-    /// Closes the masking mark of the ended database and removes the fence instances it issued, which nobody else will.
+    /// Closes the masking mark of the ended database and removes the fence instances it issued, which nobody else will. The
+    /// erase that the log may still owe is published before that, or its relatives are flagged ([`Self::admit_close`]).
     /// `None` without masking marks, where the ledger shows that the mark was lost, or for an ending that never wrote: then
     /// an instance, if any, keeps the database, and so does an uncertified range.
-    async fn settle_issuer(&self, ended: LogEnded) -> Result<Option<ClosedMark>> {
+    pub(super) async fn settle_issuer(
+        &self, reclamation: &Reclamation<'_>, log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>,
+    ) -> Result<Option<ClosedMark>> {
         let Some(marks) = self.storage.masking_marks().filter(|_| ended.kind() != EndKind::Unborn) else { return Ok(None) };
         let store = self.storage.store().as_ref();
-        let mark = match marks.close(store, ended).await {
-            Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => return Ok(None),
-            closed => closed?,
+        let mark = match marks.standing(store, ended).await? {
+            MarkStanding::Closed(mark) => mark,
+            MarkStanding::Open(mark) => {
+                let admission = self.admit_close(reclamation, marks, log, ended, order, mark.erase, false).await?;
+                self.close_mark(marks, ended, admission).await?
+            }
+            MarkStanding::Lost => {
+                // An admitted disposal was judged before its admission, and its sweep may have taken the evidence.
+                if !CollectionRecords::new(store).disposal_admitted(ended.db()).await? {
+                    self.admit_close(reclamation, marks, log, ended, order, None, true).await?;
+                }
+                return Ok(None);
+            }
         };
         if lineage_secrets::has_birth(store, ended.db()).await? {
             mark.settle_instances(store, lineage_secrets::lineage_of(store, ended.db()).await?).await?;
         }
         Ok(Some(mark))
+    }
+
+    async fn close_mark(&self, marks: &MaskingMarks, ended: LogEnded, admission: MarkCloseAdmission) -> Result<ClosedMark> {
+        if admission.database() != ended.db() {
+            return Err(Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "The admitted close names another database"));
+        }
+        marks.close(self.storage.store().as_ref(), ended).await
     }
 
     /// Raises [`ErasureIncident::DropUnreadableLate`](super::erasure::ErasureIncident::DropUnreadableLate) for the

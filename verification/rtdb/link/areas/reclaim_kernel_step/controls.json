@@ -61,5 +61,12 @@
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
     "find": "    else if readers == 1 || readers == 2 { if !accounted { 0 } else if recorded { 2 } else { 1 } }",
     "replace": "    else if readers == 1 || readers == 2 { if recorded { 2 } else { 1 } }"
+  },
+  {
+    "name": "an_owed_erase_closed_over_during_an_outage",
+    "theorem": "link_owed_code",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "    else if !impossible || readers != 2 { 2 }",
+    "replace": "    else if readers != 2 { 2 }"
   }
 ]

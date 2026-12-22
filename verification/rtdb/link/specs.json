@@ -291,7 +291,8 @@
       "removal_code": "RTDB.Reclaim.Kernel.decideRemoval",
       "skips_code": "RTDB.Reclaim.Kernel.endingSkipsCoverage",
       "lost_code": "RTDB.Reclaim.Kernel.Ending.lost",
-      "unread_code": "RTDB.Reclaim.Kernel.unreadStep"
+      "unread_code": "RTDB.Reclaim.Kernel.unreadStep",
+      "owed_code": "RTDB.Reclaim.Kernel.owedStep"
     }
   },
   "cut_view": {

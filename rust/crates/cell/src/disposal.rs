@@ -34,6 +34,23 @@ impl rtdb_log::unread::DestroyedStores for RecordedStores {
     }
 }
 
+/// Publishes what an ended log owes, through the databases of this node.
+struct EndedPublisher(Arc<dyn WriterDatabases>);
+
+impl rtdb_erasure::OwedErases for EndedPublisher {
+    fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: LogEnded) -> logkeeper_contract::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let head = log.head().await.map_err(log_error)?;
+            if !matches!(&head.value, Head::End { .. }) || head.value.recorded() != ended.end() {
+                return Err(rtdb_value::error::Anomaly::from_code(
+                    rtdb_cell_records::errors::REGISTER_DISPOSAL_PENDING, "The selected disposal head changed",
+                ));
+            }
+            self.0.opener().finish_ended_erasure(log.clone(), head).await
+        })
+    }
+}
+
 /// The order that the End itself selected.
 enum SelectedOrder {
     /// A terminal decision's End names its drop in the terminal register, not in an envelope, so nothing ties a stored
@@ -233,7 +250,8 @@ impl DisposalRunner {
             }
         };
         let destroyed = RecordedStores { records, cell: self.cell.clone() };
-        let order = DropOrder { holds, destroyed: &destroyed };
+        let owed = EndedPublisher(Arc::clone(&self.databases));
+        let order = DropOrder { holds, destroyed: &destroyed, owed: &owed };
         let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let next = disposal_retry(step, now);

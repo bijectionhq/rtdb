@@ -1,5 +1,5 @@
 {
-  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; a checked loss is certified through its durable point, never past its end.",
+  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; the masking mark of an ended database closes over an erase that its log still owes a living relative only once the erase can never be published and every relative is flagged; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; a checked loss is certified through its durable point, never past its end.",
   "flags": [
     "--edition",
     "2024",
@@ -48,7 +48,7 @@
     "proof::production::disposal_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::laws::a_deletion_is_covered_settled_unreached_and_unclaimed": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_reader_keeps_the_object": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::gone_only_with_complete_evidence": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::gone_only_with_certified_or_excused_evidence": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::retiring_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_gap_projects_unknown": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_range_below_the_certified_prefix_projects_unknown": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -96,6 +96,11 @@
     "proof::laws::walk_to_an_empty_frontier": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_deletion_has_no_kept_reachable_reader": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::unread_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::owed_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::laws::a_mark_closes_over_an_owed_erase_only_on_record": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_outage_keeps_the_mark_open": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_unknown_family_is_never_taken_as_flagged": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::link_projection::owed_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
     "proof::laws::a_possible_legal_hold_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_hold_after_the_order_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unknown_family_or_a_fork_under_way_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -1133,6 +1138,57 @@
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "disposal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owed_erase_dropped_on_an_outage": {
+      "defect": "The mark closes over an erase that the next pass could publish.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if !facts.impossible {\n        return OwedStep::Wait;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "owed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owed_erase_dropped_for_an_unknown_family": {
+      "defect": "The mark closes although nobody knows which relatives miss the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if matches!(facts.readers, FamilyReaders::Unknown) {\n        return OwedStep::Wait;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "owed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owed_erase_dropped_without_flags": {
+      "defect": "The mark closes over an impossible erase before the relatives are flagged.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if !facts.recorded {\n        return OwedStep::Record;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "owed_step",
           "category": "postcondition not satisfied"
         }
       ]

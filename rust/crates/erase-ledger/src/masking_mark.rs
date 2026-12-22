@@ -64,6 +64,18 @@ impl<'a> MaskingMarkRegisters<'a> {
         self.close_database(domain, Db(ended.db())).await
     }
 
+    /// The register of the database that `ended`, or `None` where it has none.
+    pub(crate) async fn standing(&self, domain: &str, ended: LogEnded) -> Result<Option<MarkStanding>> {
+        let db = Db(ended.db());
+        Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?.map(|mark| {
+            if mark.value.closed {
+                MarkStanding::Closed(ClosedMark { database: db.0, erase: mark.value.erase })
+            } else {
+                MarkStanding::Open(MaskingMark { erase: mark.value.erase })
+            }
+        }))
+    }
+
     async fn close_database(&self, domain: &str, db: Db) -> Result<ClosedMark> {
         let key = Self::masking_mark_key(domain, db)?;
         for _ in 0..16 {
@@ -124,7 +136,17 @@ fn contended(key: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::MASKING_MARK_CONTENDED, format!("{key} kept changing under its advance"))
 }
 
-/// The final masking mark of one ended database. Only [`MaskingMarkRegisters::close`] makes one.
+/// How far the masking mark of an ended database has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkStanding {
+    /// An erase of the database can still be published.
+    Open(MaskingMark),
+    Closed(ClosedMark),
+    /// The ledger holds entries and the mark is gone. Nothing can raise or close it.
+    Lost,
+}
+
+/// The final masking mark of one ended database. Only [`MaskingMarkRegisters`] makes one, from a closed register.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClosedMark {
     database: Uuid,

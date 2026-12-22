@@ -98,6 +98,38 @@ impl UnreadAdmission {
     }
 }
 
+/// Authority to close the masking mark of one ended database, after which no erase of it can be published. Only
+/// [`owed_verdict`] makes one.
+///
+/// ```compile_fail
+/// let admission = rtdb_reclaim::MarkCloseAdmission(uuid::Uuid::nil());
+/// ```
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MarkCloseAdmission(Uuid);
+
+impl MarkCloseAdmission {
+    pub fn database(&self) -> Uuid {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OwedVerdict {
+    Close(MarkCloseAdmission),
+    /// The erase can never be published. The living relatives are flagged before the mark closes.
+    Record,
+    Wait,
+}
+
+/// Judges what the log of `database` still owes its relatives, before its masking mark closes.
+pub fn owed_verdict(database: Uuid, facts: &kernel_step::OwedFacts) -> OwedVerdict {
+    match kernel_step::owed_step(facts) {
+        kernel_step::OwedStep::Close => OwedVerdict::Close(MarkCloseAdmission(database)),
+        kernel_step::OwedStep::Record => OwedVerdict::Record,
+        kernel_step::OwedStep::Wait => OwedVerdict::Wait,
+    }
+}
+
 /// What the `Disposer`'s single `Retire` arm writes for any checked ending variant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FinalRetirementPlan {
@@ -295,6 +327,25 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mark_closes_over_an_owed_erase_only_once_it_is_impossible_and_on_record() {
+        use kernel_step::{FamilyReaders, OwedFacts};
+        let owed = OwedFacts {
+            readers: FamilyReaders::Living, masked: true, published: false, opened_clear: false, impossible: false, recorded: false,
+        };
+        let closes = |facts| matches!(owed_verdict(DB, &facts), OwedVerdict::Close(admission) if admission.database() == DB);
+        assert_eq!(owed_verdict(DB, &owed), OwedVerdict::Wait, "an outage never closes the mark");
+        assert_eq!(owed_verdict(DB, &OwedFacts { recorded: true, ..owed }), OwedVerdict::Wait, "nor does an older record");
+        assert_eq!(owed_verdict(DB, &OwedFacts { impossible: true, ..owed }), OwedVerdict::Record);
+        assert!(closes(OwedFacts { impossible: true, recorded: true, ..owed }));
+        assert!(closes(OwedFacts { published: true, ..owed }));
+        assert!(closes(OwedFacts { opened_clear: true, ..owed }));
+        assert!(closes(OwedFacts { masked: false, ..owed }));
+        assert!(closes(OwedFacts { readers: FamilyReaders::Nobody, ..owed }));
+        let unknown = OwedFacts { readers: FamilyReaders::Unknown, impossible: true, recorded: true, ..owed };
+        assert_eq!(owed_verdict(DB, &unknown), OwedVerdict::Wait, "nobody knows whom to flag");
+    }
     use std::{future::ready, pin::pin, task::{Context, Poll, Waker}};
 
     const DB: Uuid = Uuid::from_u128(1);

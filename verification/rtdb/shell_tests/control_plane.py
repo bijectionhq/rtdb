@@ -4035,7 +4035,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_terminal_retention_does_not_allow_disposal_or_folding_or_skip_an_erase(self):
         for law, original, changes in (
             ("held disposal defers before releasing or retiring roots",
-             "return Ok(DisposalStep::Remaining { until });", ("let _ = until;", "")),
+             "return match collector.settle_issuer(&reclamation, &log, ended, &order).await {",
+             ("let _ = match collector.settle_issuer(&reclamation, &log, ended, &order).await {",)),
             ("only a witnessed lower bound reaching the deadline releases disposal",
              "Some(lower) if lower >= until => None,", ("Some(lower) if lower + 1 >= until => None,",)),
             ("each floor CAS attempt refuses a raise against an ended head",

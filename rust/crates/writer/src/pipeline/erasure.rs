@@ -294,6 +294,21 @@ impl ErasureWork<'_> {
         self.refresh_ledgers_now().await
     }
 
+    /// Publishes the erase that an ended log still owes, over its replay to the End. No writer follows, so nothing later can
+    /// be owed, and the open masking mark is the authority: the disposal closes it only after this, and a closed one refuses.
+    pub(crate) async fn finish_ended_erasure(&mut self, log: &rtdb_log::DatabaseLog, epoch: AppendAuthority) -> Result<()> {
+        self.database.settle_fenced_family_hold(epoch).await?;
+        let Some(position) = self.database.erasure().unmarked_erasure().await? else { return Ok(()) };
+        let erasure = self.database.erasure();
+        let ledger = erasure.ledger();
+        self.database.retire_staged_payload_keys_below(epoch, &rtdb_log::KeeperTime::new(log)).await?;
+        erasure.record_owed_entry(&ledger, epoch, position).await?;
+        if let Some(reporter) = &self.database.options.due_reporter {
+            reporter.arm_erase(self.database.options.database).await?;
+        }
+        erasure.publish_mask_in(&ledger, position, None).await.map(drop)
+    }
+
     /// Restarts this writer's reads over the files' successors: an erase pass punctured a file its view still names,
     /// which a reader whose view follows its successors from now on reads through the replacement.
     pub(super) async fn follow_successors(&mut self) -> Result<()> {

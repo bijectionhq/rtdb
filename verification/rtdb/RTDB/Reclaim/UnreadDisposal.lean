@@ -7,6 +7,7 @@ When a dropped database may be destroyed although nothing certifies part of its 
 
 `Kernel.unreadStep` is `kernel_step::unread_step`, and `Kernel.verdict` is the one decision that destroys anything.
 This file proves what an exemption needs, and gives a history for each condition in which leaving it out loses data.
+`Kernel.owedStep` is `kernel_step::owed_step`, which admits the close of the mark before any of this is judged (`Owed`).
 The storage reads that supply the observations are premises. `ClosedMark` covers `MaskingMarkRegisters::close`,
 `Keepers` covers the `StoredNowhere` answer of `DatabaseLog::account_uncovered`, `Chain` covers its descent past a lost
 segment, `Orders` covers the hold decision an order carries, and `Records` covers `DisposedUnread::record`.
@@ -31,7 +32,7 @@ theorem an_uncovered_range_is_destroyed_only_when_excused {e : Evidence} {d : Db
     (uncovered : Kernel.coverageKnown e.coverage = false) (owes : Kernel.endingSkipsCoverage e.ending = false) :
     Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧ e.unread.holdCurrent = true ∧
       e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧ e.unread.accounted = true := by
-  rcases (Kernel.gone_only_with_complete_evidence gone).2.2.2.1 with known | skips | excused
+  rcases (Kernel.gone_only_with_certified_or_excused_evidence gone).2.2.2.1 with known | skips | excused
   · rw [uncovered] at known
     cases known
   · rw [owes] at skips
@@ -164,6 +165,80 @@ theorem a_branch_is_held_after_its_order :
   decide
 
 end Orders
+
+/-! ## The masking mark closes over no erase that the log still owes in silence
+
+A certified range says only that its frames were opened as sealed. It says nothing about an erase in them whose mark never
+rose. So the judgement stands before the close and does not depend on the coverage. -/
+
+namespace Owed
+
+open Kernel (Owed OwedStep owedStep)
+
+/-- What is true when a pass judges an ended log. `owes` says that its newest erase was never published. -/
+structure World where
+  owes : Prop
+  living : Prop
+  flagged : Prop
+
+/-- What the reads behind `OwedFacts` establish. `masked`: a writer publishes every erase below a root before the root.
+`published`: the replay to the End finds the newest erase, the only one that can be owed. `openedClear`: the frames above the
+root were read. `recorded`: `OwedErase::record` stores the incident after the flags. -/
+structure Sound (o : Owed) (w : World) : Prop where
+  readers : o.readers = .nobody → ¬ w.living
+  masked : o.masked = false → ¬ w.owes
+  published : o.published = true → ¬ w.owes
+  openedClear : o.openedClear = true → ¬ w.owes
+  recorded : o.recorded = true → w.flagged
+
+/-- The mark closes over an owed erase only if nobody else reads, or every living relative carries its flag. -/
+theorem a_closed_mark_hides_no_owed_erase {o : Owed} {w : World} (sound : Sound o w) (close : owedStep o = .close)
+    (owes : w.owes) (living : w.living) : w.flagged := by
+  unfold owedStep at close
+  split at close
+  · rename_i clear
+    rcases clear with nobody | unmasked | published | opened
+    · exact absurd living (sound.readers nobody)
+    · exact absurd owes (sound.masked unmasked)
+    · exact absurd owes (sound.published published)
+    · exact absurd owes (sound.openedClear opened)
+  · split at close
+    · cases close
+    · split at close
+      · rename_i recorded
+        exact sound.recorded recorded
+      · cases close
+
+/-- An outage is no refusal for good: with a relative that may miss the erase, the mark stays open. -/
+theorem an_outage_keeps_the_mark_open {o : Owed} (outage : o.impossible = false) (reads : o.readers ≠ .nobody)
+    (masked : o.masked = true) (unpublished : o.published = false) (unclear : o.openedClear = false) : owedStep o = .wait := by
+  have open_ : ¬ (o.readers = .nobody ∨ o.masked = false ∨ o.published = true ∨ o.openedClear = true) := by
+    rw [masked, unpublished, unclear]
+    intro clear
+    rcases clear with nobody | other | other | other
+    · exact reads nobody
+    · cases other
+    · cases other
+    · cases other
+  unfold owedStep
+  rw [if_neg open_, if_pos (Or.inl outage)]
+
+/-- The held last segment opens whole and holds an erase that was never published, and a fork lives. -/
+def heldTail : Owed := ⟨.living, true, false, false, false, false⟩
+
+/-- What a disposal without the judgement does here: the range is certified, so the first destructive step follows at once.
+The judgement keeps the mark open for the publication, and closes it over an impossible one only with the flags. -/
+theorem certified_coverage_does_not_show_an_owed_erase :
+    verdict { excusedDrop with coverage := .known, unread := ⟨false, false, false, .unknown, false⟩ } =
+        .retire ⟨1, false, some none⟩ ∧
+      owedStep heldTail = .wait ∧
+      owedStep { heldTail with published := true } = .close ∧
+      owedStep { heldTail with impossible := true } = .record ∧
+      owedStep { heldTail with impossible := true, recorded := true } = .close ∧
+      owedStep { heldTail with impossible := true, recorded := true, readers := .unknown } = .wait := by
+  decide
+
+end Owed
 
 /-! ## The masking mark closes before the instances are judged -/
 

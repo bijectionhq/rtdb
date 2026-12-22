@@ -613,7 +613,7 @@ theorem gone_after_turn (e : Kernel.Evidence) (otherWriters : Bool) (slot : Hand
     otherWriters = false ∧ rest = [] ∧ r.receipt = slot h ∧
       paidAt h (slot h) r.observation = true ∧ r.current = some (slot h) ∧
       r.payment.landed = true := by
-  obtain ⟨_, _, _, _, noWriters, _⟩ := Kernel.gone_only_with_complete_evidence gone
+  obtain ⟨_, _, _, _, noWriters, _⟩ := Kernel.gone_only_with_certified_or_excused_evidence gone
   by_cases paid : removes h (slot h) r = true
   · refine ⟨?_, ?_, (resolve_turn h (slot h) r).mp paid⟩
     · cases otherWriters with
@@ -656,7 +656,7 @@ theorem gone_accounts_for_every_visit (e : Kernel.Evidence) (others : Bool)
     (slot : Handle → Slot) (vs : List Resolution) (q : List Handle) (db : Kernel.Db)
     (gone : Kernel.verdict (stagingEvidence e others (runVisits slot vs q)) = .gone db) :
     others = false ∧ ∀ h ∈ q, ∃ r ∈ vs, removes h (slot h) r = true := by
-  obtain ⟨_, _, _, _, clear, _⟩ := Kernel.gone_only_with_complete_evidence gone
+  obtain ⟨_, _, _, _, clear, _⟩ := Kernel.gone_only_with_certified_or_excused_evidence gone
   have closed : others = false ∧ runVisits slot vs q = [] := by
     cases others <;> cases eq : runVisits slot vs q <;> simp [stagingEvidence, eq] at clear ⊢
   refine ⟨closed.1, ?_⟩
@@ -960,7 +960,7 @@ theorem grant_requires_payments {book : Attempts} {domain : Nat} {pages : List P
   unfold terminal at grant
   split at grant
   · obtain ⟨same, _, _, _, clear, _⟩ :=
-      Kernel.gone_only_with_complete_evidence (Option.some.inj grant)
+      Kernel.gone_only_with_certified_or_excused_evidence (Option.some.inj grant)
     change db = e.ending.database at same
     change observed book domain e.ending.database pages = false at clear
     rw [same] at row

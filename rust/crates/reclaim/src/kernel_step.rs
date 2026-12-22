@@ -310,6 +310,21 @@ pub open spec fn unread_of<H, S>(facts: DisposalFacts<H, S>) -> UnreadStep {
     }
 }
 
+/// `owedStep`: the masking mark closes over the newest erase only if nobody else reads, no masking record stands above the
+/// newest root, the erase is published, or every position above that root opened and owes none. The one exception is an erase
+/// that can never be published, and it is on record for every living reader first.
+pub open spec fn owed_of(facts: OwedFacts) -> OwedStep {
+    if facts.readers is Nobody || !facts.masked || facts.published || facts.opened_clear {
+        OwedStep::Close
+    } else if !facts.impossible || facts.readers is Unknown {
+        OwedStep::Wait
+    } else if facts.recorded {
+        OwedStep::Close
+    } else {
+        OwedStep::Record
+    }
+}
+
 /// Coverage is certified, or the ending has nothing of its own to certify, or the unread range is excused.
 pub open spec fn coverage_settled<H, S>(facts: DisposalFacts<H, S>) -> bool {
     facts.coverage_known || skips_coverage(facts.ending) || unread_of(facts) is Excused
@@ -1045,6 +1060,55 @@ pub fn unread_step<H, S>(facts: &DisposalFacts<H, S>) -> UnreadStep {
         return UnreadStep::Record;
     }
     UnreadStep::Excused
+}
+
+/// What is known, before its masking mark closes, about the erase that an ended log may still owe its relatives.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct OwedFacts {
+    pub readers: FamilyReaders,
+    /// A masking record stands above the newest stored root. A writer publishes every erase below a root before the root.
+    pub masked: bool,
+    /// The log was replayed to its end, and the newest erase in it is published. No older one can be owed.
+    pub published: bool,
+    /// Every position above the newest root opened, and none holds an unpublished erase.
+    pub opened_clear: bool,
+    /// The erase can never be published: part of the range is lost for good, the mark is lost, or the refusal is final.
+    pub impossible: bool,
+    /// Every living reader carries the flag of that erase, and the incident is stored.
+    pub recorded: bool,
+}
+
+/// What the masking mark of an ended database may do.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum OwedStep {
+    Close,
+    Record,
+    Wait,
+}
+
+/// The one decision that the masking mark of an ended database closes. After it no erase of the database reaches anybody.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == owed_of(*facts),
+))]
+pub fn owed_step(facts: &OwedFacts) -> OwedStep {
+    if matches!(facts.readers, FamilyReaders::Nobody) || !facts.masked {
+        return OwedStep::Close;
+    }
+    if facts.published || facts.opened_clear {
+        return OwedStep::Close;
+    }
+    if !facts.impossible {
+        return OwedStep::Wait;
+    }
+    if matches!(facts.readers, FamilyReaders::Unknown) {
+        return OwedStep::Wait;
+    }
+    if !facts.recorded {
+        return OwedStep::Record;
+    }
+    OwedStep::Close
 }
 
 /// The fresh evidence one disposal pass decides on; `H` is an active retention hold's deadline.

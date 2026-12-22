@@ -4,7 +4,7 @@ use super::{Reclamation, coverage::StoredGenerations, lineage};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
 use rtdb_fold_persisted::catalog::{database_id, page_directory};
-use rtdb_lineage::{lineage::{hold_fence::HoldFence, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
+use rtdb_lineage::{lineage::{hold_fence::HoldFence, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
@@ -49,9 +49,9 @@ pub enum UnreadWait {
     Family,
     /// A fork of the family is still being staged.
     ForkStaging,
-    /// The range still opens, and may hold an erase that the living relatives never got. The mark is closed, so nobody can
-    /// publish that erase any more.
-    OwedErase,
+    /// The log holds an erase that the living relatives never got, nobody has published it yet for the reason `code` gives,
+    /// and nothing says that this lasts.
+    OwedErase { code: String },
     /// The database lost its masking mark, and a fence instance it issued still stands. Only a closed mark settles it.
     HoldInstance,
     /// The last segment opens, so what kept this pass from certifying it has passed.
@@ -74,8 +74,8 @@ impl std::fmt::Display for UnreadWait {
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read; \
                         a founder born in another storage domain never qualifies. {certified}"),
             Self::ForkStaging => write!(f, "A fork of the database is still being staged. It continues once the staging ends."),
-            Self::OwedErase => write!(f, "The uncertified range still opens and may hold an erase that the living relatives never got. \
-                        The database's masking mark is closed, so that erase can no longer be published. {never}"),
+            Self::OwedErase { code } => write!(f, "The log may hold an erase that the living relatives never got, and publishing it was \
+                        refused ({code}). The next pass tries again."),
             Self::HoldInstance => write!(f, "A fence instance that the database issued still stands, and the database has no masking mark \
                         that could be closed to settle it. {never}"),
             Self::LastSegment => write!(f, "The last segment opens, but this pass could not certify it. An outage explains one such pass. \
@@ -140,7 +140,7 @@ pub(in crate::passes) async fn ordered_verdict(
 
 /// Every other member of `database`'s fork family that is not itself admitted to disposal, from the family's permanent
 /// register. `None` where the founder was born in another storage domain, whose members this register does not list.
-async fn living_relatives(store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid) -> Result<Option<BTreeSet<Uuid>>> {
+pub(in crate::passes) async fn living_relatives(store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid) -> Result<Option<BTreeSet<Uuid>>> {
     let founder = lineage_secrets::lineage_of(store, database).await?;
     if !lineage_secrets::has_birth(store, founder).await? || lineage_secrets::lineage_of(store, founder).await? != founder {
         return Ok(None);
@@ -164,7 +164,7 @@ async fn later_holds(store: &UnitStore, database: Uuid, manifest: &lineage::Line
     }
 }
 
-fn unreadable(history: &UncoveredHistory) -> Vec<UnreadableRange> {
+pub(in crate::passes) fn unreadable(history: &UncoveredHistory) -> Vec<UnreadableRange> {
     history.unreadable().iter().map(|range| UnreadableRange {
         from: range.from, through: range.through,
         proof: match &range.evidence {
@@ -237,11 +237,14 @@ impl Reader<'_, '_> {
             return Ok(evidence);
         }
         // An erase that was never published reaches nobody where nobody else reads.
+        // One that the mark closed over is on record with every relative it still concerns.
         let (asked, owed) = if relatives.is_empty() { (Asked::LastSegment, false) } else { (Asked::Every, true) };
+        let flagged = owed && OwedErase::of(store, database).await?.is_some_and(|record| record.covers(end, &relatives));
         let accounting = inquiry.log.account_uncovered(inquiry.ended, &uncovered, asked, mark.erase(), inquiry.destroyed).await;
         let wait = match accounting {
             Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,
-            Ok(Accounting::Whole(history)) if owed && history.owes_erase() => UnreadWait::OwedErase,
+            Ok(Accounting::Whole(history)) if owed && !flagged && history.owes_erase() =>
+                UnreadWait::OwedErase { code: rtdb_erase_ledger::errors::MASKING_MARK_CLOSED.name.to_string() },
             Ok(Accounting::Whole(history)) => {
                 evidence.accounted = true;
                 self.found(Finding::Incident(DisposedUnread {
@@ -267,7 +270,7 @@ impl Reader<'_, '_> {
     }
 }
 
-fn readers(relatives: &BTreeSet<Uuid>) -> FamilyReaders {
+pub(in crate::passes) fn readers(relatives: &BTreeSet<Uuid>) -> FamilyReaders {
     if relatives.is_empty() { FamilyReaders::Nobody } else { FamilyReaders::Living }
 }
 

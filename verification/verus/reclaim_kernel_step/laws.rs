@@ -11,7 +11,7 @@ use crate::production::{
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
-    skips_coverage_step, coverage_settled, unread_of, unread_step,
+    skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
 };
 use vstd::prelude::*;
 
@@ -300,7 +300,7 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
 // Obligation 3: Gone needs no active hold and complete swept evidence, and a held drop retires only after a keeper
 // witness's lower bound reached its deadline.
 
-pub fn gone_only_with_complete_evidence(facts: DisposalFacts<i64, u64>) {
+pub fn gone_only_with_certified_or_excused_evidence(facts: DisposalFacts<i64, u64>) {
     let step = disposal_step(facts);
     if matches!(step, Disposal::Gone) {
         assert((facts.held is None)
@@ -392,6 +392,43 @@ pub fn unknown_coverage_never_retires_or_goes(facts: DisposalFacts<i64, u64>)
 {
     let step = disposal_step(facts);
     assert(!(step is Gone) && !(step is Retire));
+}
+
+// The masking mark of an ended database closes over an erase that its log owes only with the flags stored, and never on an
+// outage. `RTDB.Reclaim.UnreadDisposal.Owed` gives the history.
+
+pub fn a_mark_closes_over_an_owed_erase_only_on_record(facts: OwedFacts)
+    requires
+        facts.readers is Living,
+        facts.masked,
+        !facts.published,
+        !facts.opened_clear,
+{
+    let step = owed_step(&facts);
+    assert(step is Close ==> facts.impossible && facts.recorded);
+}
+
+pub fn an_outage_keeps_the_mark_open(facts: OwedFacts)
+    requires
+        !(facts.readers is Nobody),
+        facts.masked,
+        !facts.published,
+        !facts.opened_clear,
+        !facts.impossible,
+{
+    let step = owed_step(&facts);
+    assert(step is Wait);
+}
+
+pub fn an_unknown_family_is_never_taken_as_flagged(facts: OwedFacts)
+    requires
+        facts.readers is Unknown,
+        facts.masked,
+        !facts.published,
+        !facts.opened_clear,
+{
+    let step = owed_step(&facts);
+    assert(step is Wait);
 }
 
 // A range nothing certifies is excused only for a drop, and one missing condition keeps it. `RTDB.Reclaim.UnreadDisposal`

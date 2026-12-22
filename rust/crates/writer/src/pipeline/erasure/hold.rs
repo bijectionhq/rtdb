@@ -75,7 +75,8 @@ impl WriterCore {
             buffers: Arc::clone(&self.buffers),
             due_reporter: self.options.due_reporter.clone(),
             log: self.db_log.seat().map(|seat| seat.log.clone())
-                .or_else(|| self.seat.fresh.as_ref().map(|fresh| fresh.log().clone())),
+                .or_else(|| self.seat.fresh.as_ref().map(|fresh| fresh.log().clone()))
+                .or_else(|| self.seat.register.clone()),
             erasure_reader: Arc::clone(&self.erasure_reader),
             hold_lease: self.options.hold_lease,
         }

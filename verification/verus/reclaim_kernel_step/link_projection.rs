@@ -1,10 +1,11 @@
-// Projections of `removal_step`, `skips_coverage_step`, `lost_step` and `unread_step` onto
-// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep}` for `verification/rtdb/link`
+// Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step` and `owed_step` onto
+// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep}` for `verification/rtdb/link`
 // (`areas/reclaim_kernel_step`). `projects_known`, `compacts_through` and `hold_until` link directly from the
 // production contracts. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
 // 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
 use crate::production::{
-    DisposalFacts, EndingStep, FamilyReaders, Removal, UnreadFacts, UnreadStep, lost_step, removal_step, skips_coverage_step,
+    DisposalFacts, EndingStep, FamilyReaders, OwedFacts, OwedStep, Removal, UnreadFacts, UnreadStep, lost_step, owed_step,
+    removal_step, skips_coverage_step,
     unread_step,
 };
 use vstd::prelude::*;
@@ -45,6 +46,35 @@ pub open spec fn unread_code(
     if !dropped || !no_hold || !hold_current || staging { 0 }
     else if readers == 1 || readers == 2 { if !accounted { 0 } else if recorded { 2 } else { 1 } }
     else { 0 }
+}
+
+/// `owedStep` coded: 0 close, 1 record, 2 wait. The readers are coded as for `unread_code`.
+pub open spec fn owed_code(
+    readers: int, masked: bool, published: bool, opened_clear: bool, impossible: bool, recorded: bool,
+) -> int {
+    if readers == 1 || !masked || published || opened_clear { 0 }
+    else if !impossible || readers != 2 { 2 }
+    else if recorded { 0 }
+    else { 1 }
+}
+
+pub fn owed_projects_to_the_link(
+    readers: u8, masked: bool, published: bool, opened_clear: bool, impossible: bool, recorded: bool,
+) {
+    let family = if readers == 1 {
+        FamilyReaders::Nobody
+    } else if readers == 2 {
+        FamilyReaders::Living
+    } else {
+        FamilyReaders::Unknown
+    };
+    let step = owed_step(&OwedFacts { readers: family, masked, published, opened_clear, impossible, recorded });
+    let ghost observed = match step {
+        OwedStep::Close => 0int,
+        OwedStep::Record => 1int,
+        OwedStep::Wait => 2int,
+    };
+    assert(observed == owed_code(readers as int, masked, published, opened_clear, impossible, recorded));
 }
 
 pub fn unread_projects_to_the_link(

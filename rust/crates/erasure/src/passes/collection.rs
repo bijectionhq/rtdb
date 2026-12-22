@@ -286,7 +286,12 @@ impl ByReachability {
         let reclamation = Reclamation::over(storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
         let collector = Collector::over(storage, time);
         if let Some(until) = collector.retained_disposal_until(ended).await {
-            return Ok(DisposalStep::Remaining { until });
+            // The hold keeps the data of this database. An erase that its log owes the living relatives does not wait for it.
+            return match collector.settle_issuer(&reclamation, &log, ended, &order).await {
+                Ok(_) => Ok(DisposalStep::Remaining { until }),
+                Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => Ok(DisposalStep::Deferred),
+                Err(error) => Err(error),
+            };
         }
         let disposed = async {
             reclamation.settle_birth_attempts(ended.db()).await?;
@@ -1581,7 +1586,7 @@ impl Reclamation<'_> {
         Ok(collected)
     }
 
-    async fn fork_uploads_in_flight(&self, db: Uuid) -> Result<bool> {
+    pub(in crate::passes) async fn fork_uploads_in_flight(&self, db: Uuid) -> Result<bool> {
         self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await
     }
 

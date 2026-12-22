@@ -573,6 +573,9 @@ pub enum ErasureIncident {
     /// A dropped database is destroyed although part of its log was never certified. The stored `incident` names the range,
     /// and each living relative that may miss an erase carries a copy.
     DisposedUnread { incident: rtdb_lineage::lineage::unread::DisposedUnread },
+    /// A dropped database committed an erase that can never be published. Each living relative carries the stored `incident`,
+    /// and the erase has to be repeated there.
+    OwedErase { incident: rtdb_lineage::lineage::owed_erase::OwedErase },
     /// A dropped database is kept because part of its log is not certified, or because a fence instance it issued can no
     /// longer be settled. `wait` says why, and what ends the wait or that nothing in RTDB can.
     DisposalWaits { database: Uuid, wait: super::collection::disposal_evidence::UnreadWait },
@@ -654,6 +657,13 @@ impl ErasureIncident {
                     uncertified = ?incident.uncertified, not_asked = ?incident.not_asked, lost = ?incident.unreadable, relatives = ?incident.relatives,
                     "A dropped database is destroyed although part of its log was never certified. Only the ranges in `lost` are proven lost");
                 (IncidentKind::DisposedUnread, Some(incident.database))
+            }
+            Self::OwedErase { incident } => {
+                tracing::error!(metric = IncidentKind::OwedErase.metric(), database = %incident.database, end = incident.end,
+                    erased_through = ?incident.erased_through, last_masking = incident.last_masking, lost = ?incident.unreadable,
+                    refusal = %incident.refusal, relatives = ?incident.relatives,
+                    "A dropped database committed an erase that can never reach its relatives. An operator has to repeat it there");
+                (IncidentKind::OwedErase, Some(incident.database))
             }
             Self::DisposalWaits { database, wait } => {
                 tracing::error!(metric = IncidentKind::DisposalWaits.metric(), %database, %wait,

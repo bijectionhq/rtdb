@@ -76,7 +76,7 @@ impl DisposedUnread {
 
     /// `database`'s incident. It is stored only after every flag it promises.
     pub async fn of(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
-        let Some((record, _)) = read_record(store, &incident_key(database)?).await? else { return Ok(None) };
+        let Some((record, _)) = read_record::<Self>(store, &incident_key(database)?, RECORD_FORMAT).await? else { return Ok(None) };
         if record.database != database { return Err(malformed()); }
         Ok(Some(record))
     }
@@ -85,7 +85,7 @@ impl DisposedUnread {
     pub async fn flagged(store: &UnitStore, database: Uuid) -> Result<Vec<Self>> {
         let mut flags = Vec::new();
         for dropped in indexed(store, database, UNREAD_RELATIVES).await? {
-            if let Some((record, _)) = read_record(store, child_entry(database, UNREAD_RELATIVES, dropped)?.key()).await? {
+            if let Some((record, _)) = read_record::<Self>(store, child_entry(database, UNREAD_RELATIVES, dropped)?.key(), RECORD_FORMAT).await? {
                 if record.database != dropped { return Err(malformed()); }
                 flags.push(record);
             }
@@ -103,21 +103,27 @@ impl DisposedUnread {
         self.write(store, &incident_key(self.database)?).await
     }
 
-    async fn write(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
-        let bytes = framed(RECORD_FORMAT, &serde_json::to_vec(self).map_err(|_| malformed())?);
-        let stored = match read_record(store, key).await? {
-            Some((record, _)) if record == *self => return Ok(()),
-            Some((_, tag)) => matches!(store.replace(key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
-            None => matches!(store.create(key, bytes).await?, CreateOutcome::Created(_)),
-        };
-        if stored { return Ok(()); }
-        Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Another disposal pass changed the unread record"))
-    }
+    async fn write(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> { write_record(store, key, RECORD_FORMAT, self).await }
 }
 
-async fn read_record(store: &UnitStore, key: &ObjectKey) -> Result<Option<(DisposedUnread, Tag)>> {
+/// Stores `record` at `key`, by CAS from the record as read. A repeat writes nothing.
+pub(super) async fn write_record<T>(store: &UnitStore, key: &ObjectKey, format: u8, record: &T) -> Result<()>
+where
+    T: Serialize + serde::de::DeserializeOwned + PartialEq,
+{
+    let bytes = framed(format, &serde_json::to_vec(record).map_err(|_| malformed())?);
+    let stored = match read_record::<T>(store, key, format).await? {
+        Some((stored, _)) if stored == *record => return Ok(()),
+        Some((_, tag)) => matches!(store.replace(key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+        None => matches!(store.create(key, bytes).await?, CreateOutcome::Created(_)),
+    };
+    if stored { return Ok(()); }
+    Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Another disposal pass changed the disposal record"))
+}
+
+pub(super) async fn read_record<T: serde::de::DeserializeOwned>(store: &UnitStore, key: &ObjectKey, format: u8) -> Result<Option<(T, Tag)>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
-    let body = unframed(&bytes, RECORD_FORMAT, crate::errors::FORMAT_UNSUPPORTED, "An unread disposal record")?;
+    let body = unframed(&bytes, format, crate::errors::FORMAT_UNSUPPORTED, "A disposal record")?;
     Ok(Some((serde_json::from_slice(body).map_err(|_| malformed())?, tag)))
 }
 

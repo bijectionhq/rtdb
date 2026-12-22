@@ -24,6 +24,7 @@ use uuid::Uuid;
 mod custody;
 pub mod hold_fence;
 mod membership;
+pub mod owed_erase;
 pub mod unread;
 
 use membership::{Bearing, Ending, Joining, Membership};
@@ -1240,7 +1241,7 @@ pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
 pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     if !spend(store, database).await? { return Err(still_linked()); }
     manifest(database).remove(store).await?;
-    for index in [CHILDREN, LOSSES, BIRTH_ROOTS, unread::UNREAD_RELATIVES] {
+    for index in [CHILDREN, LOSSES, BIRTH_ROOTS, unread::UNREAD_RELATIVES, owed_erase::OWED_ERASES] {
         for child in indexed(store, database, index).await? {
             rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
         }

@@ -5931,6 +5931,28 @@ async fn a_boundary_recovery_finishes_a_committed_erase_whose_mark_never_rose() 
     }
 }
 
+/// The database is dropped before any writer finished the erase. The replay of the ended log publishes it, and a repeat
+/// changes nothing.
+#[tokio::test]
+async fn an_ended_log_publishes_the_erase_it_still_owes() {
+    for entry_written in [true, false] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let handle = sealed_over_an_unmarked_erase(&cell, &log, entry_written).await;
+        let end = segment(&handle).await.genesis.predecessor_end();
+        let version = handle.observe_head().await.unwrap().head.version;
+        let next = Next::End(logkeeper_contract::Ending::Terminal { expected_end: end, memo: bytes::Bytes::new() });
+        let ended = handle.heads.seal(logkeeper_contract::SealEnvelope::new(&handle.db, version, next)).await.unwrap().into_head();
+
+        cell.storage.finish_ended_erasure(handle.clone(), ended.clone()).await.unwrap();
+        let mark = marked(&cell).await.expect("the replay raised the owed mark");
+        let listed = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+        assert_eq!(listed.iter().copied().max(), Some(mark));
+        cell.storage.finish_ended_erasure(handle, ended).await.unwrap();
+        assert_eq!(marked(&cell).await, Some(mark));
+    }
+}
+
 /// Two recoveries that both opened before either acted settle one erase and publish one root.
 #[tokio::test]
 async fn two_recoveries_of_one_unmarked_erase_publish_one_mark_and_one_root() {

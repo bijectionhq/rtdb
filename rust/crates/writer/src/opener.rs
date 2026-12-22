@@ -531,17 +531,34 @@ impl DatabaseOpener {
         self.terminal_reader(log, head, TerminalRead::EndedMember).await
     }
 
+    /// Replays an ended log to its checked End and publishes the erase it still owes its fork family. It publishes nothing
+    /// once the database's masking mark is closed.
+    pub async fn finish_ended_erasure(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<()> {
+        let epoch = rtdb_log::AppendAuthority::succeeding(&head).ok_or_else(rtdb_log::no_writer)?;
+        let mut database = self.terminal_core(log.clone(), head, TerminalRead::EndedMember).await?;
+        database.erasure_work().finish_ended_erasure(&log, epoch).await
+    }
+
     async fn terminal_reader(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
         read: TerminalRead,
     ) -> Result<WriterHandle> {
+        self.terminal_core(log, head, read).await.map(WriterHandle::new)
+    }
+
+    async fn terminal_core(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        read: TerminalRead,
+    ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).disposal_admitted(log.database()).await? {
             return Err(Anomaly::gone("The database has been admitted for disposal"));
         }
         let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_terminal_reader(log, head, read).await?;
-        Ok(WriterHandle::new(database))
+        Ok(database)
     }
 
     /// Whether `db_id` is disposed: a tombstone under `disposed/<db_id>`, read fresh.

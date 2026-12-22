@@ -120,7 +120,7 @@ theorem sealed_history_blocks_disposal {p : Evidence} {deadline : Int}
   rw [canon_passed] at live
   refine ⟨by simp [retentionHoldActive, held, fresh, intact, live], ?_, ?_⟩
   · intro d grant
-    have observed := (gone_only_with_complete_evidence grant).2.2.1
+    have observed := (gone_only_with_certified_or_excused_evidence grant).2.2.1
     simp [fresh] at observed
   · intro pending
     apply a_held_database_awaits

@@ -466,6 +466,7 @@ It needs all of these:
   A branch is not, so a branch waits (`LaterHolds::Possible`), and so does every database that its birth record does not prove to be the founder of its family.
   A later decision from the owner of the holds would end that wait, but none can be supplied yet.
 - `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.
+  The section below says what has to happen first.
 - No fork is being staged, and the family's permanent register names every relative.
 - If a relative lives, `DatabaseLog::account_uncovered` settled every uncertified position: it opens now and owes no erase, or it is lost for good.
 - Without a living relative it settled only the positions of the last segment.
@@ -481,7 +482,7 @@ A silent keeper keeps the disposal waiting, because it can come back with the fr
 
 `rtdb_erasure_disposal_waits_total` counts each pass that waits.
 Its incident names the segment, the silent keepers with their stores, and what ends the wait.
-It also says when nothing in RTDB can end the wait: the range may hold an unpublished erase while the masking mark is closed, or the database lost its mark, which also leaves a standing fence instance unsettled.
+It also says when nothing in RTDB can end the wait: the database lost its mark, which also leaves a standing fence instance unsettled.
 Only if that exact store no longer exists, an operator records it with `rtdb destroyed-keeper-store`.
 The statement is copied into the incident.
 Until the retirement is written, a keeper that answers again outranks the statement.
@@ -492,6 +493,25 @@ It names the lost range, the last erase the dropped database published (`erased_
 The content of a lost erase is lost with the range.
 In the record, `uncertified` does not mean lost.
 Only `unreadable` is proven lost, and nobody tried to read `not_asked`.
+
+## An erase that a dropped database still owes
+
+A writer can stop after the commit of an erase and before its masking mark rises.
+The next writer publishes that erase first, and so does every park and flush.
+A drop of a quarantined or exhausted database ends the log without either, so the erase can stand in the last segment, unpublished, while a fork still reads.
+Certified coverage does not show it: a certified frame was opened as sealed, and nothing looked at what it does.
+
+So `Collector::settle_issuer` judges the log before it closes the mark, whatever the coverage says, and also while a retention hold keeps the database.
+`kernel_step::owed_step` is the one decision:
+
+- The mark closes if nobody else reads, or if no masking record stands above the newest stored root.
+- Otherwise `DatabaseOpener::finish_ended_erasure` replays the log to its End and publishes the erase as a recovery would. Then the mark closes over it.
+- If that fails, `account_uncovered` reads everything above the root. The mark closes if it opens whole and owes nothing.
+- An outage keeps the mark open, and the next pass tries again.
+- The erase is lost to the relatives only if part of that range is lost for good, the mark itself is lost, or the refusal is final.
+  Then every living relative carries the record `lineage/<relative>/owed-erases/<dropped>`, the incident `lineage/<dropped>/owed-erase` follows, and only then the mark closes.
+  `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
+- If the members of the family are unknown, nobody can be flagged, and such a database is kept.
 
 ## Ordered unit bindings
 
