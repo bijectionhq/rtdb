@@ -127,6 +127,9 @@ Every `collection/` entry is a durable register outside that closure and transfe
 Only a unit is eligible for cache and peer reads.
 The [permanent directories](../../rust/crates/unit-store/src/retirement/permanent.rs) separate object admissions from witness floors.
 The raw mutation guard and listing projection check a complete component at each directory boundary.
+One family decision routes ordinary creation, publication, replacement, deletion and retirement.
+A root creation still reserves one send before the immutable write, including the staged fork path.
+Only the dedicated admission and witness transitions write the protected directories.
 At a fixed register mount, qualification and stripping recover the same catalog page name and therefore the same issued number.
 The [flat listing adapter](../../rust/crates/blob/src/key.rs) appends the final slash after qualification, with an explicit size check.
 A present name that lies outside that byte prefix is skipped.

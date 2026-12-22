@@ -177,9 +177,62 @@
     "proof::register::directories": "verification/verus/page_reach/register.rs",
     "proof::register::admission": "verification/verus/page_reach/register.rs",
     "proof::register::entry": "verification/verus/page_reach/register.rs",
-    "proof::register::separation": "verification/verus/page_reach/register.rs"
+    "proof::register::separation": "verification/verus/page_reach/register.rs",
+    "proof::permanent::mutation": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::register::catalog": "verification/verus/page_reach/register.rs"
   },
   "controls": {
+    "bypass_guard": {
+      "defect": "Accept a recognized permanent name on the ordinary path.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "if protected(key) { return Err(()); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "mutation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "manufactured_family": {
+      "defect": "Treat an unknown name as an ordinary register.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "else { return Ok(None); };",
+          "replace": "else { return Ok(Some(KeyFamily::CollectionOfNames)); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "mutation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "misrouted_unit": {
+      "defect": "Replace a permitted name with a mutable register family.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "    Ok(Some(family))\n}",
+          "replace": "    Ok(Some(KeyFamily::CollectionOfNames))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "mutation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "floor_erasure": {
       "defect": "Let a general writer change the held-answer floor.",
       "mutate": [

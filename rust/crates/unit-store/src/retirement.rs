@@ -41,11 +41,10 @@ impl ObjectRetirement {
     /// An object under an active provider hold (`EraseOutcome::Held`) is refused as `Unavailable`
     /// so the collector never counts it as deleted and retries on the next pass.
     pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
-        let family = KeyFamily::of(key)?;
+        let family = mutation_family(key)?;
         if family.custody() == Custody::Ephemeral {
             return self.retire_lease(&store.ephemeral_custody(), key).await;
         }
-        protect_fence(key)?;
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
@@ -151,12 +150,11 @@ async fn require_absence(store: &UnitStore, key: &ObjectKey) -> Result<()> {
     }
 }
 
-/// These registers outlive every collection record and database sweep.
-pub(crate) fn protect_fence(key: &ObjectKey) -> StorageResult<()> {
-    if permanent::protected(key) {
-        return Err(Error::InvalidKey(key.to_string()));
-    }
-    Ok(())
+/// Ordinary operations must leave both permanent registers to their dedicated writers.
+pub(crate) fn mutation_family(key: &ObjectKey) -> StorageResult<KeyFamily> {
+    permanent::mutation(key)
+        .map_err(|()| Error::InvalidKey(key.to_string()))?
+        .ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
 }
 
 /// One register per physical name in the provider root, shared across databases,
@@ -506,6 +504,8 @@ mod tests {
         let reopened = open();
         for key in [admission_key(&object).unwrap(), WitnessFence::key(db).unwrap()] {
             let (bytes, tag) = reopened.get_tagged(&key).await.unwrap().unwrap();
+            assert!(matches!(reopened.create(&key, Bytes::new()).await, Err(Error::InvalidKey(_))));
+            assert!(matches!(reopened.put(&key, bytes.clone()).await, Err(Error::InvalidKey(_))));
             assert!(reopened.replace(&key, &tag, Bytes::new()).await.is_err());
             assert!(reopened.delete_tagged(&key, &tag).await.is_err());
             assert!(reopened.delete(&key).await.is_err());

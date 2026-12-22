@@ -168,8 +168,7 @@ fn mounted(
 
     assert(given@.take(8) =~= routing::catalog().push(47u8));
     assert(routing::below(routing::catalog(), page.raw()));
-    let family = routing::route(page.as_str().as_bytes()).unwrap();
-    assert(family is CatalogPage);
+    register::catalog(&page);
     let root = register::admission();
     let record = register::entry(&root, &page);
     let physical = under(mount, &record).unwrap();

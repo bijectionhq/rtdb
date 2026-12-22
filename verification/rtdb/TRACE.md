@@ -1680,6 +1680,9 @@ The [mounted address proof](../verus/page_reach/mounted.rs) derives path validit
 The production [permanent directories](../../rust/crates/unit-store/src/retirement/permanent.rs) supply the admission root on both sides.
 [Register separation](../verus/page_reach/register.rs) checks that neither a database witness fence nor a unit admission can be mistaken for the other, even with arbitrary relative names.
 Both are durable collection registers inside the raw mutation guard.
+`permanent::mutation` returns the exact family for ordinary names, distinguishes unknown names and refuses the two protected subtrees.
+`register::entry` invokes that decision on every constructed admission and held-answer register.
+`register::catalog` shows that arbitrary catalog pages remain eligible for the unit path and require closure.
 The same strict path predicate checks the guard, listing scope and prefix removal.
 The write and listing mounts must agree, and the mount length plus 118 bytes must fit the addressable string budget.
 `flat` also covers an optional provider base outside those prefixes.

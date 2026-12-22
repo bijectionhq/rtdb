@@ -119,7 +119,7 @@ pub enum FamilySpace {
 verus! {
     impl KeyFamily {
         /// Every recognized family has a nonempty relative name.
-        pub(super) open spec fn family(raw: Seq<u8>) -> Option<Self> {
+        pub(crate) open spec fn family(raw: Seq<u8>) -> Option<Self> {
             let root = head(raw);
             let name = tail(raw);
             let third = tail(name);
@@ -161,7 +161,7 @@ impl KeyFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == Self::family(raw@),
     ))]
-    pub(super) fn classify(raw: &[u8]) -> Option<Self> {
+    pub(crate) fn classify(raw: &[u8]) -> Option<Self> {
         let (root, name) = component(raw);
         if name.is_empty() { return None; }
         if named(root, "catalog") { return Some(Self::CatalogPage); }

@@ -3,6 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_blob::key::ObjectKey;
+use crate::unit_name::KeyFamily;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
@@ -24,6 +25,27 @@ verus! {
 ))]
 pub(super) fn protected(key: &ObjectKey) -> bool {
     ObjectKey::below(key.as_str(), ADMISSION) || ObjectKey::below(key.as_str(), FLOOR)
+}
+
+/// One decision for ordinary creation, mutation and retirement.
+/// Unknown names are unclassified. Protected names refuse the operation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == match KeyFamily::family(key.raw()) {
+            None => Ok(None),
+            Some(family) => {
+                if child(ADMISSION.spec_bytes(), key.raw()) || child(FLOOR.spec_bytes(), key.raw()) {
+                    Err(())
+                } else {
+                    Ok(Some(family))
+                }
+            },
+        },
+))]
+pub(super) fn mutation(key: &ObjectKey) -> Result<Option<KeyFamily>, ()> {
+    let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(None); };
+    if protected(key) { return Err(()); }
+    Ok(Some(family))
 }
 
 /// Recover the logical name of one listed admission only inside the requested subtree.

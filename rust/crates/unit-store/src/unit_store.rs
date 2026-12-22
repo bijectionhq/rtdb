@@ -35,6 +35,7 @@ use rtdb_blob::{
 };
 use crate::unit_name::{FamilySpace, KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
+use crate::retirement::mutation_family;
 use crate::{
     SealedPages, StoredUnit,
     object_store::{ScanRange, ScanRead},
@@ -208,13 +209,6 @@ fn malformed(key: &ObjectKey, error: rtdb_value::error::Anomaly) -> Error {
 
 /// Whether `key` names a unit, refusing a key in no family.
 fn sealed_family(key: &ObjectKey) -> Result<bool> { Ok(KeyFamily::of(key)?.sealed()) }
-
-/// Refuses a raw write to `key` unless it is in a plaintext family: a sealed family is written only as a unit, through
-/// `put_unit`, so its bytes reach the inner store only sealed.
-fn raw_family(key: &ObjectKey) -> Result<()> {
-    if sealed_family(key)? { return Err(Error::InvalidKey(key.to_string())); }
-    Ok(())
-}
 
 /// A unit opened under a keyring lease, with an insertion for the cache that admitted it.
 struct Leased {
@@ -1023,23 +1017,30 @@ impl UnitStore {
     /// Fresh bytes of a plaintext-family object and the tag a [`Self::replace`] or [`Self::delete_tagged`] of them
     /// names, from one observation.
     pub async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
-        raw_family(key)?;
         let ctx = self.read_ctx.current();
         self.inner.get_tagged(key, &ctx).await
     }
 
     /// Creates the plaintext-family object `key` holding `bytes` iff it is absent.
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        raw_family(key)?;
-        crate::retirement::protect_fence(key)?;
-        if KeyFamily::of(key)? != KeyFamily::RootOfPositions {
-            return self.inner.create(key, bytes).await;
+        let family = mutation_family(key)?;
+        if family == KeyFamily::RootOfPositions {
+            return self.create_root(key, bytes).await;
         }
+        match family.space() {
+            FamilySpace::Immutable => self.inner.immutable.create(key, bytes).await,
+            FamilySpace::Register => self.inner.registers.create(key, bytes).await,
+            FamilySpace::Unit | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
+        }
+    }
+
+    /// One root permit authorizes exactly one strict provider create.
+    async fn create_root(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         if self.fork_staging.is_some() {
             return Err(Error::InvalidKey(key.to_string()));
         }
         let pending = self.begin_create(key).await?;
-        let written = self.inner.create(key, bytes).await;
+        let written = self.inner.immutable.create(key, bytes).await;
         pending.answer(written.as_ref().err()).await?;
         written
     }
@@ -1047,9 +1048,8 @@ impl UnitStore {
     /// Publishes the plaintext-family object `key`, accepting an identical existing object as a completed retry; a
     /// key holding other bytes is `Error::ConflictingObject`.
     pub async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        raw_family(key)?;
-        crate::retirement::protect_fence(key)?;
-        if let Some(fork) = &self.fork_staging && KeyFamily::of(key)? == KeyFamily::RootOfPositions {
+        let family = mutation_family(key)?;
+        if let Some(fork) = &self.fork_staging && family == KeyFamily::RootOfPositions {
             if !crate::unit_name::exclusive_database(key).is_some_and(|db| fork.is_for(db)) {
                 return Err(Error::InvalidKey(key.to_string()));
             }
@@ -1060,31 +1060,42 @@ impl UnitStore {
             pending.answer(written.as_ref().err()).await?;
             return written;
         }
-        if KeyFamily::of(key)? == KeyFamily::RootOfPositions {
+        if family == KeyFamily::RootOfPositions {
             // ImmutableSpace::publish can resend after an unknown result.
-            // One root permit authorizes exactly one strict provider create.
-            return match self.create(key, bytes.clone()).await? {
+            return match self.create_root(key, bytes.clone()).await? {
                 CreateOutcome::Created(_) => Ok(()),
                 CreateOutcome::Occupied if self.read_fresh(key).await? == bytes => Ok(()),
                 CreateOutcome::Occupied => Err(Error::ConflictingObject(key.to_string())),
             };
         }
-        self.inner.publish(key, bytes).await
+        match family.space() {
+            FamilySpace::Immutable => self.inner.immutable.publish(key, bytes).await.map(drop),
+            FamilySpace::Register => match self.inner.registers.create(key, bytes.clone()).await? {
+                CreateOutcome::Created(_) => Ok(()),
+                CreateOutcome::Occupied => match self.inner.registers.get_tagged(key, &ReadContext::foreground()).await? {
+                    Some((existing, _)) if existing == bytes => Ok(()),
+                    _ => Err(Error::ConflictingObject(key.to_string())),
+                },
+            },
+            FamilySpace::Unit | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
+        }
     }
 
     /// Replaces the register `key` iff its tag is still `tag`.
     pub async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        raw_family(key)?;
-        crate::retirement::protect_fence(key)?;
-        self.inner.replace(key, tag, bytes).await
+        if mutation_family(key)?.space() != FamilySpace::Register {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        self.inner.registers.replace(key, tag, bytes).await
     }
 
     /// Deletes the register `key` iff its tag is still `tag`, reporting whether it was deleted,
     /// already absent, or conflicted with another tag.
     pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
-        raw_family(key)?;
-        crate::retirement::protect_fence(key)?;
-        self.inner.delete_tagged(key, tag).await
+        if mutation_family(key)?.space() != FamilySpace::Register {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        self.inner.registers.delete_tagged(key, tag).await
     }
 
     /// The object names reported under a directory. A listing may observe concurrent writes or deletions.
@@ -1101,10 +1112,20 @@ impl UnitStore {
     }
 
     pub async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        KeyFamily::of(key)?;
-        crate::retirement::protect_fence(key)?;
+        let family = mutation_family(key)?;
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
-        self.inner.delete(key).await
+        if family.space() != FamilySpace::Register {
+            return Err(Error::Unsupported(
+                "Units, immutable objects and leases are retired only through RetirementHandle".into(),
+            ));
+        }
+        let ctx = ReadContext::foreground();
+        if let Some((_, tag)) = self.inner.registers.get_tagged(key, &ctx).await? {
+            if !self.inner.registers.delete_tagged(key, &tag).await?.is_absent() {
+                return Err(Error::RegisterChanged { key: key.to_string() });
+            }
+        }
+        Ok(())
     }
 
     /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `pager` declares,
@@ -1515,44 +1536,6 @@ impl ProviderBackend {
         }
     }
 
-    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        match KeyFamily::of(key)?.space() {
-            // A lease is held only through `hold`, without the durable create's barrier.
-            FamilySpace::Unit | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
-            FamilySpace::Immutable => self.immutable.create(key, bytes).await,
-            FamilySpace::Register => self.registers.create(key, bytes).await,
-        }
-    }
-
-    /// Creates `key` holding `bytes`, or accepts it already holding exactly `bytes`.
-    async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        match KeyFamily::of(key)?.space() {
-            FamilySpace::Unit | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
-            FamilySpace::Immutable => self.immutable.publish(key, bytes).await.map(drop),
-            FamilySpace::Register => match self.registers.create(key, bytes.clone()).await? {
-                CreateOutcome::Created(_) => Ok(()),
-                CreateOutcome::Occupied => match self.registers.get_tagged(key, &ReadContext::foreground()).await? {
-                    Some((existing, _)) if existing == bytes => Ok(()),
-                    _ => Err(Error::ConflictingObject(key.to_string())),
-                },
-            },
-        }
-    }
-
-    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        match KeyFamily::of(key)?.space() {
-            FamilySpace::Register => self.registers.replace(key, tag, bytes).await,
-            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
-        }
-    }
-
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
-        match KeyFamily::of(key)?.space() {
-            FamilySpace::Register => self.registers.delete_tagged(key, tag).await,
-            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
-        }
-    }
-
     async fn list(&self, directory: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<StoredObject>> {
         let entries = match directory {
             Some(directory) => match KeyFamily::directory_space(directory) {
@@ -1601,24 +1584,6 @@ impl ProviderBackend {
             return Err(Error::InvalidInventory { key: directory.to_string() });
         }
         Ok(page)
-    }
-
-    async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        match KeyFamily::of(key)?.space() {
-            FamilySpace::Register => {
-                let ctx = ReadContext::foreground();
-                if let Some((_, tag)) = self.registers.get_tagged(key, &ctx).await? {
-                    if !self.registers.delete_tagged(key, &tag).await?.is_absent() {
-                        return Err(Error::RegisterChanged { key: key.to_string() });
-                    }
-                }
-                Ok(())
-            }
-            // Units, immutable records and leases are retired only through pass D's `RetirementHandle`.
-            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Lease => Err(Error::Unsupported(
-                "Units, immutable objects and leases are retired only through RetirementHandle".into(),
-            )),
-        }
     }
 }
 
@@ -2114,7 +2079,7 @@ mod tests {
         assert!(matches!(reopened.head_fresh(&key).await, Err(Error::MissingObject(_))));
 
         // A provider contradicting the permanent fence cannot turn replay into authority.
-        reopened.inner.create(&key, body.clone()).await.unwrap();
+        reopened.inner.immutable.create(&key, body.clone()).await.unwrap();
         assert_eq!(retirement.retire(&reopened, &key).await.unwrap_err().code, crate::retirement::OBJECT_HELD);
         assert_eq!(reopened.read_fresh(&key).await.unwrap(), body);
     }
@@ -2126,7 +2091,7 @@ mod tests {
         let key = ObjectKey::new("db/d/roots/3").unwrap();
         let body = Bytes::from_static(b"root");
         let pending = store.begin_create(&key).await.unwrap();
-        store.inner.create(&key, body.clone()).await.unwrap();
+        store.inner.immutable.create(&key, body.clone()).await.unwrap();
         let lost = Error::Remote { key: key.to_string(), message: "lost reply".into() };
         pending.answer(Some(&lost)).await.unwrap();
         store.put(&key, body).await.unwrap();

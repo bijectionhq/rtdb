@@ -53,9 +53,31 @@ pub(super) fn entry(root: &ObjectKey, page: &ObjectKey) -> (out: ObjectKey)
     }
     let kind = routing::route(key.as_str().as_bytes()).unwrap();
     assert(kind is CollectionOfNames);
-    let guarded = permanent::protected(&key);
-    assert(guarded);
+    let mutation = permanent::mutation(&key);
+    assert(mutation.is_err());
     key
+}
+
+// A catalog page has a separate admission. The page itself reaches the
+// ordinary unit path without acquiring the register's raw-write exception.
+pub(super) fn catalog(key: &ObjectKey)
+    requires routing::below(routing::catalog(), key.raw()),
+{
+    let kind = routing::route(key.as_str().as_bytes()).unwrap();
+    proof {
+        directories();
+        let raw = key.raw();
+        assert(raw.take(8)[1] == 97);
+        let a = ADMISSION.spec_bytes();
+        let b = FLOOR.spec_bytes();
+        assert(a.take(10)[1] == 111 && b.take(10)[1] == 111);
+        if path::child(a, raw) { assert(raw.take(27)[1] == raw[1]); }
+        if path::child(b, raw) { assert(raw.take(28)[1] == raw[1]); }
+    }
+    let family = permanent::mutation(key).unwrap().unwrap();
+    let space = family.space();
+    let close = family.requires_close();
+    assert(family == kind && space is Unit && close);
 }
 
 // Even equal relative names in the two families denote distinct records.

@@ -50,6 +50,7 @@ proof fn directory(prefix: Seq<u8>, raw: Seq<u8>)
 
 pub(super) fn route(raw: &[u8]) -> (out: Option<KeyFamily>)
     ensures
+        out == KeyFamily::family(raw@),
         (out == Some(KeyFamily::CatalogPage)) == below(catalog(), raw@),
         (out == Some(KeyFamily::CollectionOfNames)) == below(collection(), raw@),
 {

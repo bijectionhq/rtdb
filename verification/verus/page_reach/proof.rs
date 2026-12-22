@@ -19,6 +19,7 @@ mod path;
 mod listing;
 #[path = "../../../rust/crates/unit-store/src/unit_name/family.rs"]
 mod family;
+mod unit_name { pub(crate) use crate::family::KeyFamily; }
 mod routing;
 extern crate self as rtdb_blob;
 pub mod key { pub use crate::path::ObjectKey; }
