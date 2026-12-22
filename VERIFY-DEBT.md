@@ -2769,3 +2769,4 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(system): state writer replacement over Logkeeper's native run. No Lean file was elaborated.
   Owes `lake build RTDB.Log.Logkeeper RTDB.System.WriterReplacement RTDB.System.Compose` and the inventory check.
   `Timeline.ofSteps` keeps its statement and now follows from `Timeline.ofRun`. `SuccessorCut.Route` has eight more constructors. A passing build does not show that production calls are the events of the execution, nor KEEPER-ONLY.
+- verify(erase): `RTDB.Erase.PlaintextPlaces` is unelaborated. Run `lake build RTDB.Erase.PlaintextPlaces`.

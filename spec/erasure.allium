@@ -1141,6 +1141,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Embedded purge rewrites retained snapshots, change images and derived sections while preserving uncovered history and erased-version tombstones.
 -- Its receipt settles after every reached member has purged or released its copies and uses the common receipt projection and wire codec.
 -- Volatile copies report deletion without a pool seal.
+-- A hosted receipt covers stored copies only. RTDB.Erase.PlaintextPlaces names the places in a running process and which of them have a bound.
+-- A followed replica that ended, or that could not read its log for ten minutes, leaves memory at once, because it applies no later erase.
 
 ---- Tombstones and erase-record retirement
 
