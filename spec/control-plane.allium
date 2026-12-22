@@ -1810,6 +1810,8 @@ rule PoolMoveWithinSameDomain {
     -- Historical forks use an authenticated parent observation and refuse cuts above the Move fence.
     -- Quarantine opens the recorded incident before replacing an unadopted source fence by exact-head CAS against the selected Move identifier.
     -- An incident after adoption preserves the selected adoption.
+    -- The Move is adopted only by the destination seal at the version right after the selected source cut.
+    -- The destination answers that its Move did not land only when the keepers did not answer its own seal as applied and another seal, or another Move, stands at that version. Every other read leaves the outcome unknown.
     -- An adoption that loses to quarantine settles the original Move receipt after the desk confirms quarantined standing at the source.
     -- The admitted move holds source due claims while copying and holds destination claims until publication.
     -- The destination checks the parked version, birth, inherited logical version and exact floor evidence.

@@ -32,7 +32,8 @@ use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 use super::acts::{DropEvidence, SealOutcome};
 use super::incident::excludes_dispute;
 use super::desk::DropScope;
-use super::move_fence::{MoveFence, MoveStep};
+use super::move_fence::MoveFence;
+use super::succession::{EndRoute, MoveStep, end_route};
 use crate::PoolLogs;
 use crate::decide::QuietWindow;
 use rtdb_cell_records::records::{ControlRecords, ForkDiscard, QuarantineEvidenceRecord};
@@ -510,12 +511,15 @@ impl PoolHeads {
             }
         }
         let log = self.log(db);
-        let (through, prepared, bound) = match (&committed.head.value, selected) {
-            (Head::Cold(_), _) => {
+        let route = end_route(
+            crate::decide::stage(&committed.head.value), matches!(&selected, DropScope::Quarantined { .. }), only_ends(&committed.head),
+        );
+        let (through, prepared, bound) = match (route, &committed.head.value, selected) {
+            (EndRoute::Parked, _, _) => {
                 let through = committed.head.value.recorded();
                 (through, PreparedTerminal::Drop { predecessor: version, database: db, cut: through.0, evidence }, None)
             }
-            (Head::Hot { genesis, .. }, DropScope::Quarantined { evidence_digest, .. }) => {
+            (EndRoute::Disputed, Head::Hot { genesis, .. }, DropScope::Quarantined { evidence_digest, .. }) => {
                 let incident = self.records.read_quarantine_evidence(&self.cell, db, &evidence_digest).await?;
                 if genesis.db != log.db {
                     return Err(head_moved(db, "the disputed segment is in another pool"));
@@ -531,7 +535,7 @@ impl PoolHeads {
                 };
                 (batch.last, PreparedTerminal::HeldDrop { predecessor: version, held, sent: incident.sent, evidence }, Some(batch))
             }
-            (Head::Hot { genesis, .. }, DropScope::Ordinary) if only_ends(&committed.head) => {
+            (EndRoute::LastHot, Head::Hot { genesis, .. }, _) => {
                 let (through, batch) = fenced_tail(&log, db, &SegmentRef::new(genesis.clone())).await?;
                 let held = batch.map(seal_bytes);
                 (through, PreparedTerminal::HotDrop { predecessor: version, database: db, cut: through.0, held, incident: None, evidence }, batch)
@@ -678,7 +682,8 @@ impl PoolHeads {
         if committed.version() != expected_version {
             return Err(head_moved(db, format!("expected version {expected_version}, found {}", committed.version())));
         }
-        if !matches!(committed.head.value, Head::Cold(..)) {
+        // A terminal decision names a position its writer parked at. Only a Drop may end a Hot head.
+        if end_route(crate::decide::stage(&committed.head.value), false, false) != EndRoute::Parked {
             return Err(not_parked(db));
         }
         let next = self.ending_for_decision(db, decision, committed.head.value.recorded()).await?;

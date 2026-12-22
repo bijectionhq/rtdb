@@ -114,29 +114,24 @@ impl Seats {
         guard.check().await?;
         let settlement = Next::Move { to: log.db.pool.clone() }
             .settle_unknown(HeadVersion(expected_version), &adopted.head, adopted.last_seal);
-        match settlement {
+        let landing = match settlement {
             SealSettlement::Landed => {
-                let selected = MoveFence::open(&log, &adopted).await?;
-                if matches!(selected, Some((ref opened, MoveStep::Adopted)) if opened.same_selection(&fence)
-                    && opened.selected_digest(&adopted.head)? == fence.selected_digest(&old.head)?)
-                {
-                    return Ok(SealOutcome::Sealed {
-                        version: adopted.head.version.0, lsn: adopted.head.value.recorded().0,
-                        writer_epoch: adopted.writer_epoch,
-                    });
-                }
+                let selected = matches!(MoveFence::open(&log, &adopted).await?, Some((ref opened, MoveStep::Adopted))
+                    if opened.same_selection(&fence)
+                        && opened.selected_digest(&adopted.head)? == fence.selected_digest(&old.head)?);
                 // Annex writes since the seal may have replaced the selected control: only the exact successor read
                 // as it was sealed names another Move.
-                if !committed && adopted.head.version.0 == expected_version + 1 {
-                    return Err(head_moved(db, "another Move's destination seal won"));
-                }
-                Err(crate::lifecycle::pool_heads::seal_unsettled(db))
+                Landing::Seal { selected, exact: adopted.head.version.0 == expected_version + 1 }
             }
-            SealSettlement::Moved | SealSettlement::Reprepare if !committed => {
-                Err(head_moved(db, "this move's destination seal did not land"))
-            }
-            SealSettlement::Resend | SealSettlement::Stale | SealSettlement::Superseded
-            | SealSettlement::Moved | SealSettlement::Reprepare => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
+            SealSettlement::Moved | SealSettlement::Reprepare => Landing::Another,
+            SealSettlement::Resend | SealSettlement::Stale | SealSettlement::Superseded => Landing::Unclear,
+        };
+        match adoption(landing, committed) {
+            Adoption::Adopted => Ok(SealOutcome::Sealed {
+                version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch,
+            }),
+            Adoption::Lost => Err(head_moved(db, "this move's destination seal did not land")),
+            Adoption::Unsettled => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
         }
     }
 

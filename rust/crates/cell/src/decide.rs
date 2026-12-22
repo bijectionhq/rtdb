@@ -21,6 +21,7 @@ use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
 use rtdb_cell_membership::outcome::Outcome;
 
+use crate::lifecycle::succession::{LossRoute, Stage, Stand, loss_route, stand};
 use crate::lifecycle::tenure::Permit;
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
@@ -94,16 +95,24 @@ pub enum Place {
     Parked { version: HeadVersion, root: Bytes },
 }
 
+pub(crate) fn stage(head: &Head) -> Stage {
+    match head {
+        Head::Hot { .. } => Stage::Hot,
+        Head::Cold(_) => Stage::Cold,
+        Head::End { .. } => Stage::End,
+    }
+}
+
 /// Where `current` leaves an act of the node `me`.
 pub fn place(current: &Versioned<Head>, me: KeyDigest, here: &Pool) -> Place {
-    if current.pool.name.as_str() != here.as_str() {
-        return Place::Ended { moved: Some(pool_of(&current.pool)) };
-    }
-    match &current.value {
-        Head::End { .. } => Place::Ended { moved: None },
-        Head::Hot { writer, .. } if *writer != me => Place::Writer(*writer),
-        Head::Hot { .. } => Place::Here,
-        Head::Cold(logkeeper_contract::ColdImage { root, .. }) => Place::Parked { version: current.version, root: root.clone() },
+    let in_pool = current.pool.name.as_str() == here.as_str();
+    let mine = matches!(&current.value, Head::Hot { writer, .. } if *writer == me);
+    match (stand(in_pool, stage(&current.value), mine), &current.value) {
+        (Stand::Elsewhere, _) => Place::Ended { moved: Some(pool_of(&current.pool)) },
+        (Stand::Here, _) => Place::Here,
+        (Stand::Other, Head::Hot { writer, .. }) => Place::Writer(*writer),
+        (Stand::Parked, Head::Cold(image)) => Place::Parked { version: current.version, root: image.root.clone() },
+        (Stand::Ended | Stand::Other | Stand::Parked, _) => Place::Ended { moved: None },
     }
 }
 
@@ -382,16 +391,23 @@ pub enum Loss {
 /// says nothing against a loss of the hot segment (13 F5-1). Evidence left over from a segment sealed onward onto the
 /// same members passes here. Logkeeper's seal then fences the hot segment and refuses, because its keepers answer.
 pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEvidence, replication: Replication) -> Loss {
-    match head {
-        Head::Hot { segment, genesis, .. } if log_evidence(evidence).covers_with_replication(&genesis.members, replication) => {
-            Loss::Declare { segment, genesis }
-        }
-        Head::Hot { genesis, .. } if sealed_by_quorum(&genesis.predecessor, evidence, replication) => Loss::SealedOnward,
-        Head::Hot { genesis, .. } => Loss::Refused(loss_unproven(name, db, &genesis)),
-        Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if log_address::successor(&named).1 == successor.0 => Loss::Declared,
+    let (covered, onward) = match &head {
+        Head::Hot { genesis, .. } => (
+            log_evidence(evidence).covers_with_replication(&genesis.members, replication),
+            sealed_by_quorum(&genesis.predecessor, evidence, replication),
+        ),
+        _ => (false, false),
+    };
+    let declared = matches!(&head, Head::End { cause: EndCause::Lost { successor: Some(named) }, .. }
+        if log_address::successor(named).1 == successor.0);
+    match (loss_route(stage(&head), covered, onward, declared), head) {
+        (LossRoute::Declare, Head::Hot { segment, genesis, .. }) => Loss::Declare { segment, genesis },
+        (LossRoute::SealedOnward, _) => Loss::SealedOnward,
+        (LossRoute::Unproven, Head::Hot { genesis, .. }) => Loss::Refused(loss_unproven(name, db, &genesis)),
+        (LossRoute::Declared, _) => Loss::Declared,
         // A retry after a refused declaration whose failover the database has since parked lands here too.
-        Head::Cold(..) => Loss::Refused(not_lost(name, db)),
-        Head::End { .. } => Loss::Refused(not_hot(name)),
+        (LossRoute::NotLost, _) => Loss::Refused(not_lost(name, db)),
+        (LossRoute::NotHot | LossRoute::Declare | LossRoute::Unproven, _) => Loss::Refused(not_hot(name)),
     }
 }
 

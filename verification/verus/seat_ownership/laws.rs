@@ -4,6 +4,7 @@
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::tenure::{Permit, SealOver, SealedTenure, Tenure, authorizes, floor, succeeds};
+use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, loss_route, move_step, stand};
 use vstd::prelude::*;
 
 verus! {
@@ -109,6 +110,54 @@ pub fn an_absence_covers_no_other_revision_or_writer(subject: u64, version: u64,
 {
     let covered = covers(subject, version, same_writer);
     assert(!covered);
+}
+
+// A writer that another node or pool may own is never treated as this node's.
+pub fn an_act_runs_here_only_on_its_own_hot_head(in_pool: bool, stage: Stage, mine: bool)
+    requires !in_pool || !(stage is Hot) || !mine,
+{
+    let left = stand(in_pool, stage, mine);
+    assert(!(left is Here));
+}
+
+// A serving writer always parks before its database ends.
+pub fn a_serving_head_is_never_ended_directly() {
+    let route = end_route(Stage::Hot, false, false);
+    assert(route is Refused);
+}
+
+pub fn an_ended_head_never_ends_again(quarantined: bool, last: bool) {
+    let route = end_route(Stage::End, quarantined, last);
+    assert(route is Refused);
+}
+
+// Every quarantined head that has not ended has a route to its End.
+pub fn a_quarantined_head_can_be_dropped(stage: Stage, last: bool)
+    requires !(stage is End),
+{
+    let route = end_route(stage, true, last);
+    assert(!(route is Refused));
+}
+
+pub fn a_loss_ends_no_parked_or_ended_head(stage: Stage, covered: bool, onward: bool, declared: bool)
+    requires !(stage is Hot),
+{
+    let route = loss_route(stage, covered, onward, declared);
+    assert(!(route is Declare));
+}
+
+// Once a destination's seal is the head's last, the source never finds the move still fenced and takes the database back.
+pub fn an_adopted_move_is_never_fenced_again(destination: bool, version: u64, last_seal: u64, cut: u64)
+    requires cut < last_seal, last_seal <= version,
+{
+    let at_source = move_step(true, destination, version, last_seal, cut);
+    assert(at_source != Some(MoveStep::Fenced));
+}
+
+// The source is told that a move did not land only if this node's own seal was not applied.
+pub fn an_applied_adoption_is_never_answered_as_lost(landing: Landing) {
+    let settled = adoption(landing, true);
+    assert(!(settled is Lost));
 }
 
 }

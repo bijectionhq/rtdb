@@ -1,0 +1,260 @@
+//! Where a head leaves an act, and which act may end or move it.
+//!
+//! Each function takes what one checked read of the head says and answers the only allowed next step. The callers read,
+//! ask here and write at the version they read. `verification/verus/seat_ownership` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The state of a database head.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Stage {
+    Hot,
+    Cold,
+    End,
+}
+
+/// Where a head leaves an act of one node.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Stand {
+    /// Another pool holds the head.
+    Elsewhere,
+    Ended,
+    /// Another node writes it.
+    Other,
+    /// This node writes it.
+    Here,
+    Parked,
+}
+
+/// `in_pool` says that this node's pool holds the head, and `mine` that a `Hot` head names this node.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Elsewhere) == !in_pool,
+        (out is Ended) == (in_pool && stage is End),
+        (out is Other) == (in_pool && stage is Hot && !mine),
+        (out is Here) == (in_pool && stage is Hot && mine),
+        (out is Parked) == (in_pool && stage is Cold),
+))]
+pub fn stand(in_pool: bool, stage: Stage, mine: bool) -> Stand {
+    if !in_pool {
+        return Stand::Elsewhere;
+    }
+    match stage {
+        Stage::End => Stand::Ended,
+        Stage::Cold => Stand::Parked,
+        Stage::Hot => if mine { Stand::Here } else { Stand::Other },
+    }
+}
+
+/// How an `End` may be sealed over a head.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum EndRoute {
+    /// Over the parked root.
+    Parked,
+    /// Over the fenced segment of a quarantined `Hot` head.
+    Disputed,
+    /// Over the fenced segment of a `Hot` head that has room for its End alone.
+    LastHot,
+    /// Not from this head: it already ended, or its writer must park first.
+    Refused,
+}
+
+/// `last` says that the log admits no seal but the End over the head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Parked) == (stage is Cold),
+        (out is Disputed) == (stage is Hot && quarantined),
+        (out is LastHot) == (stage is Hot && !quarantined && last),
+        (out is Refused) == (stage is End || (stage is Hot && !quarantined && !last)),
+))]
+pub fn end_route(stage: Stage, quarantined: bool, last: bool) -> EndRoute {
+    match stage {
+        Stage::Cold => EndRoute::Parked,
+        Stage::End => EndRoute::Refused,
+        Stage::Hot => {
+            if quarantined {
+                EndRoute::Disputed
+            } else if last {
+                EndRoute::LastHot
+            } else {
+                EndRoute::Refused
+            }
+        }
+    }
+}
+
+/// What a declared loss does with a head.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum LossRoute {
+    /// The evidence covers the hot segment.
+    Declare,
+    /// It covers only the segment before it, which a quorum sealed.
+    SealedOnward,
+    Unproven,
+    /// The head already ended lost to the same successor.
+    Declared,
+    NotLost,
+    NotHot,
+}
+
+/// `covered` and `onward` say that the evidence names a lost quorum of the hot segment and of the one before it, and
+/// `declared` that an `End` is the loss to this declaration's own successor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Declare) == (stage is Hot && covered),
+        (out is SealedOnward) == (stage is Hot && !covered && onward),
+        (out is Unproven) == (stage is Hot && !covered && !onward),
+        (out is Declared) == (stage is End && declared),
+        (out is NotLost) == (stage is Cold),
+        (out is NotHot) == (stage is End && !declared),
+))]
+pub fn loss_route(stage: Stage, covered: bool, onward: bool, declared: bool) -> LossRoute {
+    match stage {
+        Stage::Hot => {
+            if covered {
+                LossRoute::Declare
+            } else if onward {
+                LossRoute::SealedOnward
+            } else {
+                LossRoute::Unproven
+            }
+        }
+        Stage::Cold => LossRoute::NotLost,
+        Stage::End => if declared { LossRoute::Declared } else { LossRoute::NotHot },
+    }
+}
+
+/// How far a pool move whose control the head selects has come.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum MoveStep {
+    /// The source cut is selected and the destination has not sealed.
+    Fenced,
+    /// The destination's seal is the one right after the cut.
+    Adopted,
+}
+
+/// The step of a move whose cut is the head version `cut`, or `None` for a head no step of it leaves. `source` and
+/// `destination` say which of its two pools holds the head at `version`, last sealed at `last_seal`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(MoveStep::Fenced) <==> source && version == cut,
+        out == Some(MoveStep::Adopted) <==> !(source && version == cut) && destination && last_seal == cut + 1,
+))]
+pub fn move_step(source: bool, destination: bool, version: u64, last_seal: u64, cut: u64) -> Option<MoveStep> {
+    if source && version == cut {
+        Some(MoveStep::Fenced)
+    } else if destination && cut < last_seal && last_seal - cut == 1 {
+        Some(MoveStep::Adopted)
+    } else {
+        None
+    }
+}
+
+/// What the head read after a destination's seal says of the seal at the version right after the cut.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Landing {
+    /// A seal into this pool stands there. `selected` says that the head still selects this move's control, and
+    /// `exact` that nothing was written over the head since that seal.
+    Seal { selected: bool, exact: bool },
+    /// Another seal stands there.
+    Another,
+    /// The read decides nothing.
+    Unclear,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Adoption {
+    Adopted,
+    /// This move did not land.
+    Lost,
+    Unsettled,
+}
+
+/// How a destination's seal settled. `committed` says that the keepers answered this node's own seal as applied.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Adopted) == (landing == (Landing::Seal { selected: true, exact: true })
+            || landing == (Landing::Seal { selected: true, exact: false })),
+        (out is Lost) == (!committed && (landing is Another || landing == (Landing::Seal { selected: false, exact: true }))),
+))]
+pub fn adoption(landing: Landing, committed: bool) -> Adoption {
+    match landing {
+        Landing::Seal { selected, exact } => {
+            if selected {
+                Adoption::Adopted
+            } else if exact && !committed {
+                Adoption::Lost
+            } else {
+                Adoption::Unsettled
+            }
+        }
+        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },
+        Landing::Unclear => Adoption::Unsettled,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_act_runs_here_only_on_this_nodes_hot_head_in_its_pool() {
+        for stage in [Stage::Hot, Stage::Cold, Stage::End] {
+            for mine in [false, true] {
+                assert_eq!(stand(false, stage, mine), Stand::Elsewhere);
+                assert_eq!(stand(true, stage, mine) == Stand::Here, stage == Stage::Hot && mine);
+            }
+        }
+        assert_eq!(stand(true, Stage::Hot, false), Stand::Other);
+    }
+
+    #[test]
+    fn a_serving_head_never_ends_directly() {
+        assert_eq!(end_route(Stage::Hot, false, false), EndRoute::Refused);
+        assert_eq!(end_route(Stage::Hot, false, true), EndRoute::LastHot);
+        assert_eq!(end_route(Stage::Hot, true, true), EndRoute::Disputed);
+        assert_eq!(end_route(Stage::Cold, true, false), EndRoute::Parked);
+        assert_eq!(end_route(Stage::End, true, true), EndRoute::Refused);
+    }
+
+    #[test]
+    fn a_loss_is_declared_only_over_a_covered_hot_segment() {
+        assert_eq!(loss_route(Stage::Hot, true, true, false), LossRoute::Declare);
+        assert_eq!(loss_route(Stage::Hot, false, true, false), LossRoute::SealedOnward);
+        assert_eq!(loss_route(Stage::Hot, false, false, true), LossRoute::Unproven);
+        assert_eq!(loss_route(Stage::Cold, true, true, true), LossRoute::NotLost);
+        assert_eq!(loss_route(Stage::End, false, false, true), LossRoute::Declared);
+        assert_eq!(loss_route(Stage::End, true, true, false), LossRoute::NotHot);
+    }
+
+    #[test]
+    fn a_move_is_adopted_only_by_the_seal_after_its_cut() {
+        assert_eq!(move_step(true, false, 7, 6, 7), Some(MoveStep::Fenced));
+        assert_eq!(move_step(true, false, 8, 8, 7), None);
+        assert_eq!(move_step(false, true, 9, 8, 7), Some(MoveStep::Adopted));
+        assert_eq!(move_step(false, true, 9, 9, 7), None);
+        assert_eq!(move_step(false, true, 7, 7, 7), None);
+        assert_eq!(move_step(false, true, u64::MAX, 0, u64::MAX), None);
+    }
+
+    #[test]
+    fn a_committed_adoption_is_never_answered_as_lost() {
+        let other = Landing::Seal { selected: false, exact: true };
+        assert_eq!(adoption(other, false), Adoption::Lost);
+        assert_eq!(adoption(Landing::Another, false), Adoption::Lost);
+        for landing in [other, Landing::Another, Landing::Unclear, Landing::Seal { selected: false, exact: false }] {
+            assert_eq!(adoption(landing, true), Adoption::Unsettled);
+        }
+        assert_eq!(adoption(Landing::Seal { selected: true, exact: false }, false), Adoption::Adopted);
+    }
+}

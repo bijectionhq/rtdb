@@ -2487,3 +2487,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): an erase no longer waits at the kept evidence limit; it has a counted reserve that no other write spends (`spent_past_limit`, `LogAppend::Erasure`).
   Owes the area `retained_watch_ack` with the controls `evidence_reserve_for_any_write` and `evidence_reserve_unbounded`, `lake build RTDB.Writer.LogHeadroom`, and `cargo test --locked -p rtdb-writer full_evidence`, `-p rtdb-writer log_headroom` and `-p rtdb-writer pipeline::tests::log_pressure`.
   Nothing was compiled, proved or run.
+- refactor(cell): one verified file, `cell/src/lifecycle/succession.rs`, decides where a head leaves an act, how it may end, what a declared loss does and how a pool move settles. Nothing was compiled, proved or run.
+  Owes Verus `seat_ownership` (now 19 controls, 7 new laws), `lake build RTDB.System.Multi.SeatOwnership` (`install` takes the observed version), its link area, `cargo test --locked -p rtdb-cell`, the `terminal-successor` and `standing` shell gates with their mutants, and a regenerated `census.tsv`.
+  `RTDB.System.Multi.SeatOwnership` does not state these decisions: Logkeeper's seal order carries the pool-move and End steps.

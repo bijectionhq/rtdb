@@ -12,6 +12,8 @@ use uuid::Uuid;
 use rtdb_cell_records::records::MoveAuthority;
 use rtdb_cell_records::standing::{Standing, SuspensionCut};
 
+use super::succession::{MoveStep, move_step};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoveFence {
@@ -25,12 +27,6 @@ pub(crate) struct MoveFence {
     pub standing: Standing,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_digest: Option<[u8; 32]>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MoveStep {
-    Fenced,
-    Adopted,
 }
 
 impl MoveFence {
@@ -88,13 +84,10 @@ impl MoveFence {
             return Err(log_error(Refusal::Corrupted));
         }
         let current = head.pool.name.as_str();
-        let phase = if current == fence.source.as_str() && head.version.0 == fence.cut.head_version {
-            MoveStep::Fenced
-        } else if current == fence.destination.as_str() && fence.cut.head_version.checked_add(1) == Some(observed.last_seal.0) {
-            MoveStep::Adopted
-        } else {
-            return Err(log_error(Refusal::Corrupted));
-        };
+        let phase = move_step(
+            current == fence.source.as_str(), current == fence.destination.as_str(),
+            head.version.0, observed.last_seal.0, fence.cut.head_version,
+        ).ok_or_else(|| log_error(Refusal::Corrupted))?;
         if let Some(digest) = fence.original_digest {
             if phase != MoveStep::Adopted { return Err(log_error(Refusal::Corrupted)); }
             let registers = log.scoped_heads.as_ref().ok_or_else(|| log_error(Refusal::Corrupted))?;

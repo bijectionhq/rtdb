@@ -34,18 +34,18 @@ def succeeds (predecessor current : Nat) (names : Bool) : Bool := decide (predec
 def covers (subject version : Nat) (sameWriter : Bool) : Bool := decide (subject = version) && sameWriter
 
 /-- `SealedTenure::select` then `SealedTenure::confirm`. -/
-def install (sealedAt lowest opened : Nat) (pinned revision serving : Bool) : Option Nat :=
-  if admits sealedAt lowest pinned = true ∧ opened = sealedAt ∧ revision = true ∧ serving = true then
+def install (sealedAt lowest opened observed : Nat) (pinned serving : Bool) : Option Nat :=
+  if admits sealedAt lowest pinned = true ∧ opened = sealedAt ∧ observed = sealedAt ∧ serving = true then
     some sealedAt else none
 
 /-- `Tenure::reseated`. -/
 def reseat (held opened : Nat) (recorded serving : Bool) : Option Nat :=
   if continues held opened recorded = true ∧ serving = true then some opened else none
 
-theorem install_spec {sealedAt lowest opened epoch : Nat} {pinned revision serving : Bool}
-    (installed : install sealedAt lowest opened pinned revision serving = some epoch) :
+theorem install_spec {sealedAt lowest opened observed epoch : Nat} {pinned serving : Bool}
+    (installed : install sealedAt lowest opened observed pinned serving = some epoch) :
     epoch = sealedAt ∧ opened = epoch ∧ lowest ≤ epoch ∧ (pinned = true → epoch = lowest) ∧
-      revision = true ∧ serving = true := by
+      observed = epoch ∧ serving = true := by
   unfold install at installed
   split at installed
   next ok =>
@@ -67,8 +67,8 @@ theorem reseat_spec {held opened epoch : Nat} {serving : Bool}
 
 /-- A seat installed above the floor of its standing serves under the grant that standing gave. -/
 theorem installed_is_eligible {current : ServingAuthority.Current} {db : Compose.DatabaseId} {id : Compose.SessionId}
-    {retired sealedAt opened epoch : Nat} {pinned revision serving : Bool}
-    (installed : install sealedAt (retired + 1) opened pinned revision serving = some epoch)
+    {retired sealedAt opened observed epoch : Nat} {pinned serving : Bool}
+    (installed : install sealedAt (retired + 1) opened observed pinned serving = some epoch)
     (delivered : current db id epoch = some (.serving retired)) :
     ServingAuthority.Eligible current db id epoch :=
   ⟨retired, delivered, (install_spec installed).2.2.1⟩
