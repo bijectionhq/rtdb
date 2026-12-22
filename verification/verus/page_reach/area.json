@@ -188,9 +188,27 @@
     "proof::mounted::suffix": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::named": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::reproject": "verification/verus/page_reach/mounted.rs",
-    "proof::mounted::opaque_record": "verification/verus/page_reach/mounted.rs"
+    "proof::mounted::opaque_record": "verification/verus/page_reach/mounted.rs",
+    "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs"
   },
   "controls": {
+    "leaf_suffix": {
+      "defect": "Require a top digest for every issued leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "\n    seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ\n",
+          "replace": "\n    seq >= LEAF_PAGE_SEQ\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "top",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "stale_buffer": {
       "defect": "Reuse bytes left over in the supplied text allocation.",
       "mutate": [

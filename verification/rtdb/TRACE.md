@@ -1637,6 +1637,8 @@ The wrapper arguments and rejection of non-singleton frames remain caller bindin
 The [catalog readback](../../rust/crates/fold-persisted/src/catalog/readback.rs) inverts the physical sequence before opening a published object.
 Only 62 bits remain for the cut after the two high tag bits.
 The [page number laws](../verus/page_reach/names.rs) separate every such top name from child addresses.
+The same production tag decision classifies every newly issued child as a direct sequence and every top as requiring a digest suffix.
+A direct spelling alone does not establish that the sequence is a valid child.
 `full` distinguishes a legal full namespace from an out-of-range count and a last local page from an unallocated one.
 `full_shift` reaches the last legal ordinal and rejects the next.
 `shift` composes the production translation and membership checks for arbitrary counters, proving preservation of every valid local dependency and every earlier or foreign address.

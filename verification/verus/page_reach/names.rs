@@ -54,7 +54,8 @@ fn allocation(mut next: u64, past: u64, through: u64) {
         let top = readback::sequence(through);
         let fresh = readback::fresh(seq, true, before, next);
         let inherited = readback::fresh(seq, false, before, next);
-        assert(fresh && !inherited && seq < top);
+        let needs_suffix = readback::top(seq);
+        assert(fresh && !inherited && !needs_suffix && seq < top);
         assert(old_child ==> past < seq);
     } else {
         assert(next == before);
@@ -78,7 +79,8 @@ fn distinct(through: u64, local: bool, next: u64) {
     let seq = readback::sequence(through);
     let child = readback::child(seq, local, next);
     let fresh = readback::fresh(seq, local, 0, next);
-    assert(!child && !fresh);
+    let needs_suffix = readback::top(seq);
+    assert(needs_suffix && !child && !fresh);
 }
 
 // Local names partition into old and newly allocated slots. An

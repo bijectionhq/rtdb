@@ -77,6 +77,7 @@ pub use tables::PublicationPages;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub use super::readback::LEAF_PAGE_SEQ;
+#[cfg(test)]
 use super::readback::TOP_PAGE_SEQ;
 const PAGE_FORMAT: u32 = 27;
 const RETIRED_MASKED_FORMAT: u32 = 28;
@@ -91,7 +92,7 @@ pub fn page_directory(space: SpaceId) -> Result<ObjectKey> {
     object_key(address::prefix(&space.0, String::with_capacity(address::DIRECTORY_BYTES)))
 }
 
-fn is_top(name: &ObjectName) -> bool { name.seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ }
+fn is_top(name: &ObjectName) -> bool { super::readback::top(name.seq) }
 
 /// The object key a leaf, table or fold-metadata page is stored under; a top page's is [`root_key`].
 pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {

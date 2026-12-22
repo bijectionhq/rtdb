@@ -37,6 +37,19 @@ pub(super) fn issue(next: &mut u64) -> Option<u64> {
     Some(seq)
 }
 
+/// Only the top subspace requires a digest suffix. Every other
+/// sequence keeps its direct spelling, including noncatalog tags.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (seq >= 0xc000_0000_0000_0000u64),
+))]
+pub(super) fn top(seq: u64) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ) == (seq >= TOP_PAGE_SEQ)) by (bit_vector);
+    }
+    seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ
+}
+
 /// Every referenced catalog child uses a leaf name. Only a name in
 /// this database's own space is bounded by the local high-water mark.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -44,7 +57,7 @@ pub(super) fn issue(next: &mut u64) -> Option<u64> {
         && (!local || (seq as int) < 0x8000_0000_0000_0000u64 + next as int)),
 ))]
 pub(super) fn child(seq: u64, local: bool, next: u64) -> bool {
-    seq >= LEAF_PAGE_SEQ && seq < TOP_PAGE_SEQ && (!local || seq - LEAF_PAGE_SEQ < next)
+    seq >= LEAF_PAGE_SEQ && !top(seq) && (!local || seq - LEAF_PAGE_SEQ < next)
 }
 
 /// Extend the cursor past one admitted child, including a failed upload

@@ -145,7 +145,8 @@
     "proof::charges::Charges::rollback": "rust/crates/tx/src/replay/charges.rs",
     "proof::laws::split_charges": "verification/verus/fold/laws.rs",
     "proof::laws::replay_charges": "verification/verus/fold/laws.rs",
-    "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs"
+    "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs",
+    "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs"
   },
   "controls": {
     "cursor_unreserved": {
