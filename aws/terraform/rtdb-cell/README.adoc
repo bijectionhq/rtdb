@@ -331,6 +331,12 @@ Never start a copy of a keeper's data directory.
 A keeper that finds its disk older than its entry moves the data to `refused-<number>` in its data directory, exits, and starts again as an empty store.
 That directory still holds the records of the refused store.
 Delete it before you state with `rtdb destroyed-keeper-store` that this store is destroyed, or the statement is false.
+A keeper that cannot verify its own entry does not serve on a disk with data, because the entry could show that the disk is an earlier copy.
+It asks again each second, and its log names the entry.
+The entry then has another format, or its certificate comes from an authority that the keeper no longer trusts.
+Give the keeper that authority again.
+Delete the entry only if this is certainly the disk that the keeper last ran on; otherwise give it an empty data directory.
+Before you take an authority out of the keepers' trust, start every stopped keeper once.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
