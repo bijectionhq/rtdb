@@ -898,6 +898,69 @@ theorem key_equality_is_order {β : Type} (rank : β → Nat) (within : β → �
 theorem sorted_ascending {α : Type} (nullsFirst : Bool) (order : α → α → Ordering) (a b : α) :
     sorted false nullsFirst order (some a) (some b) = order a b := rfl
 
+/-! ### XTDB's byte comparator
+
+`compare` over text, keywords, UUIDs and binary values answers a number whose sign is the byte order: the first
+nonzero difference of big-endian two-byte words, then of a last byte both operands have, then of the lengths
+(`chunkDifference`). Its sign is the lexicographic byte order (`chunkDifference_sign`), and reading each word low byte
+first would misorder (`little_endian_misorders`). Rust refinement: `rtdb_value::byte_difference::difference` (Verus
+area `byte_difference`, link area `byte_difference`). -/
+
+/-- Lexicographic byte order: a proper prefix comes first, otherwise the first differing byte decides. -/
+def bytesBefore : List UInt8 → List UInt8 → Prop
+  | [], right => right ≠ []
+  | _ :: _, [] => False
+  | first :: left, second :: right => first.toNat < second.toNat ∨ (first = second ∧ bytesBefore left right)
+
+/-- The big-endian word of two bytes. -/
+def chunkWord (high low : UInt8) : Int := (high.toNat : Int) * 256 + low.toNat
+
+/-- XTDB's comparison number of two byte strings. -/
+def chunkDifference : List UInt8 → List UInt8 → Int
+  | a₀ :: a₁ :: left, b₀ :: b₁ :: right =>
+    if chunkWord a₀ a₁ ≠ chunkWord b₀ b₁ then chunkWord a₀ a₁ - chunkWord b₀ b₁ else chunkDifference left right
+  | a :: left, b :: right => if a ≠ b then (a.toNat : Int) - b.toNat else (left.length : Int) - right.length
+  | left, right => (left.length : Int) - right.length
+
+/-- The comparator's sign is the byte order: negative exactly when the left string comes first, zero exactly when
+the strings are equal, positive exactly when the right one comes first. -/
+theorem chunkDifference_sign : ∀ left right : List UInt8,
+    (chunkDifference left right < 0 ↔ bytesBefore left right) ∧
+      (chunkDifference left right = 0 ↔ left = right) ∧
+      (0 < chunkDifference left right ↔ bytesBefore right left)
+  | a₀ :: a₁ :: left, b₀ :: b₁ :: right => by
+    obtain ⟨below, equal, above⟩ := chunkDifference_sign left right
+    have h₀ : a₀.toNat < 256 := UInt8.toNat_lt a₀
+    have h₁ : a₁.toNat < 256 := UInt8.toNat_lt a₁
+    have h₂ : b₀.toNat < 256 := UInt8.toNat_lt b₀
+    have h₃ : b₁.toNat < 256 := UInt8.toNat_lt b₁
+    by_cases same : chunkWord a₀ a₁ = chunkWord b₀ b₁ <;>
+      simp only [chunkDifference, same, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, ite_true, ite_false,
+        bytesBefore, List.cons.injEq, ← UInt8.toNat_inj, ← below, ← equal, ← above] <;>
+      simp only [chunkWord] at same ⊢ <;>
+      omega
+  | [a], [b] => by
+    by_cases same : a.toNat = b.toNat <;>
+      simp [chunkDifference, bytesBefore, ← UInt8.toNat_inj, same] <;> omega
+  | [a], b₀ :: b₁ :: right => by
+    by_cases same : a.toNat = b₀.toNat <;>
+      simp [chunkDifference, bytesBefore, ← UInt8.toNat_inj, same] <;> omega
+  | a₀ :: a₁ :: left, [b] => by
+    by_cases same : a₀.toNat = b.toNat <;>
+      simp [chunkDifference, bytesBefore, ← UInt8.toNat_inj, same] <;> omega
+  | [], right => by
+    cases right <;> simp [chunkDifference, bytesBefore] <;> omega
+  | _ :: _, [] => by
+    simp [chunkDifference, bytesBefore] <;> omega
+
+/-- Control: read low byte first, the words misorder. `[0, 1]` comes before `[1, 0]`, yet its little-endian word
+(`chunkWord 1 0`, 256) lies above theirs (`chunkWord 0 1`, 1). -/
+theorem little_endian_misorders : bytesBefore [0, 1] [1, 0] ∧ chunkWord 0 1 < chunkWord 1 0 := by
+  constructor
+  · simp only [bytesBefore]
+    first | done | exact Or.inl (by decide)
+  · decide
+
 /-! ## Products and joins -/
 
 section Join

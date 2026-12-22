@@ -3,6 +3,7 @@
 pub mod aligned;
 pub mod big_endian;
 pub mod budget;
+pub mod byte_difference;
 pub mod cell;
 pub mod admission;
 pub mod calendar;

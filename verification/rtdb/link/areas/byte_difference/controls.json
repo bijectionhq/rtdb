@@ -1,0 +1,16 @@
+[
+  {
+    "name": "word_little_endian",
+    "file": "rust/crates/value/src/byte_difference.rs",
+    "find": "    (bytes[0] as int) * 256 + (bytes[1] as int)",
+    "replace": "    (bytes[1] as int) * 256 + (bytes[0] as int)",
+    "theorem": "link_chunk_difference"
+  },
+  {
+    "name": "lengths_reversed",
+    "file": "rust/crates/value/src/byte_difference.rs",
+    "find": "        (left.len() as int) - (right.len() as int)",
+    "replace": "        (right.len() as int) - (left.len() as int)",
+    "theorem": "link_chunk_difference"
+  }
+]

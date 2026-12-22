@@ -830,6 +830,12 @@
       "truncates": "RTDB.Query.Arithmetic.truncates"
     }
   },
+  "byte_difference": {
+    "rust/crates/value/src/byte_difference.rs": {
+      "word": null,
+      "chunk_difference": "RTDB.Query.Relational.chunkDifference"
+    }
+  },
   "percentile": {
     "rust/crates/value/src/percentile.rs": {
       "discrete_ranks": "RTDB.Query.Aggregates.discreteRanks",

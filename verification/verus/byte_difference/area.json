@@ -1,0 +1,67 @@
+{
+  "summary": "XTDB's byte comparator: difference walks both operands in big-endian two-byte words and answers the first nonzero difference of words, then of a last odd byte, then of the lengths, refusing a length difference outside i32. It is proved equal to the spec chunk_difference, which link area byte_difference proves equal to Lean RTDB.Query.Relational.chunkDifference, whose sign is the lexicographic byte order (chunkDifference_sign).",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/comparison.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::difference": "rust/crates/value/src/byte_difference.rs"
+  },
+  "controls": {
+    "low_byte_ignored": {
+      "defect": "A word reads only its high byte, so two words that differ in the low byte tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_difference.rs",
+          "find": "        let mine = left[at] as i32 * 256 + left[at + 1] as i32;",
+          "replace": "        let mine = left[at] as i32 * 256;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_difference.rs",
+          "function": "difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "odd_byte_skipped": {
+      "defect": "A last byte that both operands have is never compared, so only the lengths decide.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_difference.rs",
+          "find": "    if at < common && left[at] != right[at] {",
+          "replace": "    if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_difference.rs",
+          "function": "difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lengths_reversed": {
+      "defect": "The length difference is taken right minus left, so a proper prefix sorts after its extensions.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_difference.rs",
+          "find": "    let length = left.len() as i128 - right.len() as i128;",
+          "replace": "    let length = right.len() as i128 - left.len() as i128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_difference.rs",
+          "function": "difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

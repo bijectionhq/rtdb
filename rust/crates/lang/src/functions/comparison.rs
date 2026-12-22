@@ -14,7 +14,7 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
-    float_bits, key_order,
+    byte_difference, float_bits, key_order,
     order::{OrderKey, compare_predicate_values, compare_values},
     truth::{self, Definite, Relation},
     value::Value,
@@ -194,24 +194,11 @@ fn comparison_kernel(
     crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx)
 }
 
+/// XTDB's byte comparator: verified `byte_difference::difference`, whose sign is the lexicographic byte order (Lean
+/// `Relational.chunkDifference_sign`).
 fn compare_buffers(a: &[u8], b: &[u8]) -> Result<i32> {
-    let common = a.len().min(b.len());
-    let paired = common & !1;
-    for (a, b) in a[..paired].chunks_exact(2).zip(b[..paired].chunks_exact(2)) {
-        let difference = i32::from(u16::from_be_bytes([a[0], a[1]]))
-            - i32::from(u16::from_be_bytes([b[0], b[1]]));
-        if difference != 0 {
-            return Ok(difference);
-        }
-    }
-    if paired != common {
-        let difference = i32::from(a[paired]) - i32::from(b[paired]);
-        if difference != 0 {
-            return Ok(difference);
-        }
-    }
-    i32::try_from(a.len() as i128 - b.len() as i128)
-        .map_err(|_| Anomaly::from_code(OVERFLOW_ERROR, "Comparator length difference exceeds i32"))
+    byte_difference::difference(a, b)
+        .ok_or_else(|| Anomaly::from_code(OVERFLOW_ERROR, "Comparator length difference exceeds i32"))
 }
 
 fn scalar_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<i32> {
