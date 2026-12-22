@@ -30,6 +30,7 @@ use crate::series_frames::Sample;
 use rtdb_value::decimal_float::decimal_i128_to_f64;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 use rtdb_value::exact_sum::{DecimalSum, EXACT_TEXT_BYTES, ExactSum, LinearSum, Total};
+use rtdb_value::order::TotalF64;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::{size_of, size_of_val};
@@ -226,14 +227,16 @@ impl Number {
     }
 
     /// Numeric order. Two integers or two decimals compare exactly (across
-    /// scales for decimals); otherwise as doubles, `-0.0` equal to `0.0`.
+    /// scales for decimals); otherwise by the key relation over numeric forms
+    /// (`TotalF64`: `-0.0` equal to `0.0`, every NaN one value after `+inf`),
+    /// so the order is total and transitive even if a NaN reached it.
     fn compare(self, other: Self) -> Ordering {
         match (self, other) {
             (Self::Integer(a), Self::Integer(b)) => a.cmp(&b),
             (Self::Decimal { scale: sa, unscaled: ua }, Self::Decimal { scale: sb, unscaled: ub }) => {
                 decimal_key_parts(ua, sa).cmp(&decimal_key_parts(ub, sb))
             },
-            (a, b) => a.as_f64().partial_cmp(&b.as_f64()).unwrap_or(Ordering::Equal),
+            (a, b) => TotalF64::new(a.as_f64()).cmp(&TotalF64::new(b.as_f64())),
         }
     }
 
@@ -581,6 +584,22 @@ mod tests {
     }
 
     fn float(x: f64) -> Value { Value::Float64(F64(x)) }
+
+    /// Control for the extremum order: a NaN no longer ties with every number (which broke transitivity:
+    /// 1 = NaN = 2 but 1 < 2), and the zeros stay one value.
+    #[test]
+    fn number_order_is_total_with_nan_last_and_zeros_equal() {
+        let nan = Number::Float(f64::NAN);
+        for number in [Number::Integer(1), Number::Float(2.0), Number::Float(f64::INFINITY),
+            Number::Decimal { scale: 1, unscaled: 25 }] {
+            assert_eq!(number.compare(nan), Ordering::Less);
+            assert_eq!(nan.compare(number), Ordering::Greater);
+        }
+        assert_eq!(nan.compare(Number::Float(-f64::NAN)), Ordering::Equal);
+        assert_eq!(Number::Float(-0.0).compare(Number::Float(0.0)), Ordering::Equal);
+        assert_eq!(Number::Float(-0.0).compare(Number::Integer(0)), Ordering::Equal);
+        assert_eq!(Number::Integer(1).compare(Number::Float(1.5)), Ordering::Less);
+    }
 
     fn sample(x: Value) -> BTreeMap<String, Value> { BTreeMap::from([("c".to_string(), x)]) }
 
