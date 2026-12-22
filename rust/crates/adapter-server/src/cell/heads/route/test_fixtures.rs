@@ -157,6 +157,14 @@ impl rtdb_pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
     }
 }
 
+/// The root of a database born empty, as a head register holds it.
+pub(super) fn empty_root() -> Bytes {
+    use rtdb_history::lineage::{Audience, BirthStatement};
+    rtdb_fold_persisted::durable_roots::ColdImage::empty(
+        rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed),
+    ).unwrap().root
+}
+
 pub fn evidence_record(segment: logkeeper_contract::SegmentId, bytes: &[u8]) -> Record {
     evidence_record_with_birth(segment, bytes, None)
 }
@@ -389,7 +397,7 @@ impl Fixture {
     /// A database bound to `name` in the pool, born parked.
     pub async fn create(&self, name: &str, n: u128) -> Db {
         let db = self.bind(name, n).await;
-        self.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, Bytes::from_static(b"root"))).await.unwrap();
+        self.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, empty_root())).await.unwrap();
         db
     }
 

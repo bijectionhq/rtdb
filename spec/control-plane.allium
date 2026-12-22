@@ -3382,6 +3382,10 @@ rule FeedSubscriptionReadsAgainOnAdvance {
     -- A database subscription keeps the applied feed cursor for both its next read and its keeper wait.
     -- A database subscription without a sampled feed position starts at the feed's tail, so it then asks for the committed end in a round sent after that sample.
     -- It reports that end when it lies past the client's starting cut, or the end of a database that already ended, before any later feed change.
+    -- The starting cut and every reported end are versions. The feed, the head register and seals name log positions.
+    -- The database's birth states the constant distance between them, which is above zero after a restore from another region.
+    -- A change that the subscription cannot place on that line ends it as unavailable, so it is never passed over.
+    -- An event names a seal only where the two numbers are equal, because a seal signs log positions.
     -- Only the last event of that read carries a resume cursor, so a client cannot resume past an unreported commit.
     -- A streaming pool feed without a starting position samples one before its first page, so each part of a split page names the position to resume from.
     -- Every page of either form names the feed position it starts after, so a client accepts a page only where it stands and refuses a skipped one.

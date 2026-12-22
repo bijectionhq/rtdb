@@ -652,6 +652,7 @@ impl PoolWatch {
             }
         }
 
+        let mut line = None;
         let detail = if let Some(birth_bytes) = &change.birth {
             let birth = rtdb_log::sealed_frame::SealedBirth::decode(birth_bytes).map_err(|_| incomplete())?;
             if !birth.witness.genesis.db.same_database(&change.db)
@@ -659,6 +660,7 @@ impl PoolWatch {
             {
                 return Err(incomplete());
             }
+            line = Some(birth.version_line(node.frame_facts()).map_err(|_| incomplete())?);
             if birth.is_forked() {
                 let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|_| incomplete())?;
                 Some(proto::pool_watch_lifecycle::Detail::Forked(birth))
@@ -677,6 +679,10 @@ impl PoolWatch {
             previous_scope: None,
         };
         let scope = state.head.as_ref().and_then(|h| h.scope.clone());
+        let committed_version = line.zip(state.committed.as_ref())
+            .map(|(line, cut)| line.version(Lsn(cut.position)).map(|version| version.0))
+            .transpose()
+            .map_err(|_| incomplete())?;
         capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
         let applied = changes.push(
             proto::PoolWatchChange {
@@ -684,6 +690,7 @@ impl PoolWatch {
                 feed_key: change.feed_key.clone(),
                 scope,
                 committed: state.committed.clone(),
+                committed_version,
                 cursor: Some(state),
                 lifecycle: vec![event],
                 replay_segment_id: None,
@@ -1157,7 +1164,7 @@ mod page_changes_tests {
 
 #[cfg(test)]
 mod audience_tests {
-    use super::super::{test_fixtures::{Fixture, address, query}, tests::feed_range_reader};
+    use super::super::{test_fixtures::{Fixture, address, empty_root, query}, tests::feed_range_reader};
     use super::*;
 
     /// Both databases lie in the reader's coverage. Coverage names no tenant.
@@ -1170,7 +1177,7 @@ mod audience_tests {
         let ranges = [FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let admitted = fixture.create("admitted", within(1)).await;
         let foreign = fixture.bind_with_birth_access("foreign", within(2), Some(rtdb_database::attached::TenantAccess::Hidden)).await;
-        fixture.log.birth(&address(foreign), logkeeper_contract::Birth::empty(address(foreign).db, Bytes::from_static(b"root"))).await.unwrap();
+        fixture.log.birth(&address(foreign), logkeeper_contract::Birth::empty(address(foreign).db, empty_root())).await.unwrap();
 
         let (node, watch) = (&fixture.heads, fixture.heads.pool_watch.as_ref().unwrap());
         let capability = reader.capability().unwrap();

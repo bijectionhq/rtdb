@@ -4216,6 +4216,12 @@ class ControlPlaneShellTests(ShellCase):
              "Standing::Live { .. } => Ok(TerminalReplay::Gone),"),
             ("a new terminal order dispatches through LifecycleDesk",
              "if evidence.database != *db {", "if false {"),
+            ("a subscription reports an end by its version, never by its log position",
+             "let version = self.version(end.0)?;", "let version = end.0;"),
+            ("a subscription reports an end by its version, never by its log position",
+             "let through = self.cut(committed)?;", "let through = committed;"),
+            ("a subscription reports an end by its version, never by its log position",
+             "held.filter(|_| through.position == at.0)", "held"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 

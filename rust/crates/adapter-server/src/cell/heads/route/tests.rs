@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use super::*;
 use super::test_fixtures::{
-    EmptyAdvanceSource, Fixture, Q, SeedCustody, address, cell_id, configured_reader, evidence_record,
+    EmptyAdvanceSource, Fixture, Q, SeedCustody, address, cell_id, configured_reader, empty_root, evidence_record,
     evidence_record_with_birth, footprint_query, footprint_reader, pool_id, query,
     reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 };
@@ -2657,7 +2657,7 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
     let idle = fixture.create("idle", within(1)).await;
     let outside = fixture.create("outside", u128::from(b'c') << 120).await;
     let hidden = fixture.bind_with_birth_access("hidden", within(2), Some(rtdb_database::attached::TenantAccess::Hidden)).await;
-    fixture.log.birth(&address(hidden), logkeeper_contract::Birth::empty(address(hidden).db, Bytes::from_static(b"root"))).await.unwrap();
+    fixture.log.birth(&address(hidden), logkeeper_contract::Birth::empty(address(hidden).db, empty_root())).await.unwrap();
     let late = Db(Uuid::from_u128(within(3)));
 
     let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);

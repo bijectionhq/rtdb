@@ -8,7 +8,7 @@ use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
-use rtdb_history::lineage::ForkFilterOpening;
+use rtdb_history::{frame_header::FrameCoordinates, lineage::ForkFilterOpening};
 use rtdb_writer::DatabaseOpener;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -720,6 +720,31 @@ impl HeadAccess {
         }))
     }
 
+    /// How far the versions of `database` lie above the positions of its log, which registers and seals name. It never
+    /// changes. A database restored from another region counts on from the version it was restored at, in a new log.
+    ///
+    /// `None` while the first writer has started and committed nothing: the log then has no frame that states it.
+    pub async fn version_line(&self, pool: &str, database: Uuid) -> Result<Option<FrameCoordinates>> {
+        use rtdb_fold_persisted::durable_roots::ColdRoot;
+        let log = self.logs.of(&Pool::new(pool)).await?.database(database);
+        let observed = log.observe_head().await.map_err(keeper_refusal)?;
+        if let Some(birth) = observed.birth(&log.db).map_err(keeper_refusal)? {
+            return birth.version_line(log.facts()).map(Some);
+        }
+        // No writer has signed the birth yet, or its copy is not in the head yet.
+        let root = match &observed.head.value {
+            Head::Hot { genesis, .. } => return first_frame_line(&log, genesis).await,
+            Head::Cold(image) => &image.root,
+            Head::End { root, .. } => root,
+        };
+        Ok(Some(match ColdRoot::decode(root)? {
+            ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())?,
+            ColdRoot::Empty { .. } | ColdRoot::Fork(_) => FrameCoordinates::default(),
+            // A flushed root follows a commit, whose writer put the birth into the head first.
+            ColdRoot::Root(_) => return Err(keeper_refusal(Refusal::Unreachable)),
+        }))
+    }
+
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
         let named = self.registers.control_records().named(&self.cell, Db(database)).await?;
         Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
@@ -817,6 +842,18 @@ impl SealHistoryRead {
     ) -> std::result::Result<Vec<SealedFrames>, HistoryError> {
         history.page(&self.0, start, through, limit).await
     }
+}
+
+/// The version line that the first frame of `genesis`'s segment states, `None` when the segment holds none that reads.
+async fn first_frame_line(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis) -> Result<Option<FrameCoordinates>> {
+    let segment = logkeeper_contract::SegmentRef::new(genesis.clone());
+    let page = match log.segments.read(&segment, genesis.base, 1).await {
+        Ok(page) if page.from == genesis.base && !page.records.is_empty() => page,
+        Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => return Ok(None),
+        Err(error) => return Err(keeper_refusal(error)),
+    };
+    let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, genesis.base, log.verifier.replication())?;
+    FrameCoordinates::aligned_at(genesis.base, log.facts().home_version(&frame)?).map(Some)
 }
 
 pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }

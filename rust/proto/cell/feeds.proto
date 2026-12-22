@@ -375,12 +375,16 @@ message PoolWatchChange {
   bytes database_id = 1;
   bytes feed_key = 5;
   rtdb.data.v1.ServingScope scope = 6;
+  // The committed end as a position of the database's log, which seals and SealsAfter name.
   rtdb.data.v1.Cut committed = 7;
   PoolWatchDatabaseCursor cursor = 8;
   repeated PoolWatchLifecycle lifecycle = 9;
   reserved 10 to 13;
   // The writer segment to reconcile through committed, for a keeper replay selection.
   optional bytes replay_segment_id = 14;
+  // The version of committed, which is what a read or a subscription takes as its cut. It is another number than the log
+  // position on a database restored from another region. Absent until the database's head names its birth.
+  optional uint64 committed_version = 15;
 }
 
 message PoolWatchLifecycle {
@@ -419,6 +423,7 @@ message PoolWatchLifecycle {
 message PoolWatchHead {
   uint64 version = 1;
   rtdb.data.v1.ServingScope scope = 2;
+  // A position of the database's log, as in HeadEvidence.cut.
   rtdb.data.v1.Cut cut = 3;
   optional bytes frame_digest = 4;
   oneof head {
@@ -495,7 +500,7 @@ message PoolFeedRequest {
 
 message SubscribeRequest {
   bytes database_id = 1;
-  // Exclusive starting cut. Its database id must match database_id.
+  // Exclusive starting cut, a version. Its database id must match database_id.
   rtdb.data.v1.Cut from = 2;
   // Echo the last resume cursor after processing the corresponding event.
   bytes resume_cursor = 3;
@@ -517,7 +522,10 @@ message SubscriptionEvent {
 }
 
 message SubscriptionChanged {
+  // A version, as SubscribeRequest.from is.
   rtdb.data.v1.Cut through = 1;
+  // The seal of a batch that holds through. It names log positions, so it is absent on a database restored from another
+  // region, whose versions are other numbers. It can be absent on any database.
   rtdb.data.v1.SealEvidence sealed = 2;
 }
 
@@ -530,6 +538,7 @@ message SubscriptionRescoped {
 }
 
 message SubscriptionEnded {
+  // A version.
   rtdb.data.v1.Cut through = 1;
   // The replacement database if termination names one.
   bytes successor_database_id = 2;

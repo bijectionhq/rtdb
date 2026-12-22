@@ -6,6 +6,7 @@ use logkeeper_contract::{PlainBatch, PlainCommitmentPath, Replication};
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_history::commit_proof::CommitProof;
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
@@ -283,6 +284,11 @@ impl SealedBirth {
         let birth = facts.birth(&self.verified()?)?.ok_or_else(malformed)?;
         if birth.database().0 != self.witness.genesis.db.db.0.to_be_bytes() { return Err(malformed()); }
         Ok(birth)
+    }
+
+    /// How far the versions of this database lie above its log positions. The birth fixes it for good.
+    pub fn version_line(&self, facts: &dyn FrameFacts) -> Result<FrameCoordinates> {
+        FrameCoordinates::aligned_at(self.witness.genesis.base, facts.home_version(&self.verified()?)?)
     }
 
     pub fn created(&self) -> Option<(DatabaseId, WriterEpoch)> {

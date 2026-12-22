@@ -599,7 +599,7 @@ message TerminalSealed {
     bytes successor_database_id = 2;
     TerminalSplit split = 9;
   }
-  // The database's final cut, equal to expected_head.
+  // The database's final cut, equal to expected_head: a log position.
   rtdb.data.v1.Cut final = 3;
   bytes capture_digest = 4;
   // Evidence is kept beside the terminal decision before publication and returned on replay, including after a drop.
@@ -653,7 +653,7 @@ message SuspendRequest {
 message SuspensionReceipt {
   rtdb.data.v1.ServingScope scope = 1;
   bytes retry_key = 2;
-  // The parked head the suspension fixed, with its recorded time.
+  // The parked head the suspension fixed, a log position, with its recorded time. The header in cut_evidence states its version.
   rtdb.data.v1.Cut fence_cut = 3;
   // The frame digest at fence_cut, or the genesis anchor at position zero,
   // with the exact seal in sealed.
@@ -809,7 +809,7 @@ message ResumptionReceipt {
   // The database under the epoch the resume admitted.
   rtdb.data.v1.ServingScope successor = 2;
   bytes retry_key = 3;
-  // The head the successor epoch starts from: fence_cut, or the head the
+  // The head the successor epoch starts from, a log position: fence_cut, or the head the
   // erases admitted while suspended moved it to.
   rtdb.data.v1.Cut resumed_cut = 4;
   // The exact seal of the batch holding resumed_cut, genesis inlined, so a

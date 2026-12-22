@@ -955,6 +955,9 @@ A streaming pool feed follows the databases it was resumed with, those a page ha
 A database asked for by id is read at once, after the feed's position, and its present head is delivered also when it is idle.
 Its reader needs what the head answers and a database subscription need, and the page names every other one in `not_covered`, without a reason.
 A database that no page ever named and no request asked for stays the range owner's word, and unary `PoolWatch` reads no heads because its caller sets the pace.
+A subscription starts at a version and reports versions, while the feed, the head register and seals name positions of the log.
+On a database restored from another region these are different numbers, and the subscription learns the distance once, from the birth that the head names, from the first frame, or from the root the database was born on (`HeadAccess::version_line`).
+`PoolWatchChange` tells both: `committed` for seals, and `committed_version` for reads.
 A change found this way can precede the writer's own signature over its commit, so `SubscriptionChanged.sealed` may be absent.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
 A database subscription without a sampled position opens at the feed's tail and then reads the committed end in a fresh round.

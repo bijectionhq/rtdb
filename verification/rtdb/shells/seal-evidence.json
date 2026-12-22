@@ -692,6 +692,14 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"
+      ],
+      "require": {
+        "a subscription reports an end by its version, never by its log position": "let version = self\\.version\\(end\\.0\\)\\?;\\s+let Some\\(position\\) = self\\.reported\\.report\\(version\\)[\\s\\S]*?let through = head\\.cut\\.map\\(\\|cut\\| self\\.cut\\(cut\\)\\)\\.transpose\\(\\)\\?;[\\s\\S]*?self\\.version\\(cut\\.position\\)\\? >= self\\.reported\\.position\\(\\)[\\s\\S]*?let through = self\\.cut\\(committed\\)\\?;\\s+if self\\.reported\\.report\\(through\\.position\\)\\.is_none\\(\\)[\\s\\S]*?held\\.filter\\(\\|_\\| through\\.position == at\\.0\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {

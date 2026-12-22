@@ -225,7 +225,8 @@ message HeadEvidence {
   }
   // The serving scope at this version. Absent on a refusal.
   rtdb.data.v1.ServingScope scope = 7;
-  // The position recorded in the register and its cut time.
+  // The log position recorded in the register and its cut time. A version is this position plus the offset that the frame
+  // of birth states, which is zero except on a database restored from another region.
   // At a restore marker the time is the restore cap, omitted if absent.
   // Otherwise the time is the newest batch time at or below the position, if any.
   // An awake head records the end preceding its current segment.
@@ -247,7 +248,7 @@ message HeadEvidence {
   LastRestoreEvidence last_restore = 12;
   // Present for a successful HeadQuery with incarnation_name. One unsigned
   // 128-bit big-endian number: the durable name birth generation, then the
-  // latest restore marker version in this head observation (zero at birth).
+  // log position of the latest restore marker in this head observation (zero at birth).
   // Compare only generations of the same cell-wide name.
   optional bytes incarnation_generation = 13;
   // Enrolled serving pool's seal over this entire imported head with this field cleared.
@@ -260,8 +261,8 @@ message HeadEvidence {
 // register observation as HeadEvidence.
 
 message LastRestoreEvidence {
-  // The Restored marker cut in this database. Its time is the restore cap,
-  // omitted if absent.
+  // The log position of the Restored marker in this database. Its version is
+  // opening.marker_version. Its time is the restore cap, omitted if absent.
   rtdb.data.v1.Cut marker = 1;
   // The surviving cut the restore rolled back to, in this database.
   rtdb.data.v1.Cut cap = 2;
@@ -304,6 +305,7 @@ message AwakeHead {
 // stands for the whole history through through.
 
 message ParkedHead {
+  // A log position, the one of HeadEvidence.cut.
   uint64 through = 1;
   // 32 bytes: the chain digest at through.
   bytes chain = 2;
