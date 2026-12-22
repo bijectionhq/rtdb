@@ -165,15 +165,18 @@ impl Kept {
 }
 
 impl Confirmed {
-    /// The end of the confirmed group.
+    /// The acknowledged end after acknowledging the confirmed group on the writer the seat serves under epoch
+    /// `serving`, whose end is `acknowledged`: only the writer serving under the group's own epoch acknowledges it, and
+    /// its end never moves back. A withdrawn writer is served under no epoch, so its end stays where it withdrew.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == self.group().0,
+        ensures
+            out.is_some() == (serving == Some(self.group().1) && acknowledged <= self.group().0),
+            out matches Some(end) ==> end == self.group().0,
     ))]
-    pub(crate) fn through(&self) -> u64 { self.through }
-
-    /// The writer epoch the confirmed group was sent under.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == self.group().1,
-    ))]
-    pub(crate) fn epoch(&self) -> u64 { self.epoch }
+    pub(crate) fn acknowledge(&self, serving: Option<u64>, acknowledged: u64) -> Option<u64> {
+        match serving {
+            Some(epoch) if epoch == self.epoch && acknowledged <= self.through => Some(self.through),
+            _ => None,
+        }
+    }
 }

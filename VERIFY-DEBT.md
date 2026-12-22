@@ -2049,3 +2049,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Keepers need the same Logkeeper revision and empty media: log format 30 and store version 18 are unchanged, and the segment wire is 0xD1.
 - feat(tx): a recorded typed decision's frame header signs its outcome (`HeaderCommitment::Decision`), with the salt in the entry section and the receipt row. Unbuilt.
   Owes `cargo test --locked -p rtdb-typed -p rtdb-history -p rtdb-log -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer -p rtdb-session`, including `every_part_of_an_outcome_changes_its_commitment`, the `rtdb-tx` Verus recipes over `transact/receipts` and `model/receipt.rs`, and the `frame-commitment`, `frame-address`, `dated-unit-frame`, `anchored-receipts`, `authz-ordered-admission`, `authz-client-admission-ingress`, `adapter-erase` and `fence-actor` shell gates with their mutants.
+- refactor(writer): a withdrawn writer acknowledges nothing more (Confirmed::acknowledge, Verus final_acknowledgement discharges SuccessorCut.Final).
+  Owes `cargo test --locked -p rtdb-writer`, Verus `retained_watch_ack` (baseline + publish_acknowledge_any_epoch, publish_acknowledge_backwards,
+  publish_acknowledge_contract_without_order, final_without_withdrawal), and the shell gate with `multi-replay`.

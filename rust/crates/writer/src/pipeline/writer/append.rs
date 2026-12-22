@@ -1007,13 +1007,11 @@ impl Writes<'_> {
     fn acknowledge_publication(
         &mut self, confirmed: publish_order::Confirmed, publication: Publication,
     ) -> Result<Vec<Receipt>> {
-        let through = Lsn(confirmed.through());
         let stream = self.database.state().stream;
         let runtime = self.database.options.monotonic.as_ref();
-        let writer = self.database.seat.phase
-            .serving_mut()
-            .filter(|writer| writer.writer_epoch.epoch.0 == confirmed.epoch())
-            .ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.serving_mut().ok_or_else(no_writer)?;
+        // Verus `laws::final_acknowledgement`: the writer's acknowledged end only advances, and only while it serves.
+        let through = Lsn(confirmed.acknowledge(Some(writer.writer_epoch.epoch.0), writer.acknowledged.0).ok_or_else(no_writer)?);
         if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
         let receipts = match publication.install(&mut writer.pipeline, stream, through, runtime) {
             Ok(receipts) => receipts,

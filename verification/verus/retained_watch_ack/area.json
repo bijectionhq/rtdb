@@ -61,8 +61,11 @@
     "proof::packs::FullEvidence::through": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::pack_rule": "verification/verus/retained_watch_ack/proof.rs",
     "proof::publish_order::Kept::confirmed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-    "proof::publish_order::Confirmed::through": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-    "proof::publish_order::Confirmed::epoch": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Confirmed::acknowledge": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::acknowledge_step": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::acked_monotone": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::acked_frozen": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::final_acknowledgement": "verification/verus/retained_watch_ack/proof.rs",
     "proof::publish_stages": "verification/verus/retained_watch_ack/proof.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs",
@@ -3728,17 +3731,74 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "publish_confirmed_epoch_as_end": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "    pub(crate) fn through(&self) -> u64 { self.through }\n\n    /// The writer epoch",
-        "replace": "    pub(crate) fn through(&self) -> u64 { self.epoch }\n\n    /// The writer epoch"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "function": "through",
-        "category": "postcondition not satisfied"
-      }]
+    "publish_acknowledge_any_epoch": {
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "            Some(epoch) if epoch == self.epoch && acknowledged <= self.through => Some(self.through),",
+          "replace": "            Some(_epoch) if acknowledged <= self.through => Some(self.through),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_acknowledge_backwards": {
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "            Some(epoch) if epoch == self.epoch && acknowledged <= self.through => Some(self.through),",
+          "replace": "            Some(epoch) if epoch == self.epoch => Some(self.through),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_acknowledge_contract_without_order": {
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "            out.is_some() == (serving == Some(self.group().1) && acknowledged <= self.group().0),",
+          "replace": "            out.is_some() == (serving == Some(self.group().1)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "acknowledge",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "acknowledge_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "final_without_withdrawal": {
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "        forall|i: int| 0 <= i < after.len() ==> (#[trigger] after[i]).0 != Some(epoch),\n    ensures acked_end(start, epoch, (before + after).take(k))",
+          "replace": "    ensures acked_end(start, epoch, (before + after).take(k))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "final_acknowledgement",
+          "category": "precondition not satisfied"
+        }
+      ]
     }
   }
 }

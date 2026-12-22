@@ -834,11 +834,95 @@ fn publish_stages(
     let again = match publish_order::owned(through, epoch, second.0, second.1) { Some(owned) => owned, None => return None };
     let confirmed = kept.confirmed(again);
     if let Some(confirmed) = &confirmed {
-        let end = confirmed.through();
-        let sent = confirmed.epoch();
-        assert(end == through && sent == epoch);
+        let end = confirmed.acknowledge(Some(epoch), 0);
+        assert(end == Some(through));
     }
     confirmed
+}
+
+/// One step of a writer's acknowledged end: the seat serving under `step.0` acknowledges the confirmed group `step.1`.
+pub type AckStep = (Option<u64>, (u64, u64));
+
+/// The acknowledged end of the writer of epoch `epoch` after the run, as `Confirmed::acknowledge` moves it: only a step
+/// the seat serves under that epoch, for a group of that epoch, at or past the end, moves it.
+pub open spec fn acked_end(start: u64, epoch: u64, run: Seq<AckStep>) -> u64
+    decreases run.len(),
+{
+    if run.len() == 0 {
+        start
+    } else {
+        let prior = acked_end(start, epoch, run.drop_last());
+        let step = run.last();
+        if step.0 == Some(epoch) && step.1.1 == epoch && prior <= step.1.0 { step.1.0 } else { prior }
+    }
+}
+
+/// Each production acknowledgement is one step of `acked_end`: on the writer the seat serves, the end
+/// `Confirmed::acknowledge` returns is the end after the step, and a refusal leaves it in place.
+fn acknowledge_step(
+    confirmed: &publish_order::Confirmed, epoch: u64, start: u64, run: Ghost<Seq<AckStep>>, acknowledged: u64,
+) -> (out: Option<u64>)
+    requires acknowledged == acked_end(start, epoch, run@),
+    ensures
+        acked_end(start, epoch, run@.push((Some(epoch), confirmed.group()))) == match out {
+            Some(end) => end,
+            None => acknowledged,
+        },
+{
+    let out = confirmed.acknowledge(Some(epoch), acknowledged);
+    proof {
+        let next = run@.push((Some(epoch), confirmed.group()));
+        assert(next.drop_last() =~= run@);
+        assert(next.last() == (Some(epoch), confirmed.group()));
+    }
+    out
+}
+
+/// The acknowledged end only advances along a run.
+proof fn acked_monotone(start: u64, epoch: u64, run: Seq<AckStep>, k: int)
+    requires 0 <= k <= run.len(),
+    ensures acked_end(start, epoch, run.take(k)) <= acked_end(start, epoch, run),
+    decreases run.len(),
+{
+    if k < run.len() {
+        acked_monotone(start, epoch, run.drop_last(), k);
+        assert(run.drop_last().take(k) =~= run.take(k));
+    } else {
+        assert(run.take(k) =~= run);
+    }
+}
+
+/// A run in which the seat never serves under the writer's epoch leaves its end where it was.
+proof fn acked_frozen(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<AckStep>)
+    requires forall|i: int| 0 <= i < after.len() ==> (#[trigger] after[i]).0 != Some(epoch),
+    ensures acked_end(start, epoch, before + after) == acked_end(start, epoch, before),
+    decreases after.len(),
+{
+    if after.len() == 0 {
+        assert(before + after =~= before);
+    } else {
+        let rest = after.drop_last();
+        assert forall|i: int| 0 <= i < rest.len() implies (#[trigger] rest[i]).0 != Some(epoch) by {
+            assert(rest[i] == after[i]);
+        }
+        acked_frozen(start, epoch, before, rest);
+        assert((before + after).drop_last() =~= before + rest);
+        assert((before + after).last() == after[after.len() - 1]);
+    }
+}
+
+/// `RTDB.System.SuccessorCut.Final`: every end the writer of epoch `epoch` acknowledged, before or after its withdrawal,
+/// is at most the end it held when it withdrew. `before` is the run up to the withdrawal (`quarantine_writer` reads the end
+/// there, before `withdraw_writer`); in `after` the seat serves under no epoch of that writer, since a successor is served
+/// only under its own fresh epoch (`recovery/cursor.rs` `Kept::serving`).
+proof fn final_acknowledgement(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<AckStep>, k: int)
+    requires
+        0 <= k <= before.len() + after.len(),
+        forall|i: int| 0 <= i < after.len() ==> (#[trigger] after[i]).0 != Some(epoch),
+    ensures acked_end(start, epoch, (before + after).take(k)) <= acked_end(start, epoch, before),
+{
+    acked_monotone(start, epoch, before + after, k);
+    acked_frozen(start, epoch, before, after);
 }
 
 /// The shared pack rule over concrete commits: the first record of a fresh segment owes the fenced packs and no full

@@ -75,10 +75,13 @@ def reportsHeld (acknowledged : Option Nat) (sentPrevious : Nat) : Bool :=
   | none => false
 
 /-- The writer's acknowledgements end with its withdrawal: every end `acked` it acknowledged is at
-most the end `acknowledged` it held when it withdrew. Its acknowledged end only advances
-(`append.rs` `acknowledge_publication`), and acknowledging needs a serving writer and a publish
-`Owned` token of that writer (`stages/publish_order.rs` `owned`, Verus `retained_watch_ack`), which a
-withdrawn writer never forms. -/
+most the end `acknowledged` it held when it withdrew. Proved in Verus (area `retained_watch_ack`,
+`final_acknowledgement`): `append.rs` `acknowledge_publication` moves the end only through
+`stages/publish_order.rs` `Confirmed::acknowledge`, which advances it, never backwards, and only on
+the writer the seat serves under the confirmed group's own epoch (`acknowledge_step`); the end only
+advances along a run (`acked_monotone`) and stays put while the seat serves under no epoch of the
+withdrawn writer (`acked_frozen`). The remaining premise is that a successor is served only under a
+fresh epoch (`recovery/cursor.rs` `Kept::serving`). -/
 def Final (acked : Nat) (acknowledged : Option Nat) : Prop :=
   match acknowledged with
   | some held => acked ≤ held
