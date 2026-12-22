@@ -1,0 +1,16 @@
+[
+  {
+    "name": "an_opened_window_waits",
+    "file": "rust/crates/tx/src/time_window/opening.rs",
+    "find": "Some(opens) => if lower < opens { Some(opens - lower) }",
+    "replace": "Some(opens) => if lower <= opens { Some(opens - lower) }",
+    "theorem": "link_wait"
+  },
+  {
+    "name": "a_window_of_no_instant_is_not_empty",
+    "file": "rust/crates/tx/src/time_window/opening.rs",
+    "find": "Some(ends) => ends <= opens,\n            None",
+    "replace": "Some(ends) => ends < opens,\n            None",
+    "theorem": "link_crossed"
+  }
+]

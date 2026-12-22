@@ -92,7 +92,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         ));
     }
     request.admit_key(now, view.meta())?;
-    if not_before.zip(window_before).is_none_or(|(start, end)| start < end)
+    if !crate::time_window::is_empty(not_before, window_before)
         && let Some(retry_after) = crate::time_window::check_not_before(not_before, now)
     {
         return Ok(Decision::NotYet { retry_after });
@@ -187,7 +187,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         return Err(feature_required(ranked_index));
     }
     let Window { not_before, before, .. } = request.window;
-    if not_before.zip(before).is_some_and(|(start, end)| start >= end) {
+    if crate::time_window::is_empty(not_before, before) {
         return Err(Anomaly::from_code(crate::errors::INVALID_WINDOW, "The transaction window is empty"));
     }
     if (crate::time_window::TimeWindow { not_before: None, before }).fit(time) == crate::time_window::WindowFit::Late {

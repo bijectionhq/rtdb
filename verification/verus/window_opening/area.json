@@ -1,0 +1,52 @@
+{
+  "summary": "When a submission's window opens. opening_wait gives the rest until not_before while the keepers' witnessed lower bound lies below it, and nothing once it is reached; bounds_cross says that a window holds no instant. Link area window_opening proves both equal to Lean RTDB.Writer.Window.checkNotBefore and Window.empty.",
+  "caller_sources": [
+    "rust/crates/tx/src/time_window.rs",
+    "rust/crates/tx/src/transact/decide.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::opening::opening_wait": "rust/crates/tx/src/time_window/opening.rs",
+    "proof::opening::bounds_cross": "rust/crates/tx/src/time_window/opening.rs",
+    "proof::laws::the_wait_reaches_the_opening": "verification/verus/window_opening/laws.rs",
+    "proof::laws::an_open_window_starts_at_or_below_the_witness": "verification/verus/window_opening/laws.rs"
+  },
+  "controls": {
+    "a_window_opens_after_its_first_instant": {
+      "defect": "A witness that has just reached not_before still waits, for nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "Some(opens) => if lower < opens { Some((opens as i128",
+          "replace": "Some(opens) => if lower <= opens { Some((opens as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "function": "opening_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_of_no_instant_counts": {
+      "defect": "A window that ends where it opens counts as one with an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "(Some(opens), Some(ends)) => ends <= opens,",
+          "replace": "(Some(opens), Some(ends)) => ends < opens,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "function": "bounds_cross",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

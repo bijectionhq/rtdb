@@ -743,9 +743,9 @@ class WriterShellTests(ShellCase):
         group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(Unsent::Current(receipt))));\n                }\n"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
-             "(delay != 0)", "(delay == 0)"),
+             ".map(Duration::from_micros)", ".map(Duration::from_millis)"),
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
-             "witnessed_lo.micros_until(not_before?)", "not_before?.micros_until(witnessed_lo)"),
+             "not_before.map(|at| at.0), witnessed_lo.0)", "not_before.map(|at| at.0), 0)"),
             ("window-pending is a non-terminal Busy reply carrying retry_after",
              'Anomaly::from_code(crate::errors::WINDOW_PENDING,', 'Anomaly::from_code(crate::errors::WINDOW_EXPIRED,'),
             (decide, "crate::time_window::check_not_before(not_before, now)", "crate::time_window::check_not_before(not_before, time.unwrap_or(now))"),

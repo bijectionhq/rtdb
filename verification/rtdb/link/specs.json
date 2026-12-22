@@ -998,5 +998,11 @@
         "LoadFacts"
       ]
     }
+  },
+  "window_opening": {
+    "rust/crates/tx/src/time_window/opening.rs": {
+      "wait": "RTDB.Writer.Window.checkNotBefore",
+      "crossed": "RTDB.Writer.Window.Window.empty"
+    }
   }
 }

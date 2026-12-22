@@ -27,8 +27,12 @@ use crate::model::GuardedWrite;
 /// `witnessed_lo >= not_before`. Because the writer's witnessed grant assigns at least `witnessed.upper() >= witnessed.lower()`,
 /// a committed write is never before `not_before`.
 pub fn check_not_before(not_before: Option<Timestamp>, witnessed_lo: Timestamp) -> Option<Duration> {
-    let delay = witnessed_lo.micros_until(not_before?);
-    (delay != 0).then(|| Duration::from_micros(delay))
+    opening::opening_wait(not_before.map(|at| at.0), witnessed_lo.0).map(Duration::from_micros)
+}
+
+/// Whether `[not_before, before)` holds no instant because its bounds cross.
+pub(crate) fn is_empty(not_before: Option<Timestamp>, before: Option<Timestamp>) -> bool {
+    opening::bounds_cross(not_before.map(|at| at.0), before.map(|at| at.0))
 }
 
 /// Non-terminal `Busy` refusal returned when `witnessed_lo < not_before`.
@@ -76,6 +80,7 @@ pub fn erase_by(t_e: Timestamp, bound: Duration) -> Result<Timestamp, Anomaly> {
 }
 
 mod fit;
+mod opening;
 pub use fit::{TimeWindow, WindowFit};
 
 impl TimeWindow {
