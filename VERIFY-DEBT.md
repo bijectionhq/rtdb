@@ -2298,3 +2298,4 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(typed): seed a bound begun on a table with rows before a define may declare it.
   Owes `cargo test --locked -p rtdb-typed -p rtdb-tx -p rtdb-writer -p rtdb-conformance` and the `bound-judge` and `generation-floor` shell gates with their mutants.
   A passing run does not show that a page's key list is complete: replay trusts the writer's scan, and no law states that the ledger equals S over the rows up to the seed.
+  Nothing was compiled or run. Owes a workspace build with warnings denied, the `keyed-merge-carriage` and `merge-readmission` shell gates and their mutants.

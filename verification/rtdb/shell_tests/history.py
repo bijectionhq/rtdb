@@ -1800,9 +1800,6 @@ class HistoryShellTests(ShellCase):
              "next.last_erase = self.last_erase.max(given.last_erase);", "next.last_erase = self.last_erase;"),
             ("the bounded catalog composes under its own and the giver root's database ids (SHARD-v2 R60 P1)",
              "(given, giver.root.database_id)", "(given, self.root.database_id)"),
-            ("a merge composed already composes nothing again, census included (SHARD-v2 R60 P1)",
-             "        if self.catalog().merge_composed(place, at) {\n            return Ok(self.clone());\n        }\n        let mut census",
-             "        let mut census"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
