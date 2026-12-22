@@ -77,7 +77,7 @@
         "rust/crates/adapter-server/src/admin/operator.rs"
       ],
       "require": {
-        "each typed RPC advances its permit before release": "(?s)target: \\$target, effect: OperatorEffect::\\$effect, request: digest\\(\\$body\\).*?authorize_operator\\(\\$peer\\.actor\\.clone\\(\\), operation\\).*?let result: Result<_, Status> = async \\{ \\$call \\}\\.await;.*?advance_operator\\(\\&\\$p\\)\\.await.*?if \\$p\\.writes\\(\\) \\{ error\\.with_prior_use_unknown\\(\\) \\}"
+        "each typed RPC advances its permit before release": "(?s)target: \\$target, effect: OperatorEffect::\\$effect, request: digest\\(\\$body\\).*?authorize_operator\\(\\$peer\\.actor\\.clone\\(\\), operation\\).*?let result: Result<_, Status> = async \\{ \\$call \\}\\.await;.*?advance_operator\\(\\&\\$p\\)\\.await.*?if \\$p\\.writes\\(\\) \\{ edit_refusal\\(error\\.with_prior_use_unknown\\(\\)\\) \\} else \\{ not_applied\\(error\\) \\}"
       }
     },
     {
