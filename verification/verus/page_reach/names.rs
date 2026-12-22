@@ -375,4 +375,40 @@ fn last_replacement() {
     let none = readback::replacement(full, full, full, 0);
     assert(last == Some((full - 8) as u64) && exhausted.is_none() && top == Some(1u64) && none.is_none());
 }
+
+// The reader recovers precisely the writer's absolute shift from
+// just the two counters, even after repeated top-only retries.
+fn adoption(base: u64, next: u64, after: u64, seen: u64, child: u64, local: bool) {
+    let Some(write) = readback::replacement(base, next, after, seen) else { return; };
+    let published = readback::shifted(next, write).unwrap();
+    let read = readback::published_shift(base, next, published).unwrap();
+    assert(read == write);
+    let at_write = readback::relocate(child, local, base, next, write);
+    let at_read = readback::relocate(child, local, base, next, read);
+    assert(at_write.is_some() && at_write == at_read);
+}
+
+// Conversely, every positive shift the reader accepts could have
+// been selected by the writer for some admissible high-water mark.
+fn possible(base: u64, next: u64, published: u64) {
+    let Some(shift) = readback::published_shift(base, next, published) else { return; };
+    let end = readback::shifted(next, shift);
+    assert(end == Some(published));
+    if shift > 0 {
+        let start = base + shift;
+        let witness = readback::replacement(base, next, next, start);
+        assert(witness == Some(shift) && start >= next);
+    }
+}
+
+fn rejected_shift() {
+    let overlap = readback::published_shift(2, 5, 7);
+    let unchanged = readback::published_shift(2, 5, 5);
+    let moved = readback::published_shift(2, 5, 8);
+    let stale = readback::published_shift(2, 5, 4);
+    let malformed = readback::published_shift(6, 5, 5);
+    let oversized = readback::published_shift(2, 5, 0x4000_0000_0000_0001u64);
+    assert(overlap.is_none() && stale.is_none() && malformed.is_none() && oversized.is_none());
+    assert(unchanged == Some(0u64) && moved == Some(3u64));
+}
 }

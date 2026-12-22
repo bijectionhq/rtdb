@@ -508,7 +508,7 @@ impl BoundedCatalog {
 
     /// Move only local children in the prepared interval [since_next_page, next_page).
     /// Rebuild parent references and their digests after moving the children.
-    pub fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
+    pub(in crate::catalog) fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
         use crate::catalog::readback;
         let end = self.root.next_page;
         if since_next_page > end {
@@ -549,16 +549,35 @@ impl BoundedCatalog {
         Ok(next)
     }
 
-    /// Reads the authenticated top page of `root` and returns the positive `next_page` shift applied by the writer
-    /// relative to `expected_next_page`, if any. Returns `Ok(None)` when the root is absent or unshifted so callers
-    /// preserve ordinary publication mismatch diagnostics.
-    pub async fn published_page_shift(&self, root: ObjectRef, expected_next_page: u64) -> Result<Option<u64>> {
-        let checked = match self.store.checked_top(PageRef::from(root)).await {
-            Ok(checked) => checked,
-            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => return Ok(None),
+    /// Check the prepared image itself. The ordinary case needs no storage
+    /// read. A shifted or unsealed image takes its counter and sketch digests
+    /// from a single authenticated top and must still reproduce both digests.
+    pub async fn for_publication(
+        self, base: u64, publish: &rtdb_catalog::publish::RootPublish,
+    ) -> Result<Option<Self>> {
+        use crate::catalog::readback;
+        if base > self.next_page() || !readback::representable(publish.through.0) {
+            return Ok(None);
+        }
+        let sketches = self.adopts_sketches();
+        if !sketches {
+            let (top, fold) = self.publication_digests(publish.through)?;
+            if top == publish.root {
+                return Ok(readback::same_image(&top, &fold, &publish.root, &publish.fold).then_some(self));
+            }
+        }
+        let root = ObjectRef { name: root_name(self.database_id(), publish.through), digest: publish.root };
+        let candidate = match self.with_publication_pages(base, root).await {
+            Ok(Some(candidate)) => candidate,
+            Ok(None) => return Ok(None),
+            Err(error) if !sketches && error.code == rtdb_blob::error::MISSING_OBJECT => return Ok(None),
             Err(error) => return Err(error),
         };
-        Ok(checked.top.next_page.checked_sub(expected_next_page).filter(|&shift| shift > 0))
+        match candidate.matches_publication(publish) {
+            Ok(matched) => Ok(matched.then_some(candidate)),
+            Err(error) if error.code == crate::errors::SKETCH_UNSEALED => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Advance the live read view. Only a subsequent checkpoint names new schema bytes.
@@ -751,7 +770,7 @@ impl BoundedCatalog {
 
     /// The digest of the top page: refuses `rtdb.catalog/sketch-unsealed` for an image naming a sketch page whose
     /// digest it does not hold yet, which [`BoundedCatalog::with_sealed_sketches`] or
-    /// [`BoundedCatalog::with_adopted_sketches`] gives it.
+    /// [`BoundedCatalog::for_publication`] gives it.
     pub fn top_digest(&self, through: Lsn) -> Result<Digest> { self.top_page(through).map(|(_, digest)| digest) }
 
 

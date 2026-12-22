@@ -159,6 +159,15 @@ On a stable, complete listing with distinct physical keys for distinct top image
 A new concurrent reservation may instead cause a bounded refusal.
 An unobserved, longer competing preparation can still race for a future name.
 The writer rechecks its publication basis before ordering, and a conflicting immutable winner stops the attempt.
+[Replay](../../rust/crates/tx/src/replay.rs) reconstructs the checkpoint once before installing it.
+The normal case reproduces the two digests locally.
+If a page move or missing sketch digest requires storage, a single authenticated top supplies the counter and the sketch references.
+The [candidate](../../rust/crates/fold-persisted/src/catalog/pages/root.rs) accepts either the original counter or a positive translation disjoint from the original interval.
+This identifies exactly the translations the writer could choose for some observed cursor.
+It does not attest what the writer actually listed.
+The checkpoint must reproduce both the root digest and the fold digest before any change to the installed catalog.
+A re-publication verifies the previous facts against the installed image without allocating a new one.
+A failed attempt leaves the previous catalog, replay position and allocation cursor unchanged.
 The [admission fold](../../rust/crates/unit-store/src/retirement.rs) owns the provisional cursor until an explicit final page.
 A failed inventory read drops the cursor and aborts before the first projected file.
 Once a listing starts, recovery examines all n admission names and requests all p pages, even if it observes the last ordinal early.

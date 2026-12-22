@@ -1118,14 +1118,19 @@ mod tests {
         let width = image.next_page() - before.next_page();
         assert_eq!(sealed.next_page(), reserved + 1 + width);
 
-        // A follower holding the unshifted local head adopts the exact shift from the
-        // authenticated top page and reproduces the writer's exact top digest.
-        let shift = unshifted_head.published_page_shift(rebased_root, image.next_page()).await.unwrap()
-            .expect("published root carries a positive page shift");
-        assert_eq!(image.next_page() + shift, sealed.next_page());
-        let adopted_head = unshifted_head.with_shifted_fresh_pages(before.next_page(), shift).unwrap();
-        let adopted_image = catalogs.checkpoint(&adopted_head, &parent).unwrap();
-        assert_eq!(adopted_image.top_digest(through).unwrap(), rebased_root.digest);
+        // A follower applies exactly the same translation to its checkpoint.
+        let publish = RootPublish {
+            through, frontier: parent.head().basis.version(), root: rebased_root.digest,
+            codec: 0, chain: [0; 32], fold: sealed.fold_digest(through).unwrap(),
+            t_through: parent.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let mut wrong = publish.clone();
+        wrong.fold[0] ^= 1;
+        assert!(image.clone().for_publication(before.next_page(), &wrong).await.unwrap().is_none());
+        let adopted = image.for_publication(before.next_page(), &publish).await.unwrap().unwrap();
+        assert_eq!(adopted.next_page(), sealed.next_page());
+        assert_eq!(adopted.top_digest(through).unwrap(), rebased_root.digest);
+        assert!(adopted.matches_publication(&publish).unwrap());
 
         // The rebased root also installs cleanly from storage.
         let installed = BoundedCatalog::install(

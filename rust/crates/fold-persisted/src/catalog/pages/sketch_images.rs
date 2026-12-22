@@ -204,13 +204,12 @@ impl SketchImages {
         Ok(next)
     }
 
-    /// These pages with each one not held as stored replaced by the page `root` names for its table, where that page is the
+    /// These pages with each one not held as stored replaced by the checked top page for its table, where that page is the
     /// one held or named and, where this replica reads the table's sketches, opens to the same plaintext; with the
     /// sketches each adopted page holds, by oid.
-    async fn adopted(&self, store: &PageStore, root: ObjectRef)
+    async fn adopted(&self, store: &PageStore, pages: Vec<TopSketch>)
         -> Result<(Self, Vec<(u32, BTreeMap<String, Vec<u8>>)>)> {
-        let super::root::CheckedTop { top, .. } = store.checked_top(PageRef::from(root)).await?;
-        let named: BTreeMap<u32, PageRef> = top.sketches.into_iter().map(|sketch| (sketch.oid, sketch.page)).collect();
+        let named: BTreeMap<u32, PageRef> = pages.into_iter().map(|sketch| (sketch.oid, sketch.page)).collect();
         let mut next = self.clone();
         let mut hlls_by_oid = Vec::new();
         for (oid, image) in self.0.iter() {
@@ -227,20 +226,6 @@ impl SketchImages {
             next.0.insert(*oid, adopted);
         }
         Ok((next, hlls_by_oid))
-    }
-
-    /// These pages holding each page `sealed` stores where these name the same page unstored with the same plaintext.
-    pub(super) fn sealed_as(&self, sealed: &SketchImages) -> Self {
-        let mut next = self.clone();
-        for (oid, image) in self.0.iter() {
-            let SketchImage::Unsealed { name, bytes: Some(bytes) } = image else { continue };
-            if let Some(SketchImage::Held { page, bytes: stored }) = sealed.0.get(oid)
-                && page.name == *name && stored == bytes
-            {
-                next.0.insert(*oid, SketchImage::Held { page: *page, bytes: stored.clone() });
-            }
-        }
-        next
     }
 }
 
@@ -298,7 +283,7 @@ impl BoundedCatalog {
 
     /// Whether this image names a sketch page it does not hold as stored: one named since its last root, whose digest
     /// its writer learns as it stores it, or one an erase punctured. Such an image takes those pages from the root that
-    /// names them before it is compared with that root ([`BoundedCatalog::with_adopted_sketches`]).
+    /// names them before it is compared with that root ([`BoundedCatalog::for_publication`]).
     pub fn adopts_sketches(&self) -> bool { self.sketches.adopts() }
 
     /// The tables whose sketches a writer drops before it publishes a root: those `erased` names past their last drop,
@@ -322,29 +307,26 @@ impl BoundedCatalog {
         Ok(Self { sketches: self.sketches.sealed(store).await?, ..self.clone() })
     }
 
-    /// This catalog taking, for each sketch page it does not hold as stored, the page `root` names for the table, and
-    /// reading it where it still opens: what every replica, the writer included, does before it compares its image with
-    /// `root`'s, since only the writer that stored a page learns its digest.
-    /// A page this replica named takes the root's only where the root names it by the same name and, where this replica
-    /// reads the table's sketches, the root's page opens to the same plaintext, so a root it disagrees with is refused.
-    /// A replica that installed a root whose sketch page an erase punctured folds the table's later changes without the
-    /// registers its writer merged them into, so it takes those from the root's page.
-    pub async fn with_adopted_sketches(&self, root: ObjectRef) -> Result<Self> {
-        if !self.adopts_sketches() { return Ok(self.clone()); }
-        let (sketches, adopted) = self.sketches.adopted(&self.store, root).await?;
-        let mut schema = (*self.schema).clone();
-        for (oid, hlls) in adopted {
-            if let Some(table) = schema.table_of(oid).cloned() {
-                schema.set_hlls(&table, hlls);
+    /// Prepare a private candidate from a single checked top. Never take a
+    /// sketch from a different name or a conflicting legible plaintext.
+    /// The caller compares both digests before installing any part of it.
+    pub(super) async fn with_publication_pages(&self, base: u64, root: ObjectRef) -> Result<Option<Self>> {
+        let super::root::CheckedTop { top, .. } = self.store.checked_top(PageRef::from(root)).await?;
+        let Some(shift) = crate::catalog::readback::published_shift(base, self.next_page(), top.next_page) else {
+            return Ok(None);
+        };
+        let mut next = self.with_shifted_fresh_pages(base, shift)?;
+        if next.adopts_sketches() {
+            let (sketches, adopted) = next.sketches.adopted(&next.store, top.sketches).await?;
+            let schema = Arc::make_mut(&mut next.schema);
+            for (oid, hlls) in adopted {
+                if let Some(table) = schema.table_of(oid).cloned() {
+                    schema.set_hlls(&table, hlls);
+                }
             }
+            next.sketches = sketches;
         }
-        Ok(Self { sketches, schema: Arc::new(schema), ..self.clone() })
-    }
-
-    /// This image holding each sketch page `sealed`, an image of the same catalog, stores where this one names the same
-    /// page unstored: a writer's head once the root it cut from that page is written.
-    pub fn with_sealed_sketches_of(&self, sealed: &BoundedCatalog) -> Self {
-        Self { sketches: self.sketches.sealed_as(&sealed.sketches), ..self.clone() }
+        Ok(Some(next))
     }
 
     /// Whether this replica folded a change of a table's sketches since their page was punctured, whose page it cannot

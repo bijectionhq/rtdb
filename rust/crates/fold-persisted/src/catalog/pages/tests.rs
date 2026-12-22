@@ -1188,6 +1188,21 @@ fn the_first_publication_spends_one_name_per_stored_child() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_digest_checked_top_cannot_reuse_part_of_the_old_preparation() -> Result<()> {
+    let store = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(
+        database_id(), registry(), Arc::clone(&store), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)),
+    );
+    let ready = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+    assert!(ready.next_page() > empty.next_page() + 1);
+    let overlapping = ready.with_shifted_fresh_pages(empty.next_page(), 1)?;
+    let root = written(&overlapping, &empty, &store).await;
+    assert!(ready.with_publication_pages(empty.next_page(), root).await?.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_full_catalog_reopens_but_never_allocates_a_top_page_as_a_child() -> Result<()> {
     let store = rtdb_unit_store::memory::writer();
     let mut empty = BoundedCatalog::empty(
@@ -1990,28 +2005,36 @@ async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stor
         "the replica folds no register it could not read");
     assert!(writer.top_digest(rtdb_value::coord::Lsn(0)).is_err() && follower.top_digest(rtdb_value::coord::Lsn(0)).is_err(), "no replica knows an unstored page's digest");
     let root = written(&writer, &base, &store).await;
-    let punctured_writer = punctured(&writer.with_adopted_sketches(root).await.unwrap());
+    let punctured_writer = punctured(&writer.with_publication_pages(base.next_page(), root).await.unwrap().unwrap());
     let retained = punctured_writer.with_shifted_fresh_pages(writer.next_page(), 1).unwrap();
     assert_eq!(retained.sketches.page(oid(&table())), punctured_writer.sketches.page(oid(&table())));
     let moved = punctured_writer.with_shifted_fresh_pages(base.next_page(), 1).unwrap();
     assert!(moved.sketches_pending());
     assert_eq!(moved.with_sealed_sketches(&store).await.unwrap_err().code, crate::errors::SKETCH_UNREADABLE);
     for (replica, what) in [(&writer, "the writer"), (&reader, "a replica that reads the sketches"), (&follower, "one that cannot")] {
-        let adopted = replica.with_adopted_sketches(root).await.unwrap();
+        let adopted = replica.with_publication_pages(base.next_page(), root).await.unwrap().unwrap();
         assert_eq!(adopted.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), root.digest, "{what} reaches the root's digest");
         assert_eq!(adopted.table_catalog().metadata(&table()), reader.table_catalog().metadata(&table()),
             "{what} holds the writer's sketches");
     }
 
+    let width = writer.next_page() - base.next_page();
+    let shifted = writer.with_shifted_fresh_pages(base.next_page(), width).unwrap();
+    let shifted_root = written(&shifted, &base, &store).await;
+    let adopted = follower.with_publication_pages(base.next_page(), shifted_root).await.unwrap().unwrap();
+    assert_eq!(adopted.next_page(), shifted.next_page());
+    assert_eq!(adopted.top_digest(Lsn(shifted.at().0)).unwrap(), shifted_root.digest);
+    assert_eq!(adopted.table_catalog().metadata(&table()), writer.table_catalog().metadata(&table()));
+
     let mut elsewhere = punctured(&base);
     elsewhere.sketches.insert(oid(&table()), SketchImage::Unsealed { name: ObjectName { space: database_id().into(), seq: LEAF_PAGE_SEQ | 9_999 }, bytes: None });
-    assert!(elsewhere.with_adopted_sketches(root).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).is_err(),
+    assert!(elsewhere.with_publication_pages(base.next_page(), root).await.unwrap().unwrap().top_digest(rtdb_value::coord::Lsn(0)).is_err(),
         "a page named other than the replica named it is not taken, so the root is still refused");
     let mut disagreeing = reader.clone();
     let Some(SketchImage::Unsealed { name, .. }) = reader.sketches.get(&oid(&table())) else { panic!("the reader names an unstored page") };
     let other = encode(&SketchPage { hlls: sketched(1, &[9]).hlls }).unwrap();
     disagreeing.sketches.insert(oid(&table()), SketchImage::Unsealed { name: *name, bytes: Some(other) });
-    assert!(disagreeing.with_adopted_sketches(root).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).is_err(),
+    assert!(disagreeing.with_publication_pages(base.next_page(), root).await.unwrap().unwrap().top_digest(rtdb_value::coord::Lsn(0)).is_err(),
         "a page opening to other registers than the replica folded is not taken");
 }
 

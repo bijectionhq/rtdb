@@ -119,6 +119,22 @@ pub(super) fn replacement(base: u64, next: u64, after: u64, observed: u64) -> Op
     Some(shift)
 }
 
+/// Recover the writer's exact translation. An unchanged image is legal.
+/// Every moved interval must clear the entire original preparation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (base <= next <= published <= 0x4000_0000_0000_0000u64 &&
+            (next == published || next as int - base as int <= published as int - next as int)),
+        out matches Some(shift) ==> published as int == next as int + shift as int,
+))]
+pub(super) fn published_shift(base: u64, next: u64, published: u64) -> Option<u64> {
+    if !valid_count(published) { return None; }
+    let width = next.checked_sub(base)?;
+    let shift = published.checked_sub(next)?;
+    if shift != 0 && shift < width { return None; }
+    Some(shift)
+}
+
 /// Only a child in the local delta changes its address. Check the
 /// whole interval before translating any member of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

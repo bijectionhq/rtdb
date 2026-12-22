@@ -16,7 +16,7 @@
 //! That digest is of the page's bytes as stored, sealed under a key the puncture destroys, as a catalog records a
 //! data file's: a digest of the plaintext would let anyone holding a guessed register state confirm it once the page
 //! is punctured. Only the writer that stores a page learns its digest, so every replica takes it from the root that
-//! names the page ([`BoundedCatalog::with_adopted_sketches`]).
+//! names the page ([`BoundedCatalog::for_publication`]).
 //! The stats page changes with every flush and the schema page seldom does, so each is renamed alone.
 //!
 //! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.

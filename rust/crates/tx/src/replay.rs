@@ -670,7 +670,7 @@ impl Committed {
             .filter(|publish| publish.through.0 == through.0 && !self.catalog_dirty_since_root())
     }
 
-    fn apply_publication(&mut self, lsn: Lsn, publish: RootPublish) -> Result<()> {
+    async fn apply_publication(&mut self, lsn: Lsn, publish: RootPublish) -> Result<()> {
         let through = Lsn(publish.through.0);
         let cut = self.cut.as_ref();
         if !cut.map_or(through.0 == lsn.0 - 1, |cut| cut.through() == publish.frontier.0) {
@@ -690,13 +690,22 @@ impl Committed {
         if self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(&publish)) {
             return Err(invalid("The re-published root is not the applied catalog"));
         }
-        let mut image = match existing {
-            Some(_) => Arc::clone(head.catalog()),
-            None => Arc::new(self.checkpoint_image(head.catalog(), meta)?),
-        };
-        if publish.t_through != meta.head().system_time || image.matches_publication(&publish).ok() != Some(true) {
-            return Err(invalid("The publication names a catalog root other than the applied one"));
+        let mismatch = || invalid("The publication names a catalog root other than the applied one");
+        if publish.t_through != meta.head().system_time {
+            return Err(mismatch());
         }
+        let mut image = match existing {
+            Some(_) => {
+                let image = Arc::clone(head.catalog());
+                if image.matches_publication(&publish).ok() != Some(true) { return Err(mismatch()); }
+                image
+            }
+            None => {
+                let base = self.delta_base().map_or(0, |base| base.next_page());
+                let image = self.checkpoint_image(head.catalog(), meta)?;
+                Arc::new(image.for_publication(base, &publish).await?.ok_or_else(mismatch)?)
+            }
+        };
         let window = meta.readable_window();
         let mut unpinned = image.fold().clone();
         unpinned.fold_publish(publish.t_through, window, None);
@@ -708,8 +717,8 @@ impl Committed {
         };
         if existing.is_none() {
             Arc::make_mut(&mut image).release_stored_bodies();
-            let catalog = image.with_published(publish.t_through, window, root_reader_pin(head, &publish));
-            self.transactions.rebase(head.clone().with_catalog(Arc::new(catalog)))?;
+            let installed = head.with_checkpoint_image(&image, publish.t_through, window, root_reader_pin(head, &publish));
+            self.transactions.rebase(installed)?;
         }
         self.cut = None;
         self.unrooted_publication = false;
@@ -1420,9 +1429,8 @@ impl Committed {
         })
     }
 
-    /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
-    /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
-    /// names, since only the writer that stored it knows its digest.
+    /// Load the catalog leaves the entry at `lsn` folds before stepping them.
+    /// A root publication prepares its own checkpoint after checking the cut and predecessor.
     async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>, batch: Option<&EntryBatch>) -> Result<()> {
         self.prepared_census = None;
         self.prepared_census = self.prepare_census(lsn, entry).await?;
@@ -1444,29 +1452,6 @@ impl Committed {
             {
                 let localized = head.localize_fork_pages().await?;
                 self.transactions.rebase(localized)?;
-            }
-        }
-        let root_publish = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?;
-        if let Some(root_publish) = root_publish.as_ref() {
-            let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_fold_persisted::catalog::root_name(head.catalog().database_id(), root_publish.0.through), digest: root_publish.0.root };
-            let own_opened = self.opened_before_publish
-                && self.root.as_ref().is_some_and(|opened| opened.names_root_of(&root_publish.0));
-            if !self.rooted_catalog(lsn) && !own_opened && self.publication_at(Lsn(root_publish.0.through.0)).is_none() {
-                let meta = self.cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
-                let since_next_page = self.delta_base().map_or(0, |base| base.next_page());
-                let local_image = self.checkpoint_image(head.catalog(), meta)?;
-                if local_image.matches_publication(&root_publish.0).ok() != Some(true)
-                    && let Some(shift) = head.catalog().published_page_shift(root, local_image.next_page()).await?
-                {
-                    let shifted = head.with_shifted_fresh_pages(since_next_page, shift)?;
-                    self.transactions.rebase(shifted)?;
-                }
-            }
-            if self.transactions.head().catalog().adopts_sketches() {
-                let head = self.transactions.head();
-                let adopted = head.with_adopted_sketches(root).await?;
-                self.transactions.rebase(adopted)?;
             }
         }
         // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
@@ -1973,7 +1958,7 @@ impl Committed {
                         return Err(invalid("The publication changes the facts of an existing root"));
                     }
                     if !self.rooted_catalog(lsn) && !(opened && own.is_some()) {
-                        self.apply_publication(lsn, root_publish)?;
+                        self.apply_publication(lsn, root_publish).await?;
                     }
                 }
                 // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
@@ -2379,6 +2364,51 @@ mod schema_admission_tests {
         state.apply(Lsn(2), beacon(rtdb_history::Entry::single(&batch)?), 0).await?;
         assert!(state.apply(Lsn(3), beacon(observation), 0).await?.is_none());
         assert_eq!(state.transactions.head().meta.principal_revocations().receipt(&row.principal()), Some((&row, Version(3))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_a_matching_rebased_publication_can_install_a_new_cursor() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::{catalog::roots, sections::RootPublish as Publication};
+        use rtdb_unit_store::retirement::RetirementProbe;
+        use rtdb_value::coord::{Cut, Lsn as RootLsn, TimedCut};
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let db = Uuid::from_u128(42);
+        let empty = roots::empty(db, &catalogs);
+        let time = Timestamp(10);
+        let meta = empty.meta.advance(TimedCut { basis: Cut::new(db.into_bytes(), 1), system_time: time })?;
+        let image = catalogs.checkpoint(empty.catalog(), &meta)?;
+        let through = RootLsn(1);
+        let names = image.write_delta(empty.catalog(), through)?.objects()?;
+        let probe = RetirementProbe::begin(&catalogs.store, &names[0].0).await?;
+        assert!(probe.close(&catalogs.store).await?);
+        let (root, sealed) = roots::write_root(&image, empty.catalog(), through, &catalogs.store).await?;
+        assert!(sealed.next_page() > image.next_page());
+        let publish = RootPublish {
+            through, frontier: Version(1), root: root.digest, codec: 1, chain: [0; 32],
+            fold: sealed.fold_digest(through)?, t_through: time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let beacon = |publication| -> Result<_> { Ok(Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections: rtdb_history::Entry::single(&Publication(publication))?, fork: None, witnessed: Vec::new(),
+        }) };
+        let window = meta.readable_window();
+        let mut state = Committed::over(empty.with_meta(Arc::new(meta)), &catalogs, window, Lsn(2), None).await?;
+        let before = Arc::clone(state.transactions.head().catalog());
+        let mut other = publish.clone();
+        other.fold[0] ^= 1;
+        let error = state.apply(Lsn(2), beacon(other)?, 17).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::MULTI_REPLAY);
+        assert!(Arc::ptr_eq(&before, state.transactions.head().catalog()));
+        assert_eq!(state.head, Lsn(1));
+        assert!(state.newest_root().is_none());
+        state.apply(Lsn(2), beacon(publish.clone())?, 17).await?;
+        assert_eq!(state.head, Lsn(2));
+        assert_eq!(state.publication_at(Lsn(1)), Some(&publish));
+        assert_eq!(state.transactions.head().catalog().next_page(), sealed.next_page());
+        assert_eq!(state.delta_base().unwrap().top_digest(through)?, root.digest);
         Ok(())
     }
 

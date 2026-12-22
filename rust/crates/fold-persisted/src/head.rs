@@ -365,18 +365,17 @@ impl HeadState {
         self.following(Arc::clone(previous.catalog().successors()))
     }
 
-    /// This head taking from `root`, which the `RootPublish` it is about to fold names, each sketch page it does not hold
-    /// as stored: see [`BoundedCatalog::with_adopted_sketches`].
-    pub async fn with_adopted_sketches(&self, root: rtdb_value::object::ObjectRef) -> Result<Self> {
-        if !self.catalog().adopts_sketches() { return Ok(self.clone()); }
-        Ok(self.with_statistics_of(self.catalog().with_adopted_sketches(root).await?))
-    }
-
-    /// Shifts every fresh catalog page allocated at or above `since_next_page` by `shift`, adopting a writer's
-    /// conflict-avoiding page rebase before comparing against `RootPublish`.
-    pub fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
-        if shift == 0 { return Ok(self.clone()); }
-        Ok(self.clone().with_catalog(Arc::new(self.catalog().with_shifted_fresh_pages(since_next_page, shift)?)))
+    /// Install a verified checkpoint. Only sketch adoption changed the
+    /// prepared image's table statistics. Preserve the staged identities.
+    pub fn with_checkpoint_image(
+        &self, image: &BoundedCatalog, through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>,
+    ) -> Self {
+        let next = if Arc::ptr_eq(self.catalog().table_catalog(), image.table_catalog()) {
+            self.clone()
+        } else {
+            self.with_statistics_of(image.clone())
+        };
+        next.with_catalog(Arc::new(image.with_published(through, window, pin)))
     }
 
     pub async fn localize_fork_pages(&self) -> Result<Self> {

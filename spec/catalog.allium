@@ -78,6 +78,11 @@
 -- The number of additional attempts is at most the number of observed admission records.
 -- A full preparation with a closed name refuses without listing.
 -- Changing the publication basis before ordering invalidates the preparation.
+-- Replay accepts an unchanged counter or a translation disjoint from the whole original interval.
+-- A translated checkpoint and its adopted sketches use one authenticated top.
+-- Replay checks both the reconstructed root digest and fold digest before installing the candidate.
+-- A repeated publication keeps its installed image and verifies every previously recorded publication fact.
+-- A failed publication leaves both the previous replay position and allocation cursor available for a retry.
 -- Reincarnation refuses the source identity before resetting the child counter.
 -- A first publication issues one table page after the leaves it references, with no provisional empty table.
 -- Only a fully staged image replaces its predecessor.

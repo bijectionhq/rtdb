@@ -1598,6 +1598,10 @@ The [page number laws](../verus/page_reach/names.rs) separate every such top nam
 `replace` proves that the [root writer](../../rust/crates/fold-persisted/src/catalog/roots.rs) selects the least disjoint interval with strict counter progress, or refuses when no such interval fits.
 No moved child can equal any earlier prepared or observed child.
 `last_replacement` covers both the final child and a top-only move reaching full capacity.
+`adoption` proves that replay inverts every successful writer move and reconstructs the same name for any child.
+`possible` derives a witness cursor for every accepted positive shift and `rejected_shift` covers stale, overlapping and invalid counters.
+The [replay caller](../../rust/crates/tx/src/replay.rs) stages the checkpoint and checks both digests before rebasing.
+Choosing the correct delta base, reading the actual authenticated top and preserving the prior prefix on cancellation remain caller obligations.
 `reservation` increments the saturating count of inspected rows, even for opaque tops, and the same step establishes the least cursor in `consume`.
 The storage caller must supply a complete, stable listing to exclude all existing names and preserve permanent refusals across retries.
 Distinct top images must have distinct physical keys for the bound on listed terminal refusals to imply eventual progress.

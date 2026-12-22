@@ -15,6 +15,7 @@
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
     "rust/crates/fold-persisted/src/catalog/roots.rs",
+    "rust/crates/tx/src/replay.rs",
     "rust/crates/fold-persisted/src/catalog/pages/tables.rs",
     "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs",
@@ -144,9 +145,64 @@
     "proof::readback::replacement": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::address::reservation": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
     "proof::names::replace": "verification/verus/page_reach/names.rs",
-    "proof::names::last_replacement": "verification/verus/page_reach/names.rs"
+    "proof::names::last_replacement": "verification/verus/page_reach/names.rs",
+    "proof::readback::published_shift": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::names::adoption": "verification/verus/page_reach/names.rs",
+    "proof::names::possible": "verification/verus/page_reach/names.rs",
+    "proof::names::rejected_shift": "verification/verus/page_reach/names.rs"
   },
   "controls": {
+    "overlap": {
+      "defect": "Accept a shift overlapping the stale preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "if shift != 0 && shift < width { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "published_shift",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shift_unchanged": {
+      "defect": "Reject a clean unchanged publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "if shift != 0 && shift < width { return None; }",
+          "replace": "if shift < width { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "published_shift",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "published_counter": {
+      "defect": "Permit an oversized counter to select a candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "if !valid_count(published) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "published_shift",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "ignore_prepared": {
       "defect": "Move the candidate into the preceding prepared interval.",
       "mutate": [
