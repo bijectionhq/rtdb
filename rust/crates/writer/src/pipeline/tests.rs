@@ -80,7 +80,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
     let first = writes[0].at;
     let through = writes.last().unwrap().at;
     let epoch = writer.authority().unwrap();
-    let receipts = writer.writes().commit_group(epoch, writes).await.unwrap();
+    let receipts = writer.writes().commit_group(epoch, writes).await.unwrap().receipts();
 
     let mut frames = writer.db_log.records_for_replay(first..=through);
     let mut expected = Vec::new();
@@ -218,7 +218,7 @@ async fn a_control_in_the_last_frame_replays_the_whole_transaction_group() {
     sections.push(rtdb_value::schema::Framed::encode(&control).unwrap());
     last.entry.sections = rtdb_history::Entry::new(sections).unwrap();
     let epoch = writer.authority().unwrap();
-    let receipts = writer.writes().commit_group(epoch, vec![first, last]).await.unwrap();
+    let receipts = writer.writes().commit_group(epoch, vec![first, last]).await.unwrap().receipts();
     assert_eq!(receipts.len(), 2);
     assert_eq!(writer.history_window(), window);
     let pipeline = &writer.seat.phase.serving().unwrap().pipeline;
@@ -882,7 +882,7 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
     assert!(before.lookup(&lookup_key, namespace, Place::Home, None).await.unwrap().is_none());
     let visibility = DecisionVisibility::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
-    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().receipt;
+    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     let after = cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap();
     assert!(after.position() > before.position());
     let replay = after.lookup(&lookup_key, namespace, Place::Home, None).await.unwrap().unwrap();

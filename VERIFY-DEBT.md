@@ -2279,3 +2279,10 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(recovery): a crash between any two durable writes recovers the acknowledged prefix (Lean `RTDB.System.Compose.CrashRecovery`). Unelaborated.
   Owes `lake build RTDB.System.Compose.CrashRecovery` and `RTDB.System.Compose` in verification/rtdb (risks: the alternative names in `cases one`, the `rfl` steps of `Control`).
   It has no link area. `held` for a root staged again after its release, while its old object is still listed, is a premise that production does not check before the stage.
+- fix(writer): one token from the log's acknowledgement of the judged records is the only way to answer applied.
+  Nothing was compiled or run. Owes `cargo test --locked -p rtdb-tx -p rtdb-writer`, including `catalog_replacement_invalidates_an_empty_boundary_publication`,
+  `an_acknowledgment_of_other_bytes_at_the_same_positions_is_not_this_groups`, `a_refusal_judged_on_a_staged_write_waits_for_that_write`,
+  the exhaustive failure table in `recovery::tests`, and the future size budgets of `commit_one`, `commit_group` and the burst.
+  Owes Verus `retained_watch_ack` (baseline and all controls, 16 of them new; risks: the closure models of `acknowledged::stored` and `staged::bound`, `spec` reads through the mutable borrow in `StagedFrame`, array equality in `same_commit`),
+  and the shell gate with `adapter-erase`, `append-witness`, `erased-units`, `group-commit`, `multi-replay`, `native-decisions`, `owner-seal-archive`,
+  `reservation-order`, `retained-trust-predecessor`, `speculative-submit-settlement`, `unit-binding-retirement` and `window-pending`. The census is not regenerated.

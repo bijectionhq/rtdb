@@ -800,6 +800,14 @@ rule GroupCommitQueuedWrites {
     -- Each fresh waiter requires an original receipt for its database and retry key whose stream version maps to its own interval position.
     -- Serial transaction, family resolution and router publication select exactly one fresh receipt for the staged physical position, typed key and database.
     -- A second matching candidate makes the serial answer uncertain even when the candidate bodies agree.
+    -- An applied answer has one maker (`Answer::acknowledged`). It takes the release token of a published group and answers an original receipt of this database only at a position of that group.
+    -- The release token forms after the log settled the group's own records, the group was applied and the writer's acknowledged end reached the group's end.
+    -- The settled records are compared with the frames of the decided entries, in order, by position and plaintext commitment. An acknowledgement of other bytes at the same positions is an unknown outcome.
+    -- A decision that appends nothing, a refusal or a validation, names the version it was judged at. It is answered only with evidence (`AcknowledgedEnd`) that the applied prefix reaches that version.
+    -- Promotion installs one staged write per frame, for every position of the group. It forms (`staged::bound`) only when each acknowledged entry carries exactly the sections of the decision whose rows it installs.
+    -- Two boundaries stay outside that proof: staging derives a decision's rows from its effects, and sealing encodes the entry it was given.
+    -- Inside a burst a refusal judged on a staged write waits for that write's acknowledgement. If the write is withdrawn, decided again or unknown, the refused request is withdrawn too: it wrote nothing and may be sent again.
+    -- An append the log may hold, and any failure after its acknowledgement, is answered as an unknown outcome whatever refusal the diagnostic names, log flush pressure included.
     -- Failure to match after publication reports prior use unknown to that waiter and its joiners.
     -- A replacement covering that same interval cannot release the old sender's callback.
     -- Ordered append diagnostics derive applied <= quorum-confirmed <= submitted <= decided in log positions for one database and writer epoch.

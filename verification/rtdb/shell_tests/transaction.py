@@ -50,7 +50,7 @@ class TransactionShellTests(ShellCase):
              "tx.receipt().promotion_version(frame.meta.head(), frame.write.predecessor(), predecessor)",
              "tx.receipt().promotion_version(tx.receipt().timed_cut(), frame.write.predecessor(), predecessor)"),
             ("the checked prefix only advances after candidate residency and the final fold",
-             "adopt_staged_group(frames, witness_lo)?", "adopt_staged_group(frames, None)?"),
+             "adopt_staged_group(frames, &rows, witness_lo)?", "adopt_staged_group(frames, &rows, None)?"),
             ("the transaction fold reads every staged write and the final metadata from the checked frames",
              "let tx = frame.batch.transaction();", "let tx = last.batch.transaction();"),
             ("the transaction fold reads every staged write and the final metadata from the checked frames",

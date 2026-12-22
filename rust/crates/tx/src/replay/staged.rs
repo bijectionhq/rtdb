@@ -1,4 +1,10 @@
+//! The frames of one acknowledged group beside the decisions they were sealed from, and the rows the group may install.
+
+#![allow(unexpected_cfgs)]
+
 use super::{Arc, DbHead, Entry, Lsn, Record, StagedBatch, StagedWrite};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// A writer's staged application and the acknowledged frame it proposes to promote.
 pub struct StagedFrame<'a> {
@@ -8,4 +14,70 @@ pub struct StagedFrame<'a> {
     pub batch: &'a StagedBatch,
     pub write: &'a StagedWrite,
     pub meta: &'a Arc<DbHead>,
+}
+
+/// The staged rows a group installs: one write for each frame, in frame order. Only [`bound`] forms it, so every frame of
+/// the group, not only its last one, carries exactly the sections its own decision emitted.
+pub(crate) struct BoundRows<'a> {
+    writes: Vec<&'a StagedWrite>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl<'a> BoundRows<'a> {
+        pub(crate) closed spec fn rows(&self) -> Seq<&'a StagedWrite> { self.writes@ }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> BoundRows<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.rows()))]
+    pub(crate) fn as_slice(&self) -> &[&'a StagedWrite] { self.writes.as_slice() }
+}
+
+/// Lends each frame's own staged rows when every frame's entry matches the decision beside it. `matches` compares the
+/// entry's exact sections with those the decision emitted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(model): Ghost<spec_fn(StagedBatch, Entry<Record>) -> bool>
+    requires
+        forall|i: int| 0 <= i < frames@.len() ==> #[trigger] call_requires(matches, (&frames@[i],)),
+        forall|i: int, same: bool| 0 <= i < frames@.len()
+            && #[trigger] call_ensures(matches, (&frames@[i],), same)
+            ==> same == model(*frames@[i].batch, *frames@[i].entry),
+    ensures
+        out.is_some() == forall|i: int| 0 <= i < frames@.len() ==>
+            model(*(#[trigger] frames@[i]).batch, *frames@[i].entry),
+        out matches Some(bound) ==> bound.rows().len() == frames@.len()
+            && forall|i: int| 0 <= i < frames@.len() ==> *(#[trigger] bound.rows()[i]) == *frames@[i].write,
+))]
+pub(super) fn bound<'a, Matches: Fn(&StagedFrame<'a>) -> bool>(
+    frames: &[StagedFrame<'a>], matches: Matches,
+) -> Option<BoundRows<'a>> {
+    let mut writes = Vec::with_capacity(frames.len());
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= frames@.len(),
+            writes@.len() == i,
+            forall|j: int| 0 <= j < frames@.len() ==> #[trigger] call_requires(matches, (&frames@[j],)),
+            forall|j: int, same: bool| 0 <= j < frames@.len()
+                && #[trigger] call_ensures(matches, (&frames@[j],), same)
+                ==> same == model(*frames@[j].batch, *frames@[j].entry),
+            forall|j: int| 0 <= j < i ==> model(*(#[trigger] frames@[j]).batch, *frames@[j].entry),
+            forall|j: int| 0 <= j < i ==> *(#[trigger] writes@[j]) == *frames@[j].write,
+        decreases frames@.len() - i,
+    ))]
+    while i < frames.len() {
+        let frame = &frames[i];
+        let same = matches(frame);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(call_ensures(matches, (&frames@[i as int],), same));
+            assert(same == model(*frames@[i as int].batch, *frames@[i as int].entry));
+        }
+        if !same { return None; }
+        writes.push(frame.write);
+        i += 1;
+    }
+    Some(BoundRows { writes })
 }

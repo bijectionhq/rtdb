@@ -14,6 +14,8 @@ mod submission_time;
 use decisions::resolve_prefetched;
 use maintenance_authority::MaintenancePermit;
 use stages::{AppliedGroup, LoggedGroup};
+pub(in crate::pipeline) use stages::Unsent;
+pub(in crate::pipeline) use stages::answer::{AcknowledgedEnd, Answer};
 use submission::burst;
 use revocations::{Observation, RevocationPoll};
 use super::fences::FenceEnrollmentPoll;
@@ -239,7 +241,8 @@ impl Origin {
         })));
     }
 
-    fn reply_sync(self, database: &WriterCore, result: Result<Receipt>) {
+    fn reply_sync(self, database: &WriterCore, result: Result<Answer>) {
+        let result = result.map(Answer::into_receipt);
         match self {
             Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => {
                 Self::send_live(database, reply, result);
@@ -249,12 +252,12 @@ impl Origin {
     }
 
     /// An Exact seal is the original seal of the batch holding this submit's own frame.
-    async fn reply(self, database: &WriterCore, result: Result<Receipt>) {
+    async fn reply(self, database: &WriterCore, result: Result<Answer>) {
         let Self::Typed { seal, reply, .. } = self else {
             return self.reply_sync(database, result);
         };
         let sealed = match result {
-            Ok(receipt) => database.write_view().submit_seal(receipt, seal).await,
+            Ok(answer) => database.write_view().submit_seal(answer.into_receipt(), seal).await,
             Err(error) => Err(error),
         };
         Self::send_live(database, reply, sealed);
@@ -1509,6 +1512,16 @@ pub enum AttemptError {
     MayHold(SegmentLogError),
 }
 
+impl AttemptError {
+    /// The error of a batch the log may hold: no part of it says that the batch was refused.
+    pub(super) fn unresolved(self) -> Self {
+        match self {
+            Self::BeforeAppend(error) | Self::Local(error) => Self::Local(error),
+            Self::SegmentLog(error) | Self::MayHold(error) => Self::MayHold(error),
+        }
+    }
+}
+
 struct Writer {
     database: WriterCore,
     status: Observations,
@@ -2663,7 +2676,8 @@ fn binding_park_end(
 }
 
 pub(super) enum Planned {
-    Answer(Receipt),
+    /// Nothing is appended.
+    Answer(Unsent),
     Append(Append),
 }
 
@@ -2958,7 +2972,7 @@ impl Writes<'_> {
             &kernel, context, Some(&resident),
         ).await?;
         let write = match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
-            Planned::Answer(receipt) => return self.database.answer_judged(receipt).await,
+            Planned::Answer(unsent) => return unsent.answer(self.database).await.map(Answer::into_receipt),
             Planned::Append(write) => write,
         };
         let position = write.at;
@@ -2969,12 +2983,12 @@ impl Writes<'_> {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let receipts = self.commit_one(authority, write).await?;
-        submission::applied_receipt(self.database, &key.key, position, receipts)
+        submission::applied_receipt(self.database, &key.key, position, receipts).map(Answer::into_receipt)
     }
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
     pub(super) async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.database.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE).await.map(|resolved| resolved.receipt)
+        self.database.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE).await.map(|resolved| resolved.into_receipt())
     }
 
     /// Withdraws the writer: the seat stays opened and vacant.
@@ -3502,6 +3516,13 @@ impl WriteView<'_> {
             .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }))
     }
 
+    /// The answer at the version `scope` can see.
+    pub(super) async fn project_answer(&self, answer: Answer, scope: Option<WriteAuthority<'_>>) -> Result<Answer> {
+        if scope.and_then(|authority| authority.labels).is_none() { return Ok(answer); }
+        let projected = self.project_receipt(Receipt::clone(&answer), scope).await?.into_receipt();
+        Ok(answer.projected(projected.basis))
+    }
+
     pub(super) async fn project_receipt(
         &self,
         receipt: Receipt,
@@ -3568,7 +3589,7 @@ fn stage_ordered(
     family_mask_read: rtdb_fold_core::erasure::LedgerMark,
 ) -> Result<Planned> {
     let candidate = match decision {
-        SpeculationDecision::Answer(receipt) => return Ok(Planned::Answer(receipt)),
+        SpeculationDecision::Answer(receipt) => return Ok(Planned::Answer(Unsent::Judged(receipt))),
         SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::time_window::window_pending(retry_after)),
         SpeculationDecision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         SpeculationDecision::Publication(_) => return Err(order_error("A transaction request produced a publication decision")),

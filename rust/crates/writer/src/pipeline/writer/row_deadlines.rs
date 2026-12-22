@@ -635,10 +635,7 @@ impl DeadlineAppendFailure {
 
     fn after_prefix(self) -> Self {
         match self {
-            Self::Unknown(error) => Self::Unknown(error),
-            Self::Unsent(AttemptError::BeforeAppend(error) | AttemptError::Local(error)) =>
-                Self::Unknown(AttemptError::Local(error)),
-            Self::Unsent(AttemptError::SegmentLog(error) | AttemptError::MayHold(error)) => Self::Unknown(AttemptError::MayHold(error)),
+            Self::Unknown(error) | Self::Unsent(error) => Self::Unknown(error.unresolved()),
         }
     }
 }

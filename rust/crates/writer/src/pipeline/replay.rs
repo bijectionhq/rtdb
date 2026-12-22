@@ -13,7 +13,7 @@ use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart};
 use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result};
 
-use super::{WriterCore, receipt_evidence::{CurrentReceipts, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, WriterMode}};
+use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{CurrentReceipts, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, WriterMode}};
 
 impl<T> Recorded<T> {
     /// The receipt with `current`, else a refusal that says nothing of what the key decided.
@@ -168,17 +168,19 @@ impl WriterCore {
     /// The prefix a lookup reads now, or `None` where the database has none loaded.
     pub(super) fn missed_prefix(&self) -> Option<Prefix> { self.require_prefix().ok().map(|state| self.prefix_at(state.head)) }
 
-    /// Opens what the writer's judge answered at its decision head without an append. A stored receipt answers only from a
+    /// Opens what the writer's judge gave at its decision head without an append. A stored receipt answers only from a
     /// row the prefix has applied: a row of the open burst is not acknowledged yet. A refusal it records nowhere rests on
     /// the key's absence from the prefix, so it needs the same evidence: a writer behind the log would otherwise tell a
-    /// retry of an applied write that nothing was applied. A key the burst holds is pending before it is judged.
-    pub(super) async fn answer_judged(&self, receipt: rtdb_tx::transact::Receipt) -> Result<rtdb_tx::transact::Receipt> {
+    /// retry of an applied write that nothing was applied. A key the burst holds is pending before it is judged. The
+    /// refusal then waits for the version it was judged at ([`Unsent::Waiting`]).
+    pub(super) async fn open_judged(&self, receipt: rtdb_tx::transact::Receipt) -> Result<Unsent> {
         let current = self.current_receipts().await?;
-        let state = self.require_prefix()?;
-        if receipt.replayed && receipt.basis.position() > state.stream.version(state.head)?.0 {
+        let (replayed, version) = (receipt.replayed, receipt.basis.position());
+        if replayed && !AcknowledgedEnd::of(self)?.reaches(version) {
             return Err(rtdb_log::no_writer().with_prior_use_unknown());
         }
-        Recorded::at(self.prefix_at(state.head), receipt).answer(&current)
+        let judged = Recorded::at(self.applied_prefix(), receipt);
+        if replayed { Answer::recorded(judged, &current).map(Unsent::Current) } else { judged.answer(&current).map(Unsent::Waiting) }
     }
 
     /// A withdrawn seat keeps the prefix its fence left behind, and a write retry may still read a retained receipt there.

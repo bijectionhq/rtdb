@@ -475,10 +475,10 @@ impl WriterCore {
             if matches!(refusal.site_and_cause().1, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }
                 | rtdb_typed::submit::Refusal::BindingProbeRetired | rtdb_typed::submit::Refusal::BindingProposalExpired { .. }))
         {
-            return Ok(resolved.receipt);
+            return Ok(resolved.into_receipt());
         }
         self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
-        Ok(resolved.receipt)
+        Ok(resolved.into_receipt())
     }
 
     pub(super) async fn begin_publication(

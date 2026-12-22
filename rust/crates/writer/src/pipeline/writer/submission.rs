@@ -2,7 +2,9 @@
 
 use super::*;
 use rtdb_value::retry_identity::RetryIdentity;
-use super::stages::{queue, reply, sparse};
+use super::stages::{Published, queue};
+#[cfg(test)]
+use super::stages::{reply, sparse};
 use super::submission_time::{BurstTime, FrontierEvent};
 
 pub(super) type Staged = queue::Staged<Work, Append>;
@@ -432,23 +434,9 @@ pub(super) async fn burst(
 /// The actor has already published. A missing or misdirected answer cannot certify non-application.
 pub(super) fn applied_receipt(
     database: &WriterCore, key: &RetryIdentity, position: Lsn,
-    receipts: Vec<Receipt>,
-) -> Result<Receipt> {
-    reply::unique(
-        receipts, database.database_id(), database.state().stream.offset, position.0, key,
-    ).ok_or_else(missing_receipt)
-}
-
-/// A recovered prefix or reload may leave holes in the fresh answers.
-/// Validate the entire ordered projection before giving any caller credit.
-/// A later receipt stays pending until its own physical position is visited.
-fn burst_receipts(
-    database: &WriterCore, (first, end): (u64, u64), receipts: Vec<Receipt>,
-) -> sparse::Slots {
-    sparse::slots(
-        VecDeque::from(receipts), first, end,
-        database.database_id(), database.state().stream.offset,
-    )
+    receipts: Published,
+) -> Result<Answer> {
+    receipts.only(database, key, position).ok_or_else(missing_receipt)
 }
 
 async fn drive(
@@ -607,6 +595,8 @@ async fn drive(
                 return;
             }
             if !stage.is_preparing() && unclaimed.is_empty() && staged.is_empty() && side.is_empty() {
+                joined.release(database).await;
+                joined.withdraw_held();
                 return;
             }
             if !unclaimed.is_empty() && let Some(authority) = stage.authority() {
@@ -743,8 +733,8 @@ async fn drive(
                 return;
             }
         };
-        let (receipts, interval, full_evidence) = applied.into_parts();
-        let mut answers = burst_receipts(database, interval, receipts);
+        let (receipts, full_evidence) = applied.into_parts();
+        let mut answers = receipts.slots(database);
         if let Some(work) = full_evidence {
             evidence.enqueue(work);
         }
@@ -767,6 +757,7 @@ async fn drive(
             let Work { origin, timing, .. } = work;
             joined.answer_parts(database, key, origin, timing, result).await;
         }
+        joined.release(database).await;
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             through = through.0, reply_group_us = (clock.now() - replying).as_micros() as u64);
     }
@@ -962,6 +953,8 @@ async fn retry_wall_ahead(
     clock: &dyn logkeeper_contract::effects::Monotonic,
 ) -> bool {
     status.snapshot.send_replace(None);
+    // The writes they were judged on are decided again, so they never held.
+    joined.withdraw_held();
     let first = again[0].1.first_version();
     let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
 
@@ -1412,8 +1405,8 @@ async fn stage_distinct_batch(
                 if !deferred.missed.is_empty() {
                     tracing::debug!(target: "rtdb::writer::commit", occ_bypasses = 1u64);
                 }
-                if let Some((key, origin, timing, receipt)) = stage_sync(database, staged, joined, work, result) {
-                    Box::pin(joined.answer_parts(database, key, origin, timing, Ok(receipt))).await;
+                if let Some(unsent) = stage_sync(database, staged, joined, work, result) {
+                    Box::pin(joined.answer_unsent(database, unsent)).await;
                 }
             }
             decisions::GroupDecision::Missed(repair) => {
@@ -1574,7 +1567,7 @@ fn stage_sync(
     joined: &mut JoinedRetries,
     mut work: Work,
     decision: Result<Planned>,
-) -> Option<(TxKey, Origin, Option<submission_time::WriteTime>, Receipt)> {
+) -> Option<Held> {
     match decision {
         Ok(Planned::Append(write)) => {
             if let Some(timing) = &mut work.timing { timing.decide(database.options.monotonic.now()); }
@@ -1582,10 +1575,9 @@ fn stage_sync(
             staged.push_back(Staged { work, write });
             None
         }
-        Ok(Planned::Answer(receipt)) => {
-            let key = work.key();
+        Ok(Planned::Answer(unsent)) => {
             let Work { origin, timing, .. } = work;
-            Some((key, origin, timing, receipt))
+            Some(Held { origin, timing, unsent })
         }
         // The decision's own refusal, already judged by [`WriterCore::answer_decided`].
         Err(error) => {
@@ -1605,9 +1597,16 @@ async fn stage(
     decision: Result<Planned>,
 ) {
     let decision = database.answer_decided(&work.request, decision).await;
-    if let Some((key, origin, timing, receipt)) = stage_sync(database, staged, joined, work, decision) {
-        joined.answer_parts(database, key, origin, timing, Ok(receipt)).await;
+    if let Some(unsent) = stage_sync(database, staged, joined, work, decision) {
+        joined.answer_unsent(database, unsent).await;
     }
+}
+
+/// A decision that appended nothing, and the caller it answers.
+struct Held {
+    origin: Origin,
+    timing: Option<submission_time::WriteTime>,
+    unsent: Unsent,
 }
 
 #[derive(Default)]
@@ -1617,6 +1616,9 @@ pub(super) struct JoinedRetries {
     /// successor that recorded such a key makes the log refuse the append. So a definite failure of one leaves its key
     /// unknown.
     unleased: BTreeSet<TxKey>,
+    /// Refusals judged on a staged write the log has not acknowledged, in decision order. A refusal names what it was
+    /// judged on, so it leaves only once that write is acknowledged, and is withdrawn when the write is.
+    held: VecDeque<Held>,
 }
 
 impl JoinedRetries {
@@ -1627,7 +1629,38 @@ impl JoinedRetries {
     pub(super) async fn answer(&mut self, database: &WriterCore, work: Work, result: Result<Receipt>) {
         let key = work.key();
         let Work { origin, timing, .. } = work;
-        self.answer_parts(database, key, origin, timing, result).await;
+        self.answer_parts(database, key, origin, timing, result.map(Answer::fixture)).await;
+    }
+
+    async fn answer_unsent(&mut self, database: &WriterCore, held: Held) {
+        if held.unsent.awaits(database) {
+            self.held.push_back(held);
+            return;
+        }
+        let Held { origin, timing, unsent } = held;
+        // No retry joins an answer without an append: a retry of its key is decided on its own, and one that is staged
+        // meanwhile keeps the retries that joined it.
+        match unsent.answer(database).await {
+            Ok(answer) => Self::settle_parts(database, None, origin, timing, answer).await,
+            Err(error) => origin.fail(error),
+        }
+    }
+
+    /// Answers the refusals whose judged version the writer has acknowledged. Decisions follow one another, so their
+    /// versions never fall and the front is the lowest.
+    async fn release(&mut self, database: &WriterCore) {
+        while self.held.front().is_some_and(|held| !held.unsent.awaits(database)) {
+            let held = self.held.pop_front().expect("checked front");
+            self.answer_unsent(database, held).await;
+        }
+    }
+
+    /// The writes these refusals were judged on were discarded or are unknown. A refusal wrote nothing, so the caller
+    /// may simply ask again.
+    fn withdraw_held(&mut self) {
+        for Held { origin, .. } in self.held.drain(..) {
+            origin.fail(withdrawn());
+        }
     }
 
     async fn answer_parts(
@@ -1636,23 +1669,33 @@ impl JoinedRetries {
         key: TxKey,
         origin: Origin,
         timing: Option<submission_time::WriteTime>,
-        result: Result<Receipt>,
+        result: Result<Answer>,
     ) {
         self.unleased.remove(&key);
         let retries = self.retries.remove(&key);
-        let receipt = match result {
-            Ok(receipt) => receipt,
+        let answer = match result {
+            Ok(answer) => answer,
             Err(error) => return Self::fail_parts(retries, origin, error),
         };
+        Self::settle_parts(database, retries, origin, timing, answer).await;
+    }
+
+    async fn settle_parts(
+        database: &WriterCore,
+        retries: Option<Vec<Work>>,
+        origin: Origin,
+        timing: Option<submission_time::WriteTime>,
+        answer: Answer,
+    ) {
         let has_labels = origin.transaction().authority().and_then(|authority| authority.labels).is_some();
         let needs_exact_seal = matches!(origin, Origin::Typed { seal: rtdb_typed::submit::SubmitSeal::Exact, .. });
         // A replay carries the admission its receipt row holds, so it needs no read before it answers.
         if retries.is_none() && !has_labels && !needs_exact_seal {
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
-            origin.reply_sync(database, Ok(receipt));
+            origin.reply_sync(database, Ok(answer));
             return;
         }
-        Self::answer_parts_slow(database, retries, origin, timing, receipt).await;
+        Self::answer_parts_slow(database, retries, origin, timing, answer).await;
     }
 
     #[cold]
@@ -1661,14 +1704,13 @@ impl JoinedRetries {
         retries: Option<Vec<Work>>,
         origin: Origin,
         timing: Option<submission_time::WriteTime>,
-        receipt: Receipt,
+        answer: Answer,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
             if let Some(retries) = retries {
                 Self::answer_joined_retries(database, retries).await;
             }
-            let answer = database.write_view().project_receipt(receipt, origin.transaction().authority()).await
-                .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
+            let answer = database.write_view().project_answer(answer, origin.transaction().authority()).await
                 .map_err(Anomaly::with_prior_use_unknown);
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
             origin.reply(database, answer).await;
@@ -1690,7 +1732,6 @@ impl JoinedRetries {
     async fn answer_joined_retries(database: &WriterCore, retries: Vec<Work>) {
         let current = database.current_receipts().await;
         for retry in retries {
-            use rtdb_tx::transact::RetryVerdict;
             let view = database.write_view();
             let scope = retry.origin.transaction().authority();
             // Joining reserves a turn, not an outcome. The committed row at the retry's anchor
@@ -1698,15 +1739,14 @@ impl JoinedRetries {
             let answer = async {
                 let current = current.as_ref().map_err(Clone::clone)?;
                 let verdict = view.retry_receipt(&retry.request, scope, None).await.map_err(Anomaly::with_prior_use_unknown)?;
-                let replayed = match verdict.map(|recorded| recorded.answer(current)).transpose()? {
-                    Some(RetryVerdict::Replay(found)) => found,
-                    Some(RetryVerdict::KeyConflict(found)) =>
+                let replayed = match verdict.map(|recorded| Answer::retried(recorded, current)).transpose()? {
+                    Some(Ok(found)) => found,
+                    Some(Err(found)) =>
                         return Err(view.retry_conflict(found, scope, &retry.request).await),
                     None => return Err(Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION,
                         "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
                 };
-                view.project_receipt(replayed, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
-                    .map_err(Anomaly::with_prior_use_unknown)
+                view.project_answer(replayed, scope).await.map_err(Anomaly::with_prior_use_unknown)
             }.await;
             if let Some(timing) = retry.timing { timing.report(database.options.monotonic.now()); }
             retry.origin.reply(database, answer).await;
@@ -1737,6 +1777,7 @@ async fn fail(
     for Staged { work, .. } in staged.drain(..) {
         joined.fail(work, withdrawn());
     }
+    joined.withdraw_held();
     if database.seat.phase.writer().is_some() {
         database.writes().recover_after_failure().await;
     } else if let Err(error) = database.refresh().await {
@@ -2040,7 +2081,7 @@ mod tests {
         assert!(matches!(second_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
         let authority = writer.authority().unwrap();
         let Staged { work, write } = staged.pop_front().unwrap();
-        let receipts = writer.writes().commit_one(authority, write).await.unwrap();
+        let receipts = writer.writes().commit_one(authority, write).await.unwrap().receipts();
         joined.answer(&writer, work, Ok(receipts.into_iter().next().unwrap())).await;
         let prefix = first_reply.await.unwrap().unwrap().0;
         while !side.is_empty() {
@@ -2054,7 +2095,7 @@ mod tests {
         assert_eq!(staged.len(), 1);
         let Staged { work, write } = staged.pop_front().unwrap();
         assert_eq!(write.at, Lsn(next.0 + 1));
-        let receipts = writer.writes().commit_one(authority, write).await.unwrap();
+        let receipts = writer.writes().commit_one(authority, write).await.unwrap().receipts();
         joined.answer(&writer, work, Ok(receipts.into_iter().next().unwrap())).await;
         let receipt = second_reply.await.unwrap().unwrap().0;
         assert_eq!(receipt.basis.position(), prefix.basis.position() + 1);
@@ -2136,7 +2177,7 @@ mod tests {
         assert_eq!(staged.len(), 3);
         assert_eq!(staged[2].work.key(), keys[0]);
         let (works, writes): (Vec<_>, Vec<_>) = staged.into_iter().map(|s| (s.work, s.write)).unzip();
-        let receipts = writer.writes().commit_group(authority, writes).await.unwrap();
+        let receipts = writer.writes().commit_group(authority, writes).await.unwrap().receipts();
         for (work, receipt) in works.into_iter().zip(receipts) {
             joined.answer(&writer, work, Ok(receipt)).await;
         }
@@ -2449,9 +2490,10 @@ mod tests {
         let left = stream.lsn(first.version()).unwrap();
         let right = stream.lsn(second.version()).unwrap();
         let answers = |rows| {
-            let mut slots = burst_receipts(&writer, (left.0, right.0), rows);
-            let pair = (slots.answer(&a.key), slots.answer(&b.key));
-            assert_eq!(slots.answer(&a.key), None);
+            let mut slots = Published::fixture((left.0, right.0), rows).slots(&writer);
+            let mut answer = |key| slots.answer(key).map(Answer::into_receipt);
+            let pair = (answer(&a.key), answer(&b.key));
+            assert_eq!(answer(&a.key), None);
             pair
         };
         assert_eq!(answers(vec![a.clone(), b.clone()]), (Some(a.clone()), Some(b.clone())));
@@ -2525,8 +2567,8 @@ mod tests {
         let mismatch = EpochMismatch::of_anomaly(&error).unwrap();
         assert!(mismatch.changed.catalog);
         let fresh = EpochExpectation::new(Some(mismatch.observed.catalog), None, vec![]).unwrap();
-        let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&fresh)).await.unwrap().receipt;
-        let replay = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&stale)).await.unwrap().receipt;
+        let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&fresh)).await.unwrap().into_receipt();
+        let replay = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&stale)).await.unwrap().into_receipt();
         assert_eq!(receipt.basis, replay.basis);
     }
 
@@ -2540,10 +2582,11 @@ mod tests {
         let (first, _) = work(put(1, 1, "same"), epoch, generation);
         let (other, _) = work(put(2, 1, "same"), epoch, generation);
         let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch },
-            rtdb_tx::adapter::FreshPremises { generation: Some(generation), epochs: None }).await.unwrap().receipt;
+            rtdb_tx::adapter::FreshPremises { generation: Some(generation), epochs: None }).await.unwrap().into_receipt();
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
-        assert_eq!(applied_receipt(&writer, &key.key, at, vec![receipt.clone()]).unwrap(), receipt);
+        let group = |rows| Published::fixture((at.0, at.0 + 1), rows);
+        assert_eq!(applied_receipt(&writer, &key.key, at, group(vec![receipt.clone()])).unwrap().into_receipt(), receipt);
         let database = writer.database_id();
         let at_version = |version| Receipt { basis: Basis::new(database, version), ..receipt.clone() };
         for (physical, offset, logical) in [(1, 2, 3), (5, -2, 3), (3 + (1 << 63), i64::MIN, 3)] {
@@ -2573,14 +2616,15 @@ mod tests {
         assert_eq!(high.answer(&key.key), None);
         assert_eq!(reply::unique(vec![at_version(u64::MAX)], database, 1, u64::MAX, &key.key), None);
         let foreign = Receipt { basis: Basis::new([0xff; 16], receipt.basis.position()), ..receipt.clone() };
-        assert_eq!(applied_receipt(&writer, &key.key, at, vec![foreign.clone(), receipt.clone()]).unwrap(), receipt);
+        assert_eq!(applied_receipt(&writer, &key.key, at, group(vec![foreign.clone(), receipt.clone()])).unwrap().into_receipt(), receipt);
         for refusal in [
-            applied_receipt(&writer, &key.key, at, vec![foreign]),
-            applied_receipt(&writer, &key.key, at, vec![receipt.clone(), receipt.clone()]),
-            applied_receipt(&writer, &key.key, at, vec![]),
-            applied_receipt(&writer, &key.key, Lsn(at.0 + 1), vec![receipt.clone()]),
-            applied_receipt(&writer, &other.key().key, at, vec![receipt.clone()]),
-            applied_receipt(&writer, &key.key, at, vec![Receipt { replayed: true, ..receipt }]),
+            applied_receipt(&writer, &key.key, at, group(vec![foreign])),
+            applied_receipt(&writer, &key.key, at, group(vec![receipt.clone(), receipt.clone()])),
+            applied_receipt(&writer, &key.key, at, group(vec![])),
+            applied_receipt(&writer, &key.key, Lsn(at.0 + 1), group(vec![receipt.clone()])),
+            applied_receipt(&writer, &key.key, at, Published::fixture((at.0 + 1, at.0 + 2), vec![receipt.clone()])),
+            applied_receipt(&writer, &other.key().key, at, group(vec![receipt.clone()])),
+            applied_receipt(&writer, &key.key, at, group(vec![Receipt { replayed: true, ..receipt }])),
         ] {
             let error = refusal.unwrap_err();
             assert_eq!(error.code, crate::errors::MISSING_RECEIPT);
@@ -2674,7 +2718,7 @@ mod tests {
         let pipeline = &writer.seat.phase.writer().unwrap().pipeline;
         let old_basis = pipeline.generation();
         let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises { generation: Some(old_basis), ..rtdb_tx::adapter::FreshPremises::NONE })
-            .await.unwrap().receipt;
+            .await.unwrap().into_receipt();
         let pipeline = &mut writer.seat.phase.writer_mut().unwrap().pipeline;
         pipeline.next_generation();
         let current_basis = pipeline.generation();
@@ -2750,12 +2794,71 @@ mod tests {
 
         let Staged { work, write } = staged.pop_front().unwrap();
         let authority = writer.authority().unwrap();
-        let receipts = writer.writes().commit_one(authority, write).await.unwrap();
+        let receipts = writer.writes().commit_one(authority, write).await.unwrap().receipts();
         let [applied]: [Receipt; 1] = receipts.try_into().unwrap();
         joined.answer(&writer, work, Ok(applied.clone())).await;
 
         assert_eq!(original_reply.await.unwrap().unwrap().0, applied);
         assert_eq!(retry_reply.await.unwrap().unwrap().0, Receipt { replayed: true, ..applied });
+    }
+
+    /// The second delta is refused because the first one took the last unit, and the first is only staged. Until the log
+    /// acknowledges the first, the refusal names a write that may never be stored.
+    #[tokio::test]
+    async fn a_refusal_judged_on_a_staged_write_waits_for_that_write() {
+        use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
+        use rtdb_typed::submit::{Evidence, FieldDelta, Mutation, Refusal};
+        for stored in [true, false] {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let mut writer = cell.writer(DATABASE, 1).await;
+            let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+            let id = writer.database_id();
+            let vis = rtdb_value::labels::DecisionVisibility::unrestricted();
+            for setup in [
+                typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
+                typed_submit(id, 2, vec![typed_put(b"p", b"hot", b"same", 1)], None),
+            ] {
+                writer.writes().adapter_submit(epoch, [4; 32], setup, vis.clone()).await.unwrap();
+            }
+            let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+            let take = |key| {
+                let delta = Mutation::Delta(FieldDelta {
+                    table: typed_items_table(), place: b"p".to_vec(), id: b"hot".to_vec(), column: "count".into(),
+                    delta: -1, min_bound: Some(0), max_bound: None,
+                });
+                work(GuardedWrite::adapter_admitted([4; 32], typed_submit(id, key, vec![delta], None), vis.clone()), epoch, basis)
+            };
+            let (first, first_reply) = take(3);
+            let (second, mut second_reply) = take(4);
+            let mut staged = VecDeque::new();
+            let mut joined = JoinedRetries::default();
+            stage_batch(&mut writer, &mut staged, &mut joined, vec![first, second], &mut SideRefresh::default()).await;
+            assert_eq!((staged.len(), joined.held.len()), (1, 1));
+            joined.release(&writer).await;
+            assert!(matches!(second_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+
+            let Staged { work, write } = staged.pop_front().unwrap();
+            if stored {
+                let authority = writer.authority().unwrap();
+                let receipts = writer.writes().commit_one(authority, write).await.unwrap().receipts();
+                let [applied]: [Receipt; 1] = receipts.try_into().unwrap();
+                joined.answer(&writer, work, Ok(applied.clone())).await;
+                joined.release(&writer).await;
+                assert_eq!(first_reply.await.unwrap().unwrap().0, applied);
+                let refused = second_reply.await.unwrap().unwrap().0;
+                assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 })));
+                assert_eq!(refused.basis, applied.basis);
+            } else {
+                joined.fail(work, withdrawn());
+                joined.withdraw_held();
+                for reply in [first_reply, second_reply] {
+                    let error = reply.await.unwrap().unwrap_err();
+                    assert!(error.is(&Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn)), "{error:?}");
+                }
+            }
+            assert!(joined.held.is_empty());
+        }
     }
 
     /// The group is stored before the successor claims the head, and the retry joins before the writer publishes it. The
@@ -2780,7 +2883,7 @@ mod tests {
 
             let Staged { work, write } = staged.pop_front().unwrap();
             let authority = writer.authority().unwrap();
-            let [applied]: [Receipt; 1] = writer.writes().commit_one(authority, write).await.unwrap().try_into().unwrap();
+            let [applied]: [Receipt; 1] = writer.writes().commit_one(authority, write).await.unwrap().receipts().try_into().unwrap();
             let _successor = if deposed { Some(cell.writer(DATABASE, 2).await) } else { None };
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             assert!(!writer.db_log.seat().unwrap().has_head_lease());

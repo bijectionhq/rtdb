@@ -51,6 +51,7 @@ mod evidence;
 mod frame_index;
 mod staged;
 pub use staged::StagedFrame;
+pub(crate) use staged::BoundRows;
 pub use cut::{BoundaryError, OwnTip, SegmentOpening, SegmentStart};
 use cut::{CutReplay, FrameSegment, Misplaced, OwnError};
 
@@ -1667,7 +1668,6 @@ impl Committed {
                 || self.stream.check_aligned(frame.at, version).is_err() || self.rooted(version)
                 || matches!(FrameSegment::of(log, frame.at), FrameSegment::First { boundary: Some(_) })
                 || frame.meta.staging_root() != staging
-                || !frame.batch.matches(&entry.sections)
                 || crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx).is_err()
             {
                 return Ok(None);
@@ -1675,6 +1675,7 @@ impl Committed {
             predecessor = Some(frame.write.tx_key());
             (head, epoch) = (frame.at, entry.epoch);
         }
+        let Some(rows) = staged::bound(frames, |frame| frame.batch.matches(&frame.entry.sections)) else { return Ok(None); };
 
         // One rollback point covers all charges, witnesses and transaction adoptions.
         let mut candidate = ApplyCandidate::new(self);
@@ -1691,7 +1692,7 @@ impl Committed {
                 witness_lo = Some(witness_lo.map_or(safe_lo, |prev| prev.max(safe_lo)));
             }
         }
-        let receipts = candidate.prefix.transactions.adopt_staged_group(frames, witness_lo)?;
+        let receipts = candidate.prefix.transactions.adopt_staged_group(frames, &rows, witness_lo)?;
         candidate.prefix.since_root.metadata = Some(last.batch.transaction().receipt().basis.version());
         candidate.previous = None;
         for frame in frames {

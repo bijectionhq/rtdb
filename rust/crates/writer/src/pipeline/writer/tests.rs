@@ -1515,7 +1515,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     let [blocked, sibling]: [_; 2] = decisions.try_into().ok().unwrap();
     assert!(matches!(blocked, decisions::GroupDecision::Decided(Err(error)) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED));
     let decisions::GroupDecision::Decided(Ok(Planned::Append(write))) = sibling else { panic!("the unrelated submission must append") };
-    let receipts = writer.writes().commit_one(authority, write).await.unwrap();
+    let receipts = writer.writes().commit_one(authority, write).await.unwrap().receipts();
     let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 }
@@ -1576,7 +1576,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let Staged { work, write, .. } = staged.pop_front().unwrap();
     let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
     let Appended { accepted, .. } = authority.append(vec![write]).await.ok().unwrap();
-    let receipts = writer.writes().publish_staged(authority.writer_epoch, accepted).await.unwrap();
+    let receipts = writer.writes().publish_staged(authority.writer_epoch, accepted).await.unwrap().receipts();
     let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
     joined.answer(&writer, work, Ok(receipt)).await;
 
@@ -1630,7 +1630,7 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
     let Appended { accepted, .. } = authority.append(vec![write]).await.ok().unwrap();
     let [receipt]: [Receipt; 1] = writer.writes().publish_staged(authority.writer_epoch, accepted)
-        .await.unwrap().try_into().unwrap();
+        .await.unwrap().receipts().try_into().unwrap();
     let raw = receipt.basis.position();
     joined.answer(&writer, work, Ok(receipt)).await;
     let projected = original_answer.await.unwrap().unwrap().basis.position();

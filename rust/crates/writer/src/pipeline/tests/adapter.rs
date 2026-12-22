@@ -4762,6 +4762,7 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
 
     let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, TransactionOrder::Local, &claims, Some(prefetched), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
         else { panic!("a generation below the floor was staged") };
+    let refused = refused.receipt();
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
         mutation: 0, protection: [7; 32], generation: 3, floor: GenerationFloor::AtLeast(5),
     })));
@@ -4856,6 +4857,7 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
 
     let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, TransactionOrder::Local, &claims, Some(late_reads), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
         else { panic!("the late put is answered refused, appending nothing") };
+    let refused = refused.receipt();
     assert_eq!(refused_erased(&refused).as_deref(), Some(UNIT), "{refused:?}");
     let crate::pipeline::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, TransactionOrder::Local, &claims, Some(unrelated_reads), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
         else { panic!("a put of an unrelated unit is unaffected by the erase staged since its snapshot") };
@@ -5856,7 +5858,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     assert_eq!(unported.code, crate::errors::FIRING_AUTHORITY);
 
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Live)));
-    let refused = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().receipt;
+    let refused = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
     assert!(refused.adapter.is_none(), "the frameless refusal records no adapter evidence");
     assert!(!refused.replayed);
@@ -5866,12 +5868,12 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     assert!(index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(armed.event_id)),
         "a non-keyed refusal leaves the wake pending");
 
-    let replayed = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().receipt;
+    let replayed = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     assert!(replayed.replayed, "an exact retry replays the recorded refusal and never gates again");
     assert_eq!(replayed.outcome, refused.outcome);
     assert_eq!(replayed.basis, refused.basis);
     let rewritten = admitted(submission(&cell, &writer, 93, vec![], vec![put_value(b"other", b"effect"), advance.clone()]));
-    let conflict = writer.apply_serial_transaction(&rewritten, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().receipt;
+    let conflict = writer.apply_serial_transaction(&rewritten, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))),
         "another body under the refused key conflicts: {conflict:?}");
 
@@ -5941,7 +5943,7 @@ async fn non_keyed_firing(erase_source: bool) {
     ]);
     assert!(matches!(submit(&mut writer, epoch, enroll).await.adapter, Some(Evidence::Applied { .. })));
     let source = admitted(submission(&cell, &writer, 96, vec![], vec![put_value(b"a", b"source")]));
-    let first = writer.apply_serial_transaction(&source, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().receipt.basis.version();
+    let first = writer.apply_serial_transaction(&source, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt().basis.version();
 
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
@@ -5963,7 +5965,7 @@ async fn non_keyed_firing(erase_source: bool) {
 
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Retire)));
     let revoked = admitted(submission(&cell, &writer, 98, vec![], vec![put_value(b"derived", b"effect"), advance.clone()]));
-    let refused = writer.apply_serial_transaction(&revoked, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().receipt;
+    let refused = writer.apply_serial_transaction(&revoked, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
 
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Live)));
@@ -5974,7 +5976,7 @@ async fn non_keyed_firing(erase_source: bool) {
         assert!(matches!(writer.apply_transaction(&erase).await.unwrap().outcome, Outcome::Then));
     }
     let live = admitted(submission(&cell, &writer, 99, vec![], vec![put_value(b"derived", b"effect"), advance]));
-    let applied = writer.apply_serial_transaction(&live, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().receipt;
+    let applied = writer.apply_serial_transaction(&live, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     if erase_source {
         assert!(matches!(&applied.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
         assert!(adapter_rows(&writer).await.is_empty());

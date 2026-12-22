@@ -161,7 +161,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && let Some\\(ticket\\)"
+        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(unsent\\) => \\{\\s*let receipt = unsent\\.answer\\(self\\)\\.await\\?;\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && let Some\\(ticket\\)"
       }
     },
     {

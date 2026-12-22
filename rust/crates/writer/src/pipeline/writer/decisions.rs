@@ -387,11 +387,11 @@ impl Writes<'_> {
         ).await?;
         let (key, _) = resolution.retry();
         match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
-            Planned::Answer(receipt) => self.database.answer_judged(receipt).await,
+            Planned::Answer(unsent) => unsent.answer(self.database).await.map(Answer::into_receipt),
             Planned::Append(write) => {
                 let position = write.at;
                 let receipts = self.commit_one(authority, write).await?;
-                submission::applied_receipt(self.database, &key.key, position, receipts)
+                submission::applied_receipt(self.database, &key.key, position, receipts).map(Answer::into_receipt)
             }
         }
     }
@@ -406,7 +406,7 @@ impl Writes<'_> {
         prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises<'_>,
     ) -> Result<Planned> {
         if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
-            return Ok(Planned::Answer(receipt));
+            return Ok(Planned::Answer(Unsent::Current(receipt)));
         }
         Box::pin(self.decide_fresh_gated(request, order, claims, prefetched, premises, None)).await
     }
@@ -584,7 +584,7 @@ impl Writes<'_> {
             None,
             Preparation::Pinned,
         ).await?.pinned()?.0 {
-            SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(receipt)),
+            SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(Unsent::Judged(receipt))),
             SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
             SpeculationDecision::Append(_) | SpeculationDecision::NeedReads(_) | SpeculationDecision::Publication(_) => {
                 Err(order_error("Validation produced a log decision"))
@@ -638,7 +638,7 @@ impl Writes<'_> {
             }
             let decision = async {
                 if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
-                    return Ok(Some(Planned::Answer(receipt)));
+                    return Ok(Some(Planned::Answer(Unsent::Current(receipt))));
                 }
                 closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
@@ -1242,7 +1242,7 @@ impl WriterCore {
     /// Applies a transaction inside an operation that already owns this database.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE).await.map(|resolved| resolved.receipt)
+        self.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE).await.map(SerialReceipt::into_receipt)
     }
 
     pub(in crate::pipeline) async fn apply_serial_transaction(
@@ -1265,8 +1265,8 @@ impl WriterCore {
         };
         if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
             let recorded = resolved.new_position.is_some() || resolved.receipt.replayed;
-            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await
-                .map_err(|error| if recorded { error.with_prior_use_unknown() } else { error })?.into_receipt();
+            resolved.receipt = self.write_view().project_answer(resolved.receipt, order.authority()).await
+                .map_err(|error| if recorded { error.with_prior_use_unknown() } else { error })?;
         }
         if !request.validates_only() && !resolved.receipt.replayed {
             self.require_live_seat().map_err(interrupted)?;
@@ -1284,7 +1284,7 @@ impl WriterCore {
     /// follows a missed lookup, so it needs evidence too.
     async fn retry_transaction(
         &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>, prepared: Option<&Prefetched>,
-    ) -> Result<Option<Receipt>> {
+    ) -> Result<Option<Answer>> {
         match self.retry_or_order(request, order, premises, prepared).await {
             Err(refused) if !request.validates_only() => Err(self.refused_after_miss(self.missed_prefix(), refused).await),
             retried => retried,
@@ -1294,8 +1294,7 @@ impl WriterCore {
     /// Compares the receipt at the durable owner before admitting a fresh order.
     async fn retry_or_order(
         &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>, prepared: Option<&Prefetched>,
-    ) -> Result<Option<Receipt>> {
-        use rtdb_tx::transact::RetryVerdict;
+    ) -> Result<Option<Answer>> {
         match order {
             TransactionOrder::Maintenance(permit) => {
                 permit.check(self, request)?;
@@ -1309,12 +1308,12 @@ impl WriterCore {
         }
         let view = self.write_view();
         let verdict = match view.retry_receipt(request, order.authority(), prepared).await? {
-            Some(recorded) => Some(recorded.answer(&self.current_receipts().await?)?),
+            Some(recorded) => Some(Answer::retried(recorded, &self.current_receipts().await?)?),
             None => None,
         };
         match verdict {
-            Some(RetryVerdict::Replay(receipt)) => Ok(Some(receipt)),
-            Some(RetryVerdict::KeyConflict(receipt)) => Err(Box::pin(view.retry_conflict(receipt, order.authority(), request)).await),
+            Some(Ok(receipt)) => Ok(Some(receipt)),
+            Some(Err(receipt)) => Err(Box::pin(view.retry_conflict(receipt, order.authority(), request)).await),
             None => {
                 self.require_unfenced(request)?;
                 self.require_fresh_transaction_order(request, order).await?;
@@ -1331,9 +1330,14 @@ impl WriterCore {
     /// Under a held head lease the evidence costs no round. A guard-only request records nothing, so no earlier send of it
     /// can have been applied.
     pub(super) async fn answer_decided(&self, request: &GuardedWrite, decided: Result<Planned>) -> Result<Planned> {
-        if request.validates_only() { return decided; }
+        if request.validates_only() {
+            return decided.map(|planned| match planned {
+                Planned::Answer(Unsent::Judged(receipt)) => Planned::Answer(Unsent::Waiting(receipt)),
+                planned => planned,
+            });
+        }
         match decided {
-            Ok(Planned::Answer(receipt)) if !receipt.replayed => self.answer_judged(receipt).await.map(Planned::Answer),
+            Ok(Planned::Answer(unsent)) => unsent.opened(self).await.map(Planned::Answer),
             Err(refused) => Err(self.refused_after_miss(self.missed_prefix(), refused).await),
             decided => decided,
         }
@@ -1467,7 +1471,7 @@ impl WriterCore {
                 self.erasure_work().refresh_ledgers_now().await?;
                 // The re-decision is a new attempt: it dedupes and gates again, and never reuses a verdict.
                 match self.retry_transaction(request, order, premises, None).await? {
-                    Some(receipt) => Ok(Planned::Answer(receipt)),
+                    Some(receipt) => Ok(Planned::Answer(Unsent::Current(receipt))),
                     None => {
                         let regated = self.gate_firing(request).await?;
                         let firing = match &regated {
@@ -1482,7 +1486,11 @@ impl WriterCore {
         };
         let planned = self.answer_decided(request, decided).await?;
         let planned = match planned {
-            Planned::Answer(receipt) if receipt.replayed => return self.finish_transaction_replay(receipt).await,
+            Planned::Answer(unsent) => {
+                let receipt = unsent.answer(self).await?;
+                if receipt.replayed { return self.finish_transaction_replay(receipt).await; }
+                Planned::Answer(Unsent::Current(receipt))
+            }
             planned => planned,
         };
         if let Err(error) = self.require_fresh_transaction_order(request, order).await {
@@ -1497,7 +1505,8 @@ impl WriterCore {
             self.forks().refuse_pin_request(request.key.as_bytes()).await?;
         }
         let write = match planned {
-            Planned::Answer(receipt) => {
+            Planned::Answer(unsent) => {
+                let receipt = unsent.answer(self).await?;
                 if matches!(&receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(
                     rtdb_typed::submit::Refusal::DescendantBindingUnread { .. },
                 ))) {
@@ -1559,7 +1568,7 @@ impl WriterCore {
         Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
     }
 
-    async fn finish_transaction_replay(&mut self, receipt: Receipt) -> Result<SerialReceipt> {
+    async fn finish_transaction_replay(&mut self, receipt: Answer) -> Result<SerialReceipt> {
         if receipt.erasure.is_some() {
             self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
             self.erasure().require_acknowledgeable(receipt.basis.position()).await.map_err(Anomaly::with_prior_use_unknown)?;
@@ -1569,8 +1578,12 @@ impl WriterCore {
 }
 
 pub(in crate::pipeline) struct SerialReceipt {
-    pub(in crate::pipeline) receipt: Receipt,
+    pub(super) receipt: Answer,
     pub(super) new_position: Option<u64>,
+}
+
+impl SerialReceipt {
+    pub(in crate::pipeline) fn into_receipt(self) -> Receipt { self.receipt.into_receipt() }
 }
 
 #[cfg(test)]
@@ -2009,7 +2022,8 @@ pub(super) mod tests {
         assert_ne!(before.durable.cut(), database.durable_transactions().cut());
         database.seat.phase.begin_parking().unwrap();
         let planned = database.writes().decide_one(&request, TransactionOrder::Local, &claims, Some(before), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
-        let Planned::Answer(receipt) = planned else { panic!("a durable retry cannot append") };
+        let Planned::Answer(unsent) = planned else { panic!("a durable retry cannot append") };
+        let receipt = unsent.receipt();
         assert!(receipt.replayed);
         assert_eq!(receipt.basis, committed.basis);
     }

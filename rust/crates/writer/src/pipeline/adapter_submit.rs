@@ -120,7 +120,7 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_fence_actor(fence_actor);
         self.database.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE)
-            .await.map(|resolved| resolved.receipt)
+            .await.map(|resolved| resolved.into_receipt())
     }
 }
 

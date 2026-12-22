@@ -336,7 +336,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
             writes.push(write);
         }
         let authority = writer.authority().unwrap();
-        writer.writes().commit_group(authority, writes).await.unwrap()
+        writer.writes().commit_group(authority, writes).await.unwrap().receipts()
     }
     let receipts = pair(&cell, &mut first, &authorization, 4).await;
     assert_eq!(receipts.len(), 2);

@@ -234,7 +234,7 @@ For a fresh decision `admit` or `admit_prepared` reserves unpublished room and `
 The original decision records its admission sample separately from its assigned time.
 `Prepared::acknowledge` checks packet coverage and settlement before `LoggedGroup::confirm` binds the FIFO interval.
 `publish_staged_with_evidence` checks the sending writer allocation and settlement again across apply.
-`applied_receipt` matches the original database, key and mapped position before scope projection.
+`applied_receipt` matches the original database, key and mapped position, and `Answer::acknowledged` requires that position inside the released group, before scope projection.
 The ordered predecessor and staged transaction carry namespace and intent, which a receipt key alone cannot reconstruct.
 Serial transactions, family resolutions and router decisions use the same test across the receipts of their single append.
 Only one original may match.

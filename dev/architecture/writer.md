@@ -124,7 +124,7 @@ The receipt row holds the write admission its decision committed in its `admissi
 The installed frame interpreter checks the receipt clock on the same verified opening that supplies its Home version.
 A retained fingerprint can still distinguish a retry after the body is trimmed, but a keyless opening alone cannot reproduce a client tag or establish caller delivery.
 The independent positions survive overlap, a reload returning no fresh answers, and receiver loss.
-`burst_receipts` requires strictly increasing original positions inside this interval before fanout, then advances the receipt cursor only on a match.
+`Published::slots` requires strictly increasing original positions inside this interval before fanout, then advances the receipt cursor only on a match.
 For positions A and B with only B returned, A stays uncertain and B can answer its own waiter.
 A repeated B invalidates the projection before either answer is delivered.
 Control-only appends use the separate non-burst path and need no transaction callback.

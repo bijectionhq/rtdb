@@ -1,12 +1,14 @@
 //! The publication order of one acknowledged group. The sending seat owns the group, its prefix installs, the writer that
 //! admitted it is still the writer, the packs its commit makes due are decided and their evidence is kept, the seat still
-//! owns it, and only then is the group acknowledged. Each stage is a token only this module constructs, and each
+//! owns it, and only then is the group acknowledged. The first stage starts from [`Settled`], which only the log's
+//! acknowledgement of the group forms, and the last one, [`Released`], is what an applied answer needs. Each stage is a token only this module constructs, and each
 //! transition consumes the token before it, so the type checker carries the order through the asynchronous publish path
 //! and Verus checks every transition.
 
 #![allow(unexpected_cfgs)]
 
 use super::{FullEvidence, RolledEvidence, packs_due};
+use crate::acknowledged::Settled;
 #[cfg(verus_keep_ghost)]
 use super::obligations;
 #[cfg(verus_keep_ghost)]
@@ -29,6 +31,11 @@ pub(crate) struct Kept { through: u64, epoch: u64 }
 
 /// The kept group's sending seat owns it again: only this stage may be acknowledged.
 pub(crate) struct Confirmed { through: u64, epoch: u64 }
+
+/// The confirmed group whose end is the writer's acknowledged end: its own receipts may be answered. The interval is
+/// the positions after `before` through `through`.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub(crate) struct Released { before: u64, through: u64 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -57,15 +64,22 @@ verus! {
     impl Confirmed {
         pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
     }
+
+    impl Released {
+        /// The position before the group's first entry, and its last entry's position.
+        pub(crate) closed spec fn positions(&self) -> (u64, u64) { (self.before, self.through) }
+    }
 }
 
-/// The sending seat owns the group exactly when it is the writer that sent it and still holds its packets settled.
+/// The sending seat owns the acknowledged group exactly when it is the writer that sent it and still holds its packets
+/// settled.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.is_some() == (same_writer && settled),
-        out matches Some(owned) ==> owned.group() == (through, epoch),
+        out matches Some(owned) ==> owned.group() == (group.group().1, group.group().2),
 ))]
-pub(crate) fn owned(through: u64, epoch: u64, same_writer: bool, settled: bool) -> Option<Owned> {
+pub(crate) fn owned(group: &Settled, same_writer: bool, settled: bool) -> Option<Owned> {
+    let (through, epoch) = (group.through(), group.epoch());
     if same_writer && settled { Some(Owned { through, epoch }) } else { None }
 }
 
@@ -179,4 +193,35 @@ impl Confirmed {
             _ => None,
         }
     }
+
+    /// Releases the group's own receipts once `acknowledged`, the serving writer's acknowledged end, is the group's own
+    /// end. `group` supplies the first position, which the stages do not carry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.is_some() == (self.group() == (group.group().1, group.group().2) && acknowledged == self.group().0),
+            out matches Some(released) ==> released.positions() == (group.group().0, group.group().1),
+    ))]
+    pub(crate) fn released(self, group: &Settled, acknowledged: u64) -> Option<Released> {
+        if group.through() == self.through && group.epoch() == self.epoch && acknowledged == self.through {
+            Some(Released { before: group.before(), through: self.through })
+        } else {
+            None
+        }
+    }
+}
+
+impl Released {
+    /// Whether `position` is one of the released group's own entries.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (self.positions().0 < position <= self.positions().1),
+    ))]
+    pub(crate) fn holds(&self, position: u64) -> bool { self.before < position && position <= self.through }
+
+    /// The group's first and last position. Only positions the group holds are answered through it, so an interval
+    /// that is empty, which no acknowledged group has, answers nothing.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures self.positions().0 < self.positions().1 ==>
+            out == ((self.positions().0 + 1) as u64, self.positions().1),
+    ))]
+    pub(crate) fn interval(&self) -> (u64, u64) { (self.before.saturating_add(1), self.through) }
 }

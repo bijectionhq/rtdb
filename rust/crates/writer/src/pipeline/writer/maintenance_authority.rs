@@ -38,7 +38,7 @@ impl MaintenancePermit {
     pub(super) async fn execute(self, writer: &mut WriterCore) -> Result<Receipt> {
         self.check(writer, &self.request)?;
         writer.apply_serial_transaction(&self.request, TransactionOrder::Maintenance(&self), rtdb_tx::adapter::FreshPremises::NONE).await
-            .map(|resolved| resolved.receipt)
+            .map(|resolved| resolved.into_receipt())
     }
 }
 

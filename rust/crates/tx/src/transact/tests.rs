@@ -1386,6 +1386,12 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     assert_eq!(staged.transactions.cut(), before);
     assert!(entry.sections == sections);
 
+    // The acknowledged entry is not the one this decision emitted, so the decision's rows are not installed for it.
+    let mut other = beacon(boundary(2)?);
+    let foreign = StagedFrame { at: Lsn(3), entry: &mut other, charge: 0, batch: &batch, write: &write, meta: &meta };
+    assert!(staged.apply_staged_group(&log, &mut [foreign])?.is_none());
+    assert_eq!(staged.transactions.cut(), before);
+
     let frame = StagedFrame { at: Lsn(3), entry: &mut entry, charge: 0, batch: &batch, write: &write, meta: &meta };
     assert!(staged.apply_staged_group(&log, &mut [frame])?.is_some());
     assert_eq!(staged.transactions.cut(), cut);

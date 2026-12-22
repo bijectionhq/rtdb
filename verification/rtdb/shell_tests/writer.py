@@ -552,8 +552,8 @@ class WriterShellTests(ShellCase):
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
-        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
-        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(receipt)));\n                }\n"
+        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(Unsent::Current(receipt)));\n        }\n"
+        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(Unsent::Current(receipt))));\n                }\n"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
              "(delay != 0)", "(delay == 0)"),
@@ -1140,7 +1140,8 @@ class WriterShellTests(ShellCase):
             ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
              "frames.iter().map(|frame| frame.charge), append", "frames.iter().map(|_| 0), append"),
             ("sealed chunks carry each write with its stored charge and identity in submission order",
-             "Frame::new(frame.write, &frame.record.bytes, frame.digest)", "Frame::new(frame.write, &[], frame.digest)"),
+             "Frame::new(frame.write, &frame.record.bytes, frame.digest, frame.record.plain_commit)",
+             "Frame::new(frame.write, &[], frame.digest, frame.record.plain_commit)"),
             ("the staged transaction binds its scoped waiter before application",
              "source: tx.receipt(),", "source: &Receipt { replayed: false, ..tx.receipt().clone() },"),
             ("the ordering authority names the queue's receipt namespace",
@@ -1156,7 +1157,7 @@ class WriterShellTests(ShellCase):
             ("the staged transaction binds its scoped waiter before application",
              "&waiter.request, waiter.origin.receipt_namespace()", "&waiter.request, None"),
             ("the staged transaction binds its scoped waiter before application",
-             "AppliedGroup::new(receipts, interval, full_evidence)", "AppliedGroup::new(receipts, (interval.1, interval.1), full_evidence)"),
+             "AppliedGroup::new(receipts, full_evidence)", "AppliedGroup::new(receipts, None)"),
             ("the logged handoff returns every waiter unless the acknowledged interval matches",
              "accepted.confirms(writer_epoch, through, waiters.len())", "true"),
             ("the waiter count is checked against the issued epoch and exact end",
@@ -1291,8 +1292,8 @@ class WriterShellTests(ShellCase):
             ("the sending seat admits the verified head before acknowledgement",
              "seat.settle_prepared(&packets, &self.records, self.witness_ceiling)", "Ok(self.records.last().unwrap().0)"),
             ("the sending seat admits the verified head before acknowledgement",
-             "super::submitted::bind_settled(cut, head, frames, tail)",
-             "super::submitted::bind_settled(cut, through, frames, tail)"),
+             "cut, head, frames, tail, records.as_slice(),",
+             "cut, through, frames, tail, records.as_slice(),"),
             ("the placed append updates the witness at the acknowledged end and checks that end",
              "PacketSettlement::settled_end(packets, records, ceiling)", "packets.last().map(PacketSettlement::end)"),
             ("the placed append updates the witness at the acknowledged end and checks that end",
@@ -1391,19 +1392,22 @@ class WriterShellTests(ShellCase):
     def test_group_reply_requires_the_original_occurrence(self):
         law = "fresh replies require the original database key and mapped waiter position"
         for original, mutant in (
-            ("receipts, database.database_id(), database.state().stream.offset, position.0, key,",
-             "receipts.clone(), database.database_id(), database.state().stream.offset, position.0, &receipts[0].key,"),
-            ("VecDeque::from(receipts), first, end,\n        database.database_id(), database.state().stream.offset,",
-             "VecDeque::from(receipts), first, end,\n        database.database_id(), 0,"),
-            ("database.database_id(), database.state().stream.offset, position.0",
-             "database.database_id(), 0, position.0"),
-            ("database.state().stream.offset, position.0", "database.state().stream.offset, 1"),
-            ("receipts, database.database_id(), database.state().stream.offset",
-             "receipts, [0; 16], database.state().stream.offset"),
-            ("VecDeque::from(receipts), first, end", "VecDeque::from(receipts), end, end"),
+            ("receipts.only(database, key, position)", "receipts.only(database, key, Lsn(1))"),
             ("for work in waiters {\n            let key = work.key();\n            let result = answers.answer(&key.key)",
              "for work in waiters.into_iter().skip(1) {\n            let key = work.key();\n            let result = answers.answer(&key.key)"),
             ("answers.answer(&key.key)", "answers.answer(&key.key).and(None)"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+        law = "an applied answer is an original receipt of this database at an entry of the released group"
+        for original, mutant in (
+            ("reply::unique(self.receipts, id, offset, position.0, key)?",
+             "self.receipts.into_iter().next()?"),
+            ("reply::unique(self.receipts, id, offset, position.0, key)?",
+             "reply::unique(self.receipts, id, 0, position.0, key)?"),
+            ("sparse::slots(VecDeque::from(self.receipts), first, end, id, offset)",
+             "sparse::slots(VecDeque::from(self.receipts), end, end, id, offset)"),
+            ("sparse::slots(VecDeque::from(self.receipts), first, end, id, offset)",
+             "sparse::slots(VecDeque::from(self.receipts), first, end, [0; 16], offset)"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
@@ -2160,7 +2164,7 @@ class WriterShellTests(ShellCase):
              "let due = authorized.due(before, segment_base);",
              ("let due = authorized.due(segment_base, segment_base);", "let due = authorized.due(before, 0);")),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
-             "let before = batch.before();", ("let before = cut.through;",)),
+             "let before = group.before();", ("let before = group.through();",)),
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
 
@@ -2214,7 +2218,7 @@ class WriterShellTests(ShellCase):
              "    let mut works = queued.into_iter();\n    for decision in decisions {",
              "    let mut works = queued.into_iter();\n    for decision in decisions.into_iter().rev() {"),
             ("only a retained receipt miss requires the fresh transaction order (F1)",
-             "recorded.answer(&self.current_receipts().await?)", "recorded.unchecked()"),
+             "Answer::retried(recorded, &self.current_receipts().await?)", "recorded.unchecked()"),
             ("only a retained receipt miss requires the fresh transaction order (F1)",
              "None => {\n                self.require_unfenced(request)?;\n                self.require_fresh_transaction_order(request, order).await?;\n                self.require_fresh_premises(premises)?;\n                Ok(None)",
              "None => {\n                Ok(None)"),

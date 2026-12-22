@@ -1,7 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
-use super::stages::{binding, publish_order};
+use super::stages::{Published, binding, publish_order};
 use crate::acknowledged::Frame;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
@@ -87,7 +87,7 @@ impl Accepted {
 
     #[cfg(test)]
     pub(super) fn for_stage(seat: &rtdb_log::segment_log::SeatedLog, writes: Vec<Append>, epoch: u64, through: u64) -> Self {
-        let frames = writes.into_iter().map(|write| Frame::new(write, &[0; 64], [1; 32])).collect();
+        let frames = writes.into_iter().map(|write| Frame::new(write, &[0; 64], [1; 32], [2; 32])).collect();
         let cut = acknowledged::Cut { log_number: 1, epoch, through };
         Self {
             batch: acknowledged::bind(cut, through, frames, [7; 32], Append::stamp).expect("valid acknowledged cut"),
@@ -407,7 +407,7 @@ impl Authority {
                 restore_opening = Some(opening);
             }
             let at = frame.write.at;
-            frames.push(Frame::new(frame.write, &frame.record.bytes, frame.digest));
+            frames.push(Frame::new(frame.write, &frame.record.bytes, frame.digest, frame.record.plain_commit));
             records.push((at, frame.record));
         }
         let lower = self.witnessed_lower();
@@ -676,7 +676,9 @@ impl Prepared {
         let head = seat.settle_prepared(&packets, &self.records, self.witness_ceiling)
             .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
         let Self { cut, frames, tail, restore_opening, records, .. } = self;
-        let batch = super::submitted::bind_settled(cut, head, frames, tail).ok_or_else(|| {
+        let batch = super::submitted::bind_settled(
+            cut, head, frames, tail, records.as_slice(), |(at, record)| (at.0, record.plain_commit),
+        ).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledgment does not match the prepared writer interval")))
         })?;
         let accepted = Accepted { batch, writer: Arc::clone(&seat.writer), packets, records };
@@ -722,7 +724,7 @@ impl AppendFailed {
     pub(super) fn into_error(self) -> AttemptError {
         match self {
             Self::Definite { error, .. } => error,
-            Self::Unknown(error) => error,
+            Self::Unknown(error) => error.unresolved(),
         }
     }
 }
@@ -776,14 +778,14 @@ impl Writes<'_> {
         &mut self,
         writer_epoch: AppendAuthority,
         accepted: Accepted,
-    ) -> Result<Vec<Receipt>> {
+    ) -> Result<Published> {
         self.publish_staged_with_evidence(writer_epoch, accepted, false)
             .await
             .map(|(receipts, _)| receipts)
     }
 
     /// Applies one quorum-confirmed [`LoggedGroup`] into the committed prefix and returns its
-    /// [`AppliedGroup`] (receipts, log positions, and any deferred full-pack archive work) alongside
+    /// [`AppliedGroup`] (its receipts with their release, and any deferred full-pack archive work) alongside
     /// the waiting callers so errors never drop callers unsettled.
     pub(super) async fn publish_staged_burst(
         &mut self,
@@ -797,9 +799,8 @@ impl Writes<'_> {
         }) {
             return Err((waiters, missing_receipt()));
         }
-        let interval = accepted.batch.interval();
         match self.publish_staged_with_evidence(writer_epoch, accepted, true).await {
-            Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, interval, full_evidence))),
+            Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, full_evidence))),
             Err(error) => Err((waiters, error)),
         }
     }
@@ -809,7 +810,7 @@ impl Writes<'_> {
         writer_epoch: AppendAuthority,
         accepted: Accepted,
         defer_full_evidence: bool,
-    ) -> Result<(Vec<Receipt>, Option<super::super::cut_evidence::FullEvidenceWork>)> {
+    ) -> Result<(Published, Option<super::super::cut_evidence::FullEvidenceWork>)> {
         let clock = tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG)
             .then(|| Arc::clone(&self.database.options.monotonic));
         let now = || clock.as_ref().map(|clock| clock.now());
@@ -817,14 +818,14 @@ impl Writes<'_> {
         self.database.require_quarantine_clear().await?;
         self.database.require_live_append(writer_epoch)?;
         let Accepted { batch, writer: sending, packets, records } = accepted;
-        let before = batch.before();
+        let group = batch.settled();
+        let before = group.before();
         let (cut, mut frames, tail) = batch.into_parts();
-        let group = (cut.through, writer_epoch.epoch.0);
         // Each call takes a fresh ownership token of this group; the publication stages consume them in order.
         let still_owned = |database: &WriterCore| -> Result<publish_order::Owned> {
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
             let owned = publish_order::owned(
-                group.0, group.1, Arc::ptr_eq(&sending, &seat.writer), seat.require_settlement(&packets).is_ok(),
+                &group, Arc::ptr_eq(&sending, &seat.writer), seat.require_settlement(&packets).is_ok(),
             ).ok_or_else(no_writer)?;
             database.require_live_seat()?;
             Ok(owned)
@@ -984,7 +985,7 @@ impl Writes<'_> {
             let folded = state.capture_basis(state.transactions.head().clone())?;
             Publication::Anchored { anchors, folded }
         };
-        let receipts = self.acknowledge_publication(confirmed, publication)?;
+        let receipts = self.acknowledge_publication(confirmed, &group, publication)?;
         if let (Some(start), Some(apply), Some(install), Some(keep), Some(ack), Some(end)) =
             (started, applying, installing, evidence, acknowledging, now())
         {
@@ -1006,8 +1007,8 @@ impl Writes<'_> {
     /// Any failed installation may have folded only a prefix of its anchors.
     /// Keep the committed prefix and remove the speculative writer as a unit.
     fn acknowledge_publication(
-        &mut self, confirmed: publish_order::Confirmed, publication: Publication,
-    ) -> Result<Vec<Receipt>> {
+        &mut self, confirmed: publish_order::Confirmed, group: &acknowledged::Settled, publication: Publication,
+    ) -> Result<Published> {
         let stream = self.database.state().stream;
         let runtime = self.database.options.monotonic.as_ref();
         let writer = self.database.seat.phase.serving_mut().ok_or_else(no_writer)?;
@@ -1023,14 +1024,15 @@ impl Writes<'_> {
         };
         writer.acknowledged = through;
         if !receipts.is_empty() { writer.idle_since = runtime.now(); }
-        Ok(receipts)
+        let released = confirmed.released(group, writer.acknowledged.0).ok_or_else(no_writer)?;
+        Ok(Published::new(released, receipts))
     }
 
     pub(in crate::pipeline) async fn commit_one(
         &mut self,
         writer_epoch: AppendAuthority,
         mut write: Append,
-    ) -> Result<Vec<Receipt>> {
+    ) -> Result<Published> {
         Box::pin(async move {
         write.materialize_entry()?;
         if let Err(error) = self.database.settle_erased_staging(writer_epoch, &mut write).await {
@@ -1049,7 +1051,7 @@ impl Writes<'_> {
     }
 
     /// Appends one ordered group of control records and applies it on read-back.
-    pub(in crate::pipeline) async fn commit_group(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Vec<Receipt>> {
+    pub(in crate::pipeline) async fn commit_group(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Published> {
         Box::pin(async move {
         for write in &writes {
             self.database.write_view().require_append_admitted(&write.entry)?;

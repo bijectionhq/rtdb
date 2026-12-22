@@ -1,10 +1,12 @@
 //! Settles interrupted appends and restores the writer from its fenced durable prefix.
 
 mod cursor;
+mod failure;
 
 use super::*;
 use super::super::quarantine::WriterEquivocation;
 use super::super::seat::{RecoveryCause, WriterMode};
+use failure::AttemptFailureKind;
 
 /// A durable decision can reserve a slot beyond the last log frame.
 pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Result<(Version, Lsn)> {
@@ -14,19 +16,6 @@ pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Vers
         .ok_or_else(rtdb_log::segment_log::log_exhausted)?;
     stream.version(Lsn(next))?;
     Ok((Version(decided), Lsn(next)))
-}
-
-/// Pure classification of an [`AttemptError`] before inspecting the mapped anomaly or seat stand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AttemptFailureKind {
-    Unsent,
-    /// Nothing of the batch was appended, and the segment takes no later append: the writer rolls.
-    Expired,
-    DefiniteSegmentLog,
-    Indefinite,
-    /// The batch was sent and the log may hold it ([`AttemptError::MayHold`]): never definite, never reset locally,
-    /// always answered as an unknown outcome whatever the log's diagnostic.
-    MayHold,
 }
 
 impl AttemptFailureKind {
@@ -47,10 +36,6 @@ impl AttemptFailureKind {
             AttemptError::SegmentLog(_) | AttemptError::Local(_) => Self::Indefinite,
             AttemptError::MayHold(_) => Self::MayHold,
         }
-    }
-
-    fn is_definite(self) -> bool {
-        !matches!(self, Self::Indefinite | Self::MayHold)
     }
 
     fn recovery_cause(self) -> RecoveryCause {
@@ -116,7 +101,7 @@ impl FailureDisposition {
         Self {
             kind,
             note_flush_pressure,
-            wrap_interrupted: failure == AttemptFailureKind::MayHold || !(flush_pressure || definite),
+            wrap_interrupted: failure.answers_unknown(),
         }
     }
 
@@ -793,10 +778,8 @@ mod tests {
                         assert_eq!(d.kind, RecoveryDispositionKind::Recover(failure.recovery_cause()));
                     }
 
-                    // Interrupted wrapping: a batch the log may hold always wraps; other indefinite non-flush-pressure
-                    // errors wrap as interrupted.
-                    let expected_wrap = failure == AttemptFailureKind::MayHold
-                        || !failure.is_definite() && anomaly_kind != &Kind::Busy(BusyKind::FlushPressure);
+                    // Interrupted wrapping: a batch the log may hold always wraps, whatever refusal the error names.
+                    let expected_wrap = matches!(failure, AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold);
                     assert_eq!(d.wrap_interrupted, expected_wrap);
 
                     // Mode after resume fallback.
@@ -1091,7 +1074,7 @@ mod tests {
             let first = [put(1, 1, "one"), put(2, 2, "two"), put(3, 3, "three")];
             let second = [put(4, 4, "four"), put(5, 5, "five"), put(6, 6, "six")];
             let writes = decide(&mut db_a, &first).await;
-            let receipts = db_a.writes().commit_group(epoch_a, writes).await.unwrap();
+            let receipts = db_a.writes().commit_group(epoch_a, writes).await.unwrap().receipts();
             let two = receipts[1].basis.position();
             let writes = decide(&mut db_a, &second).await;
             let start = writes[0].at;

@@ -1,6 +1,7 @@
 //! The writer queue pairs each staged decision with its waiting caller.
 //! Log confirmation binds that prefix to the interval released for Apply.
 
+pub(super) mod answer;
 pub(super) mod binding;
 pub(super) mod publish_order;
 pub(super) mod queue;
@@ -8,6 +9,9 @@ pub(super) mod reply;
 pub(super) mod sparse;
 
 use super::*;
+use answer::{AcknowledgedEnd, Answer};
+use publish_order::Released;
+use rtdb_value::retry_identity::RetryIdentity;
 use crate::pipeline::cut_evidence::{FullEvidence, RolledEvidence, packs_due};
 #[cfg(verus_keep_ghost)]
 use crate::pipeline::cut_evidence::obligations;
@@ -42,27 +46,134 @@ impl LoggedGroup {
     }
 }
 
+/// The receipts one publication installed, with the group they may be answered through. Only
+/// `Writes::acknowledge_publication` makes one, after the writer's acknowledged end reached the group's own end.
+#[derive(Debug)]
+pub(in crate::pipeline) struct Published {
+    released: Released,
+    receipts: Vec<Receipt>,
+}
+
+impl Published {
+    pub(super) fn new(released: Released, receipts: Vec<Receipt>) -> Self { Self { released, receipts } }
+
+    /// The answer of the one write a serial append carried: the only original receipt under `key` at `position`.
+    pub(super) fn only(self, database: &WriterCore, key: &RetryIdentity, position: Lsn) -> Option<Answer> {
+        let (id, offset) = (database.database_id(), database.state().stream.offset);
+        let receipt = reply::unique(self.receipts, id, offset, position.0, key)?;
+        Answer::acknowledged(&self.released, receipt, id, offset)
+    }
+
+    /// A recovered prefix or reload may leave holes in the fresh answers.
+    /// Validate the entire ordered projection before giving any caller credit.
+    /// A later receipt stays pending until its own physical position is visited.
+    pub(super) fn slots(self, database: &WriterCore) -> BurstAnswers {
+        let (id, offset) = (database.database_id(), database.state().stream.offset);
+        let (first, end) = self.released.interval();
+        BurstAnswers {
+            slots: sparse::slots(VecDeque::from(self.receipts), first, end, id, offset),
+            released: self.released, database: id, offset,
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::pipeline) fn receipts(self) -> Vec<Receipt> { self.receipts }
+
+    /// Receipts of the entries `first..=through`, as if a group of them had been published.
+    #[cfg(test)]
+    pub(super) fn fixture((first, through): (u64, u64), receipts: Vec<Receipt>) -> Self {
+        let frames = (first..=through)
+            .map(|at| crate::acknowledged::Frame::new(at, &[0], [1; 32], [2; 32])).collect();
+        let cut = crate::acknowledged::Cut { log_number: 1, epoch: 5, through };
+        let settled = crate::acknowledged::bind(cut, through, frames, [7; 32], |at| (*at, 5)).expect("a contiguous group").settled();
+        let owned = || publish_order::owned(&settled, true, true).expect("an owned group");
+        let kept = owned().installed().authorized(Some(5)).expect("the group's writer")
+            .due(through, 0).kept(None, None).expect("no pack is due");
+        let released = kept.confirmed(owned()).and_then(|confirmed| confirmed.released(&settled, through));
+        Self { released: released.expect("a released group"), receipts }
+    }
+}
+
+/// The answers of one published group, one slot per waiter in position order.
+pub(super) struct BurstAnswers {
+    released: Released,
+    slots: sparse::Slots,
+    database: [u8; 16],
+    offset: i64,
+}
+
+impl BurstAnswers {
+    pub(super) fn answer(&mut self, key: &RetryIdentity) -> Option<Answer> {
+        let receipt = self.slots.answer(key)?;
+        Answer::acknowledged(&self.released, receipt, self.database, self.offset)
+    }
+}
+
+/// What a decision answers when it appends nothing.
+pub(in crate::pipeline) enum Unsent {
+    /// Already an answer: a stored receipt read with its evidence, or a decision whose prefix is acknowledged.
+    Current(Answer),
+    /// What the judge gave at its decision head: a refusal, a validation or a stored receipt it found.
+    Judged(Receipt),
+    /// A refusal opened with the evidence that its key is absent, or a validation, which records nothing and owes none.
+    /// It waits only for the version it was judged at.
+    Waiting(Receipt),
+}
+
+impl Unsent {
+    /// Whether this was judged at a version above the writer's acknowledged end. A stored receipt never waits.
+    pub(super) fn awaits(&self, database: &WriterCore) -> bool {
+        match self {
+            Self::Judged(receipt) | Self::Waiting(receipt) if !receipt.replayed =>
+                AcknowledgedEnd::of(database).is_ok_and(|end| !end.reaches(receipt.basis.position())),
+            Self::Current(_) | Self::Judged(_) | Self::Waiting(_) => false,
+        }
+    }
+
+    /// Takes the evidence a judged receipt needs, at its decision and not later: the writer applies nothing in between.
+    pub(super) async fn opened(self, database: &WriterCore) -> Result<Self> {
+        match self {
+            Self::Judged(receipt) => database.open_judged(receipt).await,
+            opened => Ok(opened),
+        }
+    }
+
+    pub(super) async fn answer(self, database: &WriterCore) -> Result<Answer> {
+        match self.opened(database).await? {
+            Self::Current(answer) => Ok(answer),
+            Self::Judged(receipt) | Self::Waiting(receipt) =>
+                Answer::unappended(receipt, &AcknowledgedEnd::of(database)?).map_err(|_| no_writer()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::pipeline) fn receipt(self) -> Receipt {
+        match self {
+            Self::Current(answer) => answer.into_receipt(),
+            Self::Judged(receipt) | Self::Waiting(receipt) => receipt,
+        }
+    }
+}
+
 /// Apply output handed back to the burst loop to enqueue deferred full-pack evidence and answer
 /// waiting callers in exact submission order.
 pub(super) struct AppliedGroup {
-    receipts: Vec<Receipt>,
-    interval: (u64, u64),
+    published: Published,
     full_evidence: Option<super::super::cut_evidence::FullEvidenceWork>,
 }
 
 impl AppliedGroup {
     pub(super) fn new(
-        receipts: Vec<Receipt>,
-        interval: (u64, u64),
+        published: Published,
         full_evidence: Option<super::super::cut_evidence::FullEvidenceWork>,
     ) -> Self {
-        Self { receipts, interval, full_evidence }
+        Self { published, full_evidence }
     }
 
     pub(super) fn into_parts(
         self,
-    ) -> (Vec<Receipt>, (u64, u64), Option<super::super::cut_evidence::FullEvidenceWork>) {
-        (self.receipts, self.interval, self.full_evidence)
+    ) -> (Published, Option<super::super::cut_evidence::FullEvidenceWork>) {
+        (self.published, self.full_evidence)
     }
 }
 
@@ -180,10 +291,10 @@ mod tests {
 
     #[test]
     fn applied_group_preserves_receipts_and_positions() {
-        let applied = AppliedGroup::new(Vec::new(), (10, 11), None);
-        let (receipts, interval, evidence) = applied.into_parts();
-        assert!(receipts.is_empty());
-        assert_eq!(interval, (10, 11));
+        let applied = AppliedGroup::new(Published::fixture((10, 11), Vec::new()), None);
+        let (published, evidence) = applied.into_parts();
+        assert!(published.receipts.is_empty());
+        assert_eq!(published.released.interval(), (10, 11));
         assert!(evidence.is_none());
     }
 }

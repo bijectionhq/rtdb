@@ -2026,16 +2026,17 @@ impl TransactState {
         Ok(tx.receipt.clone())
     }
 
-    /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step.
+    /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step. Only `rows` reaches
+    /// the live tables.
     pub(crate) fn adopt_staged_group(
         &mut self,
         frames: &[crate::replay::StagedFrame<'_>],
+        rows: &crate::replay::BoundRows<'_>,
         witness_lo: Option<Timestamp>,
     ) -> Result<Vec<Receipt>> {
         let Some(last) = frames.last() else { return Ok(Vec::new()); };
         let mut head_cut = self.cut();
         let mut census_moment_floor = self.head.meta.census_fold().moment_time();
-        let mut writes = Vec::with_capacity(frames.len());
         let mut receipts = Vec::with_capacity(frames.len());
         let mut all_taints = Vec::new();
         let mut final_owed: Option<OwedNotice> = None;
@@ -2055,7 +2056,6 @@ impl TransactState {
             if owed.is_some() {
                 final_owed = owed;
             }
-            writes.push(frame.write);
             receipts.push(tx.receipt.clone());
             head_cut = cut;
             census_moment_floor = frame.meta.census_fold().moment_time();
@@ -2065,7 +2065,7 @@ impl TransactState {
             Some(lo) if last.meta.witnessed_lo() < Some(lo) => Arc::new(last.meta.witnessed(lo)),
             _ => Arc::clone(last.meta),
         };
-        let snapshot = self.head.snapshot().with_applied_group(&writes)?;
+        let snapshot = self.head.snapshot().with_applied_group(rows.as_slice())?;
         let head = HeadState::new(snapshot, Arc::clone(self.head.catalog()), last_meta);
         self.install_head(head, all_taints, final_owed)?;
         Ok(receipts)
