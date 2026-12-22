@@ -93,7 +93,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "replay compares recorded fence edits with the bound actor's lineage": "let namespace = request\\.fence_namespace\\(\\);"
+        "replay compares recorded fence edits with the bound actor's lineage": "let namespace = adapter\\.fence_namespace\\(\\);"
       }
     },
     {

@@ -143,7 +143,9 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let tx = ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
-        request: Some(canonical_request), adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
+        request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?),
+        adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None,
+        opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
     Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None })
 }

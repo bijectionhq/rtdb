@@ -1150,7 +1150,7 @@ class WriterShellTests(ShellCase):
             ("the staged transaction binds its scoped waiter before application",
              "admission: tx.write_admission().map(|admission| admission.encoded()),", "admission: None,"),
             ("the staged transaction binds its scoped waiter before application",
-             "body: || request.canonical_request().ok(),", "body: || tx.canonical_request().cloned(),"),
+             "body: || tx.recorded_form(request),", "body: || tx.recorded_request().cloned(),"),
             ("the staged transaction binds its scoped waiter before application",
              "&waiter.request, waiter.origin.receipt_namespace()", "&waiter.request, None"),
             ("the staged transaction binds its scoped waiter before application",
@@ -3031,15 +3031,12 @@ class WriterShellTests(ShellCase):
         law = "an erasure's own puts are classified by their origin and a client put never is"
         for original, replacement in (
             # A client put on a suspended database classified as erasure-derived: a submit with any erase derives;
-            ("rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());",
-             "submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));"),
-            # an otherwise branch derives;
-            ("let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(",
-             "let erase_only = rtdb_typed::submit::erases_only("),
+            ("if !submission.erased_only() { return None; }",
+             "if !submission.kept_ops().iter().any(|op| matches!(op, Mutation::Erase(_))) { return None; }"),
             # or any submit derives.
-            ("if !erase_only { return None; }", "let _ = erase_only;"),
+            ("if !submission.erased_only() { return None; }", "let _ = submission.erased_only();"),
             # Held copies derived without a hold.
-            ("if submit.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {", "if true {"),
+            ("if submission.kept_ops().iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {", "if true {"),
             ("tables.insert(held.table.table_ref());", ""),
             # Every put in an erase-only record is derived, whatever its table.
             ("!matches!(effect, Effect::Put { table, .. } if derived.contains(table))", "!matches!(effect, Effect::Put { .. })"),
@@ -3051,8 +3048,8 @@ class WriterShellTests(ShellCase):
             ("taint && matched", "matched"),
             (".filter(|effect| !router_taint(effect))", ".filter(|_| true)"),
             # An undecodable request would not fail closed.
-            ("let request = tx.canonical_request().and_then(|request| request.decode().ok());",
-             "let request = tx.canonical_request().and_then(|request| request.decode().ok()).or_else(|| Some(GuardedWrite::default()));"),
+            ("let submission = tx.decoded_request().ok().and_then(|request| request.submission());",
+             "let submission = tx.decoded_request().ok().map_or(Some(&ERASE), |request| request.submission());"),
             # A cross-shard share bypasses the classification.
             ("beyond |= tx_commits_beyond_erasure(&tx);", "let _ = tx;"),
         ):

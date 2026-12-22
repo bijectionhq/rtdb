@@ -292,10 +292,11 @@ fn consume_place<'a>(edit: &'a SourceConsume<'_>) -> (uuid::Uuid, &'a [u8]) {
 /// The writer's own order that committed `tx`, decided from its committed entry and never from timing.
 fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
     if tx.is_family_erase_resolution() { return Ok(Some(OwnerOrder::FamilyEraseResolution)); }
-    let Some(request) = tx.canonical_request() else { return Ok(None) };
+    let Some(request) = tx.recorded_request() else { return Ok(None) };
     let Ok(request) = request.decode() else { return Ok(None) };
-    let Some((principal, submit)) = request.adapter_submit() else { return Ok(None) };
-    if *principal != SWEEP_PRINCIPAL { return Ok(None); }
+    let Some(submission) = request.submission().filter(|submission| *submission.principal() == SWEEP_PRINCIPAL) else { return Ok(None) };
+    // An order of the writer has no guard and no second arm, so the record of an applied one keeps it whole.
+    let Some(submit) = submission.sole() else { return Ok(None) };
     Ok(if submit.names_sweep().is_some() {
         Some(OwnerOrder::ExpirySweep)
     } else if submit.names_bound_reclaim().is_some() {

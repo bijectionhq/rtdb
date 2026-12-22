@@ -27,8 +27,8 @@ pub use crate::model::{
     reservation_order_refusal, reservation_refused, reservation_restored, reservation_succeeded, seal_layout_read,
 };
 pub(crate) use crate::model::{OpenedWitness, Span, open_layout_witness};
-pub use crate::family::request::CanonicalRequest;
-pub(crate) use crate::family::request::bind_custody_edep;
+pub use crate::family::request::{CanonicalRequest, Recorded, RecordedRequest, RecordedSubmission};
+pub(crate) use crate::family::request::Answered;
 pub(crate) use crate::family::refusal::{adapter_refusal, adapter_refusal_of};
 
 use crate::{errors::invalid_record, ledger::TxKey, record_effect::Effect, valid_time::ValidTime};
@@ -336,7 +336,7 @@ pub struct ResolvedTransact {
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     census_moment: Timestamp,
-    request: Option<CanonicalRequest>,
+    request: Option<RecordedRequest>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     adapter_frame: Option<Vec<u8>>,
     /// The shard applying it, whose partial settles the kept events it carries (SHARD-v2 R44): an event is settled only by
@@ -493,10 +493,18 @@ impl ResolvedTransact {
     /// The recorded instant that weights this batch's census deltas.
     pub fn census_moment(&self) -> Timestamp { self.census_moment }
 
-    pub fn canonical_request(&self) -> Option<&CanonicalRequest> { self.request.as_ref() }
+    /// What the record keeps of its request.
+    pub fn recorded_request(&self) -> Option<&RecordedRequest> { self.request.as_ref() }
+
+    /// What this record would keep of `request`, had `request` received its answer. It equals
+    /// [`ResolvedTransact::recorded_request`] only where every part of the two requests is the same.
+    pub fn recorded_form(&self, request: &GuardedWrite) -> Option<RecordedRequest> {
+        let answered = self.submit_frame().ok()?.map_or(Answered::Refused, |frame| Answered::of(frame.outcome()));
+        RecordedRequest::of(request, answered).ok()
+    }
 
     /// The place its receipt row is anchored at: the one its request named, else `Home`.
-    pub fn anchor(&self) -> Place { self.request.as_ref().map_or(Place::Home, CanonicalRequest::anchor) }
+    pub fn anchor(&self) -> Place { self.request.as_ref().map_or(Place::Home, RecordedRequest::anchor) }
 
     pub fn adapter_frame(&self) -> Option<&[u8]> { self.adapter_frame.as_deref() }
 

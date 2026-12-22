@@ -505,13 +505,14 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(&[0; 16], Some([1; 32]), key.as_bytes()), None);
 }
 
-/// The canonical request of an ordinary transaction under `key`, which an admitted record must carry.
-fn request(key: &[u8]) -> CanonicalRequest {
-    GuardedWrite {
+/// What the record of an ordinary transaction under `key` keeps of its request.
+fn request(key: &[u8]) -> RecordedRequest {
+    let request = GuardedWrite {
         key: test_key(key), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
         otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
         anchor: Place::Home,
-    }.canonical_request().unwrap()
+    };
+    RecordedRequest::refused(&request).unwrap()
 }
 
 fn hex_bytes(hex: &str) -> Vec<u8> {
@@ -636,14 +637,14 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     let bytes = home.canonical_request().unwrap();
     assert_eq!(bytes.as_bytes(), crate::family::request::guarded_write(&home).encode_to_vec().as_slice(),
         "a home request's canonical bytes are its message");
-    assert_eq!(bytes.anchor(), Place::Home);
+    assert_eq!(RecordedRequest::refused(&home).unwrap().anchor(), Place::Home);
 
     let anchored = GuardedWrite { anchor: Place::At([0x15, 0xb7, 0x45, 0x9a]), ..home.clone() };
     let canonical = anchored.canonical_request().unwrap();
     assert!(canonical.as_bytes().ends_with(bytes.as_bytes()));
     assert_ne!(canonical, bytes, "the anchor is part of what the request's digest covers");
     assert_ne!(anchored.logical_sha256().unwrap(), home.logical_sha256().unwrap());
-    assert_eq!(canonical.anchor(), anchored.anchor);
+    assert_eq!(RecordedRequest::refused(&anchored).unwrap().anchor(), anchored.anchor);
     let decoded = canonical.decode().unwrap();
     assert_eq!(decoded.anchor, anchored.anchor);
     assert_eq!(decoded.key, anchored.key);
@@ -806,8 +807,10 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
     let stamped = request.clone().with_custody_edep(Some(stamp.clone()))?.canonical_request()?;
     let decoded = stamped.decode()?;
     assert_eq!(decoded.canonical_request()?, stamped);
-    assert_eq!(stamped.custody_edep()?, Some(stamp.clone()));
-    assert_eq!(stamped.payload()?, encoded.payload()?);
+    let recorded = RecordedRequest::of(&decoded, Answered::Applied(rtdb_typed::submit::Branch::Primary))?;
+    assert_eq!(recorded.custody_edep()?, Some(stamp.clone()));
+    assert_eq!(recorded.decode()?.custody_edep(), Some(stamp.clone()));
+    assert_eq!(recorded.payload()?, RecordedRequest::of(&request, Answered::Applied(rtdb_typed::submit::Branch::Primary))?.payload()?);
     assert_eq!(stamped.as_bytes(), [b"\xffrtdb.custody-edep.v1\0".as_slice(), &0u64.to_be_bytes(), encoded.as_bytes()].concat());
     assert!(GuardedWrite::decode_canonical_request(b"\xffrtdb.edep-cover.v1\0").is_err());
     assert_eq!(crate::adapter::bind_custody_edep_fingerprint([9; 32], Some(0)), [0xa9, 0x06, 0xec, 0x12, 0xaa, 0xcf, 0x8c, 0x1c, 0xc9, 0xbf, 0x91, 0x0e, 0x69, 0x94, 0x68, 0x2d, 0x59, 0xea, 0x39, 0x12, 0x0a, 0x6f, 0xc1, 0x94, 0x31, 0x53, 0x0a, 0xf0, 0xc3, 0xa5, 0xde, 0x6e]);
@@ -823,7 +826,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(decoded.key.as_bytes()), metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }],
-        admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(stamped),
+        admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(recorded),
         adapter_frame: Some(Vec::new()), write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
     };
     assert!(tx.check_custody_edep_binding().is_err());
@@ -1130,7 +1133,12 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
         erased.clone(), put(Index::Changes.of(&notes)), put(held.table.table_ref()), put(Index::Units.of(&held.table)),
         put(Index::Changes.of(&held.table)),
     ];
-    let beyond = crate::log_entry::effects_commit_beyond_erasure;
+    let beyond = |request: Option<&GuardedWrite>, effects: &[Effect]| {
+        let recorded = request.map(|request| {
+            RecordedRequest::of(request, Answered::Applied(rtdb_typed::submit::Branch::Primary)).unwrap().decode().unwrap()
+        });
+        crate::log_entry::effects_commit_beyond_erasure(recorded.as_ref().and_then(|recorded| recorded.submission()), effects)
+    };
     let markers = [Effect::Put {
         table: crate::erased_units::marker_table(), valid: Interval::ALL,
         cells: StructFields::from([("_id".into(), crate::erased_units::marker_id(b"unit/subject").as_value())]),
@@ -2027,7 +2035,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(request.key.as_bytes()) },
         metadata, receipt_namespace: Some(principal), effects,
-        admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(request.canonical_request()?),
+        admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(RecordedRequest::of(&request, Answered::Applied(Branch::Primary))?),
         adapter_frame: Some(frame), write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
     });
     let holder = 1;
@@ -2316,6 +2324,133 @@ async fn a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once() 
     assert_eq!(seats.adopt_and_replay(&fill, 4).await?.outcome, Outcome::Then, "2 stay charged and 3 came back");
     let over = BoundedSeats::request(5, vec![BoundedSeats::put(4, Some(1), 0)], unrestricted());
     assert!(matches!(seats.adopt_and_replay(&over, 5).await?.outcome, Outcome::Refused { .. }), "exactly 3 came back");
+    Ok(())
+}
+
+/// Once a member has resolved an erase, none of its later frames carries content of the closed unit: neither the request a
+/// window refuses, nor the arm a condition did not select, nor what a native write asked for. Each keeps its position and
+/// its answer, at the writer and at a follower that replayed the frame. This is the premise of
+/// `RTDB.Erase.FrameBound.reflecting_root_bounds`.
+#[tokio::test]
+async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Result<()> {
+    use rtdb_fold_persisted::{persisted::{prefetch, read_admission}, sections::TxBatch};
+    use rtdb_typed::filter::{Predicate, ValidSelect};
+    use rtdb_typed::submit::{
+        Alternative, AssertionGroup, Branch, Condition, EraseUnits, Evidence, Guard, HistoryWindow, Mutation, Refusal,
+    };
+
+    const UNIT: &[u8] = b"unit/subject-of-the-erase";
+    fn holds(append: &PreparedAppend, content: &[u8]) -> bool {
+        let batch = append.entry().unwrap().decode_section::<TxBatch>().unwrap().unwrap();
+        batch.payload.windows(content.len()).any(|window| window == content)
+    }
+    let unrestricted = DecisionVisibility::unrestricted;
+    let mut seats = BoundedSeats::new().await?;
+    let named = |id| {
+        let Mutation::Put { table, mut row } = BoundedSeats::put(id, Some(1), 0) else { unreachable!("a put") };
+        row.units = [UNIT.to_vec()].into();
+        Mutation::Put { table, row }
+    };
+    let plain = |id| BoundedSeats::put(id, None, 0);
+    // Fails while the table has a row, so it selects the alternative. The erase leaves the row without the unit.
+    let absent = || Guard::Absent { predicate: Predicate {
+        table: BoundedSeats::table(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+    } };
+    let mut chosen = BoundedSeats::request(6, vec![named(6)], unrestricted());
+    chosen.adapter.as_mut().unwrap().submit.alternative = Some(Alternative {
+        condition: Condition::Guards(AssertionGroup::new(vec![absent()]).unwrap()), on_false: vec![plain(7)],
+    });
+
+    // Before the erase the writer cannot know the unit closes, so a frame may carry it. The bound covers that frame.
+    let first = prepare_typed(&seats.author, &seats.buffers, &BoundedSeats::request(2, vec![named(1), plain(2)], unrestricted()), 2, None).await?;
+    assert!(holds(&first, UNIT));
+    seats.adopt_and_replay_prepared(first, 2).await?;
+    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None });
+    assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], unrestricted()), 3).await?.outcome, Outcome::Then);
+
+    let mut late = BoundedSeats::request(4, vec![named(3)], unrestricted());
+    late.adapter.as_mut().unwrap().submit.within = Some(HistoryWindow::Before(Timestamp(1)));
+    // A native write under the unit is refused by name, so its answer has the unit and its frame must not have its row.
+    const WORDS: &[u8] = b"words-under-the-closed-unit";
+    let units = rtdb_value::list_value::ListValue::try_from_cells([Ok(Value::Binary(UNIT.to_vec()))].into_iter())?;
+    let mut native = late.clone();
+    (native.key, native.adapter) = (test_key(&[7; 16]), None);
+    native.then = Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), if_absent: false, rows: vec![Row {
+        id: EntityId::Integer(1), valid: None, cells: StructFields::from([
+            ("text".to_owned(), Cell::Value(Value::Utf8(std::str::from_utf8(WORDS).unwrap().into()))),
+            (rtdb_typed::model::UNITS.to_owned(), Cell::Value(Value::List(units))),
+        ]),
+    }] }]);
+
+    let mut answers = Vec::new();
+    for (position, request, content) in [(4, &late, UNIT), (5, &chosen, UNIT), (6, &native, WORDS)] {
+        let canonical = request.canonical_request()?;
+        assert!(canonical.as_bytes().windows(content.len()).any(|window| window == content), "the request itself has the content");
+        let append = prepare_typed(&seats.author, &seats.buffers, request, position, None).await?;
+        assert!(!holds(&append, content), "the frame at {position} carries content of the closed unit");
+        answers.push((request, seats.adopt_and_replay_prepared(append, position).await?));
+    }
+    assert!(matches!(&answers[0].1.adapter, Some(Evidence::Refused { cause: Refusal::OutsideWindow(_), .. })));
+    assert!(matches!(&answers[1].1.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
+    let Outcome::Refused { error } = &answers[2].1.outcome else { panic!("a closed unit refuses a native write") };
+    assert_eq!(error.erased_unit(), Some(UNIT));
+
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    for owner in [&seats.author, &seats.follower] {
+        for (request, receipt) in &answers {
+            let mut budget = read_admission(4 << 20)?;
+            let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(request, None), owner.cut(), &mut budget).await?;
+            let Resolved::Answered(retry) = owner.resolve(request, &reads, 7, Timestamp(140), &[], &claims)?
+                else { panic!("a retry decides nothing") };
+            assert_eq!(retry, Receipt { replayed: true, ..receipt.clone() });
+            // The withheld part still tells one request from another.
+            let mut rival = (*request).clone();
+            let Some(adapter) = rival.adapter.as_mut() else { continue };
+            adapter.submit.ops = vec![named(9)];
+            let Resolved::Answered(conflict) = owner.resolve(&rival, &reads, 7, Timestamp(140), &[], &claims)?
+                else { panic!("a changed request must not append") };
+            assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+        }
+    }
+    Ok(())
+}
+
+/// A bound's refusal keeps the arm it had no room for, which a follower checks the bound against. The judge read that arm's
+/// closed units first, so the frame carries a unit only while it is open: a unit erased later lies above the frame, and a
+/// unit erased before refuses the arm before any bound is asked, and records nothing.
+#[tokio::test]
+async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<()> {
+    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Refusal};
+
+    let mut seats = BoundedSeats::new().await?;
+    let over = |key| {
+        let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(6), 0) else { unreachable!("a put") };
+        row.units = [b"unit/over".to_vec()].into();
+        BoundedSeats::request(key, vec![Mutation::Put { table, row }], DecisionVisibility::unrestricted())
+    };
+    let append = prepare_typed(&seats.author, &seats.buffers, &over(2), 2, None).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    let recorded = tx.recorded_request().unwrap().decode()?;
+    let submission = recorded.submission().unwrap();
+    assert!(matches!(submission.answered, Answered::Full(rtdb_typed::submit::Branch::Primary)));
+    assert_eq!(submission.kept_ops().len(), 1);
+    assert!(submission.applied_ops(rtdb_typed::submit::Branch::Primary).is_none() && submission.sole().is_none());
+    seats.adopt_and_replay_prepared(append, 2).await?;
+
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/over".to_vec()].into(), permit: [7; 32], hold: None });
+    seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionVisibility::unrestricted()), 3).await?;
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let mut budget = rtdb_fold_persisted::persisted::read_admission(4 << 20)?;
+    let mut reads = rtdb_fold_persisted::persisted::ReadSet::empty(seats.author.cut());
+    let refused = loop {
+        match seats.author.resolve(&over(4), &reads, 4, Timestamp(80), &[], &claims)? {
+            Resolved::NeedReads(keys) => reads.merge(rtdb_fold_persisted::persisted::prefetch(
+                seats.author.head(), &seats.buffers, &keys, seats.author.cut(), &mut budget).await?)?,
+            Resolved::Answered(answer) => break answer,
+            _ => panic!("a closed unit is refused before the bound, and records nothing"),
+        }
+    };
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
     Ok(())
 }
 
@@ -2674,7 +2809,8 @@ async fn an_ordinary_typed_record_whose_request_does_not_match_its_fingerprint_i
     });
     assert_eq!(nested.check_opens().unwrap_err().code, invalid_record().code);
     let mut tampered = tx.clone();
-    tampered.request = Some(changed.canonical_request()?);
+    tampered.request = tx.recorded_form(&changed);
+    tampered.opened = Default::default();
     assert_eq!(seats.follower.clone().apply(2, TransactionRecord::Tx(tampered)).unwrap_err().code, invalid_record().code);
 
     assert_eq!(seats.adopt_and_replay(&request, 2).await?.outcome, Outcome::Then);

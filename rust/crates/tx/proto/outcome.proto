@@ -712,7 +712,8 @@ message TransactionRecord {
   optional bytes receipt_namespace = 5;
   optional sint64 admitted_at = 6;
   optional sint64 commit_ts = 7;
-  optional bytes request = 8;
+  reserved 8;
+  reserved "request";
   optional bytes adapter_frame = 9;
   // The owner's numeric text-erase corrections an owner's share carries (SHARD-v2 R51), authored at that owner's head and
   // settled once per (decision, owner). Absent at N = 1 and in every record a log holds.
@@ -735,6 +736,9 @@ message TransactionRecord {
   // the labels of the rows it writes, so a label scope that could read such a row counts the batch. The empty label stands for
   // rows whose labels the writer no longer holds, and concerns every label scope.
   repeated bytes ended_labels = 16;
+  // What the record keeps of its request: a `RecordedRequest` after the prefixes that name its anchor, custody dependency
+  // and admission tag, or an order of the database's own.
+  optional bytes recorded_request = 17;
 }
 
 // Original mint facts in the receipt's integrity-covered transaction batch.
@@ -1543,7 +1547,7 @@ message PublicationEdit {
 
 // ---- The canonical request.
 
-// The key an admission reads from a request's canonical bytes: `GuardedWrite.key`'s field, every other field skipped.
+// The key a router's own order names.
 message RequestKey {
   optional bytes key = 1;
 }
@@ -1808,6 +1812,70 @@ message GuardedWrite {
   optional Effects otherwise = 6;
   repeated Guard requires = 7;
   optional AdapterSubmission adapter = 8;
+}
+
+// ---- The recorded request.
+
+// One arm of a typed submission. A primary arm has the bounded adds of the condition that selects it. An alternative arm
+// has the groups whose fit selects it, and says whether it is the empty denial of a procedure.
+message RequestArm {
+  repeated Mutation ops = 1;
+  repeated BoundedAdd condition_adds = 2;
+  repeated BoundGroup fit = 3;
+  optional bool denies_procedure = 4;
+}
+
+// A submission's guards and its condition without that condition's bounded adds. A record holds only its commitment.
+message RequestPremises {
+  repeated TypedGuard guards = 1;
+  Alternative condition = 2;
+}
+
+// What a submission's fingerprint is the digest of. Each part enters it through its commitment.
+message SubmitCommitments {
+  optional bytes database_id = 1;
+  optional bytes retry_key = 2;
+  optional HistoryWindow within = 3;
+  optional string fence_lineage = 4;
+  optional bytes premises = 5;
+  optional bytes primary = 6;
+  optional bytes alternative = 7;
+}
+
+// What a record keeps of a typed submission: the arm its answer applied, and a commitment to every other part. No field
+// holds a guard, a condition or an arm that was not applied. The one refusal that keeps an arm is a bound's, whose judge
+// had already read that arm's closed units.
+message RecordedSubmission {
+  optional bytes principal = 1;
+  optional bytes database_id = 2;
+  optional bytes retry_key = 3;
+  optional HistoryWindow within = 4;
+  optional bytes fence_actor = 5;
+  optional string fence_lineage = 6;
+  optional FencePremises fences = 7;
+  optional bytes publication_manifest = 8;
+  optional bytes publication_intent = 9;
+  // Absent for a submission without guards and alternative.
+  optional bytes premises = 10;
+  // Absent exactly where the arm is kept below.
+  optional bytes primary = 11;
+  // Absent where the arm is kept below or the submission has no alternative.
+  optional bytes alternative = 12;
+  oneof kept {
+    RequestArm applied_primary = 13;
+    RequestArm applied_alternative = 14;
+    RequestArm full_primary = 15;
+    RequestArm full_alternative = 16;
+  }
+}
+
+// An ordinary request keeps no part: its effects are the record's own.
+message RecordedRequest {
+  optional bytes key = 1;
+  oneof body {
+    bytes native = 2;
+    RecordedSubmission submission = 3;
+  }
 }
 
 // ---- The submit frame: an adapter submission's ordered outcome, which its record carries and whose SHA-256 names its

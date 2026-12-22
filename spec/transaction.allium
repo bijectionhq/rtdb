@@ -810,8 +810,10 @@ invariant AnExactTransitionKeepsSpendAndReturnsHeadroom {
 
 entity TypedRecord {
     -- A recorded typed decision as its writer adopts it or a follower replays it.
-    -- The canonical fingerprint is the ordered submission fingerprint of the record's canonical request: the submit, manifest and intent, fence premises, custody dependency and client admission commitment.
-    -- The decision's read scope and write labels are request-local and enter neither the canonical request nor the fingerprint.
+    -- The canonical fingerprint is the ordered submission fingerprint of what the record keeps of its request: the submit, manifest and intent, fence premises, custody dependency and client admission commitment.
+    -- The submit enters it through one commitment for its guards and condition and one for each arm, so a record that keeps one arm and commits to the rest yields the fingerprint of the whole request.
+    -- Replay takes the recorded verdict of a guard and a condition, and refuses a record that keeps another arm than its frame answered.
+    -- The decision's read scope and write labels are request-local and enter neither the canonical request, its record nor the fingerprint.
     recorded_fingerprint: Bytes
     canonical_fingerprint: Bytes
     -- ReactionSourcesRetired is a recorded refusal without an application frame.
@@ -1996,7 +1998,7 @@ rule RefuseIncompatibleDefinition {
 -- For an applied adapter arm replay derives per-protection maxima from that arm's exact erase units.
 -- Neither the application entry nor its owner share stores this map.
 -- A checkpoint generation section in an ordered entry is invalid, even if it matches the selected raises.
--- The recorded frame supplies the applied branch and erase ordinals, and its fingerprint binds the canonical request.
+-- The recorded frame supplies the applied branch and erase ordinals, and its fingerprint binds the whole request, of which the record keeps the applied arm.
 -- Replay checks the entire derived map before folding, even when the predecessor already dominates every raise.
 -- Replay recognizes a global or fence edit only with its transaction batch.
 -- A local marker requires an adapter frame and an inherited closure requires its own issuer, position and unit-bound resolution ticket.

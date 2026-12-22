@@ -250,11 +250,36 @@ rule ErasedUnitsStayClosed {
     -- A typed submit returns the mutation index and records no decision, while a plain or SQL write records the refusal as its outcome.
     -- Within one submit an erase closes its units for every put of the submit, whichever comes first.
     -- A grouped write rechecks any marker put between its fetched snapshot and its decision.
+    -- A closed unit is read when an arm is judged, so a request refused before that (by its window or a fence) and an arm that was not selected can still name one. RecordKeepsWhatItsAnswerJudged keeps their content out of the frame.
     when: WriteCarryingUnitDecided(write)
     requires: write.carries_closed_unit
     ensures:
         write.refused_erased = true
         write.landed = false
+}
+
+entity RecordedRequest {
+    -- What the frame of a decision keeps of the request it answers.
+    applied_arm_kept: Boolean
+    full_arm_kept: Boolean
+    unjudged_part_kept: Boolean
+    parts_committed: Boolean
+
+    invariant RecordKeepsWhatItsAnswerJudged {
+        -- The record keeps the operations of the arm that was applied, whose closed units were read at its own position.
+        -- It keeps a SHA-256 commitment, bound to the retry key, to every other part: the guards, the condition and each other arm. A refused request keeps no arm.
+        -- The one exception is an arm a bound had no room for, which a follower checks the named bound against. The judge reads that arm's closed units before it settles the bounds, at the same position.
+        -- A unit erased later is covered too, because the frame then lies below that erase's bound.
+        -- A native write keeps only its commitment, whatever its answer: its frame holds the effects it had.
+        -- The record's message has no field for a withheld part, and a record that says more does not open, so no writer can log one.
+        -- A frame that commits after a member resolved an erase therefore holds no content under a unit the erase closed. This is the premise of EraseFrameDestruction.
+        not unjudged_part_kept and parts_committed
+    }
+
+    -- What an erase leaves in a later frame:
+    -- A commitment is a plain digest. Whoever holds the frame can test a guess of the whole withheld part against it, until the frame's segment is dropped. A salt in the frame would not help, because the frame has it too.
+    -- Three things can still name a closed unit without its content: an erase that names it again, the detail of a native Erased refusal, and an add to a live counter whose units for a counter it would create were never needed.
+    -- An applied arm also keeps the predicates of its Observe operations, and an alternative chosen by a bound's fit keeps the scopes of its groups. Neither carries a unit, so no erase reaches them.
 }
 
 -- R97 derives the logical anchor cell at the decision cut from the first eight unit bytes in big-endian R57 cell order.
@@ -338,6 +363,7 @@ rule LedgerEntryCreateOnly {
 -- Otherwise the erase stands, hidden, and its acknowledgement refuses rtdb/erase-acknowledged-late (an erasure incident, counted in rtdb_erase_acknowledged_late_total): no receipt states an in-flight bound the check did not meet.
 -- An adapter Submit answers that refusal as the outcome ErasedLate: the recorded Applied with its proof, and the instant before which the erase had to be acknowledged.
 -- ErasedLate is final for the caller: applied and hidden at that cut, not acknowledged in time. It is not Applied and not a refusal.
+-- ErasedLate and Erased never both hold. ErasedLate wraps a recorded Applied erase. Erased refuses an arm that writes under a closed unit and applies nothing, so an erase whose arm also writes such a row is answered Erased.
 -- A retry checks the bound again with a fresh keeper round. Once the bound has passed every retry is late, also of an erase whose first reply was in time, and it names the same decision at the same cut.
 -- Keeper upper bounds need not increase, so right at the bound a retry can still certify what an earlier reply could not. It then answers Applied, for the same decision.
 -- While the recorded decision cannot be read back the Submit is unsettled, MAY_HAVE_APPLIED, and a retry asks again. If the erase withheld its own answer (ReceiptOfAnErase), or another erase removed it, the reply is AnswerErased at that position, late or retried.

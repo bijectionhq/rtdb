@@ -526,7 +526,7 @@ impl ResolvedTransact {
         if !self.carries_application_events() {
             return if self.write_admission.is_none() { Ok(()) } else { Err(invalid_record()) };
         }
-        let expected = self.request.as_ref().map(super::CanonicalRequest::client_admission_digest).transpose()?.flatten();
+        let expected = self.request.as_ref().map(super::RecordedRequest::client_admission_digest).transpose()?.flatten();
         let actual = self.write_admission.as_ref().map(|section| {
             let admission = rtdb_wire::admission::decode_write_admission(section.encoded())?;
             admission.client_tag.as_ref().map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()
@@ -542,7 +542,7 @@ impl ResolvedTransact {
     }
 
     pub(super) fn check_custody_edep_binding(&self) -> Result<()> {
-        let admitted = self.request.as_ref().map(super::CanonicalRequest::custody_edep).transpose()?.flatten();
+        let admitted = self.request.as_ref().map(super::RecordedRequest::custody_edep).transpose()?.flatten();
         let expected = admitted.filter(|_| (writes_edep(&self.effects) || !self.metadata.instant_edits().is_empty()) && !matches!(self.receipt.outcome, super::Outcome::Refused { .. }));
         if self.custody_edep() != expected {
             return Err(invalid_record());

@@ -28,7 +28,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "base replay asks the installed runtime for the receipt route and counter owner": "let route = runtime\\.route\\(view, &tx\\.receipt, tx\\.anchor\\(\\)\\)\\?;[\\s\\S]*?request\\.owner_counter_settlement\\(\\)\\.map_or_else\\(\\s*\\|\\| route\\.coordinator\\.unwrap_or\\(route\\.anchor_owner\\)"
+        "base replay asks the installed runtime for the receipt route and counter owner": "let route = runtime\\.route\\(view, &tx\\.receipt, tx\\.anchor\\(\\)\\)\\?;[\\s\\S]*?submit\\.owner_counter_settlement\\(\\)\\.filter\\(\\|_\\| !adapter\\.has_alternative\\(\\)\\)\\.map_or_else\\(\\s*\\|\\| route\\.coordinator\\.unwrap_or\\(route\\.anchor_owner\\)"
       },
       "forbid": {
         "base adapter replay never reads the placed register or the extension bytes": "shard_placement\\(|\\.extension\\.as_(?:deref|ref)\\("

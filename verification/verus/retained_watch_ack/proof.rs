@@ -47,7 +47,7 @@ mod receipt;
 #[path = "../../../rust/crates/tx/src/family/request/canonical.rs"]
 mod canonical;
 mod transact {
-    pub use crate::{canonical::CanonicalRequest, judged, receipt::Receipt};
+    pub use crate::{canonical::RecordedRequest, judged, receipt::Receipt};
     pub type ResolvedTransact = crate::Payload<24>;
 }
 
@@ -239,17 +239,17 @@ fn answer_observation<F: Fn(&error::Anomaly) -> Option<submit::Refusal> + Copy>(
 /// transaction carries both request bytes and the original receipt scope.
 struct Staged<'a> {
     version: u64,
-    receipt: binding::Request<'a, receipt::Receipt, Option<&'a canonical::CanonicalRequest>>,
+    receipt: binding::Request<'a, receipt::Receipt, Option<&'a canonical::RecordedRequest>>,
 }
 
 struct Submitted<'a, F> {
     request: binding::Request<'a, RetryIdentity, F>,
-    encoded: Ghost<Option<canonical::CanonicalRequest>>,
+    encoded: Ghost<Option<canonical::RecordedRequest>>,
 }
 
-spec fn encodes<F: Fn() -> Option<canonical::CanonicalRequest>>(waiter: Submitted<F>) -> bool {
+spec fn encodes<F: Fn() -> Option<canonical::RecordedRequest>>(waiter: Submitted<F>) -> bool {
     &&& call_requires(waiter.request.body, ())
-    &&& forall|r: Option<canonical::CanonicalRequest>|
+    &&& forall|r: Option<canonical::RecordedRequest>|
         #[trigger] call_ensures(waiter.request.body, (), r) ==> r == waiter.encoded@
 }
 
@@ -263,7 +263,7 @@ spec fn attributed<F>(database: [u8; 16], staged: Option<Staged>, waiter: Submit
 
 /// Compose the exact count, writer epoch and end check with the production
 /// pairing loop and scoped request comparison. Encoders may fail independently.
-fn bound_waiters<'a, F: Fn() -> Option<canonical::CanonicalRequest>>(
+fn bound_waiters<'a, F: Fn() -> Option<canonical::RecordedRequest>>(
     accepted: &acknowledged::Acknowledged<Option<Staged<'a>>>,
     database: [u8; 16], epoch: WriterEpoch, through: Lsn, waiters: &[Submitted<'a, F>],
 )
@@ -305,7 +305,7 @@ fn bound_waiters<'a, F: Fn() -> Option<canonical::CanonicalRequest>>(
 /// For any reopened row, successful publication makes the identity test on
 /// the stored transaction agree with the test on the caller. Conversely the
 /// caller's own slot distinguishes any different key or namespace.
-fn retained_probe<F: Fn() -> Option<canonical::CanonicalRequest>>(
+fn retained_probe<F: Fn() -> Option<canonical::RecordedRequest>>(
     database: [u8; 16], tx: &Staged, caller: &Submitted<F>, row: &[u8], owner: Option<[u8; 32]>,
 )
     requires encodes(*caller),
@@ -330,7 +330,7 @@ fn retained_probe<F: Fn() -> Option<canonical::CanonicalRequest>>(
 /// key and physical receipt position through both partial translations.
 /// No equality of the proposal, footprint, staged receipt, pending owner,
 /// write or caller is assumed.
-fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
+fn staged_origin<F: Fn() -> Option<canonical::RecordedRequest>>(
     owner: &identity::TxKey, last: cut::TimedCut, proposed: cut::TimedCut, footprint: Option<u64>,
     write: position::TransactionKey, tx: &Staged,
     metadata: cut::TimedCut, previous: Option<position::TransactionKey>, expected: Option<position::TransactionKey>,

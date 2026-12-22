@@ -115,8 +115,8 @@ Before binding an acknowledgement, the prepared record vector determines every p
 The sending seat checks adjacent signed chain transitions and live custody again before installation and acknowledgement.
 A terminal stamp cannot replace a missing interior reply.
 `ResolvedGroup::drain_bounded` keeps each staged caller paired with one append, while joined retries take no additional position.
-`Append::matches_request` binds the scoped key, database, granted version, canonical request bytes and any committed admission before serial submission or burst application.
-This costs one canonical encoding per fresh request, linear in total request bytes with one request's temporary encoding live at once.
+`Append::matches_request` binds the scoped key, database, granted version, recorded request bytes and any committed admission before serial submission or burst application.
+The waiter's side is what the record would keep of its request under the staged answer. This costs one canonical encoding and its commitments per fresh request, linear in total request bytes with one request's temporary encoding live at once.
 A retry with a changed second mutation can have the same scoped key but cannot receive the first decision.
 `Receipt::same_recorded_decision` compares the stored outcome including the adapter branch and SubmitFrame digest.
 The receipt row holds the write admission its decision committed in its `admission` column, the same bytes as the entry's owner section (`check_write_admission` refuses a record whose receipt and section differ), so an exact retry and `TxStatus` disclose it from the durable summary with no log read, after reclamation as before it.

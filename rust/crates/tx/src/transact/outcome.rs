@@ -18,7 +18,7 @@ use {
 use super::*;
 
 impl TransactionRecord {
-    /// The record's `rtdb.tx.TransactionRecord` message. An admitted transaction needs its canonical request, and its
+    /// The record's `rtdb.tx.TransactionRecord` message. An admitted transaction needs its request, and its
     /// receipt carries no adapter evidence: the submit frame the record carries restores it.
     pub fn encode(&self) -> Result<Bytes> {
         let Self::Tx(tx) = self;
@@ -29,7 +29,7 @@ impl TransactionRecord {
     }
 
     /// The record [`TransactionRecord::encode`] encoded, its adapter evidence restored from the submit frame it carries,
-    /// refusing one whose canonical request does not bind its receipt's key and admission time.
+    /// refusing one whose request does not bind its receipt's key and admission time.
     pub fn decode(bytes: &[u8], facts: &dyn RecordFacts) -> Result<Self> {
         let (extension, bytes) = split_extension(bytes, facts)?;
         let (fingerprint, payload, tail) = recorded::split_record(bytes)
@@ -59,7 +59,7 @@ impl TransactionRecord {
             receipt.adapter = Some(evidence);
             check_adapter_receipt(&receipt)?;
         }
-        let request = CanonicalRequest(required(message.request, "a record's canonical request")?);
+        let request = RecordedRequest::from_log(required(message.recorded_request, "a record's request")?);
         // Both bare shares and entry batches carry the same source. Replay still checks
         // the request fingerprint, seat, frame and selected effects before adoption.
         let decoded = std::cell::OnceCell::new();
@@ -145,16 +145,16 @@ impl ResolvedTransact {
         if self.receipt_namespace == Some(crate::hold_copies::hold_copy_namespace()) {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
-        if let Some(request) = &self.request {
-            // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.
-            let key = proto::RequestKey::decode(request.payload()?).ok().and_then(|fields| fields.key).ok_or_else(invalid_record)?;
+        if self.request.is_some() {
+            // The whole of it, so a record that carries more than its answer keeps is refused here.
+            let key = &self.decoded_request().map_err(|_| invalid_record())?.key;
             let time_matches = match self.submit_frame()? {
                 Some(frame) => {
                     frame.observed() == self.admitted_at && frame.head().time == Some(self.receipt.system_time)
                 }
                 None => self.admitted_at <= self.receipt.system_time,
             };
-            if key.as_slice() != self.receipt.key.as_bytes() || !time_matches {
+            if *key != self.receipt.key || !time_matches {
                 return Err(invalid_record());
             }
         }
@@ -179,7 +179,7 @@ pub(super) fn encode_for_entry(tx: &ResolvedTransact) -> Result<Vec<u8>> {
 
 fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
     let Some(request) = &tx.request else {
-        return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
+        return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its request"));
     };
     tx.check_unit_mints(tx.dated_units())?;
     let (length, write) = receipt_writer(&tx.receipt, false)?;
@@ -191,7 +191,6 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         admitted_at: Some(tx.admitted_at.0),
         // Field 7 retains its original descriptor name and schema identity.
         commit_ts: Some(tx.census_moment.0),
-        request: Some(request.as_bytes().to_vec()),
         adapter_frame: tx.adapter_frame.clone(),
         text_erase: None,
         row_addresses: None,
@@ -199,6 +198,7 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
         receipt_units: tx.receipt_units.iter().cloned().collect(),
         ended_labels: tx.ended_labels.iter().cloned().collect(),
+        recorded_request: Some(request.as_bytes().to_vec()),
     };
     let encoded = recorded::encode_record(&tx.fingerprint, length, message.encoded_len(), write, |mut bytes| {
         message.encode(&mut bytes).ok()?;
@@ -883,7 +883,8 @@ mod tests {
             key: test_key(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
             anchor: Place::Home,
-        }.canonical_request().unwrap();
+        };
+        let request = RecordedRequest::refused(&request).unwrap();
         ResolvedTransact {
             fingerprint: [9; 32],
             receipt: Receipt {
@@ -1219,7 +1220,7 @@ mod tests {
         assert_eq!(decoded.census_moment(), Timestamp(35));
         assert_ne!(decoded.census_moment(), decoded.receipt().system_time);
         assert_eq!(decoded.receipt_namespace(), tx.receipt_namespace());
-        assert_eq!(decoded.canonical_request(), tx.canonical_request());
+        assert_eq!(decoded.recorded_request(), tx.recorded_request());
         assert!(decoded.metadata().is_empty());
     }
 
@@ -1256,7 +1257,7 @@ mod tests {
         assert_eq!(TransactionRecord::decode(&bytes, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
 
         let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
-        message.request = None;
+        message.recorded_request = None;
         assert_eq!(TransactionRecord::decode(&message.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
     }
 

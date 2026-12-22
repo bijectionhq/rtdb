@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a transaction's anchor is its request's, else Home": "pub\\s+fn\\s+anchor\\(&self\\)\\s*->\\s*Place\\s*\\{\\s*self\\.request\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s*CanonicalRequest::anchor\\)\\s*\\}"
+        "a transaction's anchor is its request's, else Home": "pub\\s+fn\\s+anchor\\(&self\\)\\s*->\\s*Place\\s*\\{\\s*self\\.request\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s*RecordedRequest::anchor\\)\\s*\\}"
       }
     },
     {
@@ -54,7 +54,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "every other erase, a native one included, withholds its receipt": "(?s)if self\\.acknowledges_only\\(\\)\\? \\{.*?\\} else \\{\\s*entries\\.insert\\(rtdb_fold_core::erasure::dependency::withheld\\(\\)\\);.*?\\(Some\\(adapter\\), Some\\(evidence\\)\\) => evidence\\.acknowledges_only\\(&adapter\\.submit\\),\\s*_ => false,"
+        "every other erase, a native one included, withholds its receipt": "(?s)if self\\.acknowledges_only\\(\\)\\? \\{.*?\\} else \\{\\s*entries\\.insert\\(rtdb_fold_core::erasure::dependency::withheld\\(\\)\\);.*?submission\\.sole\\(\\)\\), &self\\.receipt\\.adapter\\) \\{\\s*\\(Some\\(submit\\), Some\\(evidence\\)\\) => evidence\\.acknowledges_only\\(submit\\),\\s*_ => false,"
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {
-        "replay restores the canonical request and submitted frame from the record": "(?s)let request = CanonicalRequest\\(required\\(message\\.request, \"a record\\x27s canonical request\"\\)\\?\\);.*?let tx = ResolvedTransact \\{.*?request: Some\\(request\\),\\s*adapter_frame: message\\.adapter_frame,.*?appended: None,"
+        "replay restores the recorded request and submitted frame from the record": "(?s)let request = RecordedRequest::from_log\\(required\\(message\\.recorded_request, \"a record\\x27s request\"\\)\\?\\);.*?let tx = ResolvedTransact \\{.*?request: Some\\(request\\),\\s*adapter_frame: message\\.adapter_frame,.*?appended: None,"
       }
     },
     {

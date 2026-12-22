@@ -7,7 +7,7 @@ class TransactionShellTests(ShellCase):
     def test_ordered_erasure_replay_mutants(self):
         law = "ordered replay consumes one erasure at each original erase ordinal"
         for original, mutant in (
-            ("let ops = submit.selected_ops(*branch)", "let ops = submit.selected_ops(adapter::Branch::Primary)"),
+            ("let ops = adapter.applied_ops(*branch)", "let ops = adapter.applied_ops(adapter::Branch::Primary)"),
             ("erased = erasures::take(erased, applied.cut.through, ordinal)", "erased = erasures::take(erased, applied.cut.through, 0)"),
             ("|| !erased.is_empty() ||", "||"),
         ):
@@ -2068,7 +2068,7 @@ class TransactionShellTests(ShellCase):
         for law, original, replacement in (
             ("the staged receipt borrows its decision and commitment from the same transaction",
              "receipt: &tx.receipt, fingerprint: tx.fingerprint,", "receipt: &tx.receipt, fingerprint: [0; 32],"),
-            ("replay restores the canonical request and submitted frame from the record",
+            ("replay restores the recorded request and submitted frame from the record",
              "adapter_frame: message.adapter_frame,", "adapter_frame: None,"),
             ("record installation derives the mandatory row from the retained receipt and units",
              "base, tx.receipt.timed_cut(), tx.census_moment, record, row, floor,",
@@ -2326,6 +2326,45 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("control-stream-sites", law, original, (replacement,))
 
+    def test_a_record_keeps_only_the_arm_its_answer_judged(self):
+        shell = "recorded-request"
+        for law, original, mutants in (
+            ("only an applied arm, or the arm a bound had no room for, is kept",
+             "cause.bound_denial().map_or(Self::Refused, |(branch, _)| Self::Full(branch))",
+             # A refusal by the window or a fence would keep an arm nobody judged.
+             ("Self::Full(cause.bound_denial().map_or(Branch::Primary, |(branch, _)| branch))",)),
+            ("only an applied arm, or the arm a bound had no room for, is kept",
+             "Self::Refused => None,", ("Self::Refused => Some(Branch::Primary),",)),
+            ("a record takes its operations from the kept arm alone and withholds every guard and the other arm",
+             "None => Vec::new(),\n                };", ("None => submit.ops.clone(),\n                };",)),
+            ("a record takes its operations from the kept arm alone and withholds every guard and the other arm",
+             "guards: Vec::new(),\n                        ops,\n                        alternative: None,",
+             ("guards: submit.guards.clone(),\n                        ops,\n                        alternative: None,",
+              "guards: Vec::new(),\n                        ops,\n                        alternative: submit.alternative.clone(),")),
+            ("an ordinary request leaves its commitment alone",
+             ".chain_update(canonical.as_bytes()).finalize().into()),", (".chain_update(request.key.as_bytes()).finalize().into()),",)),
+            ("an arm is kept or committed to, never both and never neither",
+             "|| submission.primary.is_some() == primary || (submission.alternative.is_some() && alternative)",
+             ("", "|| submission.primary.is_some() == primary")),
+            ("a recorded request that says more than its message has fields for does not open",
+             "|| recorded.encode().as_bytes() != bytes {", ("{",)),
+            ("a recorded submission has no field for a guard, a condition or an arm that was not answered",
+             "  optional FencePremises fences = 7;", ("  optional FencePremises fences = 7;\n  repeated TypedGuard guards = 17;",)),
+            ("a transaction record carries no request",
+             '  reserved 8;\n  reserved "request";', ("  optional bytes request = 8;",)),
+            ("a decision's record is formed from its request and its own outcome",
+             "Answered::of(batch.outcome()))?;", ("Answered::Applied(adapter::Branch::Primary))?;",)),
+            ("a native decision's record keeps no part of its request",
+             "request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?),",
+             ("request: Some(RecordedRequest::from_log(canonical_request.as_bytes().to_vec())),",)),
+            ("replay refuses a record that keeps another arm than its frame answered",
+             "if adapter.answered != Answered::of(frame.outcome()) {", ("if false {",)),
+            ("an arm's closed units are judged before the bounds it spends from",
+             "            unerased(view, &closing, &write, mutation)?;\n", ("",)),
+        ):
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
             ("retained decoding borrows the body at the checked slot",
@@ -2347,6 +2386,8 @@ class TransactionShellTests(ShellCase):
             ("a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding",
              "Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),",
              "Place::At(_) => payload,"),
+            ("a record binds the anchor its request named",
+             "RecordedRequest(bind_place(payload, self.anchor))", "RecordedRequest(payload)"),
             ("the anchor tag begins with a byte no protobuf key takes",
              'b"\\xffrtdb.place.anchor.v1\\0"', 'b"\\x0artdb.place.anchor.v1\\0"'),
             ("the request's key is its message's first field",
@@ -2354,7 +2395,7 @@ class TransactionShellTests(ShellCase):
             ("an admission reads the request's key by its field number alone",
              "message RequestKey {\n  optional bytes key = 1;", "message RequestKey {\n  optional bytes key = 2;"),
             ("an admitted record's receipt key is its canonical request's key",
-             "if key.as_slice() != self.receipt.key.as_bytes() || !time_matches {", "if !time_matches {"),
+             "if *key != self.receipt.key || !time_matches {", "if !time_matches {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2414,7 +2455,7 @@ class TransactionShellTests(ShellCase):
                 actual, (replacement,),
             )
         self.check_rejected_replacements(
-            shell, "every recorded adapter outcome takes publication intent from its canonical request",
+            shell, "every recorded adapter outcome takes publication intent from its recorded request",
             "let publication_intent = if tx.receipt.adapter.is_some() {",
             (
                 "let publication_intent = if tx.metadata.staging().is_some() {",
@@ -2456,12 +2497,12 @@ class TransactionShellTests(ShellCase):
         )
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
-        condition = "|| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint)"
+        condition = "|| crate::adapter::recorded_fingerprint(submission, request.custody_edep(), request.client_admission_digest())? != tx.fingerprint"
         self.check_rejected_replacements(
             "staged-publication", "replay checks every typed record's fingerprint against the manifest and premises in its request",
             condition, (
                 "",
-                "|| (manifest.is_some() && crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint))",
+                "|| (submission.publication_manifest.is_some() && crate::adapter::recorded_fingerprint(submission, request.custody_edep(), request.client_admission_digest())? != tx.fingerprint)",
                 condition.replace("!=", "=="),
             ),
         )
@@ -4049,8 +4090,8 @@ class TransactionShellTests(ShellCase):
     def test_a_reaction_cursor_guard_binds_the_enroller_and_selected_frame(self):
         law = "the cursor must name its own enrollment and consume its firing in the selected append (R73)"
         self.check_rejected_replacements("row-deadline-head", law,
-            "let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;\n                Some((*principal, ops))",
-            ("let ops = submit.selected_ops(rtdb_typed::submit::Branch::Primary).ok_or_else(invalid_frame)?;\n                Some((*principal, ops))",))
+            "let ops = submission.applied_ops(*branch).ok_or_else(invalid_frame)?;\n                Some((*submission.principal(), ops))",
+            ("let ops = submission.applied_ops(rtdb_typed::submit::Branch::Primary).ok_or_else(invalid_frame)?;\n                Some((*submission.principal(), ops))",))
         guard = "the reaction advance uses the same enroller and slot guard in both decisions (R73)"
         for original, mutants in (
             ("entry.require_principal(principal)?;", ("",)),
@@ -5028,8 +5069,8 @@ class TransactionShellTests(ShellCase):
             ("shares reserve the former generation map",
              'reserved "generation_floors";', 'optional OwnerSection generation_floors = 5;'),
             ("both record carriers derive raises from the applied branch",
-             "let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;",
-             "let ops = &submit.ops;"),
+             "let ops = request()?.submission().and_then(|submission| submission.applied_ops(*branch)).ok_or_else(invalid_record)?;",
+             "let ops = request()?.submission().ok_or_else(invalid_record)?.kept_ops();"),
             ("replay checks even an empty derived map after checking fences",
              "tx.metadata.check_generation_floors(ops)?;",
              "if tx.metadata.generation_floors().is_some() { tx.metadata.check_generation_floors(ops)?; }"),

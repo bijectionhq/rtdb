@@ -41,9 +41,9 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     Ok(())
 }
 
-fn canonical_resolution(resolution: &FamilyResolution, dependency: Option<u64>) -> CanonicalRequest {
+fn canonical_resolution(resolution: &FamilyResolution, dependency: Option<u64>) -> RecordedRequest {
     let payload = [ADMISSION_DOMAIN, &resolution.admission()].concat();
-    CanonicalRequest(bind_custody_edep(payload, dependency))
+    RecordedRequest::order(payload, dependency)
 }
 
 pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, frame: Frame, now: Timestamp, legal_erasure_bound: std::time::Duration,
@@ -164,7 +164,7 @@ mod tests {
         }.encode_to_vec();
         let payload = [ADMISSION_DOMAIN, &admission].concat();
         for dependency in [None, Some(4)] {
-            let request = CanonicalRequest(bind_custody_edep(payload.clone(), dependency));
+            let request = RecordedRequest::order(payload.clone(), dependency);
             assert_eq!(request.custody_edep()?, dependency);
             assert_eq!(request.payload()?, payload.as_slice());
             assert!(request.decode().is_err(), "An internal resolution cannot decode as a client request");

@@ -716,7 +716,7 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
     })
 }
 
-fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
+pub(crate) fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
     proto::BoundedAdd {
         table: Some(table(&add.table)),
         place: Some(add.place.clone()),
@@ -762,7 +762,7 @@ fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtd
     }).collect()
 }
 
-fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
+pub(crate) fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
     Ok(BoundedAdd {
         table: table_name_of(add.table)?,
         place: required(add.place, "an add's place")?,
@@ -1230,7 +1230,7 @@ pub(crate) fn history_window(window: HistoryWindow) -> proto::HistoryWindow {
     }
 }
 
-fn history_window_of(window: proto::HistoryWindow) -> Result<HistoryWindow> {
+pub(crate) fn history_window_of(window: proto::HistoryWindow) -> Result<HistoryWindow> {
     use proto::history_window::Kind;
     Ok(match required(window.kind, "a history window's kind")? {
         Kind::NotBefore(not_before) => HistoryWindow::NotBefore(Timestamp(not_before)),
@@ -1444,6 +1444,39 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
         ops: submit.ops.into_iter().map(mutation_of).collect::<Result<_>>()?,
         alternative: submit.alternative.map(alternative_of).transpose()?,
         within: submit.within.map(history_window_of).transpose()?,
+    })
+}
+
+/// `submit`'s primary arm, with the bounded adds its condition makes when they fit.
+pub(crate) fn primary_arm(submit: &Submit) -> proto::RequestArm {
+    proto::RequestArm {
+        ops: submit.ops.iter().map(mutation).collect(),
+        condition_adds: submit.selected_adds(Branch::Primary).iter().map(bounded_add).collect(),
+        ..Default::default()
+    }
+}
+
+/// `submit`'s alternative arm, with what a follower asks of the condition that selected it.
+pub(crate) fn alternative_arm(submit: &Submit) -> Option<proto::RequestArm> {
+    submit.alternative.as_ref().map(|alternative| proto::RequestArm {
+        ops: alternative.on_false.iter().map(mutation).collect(),
+        fit: submit.fit_condition().into_iter().flat_map(AdmittedBoundFit::groups).map(bound_group).collect(),
+        denies_procedure: submit.procedure_digest().map(|_| true),
+        ..Default::default()
+    })
+}
+
+/// `submit`'s guards and condition, without the adds [`primary_arm`] has. `None` where it has neither.
+pub(crate) fn request_premises(submit: &Submit) -> Option<proto::RequestPremises> {
+    use proto::alternative::Condition as Wire;
+    if submit.guards.is_empty() && submit.alternative.is_none() { return None; }
+    Some(proto::RequestPremises {
+        guards: submit.guards.iter().map(guard).collect(),
+        condition: submit.alternative.as_ref().map(|alternative| {
+            let mut condition = condition(&alternative.condition);
+            if let Wire::Adds(group) = &mut condition { group.adds.clear(); }
+            proto::Alternative { condition: Some(condition), on_false: Vec::new() }
+        }),
     })
 }
 

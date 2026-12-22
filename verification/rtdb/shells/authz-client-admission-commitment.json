@@ -13,7 +13,7 @@
         "rust/crates/tx/src/family/request.rs"
       ],
       "require": {
-        "the canonical request commits the versioned payload as a digest": "match self\\.client_admission_digest\\(\\) \\{\\s*Some\\(tag\\) => \\[CLIENT_ADMISSION_CANONICAL, &tag, &payload\\]\\.concat\\(\\)"
+        "the canonical request commits the versioned payload as a digest": "fn bind_client_admission\\(payload: Vec<u8>, tag: Option<\\[u8; 32\\]>\\) -> Vec<u8> \\{\\s*match tag \\{\\s*Some\\(tag\\) => \\[CLIENT_ADMISSION_CANONICAL, &tag, &payload\\]\\.concat\\(\\)[\\s\\S]*?let payload = bind_client_admission\\(payload, self\\.client_admission_digest\\(\\)\\);"
       }
     },
     {

@@ -485,6 +485,7 @@ rule EraseFrameDestruction {
     -- P5-10: the frames an erase covers in a member's log are those at or before the erase's time t_e and those that carry a unit it closed, whatever their time.
     -- A member's log has its own clock and nothing orders its appends against the issuer's erase, so a member accepts a closed unit until its history resolves the erase, which can follow a root already published past t_e.
     -- The lowest published root whose time is at or past t_e and whose image has reached the version its history orders the erase at bounds them (frame_bound::BoundingRoot, RTDB.Erase.FrameBound).
+    -- After that version a member can still record an answer to a request that names the unit. Its record keeps only the arm the answer judged (erasure.allium RecordKeepsWhatItsAnswerJudged), so the frame carries no content of the unit.
     -- Neither condition is enough alone: a root past t_e can precede a frame carrying the unit, and a member whose clock lags can resolve the erase and still commit at or before t_e.
     -- A Cold or End head also bounds them at its recorded position when it is read after a keeper witness whose lower bound is past t_e, because a later writer opens under the published mark.
     -- A control record carries no commit time (N13-13). One above that bound was appended after the member resolved the erase and after a commit at or past t_e, so it holds no request the erase covers.

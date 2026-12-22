@@ -48,11 +48,11 @@ pub(crate) struct StoredReceipt<R = Receipt> {
 }
 
 impl<'a> StoredReceipt<&'a Receipt> {
-    /// The row a replayed record writes, its publication intent derived from the record's canonical request.
+    /// The row a replayed record writes, its publication intent derived from what the record keeps of its request.
     pub(super) fn of(tx: &'a ResolvedTransact) -> Result<Self> {
         let publication_intent = if tx.receipt.adapter.is_some() {
-            let request = tx.canonical_request().ok_or_else(invalid_record)?.decode()?;
-            request.adapter.as_ref().ok_or_else(invalid_record)?;
+            let request = tx.decoded_request()?;
+            request.submission().ok_or_else(invalid_record)?;
             request.retained_publication_intent()
         } else {
             None
@@ -240,9 +240,9 @@ impl ResolvedTransact {
     /// [`Evidence::acknowledges_only`]: rtdb_typed::submit::Evidence::acknowledges_only
     fn acknowledges_only(&self) -> Result<bool> {
         if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. })) { return Ok(true); }
-        let request = self.canonical_request().ok_or_else(invalid_record)?.decode()?;
-        Ok(match (&request.adapter, &self.receipt.adapter) {
-            (Some(adapter), Some(evidence)) => evidence.acknowledges_only(&adapter.submit),
+        // A submission with a guard or a second arm is not kept whole, so it never acknowledges only.
+        Ok(match (self.decoded_request()?.submission().and_then(|submission| submission.sole()), &self.receipt.adapter) {
+            (Some(submit), Some(evidence)) => evidence.acknowledges_only(submit),
             _ => false,
         })
     }

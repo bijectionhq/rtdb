@@ -663,16 +663,14 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
 
 /// The tables an erase-only typed submit's own lowering (`adapter_resolve::lower`) puts rows in: the change entry of each
 /// row it erases (the `Index::Changes` of every table its `EraseVersions` name), the closed-unit markers and, under a hold, its `sys.held` copies
-/// of the erased versions with their index entries. `None` unless `request` is one typed submit that
-/// [`rtdb_typed::submit::erases_only`] classes as erasure, with no otherwise branch (the writer's `transact_kind`): a
-/// submit with any other operation is no erasure, so no client put is ever erasure-derived.
+/// of the erased versions with their index entries. `None` unless everything `submission` applied is erasure: an applied
+/// arm with any other operation, or whose condition added to a counter, is no erasure, so no client put is ever
+/// erasure-derived. An arm that was not applied put nothing, so it does not count.
 pub(crate) fn erasure_derived_tables(
-    request: &crate::transact::GuardedWrite, effects: &[Effect],
+    submission: &crate::transact::RecordedSubmission, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
     use rtdb_typed::{submit::Mutation, seek::Index, model::{TableName, legal_hold_definition}};
-    let (_, submit) = request.adapter_submit()?;
-    let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());
-    if !erase_only { return None; }
+    if !submission.erased_only() { return None; }
     let mut tables: std::collections::BTreeSet<_> = effects.iter().filter_map(|effect| match effect {
         Effect::EraseVersions { table, .. } => {
             Some(Index::Changes.of(&TableName { schema: table.schema.clone(), name: table.table.clone() }))
@@ -680,7 +678,7 @@ pub(crate) fn erasure_derived_tables(
         _ => None,
     }).collect();
     tables.insert(crate::erased_units::marker_table());
-    if submit.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {
+    if submission.kept_ops().iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {
         let held = legal_hold_definition();
         tables.insert(held.table.table_ref());
         tables.extend(Index::ALL.map(|kind| kind.of(&held.table)));
@@ -688,14 +686,14 @@ pub(crate) fn erasure_derived_tables(
     Some(tables)
 }
 
-/// Whether `effects`, of the transaction `request` asked for, commit anything beyond erasure: any effect that does
+/// Whether `effects`, of the transaction that applied `submission`, commit anything beyond erasure: any effect that does
 /// ([`effect_commits_beyond_erasure`]) other than a put the erasure itself derives ([`erasure_derived_tables`]): the
 /// closed-unit markers, change entries and `sys.held` copies of an erase-only submit. A suspension never blocks the right to erasure, a
 /// hold's copies included; a put is classified by its origin, so a client's put is never erasure-derived.
-pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::GuardedWrite>, effects: &[Effect]) -> bool {
+pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact::RecordedSubmission>, effects: &[Effect]) -> bool {
     use crate::typed::routers::{decode_generation, router_generations_table, router_models_table};
     use rtdb_index::generation::RouterGenerationState;
-    let derived = request.and_then(|request| erasure_derived_tables(request, effects)).unwrap_or_default();
+    let derived = submission.and_then(|submission| erasure_derived_tables(submission, effects)).unwrap_or_default();
     let models = effects.iter().filter_map(|effect| match effect {
         Effect::EraseVersions { table, id, .. } if *table == router_models_table() => Some(id),
         _ => None,
@@ -714,7 +712,7 @@ pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::Gu
 }
 
 /// Whether the resolved transaction `tx` commits anything beyond erasure: any metadata (a definition, hold or source
-/// step), or an effect that does ([`effects_commit_beyond_erasure`]); its canonical request is decoded only when an
+/// step), or an effect that does ([`effects_commit_beyond_erasure`]); its request is decoded only when an
 /// effect would otherwise commit, and one that does not decode derives nothing, so the record commits.
 fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     if tx.metadata().has_non_staging_edits() || tx.custody_edep().is_some() {
@@ -728,9 +726,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
         return true;
     }
     if tx.metadata().generation_floors().is_some()
-        && tx.canonical_request().and_then(|request| request.decode().ok()).is_none_or(|request| {
-            request.adapter_submit().is_none()
-        })
+        && tx.decoded_request().ok().and_then(|request| request.submission()).is_none()
     {
         return true;
     }
@@ -738,8 +734,8 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
         return false;
     }
     if tx.is_router_retirement() { return false; }
-    let request = tx.canonical_request().and_then(|request| request.decode().ok());
-    effects_commit_beyond_erasure(request.as_ref(), tx.effects())
+    let submission = tx.decoded_request().ok().and_then(|request| request.submission());
+    effects_commit_beyond_erasure(submission, tx.effects())
 }
 
 /// Every transaction the committed entry `record`/`sections` holds: its application batch, else each share of its record.

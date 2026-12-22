@@ -253,7 +253,9 @@ A nonempty minimum requires a fresh keeper upper bound strictly before the cutof
 Collection judges the witness window, decision lease plus skew and recorded in-flight bound against the keepers' witnessed lower bound.
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
 For each protection, `GenerationFloors::of_arm` takes the maximum successor of the selected erase generations.
-An application entry and an owner share both carry the canonical request and the submit frame.
+An application entry and an owner share both carry the recorded request and the submit frame.
+The recorded request (`family/request/recorded.rs`) keeps the arm the answer applied, or the arm a bound had no room for, and a commitment to every other part.
+A refusal by the window or a fence, a native write and an arm that was not selected leave only commitments, so a frame after an erase carries no content of the closed unit.
 `TransactionRecord::decode` derives the transient map from the applied branch when the frame names erases.
 Replay checks the ordered fingerprint, seat, branch, exact ordinals and whole map before adoption, including an empty map.
 A missing ordinal therefore cannot suppress a close.
@@ -265,7 +267,7 @@ A paid notice and an unpaid one can have the same maximum, so recovery also reta
 The checkpoint cannot stand in for the family ledger of another owner or authorize a fresh retry.
 
 For P distinct raised protections the omitted protobuf body saved 36 bytes per exhausted protection and 37 plus the minimum's varint length per finite one, plus framing.
-An erase-bearing applied record costs another canonical request decode and arm scan before independent replay validation.
+An erase-bearing applied record costs another recorded request decode and arm scan before independent replay validation.
 For B request bytes and U erase units this costs O(B + U log(P + 2)) time and O(B + P) temporary space.
 A checkpoint still stores one such entry per fenced protection and a changed shared map can require a full copy.
 No scan of older requests is needed at reopen.
@@ -608,7 +610,7 @@ Commit or clear wakes the rejudgement at a current cut via applied-head progress
 The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.
 Once the erase commits and masks the binding, the proposal for the closed unit refuses and a fresh proposal can create the next incarnation.
 The marker row supplies closed-unit evidence after the live binding disappears.
-The canonical request names each proposal and the applied batch records only carriers with those exact attachments.
+The applied arm in the recorded request names each proposal and the applied batch records only carriers with those exact attachments.
 Embedded derives the binding key's numeric cell from the fork-shared row IID key and supplies the same judge with its ordered row and family mask.
 The carrier share records the exact binding point and create or existing verdict after its marker.
 

@@ -7,7 +7,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod canonical;
+mod recorded;
 pub use canonical::CanonicalRequest;
+pub(crate) use recorded::Answered;
+pub use recorded::{Recorded, RecordedRequest, RecordedSubmission};
 
 use {
     rtdb_fold_persisted::meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition},
@@ -467,7 +470,7 @@ fn split_custody_edep(bytes: &[u8]) -> Result<(Option<u64>, &[u8])> {
     Ok((Some(u64::from_be_bytes(*version)), payload))
 }
 
-pub(crate) fn bind_custody_edep(payload: Vec<u8>, dependency: Option<u64>) -> Vec<u8> {
+fn bind_custody_edep(payload: Vec<u8>, dependency: Option<u64>) -> Vec<u8> {
     match dependency {
         Some(dependency) => [CUSTODY_EDEP_CANONICAL, &dependency.to_be_bytes(), &payload].concat(),
         None => payload,
@@ -476,6 +479,20 @@ pub(crate) fn bind_custody_edep(payload: Vec<u8>, dependency: Option<u64>) -> Ve
 
 // The optional v1 prefix precedes the protobuf body and follows any anchor and custody prefixes.
 const CLIENT_ADMISSION_CANONICAL: &[u8] = b"\xffrtdb.client-admission.v1\0";
+
+fn bind_client_admission(payload: Vec<u8>, tag: Option<[u8; 32]>) -> Vec<u8> {
+    match tag {
+        Some(tag) => [CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat(),
+        None => payload,
+    }
+}
+
+fn bind_place(payload: Vec<u8>, anchor: Place) -> Vec<u8> {
+    match anchor {
+        Place::Home => payload,
+        Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),
+    }
+}
 
 fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])> {
     let Some(tagged) = bytes.strip_prefix(CLIENT_ADMISSION_CANONICAL) else {
@@ -509,27 +526,6 @@ fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
 }
 
 impl CanonicalRequest {
-    /// The place the request anchored its receipt at.
-    pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
-
-    pub(crate) fn payload(&self) -> Result<&[u8]> {
-        let payload = split_custody_edep(split_anchor(&self.0).1)?.1;
-        let payload = split_client_admission_tag(payload)?.1;
-        let payload = split_fence_lineage(payload)?.1;
-        if payload.first() == Some(&0) { return Err(invalid_record()); }
-        Ok(payload)
-    }
-
-    pub(crate) fn custody_edep(&self) -> Result<Option<u64>> {
-        Ok(split_custody_edep(split_anchor(&self.0).1)?.0)
-    }
-
-    pub(crate) fn client_admission_digest(&self) -> Result<Option<[u8; 32]>> {
-        let (_, payload) = split_anchor(&self.0);
-        let (_, payload) = split_custody_edep(payload)?;
-        Ok(split_client_admission_tag(payload)?.0.copied())
-    }
-
     pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
 }
 
@@ -555,15 +551,9 @@ impl GuardedWrite {
             Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage needs its authenticated actor")),
             None => payload,
         };
-        let payload = match self.client_admission_digest() {
-            Some(tag) => [CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat(),
-            None => payload,
-        };
+        let payload = bind_client_admission(payload, self.client_admission_digest());
         let payload = bind_custody_edep(payload, self.adapter.as_ref().and_then(|submission| submission.custody_edep));
-        Ok(CanonicalRequest(match self.anchor {
-            Place::Home => payload,
-            Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),
-        }))
+        Ok(CanonicalRequest(bind_place(payload, self.anchor)))
     }
 
     /// Whether a decoder reads back every cell the request writes. A cell lies six messages deep: branch, row effect, put,
@@ -687,8 +677,9 @@ mod tests {
         };
 
         let canonical = request.canonical_request()?;
-        assert_eq!(canonical.anchor(), Place::At([1, 2, 3, 4]));
-        assert_eq!(canonical.client_admission_digest()?, Some(tag.commitment()));
+        let recorded = RecordedRequest::refused(&request)?;
+        assert_eq!(recorded.anchor(), Place::At([1, 2, 3, 4]));
+        assert_eq!(recorded.client_admission_digest()?, Some(tag.commitment()));
         let decoded = canonical.decode()?;
         assert_eq!(decoded.anchor, Place::At([1, 2, 3, 4]));
         assert_eq!(decoded.require, vec!["a".to_owned(), "b".to_owned()]);

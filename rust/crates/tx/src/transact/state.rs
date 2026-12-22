@@ -353,8 +353,7 @@ impl PreparedAppend {
                 return Ok(None);
             }
         }
-        let Some(canonical) = tx.canonical_request() else { return Ok(None) };
-        let canonical_len = canonical.as_bytes().len();
+        let Some(canonical_len) = tx.requested_bytes() else { return Ok(None) };
         let mut bytes = canonical_len.saturating_add(tx.receipt.key.as_bytes().len());
         for effect in &tx.effects {
             if let Effect::Put { cells, .. } = effect {
@@ -802,8 +801,7 @@ impl PreparedAppend {
             None => None,
         };
 
-        let Some(canonical) = tx.canonical_request() else { return Ok(None) };
-        let canonical_len = canonical.as_bytes().len();
+        let Some(canonical_len) = tx.requested_bytes() else { return Ok(None) };
         let mut bytes = canonical_len.saturating_add(tx.receipt.key.as_bytes().len()).saturating_add(frame_bytes.len().saturating_mul(2));
         for effect in &tx.effects {
             if let Effect::Put { cells, .. } = effect {
@@ -896,7 +894,7 @@ impl RebindableAppend {
                 }
                 if !request_matched && !same_rebindable_request(request, &original_request) {
                     let canonical = request.canonical_request()?;
-                    if tx.request.as_ref() != Some(&canonical) || request.retry_fingerprint(&canonical) != tx.fingerprint {
+                    if tx.recorded_form(request) != tx.request || request.retry_fingerprint(&canonical) != tx.fingerprint {
                         return Ok(None);
                     }
                 }

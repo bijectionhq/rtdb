@@ -93,19 +93,22 @@ impl SubmitFrame {
     }
 
     pub(crate) fn bind_empty_order(&mut self, submit: &rtdb_typed::submit::Submit) -> Result<()> {
-        self.empty_order = self.expected_empty_order(submit)?;
+        let ops = match &self.outcome {
+            BatchOutcome::Writes { branch, .. } => submit.selected_ops(*branch).ok_or_else(invalid_frame)?,
+            BatchOutcome::Refused(_) => &[],
+        };
+        self.empty_order = self.expected_empty_order(ops, submit.procedure_digest().is_some())?;
         Ok(())
     }
 
-    pub(crate) fn check_empty_order(&self, submit: &rtdb_typed::submit::Submit) -> Result<()> {
-        if self.empty_order != self.expected_empty_order(submit)? { return Err(invalid_frame()); }
+    pub(crate) fn check_empty_order(&self, submission: &crate::family::request::RecordedSubmission) -> Result<()> {
+        if self.empty_order != self.expected_empty_order(submission.kept_ops(), submission.denies_procedure())? { return Err(invalid_frame()); }
         Ok(())
     }
 
-    fn expected_empty_order(&self, submit: &rtdb_typed::submit::Submit) -> Result<EmptyOrder> {
+    fn expected_empty_order(&self, ops: &[rtdb_typed::submit::Mutation], procedure: bool) -> Result<EmptyOrder> {
         let BatchOutcome::Writes { branch, writes, .. } = &self.outcome else { return Ok(EmptyOrder::Unspecified) };
-        let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;
-        let denial = submit.procedure_digest().is_some() && *branch == rtdb_typed::submit::Branch::Alternative;
+        let denial = procedure && *branch == rtdb_typed::submit::Branch::Alternative;
         if denial && (!ops.is_empty() || !writes.is_empty()) { return Err(invalid_frame()); }
         if !self.needs_empty_order() { return Ok(EmptyOrder::Unspecified); }
         if denial {
@@ -501,9 +504,15 @@ mod tests {
             ops: vec![Mutation::Reaction(ReactionMutation::Withdraw(uuid::Uuid::from_u128(1)))],
             alternative: None, fence_lineage: None,
         };
-        opened.check_empty_order(&submit).unwrap();
+        let check = |submit: &rtdb_typed::submit::Submit| {
+            let request = crate::transact::GuardedWrite::adapter([2; 32], submit.clone());
+            let recorded = crate::transact::RecordedRequest::of(&request, crate::transact::Answered::of(opened.outcome()))
+                .unwrap().decode().unwrap();
+            opened.check_empty_order(recorded.submission().unwrap())
+        };
+        check(&submit).unwrap();
         submit.ops.clear();
-        assert!(opened.check_empty_order(&submit).is_err());
+        assert!(check(&submit).is_err());
     }
 
     #[test]

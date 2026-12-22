@@ -812,7 +812,7 @@ rule GroupCommitQueuedWrites {
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- Each completed writer burst reports monotonic staging, longest intake, capacity and outstanding-append waits.
     -- Apply hands back the inclusive interval from the first accepted position to the confirmed tail.
-    -- Each staged transaction must match its database, granted version, waiter namespace, key and canonical request including the ordered operations and client commitment.
+    -- Each staged transaction must match its database, granted version, waiter namespace, key and recorded request. That is the arm it applied, the commitments to every other part and the client commitment, so any change of the request is a mismatch.
     -- Compare before serial submission or before Apply consumes a burst, including any admission carried by the decision.
     -- A mismatch after append withholds the burst and leaves prior use unknown.
     -- An Exact applied reply requires the adapter evidence head to agree with the receipt and its authenticated Home frame to carry that same committed time.
@@ -1675,8 +1675,8 @@ entity CensusFencedAppend {
 -- the proposed version cannot fit a signed transaction number.
 -- An absent namespace differs from every named namespace, including the all-zero name.
 -- Before Apply consumes the staged transactions, bind each one to its waiter in order. The staged receipt
--- must be fresh at the database and granted version. Its namespace, complete retry key and canonical request
--- must match that caller. Any stored admission must also be present byte for byte on the waiting request.
+-- must be fresh at the database and granted version. Its namespace, complete retry key and recorded request
+-- must match what the record would keep of that caller's request. Any stored admission must also be present byte for byte on the waiting request.
 -- A missing transaction, failed encoding or mismatch blocks the entire group and returns every waiter.
 -- Apply uses this same interval to return receipts, log positions and deferred full-pack evidence.
 -- Rolled-segment and fork-birth archiving remain synchronous.

@@ -9,8 +9,8 @@ use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
 
 impl Append {
-    /// Compare the canonical ordered request, including both arms, operation order
-    /// and client admission commitment. A scoped retry key alone can collide.
+    /// Compare the ordered request as the record keeps it: the arm it applied, and the commitments to its guards and its
+    /// other arm, with operation order and client admission commitment. A scoped retry key alone can collide.
     pub(super) fn matches_request(&self, database: [u8; 16], request: &GuardedWrite, namespace: Option<[u8; 32]>) -> bool {
         let Some(tx) = self.transaction() else { return false };
         binding::matches(
@@ -19,13 +19,13 @@ impl Append {
                 source: tx.receipt(),
                 namespace: tx.receipt_namespace(),
                 admission: tx.write_admission().map(|admission| admission.encoded()),
-                body: tx.canonical_request(),
+                body: tx.recorded_request(),
             },
             &binding::Request {
                 source: &request.key,
                 namespace,
                 admission: request.write_admission.as_ref().map(|admission| admission.encoded()),
-                body: || request.canonical_request().ok(),
+                body: || tx.recorded_form(request),
             },
         )
     }

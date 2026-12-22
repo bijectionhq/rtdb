@@ -60,7 +60,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "recorded condition deltas agree with every member of the authenticated condition": "check_condition_adds\\(submit.selected_adds\\(\\*branch\\), condition_adds, writes, receipt.system_time\\)\\?;[\\s\\S]*?fn check_condition_adds\\([\\s\\S]*?if condition.len\\(\\) != results.len\\(\\) \\|\\| writes.len\\(\\) < condition.len\\(\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*for \\(\\(add, result\\), write\\) in condition.iter\\(\\).zip\\(results\\).zip\\(writes\\) \\{[\\s\\S]*?if result.effective_delta != add.delta \\|\\| table != &add.table \\|\\| row.place != add.place \\|\\| row.id != add.id\\s*\\|\\| !row.live_at\\(time.0\\) \\|\\| !\\(add.min..=add.max\\).contains\\(next\\) \\|\\| next.checked_sub\\(add.delta\\).is_none\\(\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
+        "recorded condition deltas agree with every member of the authenticated condition": "check_condition_adds\\(adapter.condition_adds\\(\\), condition_adds, writes, receipt.system_time\\)\\?;[\\s\\S]*?fn check_condition_adds\\([\\s\\S]*?if condition.len\\(\\) != results.len\\(\\) \\|\\| writes.len\\(\\) < condition.len\\(\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*for \\(\\(add, result\\), write\\) in condition.iter\\(\\).zip\\(results\\).zip\\(writes\\) \\{[\\s\\S]*?if result.effective_delta != add.delta \\|\\| table != &add.table \\|\\| row.place != add.place \\|\\| row.id != add.id\\s*\\|\\| !row.live_at\\(time.0\\) \\|\\| !\\(add.min..=add.max\\).contains\\(next\\) \\|\\| next.checked_sub\\(add.delta\\).is_none\\(\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     },
     {

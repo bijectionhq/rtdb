@@ -20,8 +20,10 @@ spec fn covered(frame: Frame, erased: i64) -> bool {
 }
 
 /// Every covered frame lies at or below the bound a reflecting root gives. The two premises are the log's own: a frame
-/// past the root commits at a later version and time than the root covers, and a member refuses a frame carrying a closed
-/// unit after the version it resolved the erase at.
+/// past the root commits at a later version and time than the root covers, and no frame carries a closed unit after the
+/// version the member resolved the erase at. The second is the form of the record (`tx` `family/request/recorded.rs`):
+/// a frame holds only the arm its answer judged, never the whole request. `RTDB.Erase.FrameBound.recorded_requests_refuse`
+/// derives it.
 fn a_reflecting_root_bounds_every_covered_frame(
     Ghost(log): Ghost<Set<Frame>>, through: u64, time: i64, erased: i64, version: u64, ordered: Option<u64>, first: Option<u64>,
 )

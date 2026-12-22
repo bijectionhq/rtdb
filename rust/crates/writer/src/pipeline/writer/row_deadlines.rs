@@ -189,9 +189,8 @@ impl DeadlineEdits {
         let Some((branch, row_deadlines)) = row_deadlines else {
             return Ok((!removals.is_empty()).then(|| Self::transaction(removals, Vec::new())));
         };
-        let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
-        let (_, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
-        let ops = submit.selected_ops(branch).ok_or_else(invalid_frame)?;
+        let request = tx.recorded_request().ok_or_else(invalid_frame)?.decode()?;
+        let ops = request.submission().and_then(|submission| submission.applied_ops(branch)).ok_or_else(invalid_frame)?;
         let edits = row_deadlines.iter().map(|receipt| {
             let Some(Mutation::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
             Ok((edit.clone(), receipt.clone()))
@@ -282,11 +281,10 @@ impl AutomaticExpiryEdits {
             entries,
             restore,
         };
-        if let Some(request) = tx.canonical_request()
+        if let Some(request) = tx.recorded_request()
             && let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()?
             && matches!(frame.outcome(), BatchOutcome::Writes { .. })
-            && let Some((_, submit)) = request.decode()?.adapter_submit()
-            && let Some(entries) = submit.sweep_entries()
+            && let Some(entries) = request.decode()?.submission().and_then(|submission| submission.sole()?.sweep_entries())
         {
             for entry in entries {
                 let row = RowAddress { table: entry.table.table_ref(), row_key: entry.key.clone() };
@@ -574,10 +572,10 @@ impl OwnerReactions {
         let request;
         let selected = match frame.as_ref().map(SubmitFrame::outcome) {
             Some(BatchOutcome::Writes { branch, .. }) => {
-                request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
-                let (principal, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
-                let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;
-                Some((*principal, ops))
+                request = tx.recorded_request().ok_or_else(invalid_frame)?.decode()?;
+                let submission = request.submission().ok_or_else(invalid_frame)?;
+                let ops = submission.applied_ops(*branch).ok_or_else(invalid_frame)?;
+                Some((*submission.principal(), ops))
             }
             Some(BatchOutcome::Refused(_)) | None => None,
         };

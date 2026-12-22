@@ -63,7 +63,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)": "if let Some\\(fit\\) = submit\\.fit_condition\\(\\)\\.filter\\(\\|_\\| \\*branch == adapter::Branch::Alternative\\) \\{\\s*if !fit\\.admits_denials\\(fit_denials\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*\\} else if !fit_denials\\.is_empty\\(\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
+        "replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)": "if let Some\\(fit\\) = adapter\\.fit\\(\\) \\{\\s*if !fit\\.admits_denials\\(fit_denials\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*\\} else if !fit_denials\\.is_empty\\(\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     }
   ]

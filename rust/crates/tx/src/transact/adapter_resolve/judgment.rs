@@ -54,7 +54,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         }
         Err(refusal) => return Err(refusal.into()),
     }
-    if revoked_action(view.meta().principal_revocations(), principal, submit, &adapter.fences) {
+    if revoked_action(view.meta().principal_revocations(), principal, submit.has_fence_writes(), &adapter.fences) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
             Refusal::Unauthorized,
         ))));
@@ -241,7 +241,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
 
-            let closed = closed_units(submit, *branch)?;
+            let closed = closed_units(submit.selected_ops(*branch).ok_or_else(invalid_record)?);
             let positions = then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?)
                 .map_err(|error| {
                     let resolved = error.erased_unit().is_some_and(|unit| {
@@ -283,6 +283,8 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() }, BTreeMap::new())
         }
     };
+    // The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
+    let recorded = RecordedRequest::of_canonical(request, &input.canonical_request, Answered::of(batch.outcome()))?;
     batch.set_metadata_digest(metadata.submit_digest()?);
     batch.bind_empty_order(submit)?;
     batch.set_time_assignment(time);
@@ -322,8 +324,9 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
-            request: Some(input.canonical_request),
-            adapter_frame: Some(frame), write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
+            request: Some(recorded),
+            adapter_frame: Some(frame), write_admission: None, reaction_retirements: None, kept_owner: None,
+            opened: super::super::opened::Opened::requested(&input.canonical_request), appended: None,
         },
         typed: Some(typed),
     })
@@ -363,9 +366,10 @@ fn sources_retired(
             fingerprint,
             receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,
             census_moment,
-            receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(), request: Some(canonical_request), adapter_frame: None, write_admission: None,
+            receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
+            request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?), adapter_frame: None, write_admission: None,
             reaction_retirements: firing.retirements.clone(),
-            kept_owner: None, opened: Default::default(), appended: None,
+            kept_owner: None, opened: super::super::opened::Opened::requested(&canonical_request), appended: None,
         },
         typed: None,
     })
@@ -374,9 +378,9 @@ fn sources_retired(
 /// All principal-bearing arms use the same effective trust fold.
 pub(super) fn revoked_action(
     revocations: &rtdb_fold_persisted::history::PrincipalRevocationCheckpoint,
-    principal: &[u8; 32], submit: &adapter::Submit, fences: &super::super::FencePremises,
+    principal: &[u8; 32], writes_fence: bool, fences: &super::super::FencePremises,
 ) -> bool {
-    (submit.has_fence_writes() || !fences.claims.is_empty()) && revocations.get(principal).is_some()
+    (writes_fence || !fences.claims.is_empty()) && revocations.get(principal).is_some()
 }
 
 pub(super) fn counter_decision(

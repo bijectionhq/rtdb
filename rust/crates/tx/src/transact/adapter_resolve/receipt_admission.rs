@@ -53,12 +53,16 @@ impl Receipt {
 }
 
 pub(super) fn check_slot(cut: Cut, adapter: &AdapterSubmission, key: &RetryIdentity) -> std::result::Result<(), Refusal> {
+    check_seat(cut, &adapter.principal, &adapter.submit, key)
+}
+
+/// [`check_slot`] of a request, or of what a record keeps of one.
+pub(super) fn check_seat(cut: Cut, principal: &[u8; 32], submit: &adapter::Submit, key: &RetryIdentity) -> std::result::Result<(), Refusal> {
     let log = LogId::of(cut.basis.database);
-    let submit = &adapter.submit;
     if submit.database_id != log.bytes() {
         return Err(Refusal::HistoryRegressed { head: Head { cut: LogCut { log, through: cut.basis.version() }, time: Some(cut.system_time) } });
     }
-    if rtdb_typed::submit::receipt_key(&adapter.principal, &submit.retry_key) != *key {
+    if rtdb_typed::submit::receipt_key(principal, &submit.retry_key) != *key {
         return Err(Refusal::EvidenceUnavailable);
     }
     Ok(())

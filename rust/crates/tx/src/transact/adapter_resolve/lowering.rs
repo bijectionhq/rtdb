@@ -36,15 +36,11 @@ pub(in crate::transact) enum LoweredOp {
 }
 
 /// The units the operations of the selected arm erase, which its batch closes.
-pub(in crate::transact) fn closed_units(submit: &adapter::Submit, branch: adapter::Branch) -> Result<BTreeSet<Vec<u8>>> {
-    let ops = match branch {
-        adapter::Branch::Primary => submit.ops.as_slice(),
-        adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
-    };
-    Ok(ops.iter().filter_map(|op| match op {
+pub(in crate::transact) fn closed_units(ops: &[adapter::Mutation]) -> BTreeSet<Vec<u8>> {
+    ops.iter().filter_map(|op| match op {
         adapter::Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
-    }).flatten().collect())
+    }).flatten().collect()
 }
 
 /// The batch's writes, at `position`, as table operations, in order. A row is stored at its storage key, its place and

@@ -148,7 +148,7 @@
     "proof::binding::same_bytes": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
     "proof::acknowledged::Acknowledged::for_waiters": "rust/crates/writer/src/acknowledged.rs",
     "proof::binding::matches": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-    "proof::canonical::CanonicalRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
+    "proof::canonical::RecordedRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
     "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
     "proof::bound_waiters": "verification/verus/retained_watch_ack/proof.rs",
     "proof::slot::same_slot": "rust/crates/value/src/retry_identity/slot.rs",

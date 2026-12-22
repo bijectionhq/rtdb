@@ -552,6 +552,7 @@ verification/rtdb/shells/reaction-debt.json	-	shell	keep	r-w6-tenure	Reaction de
 verification/rtdb/shells/receipt-extension.json	-	shell	keep	r-w1-log-link	Retained Submit framing preserves exact receipt extension bytes [rtdb-tx]	design	active
 verification/rtdb/shells/receipt-namespace-encoding.json	-	shell	keep	eg-w8-access	Exact receipt namespaces frame the original birth key [rtdb-trust]	design	active
 verification/rtdb/shells/record-extension.json	-	shell	keep	r-w1-log-link	The sectioned frame preserves its operation identity and carrier bytes [rtdb-format, rtdb-tx]	design	active
+verification/rtdb/shells/recorded-request.json	-	shell	keep	r-w7-erase	a frame keeps only the part of a request its answer judged, and a commitment to the rest [spec/erasure.allium RecordKeepsWhatItsAnswerJudged; rtdb-tx, rtdb-typed]	design	active
 verification/rtdb/shells/recovery-certificate.json	-	shell	keep	r-w3-storage	Both regional locator inventories, live bucket journal, exact keeper tenure, monotone exposure, ordered closures and verified admission gate a certified replacement [rtdb-keys; rtdb-cell; rtdb-fold-persisted]	design	active
 verification/rtdb/shells/retained-trust-predecessor.json	-	shell	keep	r-w1-log-link	Trust replay requires both exact predecessor identities and pre-barrier sends require a reporter and collection admission after registration [rtdb-tx, rtdb-writer]	design	active
 verification/rtdb/shells/scalar-trace.json	-	shell	keep	r-w4-query	Scalar evaluation, serial selection funding and residual fallback [rtdb-sql; rtdb-query-operators]	design	active
@@ -3384,7 +3385,7 @@ verification/verus/frame_bound/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Fram
 verification/verus/frame_bound/area.json	frame_bound	verus	keep	r-w7-erase	RTDB.Erase.FrameBound	design	active
 verification/verus/frame_bound/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.FrameBound	design	active
 verification/verus/frame_bound/proof.rs	frame_bound	verus	keep	r-w7-erase	RTDB.Erase.FrameBound	design	active
-verification/rtdb/RTDB/Erase/FrameBound.lean	-	lean	keep	r-w7-erase	RTDB.Erase.FrameBound (reflecting_root_bounds, destroyed_below_bound, closed_log_bounds, time_alone_leaves_a_covered_frame, reflection_alone_leaves_a_covered_frame) [spec/reclamation.allium EraseFrameDestruction; rtdb-erasure passes::erasure::frame_bound]	design	active
+verification/rtdb/RTDB/Erase/FrameBound.lean	-	lean	keep	r-w7-erase	RTDB.Erase.FrameBound (reflecting_root_bounds, destroyed_below_bound, closed_log_bounds, time_alone_leaves_a_covered_frame, reflection_alone_leaves_a_covered_frame, recorded_requests_refuse, a_whole_request_leaves_a_covered_frame) [spec/reclamation.allium EraseFrameDestruction; rtdb-erasure passes::erasure::frame_bound]	design	active
 rust/crates/keys/src/keyrings/ggm/apart.rs	puncture_cover	verus	keep	r-w7-erase	RTDB.Erase.PunctureCover (no_node_derives_a_punctured_leaf, punctured_in_every_later_revision, overlapping_nodes_survive_a_puncture)	design	active
 rust/crates/keys/src/keyrings/ggm.rs	puncture_cover	verus	keep	r-w7-erase	RTDB.Erase.PunctureCover caller: subtree spans and the sorted check	design	active
 rust/crates/keys/src/keyrings/keyring/format.rs	puncture_cover	verus	keep	r-w7-erase	RTDB.Erase.PunctureCover caller: every keyring sealed or decoded passes the check	design	active

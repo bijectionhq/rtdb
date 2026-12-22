@@ -11,17 +11,23 @@ use std::sync::{Arc, OnceLock};
 use rtdb_typed::{generation_floor::GenerationFloors, submit::{Evidence, batch_digest}};
 use rtdb_value::error::Result;
 
-use super::{GuardedWrite, ResolvedTransact};
+use super::{Recorded, ResolvedTransact};
 use crate::{adapter::SubmitFrame, errors::invalid_record};
 
 /// The submit frame and the request a record carries, each decoded at most once.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Opened {
     frame: OnceLock<Arc<SubmitFrame>>,
-    request: OnceLock<Arc<GuardedWrite>>,
+    request: OnceLock<Arc<Recorded>>,
+    /// The length of the request the decision was made of. A record read from a log has none.
+    requested: Option<usize>,
 }
 
 impl Opened {
+    pub(super) fn requested(canonical: &super::CanonicalRequest) -> Self {
+        Self { requested: Some(canonical.as_bytes().len()), ..Self::default() }
+    }
+
     /// The record took another submit frame.
     pub(super) fn reframe(&mut self) { self.frame = OnceLock::new(); }
 }
@@ -39,8 +45,11 @@ impl ResolvedTransact {
         self.adapter_frame.as_deref().map(|bytes| once(&self.opened.frame, || SubmitFrame::decode(bytes))).transpose()
     }
 
-    /// The request the record carries.
-    pub(super) fn decoded_request(&self) -> Result<&GuardedWrite> {
+    /// The canonical length of the request this decision was made of, `None` for a record read from a log.
+    pub fn requested_bytes(&self) -> Option<usize> { self.opened.requested }
+
+    /// What the record keeps of its request.
+    pub(crate) fn decoded_request(&self) -> Result<&Recorded> {
         once(&self.opened.request, || self.request.as_ref().ok_or_else(invalid_record)?.decode())
     }
 
@@ -70,11 +79,10 @@ impl ResolvedTransact {
 /// The generation floors a decoder restores of a record: no section carries them, and they follow from the erases of the
 /// arm its request applied.
 pub(super) fn restored_floors<'a>(
-    evidence: Option<&Evidence>, request: impl FnOnce() -> Result<&'a GuardedWrite>,
+    evidence: Option<&Evidence>, request: impl FnOnce() -> Result<&'a Recorded>,
 ) -> Result<GenerationFloors> {
     let Some(Evidence::Applied { branch, erasures, .. }) = evidence else { return Ok(GenerationFloors::default()) };
     if erasures.is_empty() { return Ok(GenerationFloors::default()); }
-    let (_, submit) = request()?.adapter_submit().ok_or_else(invalid_record)?;
-    let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+    let ops = request()?.submission().and_then(|submission| submission.applied_ops(*branch)).ok_or_else(invalid_record)?;
     Ok(GenerationFloors::of_arm(ops))
 }

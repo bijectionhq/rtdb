@@ -3,7 +3,9 @@
 //! An erase covers a member's frame in one of two ways: the frame committed at or before the erase's time, or it carries
 //! a unit the erase closed, whatever its time. A published root bounds the first kind once its time reaches the erase's.
 //! It bounds the second only once the member's history had resolved the erase at or below the root, because until then
-//! the member can commit a frame that carries the unit at any time.
+//! the member can commit a frame that carries the unit at any time. After it, a frame can still answer a request that names
+//! the unit, but its record keeps only the arm whose closed units the judge read (`rtdb_tx` `RecordedRequest`), so it
+//! carries no content of the unit.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]

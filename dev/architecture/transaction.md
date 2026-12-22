@@ -45,6 +45,7 @@ The retained stamp survives even when the answer does not.
 `no_second_section` excludes another same-slot record after any retained event suffix.
 
 The native boundary starts with canonical round-trip validation in `family/request.rs` and typed encoding in `adapter/fingerprint.rs`.
+A peer forwards the canonical request. The log keeps the recorded request, formed from it and its answer in `family/request/recorded.rs`.
 `transact/adapter_resolve/judgment.rs` constructs the frame and receipt before staging finishes.
 `transact/entry.rs` puts owner metadata, event admission and reaction retirements outside the payload from `transact/outcome.rs::encode_for_entry`.
 The payload retains effects and receipt units, and its frame restores adapter evidence on decode.
@@ -887,7 +888,7 @@ Any unresolved lookup keeps prior use unknown.
 `rtdb-tx` separates leaf transaction values, canonical request and refusal codecs, typed and SQL index settlement, and ordered decision and replay into an acyclic module graph aligned with `Resolve -> Log -> Apply`.
 
 - `record_effect`, `text_erase`, and `model` own independently constructible transaction values: row and catalog effects, retry keys and receipts, fence premises and admissions, window grants, guarded writes, and client-admission and custody-edep fingerprint bindings.
-- `family` owns canonical request, fence, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
+- `family` owns canonical and recorded request, fence, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
 - `ledger`, `time_window`, `resolution`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`; `typed::bound_places` reads replayed transaction records through the narrow `BoundReplayRecord` trait.
 - `index_derive` derives SQL and text-epoch index updates using shared primitives from `typed::derive`, while `index_settlement` composes typed and SQL index derivation and erased-corpus republication over one ordered predecessor.
 - `publication`, `request`, `founder_authority`, and `adapter` encode and frame submissions strictly above `model`, `family`, `typed`, and `time_window`.

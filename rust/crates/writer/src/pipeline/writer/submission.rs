@@ -354,8 +354,8 @@ fn estimate_bytes(mutations: u64, canonical: Option<u64>) -> u64 {
 impl Staged {
     fn estimated_cost(&self) -> (u64, u64) {
         let count = mutations(&self.work.request);
-        let canonical = self.write.transaction().and_then(|tx| tx.canonical_request());
-        (estimate_bytes(count, canonical.map(|bytes| bytes.as_bytes().len() as u64)), count)
+        let requested = self.write.transaction().and_then(|tx| tx.requested_bytes());
+        (estimate_bytes(count, requested.map(|bytes| bytes as u64)), count)
     }
 }
 

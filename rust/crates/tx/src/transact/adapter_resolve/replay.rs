@@ -18,7 +18,10 @@ pub(in crate::transact) fn check_record(
     let route = runtime.route(view, &tx.receipt, tx.anchor())?;
     let (Some(frame), Some(frame_bytes)) = (tx.submit_frame()?, &tx.adapter_frame) else {
         if tx.receipt.sources_retired() {
-            check_typed_identity(tx, tx.decoded_request()?, head)?;
+            let request = tx.decoded_request()?;
+            check_typed_identity(tx, request, head)?;
+            // No bound was judged, so no arm is kept.
+            if request.submission().is_none_or(|submission| submission.answered != Answered::Refused) { return Err(invalid_record()); }
         }
         return if tx.receipt.adapter.is_some() || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
             || tx.metadata.generation_floors().is_some()
@@ -28,10 +31,14 @@ pub(in crate::transact) fn check_record(
     };
     let request = tx.decoded_request().map_err(|_| invalid_record())?;
     check_typed_identity(tx, request, head)?;
-    let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
-    let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let adapter = request.submission().ok_or_else(invalid_record)?;
+    let (principal, submit) = (&adapter.principal, &adapter.submit);
+    // The record keeps the arm its own frame says was applied or full, and no other.
+    if adapter.answered != Answered::of(frame.outcome()) {
+        return Err(invalid_record());
+    }
     if matches!(tx.receipt.outcome, Outcome::Then)
-        && super::judgment::revoked_action(meta.principal_revocations(), principal, submit, &adapter.fences)
+        && super::judgment::revoked_action(meta.principal_revocations(), principal, adapter.writes_fence(), &adapter.fences)
     {
         return Err(invalid_record());
     }
@@ -40,7 +47,7 @@ pub(in crate::transact) fn check_record(
     let receipt = &tx.receipt;
     crate::transact::outcome::check_adapter_receipt(receipt)?;
     let applied = frame.head();
-    let global_share = tx.carries_r114_global() && request.anchor.is_home();
+    let global_share = tx.carries_r114_global() && request.anchor().is_home();
     let routed = route.coordinator.filter(|_| global_share || submit.binding_points().next().is_some());
     let partial = routed.is_some();
     let local_predecessor = routed.is_none_or(|coordinator| tx.kept_owner == Some(coordinator));
@@ -59,34 +66,34 @@ pub(in crate::transact) fn check_record(
     }
     if submit.names_sweep().is_some() && (
         *principal != adapter::SWEEP_PRINCIPAL
-        || !submit.sweep_entries().is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
+        || !adapter.sole().and_then(adapter::Submit::sweep_entries).is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
     ) {
         return Err(invalid_record());
     }
     if submit.names_bound_reclaim().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL || submit.bound_reclaim().is_none()
+        *principal != adapter::SWEEP_PRINCIPAL || adapter.sole().and_then(adapter::Submit::bound_reclaim).is_none()
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
     ) {
         return Err(invalid_record());
     }
     if submit.names_bound_seed().is_some() && (
         *principal != adapter::SWEEP_PRINCIPAL
-        || !matches!((submit.bound_seed(), frame.outcome()), (Some(page), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. })
+        || !matches!((adapter.sole().and_then(adapter::Submit::bound_seed), frame.outcome()), (Some(page), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. })
             if seeds_only(page, writes))
     ) {
         return Err(invalid_record());
     }
     if submit.names_index_expiry().is_some() && (
         *principal != adapter::SWEEP_PRINCIPAL
-        || !submit.index_stage_expiry().is_some_and(|expiry| {
+        || !adapter.sole().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry| {
             !rtdb_index::lifecycle::stage_live_at(receipt.system_time.0, expiry.expires_at_micros)
         })
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. }
             if matches!(writes.as_slice(), [adapter::Write::Define {
                 def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
             }, ends @ ..] if adds.is_empty() && ends.iter().all(|write| matches!(write, adapter::Write::Put { table, .. }
-                if *table == rtdb_typed::bound::bound_ends_table().table)) && submit.index_stage_expiry().is_some_and(|expiry|
+                if *table == rtdb_typed::bound::bound_ends_table().table)) && adapter.sole().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry|
                 expiry.table == def.table && staged.iter().all(|stage| stage.index.name != expiry.name))))
     ) {
         return Err(invalid_record());
@@ -94,7 +101,7 @@ pub(in crate::transact) fn check_record(
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
             let cut = receipt.timed_cut();
-            if let Some(fit) = submit.fit_condition().filter(|_| *branch == adapter::Branch::Alternative) {
+            if let Some(fit) = adapter.fit() {
                 if !fit.admits_denials(fit_denials) {
                     return Err(invalid_record());
                 }
@@ -107,15 +114,15 @@ pub(in crate::transact) fn check_record(
             if manifest.is_some() && tx.staging_settlement().is_none() && !share_settles_none {
                 return Err(invalid_record());
             }
-            let page = submit.sweep_entries();
+            let page = adapter.sole().and_then(adapter::Submit::sweep_entries);
             if let Some(entries) = page { check_sweep(entries, writes)?; }
-            if let Some(rows) = submit.bound_reclaim() { check_bound_reclaim(rows, writes)?; }
-            let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
-            frame.check_empty_order(submit)?;
+            if let Some(rows) = adapter.sole().and_then(adapter::Submit::bound_reclaim) { check_bound_reclaim(rows, writes)?; }
+            let ops = adapter.applied_ops(*branch).ok_or_else(invalid_record)?;
+            frame.check_empty_order(adapter)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
                 tx.kept_owner.filter(|_| partial))?;
             let operations = super::super::fences::selected_fence_operations(ops);
-            let namespace = request.fence_namespace();
+            let namespace = adapter.fence_namespace();
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()
                     && edits.operations() == operations.as_slice()
@@ -126,7 +133,7 @@ pub(in crate::transact) fn check_record(
                     if folded.states != states {
                         return Err(invalid_record());
                     }
-                    if submit.fence_only() && !writes.is_empty() {
+                    if adapter.sole().is_some_and(adapter::Submit::fence_only) && !writes.is_empty() {
                         return Err(invalid_record());
                     }
                 }
@@ -186,7 +193,7 @@ pub(in crate::transact) fn check_record(
                 };
                 if !allowed { return Err(invalid_record()); }
             }
-            check_condition_adds(submit.selected_adds(*branch), condition_adds, writes, receipt.system_time)?;
+            check_condition_adds(adapter.condition_adds(), condition_adds, writes, receipt.system_time)?;
             let mut adds = added.iter();
             let mut erased = erasures.as_slice();
             let mut deadlines = row_deadlines.iter();
@@ -214,7 +221,7 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             use rtdb_fold_persisted::history::CounterDecision;
-            let owner = request.owner_counter_settlement().map_or_else(
+            let owner = submit.owner_counter_settlement().filter(|_| !adapter.has_alternative()).map_or_else(
                 || route.coordinator.unwrap_or(route.anchor_owner),
                 |settlement| settlement.serving_owner,
             );
@@ -293,7 +300,7 @@ pub(in crate::transact) fn check_record(
             }
             // Match deletes over their exact valid-time interval as well as their keys.
             let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
-            let closed = closed_units(&submit, *branch)?;
+            let closed = closed_units(ops);
             let bound_blocks = (global_share && partial)
                 .then(|| rtdb_typed::bound::bound_blocks_table().table.table_ref());
             let share_placements = tx.declared_placements();
@@ -553,7 +560,7 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             if let Some((branch, disclosure)) = cause.bound_denial() {
-                check_bound_crossing(submit, branch, disclosure)?;
+                check_bound_crossing(adapter.kept_ops(), adapter.condition_adds(), branch, disclosure)?;
             }
         }
 
@@ -627,11 +634,9 @@ fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool 
 }
 
 fn check_bound_crossing(
-    submit: &adapter::Submit, branch: adapter::Branch, disclosure: &adapter::CapacityDisclosure,
+    ops: &[adapter::Mutation], adds: &[adapter::BoundedAdd], branch: adapter::Branch, disclosure: &adapter::CapacityDisclosure,
 ) -> Result<()> {
     use adapter::{BoundDisposition, Mutation, SubmitSite};
-    let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
-    let adds = submit.selected_adds(branch);
     let group = adapter::BoundGroup {
         table: disclosure.table.clone(),
         index: disclosure.index.clone(),
@@ -769,18 +774,18 @@ mod tests {
             first_crossing: Some(BoundCrossing { site: SubmitSite::Condition, mutation_index: 0, headroom: 0 }),
             exact_bound: false,
         };
-        assert!(check_bound_crossing(&submit, Branch::Primary, &disclosure).is_ok());
+        assert!(check_bound_crossing(&submit.ops, submit.selected_adds(Branch::Primary), Branch::Primary, &disclosure).is_ok());
         for site in [SubmitSite::Primary, SubmitSite::Alternative] {
             let mut changed = disclosure.clone();
             changed.first_crossing.as_mut().unwrap().site = site;
-            assert!(check_bound_crossing(&submit, Branch::Primary, &changed).is_err());
+            assert!(check_bound_crossing(&submit.ops, submit.selected_adds(Branch::Primary), Branch::Primary, &changed).is_err());
         }
         let mut missing = disclosure.clone();
         missing.contributors.condition_adds.clear();
-        assert!(check_bound_crossing(&submit, Branch::Primary, &missing).is_err());
+        assert!(check_bound_crossing(&submit.ops, submit.selected_adds(Branch::Primary), Branch::Primary, &missing).is_err());
         let mut wrong = disclosure;
         wrong.index = "another_total".into();
-        assert!(check_bound_crossing(&submit, Branch::Primary, &wrong).is_err());
+        assert!(check_bound_crossing(&submit.ops, submit.selected_adds(Branch::Primary), Branch::Primary, &wrong).is_err());
     }
 }
 
@@ -981,13 +986,12 @@ pub(super) fn check_bound_put(
     }
 }
 
-/// A firing refusal has no SubmitFrame, but the canonical request still binds its slot and digest.
-fn check_typed_identity(tx: &ResolvedTransact, request: &GuardedWrite, head: Cut) -> Result<()> {
-    let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-    let submit = &adapter.submit;
-    if super::receipt_admission::check_slot(head, adapter, &request.key).is_err()
+/// A firing refusal has no SubmitFrame, but what its record keeps of the request still binds its slot and digest.
+fn check_typed_identity(tx: &ResolvedTransact, request: &Recorded, head: Cut) -> Result<()> {
+    let submission = request.submission().ok_or_else(invalid_record)?;
+    if super::receipt_admission::check_seat(head, &submission.principal, &submission.submit, &request.key).is_err()
         || !same_slot(request.key.as_bytes(), None, tx.receipt.key.as_bytes(), tx.receipt_namespace)
-        || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint)
+        || crate::adapter::recorded_fingerprint(submission, request.custody_edep(), request.client_admission_digest())? != tx.fingerprint
     {
         return Err(invalid_record());
     }

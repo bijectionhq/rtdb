@@ -4805,7 +4805,7 @@ class ControlPlaneShellTests(ShellCase):
              "match request.fence_namespace() {",
              "match submit.fence_namespace(rtdb_typed::fence::FenceActor::new(*principal)) {"),
             ("replay compares recorded fence edits with the bound actor's lineage",
-             "let namespace = request.fence_namespace();",
+             "let namespace = adapter.fence_namespace();",
              "let namespace = submit.fence_namespace(rtdb_typed::fence::FenceActor::new(*principal));"),
         ):
             with self.subTest(law=law):

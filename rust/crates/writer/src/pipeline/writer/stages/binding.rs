@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_tx::transact::{CanonicalRequest, Receipt};
+use rtdb_tx::transact::{RecordedRequest, Receipt};
 use rtdb_value::retry_identity::{RetryIdentity, same_slot};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -19,7 +19,7 @@ pub(crate) struct Request<'a, T, B> {
 verus! {
     pub(crate) open spec fn bound<F>(
         database: [u8; 16], version: u64,
-        staged: Request<Receipt, Option<&CanonicalRequest>>, waiter: Request<RetryIdentity, F>, encoded: Option<CanonicalRequest>,
+        staged: Request<Receipt, Option<&RecordedRequest>>, waiter: Request<RetryIdentity, F>, encoded: Option<RecordedRequest>,
     ) -> bool {
         &&& !staged.source.request_local()
         &&& staged.source.basis.database.0 == database && staged.source.basis.version.0 == version
@@ -45,17 +45,17 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// All stored evidence is binding. A refusal with no application event may
-/// omit the admission. Both sides must still carry the same canonical body.
+/// omit the admission. Both sides must still carry the same recorded body.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         call_requires(waiter.body, ()),
-        forall|r: Option<CanonicalRequest>| #[trigger] call_ensures(waiter.body, (), r) ==> r == encoded@,
+        forall|r: Option<RecordedRequest>| #[trigger] call_ensures(waiter.body, (), r) ==> r == encoded@,
     ensures out == bound(database, version, *staged, *waiter, encoded@),
 ))]
-pub(crate) fn matches<F: Fn() -> Option<CanonicalRequest>>(
+pub(crate) fn matches<F: Fn() -> Option<RecordedRequest>>(
     database: [u8; 16], version: u64,
-    staged: &Request<Receipt, Option<&CanonicalRequest>>, waiter: &Request<RetryIdentity, F>,
-    #[cfg(verus_keep_ghost)] encoded: Ghost<Option<CanonicalRequest>>,
+    staged: &Request<Receipt, Option<&RecordedRequest>>, waiter: &Request<RetryIdentity, F>,
+    #[cfg(verus_keep_ghost)] encoded: Ghost<Option<RecordedRequest>>,
 ) -> bool {
     if !staged.source.original_at(database, version)
         || !same_slot(waiter.source.as_bytes(), waiter.namespace, staged.source.key.as_bytes(), staged.namespace)
@@ -74,7 +74,7 @@ pub(crate) fn matches<F: Fn() -> Option<CanonicalRequest>>(
 #[test]
 fn the_recorded_request_must_be_original_and_keep_its_admission() {
     let request = crate::pipeline::tests::put(9, 1, "recorded");
-    let body = request.canonical_request().unwrap();
+    let body = RecordedRequest::refused(&request).unwrap();
     let database = [3; 16];
     let original = Receipt {
         key: request.key.clone(),
@@ -91,7 +91,7 @@ fn the_recorded_request_must_be_original_and_keep_its_admission() {
     };
     let waiter = Request {
         source: &request.key, namespace: Some([4; 32]), admission: Some(&[1, 2]),
-        body: || request.canonical_request().ok(),
+        body: || RecordedRequest::refused(&request).ok(),
     };
     assert!(matches(database, 7, &staged, &waiter));
     assert!(!matches(database, 7, &Request { source: &replayed, ..staged }, &waiter));

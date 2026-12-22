@@ -58,7 +58,7 @@ def canonical (tag : List B) : Place B → List B → List B
   | .home, payload => payload
   | .inPlace place, payload => tag ++ place ++ payload
 
-/-- `CanonicalRequest::anchor`, and through it `ResolvedTransact::anchor`. -/
+/-- `RecordedRequest::anchor`, and through it `ResolvedTransact::anchor`. -/
 def requestAnchor (tag bytes : List B) : Place B := (splitAnchor tag bytes).1
 
 theorem stripPrefix_append (tag rest : List B) : stripPrefix tag (tag ++ rest) = some rest := by
@@ -103,7 +103,7 @@ theorem a_home_request_splits_as_home (t : B) (ts payload : List B)
       splitAnchor (t :: ts) (canonical (t :: ts) .home payload) = (.home, payload) := by
   simp [canonical, splitAnchor, framing]
 
-/-- A record's anchor is recovered from its canonical request alone: decoding the bytes the leader logged gives the
+/-- A record's anchor is recovered from its recorded request alone: decoding the bytes the leader logged gives the
 anchor the leader decided under, so replay keys the receipt row as the leader did. -/
 theorem a_record_s_anchor_is_its_request_s (t : B) (ts payload : List B) (anchor : Place B)
     (formed : anchor.WellFormed) (framing : anchor = .home → stripPrefix (t :: ts) payload = none) :
