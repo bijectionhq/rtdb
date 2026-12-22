@@ -449,7 +449,8 @@ pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone:
         let mut equal = Some(true);
         for (left, right) in left.iter().zip(right.iter()) {
             equal = rtdb_value::truth::and(equal, sql_eq_values(left.as_ref(), right.as_ref(), zone)?);
-            if equal == Some(false) {
+            // A false element decides the conjunction (verified `truth::absorbs`), so the rest is not read.
+            if rtdb_value::truth::absorbs(true, equal) {
                 break;
             }
         }
@@ -645,11 +646,13 @@ pub(crate) fn float_list_text(view: ListView<'_>, range: Range<usize>) -> Option
     is_float.then_some(output)
 }
 
-/// Evaluates three-valued SQL truth to a filter boolean (`true` only for `Value::Bool(true)`).
+/// Evaluates three-valued SQL truth to a filter boolean: `IS TRUE` (verified `truth::tested`), so only
+/// `Value::Bool(true)` keeps a row. A value that is neither boolean nor NULL is refused.
 pub fn is_true(value: &Value) -> Result<bool> {
-    match value {
-        Value::Bool(value) => Ok(*value),
-        Value::Null | Value::Undefined => Ok(false),
-        _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean predicate requires a boolean value")),
-    }
+    let truth = match value {
+        Value::Bool(value) => Some(*value),
+        Value::Null | Value::Undefined => None,
+        _ => return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean predicate requires a boolean value")),
+    };
+    Ok(rtdb_value::truth::tested(truth, rtdb_value::truth::Definite::IsTrue))
 }
