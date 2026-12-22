@@ -71,6 +71,15 @@ fn refusal(verb: Verb, reason: Reason, after_handoff: bool) -> Status {
     status_from_refusal(proto::Refusal::for_verb(verb, reason, after_handoff), "Publication refused")
 }
 
+/// The refusal of a publication staged in another birth of the name. Publish leaves its key unsettled. Stage and Abandon
+/// are not keyed, so theirs says that it speaks of this call only.
+fn rebound_publication(verb: Verb, bound: DatabaseId) -> Status {
+    let message = if verb.is_keyed_write() { "Publication refused" } else {
+        "This call applied nothing: its publication belongs to another database. An earlier call there may have applied"
+    };
+    status_from_refusal(proto::Refusal::for_verb(verb, rebound(bound), false), message)
+}
+
 fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
     let effect = effect_for(verb, &reason_for_anomaly(&error), true);
     status_from_anomaly(error, effect)
@@ -154,7 +163,7 @@ impl WriteCall {
     ) -> Result<(WriterBinding, PublicationId), Status> {
         let pre = |reason| refusal(verb, reason, false);
         if target.database != self.database_id() {
-            return Err(pre(rebound(self.database_id())));
+            return Err(rebound_publication(verb, self.database_id()));
         }
         let scope_epoch = if verb == Verb::Publish { None } else { target.writer_epoch };
         let binding = self.bind_writer(scope_epoch).await.map_err(pre)?;

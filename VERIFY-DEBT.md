@@ -62,6 +62,10 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   The Control receipt binds the reopened Empty-based root, the imported singleton commits that root, and the pool seals the observed head.
   Store lineage retains the singleton header digest separately.
   Then regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed `DeclaredLossBirth` wire arm.
+  Do not open `RecoveryActivation::require` before each of these is closed:
+  - The replaced source's bytes have an owner. Name what destroys its files, its staged parts and their keys, for an erase the source still owed at the cut and for one ordered later in the replacement, and say what the erase's receipt answers while the source's region is unreachable. Today nothing does: every pass reads its own storage domain only.
+  - An image claims an issuer's mark only for objects read under the masks through that mark, archived runs included, and ships every other closure as owed. `WitnessCaptureBinding::bind` copies the family's current marks, so an erase acknowledged but not yet purged at the capture is readable in the replacement and owed by nobody. The same holds for an ancestor's erase the source had not resolved and for one sealed between the export and the read of the marks. `import_image` also rebuilds without the masks the other rebuilt roots apply.
+  - `EraseLedger::prepare_family_erase_seal` has a production caller. Only a test calls it today.
 - [ ] **Hold rework** [L5530].
   §2.10-H.1.3 requires correspondence for the exclusive mask publication phase of the family-root hold fence and its drain of registered descendant append claims (PROOF-TASKS `§2.10-H H-c` and `H-h`).
   Add regressions for a root erase strictly between lease renewals and the byte-identical reservation checkpoints.
