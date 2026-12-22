@@ -21,6 +21,8 @@
     "proof::production::predicate_coarsens_key": "rust/crates/value/src/scalar_order.rs",
     "proof::float_bits::numeric": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::numeric_key": "rust/crates/value/src/float_bits.rs",
+    "proof::float_bits::numeric_classes": "rust/crates/value/src/float_bits.rs",
+    "proof::float_bits::classes": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::arithmetic": "rust/crates/value/src/float_bits.rs"
   },
   "controls": {
@@ -99,6 +101,23 @@
           "file": "rust/crates/value/src/float_bits.rs",
           "find": "{ QUIET_NAN } else if bits == SIGN { 0 } else { bits }",
           "replace": "{ QUIET_NAN } else { bits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "function": "numeric",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nan_payload_kept": {
+      "defect": "A NaN keeps its payload in the numeric form, so two NaNs that one group holds hash apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "    if is_nan(bits) { QUIET_NAN } else if bits == SIGN { 0 } else { bits }",
+          "replace": "    if bits == SIGN { 0 } else { bits }"
         }
       ],
       "expect": [

@@ -70,7 +70,7 @@ mod record;
 pub use record::{owned_record, with_borrowed_record};
 pub mod result;
 mod scalar_key;
-pub use scalar_key::{ScalarColumn, ScalarKey, plain_key_metadata};
+pub use scalar_key::{ReferenceKind, ScalarColumn, ScalarKey, plain_key_metadata};
 pub mod window;
 pub mod errors;
 #[cfg(test)]

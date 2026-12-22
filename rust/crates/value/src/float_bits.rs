@@ -97,6 +97,15 @@ verus! {
             requires s == 0x8000_0000_0000_0000u64, m == 0x7fff_ffff_ffff_ffffu64;
     }
 
+    /// Two values that SQL's order ties have one numeric form, so a hash of that form never separates them.
+    pub proof fn numeric_classes(a: u64, b: u64)
+        ensures
+            (key_of(numeric_of(a)) == key_of(numeric_of(b))) == (numeric_of(a) == numeric_of(b)),
+    {
+        classes(numeric_of(a), numeric_of(b));
+        assert(!(0u64 & 0x7fff_ffff_ffff_ffff > 0x7ff0_0000_0000_0000)) by (bit_vector);
+    }
+
     /// The order key and the stored form separate exactly the same values.
     pub proof fn classes(a: u64, b: u64)
         ensures

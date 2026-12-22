@@ -8,6 +8,10 @@ use arrow_schema::{DataType, Field};
 use rtdb_columnar::ArrowCell;
 use rtdb_value::{logical::{LogicalType, ScalarType}, id::StatsSeed, order::{OrderKey, TotalF64}, uri::UriParts, value::Value};
 
+/// The catalog that an object id names an object of. Ids of two catalogs are never equal, nor is an id and a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReferenceKind { Oid, Class, Procedure }
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum ScalarKey<'a> {
     Null,
@@ -19,7 +23,7 @@ pub enum ScalarKey<'a> {
     Bytes(&'a [u8]),
     FixedBytes(&'a [u8]),
     Uuid(&'a [u8; 16]),
-    Reference(i32),
+    Reference(ReferenceKind, i32),
     Uri(&'a str),
 }
 
@@ -159,8 +163,14 @@ impl<'a> ScalarKey<'a> {
                 null.unwrap_or_else(|| Self::Signed(i64::from(array.as_primitive::<UInt32Type>().value(row) as i32))),
             (DataType::UInt64, LogicalType::Scalar(ScalarType::U64)) =>
                 null.unwrap_or_else(|| Self::Signed(array.as_primitive::<UInt64Type>().value(row) as i64)),
-            (DataType::Int32, LogicalType::Scalar(ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc)) =>
-                null.unwrap_or_else(|| Self::Reference(array.as_primitive::<Int32Type>().value(row))),
+            (DataType::Int32, LogicalType::Scalar(scalar @ (ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc))) => {
+                let kind = match scalar {
+                    ScalarType::Oid => ReferenceKind::Oid,
+                    ScalarType::RegClass => ReferenceKind::Class,
+                    _ => ReferenceKind::Procedure,
+                };
+                null.unwrap_or_else(|| Self::Reference(kind, array.as_primitive::<Int32Type>().value(row)))
+            }
             (DataType::Utf8, LogicalType::Scalar(ScalarType::Utf8)) => {
                 null.unwrap_or_else(|| Self::Text(array.as_string::<i32>().value(row)))
             }
@@ -200,7 +210,9 @@ impl<'a> ScalarKey<'a> {
             Value::Binary(value) => Self::Bytes(value),
             Value::FixedSizeBinary(value) => Self::FixedBytes(value),
             Value::Uuid(value) => Self::Uuid(value),
-            Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) => Self::Reference(*value),
+            Value::Oid(value) => Self::Reference(ReferenceKind::Oid, *value),
+            Value::RegClass(value) => Self::Reference(ReferenceKind::Class, *value),
+            Value::RegProc(value) => Self::Reference(ReferenceKind::Procedure, *value),
             Value::Uri(value) if UriParts::parse(value).is_ok() => Self::Uri(value),
             _ => return None,
         })
@@ -215,19 +227,19 @@ impl<'a> ScalarKey<'a> {
         (self.hash_with(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.hash_with(rtdb_value::murmur3::murmur3_32, seed.bloom.1) as i32)
     }
 
+    /// SQL equality of two present keys, as `OrderKey::sql_eq` decides it, or `None` where the value path decides.
     pub fn equal(self, other: Self) -> Option<bool> {
         match (self, other) {
             (Self::Null, _)
             | (_, Self::Null)
             | (Self::Bool(_), Self::Bool(_))
             | (Self::Signed(_), Self::Signed(_))
-            | (Self::Reference(_), Self::Reference(_))
+            | (Self::Reference(..), Self::Reference(..))
             | (Self::Text(_), Self::Text(_))
             | (Self::Bytes(_), Self::Bytes(_)) => Some(self == other),
             (Self::Float(left), Self::Float(right)) => Some(TotalF64::new(left) == TotalF64::new(right)),
             (Self::Signed(left), Self::Float(right)) | (Self::Float(right), Self::Signed(left)) =>
                 OrderKey::Int(i128::from(left)).sql_eq(&OrderKey::Float(TotalF64::new(right))),
-            (Self::Signed(left), Self::Reference(right)) | (Self::Reference(right), Self::Signed(left)) => Some(left == i64::from(right)),
             (Self::Uri(left), Self::Uri(right)) => Some(UriParts::parse(left).ok()?.compare(&UriParts::parse(right).ok()?).is_eq()),
             _ => Some(self.byte_buffer()? == other.byte_buffer()?),
         }
@@ -257,7 +269,7 @@ impl<'a> ScalarKey<'a> {
             Self::Text(text) | Self::Keyword(text) | Self::Uri(text) => hash(text.as_bytes(), seed),
             Self::Bytes(bytes) | Self::FixedBytes(bytes) => hash(bytes, seed),
             Self::Uuid(bytes) => hash(bytes, seed),
-            Self::Reference(value) => hash(&f64::from(value).to_bits().to_be_bytes(), seed),
+            Self::Reference(_, value) => hash(&f64::from(value).to_bits().to_be_bytes(), seed),
         }
     }
 }
@@ -267,6 +279,28 @@ mod tests {
     use rtdb_value::{id::StatsSeed, value::Value};
 
     use super::ScalarKey;
+
+    #[test]
+    fn a_direct_comparison_answers_as_sql_equality_does() {
+        let scope = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
+        let values = [
+            Value::Bool(true), Value::I32(1), Value::I64(1), Value::F64(1.0), Value::F64(0.0), Value::F64(-0.0), Value::I64(0),
+            Value::F64(f64::NAN), Value::F32(-f32::NAN), Value::Oid(1), Value::RegClass(1), Value::RegProc(1), Value::Oid(2),
+            Value::Utf8("k".into()), Value::Keyword(rtdb_value::id::Keyword::from_name("k")), Value::Binary(b"k".to_vec()),
+            Value::FixedSizeBinary(vec![3; 16]), Value::Uuid([3; 16]), Value::Uri("http://e.test/%ab".into()), Value::Uri("HTTP://e.test/%AB".into()),
+        ];
+        let mut met = 0;
+        for left in &values {
+            for right in &values {
+                let direct = ScalarKey::from_value(left).unwrap().equal(ScalarKey::from_value(right).unwrap());
+                if direct.is_some() {
+                    assert_eq!(direct, rtdb_lang::sql_eq(left, right, &scope).unwrap(), "{left:?} = {right:?}");
+                    met += usize::from(direct == Some(true));
+                }
+            }
+        }
+        assert!(met > values.len(), "distinct spellings meet: {met}");
+    }
 
     #[test]
     fn join_hashes_stay_unseeded_while_bloom_hashes_follow_the_stats_seed() {

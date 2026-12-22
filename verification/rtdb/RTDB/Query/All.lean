@@ -6,6 +6,7 @@ import RTDB.Query.Decorrelate
 import RTDB.Query.DelegatedScan
 import RTDB.Query.EncodedText
 import RTDB.Query.ExplicitSession
+import RTDB.Query.KeyHash
 import RTDB.Query.LimitOpen
 import RTDB.Query.MemoryAdmission
 import RTDB.Query.Operators

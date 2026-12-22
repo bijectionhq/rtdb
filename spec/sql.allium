@@ -117,6 +117,8 @@
 -- MIN and MAX refuse a column that mixes the kinds when the statement is bound.
 -- 0.0 and -0.0 are one number: filters, joins, membership tests, groups, set operations and sorts find them equal, and MIN and MAX may return either.
 -- Every table of keys is hashed so that two values its equality puts together share a hash.
+-- A group is found by that hash and equality, never by adjacency in a sort order: a text and a keyword of the same bytes are one group and sort apart.
+-- An object id equals only an id of its own catalog, in filters, joins and groups alike.
 
 ---- Page exclusion
 

@@ -3145,3 +3145,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test covers the archived run at `certify_history_collection`: it needs a raised floor beside an offloaded run. With `domainStorage.coldTier` enabled, a raise stays pending once a run is archived, since nothing removes a cold manifest.
 - verify(read): the pages of one cursor are the whole answer at its cut (`RTDB.Read.WholeAnswer`). No production code changed. Nothing was elaborated or run.
   Owes the Lean build of `RTDB.Read.WholeAnswer` and `RTDB`, and the census.
+- fix(query): one group has one hash, and a direct key comparison answers as SQL equality. Nothing was compiled, elaborated, proved or run.
+  Owes the tests of `rtdb-query-operators`, Lean `RTDB.Query.KeyHash`, Verus `scalar_order` with its new control, and shell `page-exclusion` with its new mutant.

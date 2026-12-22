@@ -40,6 +40,11 @@ pub(super) fn fold_member(hash: u32, member: u32) -> u32 { hash.wrapping_mul(31)
 ///
 /// A row outside the probe's bucket is skipped without being compared, so any two values that equality puts together in
 /// the session zone share this hash. It may be coarser than equality and never finer, in groups as in joins.
+///
+/// Contract, for every two values and at every depth (Lean `RTDB.Query.KeyHash.hash_of_together`):
+/// `same_group(a, b)` implies `group.value(a) == group.value(b)`, and `sql_eq(a, b) == Some(true)` implies the same of
+/// `join`. A leaf hashes only what its equality reads: a number its value rounded to binary64, with one zero and one NaN
+/// (Verus `float_bits::numeric_classes`), and a text, keyword, binary or UUID its bytes alone, whatever its type.
 #[derive(Clone, Copy)]
 pub struct KeyHash { zone: Option<ZoneId>, grouped: bool }
 
@@ -87,6 +92,11 @@ impl KeyHash {
         if let Some(key) = ScalarKey::from_value(value) { return Ok(self.scalar(key)); }
         let integer = |value: i128| ScalarKey::Signed(value as i64).hash();
         Ok(match value {
+            // Equality reads an unsigned number at its own value.
+            Value::U8(value) => integer((*value).into()),
+            Value::U16(value) => integer((*value).into()),
+            Value::U32(value) => integer((*value).into()),
+            Value::U64(value) => self.scalar(ScalarKey::Float(*value as f64)),
             Value::F16(_) => self.scalar(rtdb_value::numeric::number(value).map_or(ScalarKey::Null, ScalarKey::Float)),
             Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. } =>
                 self.placed(|zone| OrderKey::from_value(value, zone)),
@@ -255,6 +265,9 @@ mod join_hash_tests {
             let fields = [("a".to_owned(), Value::F64(0.0)), ("b".to_owned(), Value::I64(1))];
             Value::Struct(if reversed { let [a, b] = fields; StructFields::from([b, a]) } else { StructFields::from(fields) })
         };
+        let decimal = |unscaled: i128, scale| Value::Decimal(rtdb_value::decimal_text::DecimalValue {
+            unscaled: unscaled.to_be_bytes().to_vec(), precision: 38, scale, bit_width: 128,
+        });
         let mut values = vec![
             // Midnight in Tokyo on 2026-01-01 as a date, an instant and a local time.
             Value::DateDay(20_454), timestamp(1_767_193_200, Second, Some("UTC")), timestamp(1_767_225_600, Second, None),
@@ -271,7 +284,11 @@ mod join_hash_tests {
             Value::F64(0.0), Value::F64(-0.0), Value::F32(-0.0), Value::F16(0x8000), Value::I64(0),
             Value::I64(1 << 53), Value::F64((1_i64 << 53) as f64), Value::I64((1 << 53) + 1), Value::F64(f64::NAN), Value::F64(f64::from_bits(0xfff8_0000_0000_0123)), Value::F32(-f32::NAN),
             Value::Uri("http://example.test/%ab".into()), Value::Uri("HTTP://EXAMPLE.test/%AB".into()),
-            Value::Utf8("k".into()), Value::Binary(b"k".to_vec()),
+            Value::U32(4_000_000_000), Value::I64(4_000_000_000), Value::U64(1 << 63), Value::F64((1_u64 << 63) as f64),
+            decimal(0, 3), decimal(4_000_000_000_000, 3), decimal(1 << 53, 0), decimal(((1 << 53) + 1) * 10, 1),
+            Value::Utf8("k".into()), Value::Binary(b"k".to_vec()), Value::Keyword(rtdb_value::id::Keyword::from_name("k")), Value::FixedSizeBinary(b"k".to_vec()),
+            Value::Uuid([7; 16]), Value::Binary(vec![7; 16]), Value::Oid(0), Value::RegClass(0),
+            Value::TimestampTzRange { lower: 1, upper: 2 }, Value::TimestampTzRange { lower: 1, upper: 2 },
             Value::Time { value: 1, unit: Second, bit_width: 32 }, Value::Time { value: 1_000_000, unit: Microsecond, bit_width: 64 },
             Value::Duration { value: 1_835_899_331_714_642, unit: Microsecond }, Value::Duration { value: 1_835_899_331_714_642_000, unit: Nanosecond },
             Value::IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 0 },
@@ -282,6 +299,15 @@ mod join_hash_tests {
         ];
         values.push(Value::list(vec![Value::DateDay(20_454)]));
         values.push(Value::list(vec![timestamp(1_767_225_600, Second, None)]));
+        // Each value again inside a list, a set, a map and a struct, two levels deep.
+        let leaves = values.clone();
+        for leaf in leaves {
+            let list = Value::list(vec![Value::Null, leaf.clone()]);
+            values.push(Value::Struct(StructFields::from([("a".to_owned(), list.clone())])));
+            values.push(Value::Map { entries: vec![(Value::I64(1), leaf.clone())], sorted: false });
+            values.push(Value::Set(vec![leaf, Value::Null]));
+            values.push(list);
+        }
         let scope = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
         let mut met = 0;
         for zone in ["UTC", "Asia/Tokyo", "America/New_York", "America/Toronto", "Pacific/Apia"] {

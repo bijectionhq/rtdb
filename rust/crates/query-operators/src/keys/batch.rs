@@ -684,7 +684,7 @@ enum Decoded {
 
 enum OwnedScalar {
     Null, Bool(bool), Signed(i64), Float(f64), Text(Box<str>), Keyword(Box<str>),
-    Bytes(Box<[u8]>), FixedBytes(Box<[u8]>), Uuid([u8; 16]), Reference(i32), Timestamp(TimestampKey), Date(i64),
+    Bytes(Box<[u8]>), FixedBytes(Box<[u8]>), Uuid([u8; 16]), Reference(crate::scalar_key::ReferenceKind, i32), Timestamp(TimestampKey), Date(i64),
 }
 
 impl OwnedScalar {
@@ -702,7 +702,7 @@ impl OwnedScalar {
                 ScalarKey::Bytes(value) => Self::Bytes(value.into()),
                 ScalarKey::FixedBytes(value) => Self::FixedBytes(value.into()),
                 ScalarKey::Uuid(value) => Self::Uuid(*value),
-                ScalarKey::Reference(value) => Self::Reference(value),
+                ScalarKey::Reference(kind, value) => Self::Reference(kind, value),
                 ScalarKey::Uri(_) => unreachable!("URI keys require preflight"),
             },
             DirectKey::ScalarList(_) | DirectKey::FloatList(_) => unreachable!("List keys retain their Arrow positions"),
@@ -720,7 +720,7 @@ impl OwnedScalar {
             Self::Bytes(value) => ScalarKey::Bytes(value),
             Self::FixedBytes(value) => ScalarKey::FixedBytes(value),
             Self::Uuid(value) => ScalarKey::Uuid(value),
-            Self::Reference(value) => ScalarKey::Reference(*value),
+            Self::Reference(kind, value) => ScalarKey::Reference(*kind, *value),
             Self::Timestamp(value) => return DirectKey::Timestamp(*value),
             Self::Date(days) => return DirectKey::Date(*days),
         })
