@@ -104,10 +104,10 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |Repairs in which a keeper held another batch signed by the same writer key, since the node started. Any increase means that the key is in other hands.
 
 |`rtdb_seat_without_key_total`
-|Times that a node could not read the segment key of a database it writes and could not hand the database over, about one every 35 seconds for each database while it lasts. Check the key home and this node's access to it.
+|Times that a node could not read, create or delete the segment keys of a database it writes and could not hand the database over, about one every 35 seconds for each database while it lasts. Check the key home and this node's right to do all three there. Only the first successor in rank is asked. If its keys do not work either, the database stays, even where a third node could take it. A node treats 16 databases at a time, so with very many of them the moves and this count come late.
 
 |`rtdb_seat_moved_often_total`
-|Moves by a node that had already given the same database away within a day for want of its segment key. Each move doubles that node's wait before the next, so it gives one database away at most eleven times within a day. The count starts again when the node does. Check the access of all nodes of the pool to the key home.
+|Moves by a node that had already given the same database away within a day because it could not use its segment keys. Each move doubles that node's wait before the next, so it gives one database away at most eleven times within a day. The count starts again when the node does. Check the access of all nodes of the pool to the key home.
 |===
 
 == Writer incidents

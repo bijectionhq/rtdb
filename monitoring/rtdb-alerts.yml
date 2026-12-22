@@ -44,11 +44,11 @@ groups:
       - alert: RtdbSeatWithoutKey
         expr: increase(rtdb_seat_without_key_total{job="rtdb"}[5m]) > 0
         annotations:
-          summary: A node writes a database whose segment key it cannot read, and the database stays there
+          summary: A node writes a database and cannot read, create or delete its segment keys, and the database stays there
       - alert: RtdbSeatMovedOften
         expr: increase(rtdb_seat_moved_often_total{job="rtdb"}[1h]) > 0
         annotations:
-          summary: A database moved several times within a day because its nodes cannot read its segment key, so their access to the key home has to be checked
+          summary: A database moved several times within a day because its nodes cannot use its segment keys, so their access to the key home has to be checked
       - alert: RtdbRewriteUnaccounted
         expr: increase(rtdb_rewrite_unaccounted_total{job="rtdb"}[15m]) > 0
         annotations:

@@ -260,7 +260,7 @@ pub const fn loss_waits_fit(wait_us: u64, call_us: u64) -> bool {
     wait_us <= call_us / 4
 }
 
-/// How far the question to the ranked successor has come, for a writer whose node cannot read its segment's key.
+/// How far the question to the ranked successor has come, for a writer whose node cannot use its segment keys.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum KeyQuestion {
@@ -284,8 +284,8 @@ pub enum KeyAct {
     Alarm,
 }
 
-/// What a node does with a writer whose own reads of its segment's key have failed for `unread_us`, or `None` where the
-/// last one worked. Between an answer and this call the node reads its own key once more. It waits `wait_us` before it
+/// What a node does with a writer whose own tests of its segment keys have failed for `unread_us`, or `None` where the
+/// last one worked. Between an answer and this call the node tests its own keys once more. It waits `wait_us` before it
 /// asks and between two questions, and an answer is good for `good_us` from the start of its question
 /// (Lean `Succession.keyAct`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

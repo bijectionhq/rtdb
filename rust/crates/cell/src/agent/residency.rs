@@ -168,10 +168,10 @@ impl NodeServing {
             .collect()
     }
 
-    /// This node read the key of `seat`, so a send that was refused for want of it says nothing any more.
-    pub(super) fn key_was_read(&self, db_id: DatabaseId, seat: KeySeat) {
+    /// This node used its keys for `seat`, so a send that was refused for want of one says nothing any more.
+    pub(super) fn keys_work(&self, db_id: DatabaseId, seat: KeySeat) {
         if let Some((seated, _)) = self.residency.holdings.lock().get(&db_id).filter(|(seated, _)| seated.writer_epoch() == seat.writer_epoch) {
-            seated.seat.writer().status().key_was_read(seat.segment);
+            seated.seat.writer().status().keys_work(seat.segment);
         }
     }
 

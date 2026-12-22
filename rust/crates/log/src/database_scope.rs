@@ -1589,13 +1589,7 @@ impl DatabaseLog {
         Ok(())
     }
 
-    /// Reads the stored key of `segment` past every copy in memory, and keeps nothing of it. A key that is gone was read:
-    /// no other node could use it either.
-    pub async fn read_stored_key(&self, segment: SegmentId) -> Result<()> {
-        self.segment_keys.inspect_live(self.db.db, segment).await.map(|_| ()).map_err(segment_key_error_to_anomaly)
-    }
-
-    /// Whether this node can use the keys that a takeover of the hot head on `segment` needs, just now
+    /// Whether this node can use the keys that a roll or a takeover of the hot head on `segment` needs, just now
     /// (`logkeeper::Log::probe_keys`). Separately supplied roles have no such probe and prove nothing.
     pub async fn probe_keys(&self, segment: SegmentId) -> Result<()> {
         let log = self.native.as_ref().ok_or_else(|| crate::log_error(Refusal::Unreachable))?;
