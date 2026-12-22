@@ -390,6 +390,60 @@ fn assigned(
 }
 
 #[tokio::test]
+async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience() {
+    use rtdb_cell_records::records::{HoldDecision, NamedRecord, RestoreBasis, RestoreStatement};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::TenantSelectors;
+    use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
+
+    let (api, dispatcher, records) = api_harness();
+    let recover = |seed| assigned(&api, seed, RightSet::only(Right::Read), Access::RECOVER, Coverage::Cell);
+    let (owner, stranger) = (recover(8), recover(9));
+    assert_ne!(owner.creator, stranger.creator);
+    let id = |id| Db(Uuid::from_u128(id));
+    let (own, foreign, unattached, absent) = (id(1), id(2), id(3), id(4));
+    for (db, access) in [
+        (own, TenantAccess::restricted(TenantSelectors::provision(owner.creator.clone(), None).unwrap(), Default::default())),
+        (foreign, TenantAccess::restricted(TenantSelectors::provision(stranger.creator.clone(), None).unwrap(), Default::default())),
+        (unattached, TenantAccess::Hidden),
+    ] {
+        records.create_named(&Cell::new("cell-1"), db, &NamedRecord {
+            birth_access: Some(access),
+            ..NamedRecord::new(db.to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+    }
+    let drop = |db: Db, retry| DecodedDrop {
+        scope: ScopeRef { database_id: db, writer_epoch: 2 }, retry_key: issued_key(retry),
+        caller_label: Bytes::from_static(b"tenant-request"),
+        holds: HoldStatement { dropped: db, decision: HoldDecision::NoInstallation },
+    };
+    let restore = |db: Db, mode| crate::protocol::decode::cell::DecodedRestore {
+        custody_edep: None, scope: ScopeRef { database_id: db, writer_epoch: 2 },
+        target: TerminalCut { position: 3, time_micros: Some(300) }, keep_name: None, retry_key: issued_key(20),
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation }, mode: Some(mode),
+    };
+
+    for db in [foreign, unattached, absent] {
+        assert_eq!(owner.drop_database(drop(db, 1)).await, Err(Reason::Forbidden(Empty {})), "{db}");
+        for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
+            assert_eq!(owner.restore(restore(db, mode)).await, Err(Reason::Forbidden(Empty {})), "{db}");
+        }
+    }
+    assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused order reaches no pool");
+
+    // The owner's restore reaches the pool, which knows no decision for this order.
+    assert_eq!(owner.restore(restore(own, proto::LifecycleMode::ReplayOnly)).await, Err(Reason::NoDecision(Empty {})));
+    let dropped = owner.drop_database(drop(own, 1)).await.unwrap();
+    records.forget_named(&Cell::new("cell-1"), own).await.unwrap();
+    assert_eq!(owner.drop_database(drop(own, 1)).await, Ok(dropped), "the receipt answers after disposal");
+    // The receipt speaks for its own order alone, and another caller has none.
+    assert_eq!(owner.drop_database(drop(own, 2)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(owner.drop_database(drop(foreign, 1)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(stranger.drop_database(drop(own, 1)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(dispatcher.acts.lock().len(), 1);
+}
+
+#[tokio::test]
 async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exporter() {
     use rtdb_cell_records::records::NamedRecord;
     use rtdb_database::attached::TenantAccess;

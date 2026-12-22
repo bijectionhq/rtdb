@@ -20,8 +20,10 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell_records::standing::{Service, Standing, SuspensionCut, SuspensionId};
 use logkeeper_contract::effects::WallClock;
+use rtdb_domain::tenant::TenantSelector;
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::terminal_register::TerminalSource;
+use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
@@ -180,6 +182,17 @@ impl LifecycleApi {
         Ok(())
     }
 
+    /// Whether `actor` is in the audience of `database`, as its birth recorded it. A database that this cell does not know
+    /// has no audience, so a caller cannot tell it from another tenant's. Coverage of the whole cell says nothing about
+    /// whose a database is, so an order that ends, rewinds or freezes one asks this.
+    async fn admits_actor(
+        &self, capability: &AdmittedCapability, actor: Option<&TenantSelector>, database: Db,
+    ) -> Reply<bool> {
+        let Some(member) = actor.and_then(|actor| actor.member_in(capability.cell())) else { return Ok(false) };
+        let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
+        Ok(binding.is_some_and(|binding| binding.access.admits(Some(member))))
+    }
+
     pub(super) async fn dispatch(
         &self, caller: &CallerScope, creator: Option<&rtdb_domain::tenant::TenantSelector>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>, request: Request,
@@ -201,6 +214,13 @@ impl LifecycleApi {
             }
             Request::Drop(req) => {
                 let (now, key) = self.receipt_key(caller, &req.retry_key)?;
+                // Disposal deletes the birth record, so a repeat of the caller's own order is known by its receipt.
+                if let Some(capability) = capability
+                    && !self.admits_actor(capability, creator, req.scope.database_id).await?
+                    && !self.desk.ordered_drop(&self.pool, &key, req.scope.database_id).await.map_err(|error| refusal(&error))?
+                {
+                    return Err(Reason::Forbidden(Empty {}));
+                }
                 match self.desk.admit_scoped_drop(
                     caller, &key, now, self.pool.clone(), req.scope.database_id,
                     req.scope.writer_epoch, req.caller_label.to_vec(), req.holds,
@@ -341,6 +361,12 @@ impl LifecycleApi {
                     keep_as: req.keep_name,
                     history_window: None,
                 };
+                if let Some(capability) = capability
+                    && !self.admits_actor(capability, creator, req.scope.database_id).await?
+                    && !self.desk.ordered(&key, &cell_req).await.map_err(|error| refusal(&error))?
+                {
+                    return Err(Reason::Forbidden(Empty {}));
+                }
                 if mode == proto::LifecycleMode::ReplayOnly {
                     return match self.desk.replay_restore(caller, &key, &cell_req).await {
                         Ok(Some(outcome)) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),

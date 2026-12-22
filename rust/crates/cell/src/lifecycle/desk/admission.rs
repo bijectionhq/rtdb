@@ -39,6 +39,19 @@ impl LifecycleDesk {
         ).await
     }
 
+    /// Whether `receipt_key` holds a Drop of `database`. A receipt is written only for an order that was admitted.
+    pub async fn ordered_drop(&self, pool: &Pool, receipt_key: &ReceiptKey, database: Db) -> Result<bool> {
+        let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?;
+        Ok(receipt.and_then(|record| record.value.drop_plan).is_some_and(|plan| plan.database == database))
+    }
+
+    /// Whether `receipt_key` holds exactly `request`. A receipt is written only for an order that was admitted.
+    pub async fn ordered(&self, receipt_key: &ReceiptKey, request: &LifecycleRequest) -> Result<bool> {
+        let receipt = self.records.receipts().read(&self.records.receipt_key(request.pool(), receipt_key)?).await?;
+        let fingerprint = request.fingerprint()?;
+        Ok(receipt.is_some_and(|record| record.value.request_fingerprint == fingerprint))
+    }
+
     /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline. A replay keeps the
     /// original's hold decision. The decision must name `database`, also in a replay.
     #[allow(clippy::too_many_arguments)]

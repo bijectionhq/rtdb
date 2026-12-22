@@ -437,6 +437,8 @@ rule AccessAdmitsItsVerbs {
     -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval, forks and the terminal seal that splits a range, and Recover admits lifecycle Create, Fork, Restore and Drop.
     -- Drop under Recover replaces every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
     -- Hosted database lifecycle verbs need a current assignment leaf covering the cell except for source-authorized Copy preparation, discard and fresh Attach.
+    -- Cell coverage names no tenant, so Restore and Drop also need the subject in the target database's audience; a foreign database and an unknown one refuse alike.
+    -- A repeat of the subject's own admitted Restore or Drop is answered from its receipt once disposal has deleted the birth record.
     -- Fork access also admits Attach and DiscardFork under that subject's original retry namespace.
     -- Shape's terminal authority applies to a range split.
     when: AssignedCallRequested(leaf, verb)
