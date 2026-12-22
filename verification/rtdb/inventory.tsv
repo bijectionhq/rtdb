@@ -2406,7 +2406,7 @@ verification/rtdb/shells/aws-sdk-https.json	-	shell	keep	r-w0-infra	AWS SDK clie
 verification/rtdb/shells/binding-copy-vacancy.json	-	shell	keep	r-shard-xact	UB5 the owner faults before applying a create with an occupied predecessor [rtdb-tx]	design	active
 verification/rtdb/shells/binding-cross-owner.json	-	shell	keep	r-shard-xact	UB1 the predecessor evidence agrees with the granted cut and tenure [rtdb-tx, rtdb-typed]	design	active
 verification/rtdb/shells/birth-compose.json	-	shell	keep	r-w2-fold	a birth derives its cap from every active table of the stationary image, retaining per-listing mask laws [rtdb-fold-persisted]	design	active
-verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a) [rtdb-fold-persisted, rtdb-cell]	design	active
+verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a child that continues its parent arms every deadline live at the cut under its own event, and a branch arms none [rtdb-row-deadlines, rtdb-cell]	design	active
 verification/rtdb/shells/birth-root-coordinates.json	-	shell	keep	r-shard-xact	the placed birth checks parent identity, fresh descent, version and undo bounds (§5.0) [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/both-parties-lost-unmarked.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/bound-attribution.json	-	shell	keep	r-shard-xact	operation write starts, zero-only opening, ordered address projection, signed prefix and selected arm at the deciding cut [rtdb-typed, rtdb-tx, rtdb-adapter-api]	design	active

@@ -5,7 +5,10 @@
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
-        "ordinary fork slots rewind the inherited cut and retain the parent lineage mask": "pub async fn stage_fork_row_deadlines\\([\\s\\S]*?let before = parent\\.all_slots\\(roots\\)\\.await\\?;\\s*folded\\.retain\\(\\|row, _\\| rtdb_typed::submit::reaction::ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\);\\s*parent\\.drop_masked_armings\\(roots, &mut folded\\)\\.await\\?;\\s*let restored = reconcile_restored_slots\\(folded, &before, cut\\.system_time, marker, cut\\.basis\\.position\\(\\), witnessed_upper\\);"
+        "a child that continues its parent arms every live arming, under the parent's masks and floor": "pub async fn stage_continued_birth\\([\\s\\S]*?let ended_through = parent\\.birth\\(roots\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.ended_through\\);\\s*if let Some\\(ended\\) = ended_through \\{ folded\\.retain_above\\(ended\\); \\}\\s*let mut folded = folded\\.rows;\\s*folded\\.retain\\(\\|row, _\\| ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\);\\s*parent\\.drop_masked_armings\\(roots, &mut folded\\)\\.await\\?;\\s*let child = self\\.stage_rows\\(child, continued_slots\\(folded, birth\\.child\\.0, birth\\.root, birth\\.at\\.0\\)\\)\\.await\\?;",
+        "a continuing child records its parent's floor and masks": "let record = DeadlineBirth \\{ purpose: ForkPurpose::Continue, ended_through \\};\\s*self\\.stage_birth\\(child, record, parent\\.masked_armings\\(roots\\)\\.await\\?\\)\\.await",
+        "a branch takes no deadline and ends every inherited arming": "pub async fn stage_branch_birth\\(&self, at: Version\\) -> Result<RowDeadlineRoots> \\{\\s*self\\.stage_birth\\(RowDeadlineRoots::default\\(\\), DeadlineBirth \\{ purpose: ForkPurpose::Branch, ended_through: Some\\(at\\) \\}, TreeEdits::new\\(\\)\\)\\.await\\s*\\}",
+        "a restore arms nothing a branch did not inherit": "if let Some\\(ended\\) = self\\.birth\\(roots\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.ended_through\\) \\{ folded\\.retain_above\\(ended\\); \\}"
       }
     },
     {
@@ -13,7 +16,6 @@
         "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
-        "the fork selects each enrollment and wake by the inherited filter": "let table = entry\\.interest\\.table\\.table_ref\\(\\);\\s*if filter\\.is_some_and\\(\\|filter\\| !entry\\.interest\\.intersects\\(filter\\)\\) \\{ continue; \\}[\\s\\S]*?if filter\\.is_some_and\\(\\|filter\\| !ReactionAddress::place_selected\\(filter, &table, place\\)\\) \\{ continue; \\}",
         "a fork emits only the reaction purpose into an empty child slot": "let forked = archived\\.fork_reaction\\(birth\\);\\s*if forked\\.arming_events\\(\\)\\.count\\(\\) != usize::from\\(forked\\.get\\(REACTION_PURPOSE\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(invalid\\([^\\n]*\\)\\);\\s*\\}\\s*if !self\\.slots\\(child, &row\\)\\.await\\?\\.is_empty\\(\\) \\|\\| slots\\.insert\\(row, forked\\)\\.is_some\\(\\) \\{\\s*return Err\\(invalid\\(",
         "one child checkpoint seals the projected slots and birth origin together": "if child\\.slots\\.is_none\\(\\) \\{ return Ok\\(child\\); \\}\\s*let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;\\s*let child = self\\.fork_reaction_origin\\(child, position\\)\\.await\\?;\\s*self\\.record_reaction_cut\\(child, position\\)\\.await\\s*\\}"
       }
@@ -23,7 +25,24 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 \u00a74, seam D)": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let Some\\(slots\\) = parent_log\\.retained_deadline_slots\\(&observed\\)"
+        "only a child that continues the database reads its parent's deadlines": "if purpose == ForkPurpose::Branch \\{ return target\\.stage_branch_birth\\(position\\)\\.await; \\}[\\s\\S]*?ForkCut::DeclaredLoss \\{ lost, \\.\\. \\} => lost,",
+        "a birth reads the parent's slots at the inherited cut and the armings of its own registered image": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let slots = parent_log\\.retained_deadline_slots_at\\(&observed, logkeeper_contract::Lsn\\(fork\\.at\\)\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let armings = storage\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_birth_deadlines\\(registered\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/row_deadline.rs"
+      ],
+      "require": {
+        "a continued deadline is armed under an event of the child and keeps its arming event": "let event_id = continued_deadline_event_id\\(armed\\.event_id, child, birth\\);\\s*slots\\.insert_restored\\(role, armed, Slot::Armed\\(Armed \\{ event_id, \\.\\.armed \\}\\), born\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts.rs"
+      ],
+      "require": {
+        "only a loss successor continues its parent by plan": "Self::LossSuccessor \\{ \\.\\. \\} => ForkPurpose::Continue,\\s*Self::Created \\{ \\.\\. \\} \\| Self::Forked \\{ \\.\\. \\} => ForkPurpose::Branch,"
       }
     }
   ]

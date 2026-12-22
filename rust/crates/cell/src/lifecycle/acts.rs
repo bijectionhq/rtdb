@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_history::lineage::BirthTerms;
+use rtdb_history::lineage::{BirthTerms, ForkPurpose};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
@@ -178,6 +178,16 @@ pub enum BirthPlan {
     Forked { parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
     /// The successor of a database declared lost, inheriting its newest durable root.
     LossSuccessor { lost: Rebuildable, window: Duration, custody_edep: Option<u64> },
+}
+
+impl BirthPlan {
+    /// Only the successor of a lost database continues one. A named fork leaves its parent standing.
+    pub fn purpose(&self) -> ForkPurpose {
+        match self {
+            Self::LossSuccessor { .. } => ForkPurpose::Continue,
+            Self::Created { .. } | Self::Forked { .. } => ForkPurpose::Branch,
+        }
+    }
 }
 
 /// A confirmed birth.

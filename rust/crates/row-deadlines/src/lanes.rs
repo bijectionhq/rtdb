@@ -424,7 +424,7 @@ mod tests {
         ]))]);
         let cut = TimedCut { basis: Cut::new(Uuid::from_u128(1).into_bytes(), 3), system_time: Timestamp(10) };
         let marker = Version(9);
-        let rewind = RestoredDeadlines { folded, cut, marker, witnessed_upper: Timestamp(45) };
+        let rewind = RestoredDeadlines { folded: folded.into(), cut, marker, witnessed_upper: Timestamp(45) };
         let (rewound, restored) = index.stage_rewind(roots, rewind.clone()).await.unwrap();
 
         assert_eq!(root_count().await, before + 2);
@@ -551,7 +551,7 @@ mod tests {
 
         let child = f.index(4);
         for (cut, count) in [(Version(3), LaneCount::try_from(2).unwrap()), (Version(4), LaneCount::ONE)] {
-            let born = child.stage_fork_reactions(&index, parent, cut, [4; 32], None).await.unwrap();
+            let born = child.stage_fork_reactions(&index, parent, cut, [4; 32]).await.unwrap();
             let layout = child.reaction_layout(born, f.interest.id, OWNER).await.unwrap();
             assert_eq!(layout, Layout { generation: cut, count });
             let guard = LaneGuard { start: 0, revised_at: cut, layout_generation: cut };

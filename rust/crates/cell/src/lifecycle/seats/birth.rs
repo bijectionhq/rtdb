@@ -86,6 +86,7 @@ impl Seats {
             }
         };
         let log = self.log(db);
+        let purpose = plan.purpose();
         let created = async {
             match basis {
                 RootBasis::Empty => Ok(log.create(root).await),
@@ -95,7 +96,7 @@ impl Seats {
                     self.arm_filtered_birth_erasures(&registered, &folded).await?;
                     rtdb_cell_records::fences::FenceEnrollments::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
                         .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
-                    let deadlines = self.fork_reaction_roots(&registered, &folded).await?;
+                    let deadlines = self.birth_deadline_roots(&registered, &folded, purpose).await?;
                     let image = registered.image();
                     Ok(log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines).await)
                 }

@@ -805,7 +805,7 @@ impl DeadlineEdits {
     ) -> Result<RowDeadlineRoots> {
         let predecessor = roots;
         let mut roots = roots;
-        if let Some(rewind) = self.rewind.as_deref().filter(|rewind| roots != RowDeadlineRoots::default() || !rewind.folded.is_empty()) {
+        if let Some(rewind) = self.rewind.as_deref().filter(|rewind| roots != RowDeadlineRoots::default() || !rewind.folded.rows.is_empty()) {
             let held = index.all_slots(roots).await?;
             let (next, restored) = index.stage_rewind(roots, rewind.clone()).await?;
             for arm in rtdb_row_deadlines::rearmed_timers(&held, &restored) {

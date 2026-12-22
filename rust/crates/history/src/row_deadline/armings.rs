@@ -2,12 +2,38 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{id::{Iid, TableRef}, position::TxId, time::EventHeader, timestamp::Timestamp};
+use rtdb_value::{coord::Version, id::{Iid, TableRef}, position::TxId, time::EventHeader, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::{Armed, RowAddress, Slots};
 
 pub type Armings = BTreeMap<RowAddress, BTreeMap<String, Armed>>;
+
+/// The armings live at a history cut, with the version that wrote each.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct WrittenArmings {
+    pub rows: Armings,
+    written: BTreeMap<Uuid, Version>,
+}
+
+impl WrittenArmings {
+    pub fn new(rows: Armings, written: BTreeMap<Uuid, Version>) -> Self { Self { rows, written } }
+
+    /// Drops every arming written at or below `floor`.
+    pub fn retain_above(&mut self, floor: Version) {
+        let written = &self.written;
+        self.rows.retain(|_, roles| {
+            roles.retain(|_, armed| written.get(&armed.event_id).is_none_or(|at| *at > floor));
+            !roles.is_empty()
+        });
+    }
+}
+
+/// Armings of a single line, none of them written below a floor.
+impl From<Armings> for WrittenArmings {
+    fn from(rows: Armings) -> Self { Self::new(rows, BTreeMap::new()) }
+}
 
 /// A row as the folded row-deadline table names it: by the iid its lineage keys give its storage key, never by the key.
 /// The table is history that no erase rewrites, so a key in it would outlive the row's erase. The application row holds
@@ -91,8 +117,6 @@ fn collect_armings<Row: Ord>(armed: impl IntoIterator<Item = (Row, String, Armed
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
 
     fn row_in(table: &TableRef, key: &[u8]) -> RowAddress {
@@ -123,6 +147,22 @@ mod tests {
             (at(1), FoldedRowDeadline::Armed { row: folded_in(&TableRef::new("app", "kept"), 1), role: "expire".into(), armed: Armed { at_micros: 9, event_id: Uuid::from_u128(3) } }),
         ]);
         assert_eq!(dropped.keys().cloned().collect::<Vec<_>>(), vec![folded_in(&TableRef::new("app", "kept"), 1), folded_in(&seats, 2)]);
+    }
+
+    #[test]
+    fn a_floor_drops_the_armings_written_at_or_below_it() {
+        let armed = |event| Armed { at_micros: 9, event_id: Uuid::from_u128(event) };
+        let table = TableRef::new("app", "seats");
+        let rows = Armings::from([
+            (row_in(&table, b"inherited"), BTreeMap::from([("due".to_owned(), armed(1))])),
+            (row_in(&table, b"both"), BTreeMap::from([("due".to_owned(), armed(2)), ("own".to_owned(), armed(3))])),
+        ]);
+        let written = BTreeMap::from([1, 2, 3].map(|event| (Uuid::from_u128(event), Version(event as u64 + 2))));
+        let mut armings = WrittenArmings::new(rows, written);
+        armings.retain_above(Version(4));
+        assert_eq!(armings.rows, Armings::from([
+            (row_in(&table, b"both"), BTreeMap::from([("own".to_owned(), armed(3))])),
+        ]));
     }
 
     #[test]

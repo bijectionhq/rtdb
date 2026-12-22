@@ -43,6 +43,20 @@ pub enum DatabaseClass {
     Ledger,
 }
 
+/// Why a child database is born, chosen at its birth and fixed for its life.
+///
+/// It decides who owns the duties the parent had accepted at the cut. One database at most may own a duty that leads to
+/// outside work, so a child takes the parent's duties only where it takes the parent's place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForkPurpose {
+    /// The child continues the database: every row deadline and reaction live at the cut is its own, under its own events.
+    Continue,
+    /// The child branches from the database, which keeps its duties: the child has no row deadline and no reaction until it
+    /// writes one.
+    Branch,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Birth {
     Created { database: DatabaseId, writer_epoch: WriterEpoch, class: DatabaseClass, terms: BirthTerms },

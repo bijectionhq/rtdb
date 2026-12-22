@@ -174,6 +174,19 @@ impl DatabaseLog {
         Ok(self.decided_row_deadline_roots(&observed.value, &annex).await?.slots)
     }
 
+    /// The slots a child born at the parent's position `cut` takes from it. An append reserved above the cut is no part of
+    /// the history the child inherits, so a declared loss never reads it from the segment that was lost.
+    pub async fn retained_deadline_slots_at(&self, observed: &Versioned<Head>, cut: Lsn) -> ReadResult<Option<Digest32>> {
+        self.check_head(&observed.value)?;
+        let annex = self.read_annex(observed).await?;
+        if let Some(slots) = annex.retained_deadline_slots {
+            return Ok(Some(slots));
+        }
+        Ok(decided_row_deadline_roots(
+            self.segments.as_ref(), &self.db, &observed.value, Some(cut), &annex, self.verifier.replication(),
+        ).await?.slots)
+    }
+
     pub async fn settle_row_deadline_append(&self, observed: Versioned<Head>) -> WriteResult<Versioned<Head>> {
         self.settle_row_deadline_reservation(observed, None).await
     }
@@ -319,6 +332,10 @@ mod tests {
 
         // 1. Quorum-missing predecessor returns `JudgeRefused("rtdb/history-lost")`, NEVER `Refusal::NotFound`.
         faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::NotFound));
+        // A cut below the append needs nothing from the lost segment, which the injected fault proves by standing.
+        assert_eq!(decided_row_deadline_roots(
+            faults.as_ref(), &db_log.db, &second.value, Some(Lsn(0)), &annex, Replication::Standard,
+        ).await, Ok(annex.row_deadlines));
         let lost = decided_row_deadline_roots(
             faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
         ).await.unwrap_err();

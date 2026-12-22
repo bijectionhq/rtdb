@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range};
 
-use rtdb_history::{fork_filter::ForkFilter, row_deadline::{REACTION_PURPOSE, RowAddress, Slots}};
+use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, Slots};
 use rtdb_typed::submit::reaction::ReactionAddress;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
@@ -78,24 +78,20 @@ impl RowDeadlineIndex<'_> {
     }
 
     /// Projects the registered fork's exact inherited checkpoint into the child's fresh deadline root.
-    /// A filtered fork inherits an owed wake only for a place admitted by its materialization.
+    /// Only a child that continues its parent inherits any, and it takes them all: a filtered fork is a branch.
     pub async fn stage_fork_reactions(
-        &self, parent: &Self, roots: RowDeadlineRoots, position: Version, birth: [u8; 32], filter: Option<&ForkFilter>,
+        &self, parent: &Self, roots: RowDeadlineRoots, position: Version, birth: [u8; 32],
     ) -> Result<RowDeadlineRoots> {
         let mut child = RowDeadlineRoots::default();
         let Some((_, source)) = parent.reaction_cut(roots, position).await? else { return Ok(child); };
         let mut slots = BTreeMap::new();
         for mut entry in parent.reaction_enrollments(source).await? {
-            let table = entry.interest.table.table_ref();
-            if filter.is_some_and(|filter| !entry.interest.intersects(filter)) { continue; }
             let keyed = entry.layout().is_some();
             entry.reopen(position);
             child = self.stage_admitted_reaction(child, entry.clone()).await?;
             // No parent receipt can be delivered on the child's keyed receipt line.
             if keyed { continue; }
             for (row, archived) in parent.reaction_slots(source, &entry).await? {
-                let (place, _) = ReactionAddress::parts(&row.row_key).ok_or_else(|| invalid("Invalid fork reaction address"))?;
-                if filter.is_some_and(|filter| !ReactionAddress::place_selected(filter, &table, place)) { continue; }
                 let forked = archived.fork_reaction(birth);
                 if forked.arming_events().count() != usize::from(forked.get(REACTION_PURPOSE).is_some()) {
                     return Err(invalid("The fork reaction projection contains another deadline purpose"));
@@ -299,7 +295,7 @@ mod tests {
         assert!(trimmed_objects.len() < full_objects.len());
         assert!(trimmed_copy.pages.root(initial.slots).await.is_err());
         assert_eq!(trimmed_copy.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));
-        let at_floor = trimmed_copy.stage_fork_reactions(&source, trimmed, Version(5), [2; 32], None).await.unwrap();
+        let at_floor = trimmed_copy.stage_fork_reactions(&source, trimmed, Version(5), [2; 32]).await.unwrap();
         assert!(trimmed_copy.reaction_enrollment(at_floor, id).await.unwrap().is_some());
 
         let latest = source.trim_reaction_cuts_below(roots, Version(8)).await.unwrap();
@@ -308,10 +304,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_filtered_fork_projects_a_single_exact_parent_checkpoint() {
-        use rtdb_history::fork_filter::ForkFilterEntry;
-        use rtdb_value::place::Selector;
-
+    async fn a_fork_projects_a_single_exact_parent_checkpoint() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let pool = Pool::new("pool");
@@ -326,7 +319,7 @@ mod tests {
         let selected = row(b"a");
         let mut slots = Slots::default();
         slots.observe_reaction(3, || event).unwrap();
-        let roots = parent.stage_rows(roots, BTreeMap::from([(selected.clone(), slots.clone()), (row(b"b"), slots)])).await.unwrap();
+        let roots = parent.stage_rows(roots, BTreeMap::from([(selected.clone(), slots)])).await.unwrap();
         let roots = parent.record_reaction_cut(roots, Version(3)).await.unwrap();
         let (roots, _) = parent.stage_fire(roots, selected.clone(), REACTION_PURPOSE, event, 20).await.unwrap().unwrap();
         let roots = parent.record_reaction_cut(roots, Version(4)).await.unwrap();
@@ -335,11 +328,9 @@ mod tests {
         later.observe_reaction(5, || unreachable!()).unwrap();
         let roots = parent.stage_rows(roots, BTreeMap::from([(selected.clone(), later)])).await.unwrap();
         let roots = parent.record_reaction_cut(roots, Version(5)).await.unwrap();
-        let filter = ForkFilter::new(vec![ForkFilterEntry::new(table.table_ref(),
-            Selector::Places([b"a".to_vec()].into()), None).unwrap()]).unwrap();
         let birth = [2; 32];
-        let inherited = child.stage_fork_reactions(&parent, roots, Version(4), birth, Some(&filter)).await.unwrap();
-        assert_eq!(child.stage_fork_reactions(&parent, roots, Version(2), birth, Some(&filter)).await.unwrap(),
+        let inherited = child.stage_fork_reactions(&parent, roots, Version(4), birth).await.unwrap();
+        assert_eq!(child.stage_fork_reactions(&parent, roots, Version(2), birth).await.unwrap(),
             RowDeadlineRoots::default());
 
         let expected = capped_slot.fork_reaction(birth);

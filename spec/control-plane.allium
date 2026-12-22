@@ -1979,7 +1979,12 @@ rule AttachPublishesAReservedFork {
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Before the child seals a birth, DiscardFork binds the registered birth image to the checked head and compares the requested version with the ancestry opened from that image.
     -- Its EndedBeforeBirthSeal fence requires the child's checked drop to end at the physical position of that registered birth image.
-    -- A fork opens only the last parent reaction checkpoint through the inherited version folded from the registered birth.
+    -- A child is born to continue its database or to branch from it, and the birth fixes which.
+    -- A child that branches inherits no row deadline and no reaction. Its parent keeps every duty accepted at the cut, and no event of a branch is delivered to the parent's consumers.
+    -- The ordered history of a branch still holds the parent's armings, so its birth records the version that ends them, and no restore of the branch and no successor of it arms one.
+    -- A child that continues the database, as a loss successor does, owns each row deadline live at the inherited cut, armed at its instant under an event of the child.
+    -- A deadline that had fired and was not handled at the cut is live, so it fires again in the child. One handled, moved, cancelled or removed with its row by the cut is not inherited.
+    -- A continuing child opens only the last parent reaction checkpoint through the inherited version folded from the registered birth.
     -- The child projection checks that each inherited slot contains only the reaction purpose and its target is empty.
     -- The slots and child origin precede the single reaction checkpoint in the Cold birth.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.

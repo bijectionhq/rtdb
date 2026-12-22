@@ -336,6 +336,33 @@ pub fn restored_deadline_event_id(previous: Uuid, restore_at: u64, cap_position:
     uuid::Builder::from_custom_bytes(id).into_uuid()
 }
 
+/// The event a child that continues its parent gives an arming it inherits. The parent's own event may have fired before
+/// the parent was lost, so no consumer may take the child's firing for a repeat of it.
+pub fn continued_deadline_event_id(previous: Uuid, child: Uuid, birth: [u8; 32]) -> Uuid {
+    let digest = Sha256::new_with_prefix(b"rtdb/continued-deadline/v1\0")
+        .chain_update(child.as_bytes()).chain_update(birth).chain_update(previous.as_bytes()).finalize();
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    uuid::Builder::from_custom_bytes(bytes).into_uuid()
+}
+
+/// The slots of a child that continues its parent, from the armings live at the inherited cut, born at version `born`.
+///
+/// Each is armed, whatever its slot in the parent came to: a deadline the parent had fired and nobody had handled at the
+/// cut is past due, so it fires again and reaches the child's due feed. One handled, moved, cancelled or removed with its
+/// row at the cut is in no arming, and one handled only above the cut is owed again with the row it was handled on.
+/// The slot keeps the arming event, by which the ordered history and a later restore of the child still find it.
+pub fn continued_slots(folded: armings::Armings, child: Uuid, birth: [u8; 32], born: u64) -> BTreeMap<RowAddress, Slots> {
+    folded.into_iter().filter(|(_, roles)| !roles.is_empty()).map(|(row, roles)| {
+        let mut slots = Slots::default();
+        for (role, armed) in roles {
+            let event_id = continued_deadline_event_id(armed.event_id, child, birth);
+            slots.insert_restored(role, armed, Slot::Armed(Armed { event_id, ..armed }), born);
+        }
+        (row, slots)
+    }).collect()
+}
+
 /// Reconciles the folded row-deadline slots at `cap` against the pre-restore slot index.
 ///
 /// Restore rules (rtdb-8c):
@@ -426,6 +453,8 @@ pub enum KeyNamespace {
     ReactionDebt = 14,
     /// A non-keyed reaction's consumed position at one member place.
     ReactionMemberProgress = 15,
+    /// What a forked database took of its parent's deadlines at birth.
+    Birth = 16,
     MaskedArming = 255,
 }
 

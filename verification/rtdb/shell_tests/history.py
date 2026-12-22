@@ -1933,24 +1933,35 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_birth_deadlines_follow_the_parent_runtime_then_the_aligned_log(self):
-        self.check_rejected_replacements(
-            "birth-deadlines", "the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 §4, seam D)",
-            "let parent_log = self.log(parent);\n        let observed = parent_log.head().await.map_err(log_error)?;\n        let Some(slots)",
-            ("let parent_log = self.log(child);\n        let observed = parent_log.head().await.map_err(log_error)?;\n        let Some(slots)",),
-        )
+    def test_a_birth_takes_the_parents_deadlines_only_to_continue_it(self):
+        for law, original, replacement in (
+            ("a birth reads the parent's slots at the inherited cut and the armings of its own registered image",
+             "let parent_log = self.log(parent);\n        let observed = parent_log.head()",
+             "let parent_log = self.log(child);\n        let observed = parent_log.head()"),
+            ("a birth reads the parent's slots at the inherited cut and the armings of its own registered image",
+             "parent_log.retained_deadline_slots_at(&observed, logkeeper_contract::Lsn(fork.at))", "parent_log.retained_deadline_slots(&observed)"),
+            ("only a child that continues the database reads its parent's deadlines",
+             "if purpose == ForkPurpose::Branch { return target.stage_branch_birth(position).await; }", ""),
+            ("a child that continues its parent arms every live arming, under the parent's masks and floor",
+             "        folded.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none());\n        parent.drop_masked_armings(roots, &mut folded).await?;\n",
+             "        folded.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none());\n"),
+            ("a child that continues its parent arms every live arming, under the parent's masks and floor",
+             "if let Some(ended) = ended_through { folded.retain_above(ended); }", ""),
+            ("a continuing child records its parent's floor and masks",
+             "ForkPurpose::Continue, ended_through };", "ForkPurpose::Continue, ended_through: None };"),
+            ("a branch takes no deadline and ends every inherited arming",
+             "purpose: ForkPurpose::Branch, ended_through: Some(at) }", "purpose: ForkPurpose::Branch, ended_through: None }"),
+            ("a restore arms nothing a branch did not inherit",
+             "        if let Some(ended) = self.birth(roots).await?.and_then(|birth| birth.ended_through) { folded.retain_above(ended); }\n", ""),
+            ("a continued deadline is armed under an event of the child and keeps its arming event",
+             "Slot::Armed(Armed { event_id, ..armed }), born);", "Slot::Armed(armed), born);"),
+            ("only a loss successor continues its parent by plan",
+             "Self::LossSuccessor { .. } => ForkPurpose::Continue,", "Self::LossSuccessor { .. } => ForkPurpose::Branch,"),
+        ):
+            self.check_rejected_replacements("birth-deadlines", law, original, (replacement,))
 
     def test_fork_deadlines_project_one_inherited_checkpoint(self):
         for shell, law, original, replacement in (
-            ("birth-deadlines", "ordinary fork slots rewind the inherited cut and retain the parent lineage mask",
-             "        parent.drop_masked_armings(roots, &mut folded).await?;\n", ""),
-            ("birth-deadlines", "ordinary fork slots rewind the inherited cut and retain the parent lineage mask",
-             "let restored = reconcile_restored_slots(folded, &before, cut.system_time, marker, cut.basis.position(), witnessed_upper);",
-             "let restored = reconcile_restored_slots(folded, &before, witnessed_upper, marker, cut.basis.position(), witnessed_upper);"),
-            ("birth-deadlines", "the fork selects each enrollment and wake by the inherited filter",
-             "if filter.is_some_and(|filter| !entry.interest.intersects(filter)) { continue; }", ""),
-            ("birth-deadlines", "the fork selects each enrollment and wake by the inherited filter",
-             "if filter.is_some_and(|filter| !ReactionAddress::place_selected(filter, &table, place)) { continue; }", ""),
             ("birth-deadlines", "a fork emits only the reaction purpose into an empty child slot",
              "forked.arming_events().count() != usize::from(forked.get(REACTION_PURPOSE).is_some())", "false"),
             ("birth-deadlines", "a fork emits only the reaction purpose into an empty child slot",

@@ -28,7 +28,7 @@ proof fn another_segment_names_only_what_it_continues(tip: PacketEnd, segment: u
 /// A packet right after the last one, in its segment, is taken only on its chain.
 proof fn the_next_packet_starts_on_the_chain(tip: PacketEnd, prior: PacketEnd, chain: [u8; 32])
     requires
-        continues_spec(tip, PacketStart { last: prior.last, on: StartChain::Of { segment: prior.segment, chain } }, prior),
+        continues_spec(tip, PacketStart { last: prior.last, opens: StartChain::Of { segment: prior.segment, chain } }, prior),
     ensures
         chain@ == prior.chain@,
 {

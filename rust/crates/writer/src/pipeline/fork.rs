@@ -138,12 +138,31 @@ impl WriterCore {
         Forks { database: self }
     }
 
+    async fn opened_fork_birth(&self, birth: &RegisteredForkBirth) -> Result<rtdb_tx::replay::Committed> {
+        rtdb_tx::replay::Committed::from_cold(
+            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Fork(birth.fork().clone()),
+        ).await
+    }
+
     /// The fold of the registered image that the next child seat will open.
     pub async fn folded_fork_birth(&self, birth: &RegisteredForkBirth) -> Result<Arc<rtdb_fold_persisted::history::DbHead>> {
-        let opened = rtdb_tx::replay::Committed::from_cold(
-            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Fork(birth.fork().clone()),
+        Ok(Arc::clone(&self.opened_fork_birth(birth).await?.transactions.head().meta))
+    }
+
+    /// The armings live in the registered image, under every erase the lineage chain has acknowledged: what a child that
+    /// continues its parent owns at birth.
+    pub async fn folded_birth_deadlines(
+        &self, birth: &RegisteredForkBirth,
+    ) -> Result<rtdb_history::row_deadline::armings::WrittenArmings> {
+        let opened = self.opened_fork_birth(birth).await?;
+        let head = opened.transactions.head();
+        let chain = self.chain_of(head.meta.descent()).await?;
+        self.erasure_reader.refresh(
+            &chain, self.options.erase_ledger_bytes, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,
         ).await?;
-        Ok(Arc::clone(&opened.transactions.head().meta))
+        rtdb_fold_persisted::persisted::folded_row_deadlines(
+            &self.erasure().masked(head), &self.buffers, &self.options.memory, head.cut(),
+        ).await
     }
 }
 

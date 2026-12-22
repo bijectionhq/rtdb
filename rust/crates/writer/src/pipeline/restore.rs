@@ -1285,7 +1285,7 @@ impl Forks<'_> {
         let (head, restored_cut) = (self.database.require_prefix()?.transactions.head(), rewind.cut);
         let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
-        if pre_roots == RowDeadlineRoots::default() && rewind.folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
+        if pre_roots == RowDeadlineRoots::default() && rewind.folded.rows.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
             return Ok(None);
         }
         let held = index.all_slots(pre_roots).await?;

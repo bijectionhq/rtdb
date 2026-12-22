@@ -11,6 +11,7 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
@@ -280,7 +281,7 @@ impl Seats {
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
         self.arm_filtered_birth_erasures(&registered, &folded).await?;
-        let roots = self.fork_reaction_roots(&registered, &folded).await?;
+        let roots = self.birth_deadline_roots(&registered, &folded, ForkPurpose::Branch).await?;
         let image = registered.image();
         let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {
             Ok(_) => false,
@@ -291,7 +292,9 @@ impl Seats {
         if matches!(observed.head.value, Head::End { .. }) {
             return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
         }
-        if occupied && !self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms, &observed.head.value).await? {
+        if occupied && !(self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms, &observed.head.value).await?
+            && self.born_for(child, &observed, ForkPurpose::Branch).await?)
+        {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
         }
         Ok(observed)
@@ -349,11 +352,13 @@ impl Seats {
         self.databases.opener().arm_birth_erasures(registered.database(), folded.descent()).await
     }
 
-    pub(super) async fn fork_reaction_roots(
-        &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead,
+    /// The deadline roots a fork is born with: every duty live at the cut for a child that continues the database, none for
+    /// one that branches from it.
+    pub(super) async fn birth_deadline_roots(
+        &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead, purpose: ForkPurpose,
     ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
         use rtdb_fold_persisted::durable_roots::ForkCut;
-        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_row_deadlines::{ChildBirth, RowDeadlineIndex};
         use rtdb_log::deadline::RowDeadlineRoots;
         use rtdb_store::register::Pool;
 
@@ -361,31 +366,41 @@ impl Seats {
         let Some(objects) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()); };
         let child = Db(registered.database());
         let fork = registered.fork();
-        let root = registered.image().root.as_ref();
+        let position = folded.inherited_birth_version().ok_or_else(|| {
+            Anomaly::from_code(rtdb_writer::errors::FORK_PARENT, "The fork birth has no inherited version for its deadlines")
+        })?;
+        let memory = &storage.settings().memory;
+        let target = RowDeadlineIndex::new(objects, memory, &self.pool, child);
+        if purpose == ForkPurpose::Branch { return target.stage_branch_birth(position).await; }
         let parent = Db(match fork.cut {
             ForkCut::DeclaredLoss { lost, .. } => lost,
             _ => fork.parent,
         });
-        let position = folded.inherited_birth_version().ok_or_else(|| {
-            Anomaly::from_code(rtdb_writer::errors::FORK_PARENT, "The fork birth has no inherited version for its reactions")
-        })?;
         let parent_log = self.log(parent);
         let observed = parent_log.head().await.map_err(log_error)?;
-        let Some(slots) = parent_log.retained_deadline_slots(&observed).await.map_err(log_error)? else {
-            return Ok(RowDeadlineRoots::default());
-        };
-        let filter = storage.record_keys().open_staged_fork_filter(child.0, fork).await?;
-        if filter.is_none() && fork.filtered_child(fork.parent, child.0).is_some() {
-            return Err(rtdb_log::seal_pack::malformed());
-        }
-        let memory = &storage.settings().memory;
+        let slots = parent_log.retained_deadline_slots_at(&observed, logkeeper_contract::Lsn(fork.at)).await.map_err(log_error)?;
+        let armings = storage.reader_state(registered.database()).await?.folded_birth_deadlines(registered).await?;
         let parent_pool = Pool::new(parent_log.db.pool.name.as_str());
         let source = RowDeadlineIndex::new(objects, memory, &parent_pool, parent);
-        let target = RowDeadlineIndex::new(objects, memory, &self.pool, child);
-        target.stage_fork_reactions(
-            &source, RowDeadlineRoots { slots: Some(slots), fired: None },
-            position, logkeeper_contract::root_digest(root), filter.as_ref().map(|opening| &opening.filter),
+        target.stage_continued_birth(
+            &source, RowDeadlineRoots { slots, fired: None }, armings,
+            ChildBirth { child, root: logkeeper_contract::root_digest(&registered.image().root), at: position },
         ).await
+    }
+
+    /// Whether the head that already stands for `child` was born for `purpose`. A pool that keeps no deadlines gives a child
+    /// none either way.
+    async fn born_for(&self, child: Db, observed: &rtdb_log::scoped_head::HeadObservation, purpose: ForkPurpose) -> Result<bool> {
+        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_store::register::Pool;
+
+        let storage = self.databases.opener();
+        let Some(objects) = storage.row_deadline_store() else { return Ok(true); };
+        let log = self.log(child);
+        let roots = log.nameable_row_deadline_roots(&observed.head).await.map_err(log_error)?;
+        let Some(roots) = roots.first() else { return Ok(false); };
+        let index = RowDeadlineIndex::new(objects, &storage.settings().memory, &Pool::new(log.db.pool.name.as_str()), child);
+        Ok(index.birth(*roots).await?.is_some_and(|birth| birth.purpose == purpose))
     }
 
     async fn matches_existing_fork(

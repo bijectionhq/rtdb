@@ -60,10 +60,10 @@ pub async fn rebuild_census(
 /// ended.
 pub async fn folded_row_deadlines(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
-) -> Result<Armings> {
+) -> Result<WrittenArmings> {
     let table = row_deadlines_table();
     if !head.catalog().tables().any(|existing| *existing == table) && !head.snapshot().contains_table(&table) {
-        return Ok(BTreeMap::new());
+        return Ok(WrittenArmings::default());
     }
     let masks = crate::read::masks(head);
     let head = head.with_lineage_erasures(Arc::clone(&masks));
@@ -105,6 +105,10 @@ pub async fn folded_row_deadlines(
             entries.push((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?));
         }
     }
+    let written = entries.iter().filter_map(|(at, entry)| match entry {
+        FoldedRowDeadline::Armed { armed, .. } => Some((armed.event_id, Version(at.coordinate().1))),
+        _ => None,
+    }).collect();
     let armed_at: BTreeMap<_, _> = entries.iter().filter_map(|(at, entry)| match entry {
         FoldedRowDeadline::Armed { row, role, .. } => Some(((row.clone(), role.clone()), *at)),
         _ => None,
@@ -144,7 +148,7 @@ pub async fn folded_row_deadlines(
             if let Some(slots) = slots.remove(&iid) { rows.insert(RowAddress { table: table.clone(), row_key }, slots); }
         }
     }
-    Ok(rows)
+    Ok(WrittenArmings::new(rows, written))
 }
 
 /// Rebuilds one table's inherited events at the exact cut.
