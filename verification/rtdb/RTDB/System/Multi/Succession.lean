@@ -85,6 +85,15 @@ def adoption (landing : Landing) (committed : Bool) : Adoption :=
   | .another => if committed then .unsettled else .lost
   | .unclear => .unsettled
 
+inductive MoveRefusal where
+  | refused | retire | stands
+  deriving DecidableEq
+
+/-- `move_refusal`: what a desk may do with an admitted move whose source act failed. `MoveStates` composes it with the
+route and the head. -/
+def moveRefusal (ended retired quarantined : Bool) : MoveRefusal :=
+  if ended || retired then .refused else if quarantined then .retire else .stands
+
 /-! ## The plan of a declared loss
 
 An operator repeats a declaration under one retry key. `LifecycleDesk::declare_loss` records a plan under the key, and

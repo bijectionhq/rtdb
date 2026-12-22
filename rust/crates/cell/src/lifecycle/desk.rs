@@ -638,8 +638,6 @@ pub enum LifecycleAct {
     MarkMoved { name: Option<DatabaseName>, db: Db, to_pool: Pool, authority: MoveAuthority },
     /// Refuses an admitted move at its source, so that no desk can make it any more.
     RefuseMove { db: Db, to_pool: Pool, authority: MoveAuthority },
-    /// Ends a move that the head still selects although the route released it.
-    SettleMove { name: Option<DatabaseName>, db: Db },
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
     /// Accepts the history bounded by the held batch's `seal` and clears the quarantine.
     ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
@@ -672,7 +670,7 @@ impl LifecycleAct {
             Self::Create { db, .. } | Self::Fork { db, .. } | Self::Attach { db, .. } | Self::Drop { db, .. }
             | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
-            | Self::RefuseMove { db, .. } | Self::SettleMove { db, .. }
+            | Self::RefuseMove { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. }
             | Self::Extension { db, .. } => Some(*db),
@@ -696,7 +694,6 @@ impl LifecycleAct {
                 | Self::Adopt { .. }
                 | Self::MarkMoved { .. }
                 | Self::RefuseMove { .. }
-                | Self::SettleMove { .. }
         )
     }
 }
@@ -881,23 +878,6 @@ impl LifecycleDesk {
                 None
             }
         }
-    }
-
-    /// Ends a move that `db`'s head still selects although the route released it. The database stays with the pool that
-    /// holds its head, and the route follows.
-    pub(super) async fn settle_leftover_move(
-        &self, pool: &Pool, name: Option<&DatabaseName>, db: Db, budget: &DispatchBudget,
-    ) -> Result<()> {
-        for _ in 0..2 {
-            match self.dispatcher.dispatch(pool, LifecycleAct::SettleMove { name: name.cloned(), db }, budget).await? {
-                LifecycleOutcome::MoveMarked { database, .. } if database == db => return Ok(()),
-                LifecycleOutcome::Moved { database, to_pool, .. } if database == db => {
-                    self.records.route_to_holder(&self.cell, &to_pool, db).await?;
-                }
-                _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the move")),
-            }
-        }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, format!("{db}'s route changed while its last move was settled")))
     }
 
     pub fn new(

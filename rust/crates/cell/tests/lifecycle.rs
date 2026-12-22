@@ -187,10 +187,6 @@ impl AdmittedMove {
         self.x.acts.act(LifecycleAct::RefuseMove { db: self.db, to_pool: self.b.clone(), authority: self.authority.clone() }).await
     }
 
-    async fn settle(&self) -> LifecycleOutcome {
-        self.x.acts.act(LifecycleAct::SettleMove { name: Some(DatabaseName::parse("n").unwrap()), db: self.db }).await.unwrap()
-    }
-
     async fn abort(&self) {
         self.registers.control_records().abort_admitted_move(self.x.acts.cell(), self.db, &self.a, &self.order).await.unwrap();
     }
@@ -269,38 +265,7 @@ async fn a_move_that_can_still_be_made_is_not_refused() {
     assert_eq!(closes().await.unwrap_err().code, rtdb_cell_records::errors::POOL_NOT_EMPTY, "the head is in this pool");
 }
 
-/// The state that a release without a refusal left behind: the route names the source, and the head selects the dead move.
-#[tokio::test]
-async fn a_database_whose_move_lost_its_route_stays_with_the_pool_that_holds_its_head() {
-    for adopted in [false, true] {
-        let m = AdmittedMove::new().await;
-        m.fence().await.unwrap();
-        if adopted { m.adopt().await.unwrap(); }
-        assert!(matches!(m.settle().await, LifecycleOutcome::MoveMarked { .. }), "an admitted move is left alone");
-        m.abort().await;
-        for node in [&m.x, &m.y] {
-            assert!(!matches!(node.wake(m.db).await, Ok(Outcome::Writing { .. })), "no writer opens it");
-        }
-
-        let records = m.registers.control_records();
-        let holder = if adopted {
-            assert!(matches!(m.settle().await, LifecycleOutcome::Moved { to_pool, .. } if to_pool == m.b));
-            records.route_to_holder(m.x.acts.cell(), &m.b, m.db).await.unwrap();
-            &m.b
-        } else {
-            &m.a
-        };
-        for _ in 0..2 {
-            assert!(matches!(m.settle().await, LifecycleOutcome::MoveMarked { .. }));
-        }
-        assert_eq!(&records.read_named_route(m.x.acts.cell(), "n").await.unwrap().unwrap().value.pool, holder);
-        assert_eq!(records.name(holder, "n").await.unwrap().and_then(|name| name.value.serving()), Some(m.db));
-        let node = if adopted { &m.y } else { &m.x };
-        assert_eq!(node.wake(m.db).await.unwrap(), Outcome::Writing { db: m.db });
-    }
-}
-
-/// Where the control process stops in [`a_move_whose_control_process_stopped_is_finished_without_its_client`].
+/// Where the control process of a [`StoppedMove`] stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stop {
     BeforeAdoption,
@@ -319,6 +284,8 @@ struct StoppingDispatch {
 impl ActDispatcher for StoppingDispatch {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         let stop = *self.stop.lock();
+        // Two processes under one `join!` then take turns at every act.
+        tokio::task::yield_now().await;
         let stopped = || Err(Anomaly::from_code(rtdb_log::errors::REFUSED_UNAVAILABLE, "the control process stopped"));
         if matches!((stop, &act), (Stop::BeforeAdoption, LifecycleAct::Adopt { .. }) | (Stop::BeforeMark, LifecycleAct::MarkMoved { .. })) {
             return stopped();
@@ -326,6 +293,7 @@ impl ActDispatcher for StoppingDispatch {
         let adoption = matches!(&act, LifecycleAct::Adopt { .. });
         let acts = if pool == self.source.pool() { &self.source } else { &self.destination };
         let outcome = acts.act(act).await?;
+        tokio::task::yield_now().await;
         if stop == Stop::BeforeReceipt && adoption { return stopped(); }
         Ok(outcome)
     }
@@ -335,11 +303,23 @@ impl ActDispatcher for StoppingDispatch {
     }
 }
 
-/// The client never comes back. The recovery page finds the move and finishes it under the client's order, twice at once
-/// and again later, and the client's own retry gets the same answer.
-#[tokio::test]
-async fn a_move_whose_control_process_stopped_is_finished_without_its_client() {
-    for stop in [Stop::BeforeAdoption, Stop::BeforeReceipt, Stop::BeforeMark] {
+/// A move of `n` from `a` to `b` whose control process stopped, and the recovery page found it.
+struct StoppedMove {
+    registers: DueStore,
+    x: Node<logkeeper::Log>,
+    y: Node<logkeeper::Log>,
+    a: Pool,
+    b: Pool,
+    db: Db,
+    desk: LifecycleDesk,
+    caller: CallerScope,
+    key: ReceiptKey,
+    request: LifecycleRequest,
+    found: rtdb_cell_records::records::UnfinishedMove,
+}
+
+impl StoppedMove {
+    async fn new(stop: Stop) -> Self {
         let registers = registers();
         let storage = Arc::new(FakeStorage::default());
         let (a, b) = (pool("a"), pool("b"));
@@ -367,15 +347,64 @@ async fn a_move_whose_control_process_stopped_is_finished_without_its_client() {
         assert!(page.next.is_none());
         let [found] = page.unfinished.as_slice() else { panic!("{stop:?}: expected one unfinished move, got {:?}", page.unfinished) };
         assert_eq!((&found.source.pool, &found.to, &found.receipt), (&a, &b, &key));
-        let budget = rtdb_cell_membership::dispatch::DispatchBudget::standard(&rtdb_effects::system::monotonic());
-        desk.resume_recorded_move(found, 2, &budget).await.unwrap();
-        desk.resume_recorded_move(found, 3, &budget).await.unwrap();
+        let found = found.clone();
+        Self { registers, x, y, a, b, db, desk, caller, key, request, found }
+    }
 
-        assert!(records.recover_moves_page(x.acts.cell(), None).await.unwrap().unfinished.is_empty());
-        let route = records.read_named_route(x.acts.cell(), "n").await.unwrap().unwrap().value;
-        assert_eq!((&route.pool, route.generation), (&b, RouteGeneration(2)));
-        assert_eq!(y.wake(db).await.unwrap(), Outcome::Writing { db }, "{stop:?}");
-        assert!(matches!(desk.admit(&caller, &key, 4, request).await.unwrap(), LifecycleOutcome::PoolMoved { to_pool, .. } if to_pool == b));
+    async fn resume(&self, now_millis: i64) -> Result<()> {
+        let budget = rtdb_cell_membership::dispatch::DispatchBudget::standard(&rtdb_effects::system::monotonic());
+        self.desk.resume_recorded_move(&self.found, now_millis, &budget).await
+    }
+
+    async fn retry(&self) -> Result<LifecycleOutcome> {
+        self.desk.admit(&self.caller, &self.key, 4, self.request.clone()).await
+    }
+
+    /// The route, the name and the head agree on `b`, nothing is left to recover, and `b` writes.
+    async fn assert_moved(&self) {
+        let records = self.registers.control_records();
+        let cell = self.x.acts.cell();
+        assert!(records.recover_moves_page(cell, None).await.unwrap().unfinished.is_empty());
+        let route = records.read_named_route(cell, "n").await.unwrap().unwrap().value;
+        assert_eq!((&route.pool, route.generation), (&self.b, RouteGeneration(2)));
+        assert!(matches!(records.name(&self.a, "n").await.unwrap().map(|name| name.value), Some(NameRecord::Moved { pool, .. }) if pool == self.b));
+        assert_eq!(head(&self.y.log, self.db).await.pool, pool_id(&self.b).unwrap());
+        assert_eq!(self.y.wake(self.db).await.unwrap(), Outcome::Writing { db: self.db });
+    }
+}
+
+/// The client never comes back. The recovery page finds the move and finishes it under the client's order, a second pass
+/// changes nothing, and a late retry of the client gets the same answer.
+#[tokio::test]
+async fn a_move_whose_control_process_stopped_is_finished_without_its_client() {
+    for stop in [Stop::BeforeAdoption, Stop::BeforeReceipt, Stop::BeforeMark] {
+        let m = StoppedMove::new(stop).await;
+        m.resume(2).await.unwrap();
+        m.resume(3).await.unwrap();
+        m.assert_moved().await;
+        assert!(matches!(m.retry().await.unwrap(), LifecycleOutcome::PoolMoved { to_pool, .. } if to_pool == m.b), "{stop:?}");
+    }
+}
+
+/// The recovery and the client's retry run at the same time, each some turns behind the other. Both finish the one move, and
+/// neither is told that it failed.
+#[tokio::test]
+async fn a_stopped_move_is_finished_once_when_its_client_comes_back_during_the_recovery() {
+    async fn behind<T>(turns: usize, work: impl std::future::Future<Output = T>) -> T {
+        for _ in 0..turns { tokio::task::yield_now().await; }
+        work.await
+    }
+    for stop in [Stop::BeforeAdoption, Stop::BeforeReceipt, Stop::BeforeMark] {
+        for lead in 0..8 {
+            for (recovery, client) in [(0, lead), (lead, 0)] {
+                let m = StoppedMove::new(stop).await;
+                let (resumed, answered) = tokio::join!(behind(recovery, m.resume(2)), behind(client, m.retry()));
+                resumed.unwrap_or_else(|error| panic!("{stop:?}, recovery {recovery}, client {client}: {error:?}"));
+                let answered = answered.unwrap_or_else(|error| panic!("{stop:?}, recovery {recovery}, client {client}: {error:?}"));
+                assert!(matches!(answered, LifecycleOutcome::PoolMoved { to_pool, .. } if to_pool == m.b));
+                m.assert_moved().await;
+            }
+        }
     }
 }
 

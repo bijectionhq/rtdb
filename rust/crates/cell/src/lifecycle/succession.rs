@@ -370,32 +370,6 @@ pub fn move_refusal(ended: bool, retired: bool, quarantined: bool) -> MoveRefusa
     }
 }
 
-/// How a head leaves a move whose admission the route released before the move ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub enum Leftover {
-    /// The source keeps the head: only the fence goes.
-    Release,
-    /// The destination holds the head and the route does not name it yet.
-    Route,
-    /// The destination holds the head and has the route: the move ends as a published one does.
-    Finish,
-}
-
-/// The database always stays where its head is. The route follows the head, never the other way round.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match step {
-        MoveStep::Fenced => Leftover::Release,
-        MoveStep::Adopted => if routed_to_destination { Leftover::Finish } else { Leftover::Route },
-    },
-))]
-pub fn leftover(step: MoveStep, routed_to_destination: bool) -> Leftover {
-    match step {
-        MoveStep::Fenced => Leftover::Release,
-        MoveStep::Adopted => if routed_to_destination { Leftover::Finish } else { Leftover::Route },
-    }
-}
-
 /// What the head read after a destination's seal says of the seal at the version right after the cut.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -546,15 +520,6 @@ mod tests {
                 assert_eq!(move_refusal(ended, retired, quarantined), MoveRefusal::Refused);
             }
         }
-    }
-
-    #[test]
-    fn a_leftover_move_never_takes_the_head_from_the_pool_that_holds_it() {
-        for routed in [false, true] {
-            assert_eq!(leftover(MoveStep::Fenced, routed), Leftover::Release);
-        }
-        assert_eq!(leftover(MoveStep::Adopted, false), Leftover::Route);
-        assert_eq!(leftover(MoveStep::Adopted, true), Leftover::Finish);
     }
 
     #[test]

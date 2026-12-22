@@ -8,7 +8,7 @@ use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
 use super::verbs::quarantined_during;
 use crate::lifecycle::move_fence::move_id;
-use crate::lifecycle::succession::{Leftover, MoveRefusal, leftover, move_refusal};
+use crate::lifecycle::succession::{MoveRefusal, move_refusal};
 
 impl LifecycleActs {
     /// Parks the source at a complete checkpoint before the destination pulls its head. A restore that another caller left
@@ -94,45 +94,6 @@ impl LifecycleActs {
             code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
             message: format!("{db} ended or was quarantined before the selected Move could adopt its source"),
         })
-    }
-
-    /// Ends a move that the head still selects although the route released its admission. Without this no writer opens the
-    /// database and no other move takes it. [`LifecycleOutcome::MoveMarked`] answers that no such move is left, and
-    /// [`LifecycleOutcome::Moved`] that the route must first name the pool that holds the head. A move that the route still
-    /// admits is left alone.
-    pub async fn settle_move(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
-        let settled = |to_pool| Ok(LifecycleOutcome::MoveMarked { database: db, to_pool });
-        let Some(selected) = self.heads.selected_move(db).await? else { return settled(self.pool.clone()) };
-        let MoveAuthority::Route(admission) = &selected.authority else { return settled(self.pool.clone()) };
-        let Some(route) = self.records.outlived_placement(&self.cell, db, admission).await? else {
-            return settled(self.pool.clone());
-        };
-        let guard = |phase| MoveGuard::new(
-            &self.records, &self.cell, db, &selected.source, &selected.destination, &selected.authority, phase,
-        );
-        match leftover(selected.step, route.pool == selected.destination) {
-            Leftover::Release => {
-                self.heads.release_move_fence(&guard(MovePhase::Outlived)).await?;
-                settled(selected.source.clone())
-            }
-            Leftover::Route => {
-                if let Some(name) = name {
-                    self.records.bind_adopted_name(name.as_str(), &guard(MovePhase::Outlived)).await?;
-                }
-                Ok(LifecycleOutcome::Moved {
-                    database: db, to_pool: selected.destination.clone(), end_position: selected.end_position,
-                })
-            }
-            Leftover::Finish => {
-                let guard = guard(MovePhase::OutlivedAtDestination);
-                if let Some(name) = name {
-                    self.records.bind_adopted_name(name.as_str(), &guard).await?;
-                    self.records.mark_name_moved(name.as_str(), &guard).await?;
-                }
-                self.heads.retire_moved_dues(&guard).await?;
-                settled(selected.destination.clone())
-            }
-        }
     }
 
     /// Pool move, source side, last step: once the route names `to_pool`, `name`'s

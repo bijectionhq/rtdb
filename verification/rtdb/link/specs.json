@@ -686,7 +686,8 @@
       "loss_waits_fit": "RTDB.System.Multi.Succession.lossWaitsFit",
       "key_act": "RTDB.System.Multi.Succession.keyAct",
       "move_step": "RTDB.System.Multi.Succession.moveStep",
-      "adoption": "RTDB.System.Multi.Succession.adoption"
+      "adoption": "RTDB.System.Multi.Succession.adoption",
+      "move_refusal": "RTDB.System.Multi.Succession.moveRefusal"
     },
     "types": {
       "rust/crates/log/src/scoped_head/ownership.rs": [
@@ -709,7 +710,8 @@
         "KeyAct",
         "MoveStep",
         "Landing",
-        "Adoption"
+        "Adoption",
+        "MoveRefusal"
       ]
     },
     "rust/crates/cell-membership/src/membership/absence_step.rs": {

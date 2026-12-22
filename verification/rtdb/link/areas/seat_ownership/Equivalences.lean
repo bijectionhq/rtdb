@@ -250,6 +250,15 @@ theorem link_adoption (landing : Succession.Landing) (committed : Bool) :
   | another => cases committed <;> simp [adoption, Succession.adoption, landingOf, adoptionOf]
   | unclear => cases committed <;> simp [adoption, Succession.adoption, landingOf, adoptionOf]
 
+def moveRefusalOf : Succession.MoveRefusal -> MoveRefusal
+  | .refused => .Refused
+  | .retire => .Retire
+  | .stands => .Stands
+
+theorem link_move_refusal (ended retired quarantined : Bool) :
+    move_refusal ended retired quarantined = moveRefusalOf (Succession.moveRefusal ended retired quarantined) := by
+  cases ended <;> cases retired <;> cases quarantined <;> simp [move_refusal, Succession.moveRefusal, moveRefusalOf]
+
 #print axioms link_admits
 #print axioms link_serves
 #print axioms link_continues
@@ -272,5 +281,6 @@ theorem link_adoption (landing : Succession.Landing) (committed : Bool) :
 #print axioms link_key_act
 #print axioms link_move_step
 #print axioms link_adoption
+#print axioms link_move_refusal
 
 end RTDB.Link.seat_ownership

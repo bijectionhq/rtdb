@@ -568,9 +568,8 @@ A failed move releases its admission only after the source refuses it.
 An ended source refuses at once.
 A quarantined source first writes the move's keeper id into its standing (`retired_move`), because an operator can clear the quarantine and another desk may still carry the move.
 Every fence reads the standing, then the route, then replaces the head at the version it read, so it finds the mark or loses to it.
-A head that still selects a move whose admission is gone opens no writer.
-A keyless operator move first settles it: a fenced source keeps the head and drops the fence, and an adopted head keeps its pool and the route follows it.
-A pool cannot close under such a head: the route names an admitted move's destination until the move is published or its source refuses it, and a pool closes only once no route names it.
+So no head selects a move that the route released, and a released route names the pool that holds the head (`RTDB.System.Multi.MoveStates`).
+A pool cannot close under a moving head: the route names an admitted move's destination until the move is published or its source refuses it, and a pool closes only once no route names it.
 A selected move keeps its receipt through completion even when the public receipt cutoff has passed.
 An exact authorized Move returns the recorded outcome after any remaining publication and cleanup.
 An expired Move with no available outcome leaves prior use indeterminate.

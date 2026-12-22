@@ -283,8 +283,15 @@ impl Seats {
         let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
             .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
         guard.check().await?;
-        destination.finish_move(&adopted, fence.id()?, standing.encode()?).await.map_err(write_error)?;
-        Ok(())
+        let id = fence.id()?;
+        let Err(error) = destination.finish_move(&adopted, id, standing.encode()?).await else { return Ok(()) };
+        // Another control can end the same move between this read and this write. A head that no longer selects it is done.
+        if let Ok(now) = destination.observe_head().await
+            && destination.move_control(&now.head).await.is_ok_and(|held| held.is_none_or(|(held, _)| held != id))
+        {
+            return Ok(());
+        }
+        Err(write_error(error))
     }
 }
 

@@ -6,7 +6,7 @@
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
-use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_waits_fit, move_step, stand};
+use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_waits_fit, move_refusal, move_step, stand};
 use vstd::prelude::*;
 
 verus! {
@@ -285,6 +285,19 @@ pub fn an_adopted_move_is_never_fenced_again(destination: bool, version: u64, la
 {
     let at_source = move_step(true, destination, version, last_seal, cut);
     assert(at_source != Some(MoveStep::Fenced));
+}
+
+// An operator can clear a quarantine. So a quarantine alone never lets a desk release the route: the head names the move first.
+pub fn a_quarantine_alone_never_refuses_a_move(quarantined: bool) {
+    let read = move_refusal(false, false, quarantined);
+    assert(!(read is Refused));
+    assert(quarantined ==> read is Retire);
+}
+
+// A refused move stays refused once the quarantine is cleared, and every desk reads the same.
+pub fn a_retired_move_stays_refused(ended: bool, quarantined: bool) {
+    let read = move_refusal(ended, true, quarantined);
+    assert(read is Refused);
 }
 
 // The source is told that a move did not land only if this node's own seal was not applied.

@@ -73,13 +73,6 @@ impl LifecycleDesk {
         if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to move this database"));
         }
-        if let Some(route) = self.records.read_named_route(&self.cell, name.as_str()).await? {
-            match self.settle_leftover_move(&route.value.pool, Some(&name), route.value.database, budget).await {
-                // A pending restore hides the head. A head has one control, so it selects no move then.
-                Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {}
-                settled => settled?,
-            }
-        }
         let (source, receipt) = match self.records.select_named_move(
             &self.cell, name.as_str(), &destination, caller.principal(),
         ).await? {
@@ -265,23 +258,16 @@ impl LifecycleDesk {
     pub(crate) async fn finish_pool_move(
         &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, relocation: &Relocation, budget: &DispatchBudget,
     ) -> Result<()> {
-        if let Some(source) = self.records.publish_route_move(&self.cell, pool, db, relocation).await? {
-            let authority = MoveAuthority::Route(source);
-            match self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool: to_pool.clone(), authority }, budget).await {
-                Ok(LifecycleOutcome::MoveMarked { database, to_pool: marked }) if database == db && marked == to_pool => {}
-                Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The source marker confirmed a different move")),
-                Err(_) if !self.records.holds_move_reservation(&self.cell, db, relocation).await?
-                    => return Ok(()),
-                Err(error) => return Err(error),
-            }
-            self.records.release_route_move(&self.cell, pool, db, relocation).await?;
-            return Ok(());
+        // An adopted move leaves its route slot only published and marked, so without it another control finished the move.
+        let Some(source) = self.records.publish_route_move(&self.cell, pool, db, relocation).await? else { return Ok(()) };
+        let authority = MoveAuthority::Route(source);
+        match self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool: to_pool.clone(), authority }, budget).await {
+            Ok(LifecycleOutcome::MoveMarked { database, to_pool: marked }) if database == db && marked == to_pool => {}
+            Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The source marker confirmed a different move")),
+            Err(_) if !self.records.holds_move_reservation(&self.cell, db, relocation).await? => return Ok(()),
+            Err(error) => return Err(error),
         }
-        // The slot no longer holds this move. A route that still names the source shows no publication, so the head decides.
-        if self.records.read_route(&self.cell, db).await?.is_some_and(|route| route.value.pool == *pool) {
-            self.settle_leftover_move(pool, name.as_ref(), db, budget).await?;
-        }
-        Ok(())
+        self.records.release_route_move(&self.cell, pool, db, relocation).await
     }
 
     /// Claims `ForkDisposition::Attaching { binding }` for `child` after verifying that the

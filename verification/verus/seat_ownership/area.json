@@ -1,5 +1,5 @@
 {
-  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, and an applied adoption is never answered as lost; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks.",
+  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -71,6 +71,9 @@
     "proof::laws::a_loss_ends_no_parked_or_ended_head": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::an_adopted_move_is_never_fenced_again": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::an_applied_adoption_is_never_answered_as_lost": "verification/verus/seat_ownership/laws.rs",
+    "proof::succession::move_refusal": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::a_quarantine_alone_never_refuses_a_move": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_retired_move_stays_refused": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::held_back": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::unsealed": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::sealed_epoch": "rust/crates/log/src/scoped_head/ownership.rs",
@@ -570,6 +573,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
           "function": "authorizes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quarantine_refuses_a_move": {
+      "defect": "A quarantine that an operator can clear refuses a move, and the head keeps no mark of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    } else if quarantined {\n        MoveRefusal::Retire",
+          "replace": "    } else if quarantined {\n        MoveRefusal::Refused"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "move_refusal",
           "category": "postcondition not satisfied"
         }
       ]

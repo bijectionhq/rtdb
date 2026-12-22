@@ -15,8 +15,9 @@ Production correspondence (`shells/standing.json`):
 
 `StandingRefusal::Ended` is reachable only from an ended standing, so a live step's refusals are modelled by their own
 type, `LiveRefusal`, and `step` lifts them. `StandingEvent::End` is `Event.finish`. Digests and identities are
-naturals; a `SuspensionCut`'s time and frame digest are not read by `step` and are left out. So are `retired_move`, which every
-event carries and no other field depends on, and `StandingEvent::RetireMove`, which changes nothing else.
+naturals; a `SuspensionCut`'s time and frame digest are not read by `step` and are left out. `retired_move` and
+`StandingEvent::RetireMove` are `Held` and `HeldEvent.retireMove`, around `step`: every event carries the field and no other
+field depends on it. `ResumeBusy`, which a selected resume answers to most events, is left out for all of them.
 -/
 
 namespace RTDB.Cell.Standing
@@ -474,6 +475,57 @@ theorem a_resume_completes_only_above_the_retired_epochs (identity : SuspensionI
   split at h
   · cases h
   · omega
+
+/-! ## A refused move -/
+
+/-- A standing with `retired_move`, the last move that a desk refused here. -/
+structure Held where
+  standing : Standing
+  retiredMove : Option Nat
+  deriving DecidableEq
+
+inductive HeldEvent where
+  | of (event : Event)
+  | retireMove (id : Nat)
+
+/-- `Standing::step` with the field. `retired_move: *retired_move` stands in every arm but the one of `RetireMove`. -/
+def stepHeld (held : Held) : HeldEvent → Except Refusal Held
+  | .of event =>
+    match step held.standing event with
+    | .ok next => .ok ⟨next, held.retiredMove⟩
+    | .refused refusal => .error refusal
+  | .retireMove id =>
+    match held.standing with
+    | .ended decision => .error (.ended decision)
+    | .live _ none => .error (.live .invalidState)
+    | .live service (some mark) => .ok ⟨.live service (some mark), some id⟩
+
+/-- **A refusal outlives its quarantine.** No event but another refusal changes the mark, the clearance included. -/
+theorem every_other_event_keeps_the_refusal {held next : Held} {event : Event}
+    (accepted : stepHeld held (.of event) = .ok next) : next.retiredMove = held.retiredMove := by
+  simp only [stepHeld] at accepted
+  split at accepted
+  · cases accepted
+    rfl
+  · cases accepted
+
+theorem a_clearance_keeps_the_refusal (service : Service) (mark : Quarantine) (id : Nat) :
+    stepHeld ⟨.live service (some mark), some id⟩ (.of .clearQuarantine) = .ok ⟨.live service none, some id⟩ := by
+  simp [stepHeld, step, liveStep, Outcome.lift]
+
+/-- A move is retired only under a quarantine, and nothing else changes with it. -/
+theorem a_move_is_retired_only_under_a_quarantine {held next : Held} {id : Nat}
+    (accepted : stepHeld held (.retireMove id) = .ok next) :
+    (∃ service mark, held.standing = .live service (some mark)) ∧ next = ⟨held.standing, some id⟩ := by
+  obtain ⟨standing, retired⟩ := held
+  cases standing with
+  | ended decision => simp [stepHeld] at accepted
+  | live service quarantine =>
+    cases quarantine with
+    | none => simp [stepHeld] at accepted
+    | some mark =>
+      simp only [stepHeld, Except.ok.injEq] at accepted
+      exact ⟨⟨service, mark, rfl⟩, accepted.symm⟩
 
 /-! ## Controls
 

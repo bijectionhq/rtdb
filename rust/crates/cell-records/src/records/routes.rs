@@ -87,12 +87,6 @@ impl RouteMoveAdmission {
     pub fn destination_generation(&self) -> RouteGeneration { self.source.generation.next() }
 
     pub fn destination(&self) -> Uuid { self.destination }
-
-    /// Whether `route` is a later placement of the same database. The route slot then released this admission, and an
-    /// admission is never granted twice, so the move can do nothing more.
-    pub(crate) fn outlived_by(&self, route: &RouteRecord) -> bool {
-        route.incarnation == self.source.incarnation && route.generation > self.source.generation
-    }
 }
 
 /// Durable authority carried by a peer move act.
@@ -107,10 +101,6 @@ pub enum MoveAuthority {
 pub enum MovePhase {
     Adopt,
     MarkSource,
-    /// The route released the admission, and the keeper head still selects its move.
-    Outlived,
-    /// The same, and the route names the destination.
-    OutlivedAtDestination,
 }
 
 /// Reopens a move's authority after callers capture the predecessor they will act on.
@@ -162,7 +152,7 @@ impl<'a> MoveGuard<'a> {
             return Err(superseded());
         }
         let authorized = match (self.authority, self.phase, slot.value.state()) {
-            (MoveAuthority::Route(proof), phase @ (MovePhase::Adopt | MovePhase::MarkSource), RouteState::Moving { source, to, admission, .. }) => {
+            (MoveAuthority::Route(proof), phase, RouteState::Moving { source, to, admission, .. }) => {
                 let selected = match (phase, admission) {
                     (MovePhase::Adopt, Admission::DestinationAdmitted { reference }) => Some(*reference),
                     (MovePhase::MarkSource, Admission::Published { destination }) => Some(destination.admitted),
@@ -170,12 +160,6 @@ impl<'a> MoveGuard<'a> {
                 };
                 source.route.stamp() == proof.source && selected == Some(proof.destination)
                     && &source.route.pool == self.from && to == self.to
-            }
-            (MoveAuthority::Route(proof), MovePhase::Outlived, state) => {
-                state.standing_placement().is_some_and(|route| proof.outlived_by(route))
-            }
-            (MoveAuthority::Route(proof), MovePhase::OutlivedAtDestination, RouteState::Routed(placed)) => {
-                proof.outlived_by(&placed.route) && &placed.route.pool == self.to
             }
             (MoveAuthority::PreparedFork(_), MovePhase::Adopt, RouteState::BirthReserved(destination)) => {
                 destination.pool() == self.to
@@ -285,14 +269,6 @@ impl RouteState {
                 => Some(&placed.route),
             Self::Moving { source, .. } => Some(&source.route),
             Self::Vacant | Self::BirthReserved(_) | Self::Replacing { .. } => None,
-        }
-    }
-
-    /// The placement of a database that no lifecycle move or balance move holds. A directory move changes no head.
-    pub(super) fn standing_placement(&self) -> Option<&RouteRecord> {
-        match self {
-            Self::Routed(placed) | Self::Moving { source: placed, relocation: Relocation::DirectoryMove, .. } => Some(&placed.route),
-            _ => None,
         }
     }
 

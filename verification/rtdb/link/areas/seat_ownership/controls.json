@@ -98,6 +98,13 @@
     "theorem": "link_adoption"
   },
   {
+    "name": "quarantine_alone_refuses",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "    ensures out == if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Retire }",
+    "replace": "    ensures out == if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Refused }",
+    "theorem": "link_move_refusal"
+  },
+  {
     "name": "quarantined_head_seated",
     "file": "rust/crates/log/src/scoped_head/ownership.rs",
     "find": "    ensures out == (marked && !ending && !recovers),",

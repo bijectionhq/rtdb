@@ -104,7 +104,7 @@
       ],
       "require": {
         "source sealing requires completed destination admission": "(?s)match self\\.records\\.reserve_route_move\\(\\s*&self\\.cell, pool, to, database, generation, order,\\s*MoveAdmission::Order.*?\\)\\.await\\? \\{\\s*MoveReservation::Selected\\(selected\\) => \\{\\s*let authority = MoveAuthority::Route\\(selected\\);\\s*match self\\.execute_selected_route_move\\(pool, name_ref\\.clone\\(\\), database, to\\.clone\\(\\), authority, budget\\)\\.await.*?pub\\(crate\\) async fn execute_admitted_pool_move\\(.*?let moved = self\\.dispatcher\\.dispatch\\(\\s*pool, LifecycleAct::MovePool",
-        "a published route is marked at its source before its reservation is released": "(?s)pub\\(crate\\) async fn finish_pool_move.*?if let Some\\(source\\) = self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*let authority = MoveAuthority::Route\\(source\\);\\s*match self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}, budget\\)\\.await \\{\\s*Ok\\(LifecycleOutcome::MoveMarked \\{ database, to_pool: marked \\}\\) if database == db && marked == to_pool => \\{\\}.*?self\\.records\\.release_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\?;\\s*return Ok\\(\\(\\)\\);\\s*\\}.*?if self\\.records\\.read_route\\(&self\\.cell, db\\)\\.await\\?\\.is_some_and\\(\\|route\\| route\\.value\\.pool == \\*pool\\) \\{\\s*self\\.settle_leftover_move\\(pool, name\\.as_ref\\(\\), db, budget\\)\\.await\\?;",
+        "a published route is marked at its source before its reservation is released": "(?s)pub\\(crate\\) async fn finish_pool_move.*?let Some\\(source\\) = self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*let authority = MoveAuthority::Route\\(source\\);\\s*match self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}, budget\\)\\.await \\{\\s*Ok\\(LifecycleOutcome::MoveMarked \\{ database, to_pool: marked \\}\\) if database == db && marked == to_pool => \\{\\}\\s*Ok\\(_\\) => return Err\\([^;]*?\\)\\),\\s*Err\\(_\\) if !self\\.records\\.holds_move_reservation\\(&self\\.cell, db, relocation\\)\\.await\\? => return Ok\\(\\(\\)\\),\\s*Err\\(error\\) => return Err\\(error\\),\\s*\\}\\s*self\\.records\\.release_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\s*\\}",
         "fork attachment is owned by the original reservation": "if reservation_receipt\\.principal != caller\\.principal\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::ACCESS_DENIED, \"Caller does not own this fork reservation\"\\)\\);\\s+\\}[\\s\\S]*?let binding = ForkPublication \\{[\\s\\S]*?owner: reservation_receipt\\.clone\\(\\),[\\s\\S]*?if prior\\.owner == \\*reservation_receipt && prior\\.name\\.as_deref\\(\\) == route_name && prior\\.audience == \\*audience\\s*&& prior\\.export\\.as_ref\\(\\)",
         "a fork reserves and adopts its destination before publication": "let destination = self\\.records\\.reserve_birth_pool\\(&self\\.cell, placement, child\\)\\.await\\?;[\\s\\S]*?if destination != \\*pool && self\\.records\\.read_route\\(&self\\.cell, child\\)\\.await\\?\\.is_none\\(\\) \\{\\s*let moved = match self\\.execute_admitted_pool_move\\(\\s*pool, None, child, destination\\.clone\\(\\), authority\\.clone\\(\\), budget,\\s*\\)\\.await \\{\\s*Err\\(error\\) if error\\.code == rtdb_cell_records::errors::FORK_DISCARD_SELECTED => \\{[^{}]*self\\.records\\.release_fork_placement\\(&self\\.cell, child, [^;]+\\)\\.await\\?;\\s*return Err\\(error\\);\\s*\\}\\s*moved => moved\\?,\\s*\\};\\s*if !matches!\\(moved, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*return Err\\([^;\\n]+\\);\\s*\\}\\s*\\}\\s*let outcome = self\\.dispatcher\\.dispatch\\(&destination, LifecycleAct::Attach \\{ name, db: child \\}, budget\\)\\.await\\?;"
       }
@@ -258,7 +258,7 @@
         "rust/crates/cell-records/src/records/routes.rs"
       ],
       "require": {
-        "A peer can act only for its selected source stamp, pools and phase": "(?s)MoveAuthority::Route\\(proof\\), phase @ \\(MovePhase::Adopt \\| MovePhase::MarkSource\\), RouteState::Moving \\{ source, to, admission, \\.\\. \\}.*?\\(MovePhase::Adopt, Admission::DestinationAdmitted \\{ reference \\}\\) => Some\\(\\*reference\\),\\s*\\(MovePhase::MarkSource, Admission::Published \\{ destination \\}\\) => Some\\(destination\\.admitted\\),\\s*_ => None,\\s*\\};\\s*source\\.route\\.stamp\\(\\) == proof\\.source && selected == Some\\(proof\\.destination\\)\\s*&& &source\\.route\\.pool == self\\.from && to == self\\.to"
+        "A peer can act only for its selected source stamp, pools and phase": "(?s)MoveAuthority::Route\\(proof\\), phase, RouteState::Moving \\{ source, to, admission, \\.\\. \\}.*?\\(MovePhase::Adopt, Admission::DestinationAdmitted \\{ reference \\}\\) => Some\\(\\*reference\\),\\s*\\(MovePhase::MarkSource, Admission::Published \\{ destination \\}\\) => Some\\(destination\\.admitted\\),\\s*_ => None,\\s*\\};\\s*source\\.route\\.stamp\\(\\) == proof\\.source && selected == Some\\(proof\\.destination\\)\\s*&& &source\\.route\\.pool == self\\.from && to == self\\.to"
       }
     },
     {
@@ -308,6 +308,22 @@
       ],
       "require": {
         "a source refuses a move over the head it read before it checked the route": "(?s)async fn refuse_move\\(.*?let \\(version, _, standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*MoveGuard::new\\(\\s*&self\\.records, &self\\.cell, db, &self\\.pool, &to_pool, authority, MovePhase::Adopt,\\s*\\)\\.check\\(\\)\\.await\\?;\\s*match move_refusal\\(standing\\.is_ended\\(\\), standing\\.retired_move\\(id\\), standing\\.is_quarantined\\(\\)\\).*?SealOp::CommitStanding \\{ expected_version: version, next_standing \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
+      ],
+      "require": {
+        "a source is marked only once no head selects its move": "(?s)async fn retire_moved_dues\\(.*?let Some\\(\\(fence, phase\\)\\) = MoveFence::open\\(&destination, &adopted\\)\\.await\\? else \\{[^{}]*return Ok\\(\\(\\)\\);\\s*\\};\\s*fence\\.require_order\\(guard\\.source\\(\\), guard\\.destination\\(\\), guard\\.authority\\(\\)\\)\\?;\\s*if phase != MoveStep::Adopted \\{ return Err\\(log_error\\(Refusal::Busy\\)\\); \\}.*?guard\\.check\\(\\)\\.await\\?;\\s*let id = fence\\.id\\(\\)\\?;\\s*let Err\\(error\\) = destination\\.finish_move\\(&adopted, id, standing\\.encode\\(\\)\\?\\)\\.await else \\{ return Ok\\(\\(\\)\\) \\};.*?destination\\.observe_head\\(\\)\\.await\\s*&& destination\\.move_control\\(&now\\.head\\)\\.await\\.is_ok_and\\(\\|held\\| held\\.is_none_or\\(\\|\\(held, _\\)\\| held != id\\)\\)\\s*\\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*Err\\(write_error\\(error\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "a head that selects a move answers no refusal of it": "(?s)rtdb_log::checked_head\\(&log, &observed\\.head\\.value\\)\\?;\\s*log\\.require_not_moving\\(&observed\\.head\\)\\.await\\.map_err\\(log_error\\)\\?;.*?pub async fn read_standing\\(&self, db: Db\\) -> Result<\\(u64, u64, Standing\\)> \\{\\s*Ok\\(match self\\.read\\(db\\)\\.await\\? \\{"
       }
     }
   ],

@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "publication and cleanup follow successful adoption": "(?s)let adopted = self\\.dispatcher\\.dispatch\\(&to_pool, LifecycleAct::Adopt \\{ name, db, from_pool: pool\\.clone\\(\\), authority \\}, budget\\)\\s*\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*let end_position = match adopted \\{\\s*LifecycleOutcome::Moved \\{ database, to_pool: adopted_in, end_position \\}\\s*if database == db && adopted_in == to_pool && end_position == source_end => end_position,\\s*_ => return Err\\(.*?\\),\\s*\\};\\s*Ok\\(LifecycleOutcome::PoolMoved.*?async fn finish_pool_move.*?if let Some\\(source\\) = self\\.records\\.publish_route_move.*?LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}.*?self\\.records\\.release_route_move"
+        "publication and cleanup follow successful adoption": "(?s)let adopted = self\\.dispatcher\\.dispatch\\(&to_pool, LifecycleAct::Adopt \\{ name, db, from_pool: pool\\.clone\\(\\), authority \\}, budget\\)\\s*\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*let end_position = match adopted \\{\\s*LifecycleOutcome::Moved \\{ database, to_pool: adopted_in, end_position \\}\\s*if database == db && adopted_in == to_pool && end_position == source_end => end_position,\\s*_ => return Err\\(.*?\\),\\s*\\};\\s*Ok\\(LifecycleOutcome::PoolMoved.*?async fn finish_pool_move.*?let Some\\(source\\) = self\\.records\\.publish_route_move.*?LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}.*?self\\.records\\.release_route_move"
       }
     },
     {

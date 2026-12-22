@@ -587,18 +587,6 @@ impl ControlRecords {
         })).await
     }
 
-    /// The placement of `db` once the route released `admission`, or `None` while a move is under way there.
-    pub async fn outlived_placement(&self, cell: &Cell, db: Db, admission: &super::RouteMoveAdmission) -> Result<Option<RouteRecord>> {
-        self.transit_route(cell, db, None, |state| {
-            Ok(RouteStep::Done(state.standing_placement().filter(|route| admission.outlived_by(route)).cloned()))
-        }).await
-    }
-
-    /// Routes `db` to the pool whose keeper head holds it, after a move that adopted it lost its admission.
-    pub async fn route_to_holder(&self, cell: &Cell, holder: &Pool, db: Db) -> Result<RouteRecord> {
-        self.move_registered_route(cell, None, holder, db).await
-    }
-
     /// Publishes an admitted move whose keeper result is already durable under its retry key.
     /// The published state still holds the source until its name has been marked moved.
     pub async fn publish_route_move(
@@ -615,7 +603,7 @@ impl ControlRecords {
                         Admission::SourceReserved => return Err(move_conflict(db)),
                     }
                 }
-                // Published and released, or refused. The slot alone does not say which: the caller asks the keeper head.
+                // The caller holds a recorded adoption. A source refuses no adopted move, so this one was published and released.
                 _ => RouteStep::Done(None),
             })
         }).await
@@ -626,20 +614,16 @@ impl ControlRecords {
         if self.name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
             return Err(Anomaly::from_code(crate::errors::MOVE_UNBOUND, format!("{name} does not bind {db} in {to}")));
         }
-        self.move_registered_route(cell, Some(from), to, db).await
-    }
-
-    async fn move_registered_route(&self, cell: &Cell, from: Option<&Pool>, to: &Pool, db: Db) -> Result<RouteRecord> {
         self.transit_route(cell, db, None, |state| {
             Ok(match state {
                 RouteState::Routed(placed) if placed.route.pool == *to => {
                     RouteStep::Done(placed.route.clone())
                 }
-                RouteState::Routed(placed) if from.is_none_or(|from| placed.route.pool == *from) => {
+                RouteState::Routed(placed) if placed.route.pool == *from => {
                     RouteStep::Reserve { to: to.clone(), relocation: Relocation::DirectoryMove, name: None }
                 }
                 RouteState::Moving { source, to: reserved, relocation: Relocation::DirectoryMove, admission }
-                    if from.is_none_or(|from| source.route.pool == *from) && reserved == to =>
+                    if source.route.pool == *from && reserved == to =>
                 {
                     match admission {
                         Admission::SourceReserved => RouteStep::Admit,

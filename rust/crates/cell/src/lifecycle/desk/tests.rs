@@ -664,10 +664,6 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
             panic!("unexpected read {read:?}")
         }
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
-            // A keyless move first asks whether the head still selects a move that the route released.
-            if let LifecycleAct::SettleMove { db, .. } = &act {
-                return Ok(LifecycleOutcome::MoveMarked { database: *db, to_pool: pool.clone() });
-            }
             self.calls.lock().push((pool.clone(), act.clone()));
             match act {
                 LifecycleAct::MovePool { db, to_pool, .. } => {
