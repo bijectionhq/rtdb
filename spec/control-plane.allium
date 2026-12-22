@@ -744,6 +744,19 @@ rule HandoffConsumesExactPredecessor {
         seal.predecessor = current
 }
 
+rule SeatKeepsTheStandingItWasDecidedOn {
+    -- A wake, takeover or resume judges its grant from the Standing it reads in the head annex.
+    -- Its Hot seal follows an annex edit that leaves the control section unchanged.
+    -- A changed control section, such as a quarantine the replaced writer recorded late, refuses the seal as HeadMoved before anything is sent, and the wake judges the new Standing.
+    -- A seat never writes Standing, so it cannot erase an incident, a suspension or a retired epoch.
+    when: WriterSeat(decided, current, seal)
+    requires: current.control == decided.control
+        and current.last_seal == decided.last_seal
+
+    ensures:
+        seal.control = decided.control
+}
+
 rule PreWarmedHandoffPhaseOneLeavesSourceServing {
     -- Phase 1 of a planned live takeover hydrates the cold root and tails the active segment in read-only mode on the target node while the source writer continues serving writes with zero interruption.
     -- The target reports PreWarmReady only once its applied position lies within the bounded lag threshold behind the live log head.

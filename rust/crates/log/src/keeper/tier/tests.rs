@@ -1474,6 +1474,32 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
         Err(WriteError::Definite(Refusal::RetiredUnborn { receipt: Box::new(receipt) })));
 }
 
+/// A departing writer records a quarantine after its successor read the head and before the successor seals. The
+/// seal may follow every other annex edit, never that one.
+#[tokio::test(start_paused = true)]
+async fn a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read() {
+    use crate::{CellLimits, PoolLog, version_ceiling::stride_over};
+    use logkeeper_contract::Head;
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(52));
+    let read = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let quarantined = log.compare_control_annex(read.clone(), Bytes::from_static(b"quarantined")).await.unwrap();
+    let refused = log.seal_hot_decided(&read).await.err().unwrap();
+    assert!(matches!(refused, WriteError::Definite(Refusal::HeadMoved { current }) if *current == quarantined));
+    assert_eq!(log.head().await.unwrap(), quarantined, "the refused takeover sent no seal");
+
+    log.raise_version_ceiling(stride_over(rtdb_value::coord::Version(1))).await.unwrap();
+    assert!(log.head().await.unwrap().version > quarantined.version);
+    let sealed = log.seal_hot_decided(&quarantined).await.unwrap().into_head();
+    assert!(matches!(sealed.value, Head::Hot { .. }));
+    assert_eq!(log.control_annex(&sealed).await.unwrap(), Bytes::from_static(b"quarantined"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     use crate::{CellLimits, PoolLog, head_annex::HeadAnnex, scoped_head::RecordedCut};

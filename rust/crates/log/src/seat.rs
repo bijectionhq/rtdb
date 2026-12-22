@@ -390,7 +390,7 @@ impl Seat {
         self.clock_offset_us.fetch_max(offset, Ordering::Relaxed);
     }
 
-    /// Acquires a `Hot` seal for `log` at `expected`.
+    /// Acquires a `Hot` seal for `log` over the head `decided`, whose control section must still stand.
     ///
     /// Before seating a loss-born database, the predecessor's checked `End` must name this child
     /// and its exact durable base. Both sides come from the checked heads of their logs.
@@ -398,12 +398,12 @@ impl Seat {
     /// Later terms have no `loss_predecessor` to recheck.
     pub async fn seal_hot(
         log: &DatabaseLog,
-        expected: HeadVersion,
+        decided: &Versioned<Head>,
         loss_predecessor: Option<DatabaseId>,
     ) -> rtdb_value::error::Result<WriteResult<Sealed>> {
         if let Some(lost) = loss_predecessor {
             let child = log.head().await.map_err(crate::log_error)?;
-            if child.version != expected {
+            if child.version != decided.version {
                 return Ok(Err(Refusal::HeadMoved { current: Box::new(child) }.into()));
             }
             log.check_head(&child.value).map_err(crate::log_error)?;
@@ -412,7 +412,7 @@ impl Seat {
             };
             verify_loss_link(log, lost, &image.basis).await?;
         }
-        Ok(log.seal(expected, Next::Hot { checkpoint: None, last_allowed: None }).await)
+        Ok(log.seal_hot_decided(decided).await)
     }
 
     /// The seat of `writer`, above the fenced segments `tail`, oldest first.
@@ -3418,7 +3418,7 @@ mod tests {
         let child_born = child_log.create(Bytes::from_static(b"loss-empty")).await.unwrap();
         let predecessor = DatabaseId::from(lost_id);
         assert_eq!(
-            Seat::seal_hot(&child_log, child_born.version, Some(predecessor)).await.unwrap_err().code,
+            Seat::seal_hot(&child_log, &child_born, Some(predecessor)).await.unwrap_err().code,
             crate::errors::LOSS_UNDECLARED,
         );
         assert!(matches!(child_log.head().await.unwrap().value, Head::Cold(..)), "refused acquisition leaves head Cold");
@@ -3433,16 +3433,16 @@ mod tests {
 
         let other_log = lost_log.sibling(other_id);
         let other = other_log.create(Bytes::from_static(b"another child")).await.unwrap();
-        assert_eq!(Seat::seal_hot(&other_log, other.version, Some(predecessor)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
+        assert_eq!(Seat::seal_hot(&other_log, &other, Some(predecessor)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
 
         // Matching Empty birth succeeds and installs a Hot seat.
-        let Sealed::Hot { head: child_hot, .. } = Seat::seal_hot(&child_log, child_born.version, Some(predecessor)).await.unwrap().unwrap() else {
+        let Sealed::Hot { head: child_hot, .. } = Seat::seal_hot(&child_log, &child_born, Some(predecessor)).await.unwrap().unwrap() else {
             panic!("expected confirmed loss successor to acquire Hot seat");
         };
         assert!(matches!(child_hot.value, Head::Hot { .. }));
 
         // A later term does not recheck the predecessor.
-        let Sealed::Hot { head: next_hot, .. } = Seat::seal_hot(&child_log, child_hot.version, None).await.unwrap().unwrap() else {
+        let Sealed::Hot { head: next_hot, .. } = Seat::seal_hot(&child_log, &child_hot, None).await.unwrap().unwrap() else {
             panic!("expected later term to skip loss check");
         };
         assert!(next_hot.version > child_hot.version);
@@ -3497,7 +3497,7 @@ mod tests {
             parent: Box::new(cp), cap: Lsn(0),
         }));
         assert!(matches!(
-            Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(cp_predecessor)).await.unwrap().unwrap(),
+            Seat::seal_hot(&cp_child_log, &cp_child_born, Some(cp_predecessor)).await.unwrap().unwrap(),
             Sealed::Hot { .. },
         ));
     }

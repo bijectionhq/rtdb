@@ -44,7 +44,7 @@ impl Seats {
                 };
                 absence.trace_nomination();
                 let predecessor = HeadVersion(absence.subject().version());
-                let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(predecessor), None).await?.map_err(log_error)?.into_head();
+                let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(predecessor), &observed.head, None).await?.map_err(log_error)?.into_head();
                 Ok(FenceRecoveryAnswer::Through(sealed.value.recorded()))
             }
             Ledger { database, namespace, through, after } => {

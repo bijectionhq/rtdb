@@ -3846,9 +3846,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
-             "self.seal_hot(db, predecessor, loss_predecessor).await", "self.seal_hot(db, predecessor, None).await"),
+             "self.seal_hot(db, predecessor, &current.head, loss_predecessor).await", "self.seal_hot(db, predecessor, &current.head, None).await"),
             ("hot seal delegates directly to Seat::seal_hot",
-             "SeatPredecessor::Wake(_) => rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await?",
+             "SeatPredecessor::Wake(_) => rtdb_log::seat::Seat::seal_hot(&log, decided, loss_predecessor).await?",
              "SeatPredecessor::Wake(_) => log.seal(expected, next.clone()).await"),
             ("scoped Heads reads the signed fork or loss birth from the same observation",
              "head.fork_birth(&log.db).map_err(log_error)?", "None"),

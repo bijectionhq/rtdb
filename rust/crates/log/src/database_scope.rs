@@ -1738,7 +1738,14 @@ impl DatabaseLog {
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
-        self.seal_over_annex_changes(version, next, None).await
+        self.seal_over_annex_changes(version, next, None, None).await
+    }
+
+    /// Takes over the head whose control section the caller read in `decided`. The seal follows a floor, deadline or
+    /// lineage edit, but a change of the control section is a fact the caller never judged: it answers `HeadMoved`.
+    pub async fn seal_hot_decided(&self, decided: &Versioned<Head>) -> WriteResult<Sealed> {
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        self.seal_over_annex_changes(decided.version, next, None, Some(decided)).await
     }
 
     /// Seats a successor at the handed-off Hot revision. An annex edit invalidates the selection.
@@ -1762,10 +1769,12 @@ impl DatabaseLog {
 
     pub(crate) async fn seal_roll(&self, version: HeadVersion, from: SegmentId) -> WriteResult<Sealed> {
         let next = Next::Hot { checkpoint: None, last_allowed: None };
-        self.seal_over_annex_changes(version, next, Some(from)).await
+        self.seal_over_annex_changes(version, next, Some(from), None).await
     }
 
-    async fn seal_over_annex_changes(&self, version: HeadVersion, next: Next, roll: Option<SegmentId>) -> WriteResult<Sealed> {
+    async fn seal_over_annex_changes(
+        &self, version: HeadVersion, next: Next, roll: Option<SegmentId>, decided: Option<&Versioned<Head>>,
+    ) -> WriteResult<Sealed> {
         // A scoped End, Move or Park selects a control in the same CAS and has its own sender (`seal_terminal_at`,
         // `adopt_move_at`, `seal_park`). Nothing was sent, so this is definite, never an unknown outcome.
         if self.scoped_heads.is_some() && matches!(&next, Next::End(_) | Next::Move { .. } | Next::Park { .. }) {
@@ -1774,6 +1783,9 @@ impl DatabaseLog {
         let mut observed = self.observe_head().await?;
         for _ in 0..MAX_ANNEX_RETRY {
             Self::require_same_seal(&observed, version)?;
+            if let Some(decided) = decided {
+                Self::require_same_control(decided, &observed.head)?;
+            }
             self.require_open_seal(&observed.head).await?;
             self.check_cell_writer().await?;
             let mut envelope = self.seal_envelope(observed.head.version, next.clone());
@@ -1847,6 +1859,14 @@ impl DatabaseLog {
             return check_seal_predecessor(&observed.head, observed.head.version);
         }
         check_seal_predecessor(&observed.head, expected)
+    }
+
+    fn require_same_control(decided: &Versioned<Head>, current: &Versioned<Head>) -> ReadResult<()> {
+        let annex = |head: &Versioned<Head>| HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted);
+        if annex(decided)?.same_control(&annex(current)?) {
+            return Ok(());
+        }
+        Err(Refusal::HeadMoved { current: Box::new(current.clone()) })
     }
 
     async fn require_open_seal(&self, current: &Versioned<Head>) -> ReadResult<()> {

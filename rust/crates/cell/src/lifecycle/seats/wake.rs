@@ -4,8 +4,8 @@ use super::*;
 
 impl Seats {
     /// Seals `db`'s head at `expected_version` to `Hot{me}` and opens its writer under the grant `next_standing`
-    /// admits ([`seat_kind`], [`seat_grant`]), then commits `next_standing` in the annex of the head it sealed. A
-    /// writer already held here answers the committed head while that head names its tenure: a wake keeps it. One whose
+    /// admits ([`seat_kind`], [`seat_grant`]). `next_standing` is the standing its caller read and decided on: a seat
+    /// never writes one, and the seal refuses a head whose standing changed since. A writer already held here answers the committed head while that head names its tenure: a wake keeps it. One whose
     /// tenure ended is released, and the seat seals onward from the head. The seat refuses an epoch below
     /// `writer_epoch`, the successor of every retired epoch: such a writer would serve nothing.
     pub async fn seat(&self, db: Db, expected_version: u64, writer_epoch: u64, next_standing: &Standing) -> Result<SealOutcome> {
@@ -45,13 +45,12 @@ impl Seats {
         }
         let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         self.log(db).require_not_moving(&current.head).await.map_err(log_error)?;
-        let current_standing = Standing::read_live(&self.log(db), &current.head).await?;
-        let is_resume = matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. });
-        if is_resume {
-            if current_standing != *next_standing { return Err(head_moved(db, "the selected Resume changed")); }
-        } else {
-            current_standing.require_not_resuming()?;
+        // The grant was judged from this standing. Another one, such as a quarantine its old writer recorded, is a fact
+        // nobody judged for this seat.
+        if Standing::read_live(&self.log(db), &current.head).await? != *next_standing {
+            return Err(head_moved(db, "the standing this seat was decided on changed"));
         }
+        let is_resume = matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. });
         if current.head.version != expected {
             return Err(head_moved(db, format!("expected version {}, found {}", expected.0, current.head.version.0)));
         }
@@ -85,7 +84,7 @@ impl Seats {
                 ResumeSeat::Replayed(_) => return Err(head_moved(db, "the recorded Resume epoch differs from its selection")),
             }
         } else {
-            match self.seal_hot(db, predecessor, loss_predecessor).await? {
+            match self.seal_hot(db, predecessor, &current.head, loss_predecessor).await? {
                 Ok(sealed) => sealed,
                 Err(refusal) => return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm)),
             }
@@ -99,7 +98,7 @@ impl Seats {
         if seated_epoch < writer_epoch {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated_epoch}, below the retired floor's successor {writer_epoch}")));
         }
-        let seated_head = won.clone();
+        let (sealed_at, recorded) = (won.version, won.value.recorded());
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
             let _ = serving.shutdown().await;
@@ -113,34 +112,22 @@ impl Seats {
             let _ = serving.shutdown().await;
             return Err(head_moved(db, format!("the opened writer epoch {opened_epoch} differs from the sealed epoch {seated_epoch}")));
         }
-        let committed: Result<SealOutcome> = async {
-            let head = if Standing::read_live(&log, &seated_head).await? == *next_standing {
-                seated_head
-            } else {
-                log.compare_control_annex(seated_head, next_standing.encode()?).await.map_err(write_error)?
-            };
-            confirm_opened(db, &log, &serving, opened_epoch, Some(head.version)).await?;
-            Ok(SealOutcome::Sealed {
-                version: head.version.0, lsn: head.value.recorded().0, writer_epoch: opened_epoch,
-            })
-        }.await;
-        let outcome = match committed {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                let _ = serving.shutdown().await;
-                return Err(error);
-            }
-        };
+        // The seal carried the decided standing, so the head at its exact version still holds it.
+        if let Err(error) = confirm_opened(db, &log, &serving, opened_epoch, Some(sealed_at)).await {
+            let _ = serving.shutdown().await;
+            return Err(error);
+        }
         self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
             writer_epoch: opened_epoch, grant, seat: serving, opened, kind,
         }));
-        Ok(outcome)
+        Ok(SealOutcome::Sealed { version: sealed_at.0, lsn: recorded.0, writer_epoch: opened_epoch })
     }
 
-    /// The `Hot` seal of `db` from `expected`. A seal Logkeeper could not settle is never answered as a refusal
+    /// The `Hot` seal of `db` from `predecessor`, over the head `decided` its caller judged. A seal Logkeeper could not settle is never answered as a refusal
     /// (API-v1 §5.3): the head is read again and settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC
     /// §9.4). A head still at `expected`, or a read below it (`Stale`, which decides nothing), is sealed again, and so
-    /// is one only annex writes moved when the sender is a wake, whose seal re-prepares over them. A `Hot` that landed
+    /// is one only annex writes moved when the sender is a wake, whose seal re-prepares over them unless they changed the
+    /// standing in `decided`, which answers `HeadMoved`. A `Hot` that landed
     /// returned no writer: like any other move (`Moved`, `Superseded`) it answers `HeadMoved`, and the next wake seals
     /// onward from the observed version, fencing that orphan segment. A handoff seal is exact at the handed-off
     /// version, so an annex write there answers `HeadMoved` too.
@@ -149,14 +136,14 @@ impl Seats {
     /// after an unknown send is the caller's answer as it is (Logkeeper `SealSends` is not needed here): a delayed
     /// original that lands later is an orphan the next seal fences, never a writer this node believes it holds.
     pub(super) async fn seal_hot(
-        &self, db: Db, predecessor: SeatPredecessor, loss_predecessor: Option<DatabaseId>,
+        &self, db: Db, predecessor: SeatPredecessor, decided: &Versioned<Head>, loss_predecessor: Option<DatabaseId>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
         let log = self.log(db);
         let expected = predecessor.version();
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         for _ in 0..SEAL_ATTEMPTS {
             let result = match predecessor {
-                SeatPredecessor::Wake(_) => rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await?,
+                SeatPredecessor::Wake(_) => rtdb_log::seat::Seat::seal_hot(&log, decided, loss_predecessor).await?,
                 SeatPredecessor::Handoff(_) => log.seal_hot_at(expected).await,
             };
             match result {
@@ -323,7 +310,7 @@ impl Seats {
     }
 }
 
-/// Re-open the head after replay and any annex write, immediately before installing the seat.
+/// Re-open the head after replay, immediately before installing the seat.
 /// A wake reports a specific standing revision. A fenced roll only renews the active segment.
 async fn confirm_opened(
     db: Db, log: &DatabaseLog, serving: &Seat, epoch: u64, standing: Option<HeadVersion>,
