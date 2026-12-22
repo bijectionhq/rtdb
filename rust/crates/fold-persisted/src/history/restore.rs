@@ -746,6 +746,9 @@ mod tests {
         let fork = ForkCap { at: 9, position: 6, system_time: Timestamp(600), valid_time: None };
         let forked = at(9, 900).with_birth_cap(fork);
         assert_eq!(forked.inherited_file_cap(&receipts_table(), Version(9)), Some(fork));
+        let bitemporal = at(9, 900).with_birth_cap(ForkCap { valid_time: Some(Timestamp(100)), ..fork });
+        assert_eq!(bitemporal.inherited_file_cap(&docs, Version(9)).and_then(|cap| cap.valid_time), Some(Timestamp(100)));
+        assert_eq!(bitemporal.inherited_file_cap(&receipts_table(), Version(9)), Some(fork), "no valid time cuts a receipt");
         Ok(())
     }
 }

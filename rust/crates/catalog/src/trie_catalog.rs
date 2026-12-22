@@ -1,8 +1,7 @@
 use std::{collections::{BTreeMap, btree_map::Entry}, sync::Arc};
 
-use serde::{Deserialize, Serialize};
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
-use crate::proto as catalog_pb;
+use crate::{fork_cap::ForkCap, proto as catalog_pb};
 use rtdb_format::{derived::OwnerView, table_keys::TrieKey};
 use rtdb_value::object::published_object_key;
 use rtdb_store::ExpectedObject;
@@ -12,31 +11,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timesta
 use rtdb_domain::cell::{CellMask};
 use rtdb_value::cell::{Cell};
 
-/// A fork at a cut below its basis root (or at a bitemporal `(valid_time, system_time)` coordinate): the events of
-/// every file the catalog admitted at or before `at`, the root's position, are visible only at or below the cut's
-/// `(system_time, position)` in the parent's log and within `valid_time` when present.
-/// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the
-/// capped inputs, so an output is never capped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ForkCap {
-    /// The basis root's log position for a fork, or the `Restored` record's version for a restore. It is compared with
-    /// versions (file admissions, `ForkMaterialized`), so it stays untyped until a split stream gives a fork's cap the
-    /// root's frontier (engine audit A10); at one aligned stream they are equal.
-    pub at: u64,
-    /// The version of the cut, in the parent's line (engine audit A10).
-    pub position: u64,
-    pub system_time: Timestamp,
-    /// Optional valid-time upper bound (inclusive) for bitemporal forks: inherited parent events whose valid interval
-    /// lies strictly after `valid_time` are hidden, and straddling intervals are clipped to `[MIN, valid_time]`.
-    #[serde(default)]
-    pub valid_time: Option<Timestamp>,
-}
-
 impl ForkCap {
-    pub fn includes(self, time: Timestamp, position: Option<u64>) -> bool {
-        (time, position.unwrap_or(0)) <= (self.system_time, self.position)
-    }
-
     /// The valid-time window `[Timestamp::MIN, valid_time]` admitted by this cap, if bitemporally capped.
     pub fn valid_cap_interval(self) -> Option<rtdb_value::time::Interval> {
         let valid_time = self.valid_time?;

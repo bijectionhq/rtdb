@@ -9,6 +9,7 @@ pub mod errors;
 pub mod io;
 mod publication;
 mod erasure_behind;
+mod fork_cap;
 mod page_view;
 mod pressure;
 pub mod publish;
@@ -27,6 +28,7 @@ pub use cold_manifest::{
     read_cold_manifest,
 };
 pub use page_view::{page_overlay, page_view};
+pub use fork_cap::ForkCap;
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
 pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};
@@ -49,7 +51,7 @@ pub use unit_segments::{FailSafe, SegmentEvidence, SegmentSet, UnitSegmentIndex}
 pub use unit_set::{PublishedUnitSet, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
 pub use taint::{OwedNotice, Taint};
 pub use trie_catalog::{
-    CatalogTrie, ForkCap, PublishedObject, RestoringIndexes, TrieCatalog, TrieSections,
+    CatalogTrie, PublishedObject, RestoringIndexes, TrieCatalog, TrieSections,
 };
 
 /// `rtdb.fold.catalog`: a table's publication record and each trie's catalog entry.

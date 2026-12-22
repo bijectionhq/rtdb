@@ -536,6 +536,7 @@ impl SegmentCompactor {
                 cap: input.cap.is_some(), cells: input.owned.is_some(), level_zero: input.key.level() == 0,
                 retry_floor: job.retry_floor.is_some(), mask: job.mask.is_some(), marker, horizon: job.horizon.is_some(),
             };
+            let grants = if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) { grants.of_receipts() } else { grants };
             accounted.settle(tally, grants, input.rows).ok_or_else(|| crate::unaccounted(
                 format!("A rewrite does not account for the rows of {}: {tally:?} under {grants:?}, of {:?} recorded", input.key, input.rows)))
         })?;

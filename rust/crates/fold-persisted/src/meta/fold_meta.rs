@@ -748,7 +748,8 @@ impl DbHead {
     /// The typed registry describes the schema at the system cut. Its rows start at the
     /// defining commit, even for tables whose data describes an earlier valid period.
     /// A restore caps no file of `rtdb$receipts`: each row it undid stays, as the evidence that its key was used
-    /// ([`Self::receipt_undone`]). Reads and merges both take a file's cap from here, so a rewrite keeps the row too.
+    /// ([`Self::receipt_undone`]). A fork's cap keeps each receipt at or below its cut whole, whatever its valid time
+    /// ([`ForkCap::receipts`]). Reads and merges both take a file's cap from here, so a rewrite keeps the row too.
     pub fn inherited_file_cap(&self, table: &TableRef, capped_at: Version) -> Option<ForkCap> {
         if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
             return self.index.lineage.receipt_cap(capped_at);

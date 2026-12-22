@@ -92,6 +92,21 @@ impl Accounted {
 
 }
 
+impl Grants {
+    /// What a rewrite of `rtdb$receipts` may do. A receipt is the evidence that its key was decided. An erase redacts it in
+    /// place and never drops it, so neither the mask nor a marker excuses a missing one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        !out.mask, !out.marker, out.cap == self.cap, out.cells == self.cells, out.level_zero == self.level_zero,
+        out.retry_floor == self.retry_floor, out.horizon == self.horizon,
+    ))]
+    pub fn of_receipts(self) -> Grants {
+        Grants {
+            cap: self.cap, cells: self.cells, level_zero: self.level_zero, retry_floor: self.retry_floor, mask: false,
+            marker: false, horizon: self.horizon,
+        }
+    }
+}
+
 impl Accounted {
     /// The account of no input.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.inputs_of() == 0, out.kept_of() == 0))]
@@ -156,6 +171,18 @@ mod tests {
                 assert_eq!(Accounted::none().settle(tally, grants, Some(3)).is_some(), index == other, "{tally:?} under {grants:?}");
             }
         }
+    }
+
+    #[test]
+    fn an_erase_excuses_no_missing_receipt() {
+        let every = Grants { cap: true, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true };
+        for tally in [Tally { masked: 1, ..Tally::default() }, Tally { marked: 1, ..Tally::default() }] {
+            let tally = Tally { read: 3, kept: 2, ..tally };
+            assert!(Accounted::none().settle(tally, every, Some(3)).is_some());
+            assert_eq!(Accounted::none().settle(tally, every.of_receipts(), Some(3)), None);
+        }
+        let expired = Tally { read: 3, kept: 2, expired: 1, ..Tally::default() };
+        assert!(Accounted::none().settle(expired, every.of_receipts(), Some(3)).is_some());
     }
 
     #[test]

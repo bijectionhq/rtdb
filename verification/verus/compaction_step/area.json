@@ -29,7 +29,9 @@
     "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs",
     "proof::account::Accounted::none": "rust/crates/maintenance/src/compact/account.rs",
     "proof::account::Accounted::settle": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::account::Accounted::covers": "rust/crates/maintenance/src/compact/account.rs"
+    "proof::account::Accounted::covers": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Grants::of_receipts": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::laws::no_erase_drops_a_receipt": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
     "copy_a_capped_date": {
@@ -198,6 +200,23 @@
         {
           "file": "rust/crates/maintenance/src/compact/account.rs",
           "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mask_drops_a_receipt": {
+      "defect": "A rewrite of the receipt register may drop a receipt that the erasure mask covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "find": "retry_floor: self.retry_floor, mask: false,",
+          "replace": "retry_floor: self.retry_floor, mask: self.mask,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "function": "of_receipts",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1581,7 +1581,7 @@ class HistoryShellTests(ShellCase):
         )
         for name, law, original, mutant in (
             (shell, "a fork cap includes positioned assertions only through its time and version",
-             "(time, position.unwrap_or(0)) <= (self.system_time, self.position)", "time <= self.system_time"),
+             "header.position.and_then(|position| u64::try_from(position.transaction.0).ok())", "None"),
             (shell, "a fork cap includes positioned assertions only through its time and version",
              "header.op != rtdb_value::time::EventOp::Erase\n            && (!self.includes(header.system_from, position) || !self.includes_valid(header.valid_time))",
              "(!self.includes(header.system_from, position) || !self.includes_valid(header.valid_time))"),
@@ -1592,7 +1592,7 @@ class HistoryShellTests(ShellCase):
             (shell, "a fork by time records its resolved version in the birth image",
              "position: version.0,\n                time,\n                cap: self.point.cap,", "position: self.point.at,\n                time,\n                cap: self.point.cap,"),
             ("fold-subfolds", "the lowest cap of a reached basis root limits visibility",
-             "if (cap.system_time, cap.position) < (acc.system_time, acc.position)", "if cap.system_time < acc.system_time"),
+             "ForkCap::receipts(self.birth_caps(), capped_at.0)", "ForkCap::tightest(self.birth_caps(), capped_at.0)"),
             ("fold-subfolds", "fork definitions are selected at the cap and rebased to the child",
              "defined.basis.position() <= cap.position", "defined.set_by(cap.system_time)"),
             ("terminal-successor", "the manifest records the birth cut before publishing the birth root",

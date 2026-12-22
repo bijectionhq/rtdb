@@ -1,3 +1,4 @@
+use crate::account::{Accounted, Grants, Tally, granted};
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::horizon_step::cell_closed_by_horizon;
 use vstd::prelude::*;
@@ -29,6 +30,14 @@ pub proof fn a_closed_cell_is_never_read(lower: int, upper: int, system_to: int,
     requires cell_closed_by_horizon(lower, upper, system_to, horizon), horizon < system,
     ensures !(lower <= valid < upper && system < system_to),
 {
+}
+
+/// A rewrite of the receipt register settles only when it dropped no receipt for an erase. What is left out is past a
+/// recorded floor, hidden by a birth's cut, read from another file, or replaced by a later receipt of the same key.
+pub fn no_erase_drops_a_receipt(account: Accounted, tally: Tally, grants: Grants, held: Option<u64>) {
+    let ghost counted = tally;
+    let settled = account.settle(tally, grants.of_receipts(), held);
+    assert(settled is Some ==> counted.masked == 0 && counted.marked == 0);
 }
 
 }

@@ -47,7 +47,7 @@
       ],
       "require": {
         "materialization retires only caps covered through its position": "fn\\s+clear_caps\\(\\&mut\\s+self,\\s+at:\\s+u64\\)\\s+\\{\\s+self\\.restore_cap_count\\s*=\\s*self\\.caps\\[\\.\\.self\\.restore_cap_count\\]\\.iter\\(\\)\\.filter\\(\\|cap\\|\\s*cap\\.at\\s*>\\s*at\\)\\.count\\(\\);\\s*self\\.caps\\.retain\\(\\|cap\\|\\s+cap\\.at\\s+>\\s+at\\);\\s+\\}",
-        "the lowest cap of a reached basis root limits visibility": "let\\s*mut\\s*iter\\s*=\\s*caps\\.iter\\(\\)\\.filter\\(\\|cap\\|\\s+capped_at\\.0\\s+<=\\s+cap\\.at\\)[\\s\\S]*?if \\(cap\\.system_time, cap\\.position\\) < \\(acc\\.system_time, acc\\.position\\)"
+        "the lowest cap of a reached basis root limits visibility": "pub fn inherited_cap\\(&self, capped_at: Version\\) -> Option<ForkCap> \\{ ForkCap::tightest\\(&self\\.caps, capped_at\\.0\\) \\}[\\s\\S]*?pub\\(crate\\) fn receipt_cap\\(&self, capped_at: Version\\) -> Option<ForkCap> \\{\\s*ForkCap::receipts\\(self\\.birth_caps\\(\\), capped_at\\.0\\)\\s*\\}"
       }
     },
     {

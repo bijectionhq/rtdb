@@ -47,6 +47,10 @@ mod retained;
 #[path = "../../../rust/crates/fold-persisted/src/history/witness.rs"]
 mod witness;
 
+#[path = "../../../rust/crates/catalog/src/fork_cap.rs"]
+mod fork_cap;
+
+use fork_cap::ForkCap;
 use ledger::RetryIdentity;
 use retained::Retained;
 use timestamp::Timestamp;
@@ -275,6 +279,73 @@ fn inherit(held: Option<Timestamp>, observed: Option<Timestamp>, key: &RetryIden
     let now = key.expired(observed);
     let refused = key.expired(child);
     assert(refused == (source || now));
+}
+
+/// Each slot decided in the first `through` positions is shown or refused: what `Run.sound` keeps of a directory.
+pub open spec fn remembers(s: State, through: nat) -> bool {
+    forall|p: nat| p <= through && #[trigger] (s.decided)(p) is Some ==>
+        (s.present)(p) || ledger::reached(horizon((s.decided)(p)->0), s.floor)
+}
+
+/// `t` is a birth's directory: the source's receipts through the cut, under a bound that covers the source's.
+pub open spec fn copies(s: State, t: State, cut: nat) -> bool {
+    &&& witness::covering(t.floor, s.floor)
+    &&& forall|p: nat| p <= cut && #[trigger] (s.present)(p) ==> (t.present)(p) && (t.decided)(p) == (s.decided)(p)
+}
+
+/// No directory that remembers a slot decides it, whatever the slot's own horizon.
+proof fn remembered_is_not_decided(s: State, through: nat, p: nat, next: State)
+    requires remembers(s, through), p <= through, (s.decided)(p) is Some,
+    ensures !decides(s, (s.decided)(p)->0, next),
+{
+    if (s.present)(p) { assert(shows(s, (s.decided)(p)->0)); }
+}
+
+/// A key its source decided at or below the cut is never decided again by the child: a fork, an imported replacement and
+/// a declared loss each start from such a copy.
+proof fn a_birth_decides_nothing_again(s: State, t: State, cut: nat, p: nat, next: State)
+    requires remembers(s, cut), copies(s, t, cut), p <= cut, (s.decided)(p) is Some,
+    ensures !decides(t, (s.decided)(p)->0, next),
+{
+    if (s.present)(p) {
+        assert((t.present)(p) && (t.decided)(p) == Some((s.decided)(p)->0));
+        assert(shows(t, (s.decided)(p)->0));
+    }
+}
+
+/// An installation keeps what a directory remembers, so the same holds after a compaction.
+proof fn an_installation_remembers(s: State, t: State, through: nat)
+    requires remembers(s, through), installs(s, t),
+    ensures remembers(t, through),
+{
+    assert forall|p: nat| p <= through && #[trigger] (t.decided)(p) is Some implies
+        (t.present)(p) || ledger::reached(horizon((t.decided)(p)->0), t.floor) by {
+        assert((s.decided)(p) == (t.decided)(p));
+        if (s.present)(p) && !(t.present)(p) {
+            assert(dropped_lawfully(s, (s.decided)(p)->0));
+        }
+    }
+}
+
+/// A receipt as a file holds it.
+#[derive(Clone, Copy)]
+struct Recorded {
+    time: Timestamp,
+    position: u64,
+}
+
+/// What a child reads of a receipt in a file it inherits: the row, whole, exactly where every birth over the file cut at or
+/// above it. A read and a merge both take the file's cap from `Lineage::receipt_cap`.
+fn inherited(births: &[ForkCap], capped_at: u64, row: Recorded, valid_at: Timestamp) -> (shown: bool)
+    ensures shown == fork_cap::admitted(births@, births@.len() as int, capped_at, row.time, row.position),
+{
+    match ForkCap::receipts(births, capped_at) {
+        Some(cap) => {
+            assert(cap.reaches(valid_at.0 as int));
+            cap.includes(row.time, Some(row.position))
+        }
+        None => true,
+    }
 }
 
 } // verus!

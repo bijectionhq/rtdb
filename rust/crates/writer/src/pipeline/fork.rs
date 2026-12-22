@@ -987,6 +987,11 @@ mod bitemporal_o1_tests {
             ],
             "new child writes live uncapped on the child's timeline"
         );
+
+        // The clock is past the valid-time cap. The receipts below the cut still answer for their keys.
+        let decided = child.head().cut();
+        let _ = child.apply_transaction(&put_with_valid(1, 1, "inside", 50, 150)).await;
+        assert_eq!(child.head().cut(), decided, "a key the parent decided at or below the cut is not decided again");
     }
 
     /// The parent's census at its root counts what it wrote after the cut, so a capped child replaces it before its

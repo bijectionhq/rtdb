@@ -1,0 +1,146 @@
+//! The cut a fork or a restore puts on the files it inherits, and what the caps of one file say together.
+//!
+//! A file can lie under the caps of several births. [`ForkCap::tightest`] answers one cap that admits exactly the rows
+//! every one of them admits. The receipts a birth inherits take [`ForkCap::receipts`] instead: a receipt is the evidence
+//! that its key was decided, so a birth hides one only where its source had not recorded it at the cut.
+//! `verification/verus/decided_once` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::timestamp::Timestamp;
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A fork at a cut below its basis root (or at a bitemporal `(valid_time, system_time)` coordinate): the events of
+/// every file the catalog admitted at or before `at`, the root's position, are visible only at or below the cut's
+/// `(system_time, position)` in the parent's log and within `valid_time` when present.
+/// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the
+/// capped inputs, so an output is never capped.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+pub struct ForkCap {
+    /// The basis root's log position for a fork, or the `Restored` record's version for a restore. It is compared with
+    /// versions (file admissions, `ForkMaterialized`), so it stays untyped until a split stream gives a fork's cap the
+    /// root's frontier (engine audit A10); at one aligned stream they are equal.
+    pub at: u64,
+    /// The version of the cut, in the parent's line (engine audit A10).
+    pub position: u64,
+    pub system_time: Timestamp,
+    /// Optional valid-time upper bound (inclusive) for bitemporal forks: inherited parent events whose valid interval
+    /// lies strictly after `valid_time` are hidden, and straddling intervals are clipped to `[MIN, valid_time]`.
+    #[cfg_attr(not(verus_keep_ghost), serde(default))]
+    pub valid_time: Option<Timestamp>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl ForkCap {
+    /// The row recorded at `(time, position)` lies at or below the cut.
+    pub open spec fn admits(self, time: Timestamp, position: u64) -> bool {
+        time.0 < self.system_time.0 || (time.0 == self.system_time.0 && position <= self.position)
+    }
+
+    /// The valid time `at` lies within the cap.
+    pub open spec fn reaches(self, at: int) -> bool {
+        match self.valid_time { Some(limit) => at <= limit.0, None => true }
+    }
+}
+
+/// Every one of the first `n` caps that holds a file admitted at `capped_at` admits the row.
+pub open spec fn admitted(caps: Seq<ForkCap>, n: int, capped_at: u64, time: Timestamp, position: u64) -> bool
+    decreases n,
+{
+    n <= 0 || (admitted(caps, n - 1, capped_at, time, position)
+        && (capped_at <= caps[n - 1].at ==> caps[n - 1].admits(time, position)))
+}
+
+pub open spec fn reached(caps: Seq<ForkCap>, n: int, capped_at: u64, at: int) -> bool
+    decreases n,
+{
+    n <= 0 || (reached(caps, n - 1, capped_at, at) && (capped_at <= caps[n - 1].at ==> caps[n - 1].reaches(at)))
+}
+
+/// `found` stands for the first `n` caps.
+pub open spec fn stands(found: Option<ForkCap>, caps: Seq<ForkCap>, n: int, capped_at: u64) -> bool {
+    match found {
+        None => {
+            &&& forall|time: Timestamp, position: u64| #[trigger] admitted(caps, n, capped_at, time, position)
+            &&& forall|at: int| #[trigger] reached(caps, n, capped_at, at)
+        }
+        Some(cap) => {
+            &&& forall|time: Timestamp, position: u64| #[trigger] admitted(caps, n, capped_at, time, position)
+                <==> cap.admits(time, position)
+            &&& forall|at: int| #[trigger] reached(caps, n, capped_at, at) <==> cap.reaches(at)
+        }
+    }
+}
+
+} // verus!
+
+impl ForkCap {
+    /// Whether the row recorded at `(time, position)` lies at or below the cut. A row without a position is judged by its
+    /// time alone.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.admits(time, match position { Some(at) => at, None => 0 }),
+    ))]
+    pub fn includes(self, time: Timestamp, position: Option<u64>) -> bool {
+        let position = position.unwrap_or(0);
+        time.0 < self.system_time.0 || (time.0 == self.system_time.0 && position <= self.position)
+    }
+
+    /// The cap that admits what both admit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        forall|time: Timestamp, position: u64| #[trigger] out.admits(time, position)
+            <==> self.admits(time, position) && other.admits(time, position),
+        forall|at: int| #[trigger] out.reaches(at) <==> self.reaches(at) && other.reaches(at),
+    ))]
+    fn within(self, other: ForkCap) -> ForkCap {
+        let earlier = other.system_time.0 < self.system_time.0
+            || (other.system_time.0 == self.system_time.0 && other.position < self.position);
+        let system = if earlier { other } else { self };
+        let valid_time = match (self.valid_time, other.valid_time) {
+            (Some(a), Some(b)) => if b.0 < a.0 { Some(b) } else { Some(a) },
+            (Some(a), None) => Some(a),
+            (None, b) => b,
+        };
+        ForkCap { at: system.at, position: system.position, system_time: system.system_time, valid_time }
+    }
+
+    /// The one cap that stands for every cap of `caps` over a file admitted at `capped_at`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures stands(out, caps@, caps@.len() as int, capped_at)))]
+    pub fn tightest(caps: &[ForkCap], capped_at: u64) -> Option<ForkCap> {
+        let mut found: Option<ForkCap> = None;
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant i <= caps@.len(), stands(found, caps@, i as int, capped_at),
+            decreases caps@.len() - i,
+        ))]
+        while i < caps.len() {
+            let cap = caps[i];
+            if capped_at <= cap.at {
+                found = Some(match found { Some(held) => held.within(cap), None => cap });
+            }
+            i += 1;
+        }
+        found
+    }
+
+    /// What the births of `caps` leave of a `rtdb$receipts` file admitted at `capped_at`: each receipt recorded at or below
+    /// their cuts, whole. A valid-time cap bounds the rows of applications. A receipt cut at one would stop answering for
+    /// its key once that time passed, and the child would decide the key again.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(cap) ==> cap.valid_time is None,
+        forall|time: Timestamp, position: u64| #[trigger] admitted(caps@, caps@.len() as int, capped_at, time, position)
+            <==> (out matches Some(cap) ==> cap.admits(time, position)),
+    ))]
+    pub fn receipts(caps: &[ForkCap], capped_at: u64) -> Option<ForkCap> {
+        match Self::tightest(caps, capped_at) {
+            Some(cap) => Some(ForkCap {
+                at: cap.at, position: cap.position, system_time: cap.system_time, valid_time: None,
+            }),
+            None => None,
+        }
+    }
+}

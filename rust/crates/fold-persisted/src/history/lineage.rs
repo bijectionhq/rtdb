@@ -116,30 +116,12 @@ impl Lineage {
     pub fn fork_caps(&self) -> &[ForkCap] { &self.caps }
 
     /// The tightest `(system_time, position, valid_time)` cut of every fork or restore whose basis root holds this file.
-    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { Self::tightest_cap(&self.caps, capped_at) }
+    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { ForkCap::tightest(&self.caps, capped_at.0) }
 
-    /// Restore leaves the used key in place. Only a birth limits the receipts transferred to a child.
+    /// Restore leaves the used key in place. Only a birth limits the receipts transferred to a child, by its cut and never
+    /// by its valid time ([`ForkCap::receipts`]).
     pub(crate) fn receipt_cap(&self, capped_at: Version) -> Option<ForkCap> {
-        Self::tightest_cap(self.birth_caps(), capped_at)
-    }
-
-    fn tightest_cap(caps: &[ForkCap], capped_at: Version) -> Option<ForkCap> {
-        let mut iter = caps.iter().filter(|cap| capped_at.0 <= cap.at);
-        let first = *iter.next()?;
-        Some(iter.fold(first, |acc, cap| {
-            let tighter_system = if (cap.system_time, cap.position) < (acc.system_time, acc.position) {
-                *cap
-            } else {
-                acc
-            };
-            let valid_time = match (acc.valid_time, cap.valid_time) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
-            };
-            ForkCap { valid_time, ..tighter_system }
-        }))
+        ForkCap::receipts(self.birth_caps(), capped_at.0)
     }
 }
 
