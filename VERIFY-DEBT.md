@@ -3100,3 +3100,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(reclaim,cell)!: an original whose drop names no writer epoch waits for certified coverage (`HoldOrigin::writer_epoch`). Nothing was compiled, elaborated or run.
   Owes Verus `reclaim_kernel_step` (new law and new control), link `--area reclaim_kernel_step` (both `link_later_code` theorems changed, new control), the Lean build of `RTDB.Reclaim.UnreadDisposal`, the shell gate `disposal-tombstone` with 2 new mutants, and the generated output of `rtdb.admission.v1.proto` (comment only).
   Owes `cargo test --locked -p rtdb-reclaim -p rtdb-erasure -p rtdb-cell`, and `-p rtdb-writer` for `a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_leaves_its_incident`.
+- test(maintenance): a pruning job over a catalog with an archived run keeps each row both hold, and every row counts once. Nothing was compiled, proved or run.
+  Owes the test `a_pruning_job_over_an_archived_run_counts_every_row_once` of `rtdb-maintenance` and Verus `compaction_step` with the law `a_row_held_outside_loses_no_version`.
+  `history_pruned_through` therefore does not say that every old version is gone: versions of a row that an archived run also holds stay.

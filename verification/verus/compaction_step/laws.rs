@@ -75,6 +75,12 @@ fn a_dated_output_bounds_its_rows(
     }
 }
 
+/// A row an archived run also holds is merged without a horizon, so no version of it is superseded.
+fn a_row_held_outside_loses_no_version(cells: &[(i64, i64, i64)], marker: bool, placed: Option<i64>, days: i64) {
+    let out = a_dated_output_bounds_its_rows(cells, None, marker, placed, days);
+    assert(out is Some);
+}
+
 /// The cells of each version, against the versions before it in the merge: a cell covers each instant the version
 /// defines, and where it is closed, it closed at the time of a newer version that defines the instant.
 pub open spec fn cells_tell(

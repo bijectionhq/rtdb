@@ -481,7 +481,8 @@ impl SegmentCompactor {
             }
             erase_times.retain(|_, (_, events)| *events > 1);
             // An archived section can assert or retract any version of a row it shares with this task. The merge cannot
-            // drop such a version with both of its entries, so it keeps the row whole.
+            // drop such a version with both of its entries, so the horizon leaves out none of that row. What an erase it
+            // read covers still goes: the erase masks both entries, in every section.
             let mut outside = match rebuild.and_then(|projections| projections.archived) {
                 Some((basis, storage)) => {
                     let events = || rows.iter().flat_map(|page| &page.events);

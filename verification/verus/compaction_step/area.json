@@ -43,6 +43,7 @@
     "proof::fate_step::CellsSeen::current_until": "rust/crates/maintenance/src/compact/fate_step.rs",
     "proof::fate_step::date_holds": "rust/crates/maintenance/src/compact/fate_step.rs",
     "proof::laws::a_dated_output_bounds_its_rows": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_row_held_outside_loses_no_version": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_merge_keeps_the_newest": "verification/verus/compaction_step/laws.rs",
     "proof::same_time_step::stays_whole": "rust/crates/maintenance/src/compact/same_time_step.rs",
     "proof::same_time_step::part_stays": "rust/crates/maintenance/src/compact/same_time_step.rs",

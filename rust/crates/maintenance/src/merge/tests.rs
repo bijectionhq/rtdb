@@ -2275,3 +2275,179 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     assert!(sleeps.load(Ordering::Relaxed) > 0, "expected delayed store timer to be awaited");
     Ok(())
 }
+
+/// One assertion for each version, and one retraction of the version before it, as an index of row counts derives them.
+struct VersionCounts;
+
+impl rtdb_fold_persisted::index::SectionDerivation for VersionCounts {
+    fn derive(
+        &self, _key: &rtdb_index::section::SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>,
+    ) -> Result<rtdb_index::section::Section> {
+        use rtdb_fold_persisted::index::derive::version_of;
+        use rtdb_index::{occupancy::posting, section::{Section, Sign, SignedEntry}};
+
+        let mut entries = Vec::new();
+        for event in file {
+            let at = event.header().version().transaction_version().0;
+            entries.push(posting(b"rows", version_of(event), at, event.valid_time.lower().0, []));
+            let history = &histories[&event.iid];
+            let own = history.iter().position(|other| version_of(other) == version_of(event)).expect("a row's history holds its event");
+            if let Some(older) = history.get(own + 1) {
+                entries.push(SignedEntry {
+                    sign: Sign::Minus, time: event.system_from.0,
+                    ..posting(b"rows", version_of(older), at, older.valid_time.lower().0, [])
+                });
+            }
+        }
+        Ok(Section::new(entries))
+    }
+}
+
+/// `rows` stored as one published file under the names `sequence` and `sequence + 1`.
+async fn stored_file(
+    store: &Arc<UnitStore>, memory: &Arc<MemoryBudget>, database: uuid::Uuid, sequence: u64, key: &TrieKey, rows: &[StoredEvent],
+) -> Result<rtdb_catalog::proto::publication::File> {
+    use rtdb_catalog::{proto::publication, sealed_under};
+    use rtdb_format::{metadata::MetadataBuilder, page_directory::PageDirectory};
+    use rtdb_unit_store::unit_name::UnitName;
+    use rtdb_value::object::{PhysicalObjectName, published_object_key};
+
+    let dated = key.recency().is_some();
+    let batch = build_event_batch(rows, None, dated.then_some(RunEndWidth::I32))?;
+    let data = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?;
+    let directory = PageDirectory::capture(&mut Cursor::new(&data), memory)?;
+    let mut builder = MetadataBuilder::new(dated, true, rtdb_keys::memory::stats_seed());
+    builder.write_leaf(&batch)?;
+    let (metadata, details) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+    let (metadata, run_index) = metadata.write_run_index(&directory, std::io::BufWriter::new(Vec::new()))?;
+    let metadata = metadata.into_inner().expect("a buffer in memory flushes");
+    let name = |sequence| PhysicalObjectName { database_id: database, sequence }.history_name();
+    let mut objects = Vec::new();
+    for (sequence, bytes, paging) in [
+        (sequence, data, &rtdb_format::ipc::pages::ARROW_FILE as &dyn rtdb_layout::Paging),
+        (sequence + 1, metadata, &rtdb_layout::FIXED),
+    ] {
+        let unit = UnitName::new(ObjectKey::new(published_object_key(name(sequence))?)?)?;
+        let stored = store.put_unit(&unit, paging, bytes.into()).await?;
+        objects.push(publication::PhysicalObject {
+            sealed: sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            name: Some(name(sequence).into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: None,
+        });
+    }
+    let metadata = objects.pop();
+    Ok(publication::File {
+        data: objects.pop(), metadata, trie_key: Some(key.to_string()), run_index: Some(run_index.into()),
+        summary: Some(publication::Summary { metadata: Some(details), ..Default::default() }),
+        ..Default::default()
+    })
+}
+
+#[tokio::test]
+async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()> {
+    use rtdb_catalog::{CatalogEvent, ColdArchiveRoot, ColdManifest, ColdRunEntry, ColdSource, TableCatalog, publish::Publication, put_cold_manifest};
+    use rtdb_fold_persisted::{
+        catalog::{BoundedCatalog, PageCache, database_id, roots::base_inventory}, head::HeadState, history::DbHead, index::SectionDerivation as _,
+        live::LiveIndex, sections::HistoryFloorRaised,
+    };
+    use rtdb_index::section::{Section, SectionKey, Sign};
+    use rtdb_value::{
+        coord::{Lsn, Version}, object::{ObjectName, ObjectRef, published_object_key}, position::TxId, schema::Framed, time::EventPosition,
+    };
+
+    struct Held(Arc<PartitionValue>);
+    impl SnapshotSource for Held {
+        fn snapshot(&self) -> Arc<PartitionValue> { Arc::clone(&self.0) }
+    }
+
+    let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0091);
+    let store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
+    let memory = MemoryBudget::new(64 << 20);
+    let table = TableRef::new("public", "rows");
+    let row = |id: u8, version: i64, closed: Option<i64>| StoredEvent {
+        admission: None, position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }), origin: None, commit_position: 0,
+        entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(version * 10), valid_time: Interval::ALL, recency: closed.map(Timestamp),
+        operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(version))])),
+    };
+    // Each row has its versions at 10, 20 and 30, or the last two of them. The archive holds the first of row 1 and the
+    // second of row 3, and nothing of row 2.
+    let archived = [row(1, 1, Some(20)), row(3, 2, Some(30))];
+    let hot = [row(1, 3, None), row(1, 2, None), row(2, 3, None), row(2, 2, None), row(3, 3, None), row(3, 1, None)];
+    let day = CivilDate::from_epoch_day(1)?;
+    let cold_file = stored_file(&store, &memory, database, 1, &TrieKey::new(1, Some(day), Vec::new(), Version(2))?, &archived).await?;
+    let hot_file = stored_file(&store, &memory, database, 3, &TrieKey::new(1, None, Vec::new(), Version(3))?, &hot).await?;
+
+    let space = database_id(database);
+    let entry = ColdRunEntry {
+        source: Some(ColdSource {
+            descriptor: cold_file.descriptor_body(), source_catalog: space, producer: space, admitted: Version(2), sections_view: None,
+        }),
+        ..ColdRunEntry::from_catalog_trie(
+            &rtdb_catalog::CatalogTrie::published(&cold_file)?.with_first(Version(1)),
+            Timestamp(10), Timestamp(20), Timestamp(20), Timestamp(30), None, Version(0),
+        )?
+    };
+    let summary = put_cold_manifest(&store, ObjectKey::new("~objects/00000000000040008000000000000091/05")?, &ColdManifest::new(vec![entry])?).await?;
+    let mut archive = ColdArchiveRoot::default();
+    archive.push_summary(summary)?;
+
+    let horizon = Timestamp(35);
+    let raise = Framed::encode(&HistoryFloorRaised { position: Version(3), time: horizon.0 })?;
+    let meta = DbHead::genesis(*database.as_bytes()).fold_control(&raise, 4)?.with_cold_archive(table.clone(), archive)?;
+    let tables = TableCatalog::default().with_entries_for([table.clone()])?;
+    let publication = Publication {
+        table_oid: tables.entry(&table).unwrap().oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Version(0), Version(3))),
+        outputs: vec![ObjectRef::try_from(&hot_file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
+    };
+    let catalog = BoundedCatalog::empty(space, tables, Arc::clone(&store), rtdb_keys::memory::object_name_key(), PageCache::new(Arc::clone(&memory)))
+        .step(Version(4), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![hot_file])?)).unwrap()
+        .with_floor_raised(horizon)
+        .with_head_image_with(&meta, &rtdb_fold_persisted::BaseHead, &base_inventory())?;
+    let jobs = crate::available_jobs_erasing(&catalog, None, Some(horizon)).await?;
+    let [job] = jobs.as_slice() else { panic!("expected one pruning job") };
+    assert_eq!((job.horizon(), job.certifies_pruning), (Some(horizon), true));
+
+    let config = rtdb_format::trie::TrieConfig::default();
+    let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(None, config.clone()), rtdb_keys::memory::lineage_keys())?
+        .make_resident(std::slice::from_ref(&table)).await?;
+    assert!(head.snapshot().cold_archive(&table).is_some());
+    let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 0 };
+    let maintained = Maintained { keys: vec![key.clone()], derivation: Box::new(VersionCounts), declarations: Vec::new() };
+    let pool = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let compactor = SegmentCompactor::new(
+        Arc::clone(&store), Arc::new(Held(Arc::new(PartitionValue::at_head(&head, None, config)))), Arc::clone(&memory),
+        MergeConfig::default(), rtdb_effects::system::monotonic(),
+    )?.with_projections(maintained, pool);
+    let pruned = compactor.execute(job, &CancellationToken::new()).await?;
+
+    let (mut kept, mut entries) = (Vec::new(), Vec::new());
+    let bytes = async |object: &rtdb_catalog::proto::publication::PhysicalObject| -> Result<Bytes> {
+        let name: ObjectName = object.name.clone().expect("a stored object has a name").try_into()?;
+        store.read_object(&ObjectKey::new(published_object_key(name)?)?, rtdb_store::ObjectRead::Whole).await
+    };
+    for file in &pruned.wire().outputs {
+        let data = bytes(file.data.as_ref().unwrap()).await?;
+        let mut data = EventFile::open(Arc::from(data.as_ref()))?;
+        for page in 0..data.page_count() {
+            let page = EventBatch::new(data.read_page(page)?)?;
+            for row in 0..page.len() {
+                let header = page.header(row)?;
+                kept.push((header.iid.0[0], header.system_from.0 / 10));
+            }
+        }
+        for section in &file.sections {
+            entries.extend(Section::decode(&bytes(section.object.as_ref().unwrap()).await?)?.into_entries());
+        }
+    }
+    kept.sort_unstable();
+    assert_eq!(kept, [(1, 2), (1, 3), (2, 3), (3, 1), (3, 3)], "only the row that no archived run holds loses a version");
+
+    // The archived run keeps the entries that its own flushes derived for it.
+    let mut histories = BTreeMap::<_, Vec<_>>::new();
+    for event in archived.iter().chain(&hot) { histories.entry(event.iid).or_default().push(event.clone()); }
+    for history in histories.values_mut() { history.sort_by_key(|event| std::cmp::Reverse(event.system_from)); }
+    entries.extend(VersionCounts.derive(&key, &archived, &histories)?.into_entries());
+    let mut counts = BTreeMap::<u8, i64>::new();
+    for entry in entries { *counts.entry(entry.version.iid[0]).or_default() += if entry.sign == Sign::Plus { 1 } else { -1 }; }
+    assert_eq!(counts, BTreeMap::from([(1, 1), (2, 1), (3, 1)]), "every row counts once over the output and the archive");
+    Ok(())
+}
