@@ -2434,6 +2434,23 @@ A page's cut need not be the end of the journal: an append that is not yet appli
 A read of position `p` needs only `p <= cut` (`covered_position`), and a fresh page's cut covers every position settled before the read (`fresh_page_covers`), which includes one a new writer recovered after its acknowledgment was lost (`HeadLease.Source.earlier`).
 `the_cut_is_the_head` gives equality when no append is in flight.
 
+## A whole answer
+
+`RTDB.Read.WholeAnswer` states what a client has after the last page of one cursor.
+`each_row_exactly_once` gives the rows of the whole answer at the cut, in its order, each once.
+`a_limited_answer` gives the first rows of a limited read, however its pages divide it, and `an_unfinished_cursor_is_a_prefix` says that a cursor refused part of the way has skipped nothing.
+`a_page_from_any_node` lets another node serve the next page, or the same node after a merge: both pages are the log's fold at the cut (`served_page_is_the_fold`), and a strict order leaves one list of the same rows (`one_order`).
+An erase between two pages may take a row off the later one, never repeat or drop another.
+
+The premises come from these places:
+
+- A page holds the rows between its two stops, and the next one starts at its stop: Verus `primary_walk` (`some_page_delivers_each_slice`, `no_two_pages_deliver_a_slice`) and `ordered_selection` (`every_chain_of_pages_is_one_read`).
+- A page without a cursor is the last: Verus `primary_walk` (`a_page_without_a_continuation_is_the_last`).
+- All pages are read at one cut. A section cursor carries its cut and a digest of the read, and `SectionPageCut` refuses another of either. An SQL page token carries its basis.
+- A keyset names no cut. A client that resumes from its last row must ask for the exact cut of its first page, as Bijection's `all_rows` does. `a_resume_at_another_cut_is_not_whole` shows what happens otherwise.
+
+Read off the code: the rows of a page are put in the wire order without change, and a section page's position is the end of its last row.
+
 ## The keeper range owner's word
 
 A follower of the pool feed learns of an advance from the owner of a key range, `OwnerStream::read_page` in Logkeeper's `keeper/src/advances/owner.rs`.
