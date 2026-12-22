@@ -32,4 +32,5 @@ import RTDB.Erase.SeriesInstant
 import RTDB.Erase.Temporal
 import RTDB.Erase.ForkDiscardFence
 import RTDB.Erase.Images
+import RTDB.Erase.Lifetime
 import RTDB.Erase.Review

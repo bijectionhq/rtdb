@@ -2398,3 +2398,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): an erase that releases a staged part signs the evidence its record holds, not the evidence it was first decided with.
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-writer an_erase_that_releases_a_staged_part_signs_the_evidence_it_records`
   and the shell gate `staged-publication` with its mutants in `shell_tests/transaction.py`.
+
+- verify(erasure): an acknowledged erase is hidden from every later view over crash, retry, replacement, recovery and birth (Lean `RTDB.Erase.Lifetime`).
+  Nothing was compiled or proved. Owes `lake build RTDB.Erase.Lifetime` (risks: the constructor names in `cases`, the `simp` in `mem_mask`, `rfl` patterns on record literals).
+  It has no link area: that each production step is one of its steps is an argument from the source.
