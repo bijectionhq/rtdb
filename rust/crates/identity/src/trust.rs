@@ -132,14 +132,15 @@ mod tests {
         let mut params = CertificateParams::default();
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
         params.subject_alt_names = [
-            format!("urn:rtdb:node:{node}"),
-            "urn:rtdb:cell:cell".to_owned(),
-            "urn:rtdb:pool:pool".to_owned(),
+            format!("urn:logkeeper:node:{node}"),
+            "urn:logkeeper:cell:cell".to_owned(),
+            "urn:logkeeper:pool:pool".to_owned(),
+            "urn:logkeeper:role:writer".to_owned(),
         ].into_iter().map(|name| SanType::URI(name.try_into().unwrap())).collect();
         let leaf_key = KeyPair::generate().unwrap();
         let leaf = params.signed_by(&leaf_key, &issuer).unwrap();
         let leaf_chain = [leaf.der().clone()];
-        let trust = Trust::new(&[ca.der().clone()], Arc::new(crate::UrnSubjectCodec::rtdb())).unwrap();
+        let trust = Trust::new(&[ca.der().clone()], Arc::new(crate::UrnSubjectCodec::logkeeper())).unwrap();
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         assert_eq!(trust.verify(&leaf_chain, now, Usage::Client).unwrap().node.as_uuid(), node);
         assert!(trust.verify(&leaf_chain, now, Usage::Server).is_err());

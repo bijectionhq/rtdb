@@ -243,19 +243,19 @@ impl Answer {
 
 /// Which pools may send which requests to a process of scope `own`, both of one cell.
 /// A handoff seal comes from the source writer in the receiver's own pool.
-/// Only members send cell acts. Read followers and analytical readers write nothing, so they alone ask a node of their
+/// Only data-pool members and control send cell acts. Read followers and analytical readers write nothing, so they alone ask a node of their
 /// own pool to keep their served claims, and ask nothing else.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     if peer.scope.is_ingress() || own.is_ingress() {
         return false;
     }
-    let member = match peer.role {
-        PoolRole::Member => true,
-        PoolRole::Follower | PoolRole::AnalyticalReader => false,
+    let sender = match peer.role {
+        PoolRole::Member | PoolRole::Control => true,
+        PoolRole::Follower | PoolRole::AnalyticalReader | PoolRole::Ingress | PoolRole::Keeper => false,
     };
     match request {
-        Request::OpenServedClaims | Request::KeepServedClaim { .. } => !member && own.is_data() && peer.scope.same_pool(own),
-        _ if !member => false,
+        Request::OpenServedClaims | Request::KeepServedClaim { .. } => !sender && own.is_data() && peer.scope.same_pool(own),
+        _ if !sender => false,
         Request::SealHandoff { last_writer, .. } =>
             !own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,
         Request::Maintain { .. } | Request::RunScopeJob { .. } =>
@@ -285,7 +285,7 @@ fn admits_adapter(own: &PoolAddress, peer: &Certified) -> bool {
 
 
 fn admits_ingress_http2(own: &PoolAddress, peer: &Certified) -> bool {
-    own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Member
+    own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Ingress
 }
 
 pub async fn write_frame<T: Serialize>(stream: &mut (impl AsyncWrite + Unpin), value: &T) -> Result<()> {
@@ -363,7 +363,7 @@ impl Dialer {
         let addr = member.addr();
         let channel = self.dial(addr).await?;
         let peer = channel.peer();
-        if peer.role != PoolRole::Member || !peer.scope.is_control() || peer.node.to_string() != member.node().as_str() {
+        if peer.role != PoolRole::Control || !peer.scope.is_control() || peer.node.to_string() != member.node().as_str() {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PEER_IDENTITY, "The control peer does not hold the advertised identity"));
         }
         let current = Membership::resolve_control(records, self.wall(), ControlQuery::Exact(member.node())).await?;
@@ -665,11 +665,12 @@ mod tests {
     use rtdb_domain::names::NodeId;
 
     fn certified(pool: &str) -> Certified {
+        let scope = PoolAddress::new("cell-a", pool).unwrap();
         Certified {
             placement: None,
             node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
-            scope: PoolAddress::new("cell-a", pool).unwrap(),
-            role: rtdb_identity::PoolRole::Member,
+            role: PoolRole::of_pool(&scope.pool),
+            scope,
             not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],
         }
@@ -1005,7 +1006,7 @@ mod tests {
     async fn only_gossip_negotiates_without_a_client_certificate() {
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(
-            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
+            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let cell = PoolAddress::new("cell-a", "pool-a").unwrap();
         let identity = NodeIdentity::obtain(
@@ -1086,7 +1087,7 @@ mod tests {
 
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(
-            wall.clone(), Duration::from_secs(180), rtdb_identity::UrnSubjectCodec::rtdb(),
+            wall.clone(), Duration::from_secs(180), rtdb_identity::UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number, pool| {
@@ -1164,7 +1165,7 @@ mod tests {
         let wall = rtdb_effects::system::wall();
         let ttl = Duration::from_secs(60);
         let authority = rtdb_identity::local::LocalAuthority::new(
-            wall.clone(), ttl, rtdb_identity::UrnSubjectCodec::rtdb(),
+            wall.clone(), ttl, rtdb_identity::UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let now = wall.now().to_system_time().unwrap();

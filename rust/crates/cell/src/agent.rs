@@ -466,7 +466,7 @@ impl Agent {
     pub async fn admits_control(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
         use rtdb_cell_membership::membership::ControlQuery;
         if !peer.scope.is_control() || peer.scope.cell.as_str() != self.seats().cell().as_str()
-            || peer.role != rtdb_identity::PoolRole::Member
+            || peer.role != rtdb_identity::PoolRole::Control
         {
             return Ok(false);
         }

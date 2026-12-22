@@ -147,6 +147,8 @@ A storage denial of that read, or of the pool's PoolDomain read, is the definite
 Closure affects subsequent admission observations, and a previously issued certificate expires under the usual certificate lifetime.
 
 A certificate names `{node, cell, pool}` and, for a read follower or a stateless analytical reader alone, its role (`rtdb_identity::PoolRole`, `urn:rtdb:role:follower` or `urn:rtdb:role:analytical-reader`, from the task role `rtdb.<cell>.<pool>.follower` or `.analytical`); the issuance function decides the role from the caller's task role, so no process takes it from its configuration (Pass M; the deploy lane reverses the "never a role" rule for this one role, recorded in DEVIATIONS).
+The right to write is stated, never inferred: a data-pool certificate carries `urn:logkeeper:role:writer` for a member and `urn:logkeeper:role:reader` for the two reading roles, and one that states neither, both or the wrong one is refused at decode (`PoolRole::stated`).
+The processes of the reserved pools `control`, `ingress` and `keepers` have kinds of their own (`PoolRole::of_pool`), so no check for `PoolRole::Member` admits them, and `NodeIdentity::member` gives them no right to write.
 A data-pool certificate from the AWS issuer also carries `urn:logkeeper:domain:<d>` (Logkeeper R88 §1).
 The keeper transport checks this domain against the node's key home before it opens.
 The follower role stays in the RTDB URI namespace when the subject uses Logkeeper's node, cell, pool and domain URIs.

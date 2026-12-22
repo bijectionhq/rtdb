@@ -160,6 +160,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The AWS token-file source requires a positive refresh TTL and reloads at that deadline when the file supplies no absolute expiry.
 -- The source refuses a token-file expiry that has ended or exceeds the wall clock range.
 -- A follower certificate carries its role under urn:rtdb:role:follower, and an analytical reader certificate under urn:rtdb:role:analytical-reader, alongside the Logkeeper identity SANs; a certificate names at most one role.
+-- A data-pool certificate states exactly one Logkeeper access: urn:logkeeper:role:writer for a member, urn:logkeeper:role:reader for a follower or an analytical reader. One that states none, both or an access its role does not have is refused at decode.
+-- The certificates of the reserved pools control, ingress and keepers state no access and no role, and their processes are kinds of their own (PoolRole::Control, Ingress, Keeper), so no check that admits a member admits them.
 -- The issuance function names the analytical reader role only from a data pool's task role rtdb.<cell>.<pool>.analytical.
 -- Certificate validation, renewal and AWS signing fail when the required wall time cannot be represented.
 -- The EC2 placement lookup accepts only a canonical EC2 instance ID.

@@ -1,7 +1,8 @@
 //! The boundary of a process whose certificate names no pool member.
 //!
-//! A keeper authenticates the key that speaks and decides no role (premise X-23), so a read follower and an analytical
-//! reader are held to their role here. Such a process writes no database: a node of its pool keeps what it serves
+//! A keeper refuses a write under a certificate that states no writer access, but the head store has no keeper (premise
+//! X-23), so a read follower and an analytical reader are held to their role here. Such a process writes no database: a
+//! node of its pool keeps what it serves
 //! ([`crate::served::PoolClaims`]). Every keeper call and every head-register write of its Logkeeper client crosses
 //! these two decorators, so no seal, append, fence, repair, trim or drop leaves the process, whichever handle asked for
 //! it.

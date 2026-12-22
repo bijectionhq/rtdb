@@ -551,7 +551,7 @@ mod tests {
             let authority = LocalAuthority::new(
                 Arc::clone(&wall),
                 Duration::from_secs(180),
-                UrnSubjectCodec::rtdb(),
+                UrnSubjectCodec::logkeeper(),
             )
             .unwrap();
             let control_node = rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap();
@@ -614,7 +614,7 @@ mod tests {
                 NodeId::new(self.control_id.node().to_string()),
                 "zone-a".into(),
                 MemberRole::Control { addr: "[::1]:9000".into() },
-                rtdb_identity::PoolRole::Member,
+                rtdb_identity::PoolRole::Control,
                 MembershipConfig::new(Duration::from_secs(60), Duration::from_secs(5)).unwrap(),
                 records,
                 Arc::new(StatelessDrain),

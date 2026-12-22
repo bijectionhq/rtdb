@@ -81,7 +81,9 @@ A follower answers the bounded reads its pool's nodes relay to it and writes not
 
 Each joins its account's ECS cluster, security group and execution role for its process role, and runs the cell's launcher over the cell's deployment document and its own `process` section.
 The issuance function maps each task role to the certificate's `{cell, pool}`.
-It certifies the follower role as a follower, and only that role's certificate names a role (Pass M).
+It certifies `.node` and `.worker` as members, whose certificates carry `urn:logkeeper:role:writer`.
+It certifies `.follower` as a follower and `.analytical` as an analytical reader, whose certificates carry `urn:logkeeper:role:reader` and their own RTDB role.
+Any other role name is refused, and a keeper takes no write under a certificate that does not say `writer`.
 A follower's `process` section names no role: a process runs only as its certificate names it, so a follower certificate starts only a follower, and a node's or worker's certificate never starts one.
 
 [[followers]]

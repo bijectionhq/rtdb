@@ -64,11 +64,12 @@ pub enum MemberRole {
 }
 
 impl MemberRole {
-    /// The certificate role a process must hold to advertise this role: a node, worker or control process is a pool
-    /// `Member`, a read follower a `Follower`, and a stateless analytical reader an `AnalyticalReader`.
+    /// The certificate role a process must hold to advertise this role: a node or worker is a pool
+    /// `Member`, a control process `Control`, a read follower a `Follower`, and a stateless analytical reader an `AnalyticalReader`.
     pub fn certified_as(&self) -> rtdb_identity::PoolRole {
         match self {
-            Self::Node { .. } | Self::Worker { .. } | Self::Control { .. } => rtdb_identity::PoolRole::Member,
+            Self::Node { .. } | Self::Worker { .. } => rtdb_identity::PoolRole::Member,
+            Self::Control { .. } => rtdb_identity::PoolRole::Control,
             Self::Follower { .. } => rtdb_identity::PoolRole::Follower,
             Self::AnalyticalReader { .. } => rtdb_identity::PoolRole::AnalyticalReader,
         }

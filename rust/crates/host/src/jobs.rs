@@ -57,7 +57,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is_refused() {
-        let authority = LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap();
         let (worker, writer, stranger) =
             (identity(&authority, "cell").await, identity(&authority, "cell").await, identity(&authority, "other").await);
         let network: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));

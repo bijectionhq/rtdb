@@ -13,7 +13,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "a follower or an analytical reader is refused every one-shot cell act": "let member = match peer\\.role \\{\\s*PoolRole::Member => true,\\s*PoolRole::Follower \\| PoolRole::AnalyticalReader => false,\\s*\\};\\s*match request \\{\\s*Request::OpenServedClaims \\| Request::KeepServedClaim \\{ \\.\\. \\} => !member && own\\.is_data\\(\\) && peer\\.scope\\.same_pool\\(own\\),\\s*_ if !member => false,",
+        "a follower or an analytical reader is refused every one-shot cell act": "let sender = match peer\\.role \\{\\s*PoolRole::Member \\| PoolRole::Control => true,\\s*PoolRole::Follower \\| PoolRole::AnalyticalReader \\| PoolRole::Ingress \\| PoolRole::Keeper => false,\\s*\\};\\s*match request \\{\\s*Request::OpenServedClaims \\| Request::KeepServedClaim \\{ \\.\\. \\} => !sender && own\\.is_data\\(\\) && peer\\.scope\\.same_pool\\(own\\),\\s*_ if !sender => false,",
         "the shard ALPN is offered on the node peer listener": "protocols\\.extend\\(handler\\.extension_protocols\\(\\)\\.iter\\(\\)\\.map\\(\\|protocol\\| protocol\\.alpn\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\)\\)\\);"
       },
       "forbid": {

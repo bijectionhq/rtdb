@@ -286,7 +286,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_follower_identity_is_certified_as_a_follower_and_keeps_its_role_across_renewal() {
-        let authority = LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap();
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let member = subject(pool.clone());
         let follower = NodeSubject::follower(member.node, pool).unwrap();
@@ -306,7 +306,7 @@ mod tests {
         LocalAuthority::serving(
             rtdb_effects::system::wall(),
             lifetime,
-            UrnSubjectCodec::new("urn:rtdb:test:"),
+            UrnSubjectCodec::logkeeper(),
             ClientDomain::new("cell.localhost").unwrap(),
         )
         .unwrap()

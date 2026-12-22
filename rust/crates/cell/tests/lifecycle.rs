@@ -417,7 +417,7 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     let db = created(&registers, &x, "n").await;
     let wall = rtdb_effects::system::wall();
     let edge = Edge::new(registers.directory().clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));
-    let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
     let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), "c", authority.trust(), &wall).unwrap();
     edge.membership().refresh_node(registers.directory(), &client, &p, &NodeId::new("x"), wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
 

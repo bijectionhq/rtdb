@@ -111,7 +111,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "control dispatch compares the selected live roster registration after TLS and before exchange": "async fn request_control_member\\([\\s\\S]*?let channel = self\\.dial\\(addr\\)\\.await\\?;\\s*let peer = channel\\.peer\\(\\);\\s*if peer\\.role != PoolRole::Member \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.node\\.to_string\\(\\) != member\\.node\\(\\)\\.as_str\\(\\) \\{[\\s\\S]*?let current = Membership::resolve_control\\(records, self\\.wall\\(\\), ControlQuery::Exact\\(member\\.node\\(\\)\\)\\)\\.await\\?;\\s*if !current\\.first\\(\\)\\.is_some_and\\(\\|current\\| member\\.same_registration\\(current\\) && current\\.live_at\\(rtdb_cell_records::timing::wall_millis\\(self\\.wall\\(\\)\\)\\)\\) \\{[\\s\\S]*?self\\.exchange\\(channel, addr, request\\)\\.await"
+        "control dispatch compares the selected live roster registration after TLS and before exchange": "async fn request_control_member\\([\\s\\S]*?let channel = self\\.dial\\(addr\\)\\.await\\?;\\s*let peer = channel\\.peer\\(\\);\\s*if peer\\.role != PoolRole::Control \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.node\\.to_string\\(\\) != member\\.node\\(\\)\\.as_str\\(\\) \\{[\\s\\S]*?let current = Membership::resolve_control\\(records, self\\.wall\\(\\), ControlQuery::Exact\\(member\\.node\\(\\)\\)\\)\\.await\\?;\\s*if !current\\.first\\(\\)\\.is_some_and\\(\\|current\\| member\\.same_registration\\(current\\) && current\\.live_at\\(rtdb_cell_records::timing::wall_millis\\(self\\.wall\\(\\)\\)\\)\\) \\{[\\s\\S]*?self\\.exchange\\(channel, addr, request\\)\\.await"
       }
     },
     {

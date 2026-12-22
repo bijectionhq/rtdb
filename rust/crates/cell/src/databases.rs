@@ -211,7 +211,7 @@ mod tests {
         let now = rtdb_effects::system::wall().now();
         let micros = Arc::new(AtomicI64::new(now.as_micros()));
         let wall = rtdb_effects::manual::SharedWall::over(micros.clone());
-        let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let scope = PoolAddress::new("cell", "pool").unwrap();
         let issue = |node| authority.caller(NodeSubject::member(node, scope.clone()));
         let writer_id = NodeId::new(uuid::Uuid::from_u128(1)).unwrap();

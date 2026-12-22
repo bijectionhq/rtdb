@@ -66,8 +66,12 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
         (Role::Ingress(sections), Providers::Ingress(providers)) => crate::process::start_ingress(sections, providers, supervision).await,
         (Role::Control(sections), Providers::Control(providers)) => crate::control::start_control(sections, providers, supervision).await,
         (Role::Follower(sections), Providers::Follower(providers)) => crate::follower::start_follower(sections, providers, supervision).await,
-        (role, providers) => Err(Anomaly::from_code(crate::errors::ROLE_MISMATCH, format!("Process role {} does not match {} providers", role.name(), providers.role_name()))),
+        (role, providers) => Err(mismatched(&role, &providers)),
     }
+}
+
+fn mismatched(role: &Role, providers: &Providers) -> Anomaly {
+    Anomaly::from_code(crate::errors::ROLE_MISMATCH, format!("Process role {} does not match {} providers", role.name(), providers.role_name()))
 }
 
 /// A process runs as what its certificate names it, never as what its configuration asks: a read follower's
@@ -82,13 +86,15 @@ fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
         Providers::Ingress(providers) => &providers.identity,
     };
     let certified = identity.role();
-    let follower = matches!(role, Role::Follower(_));
-    let analytical = matches!(role, Role::Node(sections) if sections.configuration.is_stateless_analytical_reader());
-    let ingress = matches!(providers, Providers::Ingress(_));
-    if identity.scope().is_ingress() != ingress
-        || follower != (certified == PoolRole::Follower)
-        || analytical != (certified == PoolRole::AnalyticalReader)
-    {
+    let required = match (role, providers) {
+        (Role::Node(sections), Providers::Node(_)) if sections.configuration.is_stateless_analytical_reader() => PoolRole::AnalyticalReader,
+        (Role::Node(_), Providers::Node(_)) | (Role::Worker(_), Providers::Worker(_)) => PoolRole::Member,
+        (Role::Follower(_), Providers::Follower(_)) => PoolRole::Follower,
+        (Role::Control(_), Providers::Control(_)) => PoolRole::Control,
+        (Role::Ingress(_), Providers::Ingress(_)) => PoolRole::Ingress,
+        (role, providers) => return Err(mismatched(role, providers)),
+    };
+    if certified != required {
         return Err(Anomaly::from_code(
             crate::errors::CERTIFICATE_ROLE,
             format!("A {} process cannot run under a {certified:?} certificate", role.name()),

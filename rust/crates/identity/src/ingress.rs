@@ -176,7 +176,7 @@ mod tests {
 
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
         let now = wall.now().to_system_time().unwrap();
-        let authority = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let scope = PoolAddress::new("cell-a", INGRESS_POOL).unwrap();
         let node = NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         let identity = NodeIdentity::obtain(&authority.caller(NodeSubject::member(node, scope)), authority.trust(), now).await.unwrap();

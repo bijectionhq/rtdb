@@ -198,7 +198,7 @@ mod tests {
     #[tokio::test]
     async fn membership_gossips_log_entries_not_the_membership_to_a_keyless_client() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
         let pool = Pool::new("pool");
         let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(99)).unwrap(), PoolAddress::new("cell", pool.as_str()).unwrap());
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();

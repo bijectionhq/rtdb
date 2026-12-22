@@ -48,7 +48,7 @@ impl SignedFounder {
         let key = rtdb_crypto::PublicKey::from_spki(&self.signer_spki)
             .map_err(|_| integrity("The founder signer key is malformed"))?;
         if !signer.scope.is_control() || signer.scope.cell.as_str() != cell.as_str()
-            || signer.role != PoolRole::Member || signer.key != key.digest()
+            || signer.role != PoolRole::Control || signer.key != key.digest()
             || !key.verify_der_signature(&signing_bytes(&self.canonical_body, self.trust_revision), &self.control_signature)
         {
             return Err(integrity("Unable to verify the Control-signed founder entry"));
@@ -99,7 +99,7 @@ impl TrustRevision {
 
     fn require_signer(&self, cell: &Cell, control: &NodeIdentity) -> Result<Vec<CertificateDer<'static>>> {
         let scope = control.scope();
-        if !scope.is_control() || scope.cell.as_str() != cell.as_str() || control.role() != PoolRole::Member {
+        if !scope.is_control() || scope.cell.as_str() != cell.as_str() || control.role() != PoolRole::Control {
             return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Founder authority requires the same cell's Control identity"));
         }
         let chain = control.chain();

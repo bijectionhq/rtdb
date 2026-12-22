@@ -554,7 +554,7 @@ mod tests {
             [(); 2].map(|_| MembershipAgent::new(
                 ports.entropy().as_ref(), ports.wall().clone(),
                 Pool::new(rtdb_identity::CONTROL_POOL), NodeId::new("n"), "zone-a".into(),
-                MemberRole::Control { addr: "[::1]:9000".into() }, rtdb_identity::PoolRole::Member,
+                MemberRole::Control { addr: "[::1]:9000".into() }, rtdb_identity::PoolRole::Control,
                 MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
                 ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), Arc::new(StatelessDrain),
             ).unwrap().instance())

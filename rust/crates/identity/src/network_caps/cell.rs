@@ -180,7 +180,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_pool_member_yields_a_relay() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let id = |n| NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
         let obtain = |subject| {

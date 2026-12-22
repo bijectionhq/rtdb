@@ -2472,9 +2472,9 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_ingress_peer_requires_the_ingress_certificate_and_bound_request_origin(self):
         shell = "cell-ingress"
         self.check_rejected_replacements(shell, "only the same cell's ingress can assert a client origin",
-            "own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Member",
-            ("own.is_data() && own.cell == peer.scope.cell && peer.role == PoolRole::Member",
-             "own.is_data() && peer.scope.is_ingress() && peer.role == PoolRole::Member"))
+            "own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Ingress",
+            ("own.is_data() && own.cell == peer.scope.cell && peer.role == PoolRole::Ingress",
+             "own.is_data() && peer.scope.is_ingress() && peer.role == PoolRole::Ingress"))
         self.check_rejected_replacements(shell, "the relay refuses a request naming a different pool",
             "if client.pool != connection.0.as_str() {", ("if false {",))
         self.check_rejected_replacements(shell, "client issuer trust belongs to the ingress identity's cell",

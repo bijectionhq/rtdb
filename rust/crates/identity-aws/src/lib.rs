@@ -319,7 +319,7 @@ mod tests {
         let endpoint = rtdb_outbound::InfrastructureEndpoint::new(&url, Some(anchors)).unwrap();
         let http = HttpClient::new(Infrastructure::new(network, vec![endpoint], None).unwrap(),
             rtdb_budget::memory::MemoryBudget::new(1 << 20));
-        let trust = Trust::new(&[ca.der().clone()], Arc::new(rtdb_identity::UrnSubjectCodec::rtdb())).unwrap();
+        let trust = Trust::new(&[ca.der().clone()], Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper())).unwrap();
         let creds = SharedCredentialsProvider::new(Credentials::new("access", "secret", None, None, "test"));
         let port = FunctionUrlPort::new(&url, "us-east-1", creds, trust, rtdb_effects::system::wall(), http).unwrap();
         let server = async {
@@ -384,27 +384,26 @@ mod tests {
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
         let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
 
-        for (codec, prefix) in [(UrnSubjectCodec::rtdb(), "urn:rtdb:"), (UrnSubjectCodec::logkeeper(), "urn:logkeeper:")] {
-            let member = NodeSubject::member(node, scope.clone());
-            let follower = NodeSubject::follower(node, scope.clone()).unwrap();
-            for (subject, clients, dns) in [
-                (member, Some(&clients), Some("orders.cell.example.com")),
-                (follower, None, None),
-            ] {
-                let task = IssuableSubject::task(subject.clone()).unwrap();
-                let names = alternative_names(&codec, clients, &domain, &bindings, &task).await.unwrap();
-                assert_eq!(names.iter().filter_map(GeneralName::dns_name).collect::<Vec<_>>(), dns.into_iter().collect::<Vec<_>>());
-                let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
-                assert!(uris.clone().any(|uri| uri == format!("{prefix}domain:storage-main")));
-                assert_eq!(codec.decode(&mut uris).unwrap(), subject.with_domain(domain.clone()).unwrap());
-            }
-
-            let keeper = IssuableSubject::keeper(node, "cell", zone.clone()).unwrap();
-            let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &keeper).await.unwrap();
+        let codec = UrnSubjectCodec::logkeeper();
+        let member = NodeSubject::member(node, scope.clone());
+        let follower = NodeSubject::follower(node, scope.clone()).unwrap();
+        for (subject, clients, dns) in [
+            (member, Some(&clients), Some("orders.cell.example.com")),
+            (follower, None, None),
+        ] {
+            let task = IssuableSubject::task(subject.clone()).unwrap();
+            let names = alternative_names(&codec, clients, &domain, &bindings, &task).await.unwrap();
+            assert_eq!(names.iter().filter_map(GeneralName::dns_name).collect::<Vec<_>>(), dns.into_iter().collect::<Vec<_>>());
             let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
-            assert!(uris.clone().any(|uri| uri == format!("{prefix}zone:euw1-az1")));
-            assert_eq!(codec.decode(&mut uris).unwrap().zone(), Some(&zone));
+            assert!(uris.clone().any(|uri| uri == "urn:logkeeper:domain:storage-main"));
+            assert_eq!(codec.decode(&mut uris).unwrap(), subject.with_domain(domain.clone()).unwrap());
         }
+
+        let keeper = IssuableSubject::keeper(node, "cell", zone.clone()).unwrap();
+        let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &keeper).await.unwrap();
+        let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
+        assert!(uris.clone().any(|uri| uri == "urn:logkeeper:zone:euw1-az1"));
+        assert_eq!(codec.decode(&mut uris).unwrap().zone(), Some(&zone));
     }
 
     #[tokio::test]

@@ -46,15 +46,16 @@ impl AwsAttestation {
         let home = account == self.account.as_str();
         let parts: Vec<&str> = role_name.split('.').collect();
         let (cell, pool, role) = match parts.as_slice() {
-            ["rtdb", cell, "control"] if home => (*cell, CONTROL_POOL, PoolRole::Member),
-            ["rtdb", cell, "ingress"] if home => (*cell, INGRESS_POOL, PoolRole::Member),
-            ["rtdb", cell, pool, kind @ ("node" | "worker" | "follower" | "analytical")]
+            ["rtdb", cell, "control"] if home => (*cell, CONTROL_POOL, PoolRole::Control),
+            ["rtdb", cell, "ingress"] if home => (*cell, INGRESS_POOL, PoolRole::Ingress),
+            ["rtdb", cell, pool, kind]
                 if !matches!(*pool, CONTROL_POOL | INGRESS_POOL | KEEPERS_POOL) =>
             {
                 let role = match *kind {
+                    "node" | "worker" => PoolRole::Member,
                     "follower" => PoolRole::Follower,
                     "analytical" => PoolRole::AnalyticalReader,
-                    _ => PoolRole::Member,
+                    _ => return Err(forbidden("The caller's role is not an RTDB task role")),
                 };
                 (*cell, *pool, role)
             }
@@ -337,19 +338,22 @@ mod tests {
     #[tokio::test]
     async fn only_a_follower_or_analytical_task_role_is_issued_a_certificate_naming_a_role() {
         let (_, issuance) = attestation();
-        for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control", "rtdb.cell-a.ingress"] {
+        for (role, issued) in [
+            ("rtdb.cell-a.pool-1.node", PoolRole::Member), ("rtdb.cell-a.pool-2.worker", PoolRole::Member),
+            ("rtdb.cell-a.control", PoolRole::Control), ("rtdb.cell-a.ingress", PoolRole::Ingress),
+        ] {
             let subject = issued_task(&issuance, &caller(role)).await.unwrap();
-            assert_eq!(subject.role, PoolRole::Member, "{role}");
-            let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &subject);
+            assert_eq!(subject.role, issued, "{role}");
+            let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &subject);
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:rtdb:role:")), "{role}");
         }
         let follower = issued_task(&issuance, &caller("rtdb.cell-a.pool-1.follower")).await.unwrap();
         assert_eq!((follower.role, &follower.scope), (PoolRole::Follower, &PoolAddress::new("cell-a", "pool-1").unwrap()));
-        let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &follower);
+        let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &follower);
         assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
         let reader = issued_task(&issuance, &caller("rtdb.cell-a.pool-1.analytical")).await.unwrap();
         assert_eq!((reader.role, &reader.scope), (PoolRole::AnalyticalReader, &PoolAddress::new("cell-a", "pool-1").unwrap()));
-        let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &reader);
+        let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &reader);
         assert!(uris.contains(&"urn:rtdb:role:analytical-reader".to_owned()));
         assert!(issued_task(&issuance, &caller("rtdb.cell-a.control.analytical")).await.is_err());
     }

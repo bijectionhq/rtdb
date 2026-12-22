@@ -779,9 +779,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_founder_edits_use_the_verified_cas_predecessor(self):
         shell = "founder-authority"
         for law, original, mutants in (
-            ("A committed founder is signed by the key certified for a same-cell Control member",
+            ("A committed founder is signed by the key certified for a same-cell Control process",
              "|| signer.key != key.digest()", ("|| false",)),
-            ("A committed founder is signed by the key certified for a same-cell Control member",
+            ("A committed founder is signed by the key certified for a same-cell Control process",
              "signer.scope.cell.as_str() != cell.as_str()", ("false",)),
             ("A family member inherits the live signed declaration of its immutable founder",
              "self.founder_authority(cell, Db(founder)).await",
@@ -3218,9 +3218,9 @@ class ControlPlaneShellTests(ShellCase):
         shell = "remote-port"
         for law, original, replacement in (
             ("a follower or an analytical reader is refused every one-shot cell act",
-             "_ if !member => false,", "_ if !member => true,"),
+             "_ if !sender => false,", "_ if !sender => true,"),
             ("a follower or an analytical reader is refused every one-shot cell act",
-             "=> !member && own.is_data() && peer.scope.same_pool(own),", "=> own.is_data(),"),
+             "=> !sender && own.is_data() && peer.scope.same_pool(own),", "=> own.is_data(),"),
             ("the shard ALPN is offered on the node peer listener",
              "protocols.extend(handler.extension_protocols().iter().map(|protocol| protocol.alpn().as_bytes().to_vec()));",
              "protocols.push(ADAPTER_ALPN.as_bytes().to_vec());"),

@@ -464,7 +464,7 @@ impl MemoryMedia {
 
     /// The port handles of the edge, with a freshly issued ingress identity.
     pub async fn ingress_providers(&self, clients: rtdb_identity::ingress::ClientPoolTrust) -> Result<Providers> {
-        let (identity, certification) = self.issue_identity(rtdb_identity::INGRESS_POOL, PoolRole::Member).await?;
+        let (identity, certification) = self.issue_identity(rtdb_identity::INGRESS_POOL, PoolRole::Ingress).await?;
         Ok(Providers::Ingress(IngressProviders {
             effects: self.effects.clone(),
             identity, certification, clients,
@@ -475,7 +475,7 @@ impl MemoryMedia {
 
     /// The port handles of a control process: a fresh control-pool identity and the shared registers.
     pub async fn control_providers(&self) -> Result<Providers> {
-        let (identity, certification) = self.issue_identity(CONTROL_POOL, PoolRole::Member).await?;
+        let (identity, certification) = self.issue_identity(CONTROL_POOL, PoolRole::Control).await?;
         Ok(Providers::Control(ControlProviders {
             effects: self.effects.clone(),
             identity,

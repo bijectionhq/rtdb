@@ -1739,7 +1739,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let effects = system::effects();
     let wall = effects.wall();
     let authority = LocalAuthority::serving(
-        Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb(), ClientDomain::new("cell.test").unwrap(),
+        Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper(), ClientDomain::new("cell.test").unwrap(),
     ).unwrap();
     let cell = CellId::new("cell");
     let own = PoolAddress::new("cell", "pool-a").unwrap();
@@ -1771,7 +1771,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         effects.entropy().as_ref(),
         Arc::clone(wall), Pool::new(control_scope.pool()), NodeId::new(control.node().to_string()),
         "zone-a".into(), MemberRole::Control { addr: control_listener.local_addr().to_string() },
-        rtdb_identity::PoolRole::Member,
+        rtdb_identity::PoolRole::Control,
         MembershipConfig::new(Duration::from_secs(60), Duration::from_secs(5)).unwrap(),
         records.clone(), Arc::new(StatelessDrain),
     ).unwrap();

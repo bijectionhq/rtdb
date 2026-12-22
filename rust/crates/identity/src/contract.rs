@@ -55,7 +55,7 @@ mod tests {
             let ca = LocalAuthority::new(
                 Arc::clone(effects.wall()),
                 Duration::from_secs(3600),
-                UrnSubjectCodec::rtdb(),
+                UrnSubjectCodec::logkeeper(),
             )
             .unwrap();
             let now = effects.wall().now().to_system_time().unwrap();
@@ -86,7 +86,7 @@ mod tests {
             let ca = LocalAuthority::new(
                 Arc::clone(effects.wall()),
                 Duration::from_secs(3600),
-                UrnSubjectCodec::rtdb(),
+                UrnSubjectCodec::logkeeper(),
             )
             .unwrap();
             let faulty = Faulty::new(

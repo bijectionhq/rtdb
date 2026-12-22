@@ -15,7 +15,7 @@
         "rust/crates/identity/src/subject.rs"
       ],
       "require": {
-        "the subject codec emits the keeper zone in its namespace": "Some\\(CertificatePlacement::KeeperZone\\(zone\\)\\) => names\\.push\\(format!\\(\"\\{prefix\\}zone:\\{\\}\", zone\\.as_str\\(\\)\\)\\)"
+        "the subject codec emits the keeper zone in its namespace": "Some\\(CertificatePlacement::KeeperZone\\(zone\\)\\) => names\\.push\\(format!\\(\"\\{PREFIX\\}zone:\\{\\}\", zone\\.as_str\\(\\)\\)\\)"
       }
     },
     {

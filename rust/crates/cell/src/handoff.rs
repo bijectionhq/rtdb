@@ -627,7 +627,7 @@ mod tests {
     #[tokio::test]
     async fn handoff_releases_the_pinned_frame_only_to_the_authenticated_rank_successor() {
         let wall = rtdb_effects::system::wall();
-        let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
         let (old, successor, other) = (certified(&authority, wall.as_ref(), 1).await, certified(&authority, wall.as_ref(), 2).await, certified(&authority, wall.as_ref(), 3).await);
         let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
@@ -671,7 +671,7 @@ mod tests {
         use rtdb_cell_due::{due_runner::MaintenanceWork, due_store::DueStore};
 
         let wall = rtdb_effects::system::wall();
-        let authority = rtdb_identity::local::LocalAuthority::new(wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = rtdb_identity::local::LocalAuthority::new(wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
         let (source, target, other) = (certified(&authority, wall.as_ref(), 1).await, certified(&authority, wall.as_ref(), 2).await, certified(&authority, wall.as_ref(), 3).await);
         let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();

@@ -2,7 +2,7 @@
 //!
 //! A channel's peer key belongs to the subject of an unexpired certificate
 //! under the regional root. The certificate names `{node, cell, pool}` and,
-//! for a read follower or an analytical reader only, its [`PoolRole`]; never a database. The control
+//! in a data pool, whether it may write and which reader it is ([`PoolRole`]); never a database. The control
 //! plane's certificates name the cell's [`CONTROL_POOL`]. The configured platform attestation port checks
 //! the caller and supplies the names for issuance. A process keeps one key for its life; renewal is
 //! a CSR over that same key.

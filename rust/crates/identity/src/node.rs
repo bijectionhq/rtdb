@@ -99,7 +99,7 @@ impl fmt::Debug for NodeIdentity {
 }
 
 /// A member certificate of this process, by its key. Only [`NodeIdentity::member`] makes one, so code that asks for it runs
-/// in no read follower and no analytical reader. A keeper checks no role (premise X-23): this is where RTDB does.
+/// in no reader and in no control, ingress or keeper process. A keeper refuses a write under any other certificate too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MemberCertificate(KeyDigest);
 
@@ -171,12 +171,12 @@ impl NodeIdentity {
         self.inner.current.read().certified.scope.clone()
     }
 
-    /// Whether this process is a member of its pool or a read follower, as its certificate names it.
+    /// What this process is to its pool, as its certificate states it.
     pub fn role(&self) -> crate::PoolRole {
         self.inner.current.read().certified.role
     }
 
-    /// This process's right to write its pool's databases, which its certificate gives it only as a member. A renewal
+    /// This process's right to write its pool's databases, which its certificate gives it only as a data pool's member. A renewal
     /// keeps the certificate's names ([`Self::install`]), so the right holds for the life of the process.
     pub fn member(&self) -> Option<MemberCertificate> {
         (self.role() == crate::PoolRole::Member).then(|| MemberCertificate(self.key_digest()))
@@ -390,7 +390,7 @@ mod policy_tests {
 
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
         let now = wall.now().to_system_time().unwrap();
-        let authority = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let subject = NodeSubject::member(
             NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
             PoolAddress::new("cell-a", "one").unwrap(),
