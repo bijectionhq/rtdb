@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use arrow_buffer::BooleanBuffer;
 
 use super::*;

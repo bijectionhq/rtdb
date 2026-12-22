@@ -560,7 +560,7 @@ pub fn moved(basis: &[(i64, i64)], edits: &[Change]) -> Vec<Moved> {
             let ghost had = out@;
         }
         let edit = edits[k];
-        apply(&mut view, edit, k, &mut out, #[cfg(verus_keep_ghost)] Ghost(basis@));
+        apply(&mut view, edit, k, &mut out, #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(basis@) });
         #[cfg(verus_keep_ghost)]
         proof! {
             kept(had, out@, basis@, k as int, k + 1);
@@ -603,8 +603,9 @@ mod tests {
             Some(k) => edits[k].puts.then_some(Source::Put(k)),
             None => basis.iter().position(|&(lo, hi)| lo <= at && at < hi).map(Source::Basis),
         };
+        let end = basis.iter().map(|&(_, hi)| hi).chain(edits.iter().map(|edit| edit.hi)).max().unwrap_or(0);
         let mut out: Vec<Slice> = Vec::new();
-        for at in 0..32 {
+        for at in 0..end {
             let Some(source) = shown(at) else { continue };
             match out.last_mut() {
                 Some(last) if last.hi == at && last.source == source => last.hi = at + 1,

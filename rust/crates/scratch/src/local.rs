@@ -83,7 +83,7 @@ fn abandoned(directory: &Path) -> io::Result<Option<File>> {
         if !fs::symlink_metadata(directory)?.is_dir() || !fs::symlink_metadata(&owner)?.is_file() { return Ok(None); }
         let mut file = File::open(&owner)?;
         let mut mark = Vec::new();
-        file.by_ref().take(OWNER_MARK.len() as u64 + 1).read_to_end(&mut mark)?;
+        Read::by_ref(&mut file).take(OWNER_MARK.len() as u64 + 1).read_to_end(&mut mark)?;
         Ok((mark == OWNER_MARK).then_some(file))
     })();
     let file = match mark {

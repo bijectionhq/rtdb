@@ -28,6 +28,12 @@ pub struct Keyword {
     pub class: KeywordClass,
 }
 
+impl Keyword {
+    pub const fn is_reserved(self) -> bool {
+        matches!(self.class, KeywordClass::Reserved)
+    }
+}
+
 /// The single immutable RTDB SQL lexicon.
 pub struct Lexicon;
 
