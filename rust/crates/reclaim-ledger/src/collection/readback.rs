@@ -1,0 +1,54 @@
+//! What a register write learns from reading the key again.
+//! A proposal is recognised by its exact stored bytes. They carry its
+//! own write identity, so another writer's equal register differs.
+
+#![allow(unexpected_cfgs)]
+
+use logkeeper_law::{TaggedSettlement, settle_tagged_mutation};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn seen(bytes: Option<&[u8]>) -> Option<Seq<u8>> {
+    match bytes { Some(bytes) => Some(bytes@), None => None }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() { return false; }
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant a@.len() == b@.len(), i <= a@.len(), forall|j: int| 0 <= j < i ==> a@[j] == b@[j],
+        decreases a@.len() - i,
+    ))]
+    while i < a.len() {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(a@ =~= b@); }
+    true
+}
+
+/// Settle a write whose reply was lost. The register can be replaced
+/// and deleted, so only the proposal itself proves the write landed and
+/// only the standing predecessor proves it can still land by replacing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if seen(observed) == Some(proposal@) {
+        TaggedSettlement::Landed
+    } else if predecessor is Some && seen(observed) == seen(predecessor) {
+        TaggedSettlement::Resend
+    } else {
+        TaggedSettlement::Superseded
+    },
+))]
+pub(super) fn settle(predecessor: Option<&[u8]>, proposal: &[u8], observed: Option<&[u8]>) -> TaggedSettlement {
+    let own = match observed { Some(held) => same_bytes(held, proposal), None => false };
+    let stands = match (predecessor, observed) {
+        (Some(prior), Some(held)) => same_bytes(held, prior),
+        _ => false,
+    };
+    settle_tagged_mutation(predecessor.is_none(), true, true, observed.is_some(), own, stands)
+}

@@ -5211,6 +5211,7 @@ dependencies = [
  "bytes",
  "futures",
  "logkeeper-contract",
+ "logkeeper-law",
  "rtdb-blob",
  "rtdb-effects",
  "rtdb-format",

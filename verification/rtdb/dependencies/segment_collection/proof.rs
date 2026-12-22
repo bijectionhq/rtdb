@@ -8,6 +8,7 @@ extern crate self as rtdb_value;
 // Cargo and Lake. The RTDB deadline and journal modules are production.
 mod segment;
 mod settlement;
+mod mutation;
 mod acceptance;
 mod head;
 mod head_record;
@@ -55,6 +56,7 @@ mod lease;
 mod witnessed_time;
 pub use witnessed_time::*;
 pub use settlement::*;
+pub use mutation::{TaggedSettlement, settle_tagged_mutation};
 pub use lease::*;
 pub use segment::timer_precision;
 
@@ -111,6 +113,9 @@ mod validation;
 
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/codec.rs"]
 mod codec;
+
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/readback.rs"]
+mod readback;
 
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/winners.rs"]
 mod winners;
@@ -343,6 +348,114 @@ fn canonical_register(bytes: &[u8]) -> (out: Option<Vec<u8>>)
 {
     let (book, write) = register::RootRegister::from_bytes(bytes)?;
     Some(book.to_bytes(&write))
+}
+
+/// Assumption on the object store. A conditional write changes the key
+/// only while the exact bytes read earlier still stand, or while the key
+/// is absent for a create, and then installs exactly the bytes sent.
+spec fn conditional_write(
+    before: Option<Seq<u8>>, after: Option<Seq<u8>>, predecessor: Option<Seq<u8>>, proposal: Seq<u8>,
+) -> bool {
+    before == predecessor && after == Some(proposal)
+}
+
+/// Any change by another edit deletes the key or stores a register
+/// under another write identity.
+spec fn other_write(after: Option<Seq<u8>>, write: [u8; 16]) -> bool {
+    after matches Some(bytes) ==>
+        exists|book: register::RootRegister, peer: [u8; 16]| peer != write && #[trigger] book.encoded(peer) == bytes
+}
+
+/// Successive contents of one key, from the predecessor to the readback.
+spec fn key_history(
+    cells: Seq<Option<Seq<u8>>>, predecessor: Option<Seq<u8>>, write: [u8; 16], proposal: Seq<u8>,
+) -> bool {
+    &&& cells.len() > 0 && cells[0] == predecessor && other_write(predecessor, write)
+    &&& forall|i: int| 0 <= i < cells.len() - 1 ==>
+        conditional_write(#[trigger] cells[i], cells[i + 1], predecessor, proposal) || other_write(cells[i + 1], write)
+}
+
+/// Settle a proposed register from one readback after any interleaving.
+/// The answer is `Landed` exactly when the key holds this proposal. Its
+/// write then took effect over the predecessor it was computed from.
+fn register_readback(
+    book: &register::RootRegister, write: [u8; 16], predecessor: Option<&[u8]>, observed: Option<&[u8]>,
+    Ghost(cells): Ghost<Seq<Option<Seq<u8>>>>,
+) -> (out: TaggedSettlement)
+    requires
+        key_history(cells, readback::seen(predecessor), write, book.encoded(write)),
+        cells.last() == readback::seen(observed),
+    ensures
+        (out == TaggedSettlement::Landed) == (readback::seen(observed) == Some(book.encoded(write))),
+        out == TaggedSettlement::Landed ==> exists|i: int| 0 <= i < cells.len() - 1
+            && conditional_write(#[trigger] cells[i], cells[i + 1], readback::seen(predecessor), book.encoded(write)),
+        forall|other: register::RootRegister, peer: [u8; 16]|
+            readback::seen(observed) == Some(#[trigger] other.encoded(peer)) ==>
+                ((out == TaggedSettlement::Landed) == (book.same(other) && peer == write)),
+        out == TaggedSettlement::Resend ==>
+            predecessor is Some && readback::seen(observed) == readback::seen(predecessor),
+        out == TaggedSettlement::Superseded && predecessor is Some ==>
+            readback::seen(observed) != readback::seen(predecessor),
+{
+    let proposal = book.to_bytes(&write);
+    let out = readback::settle(predecessor, &proposal, observed);
+    proof {
+        assert forall|other: register::RootRegister, peer: [u8; 16]|
+            readback::seen(observed) == Some(#[trigger] other.encoded(peer)) implies
+                ((out == TaggedSettlement::Landed) == (book.same(other) && peer == write)) by {
+            book.injective(&other, write, peer);
+        }
+        if out == TaggedSettlement::Landed {
+            let own = Some(book.encoded(write));
+            assert(!other_write(own, write)) by {
+                if other_write(own, write) {
+                    let (other, peer) = choose|other: register::RootRegister, peer: [u8; 16]|
+                        peer != write && #[trigger] other.encoded(peer) == book.encoded(write);
+                    book.injective(&other, write, peer);
+                }
+            }
+            let i = cells.len() - 2;
+            assert(conditional_write(cells[i], cells[i + 1], readback::seen(predecessor), book.encoded(write)));
+        }
+    }
+    out
+}
+
+/// The writer that loses the race reads the winner's stored register and
+/// repeats its edit. Its own history and the winner's answer alike, so the
+/// edit changes nothing, sends no second write and returns the same reply.
+fn losing_writer(
+    prior: &register::RootRegister, left: &coverage::RootHistory, right: &coverage::RootHistory,
+    epoch: u64, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    required: &std::collections::BTreeSet<u64>, write: [u8; 16],
+) -> (out: (register::RootRegister, register::RootRegister, Option<RegisteredRoot>, Option<RegisteredRoot>))
+    requires
+        prior.consistent(), prior.epoch <= epoch, vstd::std_specs::btree::btree_set_inv(required),
+        coverage::ordered(left.covered@), coverage::ordered(right.covered@),
+        catalog_queries(left.covered@, right.covered@),
+    ensures out.0.same(out.1), out.2 == out.3,
+{
+    let (first, reply) = prior.for_writer(epoch, left, newest, staging, required);
+    let (second, own_reply) = prior.for_writer(epoch, right, newest, staging, required);
+    let (held, _) = stored_register(&first, write);
+    proof {
+        let wanted = winners::demands(required@, newest, staging);
+        writer_residual(left.covered@, right.covered@);
+        winners::independent(prior.covered@, prior.epoch == epoch, wanted,
+            left.covered@, right.covered@, first.covered@, second.covered@);
+        first.same_holds(&held, required@, newest, staging);
+    }
+    let (next, answer) = held.for_writer(epoch, right, newest, staging, required);
+    proof {
+        let wanted = winners::demands(required@, newest, staging);
+        winners::repeat(prior.covered@, prior.epoch == epoch, right.covered@, wanted,
+            &second, right.covered@, next.covered@);
+        if let Some(root) = newest {
+            first.same_winner(&second, root.0);
+            second.same_winner(&next, root.0);
+        }
+    }
+    (held, next, reply, answer)
 }
 
 /// A lost writer reply followed by reopening the checkpoint and applying

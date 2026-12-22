@@ -261,6 +261,23 @@ impl RootRegister {
                 && self.lookup(r).is_none())
     }
 
+    pub(super) proof fn same_holds(
+        &self, other: &Self, required: Set<u64>, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    )
+        requires
+            self.covered@ == other.covered@, self.pending@ == other.pending@,
+            self.settled_holds(required, newest, staging),
+        ensures other.settled_holds(required, newest, staging),
+    {
+        assert forall|r: RegisteredRoot| #[trigger] other.withheld(r) ==
+            (((other.withheld(r) && required.contains(r.0)) || newest == Some(r) || staging == Some(r))
+                && other.lookup(r).is_none()) by {
+            self.same_publications(other, r);
+            assert(self.withheld(r) == (((self.withheld(r) && required.contains(r.0)) || newest == Some(r)
+                || staging == Some(r)) && self.lookup(r).is_none()));
+        }
+    }
+
     spec fn filtered(self, next: Self, wanted: ISet<RegisteredRoot>, n: int) -> bool {
         &&& next.pending@ == self.pending@.take(n).filter(Self::pending_filter(next.covered@, wanted))
         &&& forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==

@@ -3184,6 +3184,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   `from_bytes` accepts exactly the outputs of `to_bytes`. `stored_register` decodes what was encoded and `canonical_register` encodes again to the same bytes.
   Each edit draws its own write identity, so two writers proposing equal fields store different bytes.
   The nil write identity and an invalid register are refused after the bytes are read. Conversion between `Uuid` and its sixteen bytes is external.
+- [Register readback](rust/crates/reclaim-ledger/src/collection/readback.rs) recognises a lost write by its exact stored bytes.
+  `register_readback` proves the answer is `Landed` exactly when the key holds this register under this write identity, after any interleaving of other edits. Its write then took effect over the predecessor it was computed from.
+  A different register is never credited, even under a reused write identity. An equal register under another identity is not credited either.
+  `losing_writer` repeats the edit over the stored register of the winner. Equal image observations and equal inputs leave every field unchanged and return the reply of the winner, so no second write is sent.
+  Two assumptions are named in the harness. `conditional_write` states that the object store changes the key only over the exact predecessor and installs exactly the bytes sent. `other_write` states that no other edit reuses this write identity.
+  The async loop, the provider tag comparison and later delivery of a send still in flight remain external.
 - [Writer selection](rust/crates/reclaim-ledger/src/collection/winners.rs) consumes requested positions once.
   A delayed same-epoch register wins each tie. On takeover only its sealed observations precede replay.
   Selecting from the projected hot history is equivalent to using the entire history for this request.

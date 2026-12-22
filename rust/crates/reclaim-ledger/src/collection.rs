@@ -33,7 +33,7 @@ use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use rtdb_store::register::{
-    decode_envelope, encode_envelope, settle_identified, TaggedSettlement, WriteDiscipline, WriteId, WritePrecondition,
+    decode_envelope, encode_envelope, TaggedSettlement, WriteId,
 };
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -52,6 +52,7 @@ pub const COLLECTION_FORMAT: u8 = 1;
 
 mod boundary;
 mod codec;
+mod readback;
 mod register;
 mod validation;
 mod winners;
@@ -326,12 +327,10 @@ impl RetiredObject {
 
 use crate::root_history::RootHistory;
 
-/// The root register is replaced under its observed tag and deleted after a terminal decision.
-const ROOT_DISCIPLINE: WriteDiscipline = WriteDiscipline::CasThenDelete;
-
-/// One successful read of the root register: the decoded value, the provider tag a replace expects and the write
-/// identity stored in the observed bytes. Retrieval, decoding and identity all come from this one read.
+/// One successful read of the root register: the stored bytes, the register and write identity they decode to, and
+/// the provider tag a replace expects.
 struct ObservedRoot {
+    bytes: Bytes,
     register: RootRegister,
     tag: Tag,
     write: WriteId,
@@ -347,19 +346,17 @@ enum RootSend {
     Unknown,
 }
 
-/// One scheduled root-register edit: its exact bytes, fixed write identity and precondition.
+/// One scheduled root-register edit: its exact bytes and the observed write it replaces, or none to create.
 ///
 /// The write identity is drawn fresh for every logical edit and stored in the bytes, so the bytes of two distinct
 /// edits never coincide even when their registers do (`A -> B -> A`), and a content-derived provider tag never
 /// recurs while the register exists.
 ///
 /// Scheduled bytes are not persisted bytes: a send can land with its reply lost, and a later read observes either
-/// these bytes (by `write`) or another identity. Settlement keys on the write identity through
-/// [`settle_identified`], never on the decoded register, so an equal register written by another edit never
+/// exactly these bytes or another write. An equal register written by another edit has other bytes and never
 /// credits this one.
 struct RootWrite {
-    precondition: WritePrecondition,
-    write: WriteId,
+    predecessor: Option<(Tag, Bytes)>,
     bytes: Bytes,
 }
 
@@ -369,18 +366,16 @@ impl RootWrite {
         while observed.is_some_and(|held| held.write == write) {
             write = WriteId::fresh();
         }
-        let precondition = observed.map_or(WritePrecondition::Absent, |held| {
-            WritePrecondition::Matches { tag: held.tag.clone(), write: held.write }
-        });
-        Ok(Self { precondition, write, bytes: next.encode(write)? })
+        let predecessor = observed.map(|held| (held.tag.clone(), held.bytes.clone()));
+        Ok(Self { predecessor, bytes: next.encode(write)? })
     }
 
     /// Sends the scheduled bytes once. Only a provider error that may have applied leaves the outcome unknown.
     async fn send(&self, store: &UnitStore, key: &ObjectKey) -> Result<RootSend> {
-        let reply = match &self.precondition {
-            WritePrecondition::Absent => store.create(key, self.bytes.clone()).await
+        let reply = match &self.predecessor {
+            None => store.create(key, self.bytes.clone()).await
                 .map(|outcome| matches!(outcome, CreateOutcome::Created(_))),
-            WritePrecondition::Matches { tag, .. } => store.replace(key, tag, self.bytes.clone()).await
+            Some((tag, _)) => store.replace(key, tag, self.bytes.clone()).await
                 .map(|outcome| matches!(outcome, ReplaceOutcome::Replaced(_))),
         };
         match reply {
@@ -392,7 +387,10 @@ impl RootWrite {
     }
 
     fn settle(&self, observed: Option<&ObservedRoot>) -> TaggedSettlement {
-        settle_identified(ROOT_DISCIPLINE, &self.precondition, self.write, observed.map(|held| (&held.tag, held.write)))
+        readback::settle(
+            self.predecessor.as_ref().map(|(_, bytes)| bytes.as_ref()), &self.bytes,
+            observed.map(|held| held.bytes.as_ref()),
+        )
     }
 }
 
@@ -447,7 +445,7 @@ fn test_seal(root: RegisteredRoot) -> CoveredRoot {
 async fn observe_root(store: &UnitStore, key: &ObjectKey) -> Result<Option<ObservedRoot>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
     let (register, write) = RootRegister::decode(&bytes)?;
-    Ok(Some(ObservedRoot { register, tag, write }))
+    Ok(Some(ObservedRoot { bytes, register, tag, write }))
 }
 
 /// A pass can acknowledge only the exact retirement revision whose seals it settled.
@@ -1022,8 +1020,8 @@ impl<'a> CollectionRecords<'a> {
     ///
     /// - A crash or cancellation before the send leaves the observed bytes persisted.
     /// - A refused send persisted nothing and is retried from a fresh read.
-    /// - A send with a lost reply is settled by one read-back of the same key: its own write identity proves the
-    ///   scheduled bytes persisted and returns their answer. Another identity or absence after a replace proves its
+    /// - A send with a lost reply is settled by one read-back of the same key: its own bytes prove the scheduled
+    ///   write persisted and return its answer. Another write or absence after a replace proves its
     ///   predecessor gone for good, since no stored bytes recur, so the send is dead and the edit is recomputed.
     ///   Absence after a create leaves that create live, but the recomputed send is again a create, so at most one
     ///   of them lands and the loser's next pass observes the winner. The exact predecessor still standing leaves
@@ -3831,19 +3829,26 @@ mod tests {
     }
 
     #[test]
-    fn root_write_settles_by_its_own_identity_never_by_an_equal_register() {
+    fn root_write_settles_by_its_own_bytes_never_by_an_equal_register() {
         let register = RootRegister { epoch: 2, pending: vec![(5, [1; 32])], ..RootRegister::default() };
-        let observe = |write| ObservedRoot { register: register.clone(), tag: Tag(format!("{write}")), write };
+        let observe = |write| ObservedRoot {
+            bytes: register.encode(write).unwrap(), register: register.clone(), tag: Tag(format!("{write}")), write,
+        };
         let predecessor = observe(WriteId::fresh());
         let write = RootWrite::schedule(&register, Some(&predecessor)).unwrap();
-        assert_ne!(write.write, predecessor.write);
-        assert_eq!(RootRegister::decode(&write.bytes).unwrap(), (register.clone(), write.write));
-        assert_eq!(write.settle(Some(&observe(write.write))), TaggedSettlement::Landed);
+        let (stored, identity) = RootRegister::decode(&write.bytes).unwrap();
+        assert_ne!(identity, predecessor.write);
+        assert_eq!(stored, register);
+        assert_eq!(write.settle(Some(&observe(identity))), TaggedSettlement::Landed);
+        let mut rival = observe(identity);
+        rival.register.epoch += 1;
+        rival.bytes = rival.register.encode(identity).unwrap();
+        assert_eq!(write.settle(Some(&rival)), TaggedSettlement::Superseded, "another register is not this proposal");
         assert_eq!(write.settle(Some(&predecessor)), TaggedSettlement::Resend);
         assert_eq!(write.settle(Some(&observe(WriteId::fresh()))), TaggedSettlement::Superseded, "an equal register from another write");
         assert_eq!(write.settle(None), TaggedSettlement::Superseded);
         let create = RootWrite::schedule(&register, None).unwrap();
-        assert_eq!(create.precondition, WritePrecondition::Absent);
+        assert!(create.predecessor.is_none());
         assert_eq!(create.settle(None), TaggedSettlement::Superseded, "a deletable register's absence proves nothing");
     }
 

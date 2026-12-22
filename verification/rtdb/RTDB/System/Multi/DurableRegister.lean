@@ -9,15 +9,15 @@ set_option linter.unusedSectionVars false
 The one durable root-register command, `CollectionRecords::edit_roots`, over a
 single register key. Parameterized on Logkeeper's tagged-mutation contract
 (`Logkeeper.MutationSettlement.settleTaggedMutation`, Rust
-`logkeeper_law::settle_tagged_mutation` through `rtdb_store::register::settle_identified`).
+`logkeeper_law::settle_tagged_mutation` through `collection/readback.rs`).
 
 | Model | Rust |
 | --- | --- |
 | `Stored` | `RootRegister::to_bytes` over `(write, register)` |
-| `Pre` | `WritePrecondition` |
-| `Command` | `RootWrite` (scheduled bytes, fixed `WriteId`) |
+| `Pre` | `RootWrite::predecessor` (observed tag and bytes) |
+| `Command` | `RootWrite` (scheduled bytes carrying a fixed `WriteId`) |
 | `Command.send` | `RootWrite::send` over `UnitStore::{create, replace}` |
-| `Command.settle` | `RootWrite::settle` (`ROOT_DISCIPLINE = CasThenDelete`) |
+| `Command.settle` | `RootWrite::settle` (`readback::settle` on stored bytes) |
 | `Next.of` | the `in_doubt` arm of `edit_roots` |
 
 Three byte views are kept apart. Scheduled bytes are `Command.bytes`; persisted
@@ -30,7 +30,7 @@ Premises, all explicit: every logical edit draws a write identity that no
 earlier stored bytes carry (`WriteId::fresh`, retried against the observed
 one); the provider applies a conditional write atomically; the register is
 deleted only after a terminal decision, so stored bytes never recur while it
-exists. Nothing here was compiled or checked by Lean (`status: owed`).
+exists.
 -/
 
 namespace RTDB.System.Multi.DurableRegister
@@ -60,7 +60,7 @@ def Pre.isCreate : Pre V → Bool
   | .absent => true
   | .holds _ => false
 
-/-- Whether the exact predecessor (tag and write identity) still stands. -/
+/-- Whether the exact predecessor bytes still stand. -/
 def Pre.stands : Pre V → Option (Stored V) → Bool
   | .absent, _ => false
   | .holds p, s => decide (s = some p)
@@ -74,10 +74,10 @@ def Command.send (c : Command V) (s : Option (Stored V)) : Option (Stored V) × 
   | _, _ => (s, false)
 
 /-- `RootWrite::settle`: the Logkeeper law with replace and delete both
-allowed, keyed on write identity only. -/
+allowed, keyed on the exact stored bytes. -/
 def Command.settle (c : Command V) (observed : Option (Stored V)) : TaggedSettlement :=
   settleTaggedMutation c.pre.isCreate true true observed.isSome
-    (decide (observed.map Stored.write = some c.bytes.write)) (c.pre.stands observed)
+    (decide (observed = some c.bytes)) (c.pre.stands observed)
 
 /-- What `edit_roots` does after one read-back of a send whose reply was lost. -/
 inductive Next where
@@ -95,7 +95,7 @@ def Next.of : TaggedSettlement → Next
 /-! ## Identity, not payload -/
 
 theorem settle_landed_iff (c : Command V) (observed : Option (Stored V)) :
-    c.settle observed = .landed ↔ observed.map Stored.write = some c.bytes.write := by
+    c.settle observed = .landed ↔ observed = some c.bytes := by
   unfold Command.settle
   rw [tagged_landed_iff]
   cases observed with
@@ -103,7 +103,7 @@ theorem settle_landed_iff (c : Command V) (observed : Option (Stored V)) :
   | some q => simp
 
 theorem answer_iff (c : Command V) (observed : Option (Stored V)) :
-    Next.of (c.settle observed) = .answer ↔ observed.map Stored.write = some c.bytes.write := by
+    Next.of (c.settle observed) = .answer ↔ observed = some c.bytes := by
   rw [← settle_landed_iff c observed]
   cases c.settle observed <;> simp [Next.of]
 
@@ -113,7 +113,12 @@ payload-only comparison would. -/
 theorem equal_register_not_landed (c : Command V) (w : Nat) (other : w ≠ c.bytes.write) :
     c.settle (some ⟨w, c.bytes.value⟩) ≠ .landed ∧
       (some (⟨w, c.bytes.value⟩ : Stored V)).map Stored.value = some c.bytes.value :=
-  ⟨fun h => other (by simpa using (settle_landed_iff c _).mp h), rfl⟩
+  ⟨fun h => other (congrArg Stored.write (Option.some.inj ((settle_landed_iff c _).mp h))), rfl⟩
+
+/-- Another register is never credited, even under the command's own identity. -/
+theorem other_register_not_landed (c : Command V) (q : Stored V) (other : q.value ≠ c.bytes.value) :
+    c.settle (some q) ≠ .landed :=
+  fun h => other (congrArg Stored.value (Option.some.inj ((settle_landed_iff c _).mp h)))
 
 /-! ## Crash points -/
 
@@ -121,7 +126,7 @@ theorem equal_register_not_landed (c : Command V) (w : Nat) (other : w ≠ c.byt
 another identity, never credit the scheduled bytes. -/
 theorem unsent_not_landed (c : Command V) (s : Option (Stored V))
     (fresh : s.map Stored.write ≠ some c.bytes.write) : c.settle s ≠ .landed :=
-  fun h => fresh ((settle_landed_iff c s).mp h)
+  fun h => fresh (by rw [(settle_landed_iff c s).mp h]; rfl)
 
 /-- Crash after the send persisted and before its reply: the same cell holds
 exactly the scheduled bytes and one read-back answers. -/
@@ -148,8 +153,9 @@ the read-back cannot decide, and the same send can still land later. -/
 theorem in_flight (p b : Stored V) (fresh : p.write ≠ b.write) :
     Next.of ((Command.mk (.holds p) b).settle (some p)) = .unknown ∧
       (Command.mk (.holds p) b).send (some p) = (some b, true) := by
+  have ne : p ≠ b := fun h => fresh (congrArg Stored.write h)
   constructor
-  · simp [Command.settle, settleTaggedMutation, Pre.isCreate, Pre.stands, Next.of, fresh]
+  · simp [Command.settle, settleTaggedMutation, Pre.isCreate, Pre.stands, Next.of, ne]
   · simp [Command.send]
 
 /-! ## Recomputing after a lost reply -/
@@ -160,7 +166,7 @@ theorem recompute_gone (p b : Stored V) (observed : Option (Stored V))
     observed ≠ some p := by
   intro h
   subst h
-  by_cases same : p.write = b.write
+  by_cases same : p = b
   · simp [Command.settle, settleTaggedMutation, Next.of, same] at next
   · simp [Command.settle, settleTaggedMutation, Pre.isCreate, Pre.stands, Next.of, same] at next
 
