@@ -12,8 +12,8 @@ use arrow_ipc::reader::FileDecoder;
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{FundedAllocation, FundedBatch};
-use rtdb_value::error::Result;
+use rtdb_columnar::{FundedAllocation, FundedBatch, frame_digest::FRAME_DIGEST_LEN};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     admission::{
@@ -25,6 +25,7 @@ use super::{
     projection::{self, ProjectedPage},
     read_error,
 };
+use crate::page_directory::{PageDirectory, verify_frame};
 
 pub struct ArrowFile {
     reader: Box<dyn RetainedReader>,
@@ -32,6 +33,13 @@ pub struct ArrowFile {
     next_page: usize,
     encoded_page_sizes: Vec<usize>,
     page_decoding_bounds: Vec<usize>,
+    published: Option<PublishedFrames>,
+}
+
+/// The digests every page read must have, and the charge of holding them.
+struct PublishedFrames {
+    digests: Vec<[u8; FRAME_DIGEST_LEN]>,
+    _charge: Arc<MemoryReservation>,
 }
 
 /// A file of `length` bytes of which only some ranges are at hand, added as a reader needs them; reading outside them fails.
@@ -234,7 +242,7 @@ impl ArrowFile {
             let bytes = read_block(reader.as_mut(), &block, false)?;
             pages.load_dictionary(index, bytes)?;
         }
-        Ok(Self { reader, pages, next_page: 0, encoded_page_sizes: layout.page_encoded_bytes, page_decoding_bounds: layout.page_decoding_bounds })
+        Ok(Self { reader, pages, next_page: 0, encoded_page_sizes: layout.page_encoded_bytes, page_decoding_bounds: layout.page_decoding_bounds, published: None })
     }
 
     pub fn schema(&self) -> SchemaRef {
@@ -246,6 +254,24 @@ impl ArrowFile {
         self.pages.project_event_payload(columns);
     }
     pub fn page_count(&self) -> usize { self.pages.blocks.len() }
+
+    /// Holds every page read from here on to the digest `directory` records of it. `footer` is the directory's own copy of
+    /// the file's footer. A file whose footer names another schema or other blocks is refused.
+    pub fn hold_to(&mut self, directory: &PageDirectory, footer: &PageDecoder, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if self.pages.source_schema != footer.source_schema || self.pages.version != footer.version
+            || self.pages.blocks != footer.blocks || self.pages.dictionaries != footer.dictionaries
+            || footer.blocks.len() != directory.digests().len()
+        {
+            return Err(Anomaly::from_code(crate::errors::PAGE_DIRECTORY, "Arrow file differs from its published page directory"));
+        }
+        let charge = memory.reserve(allocation_mul(directory.digests().len(), FRAME_DIGEST_LEN)?)?;
+        self.published = Some(PublishedFrames { digests: directory.digests().to_vec(), _charge: charge });
+        Ok(())
+    }
+
+    fn verify(&self, page: usize, bytes: &[u8]) -> Result<()> {
+        self.published.as_ref().map_or(Ok(()), |published| verify_frame(&published.digests, page, bytes))
+    }
 
     /// Encoded metadata and body bytes; compressed pages can require a larger decoded allocation.
     pub fn encoded_page_size(&self, page: usize) -> Result<usize> {
@@ -266,6 +292,7 @@ impl ArrowFile {
 
     pub fn read_page(&mut self, page: usize) -> Result<RecordBatch> {
         let buffer = read_block(self.reader.as_mut(), self.pages.block(page)?, true)?;
+        self.verify(page, &buffer)?;
         let batch = self.pages.decode_file_page(page, buffer)?;
         self.next_page = page + 1;
         Ok(batch)
@@ -274,6 +301,7 @@ impl ArrowFile {
     /// Reads an event page with only the requested children of its put leg.
     pub fn read_event_page(&mut self, page: usize, put_columns: &[String]) -> Result<RecordBatch> {
         let buffer = read_block(self.reader.as_mut(), self.pages.block(page)?, true)?;
+        self.verify(page, &buffer)?;
         let batch = self.pages.decode_event_page(page, buffer, put_columns)?;
         self.next_page = page + 1;
         Ok(batch)
@@ -300,6 +328,7 @@ impl ArrowFile {
                 FundedAllocation::adopt_buffer(&buffer, charge, None).0
             }
         };
+        self.verify(page, &wire)?;
         // arrow-flow: rtdb.event.projected/selected retained-ipc decoded-page decode event-page required decode_projected_buffer_reserved | Decode an admitted projection when the record supports the requested columns.
         let (batch, charge) = match self.pages.decode_projected_buffer_reserved(
             page, &wire, PageProjection::PutColumns(put_columns), |bytes| memory.reserve(bytes),

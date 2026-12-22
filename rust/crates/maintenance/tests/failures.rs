@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
+use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_value::object::{PhysicalObjectName, published_object_key};
@@ -169,7 +169,8 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let mut metadata = MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed()); metadata.write_leaf(&data).unwrap();
         let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let data = Bytes::from(write_file(&data.schema(), &[data]).unwrap());
-        let metadata = Bytes::from(metadata.write().unwrap());
+        let directory = PageDirectory::capture_bytes(&data, &MemoryBudget::new(1 << 20)).unwrap();
+        let metadata = Bytes::from(metadata.with_page_directory(&directory).unwrap().write().unwrap());
         let unit = |name: ObjectName| UnitName::new(ObjectKey::new(published_object_key(name).unwrap()).unwrap()).unwrap();
         let data = store.put_unit(&unit(input_name(1)), &ARROW_FILE, data).await.unwrap();
         let metadata = store.put_unit(&unit(input_name(2)), &ARROW_FILE, metadata).await.unwrap();

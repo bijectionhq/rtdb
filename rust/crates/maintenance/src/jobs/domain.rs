@@ -1050,7 +1050,8 @@ mod tests {
             batch::{EventBatch, build_event_batch},
             event::{EventPositionLayout, StoredEvent, StoredOperation},
             ipc::{ArrowFile, pages::ARROW_FILE, write_file},
-            metadata::MetadataBuilder,
+            metadata::{MetadataBuilder, MetadataFile},
+            page_directory::PageDirectory,
             table_keys::TrieKey,
         };
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
@@ -1101,8 +1102,10 @@ mod tests {
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), ..Default::default()
         };
         let flush = async |catalog: BoundedCatalog, sequence: u64, tail: (Version, Version),
-            pages: &[arrow_array::RecordBatch], metadata: Vec<u8>| -> Result<(BoundedCatalog, [u8; 32])> {
-            let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, write_file(pages[0].schema_ref(), pages)?.into()).await?;
+            pages: &[arrow_array::RecordBatch], metadata: MetadataFile| -> Result<(BoundedCatalog, [u8; 32])> {
+            let data = write_file(pages[0].schema_ref(), pages)?;
+            let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write()?;
+            let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
             let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.into()).await?;
             let file = publication::File {
                 data: Some(object(name(sequence), data)), metadata: Some(object(name(sequence + 1), meta)),
@@ -1114,7 +1117,7 @@ mod tests {
             }, vec![file])?;
             Ok((catalog.step(Version(tail.1.0 + 1), &CatalogEvent::Publish(record)).unwrap(), data.sha256))
         };
-        let (mut catalog, legacy_digest) = flush(catalog, 1, (Version(0), Version(1)), &pages, metadata.write()?).await?;
+        let (mut catalog, legacy_digest) = flush(catalog, 1, (Version(0), Version(1)), &pages, metadata).await?;
         let positioned = [
             StoredEvent { position: Some(EventPosition { transaction: TxId(3), ordinal: 7 }), ..row(2) },
             StoredEvent { position: Some(EventPosition { transaction: TxId(3), ordinal: 8 }),
@@ -1126,7 +1129,7 @@ mod tests {
             let mut metadata = MetadataBuilder::new(false, true, seed);
             metadata.write_leaf(&pages[0])?;
             let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-            (catalog, _) = flush(catalog, 3, (Version(1), Version(3)), &pages, metadata.write()?).await?;
+            (catalog, _) = flush(catalog, 3, (Version(1), Version(3)), &pages, metadata).await?;
             inputs.push(name(3));
         }
         let purge = UnitPurge::new(policy());
@@ -1200,7 +1203,7 @@ mod tests {
         use rtdb_fold_persisted::PartitionState;
         use rtdb_catalog::{CatalogEvent, SegmentUnits, TableCatalog, publish::Publication, put_unit_set};
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::{pages::ARROW_FILE, write_file},
-            metadata::MetadataBuilder, table_keys::TrieKey};
+            metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
         use rtdb_value::{coord::{Lsn, SpaceId, Version}, id::Iid, object::{ObjectName, PhysicalObjectName, published_object_key},
             ordered::StructFields, time::Interval, unit_digest::{UNITS, UnitDigest}, value::Value};
@@ -1249,8 +1252,10 @@ mod tests {
             metadata.write_leaf(&page)?;
             let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
             let sequence = n * 10;
-            let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, write_file(page.schema_ref(), &[page.clone()])?.into()).await?;
-            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.write()?.into()).await?;
+            let data = write_file(page.schema_ref(), &[page.clone()])?;
+            let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write()?;
+            let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
+            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.into()).await?;
             let unit_set = if lost {
                 Some(publication::PhysicalObject { name: Some(name(sequence + 2).history_name().into()), sha256: Some(vec![7; 32]),
                     length: Some(9), ..Default::default() })

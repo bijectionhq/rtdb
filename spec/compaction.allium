@@ -42,6 +42,7 @@
 -- The caller drives asynchronous merge I/O and publication, including every delay.
 -- Only synchronous input work leaves the task, with all cursor state returned before a spill retry.
 -- A reader waiting for a fetched window requires a parallel port, otherwise the merge retains or spills the input.
+-- A merge and a derived build hold each page of an Arrow input to the digest its published page directory records, and refuse an input without a directory.
 -- Scheduling supplies no evidence for a horizon, lease or erasure.
 -- The submitting task prepares a built publication and may pin its catalog page before it queues the job.
 -- The writer decides using the current table and horizon and rechecks the ledger before append.

@@ -32,6 +32,7 @@ The typed hold judge validates the outer hold unit and exact generation attachme
 The K11 walk includes every current registered fork-birth catalog until its database publishes its own replacement.
 The planner and audit share one passive file-content reader for exact version and attachment inspection.
 The audit can inspect pages from the data footer when the metadata key is gone.
+Otherwise it holds every page to the digest in the file's page directory, and so does the patch before it re-encodes one.
 The planner retains its own routing prerequisite and view-specific cache.
 It reads the retained-root register before the open fork edges to catch roots transferred from the register to an edge.
 

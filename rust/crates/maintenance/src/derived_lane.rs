@@ -39,7 +39,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     CompactionFailure, CompactionObserver, LoggingCompactionObserver, SnapshotSource,
     driver::Completion,
-    merge::{PrimaryData, primary_data_budget},
+    merge::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget},
 };
 
 /// One intrinsic entity-history build for a live trie under its admitted owner view.
@@ -328,9 +328,18 @@ async fn stage_owner_history(
         Some(length) => length,
         None => store.head(&key).await?.size,
     };
-    // There is at most one plaintext input copy. Leave room for scratch sealing and its block framing.
-    let scratch_limit = size.saturating_mul(2).saturating_add(1 << 20);
+    let metadata_key = catalog_entry.metadata_key();
+    let metadata_size = match catalog_entry.metadata_file_size {
+        Some(length) => length,
+        None => store.head(&metadata_key).await?.size,
+    };
+    // There is at most one plaintext copy of each input. Leave room for scratch sealing and its block framing.
+    let scratch_limit = size.saturating_add(metadata_size).saturating_mul(2).saturating_add(1 << 20);
     let spill = ScratchRegion::in_directory(&std::env::temp_dir(), scratch_limit).map_err(crate::invalid)?;
+    let metadata = open_metadata(
+        store, &metadata_key, catalog_entry.metadata_object().as_ref(), &spill, metadata_size, memory,
+        &memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(memory.limit_bytes() / 8)), cancellation, None, monotonic,
+    ).await?;
     let input = PrimaryData::cached(
         store, &key, expected.as_ref(), &spill, size,
         memory, &primary_data_budget(memory), cancellation, monotonic,
@@ -339,6 +348,7 @@ async fn stage_owner_history(
     let token = cancellation.clone();
     let work = move || {
         input.read(&mem, &token, |mut input| {
+            input.hold_to(&metadata, &mem)?;
             let pages = (0..input.reader.page_count()).map(|page| {
                 if token.is_cancelled() { return Err(crate::closed()); }
                 Ok((u32::try_from(page).map_err(crate::invalid)?, read_event_page(&mut input.reader, page, &mem)?))

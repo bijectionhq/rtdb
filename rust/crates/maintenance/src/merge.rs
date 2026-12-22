@@ -21,8 +21,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
 use crate::compact::{account::{Accounted, Grants, Tally}, key::same_time_key, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
-pub(crate) use input_io::{PrimaryData, primary_data_budget};
-use input_io::{InputMetadata, InputSegment, RETAINED_INPUT_METADATA_BYTES, decoded_bound, open_metadata};
+pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
+use input_io::{InputMetadata, InputSegment, decoded_bound};
 use schema::{OutputSchema, merged_put_schema};
 
 #[derive(Clone, Debug)]
@@ -278,11 +278,13 @@ impl SegmentCompactor {
             };
             let data = PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
                 data_size, &self.memory, retained_data, cancellation, &self.monotonic).await?;
-            metadata.push(open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
-                metadata_size, &self.memory, retained_metadata, cancellation, None, &self.monotonic).await?);
+            let opened = open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
+                metadata_size, &self.memory, retained_metadata, cancellation, None, &self.monotonic).await?;
             let memory = Arc::clone(&self.memory);
             let token = cancellation.clone();
-            let data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await?;
+            let mut data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await?;
+            data.hold_to(&opened, &self.memory)?;
+            metadata.push(opened);
             inputs.push(InputSegment {
                 name: input.name(), key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
                 rows: input.recorded_rows(),

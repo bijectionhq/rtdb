@@ -8,8 +8,9 @@ use rtdb_format::{
     DataFormat, EventFile, detect_format,
     event::EventPositionLayout,
     event_file::sniff_reader_format,
-    ipc::{ArrowFile, inspect_file_reserved},
-    metadata::MetadataFile,
+    ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
+    metadata::{MetadataFile, OpenedPointDirectory},
+    page_directory::PageDirectory,
     parquet::ParquetEventFile,
     run_index::RunIndexRef,
     table_keys::TrieKey,
@@ -39,9 +40,24 @@ impl InputSegment {
     }
 }
 
-pub(super) struct InputMetadata {
+pub(crate) struct InputMetadata {
     pub(super) file: MetadataFile,
+    /// The published directory of the input's Arrow data file, with its decoder. A Parquet file has none.
+    pages: Option<(Arc<PageDirectory>, Arc<PageDecoder>)>,
     pub(super) _reservation: Arc<MemoryReservation>,
+}
+
+impl InputMetadata {
+    fn new(
+        file: MetadataFile, point: Option<OpenedPointDirectory>, reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let pages = match point {
+            Some(point) => Some((Arc::clone(&point.directory.pages), Arc::clone(&point.directory.decoder))),
+            None => file.page_directory(|bytes| memory.reserve(bytes))?
+                .map(|(directory, decoder)| (Arc::new(directory), Arc::new(decoder))),
+        };
+        Ok(Self { file, pages, _reservation: reservation })
+    }
 }
 
 struct InputBytes(RetainedBytes);
@@ -59,7 +75,7 @@ impl AsRef<[u8]> for LentWindow {
     fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
-pub(super) const RETAINED_INPUT_METADATA_BYTES: usize = 1024 * 1024;
+pub(crate) const RETAINED_INPUT_METADATA_BYTES: usize = 1024 * 1024;
 
 pub(super) fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
@@ -69,7 +85,7 @@ pub(super) fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
     }
 }
 
-pub(super) async fn open_metadata(
+pub(crate) async fn open_metadata(
     shared: &Arc<UnitStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     publication: Option<(RunIndexRef, u64)>, runtime: &Arc<dyn Monotonic>,
@@ -91,7 +107,7 @@ pub(super) async fn open_metadata(
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     let buffer = Bytes::from_owner(InputBytes(bytes)).into();
                     let file = ArrowFile::from_inspected_buffer(buffer, None, layout)?;
-                    return Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation });
+                    return InputMetadata::new(MetadataFile::read_file(file)?, None, reservation, memory);
                 }
                 Some(layout)
             }
@@ -109,7 +125,7 @@ pub(super) async fn open_metadata(
             let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
             let reservation = memory.reserve(layout.full_allocation_bound()?)?;
             let file = ranged.open(layout)?;
-            Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation })
+            InputMetadata::new(MetadataFile::read_file(file)?, None, reservation, &memory)
         }).await;
     } else {
         (download_spill(store, memory, key, spill, size, cancellation).await?, None)
@@ -125,19 +141,33 @@ pub(super) async fn open_metadata(
     };
     let reservation = memory.reserve(layout.full_allocation_bound()?)?;
     let file = ArrowFile::from_inspected_reader(file, None, layout)?;
-    Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation })
+    InputMetadata::new(MetadataFile::read_file(file)?, None, reservation, memory)
 }
 
 fn open_run_metadata(
     reader: impl Read + Seek + Send + 'static, memory: &Arc<MemoryBudget>, publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
     let opened = MetadataFile::read_reserved(reader, publication.as_ref().map(|(index, length)| (index, *length)), memory)?;
-    Ok(InputMetadata { file: opened.file, _reservation: opened.reservation })
+    InputMetadata::new(opened.file, opened.point, opened.reservation, memory)
 }
 
 pub(crate) struct PrimaryReader {
     pub(crate) reader: EventFile,
     pub(super) _opening: Arc<MemoryReservation>,
+}
+
+impl PrimaryReader {
+    /// Holds each page of an Arrow input to the digest its published directory records, and refuses an input without one.
+    /// What is rewritten from the pages gets digests of its own, so a changed page must stop here.
+    ///
+    /// A Parquet input has no directory. One read whole was held to its object's digest, and one read in ranges rests on
+    /// each sealed page opening only under its object's name, its place in it and its key.
+    pub(crate) fn hold_to(&mut self, metadata: &InputMetadata, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let EventFile::Arrow(file) = &mut self.reader else { return Ok(()) };
+        let (directory, footer) = metadata.pages.as_ref()
+            .ok_or_else(|| crate::invalid("An Arrow input's metadata records no page directory"))?;
+        file.hold_to(directory, footer, memory)
+    }
 }
 
 pub(crate) enum PrimaryData {

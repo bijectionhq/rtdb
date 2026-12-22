@@ -9,6 +9,9 @@ pub mod position_bytes;
 #[path = "../../../rust/crates/format/src/batch/legs.rs"]
 pub mod legs;
 
+#[path = "../../../rust/crates/format/src/frame_step.rs"]
+pub mod frame_step;
+
 mod laws;
 
 fn main() {}

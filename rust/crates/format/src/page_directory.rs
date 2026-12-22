@@ -14,6 +14,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_columnar::frame_digest::{FRAME_D
 use crate::{
     batch::EventBatch,
     event::{StoredEvent, StoredOperation, written_basis},
+    frame_step::frame_is,
     ipc::PageDecoder,
     zone_map::{
         CompiledLabelLattice, CompiledZoneMapQuery, IndexedPage, IndexedZoneMaps, PAGE_ZONE_MAP_LEN, PageDirectoryZoneMaps, PageZoneMap,
@@ -785,11 +786,10 @@ impl PageDirectory {
     }
 
     pub fn verify(&self, page: usize, bytes: &[u8]) -> Result<()> {
-        if self.digest(page)? != frame_digest([bytes]) {
-            return Err(Anomaly::from_code(crate::errors::FRAME_DIGEST, "Arrow frame differs from its published digest"));
-        }
-        Ok(())
+        verify_frame(&self.digests, page, bytes)
     }
+
+    pub(crate) fn digests(&self) -> &[[u8; DIGEST_LEN]] { &self.digests }
 
     pub fn serialization_bound(&self) -> Result<usize> {
         self.encoded_len()?.checked_mul(8)
@@ -797,6 +797,15 @@ impl PageDirectory {
     }
 
     pub fn reservation(&self) -> &Arc<MemoryReservation> { &self.charge }
+}
+
+/// Refuses the bytes of `page` unless `published` records their digest there.
+pub(crate) fn verify_frame(published: &[[u8; DIGEST_LEN]], page: usize, bytes: &[u8]) -> Result<()> {
+    if page >= published.len() { return Err(invalid("Page is outside the published directory")); }
+    if !frame_is(published, page, &frame_digest([bytes])) {
+        return Err(Anomaly::from_code(crate::errors::FRAME_DIGEST, "Arrow frame differs from its published digest"));
+    }
+    Ok(())
 }
 
 fn footer_layout(trailer_start: u64, trailer: [u8; 10]) -> Result<(u64, usize)> {
@@ -861,6 +870,34 @@ mod tests {
         directory.verify(1, &data[frame.clone()]).unwrap();
         data[frame.end - 1] ^= 1;
         assert_eq!(directory.verify(1, &data[frame]).unwrap_err().code.name, "rtdb.format/frame-digest");
+    }
+
+    #[test]
+    fn a_file_held_to_its_directory_reads_no_changed_page_and_no_other_layout() {
+        let page = |value| RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![value])) as arrow_array::ArrayRef)]).unwrap();
+        let (first, second) = (page(17), page(18));
+        let mut data = write_file(&first.schema(), &[first.clone(), second.clone()]).unwrap();
+        let memory = MemoryBudget::new(1 << 24);
+        let captured = PageDirectory::capture_bytes(&data, &memory).unwrap();
+        let (directory, published) = PageDirectory::decode(&captured.encode().unwrap(), |bound| memory.reserve(bound)).unwrap();
+        let open = |data: &[u8]| crate::ipc::ArrowFile::open(data.into(), None).unwrap();
+
+        let mut file = open(&data);
+        file.hold_to(&directory, &published, &memory).unwrap();
+        assert_eq!(file.read_page(0).unwrap(), first);
+        assert_eq!(file.read_page(1).unwrap(), second);
+
+        let end = published.page_range(1).unwrap().end as usize;
+        let changed = data[..end].iter().rposition(|byte| *byte == 18).unwrap();
+        data[changed] = 19;
+        assert_eq!(open(&data).read_page(1).unwrap(), page(19), "without the directory the changed page reads as any other");
+        let mut file = open(&data);
+        file.hold_to(&directory, &published, &memory).unwrap();
+        assert_eq!(file.read_page(0).unwrap(), first);
+        assert_eq!(file.read_page(1).unwrap_err().code.name, "rtdb.format/frame-digest");
+
+        let shorter = write_file(&first.schema(), &[first]).unwrap();
+        assert_eq!(open(&shorter).hold_to(&directory, &published, &memory).unwrap_err().code.name, crate::errors::PAGE_DIRECTORY.name);
     }
 
     #[test]

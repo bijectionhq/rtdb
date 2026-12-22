@@ -1,13 +1,16 @@
 {
-  "summary": "The event columns of a data page read back as they were written: each row's operation from its union tag, each put's own document from its offset, and each position from its sixteen bytes.",
+  "summary": "The event columns of a data page read back as they were written: each row's operation from its union tag, each put's own document from its offset, and each position from its sixteen bytes. A page is taken only under the digest its directory records for it.",
   "caller_sources": [
     "rust/crates/format/src/batch.rs",
+    "rust/crates/format/src/page_directory.rs",
+    "rust/crates/format/src/ipc/read.rs",
     "rust/crates/value/src/time.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::frame_step::frame_is": "rust/crates/format/src/frame_step.rs",
     "proof::legs::leg": "rust/crates/format/src/batch/legs.rs",
     "proof::legs::Legs::new": "rust/crates/format/src/batch/legs.rs",
     "proof::legs::Legs::place": "rust/crates/format/src/batch/legs.rs",
@@ -20,6 +23,40 @@
     "proof::laws::a_position_reads_back": "verification/verus/event_page/laws.rs"
   },
   "controls": {
+    "a_changed_page_is_admitted": {
+      "defect": "A digest that differs from the published one is taken for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/frame_step.rs",
+          "find": "        if held[at] != read[at] { return false; }",
+          "replace": "        if held[at] != read[at] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/frame_step.rs",
+          "function": "frame_is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_byte_of_a_digest_is_not_compared": {
+      "defect": "A byte is passed over without a comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/frame_step.rs",
+          "find": "        if held[at] != read[at] { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/frame_step.rs",
+          "function": "frame_is",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "a_redacted_row_reads_as_a_put": {
       "defect": "A page without puts reads its redacted rows as puts.",
       "mutate": [

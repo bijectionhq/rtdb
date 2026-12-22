@@ -284,7 +284,8 @@ pub struct PageReader {
     storage: Arc<BufferPool>,
     key: ObjectKey,
     published_size: Option<u64>,
-    published_digest: Option<[u8; 32]>,
+    /// What the descriptor records of the object as it is stored. Never set for a page view, which no stored digest covers.
+    published: Option<rtdb_blob::ExpectedObject>,
     known_format: Option<rtdb_format::DataFormat>,
     opened: Option<OpenedLayout>,
     parquet: Option<OpenedParquet>,
@@ -465,19 +466,21 @@ impl PageReader {
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
         let known_format = rtdb_format::DataFormat::from_key(key.as_str());
-        Self { storage: Arc::clone(storage), key, published_size: None, published_digest: None, known_format, opened: None, parquet: None }
+        Self { storage: Arc::clone(storage), key, published_size: None, published: None, known_format, opened: None, parquet: None }
     }
 
     pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
         let mut reader = Self::new(storage, trie.data_key());
         reader.known_format = trie.data_format.or(reader.known_format);
-        reader.published_digest = trie.data.expected.as_ref().map(|object| object.sha256);
+        reader.published = trie.data_object();
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
         if reader.known_format.is_none() && (trie.key.level() == 0 || trie.run_index.is_some()) {
             reader.known_format = Some(rtdb_format::DataFormat::ArrowIpc);
         }
         Ok(reader)
     }
+
+    fn published_digest(&self) -> Option<[u8; 32]> { self.published.map(|object| object.sha256) }
 
     /// Detects whether this persisted data file is Arrow IPC or Apache Parquet.
     /// Already-opened Arrow directories, L0/warm Arrow tries, and explicit `.arrow`/`.parquet` keys
@@ -556,13 +559,20 @@ impl PageReader {
 
     /// Opens this persisted data file through [`BufferPool`] as a unified [`rtdb_format::EventFile`]
     /// (Arrow IPC or Apache Parquet) under `memory`.
+    ///
+    /// The whole object is read here, so it is held to the digest its descriptor records. A Parquet file has no page
+    /// directory, and this is the check its pages rest on.
     pub async fn open_event_file(
         &self,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(rtdb_format::EventFile, Arc<MemoryReservation>)> {
-        let lease = match self.published_size {
-            Some(length) => self.storage.scan_known_range(&self.key, length, 0..length, memory).await?,
-            None => self.storage.get_or(&self.key, memory).await?,
+        let lease = match (self.published_size, &self.published) {
+            (Some(length), Some(expected)) => {
+                let size = usize::try_from(length).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
+                self.storage.get_sealed_exact_or(&self.key, expected, size, memory).await?
+            }
+            (Some(length), None) => self.storage.scan_known_range(&self.key, length, 0..length, memory).await?,
+            (None, _) => self.storage.get_or(&self.key, memory).await?,
         };
         let format = rtdb_format::detect_format(lease.as_slice()).ok_or_else(unrecognized_magic)?;
         match format {
@@ -720,12 +730,12 @@ impl PageReader {
         if let Some(bytes) = &wire { layout.verify_page(page, bytes)?; }
         // The small fingerprint selects a candidate only. Bind the complete projection,
         // published object and page commitment before considering it a hit.
-        let reusable = digest.is_some() && self.published_digest.is_some();
+        let reusable = digest.is_some() && self.published_digest().is_some();
         if reusable && let Some(cached) = self.storage.budget().get_decoded::<ResidentPage>(
             &self.key, page, fp, |cached| {
                 cached.lease.admits(&self.storage, &self.key)
                     && cached.projection == identity && cached.digest == digest
-                    && cached.object == self.published_digest
+                    && cached.object == self.published_digest()
             },
         ) {
             self.storage.record_decoded_hit();
@@ -773,7 +783,7 @@ impl PageReader {
             lease.publish(&self.storage, &self.key, || {
                 let resident = Arc::new(ResidentPage {
                     entry: Arc::clone(&entry), lease: lease.clone(), projection: identity,
-                    object: self.published_digest, digest, bound: base,
+                    object: self.published_digest(), digest, bound: base,
                 });
                 self.storage.budget().insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
             });
@@ -1067,7 +1077,7 @@ async fn visit_trie_events_as(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     trie: &CatalogTrie, projection: DataProjection<'_>, mut visit: impl FnMut(&EventBatch) -> Result<()>,
 ) -> Result<()> {
-    let mut file = PageReader::new(storage, trie.data_key());
+    let file = PageReader::for_trie(storage, trie)?;
     if file.is_parquet_data(memory).await? {
         let (mut event_file, _opening) = file.open_event_file(memory).await?;
         for page in 0..event_file.page_count() {
@@ -1087,6 +1097,8 @@ async fn visit_trie_events_as(
         }
         return Ok(());
     }
+    let metadata = read_metadata(storage, trie.metadata_key(), Some(trie), memory).await?;
+    let mut file = file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
     let pages = file.open(memory).await?.layout.decoder.page_count();
     visit_opened_pages_prefetched(
         &file,
@@ -1509,6 +1521,20 @@ pub async fn route_pages(
     Ok(RoutedPages { membership, file, pages, branch_depth, indexed: root.is_some(), _compact: compact, _full: full })
 }
 
+/// `file`, the Arrow data file of `trie`, opened for an erase to read every page of.
+///
+/// Its pages are held to the digests its metadata records, as every read of the file holds them. An erase must also reach
+/// a file whose metadata key is punctured. That file is read by its own footer, and what its pages rest on then is that
+/// each opens only under its object's name, its place in it and its key.
+async fn every_page_of(file: PageReader, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<PageReader> {
+    let metadata = read_metadata(&file.storage, trie.metadata_key(), Some(trie), memory).await;
+    match metadata {
+        Ok(metadata) => file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory),
+        Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(file),
+        Err(error) => Err(error),
+    }
+}
+
 /// What reading one persisted trie's data pages for an erase's subjects found, page by page (IDEAL §6.2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ErasedPages {
@@ -1522,8 +1548,8 @@ pub struct ErasedPages {
 
 /// The pages of one persisted trie's data object holding a version of one of `iids` ordered at or below `t_e` and the
 /// ordinal `iids` gives its erase there. With `routed`, only the pages its page index routes a subject to are read, or
-/// every page of a trie without one; without, every page is read from the data file's footer alone, its metadata object
-/// unread, so a file whose metadata no longer opens is still read. A page that does not open because its key is punctured is counted, not
+/// every page of a trie without one; without, every page is read. A file whose metadata no longer opens is still read
+/// ([`every_page_of`]). A page that does not open because its key is punctured is counted, not
 /// read; a data file whose footer does not open holds no page that opens.
 #[doc(hidden)]
 pub async fn erased_pages_of(
@@ -1558,11 +1584,11 @@ pub async fn erased_pages_of(
             }
             // spec/erasure.allium: if punctured routing metadata prevents an audit from routing
             // the file, read its exact data pages using the footer instead of aborting the pass.
-            Err(error) if unreadable(&error) => (PageReader::for_trie(storage, trie)?, None),
+            Err(error) if unreadable(&error) => (every_page_of(reader, trie, memory).await?, None),
             Err(error) => return Err(error),
         }
     } else {
-        (PageReader::for_trie(storage, trie)?, None)
+        (every_page_of(reader, trie, memory).await?, None)
     };
     let mut cold = if parquet {
         match file.open_event_file(memory).await {
@@ -1637,7 +1663,8 @@ impl HeldVersions {
 }
 
 /// The exact held puts of this physical file that carry a closed hold or generation attachment.
-/// Reads through the chosen data view without relying on its metadata key.
+/// Reads through the chosen data view, also where its metadata key is punctured ([`every_page_of`]). A page is
+/// skipped by its zone map, which a merge builds from the same `erasure_units_of` that selects a version here.
 #[doc(hidden)]
 pub async fn held_versions_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
@@ -1662,6 +1689,7 @@ pub async fn held_versions_of(
             Err(error) => return Err(error),
         }
     } else {
+        file = every_page_of(file, trie, memory).await?;
         None
     };
     let count = if let Some((events, _)) = &cold {
@@ -1986,7 +2014,7 @@ impl KeyedTrie {
                         && cached.object_digest == digest
                         && cached.length == length
                         && cached.data_key == file.key
-                        && cached.data_digest == file.published_digest
+                        && cached.data_digest == file.published_digest()
                         && file.known_format.is_none_or(|format| format == cached.data_format)
                 },
             ) {
@@ -2058,7 +2086,7 @@ impl KeyedTrie {
                             let resident = Arc::new(ResidentKeyedMetadata {
                                 data_format,
                                 data_key: file.key.clone(),
-                                data_digest: file.published_digest,
+                                data_digest: file.published_digest(),
                                 file: Arc::clone(&file_meta),
                                 point: point_dir.as_ref().map(Arc::clone),
                                 pages: Arc::clone(&pages),
@@ -3591,6 +3619,18 @@ pub(in crate::persisted) mod audit_sink_tests {
             assert_eq!(pool.budget().misses(), misses);
             assert_eq!(pool.budget().decoded_cache_stats().hits, hits + 1);
         }
+    }
+
+    #[tokio::test]
+    async fn a_parquet_file_that_is_not_the_published_one_is_refused() {
+        let (pool, memory, mut descriptor) = sealed_parquet_fixture().await;
+        descriptor.data.as_mut().unwrap().sha256 = Some(vec![7; 32]);
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        assert!(PageReader::for_trie(&pool, &trie).unwrap().open_event_file(&memory).await.is_err());
+        let slug = TableSlug::recorded("public$cold").unwrap();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let visited = visit_full_trie_events(&pool, &memory, &cancel, &slug, &trie, |_| panic!("a page of it was read")).await;
+        assert!(visited.is_err());
     }
 
     #[tokio::test]

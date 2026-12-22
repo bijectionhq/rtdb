@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_catalog::proto::publication;
-use rtdb_maintenance::page_values::{blooming_blocks, patch_block_slots, patch_metadata};
+use rtdb_maintenance::page_values::{patch_basis, patch_block_slots, patch_metadata};
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
@@ -252,10 +252,11 @@ impl<'a> Patcher<'a> {
         let _metadata_input = memory.reserve(allocation.retained_bytes)?;
         let metadata_bytes = {
             let _scratch = memory.reserve(allocation.scratch_bytes)?;
-            store.read_object(site.metadata, ObjectRead::Whole).await?
+            store.read_object(site.metadata, published_read(site.trie.metadata_object().as_ref())).await?
         };
         if metadata_bytes.len() as u64 != metadata_length { return Err(corrupt("Metadata length differs from the patch view")); }
-        let blooming = blooming_blocks(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)?;
+        let basis = patch_basis(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)?;
+        let blooming = &basis.blooming;
         let mut pages = Vec::new();
         let mut data = None;
         let mut next_overlay = site.overlay.clone();
@@ -270,7 +271,7 @@ impl<'a> Patcher<'a> {
             let _input = memory.reserve(allocation.retained_bytes)?;
             let bytes = {
                 let _scratch = memory.reserve(allocation.scratch_bytes)?;
-                store.read_object(site.view, ObjectRead::Whole).await?
+                store.read_object(site.view, published_read(site.trie.data_object().as_ref())).await?
             };
             let mut reader = ParquetEventFile::from_bytes(bytes)?;
             let mut changed = BTreeMap::new();
@@ -302,7 +303,7 @@ impl<'a> Patcher<'a> {
             });
             rtdb_maintenance::page_values::rewrite_parquet_metadata(metadata_bytes, &changed, memory)?
         } else {
-            let decoder = footer_decoder(store, site.view, length).await?;
+            let (directory, decoder) = basis.pages(length)?;
             let starts: BTreeMap<u64, u32> = (0..site.header.page_count())
                 .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect();
             let mut blocks = BTreeMap::new();
@@ -322,6 +323,8 @@ impl<'a> Patcher<'a> {
                     continue;
                 }
                 let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
+                // The patch gives the block a new digest, so only the published bytes may enter it.
+                directory.verify(block, &bytes)?;
                 // A whole subject's versions become erase slots, and each version an erase by unit named a tombstone.
                 let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
                     subjects.slot(site.table, iid, system_from, version, ordinal)
@@ -421,15 +424,9 @@ impl<'a> Patcher<'a> {
     }
 }
 
-/// The page decoder of the Arrow file `key` names, `length` bytes long, read from its footer.
-async fn footer_decoder(store: &UnitStore, key: &ObjectKey, length: u64) -> Result<rtdb_format::ipc::PageDecoder> {
-    const TRAILER: u64 = 10;
-    let end = length.checked_sub(TRAILER).ok_or_else(|| corrupt(format!("{key} is too short to be an Arrow file")))?;
-    let trailer = store.read_object(key, ObjectRead::Range(end..length)).await?;
-    let footer_length = i32::from_le_bytes(trailer.get(..4).and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| corrupt("a short Arrow trailer"))?);
-    let start = end.checked_sub(u64::try_from(footer_length).map_err(corrupt)?).ok_or_else(|| corrupt(format!("{key}'s footer outruns it")))?;
-    let footer = store.read_object(key, ObjectRead::Range(start..end)).await?;
-    rtdb_format::ipc::PageDecoder::from_footer(&footer, start, None)
+/// Reads a whole object as its descriptor records it. A page view has no digest of its own.
+fn published_read(expected: Option<&ExpectedObject>) -> ObjectRead<'_> {
+    expected.map_or(ObjectRead::Whole, ObjectRead::Sealed)
 }
 
 #[cfg(test)]

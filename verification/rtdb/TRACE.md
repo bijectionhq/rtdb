@@ -2334,7 +2334,7 @@ Bijection's `A-rtdb` stands for the running program realizing the modelled run, 
 | Which row an instant shows | `Timeline::take` | Verus `visible_slices` | The versions arrive newest first. |
 | A receipt by key | `selection::select`, `selected_receipt`, `recorded` | Verus `receipt_visibility` | The receipt's stored key names its row. The history is the key's whole one, since a receipt holds over all valid time. |
 | An index page | `ordered_merge`, `page` | Verus `ordered_selection` | The index holds an entry for each visible slice. Hydration is one function of the cut and the candidate. |
-| Bytes to rows | `PageDirectory::verify`, `legs::leg`, `Legs::place`, `position_bytes` | Lean `read_is_written_or_refused`, `a_page_reads_its_values`, Verus `event_page`, `value_columns` | Arrow's file decoder returns the cells RTDB's own writer encoded (`Keeps`). See below. |
+| Bytes to rows | `PageDirectory::verify` over `frame_is`, `legs::leg`, `Legs::place`, `position_bytes` | Lean `read_is_written_or_refused`, `a_page_reads_its_values`, Verus `event_page`, `value_columns` | Arrow's file decoder returns the cells RTDB's own writer encoded (`Keeps`). See below. |
 
 A page read through its file's directory is decoded only when the digest of its bytes is the published one, so the digest settles which bytes are decoded and X-1 is all that takes.
 The codec then owes one thing, that it reads back what the writer encoded, and nothing about any other bytes.
@@ -2361,7 +2361,24 @@ Run time catches part of this.
 The decoder refuses a buffer outside its body, buffers too short for their array, a null count that differs from its bitmap, list offsets that fall or leave their child, a union tag with no leg, a union offset past its leg, run ends that do not rise, and text that is not UTF-8.
 `read_selected` refuses a row past its array and an array of another type than its field's at every level.
 A wrong value of the right shape is not caught, so that part of `Keeps` rests on the tests that write and read pages.
-Two reads have no digest: a file opened without its published directory (`PageReader::open_layout`) and a Parquet file. Their bytes are the store's word (X-2), and a sealed object also authenticates them.
+Every reader of a primary file opens it with its published directory, or refuses it:
+
+| Reader | What holds an Arrow page | What holds a Parquet file |
+| --- | --- | --- |
+| Point, range and ordered reads | `with_metadata` | `open_event_file` reads the whole object under its descriptor's digest |
+| Feed resume and entity histories (`visit_full_trie_events`) | `with_metadata` | the same |
+| An erase's audit and its search for held copies (`every_page_of`) | `with_metadata`, unless the metadata key is punctured | the same |
+| The erase patch (`patch_file`) | `PatchBasis::pages`, before the block gets a new digest | `ObjectRead::Sealed` |
+| A merge and a derived build (`PrimaryReader::hold_to`) | `ArrowFile::hold_to`, before the output gets digests of its own | `ObjectRead::Sealed` for an input that fits in memory |
+
+Three reads have no digest of their own:
+
+- an Arrow file whose metadata key is punctured, which only an erase reads, by its own footer;
+- a Parquet input of a merge that is read in ranges or downloaded;
+- a metadata object of a merge or a derived build that is too large to keep in memory.
+
+Their bytes are the store's word (X-2). A sealed page also opens only under its object's name, its place in the object and its key, so bytes from elsewhere do not open.
+`visit_trie_iids` and `trie_row_count_up_to` of `rtdb-query` open a file by its footer too. Only tests call them.
 
 `pages_cover_the_range` composes pages at one cut, given ranges that cover the read's.
 Verus `some_page_delivers_each_slice` and `no_two_pages_deliver_a_slice` give the cover for a primary page, and `every_chain_of_pages_is_one_read` for an ordered one.

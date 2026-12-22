@@ -18,7 +18,7 @@ use {
     rtdb_columnar::frame_digest::frame_digest,
 };
 
-use rtdb_format::{event::{DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, run_index::RunIndexRef};
+use rtdb_format::{event::{DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, page_directory::PageDirectory, run_index::RunIndexRef};
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_PATCH, message.to_string())
@@ -172,9 +172,25 @@ pub fn patch_block_slots(
     Ok(Some(PatchedBlock { block, bytes, metadata_length, body_length, schema, leaf: redaction.leaf, digest }))
 }
 
-/// The blocks whose leaves in `bytes`, a trie's metadata published with `run_index`, carry blooms beyond `_iid`'s: a
-/// leaf rebuilt in the place of one of them carries them too.
-pub fn blooming_blocks(bytes: Bytes, run_index: Option<&RunIndexRef>, memory: &Arc<MemoryBudget>) -> Result<std::collections::BTreeSet<usize>> {
+/// What a patch takes from the metadata of the file it patches.
+pub struct PatchBasis {
+    /// The blocks whose leaves carry blooms beyond `_iid`'s: a leaf rebuilt in the place of one of them carries them too.
+    pub blooming: std::collections::BTreeSet<usize>,
+    pages: Option<(Arc<PageDirectory>, Arc<PageDecoder>)>,
+}
+
+impl PatchBasis {
+    /// The published directory of the Arrow data file, `length` bytes long, and its decoder. A block is re-encoded only
+    /// from bytes this directory verifies, since the patch gives it a new digest.
+    pub fn pages(&self, length: u64) -> Result<(Arc<PageDirectory>, Arc<PageDecoder>)> {
+        let (directory, decoder) = self.pages.as_ref().ok_or_else(|| invalid("A patched file's metadata records no page directory"))?;
+        if directory.file_size() != length { return Err(invalid("A patched file differs in length from its page directory")); }
+        Ok((Arc::clone(directory), Arc::clone(decoder)))
+    }
+}
+
+/// Reads `bytes`, a trie's metadata published with `run_index`, for a patch of its data file.
+pub fn patch_basis(bytes: Bytes, run_index: Option<&RunIndexRef>, memory: &Arc<MemoryBudget>) -> Result<PatchBasis> {
     let length = u64::try_from(bytes.len()).map_err(invalid)?;
     let opened = MetadataFile::read_reserved(Cursor::new(bytes), run_index.map(|index| (index, length)), memory)?;
     let mut blooming = std::collections::BTreeSet::new();
@@ -185,7 +201,12 @@ pub fn blooming_blocks(bytes: Bytes, run_index: Option<&RunIndexRef>, memory: &A
             blooming.insert(*data_page_index);
         }
     }
-    Ok(blooming)
+    let pages = match &opened.point {
+        Some(point) => Some((Arc::clone(&point.directory.pages), Arc::clone(&point.directory.decoder))),
+        None => opened.file.page_directory(|bytes| memory.reserve(bytes))?
+            .map(|(directory, decoder)| (Arc::new(directory), Arc::new(decoder))),
+    };
+    Ok(PatchBasis { blooming, pages })
 }
 
 /// A trie's metadata rebuilt over its patched blocks, in the form it was stored in: its run index where it had one.
@@ -465,6 +486,14 @@ mod tests {
         let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap().unwrap();
         let blocks = BTreeMap::from([(1, (patched.leaf.clone(), patched.digest))]);
 
+        let basis = patch_basis(original.write().unwrap().into(), None, &memory).unwrap();
+        let (published, footer) = basis.pages(file.len() as u64).unwrap();
+        let mut taken = block(&footer, &file, 1);
+        published.verify(1, &taken).unwrap();
+        *taken.last_mut().unwrap() ^= 1;
+        assert_eq!(published.verify(1, &taken).unwrap_err().code.name, "rtdb.format/frame-digest");
+        assert!(basis.pages(file.len() as u64 + 1).is_err());
+        assert!(patch_basis(metadata_of(&pages).write().unwrap().into(), None, &memory).unwrap().pages(file.len() as u64).is_err());
         let rebuilt = patch_metadata(original.write().unwrap().into(), None, &blocks, &memory).unwrap();
         assert!(rebuilt.run_index.is_none());
         let read = MetadataFile::read_reader(Cursor::new(rebuilt.bytes)).unwrap();

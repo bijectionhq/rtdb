@@ -850,6 +850,8 @@ invariant ReplacedRegionIsOutstanding {
 -- The content audit checks exact versions independently of the planning filter.
 -- The planner and audit share exact inspection for their selected physical file view and source-scoped subjects.
 -- If punctured routing metadata prevents an audit from routing the file, the audit reads its exact data pages using the footer.
+-- Where the metadata opens, the audit, the search for held copies and the patch hold every page to its published digest.
+-- A patch refuses a page that differs from its published digest, since the patch would give the changed page a digest of its own.
 -- Erase and tombstone slots keep the original physical IIDs and page row counts.
 -- A metadata overlay verifies and preserves the original exact IID blocks under its new seal, replaces the changed page digests and drops prior column sketches.
 -- A legacy overlay without exact membership cannot acquire a partial index from patched pages.
