@@ -83,6 +83,23 @@ pub fn maintained_targets(
     Ok(result)
 }
 
+/// The text projections of `table` that `next` maintains at `time` and `previous`, the definition it replaces, did not: the
+/// statistics held of one stopped at some earlier write ([`crate::history::DbHead::begin_text_statistics`]). A declaration
+/// that does not decode maintains nothing.
+pub fn begun_text_sections(
+    previous: Option<&crate::meta::BranchTable>, next: &crate::meta::BranchTable, time: i64,
+) -> BTreeSet<SectionKey> {
+    let sections = |definition: &crate::meta::BranchTable| definition.maintained_sql_indexes(time)
+        .filter(|declaration| !definition.dropped && declaration.kind == SEARCH_KIND)
+        .flat_map(|declaration| targets(declaration, definition.generation).unwrap_or_default())
+        .map(|target| target.key).collect::<BTreeSet<_>>();
+    let mut begun = sections(next);
+    if !begun.is_empty() && let Some(previous) = previous {
+        for key in sections(previous) { begun.remove(&key); }
+    }
+    begun
+}
+
 struct SqlImage<'a> {
     event: &'a StoredEvent,
     cells: &'a rtdb_value::ordered::StructFields<Value>,

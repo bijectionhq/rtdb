@@ -30,6 +30,21 @@ struct EraseSelection {
     exact: BTreeSet<VersionId>,
 }
 
+/// The sources [`plan`] retires whose statistics the write still holds at `meta`, its own head. A write that begins to
+/// maintain a projection forgot what was held of it, so nothing of it is left to correct and its next write seeds it from
+/// the rows the erase left.
+pub(crate) fn plan_held(
+    base: &HeadState, meta: &rtdb_fold_persisted::history::DbHead, write: &StagedWrite, effects: &[Effect],
+) -> Result<TextEraseSources> {
+    let mut planned = plan(base, write, effects)?;
+    retain_held(meta, &mut planned);
+    Ok(planned)
+}
+
+pub(crate) fn retain_held(meta: &rtdb_fold_persisted::history::DbHead, planned: &mut TextEraseSources) {
+    planned.retain(|(key, place), _| meta.text_epochs(key, place).is_some() || meta.holds_text_partials(key, place));
+}
+
 pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) -> Result<TextEraseSources> {
     let snapshot = base.snapshot();
     let whole = write.erases()?.into_iter().map(|(table, iid, ordinal)| {

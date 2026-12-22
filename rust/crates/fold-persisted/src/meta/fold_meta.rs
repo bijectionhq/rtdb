@@ -509,9 +509,7 @@ impl DbHead {
     /// A refusal leaves `self` as it was, including a full map's `Busy`.
     pub fn define(&self, table: TableRef, definition: BranchTable, floor: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        let index = next.index_mut();
-        let (head, per_table) = (index.cut, index.limits.definitions_per_table);
-        index.definitions.define(table, definition, head, floor, per_table)?;
+        next.index_mut().fold_table_definition(table, definition, floor)?;
         next.require_limits()?;
         Ok(next)
     }

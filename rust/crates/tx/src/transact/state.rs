@@ -1760,12 +1760,15 @@ impl TransactState {
         let mut definitions = derive::registry_definitions(
             reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
         )?;
+        let mut replaced = BTreeMap::new();
         for effect in &tx.effects {
             if let Effect::Put { table, cells, .. } = effect
                 && table == &registry
             {
                 let defined = crate::typed::cells::decode_definition(cells)?;
-                definitions.insert(defined.def.table.clone(), defined);
+                let name = defined.def.table.clone();
+                let previous = definitions.insert(name.clone(), defined);
+                replaced.entry(name).or_insert(previous);
             }
         }
         let mut keys = BTreeSet::new();
@@ -1787,13 +1790,18 @@ impl TransactState {
             let visibility = rtdb_value::labels::Visibility::builtin(table)
                 .or_else(|| definition.and_then(|definition| definition.visibility.as_ref()))
                 .map(|visibility| visibility.column.as_str());
+            // The record itself forgets what is held of a projection it begins to maintain, so its rows seed it here.
+            let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
+                derive::begun_text_sections(previous.as_ref(), defined, generation, tx.receipt.system_time.0)
+            });
             if index_targets(defined, generation, tx.receipt.system_time.0).any(|target| {
                 matches!(target.projection.kind, Kind::Text { .. })
                     && !text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place))
                     && (needs_legacy_typed_erase(tx, effect)
                         || (!tx.text_writes().is_some_and(|updates| updates.covers(&target.key, &place))
                             && !text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place))
-                            && self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none()))
+                            && (begun.contains(&target.key)
+                                || self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none())))
             }) {
                 let (lo, hi) = derive::epoch_place_range(&place);
                 keys.insert(ReadKey::Range { table: table.clone(), lo, hi });

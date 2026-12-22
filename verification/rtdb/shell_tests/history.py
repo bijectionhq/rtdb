@@ -2589,9 +2589,9 @@ class HistoryShellTests(ShellCase):
         )
 
     def test_fold_meta_cannot_return_a_witnessed_head_on_refusal(self):
-        define = "a definition folds only into the definitions register at the head's cut and returns only the successful checked clone"
+        define = "a definition folds at the head's cut through the one fold of a definition and returns only the successful checked clone"
         body = (
-            "        index.definitions.define(table, definition, head, floor, per_table)?;\n"
+            "        next.index_mut().fold_table_definition(table, definition, floor)?;\n"
             "        next.require_limits()?;\n"
             "        Ok(next)\n"
             "    }"
@@ -2599,7 +2599,12 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "fold-meta", define,
             body, (body.replace("next.require_limits()?;", "if next.require_limits().is_err() { return Ok(next); }"),
-                   body.replace("head, floor, per_table)?;", "head, Timestamp::MIN, per_table)?;")),
+                   body.replace("definition, floor)?;", "definition, Timestamp::MIN)?;")),
+        )
+        begun = "        for key in &begun { self.text_epochs.begin(key); }\n"
+        self.check_rejected_replacements(
+            "fold-meta", "a definition folds into the definitions register at the head's cut and forgets the statistics of each text projection it begins to maintain",
+            begun, ("", begun.replace("&begun", "begun.iter().take(1)")),
         )
         hold = "a hold folds only into retention and returns only the successful checked clone"
         retain = "next.index_mut().retention.apply_scoped(command, observed_at, floor, addresses)?;\n        next.require_limits()?;"

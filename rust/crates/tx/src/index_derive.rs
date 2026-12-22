@@ -27,13 +27,14 @@ pub(crate) fn needs_epoch_rows(
     text_writes: Option<&TextWriteUpdates>,
 ) -> Result<bool> {
     let visibility = Visibility::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
+    let begun = sql::begun_text_sections(meta.table(table), definition, time);
     for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
             if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)
                 || (evidence.has_sources() && evidence.covers_place(table, place)))
             { continue; }
             if text_writes.is_some_and(|updates| updates.covers_sql(&target.key, place)) { continue; }
-            if meta.current_text_checkpoint(&target.key, place, visibility)
+            if begun.contains(&target.key) || meta.current_text_checkpoint(&target.key, place, visibility)
                 .is_none_or(|checkpoint| !checkpoint.due_partitions(time).is_empty())
             {
                 return Ok(true);

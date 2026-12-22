@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "a definition folds only into the definitions register at the head's cut and returns only the successful checked clone": "pub\\s+fn\\s+define\\(&self,\\s+table:\\s+TableRef,\\s+definition:\\s+BranchTable,\\s+floor:\\s+Timestamp\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*let\\s+index\\s+=\\s+next\\.index_mut\\(\\);\\s*let\\s+\\(head,\\s+per_table\\)\\s+=\\s+\\(index\\.cut,\\s+index\\.limits\\.definitions_per_table\\);\\s*index\\.definitions\\.define\\(table,\\s+definition,\\s+head,\\s+floor,\\s+per_table\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
+        "a definition folds at the head's cut through the one fold of a definition and returns only the successful checked clone": "pub\\s+fn\\s+define\\(&self,\\s+table:\\s+TableRef,\\s+definition:\\s+BranchTable,\\s+floor:\\s+Timestamp\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.index_mut\\(\\)\\.fold_table_definition\\(table,\\s+definition,\\s+floor\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
         "a hold folds only into retention and returns only the successful checked clone": "pub\\s+fn\\s+hold\\(\\s*&self,\\s+command:\\s+ScopedHoldCommand,\\s+observed_at:\\s+Timestamp,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+Option<&Addresses<'_>>,\\s*\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.index_mut\\(\\)\\.retention\\.apply_scoped\\(command,\\s+observed_at,\\s+floor,\\s+addresses\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}"
       }
     },
@@ -54,6 +54,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
+        "a definition folds into the definitions register at the head's cut and forgets the statistics of each text projection it begins to maintain": "let\\s+begun\\s+=\\s+crate::index::sql::begun_text_sections\\(self\\.table\\(&table\\),\\s+&definition,\\s+self\\.cut\\.system_time\\.0\\);\\s*self\\.definitions\\.define\\(table,\\s+definition,\\s+self\\.cut,\\s+floor,\\s+self\\.limits\\.definitions_per_table\\)\\?;\\s*for\\s+key\\s+in\\s+&begun\\s+\\{\\s*self\\.text_epochs\\.begin\\(key\\);\\s*\\}\\s*Ok\\(\\(\\)\\)",
         "a HistoryWindow section routes only to retention": "^ {12}IndexFamily::HistoryWindow\\(record\\)\\s+=>\\s+self\\.retention\\.set_window\\(record\\.micros\\)\\?,$",
         "a ForkPinned section routes only to lineage pins": "^ {12}IndexFamily::ForkPinned\\(record\\)\\s+=>\\s+\\{\\s+self\\.lineage\\.fork_pins\\.pin_fork\\(record\\.child\\.0,\\s+record\\.pin\\)\\?;\\s*\\}",
         "a ForkReleased section routes only to lineage pins": "^ {12}IndexFamily::ForkReleased\\(record\\)\\s+=>\\s+self\\.lineage\\.fork_pins\\.release_fork\\(&record\\.child\\.0\\),$",

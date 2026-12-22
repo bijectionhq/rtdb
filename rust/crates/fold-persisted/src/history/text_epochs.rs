@@ -253,6 +253,27 @@ impl TextEpochs {
         Ok(())
     }
 
+    /// Drops everything held of `key`, at every place.
+    ///
+    /// A record that begins to maintain a projection calls this. The same declaration may have been maintained before: an
+    /// index was dropped and declared again, or its stage's lease ended and was taken again. The writes between the two
+    /// folded nothing here, so what is held counts rows that are gone and misses rows that are there, and an overwrite of a
+    /// row written between them would retract a source that was never counted. The next write at each place seeds it from its
+    /// rows, as for a projection never maintained before.
+    pub(crate) fn begin(&mut self, key: &SectionKey) {
+        let places: Vec<_> = self.images.range((key.clone(), Vec::new())..).take_while(|((held, _), _)| held == key)
+            .map(|((_, place), _)| place.clone()).collect();
+        for place in places { self.remove(key, &place); }
+        let partials: Vec<_> = self.partials.range((key.clone(), Vec::new(), None)..).take_while(|((held, ..), _)| held == key)
+            .map(|(at, _)| at.clone()).collect();
+        for at in partials { self.partials.remove(&at); }
+        let corrections: Vec<_> = self.owed.keys().chain(self.settled.keys()).filter(|(held, ..)| held == key).cloned().collect();
+        for at in corrections {
+            self.owed.remove(&at);
+            self.settled.remove(&at);
+        }
+    }
+
     /// Drops the corrections of erases at or below the history floor `floor`: the anchor refuses to apply one there
     /// ([`DbHead::text_sample`]), so neither side's record of it is consulted again.
     fn compact_corrections(&mut self, floor: Version) {
@@ -350,6 +371,11 @@ impl DbHead {
     pub fn admits_text_statistics(&self, table: &TableRef, masks: &rtdb_fold_core::erasure::LineageErasures) -> bool {
         !masks.inherits_erase_of(table)
             || masks.inherited_through(|ancestor| self.erasure().applied_erase_mask(ancestor))
+    }
+
+    /// Forgets the statistics of a text projection that the record at this head begins to maintain ([`TextEpochs::begin`]).
+    pub fn begin_text_statistics(&mut self, key: &SectionKey) {
+        self.index_mut().text_epochs.begin(key);
     }
 
     pub fn install_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs) {
@@ -863,6 +889,48 @@ mod tests {
     use super::*;
     use rtdb_text_epochs::epochs::{CorpusDelta, CorpusEpochs, PartitionDelta};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    /// The statistics of an SQL search index are kept through a definition that maintains it before and after, and
+    /// forgotten where the maintenance begins: at the first declaration, after a drop, and after a lease that ended.
+    #[test]
+    fn a_search_index_maintained_again_starts_without_the_statistics_of_its_earlier_life() -> Result<()> {
+        use crate::{index::sql::{SEARCH_KIND, maintained_targets}, meta::BranchTable, side_index_stage::SideIndexStage};
+        use rtdb_format::derived::IndexDeclaration;
+        use rtdb_index::lifecycle::StageLease;
+
+        let table = TableRef::new("public", "docs");
+        let declaration = IndexDeclaration {
+            table: table.clone(), name: "docs_body".into(), kind: SEARCH_KIND, columns: vec!["body".into()],
+            partition_columns: Vec::new(), generation: 1, spec: b"\x01\x01\x06simple".to_vec(),
+        };
+        let bare = BranchTable::default();
+        let active = BranchTable { side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]), ..BranchTable::default() };
+        let staged = |expires_at_micros| BranchTable {
+            staged_side_indexes: BTreeMap::from([(declaration.name.clone(), SideIndexStage {
+                declaration: declaration.clone(), lease: StageLease { owner: b"owner".to_vec(), expires_at_micros },
+            })]),
+            ..BranchTable::default()
+        };
+        let key = maintained_targets(&table, &active, 0)?.remove(0).key;
+        let at = |position: u64| TimedCut { basis: Cut::new([1; 16], position), system_time: Timestamp(position as i64 * 10) };
+        // Each case: the definition at 10, the one at 20, the one at 30, and whether the statistics held at 10 are held at 30.
+        for (first, second, third, kept) in [
+            (&active, &active, &active, true),
+            (&active, &bare, &active, false),
+            (&active, &bare, &staged(100), false),
+            (&staged(25), &staged(100), &active, true),
+            (&staged(25), &staged(25), &staged(100), false),
+        ] {
+            let mut head = DbHead::genesis([1; 16]).advance(at(1))?.define(table.clone(), first.clone(), Timestamp::MIN)?;
+            head.install_text_epochs(key.clone(), b"".to_vec(), PlaceEpochs::from_corpus(Version(1), CorpusDelta::default())?);
+            let head = head.advance(at(2))?.define(table.clone(), second.clone(), Timestamp::MIN)?;
+            assert!(head.text_epochs(&key, b"").is_some(), "a read at an earlier cut still uses them");
+            let head = head.advance(at(3))?.with_table_definitions(&[(table.clone(), third.clone())], Timestamp::MIN)?;
+            assert_eq!(head.text_epochs(&key, b"").is_some(), kept);
+            assert_eq!(head.text_checkpoints_at(&table, b"").next().is_some(), kept);
+        }
+        Ok(())
+    }
 
     #[test]
     fn text_statistics_snapshot_is_required_after_schema_admission() -> Result<()> {

@@ -292,6 +292,9 @@ rule ReadTotal {
 -- The authenticated head section binds the published image and its accumulated live drift to the projection generation, place, label and cut.
 -- A staged generation maintains and publishes its own epoch directory when a signed corpus change first touches its place.
 -- Its checkpoint follows that projection into activation, with a cold place using its own exact section corpus until publication.
+-- A record that begins to maintain a text projection forgets every checkpoint held of it, because the writes since its last maintenance changed no checkpoint.
+-- Maintenance begins at a declaration, and again after a drop or after a stage whose lease ended.
+-- Its next write at a place seeds the checkpoint from that place's rows.
 -- Retained reads select the latest publication of each axis at or before their pinned cut.
 -- Restore keeps images through its surviving cap and derives the live corpus again before the first successor update.
 -- Installing a root that admits the epoch schema requires its authenticated checkpoint section.

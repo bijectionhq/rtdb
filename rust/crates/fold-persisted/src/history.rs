@@ -739,7 +739,10 @@ impl IndexHead {
     pub(crate) fn fold_table_definition(
         &mut self, table: TableRef, definition: BranchTable, floor: Timestamp,
     ) -> Result<()> {
-        self.definitions.define(table, definition, self.cut, floor, self.limits.definitions_per_table)
+        let begun = crate::index::sql::begun_text_sections(self.table(&table), &definition, self.cut.system_time.0);
+        self.definitions.define(table, definition, self.cut, floor, self.limits.definitions_per_table)?;
+        for key in &begun { self.text_epochs.begin(key); }
+        Ok(())
     }
 
     /// Home's restore folded into the index registers through the one carry policy [`IndexHead::restore_in_place`] that

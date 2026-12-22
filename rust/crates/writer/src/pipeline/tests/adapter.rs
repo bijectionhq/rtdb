@@ -948,6 +948,75 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert_eq!(after.epochs, before.epochs);
 }
 
+/// An index that nothing maintained for a while is maintained again under the same identity: dropped and declared again, or
+/// staged again after its lease ended. What was counted of its corpus stopped at the last write that maintained it. Kept,
+/// it would miss the row written between, still count the text that row replaced, and refuse that row's next overwrite,
+/// whose retraction names a source it never counted.
+#[tokio::test]
+async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not() {
+    use rtdb_index::lifecycle::StageLease;
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+
+    let mut indexed = adapter_definition();
+    indexed.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    let bare = indexed.clone();
+    indexed.indexes.push(IndexDef {
+        name: "text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    let document = |id: &[u8], text: &str| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+        row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(text.into())));
+        adapter::Mutation::Put { table, row }
+    };
+    let prepare = |expires_at_micros| adapter::Mutation::PrepareIndex {
+        def: indexed.clone(), lease: StageLease { owner: b"writer-test".to_vec(), expires_at_micros },
+    };
+    // Each case names the define that starts the corpus, and the define, if any, that ends it before the lease does.
+    for (born, starts, ends) in [
+        (indexed.clone(), None, Some(adapter::Mutation::Define(bare.clone()))),
+        (bare.clone(), Some(prepare(4_000)), None),
+    ] {
+        for restages_with_a_row in [false, true] {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let mut writer = cell.writer(DATABASE, 1).await;
+            let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+            let mut retry = 0;
+            let mut apply = async |writer: &mut WriterCore, at: i64, ops: Vec<adapter::Mutation>| {
+                cell.at(at);
+                retry += 1;
+                let write = submission(&cell, writer, retry, vec![], ops);
+                let receipt = submit(writer, epoch, write).await;
+                assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+            };
+            apply(&mut writer, 1_000, vec![adapter::Mutation::Define(born.clone())]).await;
+            if let Some(starts) = &starts { apply(&mut writer, 2_000, vec![starts.clone()]).await; }
+            apply(&mut writer, 3_000, vec![document(b"kept", "fox"), document(b"changed", "fox")]).await;
+            let generation = writer.head().meta.table(&indexed.table.table_ref()).unwrap().generation;
+            let key = rtdb_typed::index_projection::section_key(&indexed, "text", generation).unwrap();
+            let documents = |head: &rtdb_fold_persisted::head::HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE)
+                .map(|epochs| epochs.statistics(head.cut().basis.version(), &[]).unwrap().1.documents);
+            assert_eq!(documents(&writer.head()), Some(2));
+
+            if let Some(ends) = &ends { apply(&mut writer, 4_000, vec![ends.clone()]).await; }
+            apply(&mut writer, 5_000, vec![document(b"changed", "owl"), document(b"added", "owl")]).await;
+            assert_eq!(documents(&writer.head()), Some(2), "nothing maintains the projection");
+            if restages_with_a_row {
+                apply(&mut writer, 6_000, vec![prepare(60_000), document(b"changed", "elk")]).await;
+            } else {
+                apply(&mut writer, 6_000, vec![prepare(60_000)]).await;
+                assert_eq!(documents(&writer.head()), None, "the corpus of the earlier life is not carried into this one");
+                apply(&mut writer, 7_000, vec![document(b"changed", "elk")]).await;
+            }
+            assert_eq!(documents(&writer.head()), Some(3));
+            apply(&mut writer, 8_000, vec![document(b"changed", "yak")]).await;
+            assert_eq!(documents(&writer.head()), Some(3));
+            assert_eq!(documents(&cell.reader(DATABASE).await.head()), Some(3), "a replay seeds the same corpus");
+        }
+    }
+}
+
 #[tokio::test]
 async fn row_expiry_sweep_advances_past_a_page_that_keeps_its_row() {
     let cell = Cell::new();

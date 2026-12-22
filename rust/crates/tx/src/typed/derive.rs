@@ -155,6 +155,34 @@ fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTre
     Ok(definitions)
 }
 
+/// The text projections `next` maintains at `time` under `generation` and `previous`, the definition it replaces, did not.
+/// Its files may still hold sections of one maintained earlier, which name exactly the rows they cover. The statistics
+/// held of it name no such thing: they stopped at the last write that maintained it.
+pub(crate) fn begun_text_sections(previous: Option<&Defined>, next: &Defined, generation: u64, time: i64) -> BTreeSet<SectionKey> {
+    if previous == Some(next) { return BTreeSet::new(); }
+    let held: BTreeSet<_> = previous.into_iter().flat_map(|previous| maintained_keys(previous, generation, time))
+        .map(|(.., key)| key.identity).collect();
+    maintained_keys(next, generation, time)
+        .filter(|(_, projection, _, key)| matches!(projection.kind, Kind::Text { .. }) && !held.contains(&key.identity))
+        .map(|(.., key)| key).collect()
+}
+
+/// Forgets the statistics of every text projection a definition of `write` begins to maintain, before a row of the same
+/// write folds into them ([`rtdb_fold_persisted::history::DbHead::begin_text_statistics`]).
+fn begin_text_statistics(
+    write: &StagedWrite, definitions: &BTreeMap<TableName, Defined>, histories: &dyn RowHistories, time: i64,
+    meta: &mut rtdb_fold_persisted::history::DbHead,
+) -> Result<()> {
+    let registry = cells::definitions();
+    if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(()); }
+    let previous = registry_definitions(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
+    for (name, next) in definitions {
+        let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
+        for key in begun_text_sections(previous.get(name), next, generation, time) { meta.begin_text_statistics(&key); }
+    }
+    Ok(())
+}
+
 pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_value::index_key::KeyRange {
     rtdb_value::index_key::prefix_range(rtdb_value::place::row_key(place, &[]))
 }
@@ -287,6 +315,7 @@ pub(crate) fn derive_write(
     let definitions = definitions(write, histories)?;
     let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
+    begin_text_statistics(write, &definitions, histories, time, meta)?;
     let mut consumed = BTreeSet::new();
     for table in typed {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
