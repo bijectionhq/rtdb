@@ -23,8 +23,8 @@ use crate::storage::{DisposalStep, ErasureStorage};
 use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot};
 use rtdb_reclaim::{
-    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
-    ReachReaders, RemovalDecision, RootSet, Unneeded, decide_object_removal_from_reach, decide_swap_discard,
+    Again, BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
+    ReachReaders, Reading, Readings, RemovalDecision, RootSet, Unneeded, Word, decide_object_removal_from_reach, decide_swap_discard,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -783,9 +783,8 @@ impl<'a> Reachability<'a> {
     /// Complete paginated sharing-lineage reachability walk used when a lineage's fan-out or depth exceeds the
     /// in-memory `ReachEvidence` projection workspace (`REACH_ENTRIES`). Streams `live_birth_catalogs_page`,
     /// deduplicates per-candidate `CatalogRoot` probes within a bounded cache, and fails closed with `reach_limit()`
-    /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation). Members without a root are read
-    /// again after everyone with one, and births are listed again after one of them was found ended, as
-    /// [`rtdb_reclaim::reach`] asks for.
+    /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation). It reads again what
+    /// [`rtdb_reclaim::reading_order::again`] asks for, as [`rtdb_reclaim::reach`] does.
     async fn stream_reach(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Dated<Option<Uuid>>> {
         Dated::read(self.walk_closure(start, key, readers)).await
     }
@@ -793,32 +792,30 @@ impl<'a> Reachability<'a> {
     async fn walk_closure(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Option<Uuid>> {
         let store = self.reclamation.storage.store().as_ref();
         let mut frontier = vec![start];
-        let mut visited = BTreeSet::new();
+        let mut readings = Readings::default();
+        let mut due = BTreeSet::new();
         let mut share_probes: BTreeMap<CatalogRoot, bool> = BTreeMap::new();
-        let mut unborn = Vec::new();
-        let mut rooted = false;
-        let mut listed_by: BTreeMap<Uuid, Uuid> = BTreeMap::new();
 
         loop {
             let Some(member) = frontier.pop() else {
-                if unborn.is_empty() || !rooted { return Ok(None); }
-                rooted = false;
-                frontier = std::mem::take(&mut unborn);
-                for member in &frontier { visited.remove(member); }
+                match readings.again() {
+                    Again::Settled => return Ok(None),
+                    Again::List(members) | Again::Read(members) => {
+                        due.extend(members.iter().copied());
+                        frontier = members;
+                    }
+                }
                 continue;
             };
-            if !visited.insert(member) {
-                continue;
-            }
-            if visited.len() > MAX_CLOSURE_MEMBERS {
+            if readings.contains(member) {
+                if !due.remove(&member) { continue; }
+            } else if readings.len() >= MAX_CLOSURE_MEMBERS {
                 return Err(reach_limit());
             }
             refuse_owner_references(store, member).await?;
             let disposed = CollectionRecords::new(store).is_disposed(member).await?;
-            let roots = current_roots_unbounded(store, member, disposed).await?;
-            if roots.unborn { unborn.push(member); } else { rooted = true; }
-            // Its successor may have been referenced since the list that named it, by the same owner.
-            if roots.ended && let Some(owner) = listed_by.remove(&member) && visited.remove(&owner) { frontier.push(owner); }
+            let roots = Dated::read(current_roots_unbounded(store, member, disposed)).await?;
+            let word = if roots.unborn { Word::Rootless } else if roots.ended { Word::Ended } else { Word::Rooted };
             let check_roots = match readers {
                 ReachReaders::OtherThan(excluded) if member == excluded => Some(&roots.fork_pins),
                 ReachReaders::Live if disposed => None,
@@ -833,22 +830,23 @@ impl<'a> Reachability<'a> {
             }
             if let Some((owner, (at, digest))) = lineage::incoming_birth_catalog(store, member).await? {
                 let birth_root = (owner, at, digest);
-                if !visited.contains(&owner)
+                if !readings.contains(owner)
                     && self.probes.birth_shares_cached(birth_root, key, &mut share_probes).await?
                 {
                     frontier.push(owner);
                 }
             }
             let mut births = Gathering::begin(());
+            let mut named = Vec::new();
             let mut after = None;
             loop {
                 let page = lineage::live_birth_catalogs_page(store, member, after.as_ref(), &mut births).await?;
                 for (child, (at, digest)) in page.entries {
                     let birth_root = (member, at, digest);
-                    if !visited.contains(&child)
-                        && self.probes.birth_shares_cached(birth_root, key, &mut share_probes).await?
-                    {
-                        listed_by.insert(child, member);
+                    if readings.contains(child) {
+                        named.push(child);
+                    } else if self.probes.birth_shares_cached(birth_root, key, &mut share_probes).await? {
+                        named.push(child);
                         frontier.push(child);
                     }
                 }
@@ -857,7 +855,8 @@ impl<'a> Reachability<'a> {
                     break;
                 }
             }
-            births.finish(None)?;
+            let births = births.finish(None)?;
+            readings.record(member, Reading::of(word, &roots, &births), named);
         }
     }
 

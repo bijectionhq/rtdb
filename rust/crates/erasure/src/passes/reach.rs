@@ -7,10 +7,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
-use rtdb_blob::{ListContinuation, key::ObjectKey};
+use rtdb_blob::{Dated, ListContinuation, key::ObjectKey};
 use rtdb_lineage::lineage::{MAX_CLOSURE_MEMBERS, REACH_ENTRIES, reach_limit};
 pub use rtdb_reclaim::CatalogRoot;
-use rtdb_reclaim::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};
+use rtdb_reclaim::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Relatives, Visited};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -43,7 +43,7 @@ pub(crate) async fn outside_scope(
             OutsideStep::Done(scope) => return Ok(scope),
             OutsideStep::TooMany => return Err(reach_limit()),
             OutsideStep::Relist(visited) => {
-                let relatives = relatives(reads, &visited).await?;
+                let relatives = Dated::read(relatives(reads, &visited)).await?;
                 walk = visited.follow(relatives);
                 continue;
             }
@@ -51,36 +51,39 @@ pub(crate) async fn outside_scope(
         };
         let database = visit.database();
         let visited = if visit.is_inside() {
-            visit.inside(reads.under_way(database).await?)
+            visit.inside(Dated::read(reads.under_way(database)).await?)
         } else {
-            visit.outside(reads.member(database).await?)
+            visit.outside(Dated::read(reads.member(database)).await?)
         }.map_err(birth_under_way)?;
-        let relatives = relatives(reads, &visited).await?;
+        let relatives = Dated::read(relatives(reads, &visited)).await?;
         walk = visited.follow(relatives);
     }
 }
 
+/// The incident of an erase near its deadline carries only the code, so the database that it waits for is named here.
 fn birth_under_way(BirthUnderWay { child }: BirthUnderWay) -> Anomaly {
+    tracing::warn!(database = %child, code = crate::errors::ERASE_BIRTH_UNDER_WAY.name,
+        "An erase waits for this database, whose birth is open. A fork settles by itself. The successor of a declared loss needs its declaration repeated");
     Anomaly::from_code(crate::errors::ERASE_BIRTH_UNDER_WAY, format!("The birth of {child} is open, and it would read a file of this erase"))
 }
 
 /// The parent and the children of a visited database whose birth catalog shares a wanted object, streaming outgoing birth
 /// references page by page and deduplicating repeated birth-catalog probes within the call.
-async fn relatives(edges: &mut impl BirthEdges, visited: &Visited) -> Result<Vec<Uuid>> {
+async fn relatives(edges: &mut impl BirthEdges, visited: &Visited) -> Result<Relatives> {
     let mut probed: BTreeMap<CatalogRoot, bool> = BTreeMap::new();
-    let mut relatives = Vec::new();
+    let mut relatives = Relatives::default();
     if let Some((parent, root)) = edges.incoming(visited.database()).await?
         && !visited.is_seen(parent)
         && shares_cached(edges, &mut probed, root, visited.wanted()).await?
     {
-        relatives.push(parent);
+        relatives.parent = Some(parent);
     }
     let mut after = None;
     loop {
         let (page, next) = edges.outgoing_page(visited.database(), after.as_ref()).await?;
         for (child, root) in page {
             if !visited.is_seen(child) && shares_cached(edges, &mut probed, root, visited.wanted()).await? {
-                relatives.push(child);
+                relatives.children.push(child);
             }
         }
         after = next;

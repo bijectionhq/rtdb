@@ -70,6 +70,7 @@ groups:
         expr: increase(rtdb_erasure_pass_failed_near_deadline_total{job="rtdb"}[15m]) > 0 or increase(rtdb_erasure_pass_contended_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: An erase is not finished and its deadline is less than seven days away, has passed or cannot be read
+          description: With the code rtdb.multi/erase-birth-under-way, finish the successor of the lost database by repeating its declaration, or let its id be spent. The monitoring guide says how.
       - alert: RtdbRewriteUnaccounted
         expr: increase(rtdb_rewrite_unaccounted_total{job="rtdb"}[15m]) > 0
         annotations:

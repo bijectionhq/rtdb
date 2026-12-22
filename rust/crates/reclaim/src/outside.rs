@@ -2,12 +2,14 @@
 //!
 //! The walk hands out one database at a time and takes its answer back before it goes on. Only a walk that ended makes a
 //! [`PunctureScope`], so no caller can skip a database that it reached, and one whose birth is open ends the walk without
-//! a scope.
+//! a scope. The order in which its answers hold is the one of every walk ([`crate::reading_order::again`]).
 
 use std::collections::BTreeSet;
 
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{Dated, key::ObjectKey};
 use uuid::Uuid;
+
+use crate::{reading_order::{Again, Reading, Word}, readings::Readings};
 
 /// Scope of databases whose files an erase pass may puncture (Pass D §3.4 step 4).
 ///
@@ -64,11 +66,9 @@ pub struct OutsideWalk {
     /// The objects that no outside database was found to read.
     wanted: BTreeSet<ObjectKey>,
     pending: Vec<Uuid>,
-    seen: BTreeSet<Uuid>,
-    /// The visited databases whose births are listed again, because a database was found ended after they were listed.
+    readings: Readings,
+    /// The visited databases whose births are listed again.
     relist: Vec<Uuid>,
-    /// A database was found ended since the last such round began.
-    ended: bool,
     reached: BTreeSet<ObjectKey>,
     limit: usize,
 }
@@ -96,25 +96,39 @@ pub struct Visit {
 pub struct Visited {
     walk: OutsideWalk,
     database: Uuid,
+    /// `None` when only its births are listed again.
+    answer: Option<Dated<Word>>,
+}
+
+/// Who shares an object with a visited database, by the birth catalog between them, among those that were not visited yet.
+#[derive(Clone, Debug, Default)]
+pub struct Relatives {
+    pub parent: Option<Uuid>,
+    pub children: Vec<Uuid>,
 }
 
 impl OutsideWalk {
     /// A walk from the databases `inside` the erase for the readers of `wanted`. It visits at most `limit` databases.
     pub fn new(inside: BTreeSet<Uuid>, wanted: BTreeSet<ObjectKey>, limit: usize) -> Self {
-        Self { pending: inside.iter().copied().collect(), inside, wanted, seen: BTreeSet::new(), relist: Vec::new(), ended: false,
+        Self { pending: inside.iter().copied().collect(), inside, wanted, readings: Readings::default(), relist: Vec::new(),
             reached: BTreeSet::new(), limit }
     }
 
     pub fn step(mut self) -> OutsideStep {
         while !self.wanted.is_empty() {
             if let Some(database) = self.pending.pop() {
-                if !self.seen.insert(database) { continue; }
-                if self.seen.len() > self.limit { return OutsideStep::TooMany; }
+                if self.readings.contains(database) { continue; }
+                if self.readings.len() >= self.limit { return OutsideStep::TooMany; }
                 return OutsideStep::Visit(Visit { walk: self, database });
             }
-            if let Some(database) = self.relist.pop() { return OutsideStep::Relist(Visited { walk: self, database }); }
-            if !std::mem::take(&mut self.ended) { break; }
-            self.relist = self.seen.iter().copied().collect();
+            if let Some(database) = self.relist.pop() {
+                return OutsideStep::Relist(Visited { walk: self, database, answer: None });
+            }
+            match self.readings.again() {
+                Again::Settled => break,
+                Again::List(owners) => self.relist = owners,
+                Again::Read(_) => unreachable!("A database without a root ends the walk"),
+            }
         }
         // Once every object has an outside reader, none may be punctured, whoever else reads it.
         OutsideStep::Done(PunctureScope { outside_reached: self.reached })
@@ -128,31 +142,34 @@ impl Visit {
 
     /// Skips a database that the erase covers. `under_way` are the children that it still holds an open fork edge for and that
     /// the erase does not reach through it. They are read before its births: an edge that is gone by then left a birth
-    /// reference behind, or its attempt was refused for good.
-    pub fn inside(self, under_way: impl IntoIterator<Item = Uuid>) -> Result<Visited, BirthUnderWay> {
-        match under_way.into_iter().find(|child| !self.walk.inside.contains(child)) {
+    /// reference behind, or its attempt was refused for good. A disposed ancestor counts as ended: the successor of its loss
+    /// is named by the owner of its birth catalog, and a list from before can lack it.
+    pub fn inside(self, under_way: Dated<BTreeSet<Uuid>>) -> Result<Visited, BirthUnderWay> {
+        let outside = under_way.iter().copied().find(|child| !self.walk.inside.contains(child));
+        match outside {
             Some(child) => Err(BirthUnderWay { child }),
-            None => Ok(self.visited()),
+            None => Ok(self.visited(under_way.map(|_| Word::Ended))),
         }
     }
 
     /// Takes what was found of a database that the erase does not cover.
-    pub fn outside(mut self, found: OutsideMember) -> Result<Visited, BirthUnderWay> {
-        match found {
+    pub fn outside(mut self, found: Dated<OutsideMember>) -> Result<Visited, BirthUnderWay> {
+        let word = if matches!(*found, OutsideMember::Ended) { Word::Ended } else { Word::Rooted };
+        let answer = found.clone().map(|_| word);
+        match found.into_value() {
             OutsideMember::Unborn => return Err(BirthUnderWay { child: self.database }),
             OutsideMember::Reads(objects) => {
                 self.walk.wanted.retain(|object| !objects.contains(object));
                 self.walk.reached.extend(objects);
             }
-            OutsideMember::Ended => self.walk.ended = true,
-            OutsideMember::ReadsNothing => {}
+            OutsideMember::Ended | OutsideMember::ReadsNothing => {}
         }
-        Ok(self.visited())
+        Ok(self.visited(answer))
     }
 
-    fn visited(self) -> Visited {
+    fn visited(self, answer: Dated<Word>) -> Visited {
         let Self { walk, database } = self;
-        Visited { walk, database }
+        Visited { walk, database, answer: Some(answer) }
     }
 }
 
@@ -162,11 +179,18 @@ impl Visited {
     /// The objects that a birth has to share to lead on.
     pub fn wanted(&self) -> &BTreeSet<ObjectKey> { &self.walk.wanted }
 
-    pub fn is_seen(&self, database: Uuid) -> bool { self.walk.seen.contains(&database) }
+    pub fn is_seen(&self, database: Uuid) -> bool { self.walk.readings.contains(database) }
 
-    /// Goes on with `relatives`: the parent and the children of the database whose birth catalog shares a wanted object.
-    pub fn follow(mut self, relatives: impl IntoIterator<Item = Uuid>) -> OutsideWalk {
-        self.walk.pending.extend(relatives);
+    /// Goes on with `relatives`.
+    pub fn follow(mut self, relatives: Dated<Relatives>) -> OutsideWalk {
+        let (readings, children) = (&mut self.walk.readings, relatives.children.iter().copied());
+        match &self.answer {
+            Some(answer) => readings.record(self.database, Reading::of(**answer, answer, &relatives), children),
+            None => readings.relist(self.database, &relatives, children),
+        }
+        let Relatives { parent, children } = relatives.into_value();
+        self.walk.pending.extend(parent);
+        self.walk.pending.extend(children);
         self.walk
     }
 }
@@ -174,13 +198,23 @@ impl Visited {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::PuncturePlan;
+    use crate::{PuncturePlan, fixtures::dated};
 
     const ISSUER: Uuid = Uuid::from_u128(1);
     const PARENT: Uuid = Uuid::from_u128(2);
     const FORK: Uuid = Uuid::from_u128(3);
 
     fn key(name: &str) -> ObjectKey { ObjectKey::new(name).unwrap() }
+
+    fn births(children: impl IntoIterator<Item = Uuid>) -> Dated<Relatives> {
+        dated(Relatives { parent: None, children: children.into_iter().collect() })
+    }
+
+    fn born_of(parent: Uuid) -> Dated<Relatives> { dated(Relatives { parent: Some(parent), children: Vec::new() }) }
+
+    fn edges(children: impl IntoIterator<Item = Uuid>) -> Dated<BTreeSet<Uuid>> { dated(children.into_iter().collect()) }
+
+    fn reads(object: &str) -> Dated<OutsideMember> { dated(OutsideMember::Reads(BTreeSet::from([key(object)]))) }
 
     fn visit(walk: OutsideWalk) -> Visit {
         match walk.step() {
@@ -199,8 +233,8 @@ mod tests {
     #[test]
     fn puncture_scope_never_punctures_outside_reached_or_empty_pages() {
         let walk = OutsideWalk::new(BTreeSet::from([ISSUER]), BTreeSet::from([key("shared"), key("owned")]), 9);
-        let walk = visit(walk).inside([]).unwrap().follow([FORK]);
-        let walk = visit(walk).outside(OutsideMember::Reads(BTreeSet::from([key("shared")]))).unwrap().follow([ISSUER]);
+        let walk = visit(walk).inside(edges([])).unwrap().follow(births([FORK]));
+        let walk = visit(walk).outside(reads("shared")).unwrap().follow(born_of(ISSUER));
         let scope = scope(walk);
         assert_eq!(scope.decide(&key("shared"), BTreeSet::from([0]), false), None);
         assert_eq!(scope.decide(&key("shared"), BTreeSet::new(), true), None);
@@ -217,11 +251,11 @@ mod tests {
         let start = || OutsideWalk::new(BTreeSet::from([ISSUER, PARENT]), BTreeSet::from([key("shared")]), 9);
         let first = visit(start());
         assert!(first.is_inside());
-        assert_eq!(first.inside([FORK]).unwrap_err(), BirthUnderWay { child: FORK }, "the edge of a skipped ancestor");
-        let walk = visit(start()).inside([ISSUER]).unwrap().follow([FORK]);
+        assert_eq!(first.inside(edges([FORK])).unwrap_err(), BirthUnderWay { child: FORK }, "the edge of a skipped ancestor");
+        let walk = visit(start()).inside(edges([ISSUER])).unwrap().follow(births([FORK]));
         let fork = visit(walk);
         assert_eq!((fork.database(), fork.is_inside()), (FORK, false));
-        assert_eq!(fork.outside(OutsideMember::Unborn).unwrap_err(), BirthUnderWay { child: FORK });
+        assert_eq!(fork.outside(dated(OutsideMember::Unborn)).unwrap_err(), BirthUnderWay { child: FORK });
     }
 
     /// A lost fork that never flushed and its successor borrow from one owner, and the list from before the end lacks the
@@ -230,34 +264,60 @@ mod tests {
     fn the_births_are_listed_again_after_a_database_was_found_ended() {
         const SUCCESSOR: Uuid = Uuid::from_u128(4);
         let walk = OutsideWalk::new(BTreeSet::from([ISSUER]), BTreeSet::from([key("shared")]), 9);
-        let walk = visit(walk).inside([]).unwrap().follow([FORK]);
-        let mut walk = visit(walk).outside(OutsideMember::Ended).unwrap().follow([]);
+        let walk = visit(walk).inside(edges([])).unwrap().follow(births([FORK]));
+        let mut walk = visit(walk).outside(dated(OutsideMember::Ended)).unwrap().follow(births([]));
         let mut listed_again = BTreeSet::new();
         let successor = loop {
             match walk.step() {
                 OutsideStep::Relist(listed) => {
                     listed_again.insert(listed.database());
                     let found = (listed.database() == ISSUER).then_some(SUCCESSOR);
-                    walk = listed.follow(found);
+                    walk = listed.follow(births(found));
                 }
                 OutsideStep::Visit(visit) => break visit,
                 other => panic!("the successor was not found: {other:?}"),
             }
         };
-        assert!(listed_again.contains(&ISSUER));
+        assert_eq!(listed_again, BTreeSet::from([ISSUER]), "only the list that names the ended one is too old");
         assert_eq!(successor.database(), SUCCESSOR);
-        let walk = successor.outside(OutsideMember::Reads(BTreeSet::from([key("shared")]))).unwrap().follow([]);
+        let walk = successor.outside(reads("shared")).unwrap().follow(births([]));
         assert!(!scope(walk).may_puncture(&key("shared")));
+    }
+
+    /// The owner and the lost ancestor of the issuer are both skipped. The successor of the loss was referenced after the
+    /// owner's births were listed and before the edges of the lost one were read.
+    #[test]
+    fn a_skipped_ancestor_that_was_lost_has_its_owner_listed_again() {
+        const OWNER: Uuid = Uuid::from_u128(9);
+        const SUCCESSOR: Uuid = Uuid::from_u128(4);
+        let walk = OutsideWalk::new(BTreeSet::from([ISSUER, PARENT, OWNER]), BTreeSet::from([key("shared")]), 9);
+        let owner = visit(walk);
+        assert_eq!(owner.database(), OWNER);
+        let lost = visit(owner.inside(edges([])).unwrap().follow(births([PARENT])));
+        assert_eq!(lost.database(), PARENT);
+        let issuer = visit(lost.inside(edges([])).unwrap().follow(births([ISSUER])));
+        let mut walk = issuer.inside(edges([])).unwrap().follow(births([]));
+        let successor = loop {
+            match walk.step() {
+                OutsideStep::Relist(listed) => {
+                    let found = (listed.database() == OWNER).then_some(SUCCESSOR);
+                    walk = listed.follow(births(found));
+                }
+                OutsideStep::Visit(visit) => break visit,
+                other => panic!("the successor was not found: {other:?}"),
+            }
+        };
+        assert_eq!(successor.database(), SUCCESSOR);
     }
 
     #[test]
     fn a_walk_ends_once_every_object_is_read_outside_and_stops_at_its_limit() {
         let walk = OutsideWalk::new(BTreeSet::from([ISSUER]), BTreeSet::from([key("shared")]), 2);
-        let walk = visit(walk).inside([]).unwrap().follow([PARENT]);
-        let walk = visit(walk).outside(OutsideMember::Reads(BTreeSet::from([key("shared")]))).unwrap().follow([FORK]);
+        let walk = visit(walk).inside(edges([])).unwrap().follow(born_of(PARENT));
+        let walk = visit(walk).outside(reads("shared")).unwrap().follow(births([FORK]));
         assert!(!scope(walk).may_puncture(&key("shared")));
         let walk = OutsideWalk::new(BTreeSet::from([ISSUER]), BTreeSet::from([key("shared")]), 1);
-        let walk = visit(walk).inside([]).unwrap().follow([PARENT]);
+        let walk = visit(walk).inside(edges([])).unwrap().follow(born_of(PARENT));
         assert!(matches!(walk.step(), OutsideStep::TooMany));
     }
 }

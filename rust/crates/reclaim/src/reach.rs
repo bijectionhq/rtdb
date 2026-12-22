@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::{
     evidence::{BirthReference, CatalogRoot},
     kernel_step,
+    reading_order::{Again, Reading, Word},
+    readings::Readings,
 };
 
 /// Missing or unreadable reachability evidence that aborts a removal check (Pass D N8).
@@ -87,25 +89,8 @@ impl ReachEvidence {
         shared.extend(referenced_objects);
     }
 
-    /// A visited member without a root whose reading began before that of a member with one had ended. While it was read its
-    /// parent's edge may still have kept its files, and gone before the parent was read, with the member borne in between:
-    /// then neither reading shows who keeps them. So the word of a member without a root counts only after every other one's.
-    /// The parent is not asked for by name, because a birth can be referenced before its register records the parent.
-    fn read_too_early(&self, visited: &[Uuid]) -> Option<Uuid> {
-        visited.iter().copied().filter(|member| self.unborn.contains(member)).find(|member| {
-            self.member_roots.get(member).is_none_or(|read| visited.iter()
-                .filter(|other| !self.unborn.contains(*other))
-                .any(|other| self.outgoing_births.get(other).is_none_or(|births| !read.since().follows(births.answered()))))
-        })
-    }
-
-    /// A visited member whose births were listed before one of them was read and found ended. A lost database that never
-    /// flushed lets its files go once its successor has a root, and that successor was born on the same catalog. So it is
-    /// named beside the lost database, by the owner of the catalog, and a list from before the end can lack it.
-    fn listed_too_early(&self, visited: &[Uuid]) -> Option<Uuid> {
-        visited.iter().copied().find(|member| self.outgoing_births.get(member).is_none_or(|births| births.iter()
-            .filter(|child| self.ended.contains(&child.database) && visited.contains(&child.database))
-            .any(|child| self.member_roots.get(&child.database).is_none_or(|read| !births.since().follows(read.answered())))))
+    fn word(&self, member: Uuid) -> Word {
+        if self.unborn.contains(&member) { Word::Rootless } else if self.ended.contains(&member) { Word::Ended } else { Word::Rooted }
     }
 
     fn roots_reach(&self, roots: &BTreeSet<CatalogRoot>, key: &ObjectKey) -> Result<bool, MissingEvidence> {
@@ -132,7 +117,8 @@ impl ReachEvidence {
 /// catalog: a child reads those pages exactly while its birth root is one of its current roots.
 ///
 /// Missing or unreadable root/birth evidence aborts with [`Err(MissingEvidence)`] rather than treating the
-/// object as unreached (Pass D N8).
+/// object as unreached (Pass D N8). So does evidence that was read in an order in which it can miss a reader
+/// ([`crate::reading_order::again`]).
 pub fn reach(
     evidence: &ReachEvidence,
     start: Uuid,
@@ -146,6 +132,7 @@ pub fn reach(
     let mut frontier = vec![0_u64];
     let mut visited = Vec::new();
     let mut successors = Vec::new();
+    let mut readings = Readings::default();
     let _recheck_lineage = rtdb_effects::buggify!("reclaim.reach.recheck_birth_lineage", 150_000);
 
     while let Some(id) = kernel_step::reach_step(&mut frontier, &mut visited, &successors) {
@@ -158,8 +145,8 @@ pub fn reach(
         // missing evidence even when the readers exclude its own roots.
         let read_roots = evidence.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
         let outgoing = evidence.outgoing_births.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
-        // A birth is recorded before the root that it was taken from may go. Births read first could miss both.
-        if !outgoing.since().follows(read_roots.answered()) { return Err(MissingEvidence::MemberRoots(member)); }
+        let names = outgoing.iter().map(|birth| birth.database).filter(|child| evidence.ended.contains(child));
+        readings.record(member, Reading::of(evidence.word(member), read_roots, outgoing), names);
         let all_roots: &BTreeSet<CatalogRoot> = read_roots;
         let roots = match readers {
             ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),
@@ -182,13 +169,9 @@ pub fn reach(
             }
         }
     }
-    let visited: Vec<Uuid> = visited.iter()
-        .filter_map(|&id| usize::try_from(id).ok().and_then(|index| members.get(index)).copied()).collect();
-    // A list that is read again can name a member that was not visited yet, so it comes before the members without a root.
-    if let Some(owner) = evidence.listed_too_early(&visited) { return Err(MissingEvidence::MemberRoots(owner)); }
-    match evidence.read_too_early(&visited) {
-        Some(member) => Err(MissingEvidence::MemberRoots(member)),
-        None => Ok(None),
+    match readings.again() {
+        Again::Settled => Ok(None),
+        Again::List(due) | Again::Read(due) => Err(MissingEvidence::MemberRoots(due.first().copied().unwrap_or(start))),
     }
 }
 

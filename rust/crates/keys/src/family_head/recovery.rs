@@ -35,9 +35,16 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// One defect must be fixed first. A replacement roots its fork family in its own storage domain (`inherit_birth`), so the
-/// family register of the source's domain does not list it. A dropped sibling there is then judged to have no living relative,
-/// and an erase that it can never publish leaves neither a flag on the replacement nor an incident (TRACE.md).
+/// Two defects must be fixed first.
+///
+/// - A replacement roots its fork family in its own storage domain (`inherit_birth`), so the
+///   family register of the source's domain does not list it. A dropped sibling there is then judged to have no living relative,
+///   and an erase that it can never publish leaves neither a flag on the replacement nor an incident (TRACE.md).
+/// - Two databases of one family that are imported each become a root of the same founder in this domain. Collection takes any
+///   such root for the last member of its family (`forget_ended`, `rtdb_lineage::lineage_secrets::destroy_last_member`), so the
+///   disposal of the first destroys the founder's key, and the other cannot be read any more. Record every imported root
+///   under the founder before its birth record (`inherit_birth`, `rejoin_birth`), and destroy the key only once that list is
+///   closed and empty.
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {

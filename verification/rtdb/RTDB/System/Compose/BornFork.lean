@@ -26,8 +26,9 @@ root still is (`RegisteredRetainedRoot::require_published`), which is the guard 
 object of the fork after that instant.
 
 A pass does not read both at once, so its readings need an order: whoever has no root is read after everyone who could have
-let its files go (`a_fork_without_a_root_is_read_after_its_parent`). The walk keeps that order wherever it starts
-(`rtdb_reclaim::reach` over `ReachEvidence::unborn`, and `Reachability::walk_closure`): a member without a root counts only
+let its files go (`a_fork_without_a_root_is_read_after_its_parent`). Every walk keeps that order by one function
+(`rtdb_reclaim::reading_order::again`, Verus `reclaim_kernel_step`: `Settled` only of readings `in_order`), wherever it starts
+(`rtdb_reclaim::reach`, `Reachability::walk_closure`, `rtdb_reclaim::OutsideWalk`): a member without a root counts only
 if its reading began after that of every visited member with a root had ended, and is read again otherwise. An erase starts a
 walk at every member of its scope, so it can read the fork first, and the next file is judged over what that walk read. The
 control `a_fork_read_before_its_parent_is_missed` is that sequence. By reading: the parent is visited whenever the fork is,
@@ -37,6 +38,9 @@ walk skips a disposed ancestor of the issuer with every root that its edges pin,
 open edges of the ancestor, then the births. An open edge, or a database without a root whose birth nothing refused, ends the
 pass without a puncture. `a_fork_that_an_erase_did_not_find_is_never_born` is that order. By reading: a disposed database
 takes no new edge (`close_to_readers`), and a birth reference is written before the edge can close.
+A reader that appears after that walk needs nothing that the erase punctures. A new fork of a database outside takes a root
+that the database retains, and the walk read all of those. A later root keeps only files of these roots, or new ones. A new
+fork of the issuer or of a descendant inherits the erase ledger and reads through the successors of the punctured files.
 `object` stands for any root object of the fork: collection takes the first one only once the fork published another.
 -/
 

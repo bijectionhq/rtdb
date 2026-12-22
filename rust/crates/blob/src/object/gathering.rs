@@ -56,6 +56,15 @@ pub(super) fn earlier(one: u64, other: u64) -> u64 {
     if one <= other { one } else { other }
 }
 
+/// The later of two observations.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    one <= out, other <= out, out == one || out == other,
+))]
+pub(super) fn later(one: u64, other: u64) -> u64 {
+    if one <= other { other } else { one }
+}
+
 /// Whether a reading that began at `read` began after a probe that had answered at `seen`. Equal places come from no
 /// two draws, so they are refused.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -81,6 +90,16 @@ verus! {
     impl ReadSince {
         pub closed spec fn place(self) -> u64 { self.0 }
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Observed {
+    /// What follows this follows both.
+    #[must_use]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.place() <= out.place(), other.place() <= out.place(), out == self || out == other,
+    ))]
+    pub fn latest(self, other: Self) -> Self { Self(later(self.0, other.0)) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

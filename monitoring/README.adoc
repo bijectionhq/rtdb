@@ -278,6 +278,7 @@ The error log names the database, what holds it and who keeps the root. In `dama
 
 |`rtdb_erasure_pass_failed_near_deadline_total`, `rtdb_erasure_pass_contended_total`
 |A pass or a review of an erase failed, or lost against other writes, although the deadline is less than seven days away, has passed or cannot be read. The error log names the database as `issuer`, the deadline and the code of the last error. Remove what the code names: a reader or a fork that still holds erased data, a recovery copy that is behind, or a keeper or key home that does not answer.
+With `rtdb.multi/erase-birth-under-way` the erase waits for a database whose birth is open and which would read a file of it. The warning line with the same code names that database. A fork settles by itself within its deadline. The successor of a declared loss does not: repeat the declaration under its own key, which finishes the successor. If the key answers that the lost head is at another version, that declaration can no longer land, and the timer of its successor ends it and spends its id. The erase goes on once the successor has a root or its id is spent.
 |`RtdbErasureNearDeadline`
 
 |`rtdb_erasure_frames_held_late_total`

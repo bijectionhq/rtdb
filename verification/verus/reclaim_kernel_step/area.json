@@ -1,5 +1,5 @@
 {
-  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; the masking mark of an ended database closes over an erase that its log still owes a living relative only once the erase can never be published and every relative is flagged; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; the evidence of a deletion forms exactly where removal_step deletes, names its database and object, and its place only moves back; a checked loss is certified through its durable point, never past its end.",
+  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; the masking mark of an ended database closes over an erase that its log still owes a living relative only once the erase can never be published and every relative is flagged; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; the evidence of a deletion forms exactly where removal_step deletes, names its database and object, and its place only moves back; a checked loss is certified through its durable point, never past its end; a walk over a family settles only when every list of births began after its roots answered and after each ended database that it names answered, and every database without a root was read after everyone with one or an end.",
   "flags": [
     "--edition",
     "2024",
@@ -13,7 +13,9 @@
     "--verify-module",
     "link_projection",
     "--verify-module",
-    "unneeded"
+    "unneeded",
+    "--verify-module",
+    "reading_order"
   ],
   "foreign_contracts": [
     "logkeeper-witness-passed"
@@ -24,6 +26,7 @@
     "rust/crates/erasure/src/passes/collection.rs"
   ],
   "required_functions": {
+    "proof::reading_order::again": "rust/crates/reclaim/src/reading_order.rs",
     "proof::unneeded::Unneeded::decide": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::database": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs",
@@ -136,6 +139,57 @@
     "proof::link_projection::unread_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs"
   },
   "controls": {
+    "a_rootless_database_read_at_any_time": {
+      "defect": "A database without a root counts from a reading before that of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "find": "if matches!(readings[index].word, Word::Rootless) && !readings[index].read.follows(last) {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "function": "again",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_list_from_before_an_end": {
+      "defect": "The births that name an ended database are not listed again.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "find": "if matches!(readings[name.child].word, Word::Ended) && !readings[name.owner].list.follows(readings[name.child].answered) {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "function": "again",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "births_listed_before_the_roots": {
+      "defect": "The births of a database count although they were listed before its roots were read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "find": "if !readings[index].list.follows(readings[index].answered) {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "function": "again",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "evidence_for_a_kept_object": {
       "defect": "Form the evidence of a deletion whatever the kernel step answers.",
       "mutate": [

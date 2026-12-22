@@ -679,7 +679,7 @@ The drop settles no erase. The outstanding erases stay pending until the disposa
 
 A lost entry can hold an erase past its deadline. This is what is told and recorded, here and for every other cause:
 
-- The operator of the cell is told, from seven days before the deadline on. An erase whose own entry is lost pages at once, because its deadline cannot be read. `RtdbErasureNearDeadline` names the issuer and the position. A drop whose disposal is late has `RtdbErasureDropUnreadableLate`.
+- The operator of the cell is told, from seven days before the deadline on. An erase whose own entry is lost pages at once, because its deadline cannot be read. `RtdbErasureNearDeadline` names the issuer and the position. With `rtdb.multi/erase-birth-under-way` it waits for the successor of a lost database: repeat the declaration, or let the id of the successor be spent. A drop whose disposal is late has `RtdbErasureDropUnreadableLate`.
 - RTDB tells the customer nothing by itself. Their erase status stays `Pending` with its original `erase_by`. Whoever operates the cell has to tell them.
 - A drop, a retry or a repaired entry moves no deadline.
 - If the erase is purged later, the signed receipt carries `erase_by` and `observed`, and `observed` is the later one. No other field says that the deadline was missed, so compare the two.

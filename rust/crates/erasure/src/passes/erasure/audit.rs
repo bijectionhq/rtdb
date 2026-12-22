@@ -35,6 +35,9 @@ use rtdb_erase_ledger::erase_ledger;
 /// patched. No file summary or locator is trusted to find what a file holds; a derived file the erase's footprint
 /// reaches whose build was planned before the erase fails the audit while a database reads it, whatever it holds. The
 /// erase counts as complete only once the audit passes.
+///
+/// A punctured page opens for nobody, so the audit takes it for clean and cannot tell a page that a reader outside the
+/// subtree still needed. It proves nothing about databases that a version before 228de0ecb8 erased in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EraseAudit {
     /// Data files read whose pages hold a version at or below `t_e` of an erased iid.

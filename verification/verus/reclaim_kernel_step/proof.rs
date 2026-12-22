@@ -27,6 +27,8 @@ pub mod coord { pub use crate::{cut::DatabaseId, line::Version}; }
 
 #[path = "../../../rust/crates/reclaim/src/unneeded.rs"]
 mod unneeded;
+#[path = "../../../rust/crates/reclaim/src/reading_order.rs"]
+mod reading_order;
 
 mod laws;
 mod link_projection;

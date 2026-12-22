@@ -11,6 +11,8 @@ pub mod kernel_step;
 pub mod outside;
 pub mod physical;
 pub mod reach;
+pub mod reading_order;
+mod readings;
 pub mod removal;
 mod unneeded;
 
@@ -33,12 +35,14 @@ pub use evidence::{
 };
 pub use history::{Refusal, check_history_floor};
 pub use kernel_step::{EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, RootDecision, later_holds_step};
-pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};
+pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Relatives, Visited};
 pub use physical::{
     AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan,
     classify_deadline_incident, judge_deadline, needs_masking, open_deadline, retirement_deadline,
 };
 pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_answered_by_owner, reach};
+pub use reading_order::{Again, Reading, Word};
+pub use readings::Readings;
 pub use removal::{
     KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, Superseded, claim_collectable,
     decide_object_removal, decide_object_removal_from_reach, decide_retired_erase, decide_swap_discard, rank_root_objects,
