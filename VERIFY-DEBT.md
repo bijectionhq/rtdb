@@ -4485,3 +4485,4 @@ Written, not run (no cargo, no terraform under the owner rule):
   Open: `TrimCut::held`, `DatabaseLog::confirm_trim`, `AccountedHistory::by_archive`, `KeptRecords::of` and `HistoryGivenUp::recorded` still rest on text rules. Four of them are called across a crate, so the type must first move to the crate that decides.
   On dc9c1dd9cd, before these changes, the whole shell gate already reported 14 failures and its selftests about 50.
 - verify(typed): `EraseNotice` and `ErasedRow` derive `Debug` and equality outside the proof build only, and the impls of `past_restore.rs` are marked for Verus, which the baseline of `erase_notice` failed without. Owes Verus `erase_notice` with its controls, and a build of `rtdb-typed`.
+- verify(rtdb): `check_inventory.py` knows the lanes `math-core-rtdb-coverage` and `rtdb-recovery`, whose 94 rows it refused. Owes a run of `check_inventory.py`.

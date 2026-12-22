@@ -27,6 +27,7 @@ LANES = {
     "eg-multi-agent", "eg-multi-route", "eg-multi-holder", "eg-multi-serve", "eg-w2-sim", "eg-w8-access",
     "r-shard-placement", "r-shard-xact",
     "s3e", "s3e-d11",
+    "math-core-rtdb-coverage", "rtdb-recovery",
     # Holistic redesign passes own the crates they create (stable tags; lanes come and go).
     *(f"pass-{p}" for p in "ABCDEFGHIJKLMNOP"),
 }
