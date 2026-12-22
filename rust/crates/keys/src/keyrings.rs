@@ -73,7 +73,7 @@ fn home_error(key: String, error: keyhome::Error) -> Error {
         keyhome::Error::Unsettled(message) => Error::KeyHomeUnsettled { key, message },
         keyhome::Error::Busy(message) => Error::KeyHomeBusy { key, message },
         keyhome::Error::Conflict => Error::KeyHomeConflict { key },
-        keyhome::Error::Corrupt(reason) | keyhome::Error::Diverged(reason) => Error::CorruptUnit { key, reason },
+        keyhome::Error::Corrupt(reason) | keyhome::Error::Diverged(reason) => Error::KeyHomeDamaged { key, reason },
         keyhome::Error::Unsupported(reason) => Error::Unsupported(reason),
         keyhome::Error::Versioned(bucket) => Error::Unsupported(format!("Key-home bucket {bucket} retains versions")),
         keyhome::Error::Invalid(reason) => Error::KeyHomeInvalid { key, reason },
@@ -1146,6 +1146,9 @@ mod tests {
         let ring = KeyringId { lineage: LineageId([1; 16]), keyring: [2; 16] };
         let map = |error| keyring_error(ring, error);
         assert!(matches!(map(keyhome::Error::Punctured), Error::KeyPunctured { .. }));
+        for damaged in [keyhome::Error::Corrupt("bytes".into()), keyhome::Error::Diverged("buckets".into())] {
+            assert!(matches!(map(damaged), Error::KeyHomeDamaged { .. }), "a damaged key home is no damaged unit");
+        }
         assert!(matches!(map(keyhome::Error::NotFound("ring".into())), Error::UnitKeyMissing { .. }));
         assert!(matches!(map(keyhome::Error::Conflict), Error::KeyHomeConflict { .. }));
         assert!(matches!(map(keyhome::Error::Invalid("bad request".into())), Error::KeyHomeInvalid { .. }));

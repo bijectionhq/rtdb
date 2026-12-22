@@ -168,7 +168,7 @@ impl DomainCollection {
     }
 
     pub async fn history_writer_needed(&self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>) -> Result<rtdb_erasure::HistoryWriter> {
-        self.reach.history_writer_needed(&self.erasure(opener), log, head).await
+        self.reach.history_writer_needed(&self.erasure(opener), log, head, opener.destroyed_stores()).await
     }
 
     pub async fn damaged_members(&self, opener: &DatabaseOpener, db: Uuid) -> Result<Vec<Uuid>> {

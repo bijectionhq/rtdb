@@ -7810,6 +7810,73 @@ async fn a_parked_segment_without_keepers_is_dropped_once_the_loss_of_their_stor
     }
 }
 
+/// Unrun. A segment that a failover replaced is described by the archive too, once its keepers' stores are gone. The copy is
+/// found under the id of the segment and under no other.
+#[tokio::test]
+async fn a_replaced_segment_without_keepers_is_described_by_the_archive() {
+    use rtdb_reclaim_ledger::segment_description::SegmentDescriptions;
+
+    let cell = Cell::new();
+    let (log, writer, _) = restorable(&cell).await;
+    let replaced = segment(&log).await;
+    drop(writer);
+    let mut successor = n1_idle_floor_failover(&cell, &log).await;
+    successor.apply_transaction(&put(3, 3, "after the failover")).await.unwrap();
+    successor.flush_writer().flush().await.unwrap();
+    drop(successor);
+    let (base, end) = (replaced.genesis.base, segment(&log).await.genesis.predecessor_end());
+    cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
+
+    let units = cell.units();
+    let of = |destroyed: &'static dyn rtdb_log::unread::DestroyedStores| SegmentDescriptions { store: units.as_ref(), domain: "test", destroyed };
+    let lost = of(&EveryStoreDestroyed);
+    assert_eq!(lost.recorded(&log, replaced.id, base, end).await.unwrap(), Some(replaced.clone()));
+    assert_eq!(lost.recorded(&log, logkeeper_contract::SegmentId(replaced.id.0 ^ 1), base, end).await.unwrap(), None);
+    let silent = of(&rtdb_log::unread::NoneDestroyed).recorded(&log, replaced.id, base, end).await;
+    assert!(!matches!(silent, Ok(Some(_))), "a silent keeper can still store it: {silent:?}");
+}
+
+/// Unrun. The pack that describes a segment outlasts the restorable floor and every retry while the drop is owed, and
+/// collection reports the segment. Once it is dropped the pack goes.
+#[tokio::test]
+async fn the_archive_keeps_the_pack_of_an_undropped_segment_and_reports_it() {
+    let cell = Cell::new();
+    let (log, mut writer, _) = restorable(&cell).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    let checkpoint = base.value.checkpoint().unwrap();
+    let (first, lost) = (checkpoint.genesis().base, checkpoint.genesis().id());
+    cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
+
+    let units = cell.units();
+    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
+        units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard,
+    );
+    let day = rtdb_value::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
+    let undropped = || cell.incidents.count(rtdb_erasure::incidents::SEGMENT_UNDROPPED_TOTAL);
+    let mut base = base;
+    for (pass, dropped) in [(1u8, false), (2, false), (3, true)] {
+        let mut woken = wake_with_statement(&cell, &log, base, dropped).await;
+        woken.apply_transaction(&put(2 + pass, 3, "after the loss")).await.unwrap();
+        woken.flush_writer().flush().await.unwrap();
+        let epoch = woken.authority().unwrap();
+        woken.flush_writer().drop_covered_segments(epoch).await.unwrap();
+        let parked = woken.seat_lifecycle().park_cold().await.unwrap();
+        let floor = RestorableFloor { position: parked.root.through.0, time_micros: None };
+        woken.seat_lifecycle().seal_parked(parked).await.unwrap();
+        drop(woken);
+        base = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, Lsn(floor.position)).await.unwrap();
+        assert_eq!(log.segment_key_state(&log.db, lost).await.is_tombstoned(), dropped);
+        cell.at(3 * i64::from(pass) * day);
+        let before = undropped();
+        let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        assert_eq!(archive.cut(first).await.unwrap().is_none(), dropped, "pass {pass}");
+        assert_eq!(undropped() > before, !dropped, "pass {pass}");
+        assert_eq!(collected.revisit.is_some(), !dropped, "pass {pass}");
+    }
+}
+
 /// Unrun. One keeper that still has the segment keeps it, whatever the operator recorded.
 #[tokio::test]
 async fn a_statement_never_drops_a_parked_segment_that_one_keeper_still_holds() {
@@ -7822,7 +7889,7 @@ async fn a_statement_never_drops_a_parked_segment_that_one_keeper_still_holds() 
     let header = checkpoint.genesis();
     let segment = log.segments.genesis(&header.db, header.id(), &header.members).await.unwrap();
     let now = cell.logs.keepers().interval().1;
-    let gone = || log.probe_stored_nowhere(checkpoint, segment.genesis.clone(), &EveryStoreDestroyed);
+    let gone = || log.probe_stored_nowhere(segment.id, checkpoint.through, segment.genesis.clone(), &EveryStoreDestroyed);
     for member in &header.members[1..] {
         cell.logs.keepers().replace_keeper(member.keeper, now);
     }
@@ -7830,7 +7897,8 @@ async fn a_statement_never_drops_a_parked_segment_that_one_keeper_still_holds() 
     assert!(!log.segment_stored_nowhere(&segment, checkpoint.through, &EveryStoreDestroyed).await.unwrap());
 
     cell.logs.keepers().replace_keeper(header.members[0].keeper, now);
-    assert!(log.probe_stored_nowhere(checkpoint, segment.genesis.clone(), &rtdb_log::unread::NoneDestroyed).await.unwrap().is_none());
+    assert!(log.probe_stored_nowhere(segment.id, checkpoint.through, segment.genesis.clone(), &rtdb_log::unread::NoneDestroyed)
+        .await.unwrap().is_none());
     assert!(matches!(gone().await.unwrap(), Some(rtdb_log::SegmentRetirementProbe::Undropped { segment: held, .. }) if held == segment));
 }
 

@@ -485,24 +485,17 @@ impl DatabaseLog {
         }
     }
 
-    /// Where the segment that `checkpoint` names stands, described by `genesis`, a copy that did not come from a keeper. `None`
-    /// unless every keeper of the segment is proven to store nothing of it: until then a keeper can still describe it, and its
-    /// records can still be read. A copy with another header is refused.
+    /// Where the segment `id`, which ends at `end`, stands, described by `genesis`, a copy that did not come from a keeper.
+    /// `None` unless every keeper of the segment is proven to store nothing of it: until then a keeper can still describe it,
+    /// and its records can still be read. The id is the digest of the header, so a copy with another header is refused.
     pub async fn probe_stored_nowhere(
-        &self, checkpoint: &Checkpoint, genesis: SegmentGenesis, destroyed: &dyn DestroyedStores,
+        &self, id: SegmentId, end: Lsn, genesis: SegmentGenesis, destroyed: &dyn DestroyedStores,
     ) -> Result<Option<SegmentRetirementProbe>> {
-        let header = checkpoint.genesis();
-        if !header.db.same_database(&self.db) || genesis.header() != *header
-            || checkpoint.verify_evidence(self.verifier.as_ref()).is_err()
-        {
-            return Err(log_error(Refusal::InvalidBasis));
-        }
-        let named = Named {
-            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
-            base: header.base, end: checkpoint.through,
-        };
-        if !decided(self.stored_nowhere(&named, header.base.0, destroyed).await)? { return Ok(None); }
-        self.retirement_after_description(&header.db, header.id(), Ok(Some(SegmentRef::new(genesis)))).await.map(Some).map_err(log_error)
+        let segment = SegmentRef::new(genesis);
+        if segment.id != id || !segment.db().same_database(&self.db) { return Err(log_error(Refusal::InvalidBasis)); }
+        if !self.segment_stored_nowhere(&segment, end, destroyed).await? { return Ok(None); }
+        let db = segment.db().clone();
+        self.retirement_after_description(&db, id, Ok(Some(segment))).await.map(Some).map_err(log_error)
     }
 
     /// Whether every keeper of `segment`, which ends at `end`, is proven to store nothing of it, so no record of it can be read

@@ -170,6 +170,8 @@ pub struct FilteredFork {
     pub position: u64,
     pub time: Timestamp,
     pub filter_digest: Digest,
+    /// The selection, sealed under the key of the birth record of `owner`, which only the first writer of `owner` opens.
+    /// Empty in the root of a loss successor: nobody opens it there, and the key belongs to the lost database.
     pub sealed_filter: Bytes,
     pub parent_root: Bytes,
 }
@@ -184,6 +186,13 @@ impl ForkRoot {
     fn loss_cut(&self, lost: Uuid) -> ForkCut {
         let inherited = if self.filtered.is_none() && self.shared.is_none() { self.cut.exact() } else { None };
         ForkCut::DeclaredLoss { lost, inherited }
+    }
+
+    /// This root as the birth of the successor of `lost`, which was itself born on it.
+    fn after_loss(mut self, lost: Uuid) -> Self {
+        self.cut = self.loss_cut(lost);
+        if let Some(image) = &mut self.filtered { image.sealed_filter = Bytes::new(); }
+        self
     }
 
     pub fn filtered_child(&self, parent: Uuid, child: Uuid) -> Option<&FilteredFork> {
@@ -1091,7 +1100,7 @@ impl ColdRoot {
                         let mut filter_digest = [0; 32];
                         bytes.copy_to_slice(&mut filter_digest);
                         let size = bytes.get_u32() as usize;
-                        if size == 0 || size >= bytes.len() {
+                        if (size == 0 && !matches!(cut, ForkCut::DeclaredLoss { .. })) || size >= bytes.len() {
                             return Err(malformed("a filtered fork's filter or parent root is truncated"));
                         }
                         let (sealed_filter, parent_root) = bytes.split_at(size);
@@ -2012,8 +2021,7 @@ async fn registered_inherited_loss(store: &UnitStore, lost: Uuid, fork: &ForkRoo
     if basis != &birth.image().basis {
         return Err(retained::unregistered());
     }
-    let mut inherited = birth.fork().clone();
-    inherited.cut = inherited.loss_cut(lost);
+    let mut inherited = birth.fork().clone().after_loss(lost);
     inherited.birth_time = fork.birth_time;
     inherited.custody_edep = fork.custody_edep;
     if !HeadWitness(fork.witnessed_floor).covers(HeadWitness(inherited.witnessed_floor)) {
@@ -2051,7 +2059,7 @@ pub async fn put_unflushed_loss_successor(
             fork.birth_time = witnessed.upper();
             fork.custody_edep = fork.custody_edep.max(custody_edep);
             fork.witnessed_floor = inherited_bound(fork.witnessed_floor, Some(witnessed.lower()));
-            ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: fork.loss_cut(lost), ..fork }), birth.basis.clone())?
+            ColdImage::of(&ColdRoot::Fork(fork.after_loss(lost)), birth.basis.clone())?
         }
         (ColdRoot::Imported(imported), RootBasis::Empty) => {
             let custody_edep = imported.custody_edep.max(custody_edep);
@@ -2168,8 +2176,15 @@ pub(crate) mod tests {
         assert_eq!(filtered.depth(), 0);
         assert_eq!(cold_root_time(&filtered.encode().unwrap()).unwrap(), Some(5));
         let ColdRoot::Fork(mut projected) = filtered.clone() else { unreachable!() };
+        let empty = |fork: &ForkRoot| fork.filtered.as_ref().unwrap().sealed_filter.is_empty();
+        let succeeded = projected.clone().after_loss(Uuid::from_u128(3));
+        assert!(empty(&succeeded), "a loss successor keeps no ciphertext under a key of the lost database");
+        let encoded = ColdRoot::Fork(succeeded.clone()).encode().unwrap();
+        assert_eq!(ColdRoot::decode(&encoded).unwrap(), ColdRoot::Fork(succeeded.clone()));
+        assert_eq!(cold_root_time(&encoded).unwrap(), Some(5));
+        let bare = ColdRoot::Fork(ForkRoot { cut: projected.cut, ..succeeded });
+        assert!(bare.encode().is_err() || ColdRoot::decode(&bare.encode().unwrap()).is_err(), "a child needs its filter");
         projected.cut = projected.loss_cut(Uuid::from_u128(3));
-        assert_eq!(cold_root_time(&ColdRoot::Fork(projected.clone()).encode().unwrap()).unwrap(), Some(5));
         for (position, time) in [(5, 6), (4, 5), (5, 5)] {
             projected.cut = ForkCut::Exact { position, time: Timestamp(time), cap: Some(Timestamp(6)), valid_time: None };
             let cold = ColdRoot::Fork(projected.clone());

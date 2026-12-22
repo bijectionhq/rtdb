@@ -911,6 +911,14 @@ impl SegmentRetirement {
     }
 }
 
+/// The segments that `standing` or a row of `journal` names and that no settled row ended.
+fn owed_a_drop(standing: impl Iterator<Item = u128>, journal: &[(Uuid, SegmentRetirement)]) -> BTreeSet<u128> {
+    let (settled, unsettled): (Vec<_>, Vec<_>) = journal.iter().partition(|(_, row)| row.state.deadline().is_some());
+    let mut owed: BTreeSet<u128> = standing.chain(unsettled.iter().map(|(segment, _)| segment.as_u128())).collect();
+    for (segment, _) in settled { owed.remove(&segment.as_u128()); }
+    owed
+}
+
 /// The first position without a gap-free covering set of settled, expired segment keys.
 /// A pending, withdrawn, or unexpired overlapping extent (including an unsettled empty segment)
 /// can still hold its own copy of the range.
@@ -1420,6 +1428,23 @@ impl<'a> CollectionRecords<'a> {
             .collect();
         records.sort_unstable_by_key(|(segment, record)| (record.extent.base, record.extent.end, *segment));
         Ok(records)
+    }
+
+    /// The segments of a database with a live `head` whose drop is still owed: those that a head installed, the one that
+    /// `head` names, and each unsettled row of the journal, less what the journal settled.
+    ///
+    /// The order of the two reads matters. A drop stores its journal row before the installed record forgets the segment, so
+    /// a segment that has left the record is already in the journal. A segment in neither never held a record, or its key was
+    /// found by a listing, which needs no description of it.
+    pub async fn segments_owed_a_drop(&self, log: &DatabaseLog, head: &logkeeper_contract::Head) -> Result<BTreeSet<u128>> {
+        let named = match head {
+            logkeeper_contract::Head::Hot { genesis, .. } => Some(genesis.id().0),
+            logkeeper_contract::Head::Cold(_) => head.checkpoint().map(|checkpoint| checkpoint.genesis().id().0),
+            logkeeper_contract::Head::End { .. } => return Ok(BTreeSet::new()),
+        };
+        let installed = log.installed_keepers().await.map_err(rtdb_log::log_error)?;
+        let journal = self.segment_retirements(log.database()).await?;
+        Ok(owed_a_drop(installed.iter().map(|kept| kept.segment.0).chain(named), &journal))
     }
 
     /// Loads the retirement evidence independently of Logkeeper's predecessor descriptions.
@@ -2855,6 +2880,18 @@ mod tests {
         assert_eq!(ended_log_deadline(10, terminal.0, &[sealed()], None), None, "the last empty segment is missing");
         assert_eq!(ended_log_deadline(10, sealed().0, &[sealed(), terminal], None), None, "the previous end also equals ten");
         assert_eq!(ended_log_deadline(11, terminal.0, &[sealed(), terminal], None), None, "the terminal position differs");
+    }
+
+    #[test]
+    fn a_segment_owes_its_drop_until_its_row_is_settled() {
+        let extent = SegmentExtent { base: 1, end: 4, begins_log: false, predecessor: None };
+        let row = |id: u128, state| (Uuid::from_u128(id), SegmentRetirement { format: SEGMENT_RETIREMENT_FORMAT, extent, state });
+        let settled = SegmentRetirementState::Settled(rtdb_log::WitnessedDeadline::from_micros(9));
+        let journal = [
+            row(1, settled), row(2, SegmentRetirementState::Pending), row(3, SegmentRetirementState::Withdrawn(0)), row(4, settled),
+        ];
+        assert_eq!(owed_a_drop([4, 5].into_iter(), &journal), BTreeSet::from([2, 3, 5]), "a settled row ends what an installation recorded");
+        assert_eq!(owed_a_drop(std::iter::empty(), &journal[..1]), BTreeSet::new());
     }
 
     #[test]

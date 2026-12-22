@@ -642,6 +642,10 @@ pub enum ErasureIncident {
     /// A suspended `database` has still not read its segment ending at `end`, so has not dropped it, within
     /// [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
     SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
+    /// The drop of `segment` is still owed although no retry has needed its last record, of time `committed`, for longer than
+    /// the margin of the collection. The archive keeps its packs from there on, since they alone describe the segment once
+    /// its keepers are lost.
+    SegmentUndropped { database: Uuid, segment: Uuid, committed: Option<Timestamp> },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, frames of `database` at or before the erase at `position` of `issuer` are
     /// not destroyed. `held` names what holds them, and `code` the refusal of the attempt to destroy them, if it had one.
     /// `damaged` names each root object of `database` that does not open: such a root bounds no frame and proves nothing, so
@@ -773,6 +777,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::SuspendedSegmentUnread.metric(), %database, end, erase_by = erase_by.0,
                     "A suspended database's segment is still unread, so undropped, within the margin of an open erase's deadline");
                 (IncidentKind::SuspendedSegmentUnread, Some(*database))
+            }
+            Self::SegmentUndropped { database, segment, committed } => {
+                tracing::error!(metric = IncidentKind::SegmentUndropped.metric(), %database, %segment, committed = ?committed.map(|at| at.0),
+                    "A log segment below the restorable floor is not dropped, so its key lives and the archive keeps its packs. If a keeper of it is lost for good, record that with `rtdb destroyed-keeper-store`");
+                (IncidentKind::SegmentUndropped, Some(*database))
             }
             Self::FramesHeldLate { issuer, position, database, erase_by, held, damaged, code } => {
                 tracing::error!(metric = IncidentKind::FramesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,

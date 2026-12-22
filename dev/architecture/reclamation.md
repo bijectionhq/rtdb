@@ -206,7 +206,7 @@ A disposed database is under [Whole-log disposal](#whole-log-disposal).
 | --- | --- | --- | --- |
 | Log records and the key of a segment | A recovery, and a writer that takes over with a held batch | A covered root at or beyond the segment's end. Every later register keeps one. A held batch that a quorum took lies at or before the sealed end. | `CollectionRecords::trim_basis` (`TrimCut`, area `segment_collection`), `System.PublishedPoint.published_point` |
 | The same records | A receipt, a retry, a certificate or an export that reads the frame itself | A pack in the seal archive. The drop takes a `KeptRecords` that covers the whole segment. | `KeptRecords::of` and `covers` (area `segment_collection`), `System.DroppedRecord.nothing_lost` |
-| A pack of the archive | A read at or above the restorable floor, and a retry within 24 hours of its decision | The floor, then the keepers' lower bound on now | `Archive::evidence_bound`, `Serve.RestorableFloor.{a_retired_pack_is_strictly_below_its_own_committed_floor,a_pack_let_go_answers_no_live_retry}` |
+| A pack of the archive | A read at or above the restorable floor, a retry within 24 hours of its decision, and the drop of its segment, which only a pack describes once the keepers are lost | The floor, then the keepers' lower bound on now, then the settled row of the drop journal | `Archive::evidence_bound`, `Serve.RestorableFloor.{a_retired_pack_is_strictly_below_its_own_committed_floor,a_pack_let_go_answers_no_live_retry}` |
 | A root object | A recovery and its fallback | The newest published root and the one before it | `rank_roots` (`root_may_retire`, area `reclaim_kernel_step`), `Reclaim.RootRetention.{newest_kept,previous_kept}` |
 | The same root | A restore point, a pin or backup pin, a scoped hold, a reader's lease | The newest root at or below the floor of all of them, and every root above that floor | The same function, `anchor_kept`, `uncovered_kept` |
 | The same root, for a pin or a cursor taken after the newest root was written | The holder of that pin, which the ranking does not see | A new hold starts at or above the restorable floor and the read floor, and the kept anchor serves both. The floor never passes a hold. | `history::admits_hold` (area `reclaim_kernel`), `the_anchor_serves_a_hold_it_never_saw` (area `reclaim_kernel_step`), `Reclaim.HoldAdmission.held_history_stands` |
@@ -277,7 +277,7 @@ A raised history floor moves the annex's restorable floor, the catalog's read fl
 Compaction prunes the complete catalogs and covered log segments drop.
 Once a pruned root is the checked recovery basis and the floor's original seal is archived, collection can release the prior recovery and restore bases.
 The floor anchor opens a catalog at or below the logical floor, using the catalog's published version frontier.
-Seal archive collection retires packs strictly below the floor's physical boundary carried by its head annex, each once the keepers' witnessed lower bound is 24 hours past its last frame, because a retry answers from it until then (`Archive::evidence_bound`).
+Seal archive collection retires packs strictly below the floor's physical boundary carried by its head annex, each once the keepers' witnessed lower bound is 24 hours past its last frame, because a retry answers from it until then (`Archive::evidence_bound`), and only once the drop of its segment is settled.
 The packs that wait are charged to a limit of their own, and at that limit the writer refuses new client writes and keeps the packs (`dev/architecture/writer.md`, "Limiting kept retry evidence").
 The floor's certification does not wait for those packs: the pass reports when the next one may go (`Collected::revisit`), and the collection due fires again then.
 The history receipt joins a settled physical log prefix with the floor's version and any separately certified owner versions.
@@ -416,10 +416,22 @@ Ordinary retirement stores puncture seals in the candidate revision before delet
 Republishing that identity joins the new inputs without erasing the retry evidence.
 A stale collector cannot acknowledge a changed revision because completion uses the observed object tag.
 
-A parked segment can lose every keeper. The archive then describes it (`probe_parked_segment`), because the pack at its base holds the whole genesis.
+A parked segment, or an older segment that a later one replaced, can lose every keeper. The archive then describes it (`SegmentDescriptions`), because the pack at its base holds the whole genesis.
 This needs the proof that no keeper stores the segment (`DatabaseLog::probe_stored_nowhere`): each keeper signs that it stores nothing of it, or an operator recorded its store with `rtdb destroyed-keeper-store`. A keeper that is only silent keeps the segment, its key and every later segment.
 The drop destroys the segment's own key. The keys of its records stay in their keyrings, because a puncture needs the ciphertext that only the keepers held.
-Record the loss while the base of the segment is still above the restorable floor, or less than a day after it passed: collection deletes the pack after that, and then nothing describes the segment.
+No erase relies on those keys, because each stored copy of a record's ciphertext is either sealed under the segment's key too or loses its record key here:
+
+| Copy | Why it does not open after the drop |
+| --- | --- |
+| a keeper that returns, and a chunk in the recovery history (`SegmentShipper`) | the bytes are the ones that the keepers hold, sealed under the segment's key |
+| an archive pack | it keeps the opening and the commitments of a record and no ciphertext (`SealedFrame`) |
+| the birth root of a filtered fork, which keeps the selection sealed under the key of the birth record | the drop destroys that key with the copy in the birth root (`puncture_staged_filter`) |
+| the birth root of a loss successor | it keeps no selection (`ForkRoot::after_loss`) |
+
+The segments of an ended database are retired without a puncture of any record. There the selection in its own birth root opens until the disposal deletes that root.
+
+The pack stays until that drop is settled, however far the restorable floor has moved: `Archive::evidence_bound` stops at the first pack of a segment in `CollectionRecords::segments_owed_a_drop`. Those are the segments that a head installed or names, and the unsettled rows of the drop journal.
+A segment that still keeps its pack a day after no retry can need it raises `rtdb_erasure_segment_undropped_total`, and each pass names it again until the drop is settled. The segment that a writer appends to is left out.
 
 A pending leaf retry keeps the original ordinary and final records while it settles independent work.
 The review intersects up to 8,192 requested keys with one birth index walk and sends the remainder through one historical walk, including erasure successors.

@@ -28,6 +28,7 @@ rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

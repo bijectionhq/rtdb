@@ -92,6 +92,7 @@ incidents! {
     ImagesHeldLate, IMAGES_HELD_LATE_TOTAL, "rtdb_erasure_images_held_late_total";
     CensusKeyErased, CENSUS_KEY_ERASED_TOTAL, "rtdb_erasure_census_key_erased_total";
     LostRegionHeld, LOST_REGION_HELD_TOTAL, "rtdb_erasure_lost_region_held_total";
+    SegmentUndropped, SEGMENT_UNDROPPED_TOTAL, "rtdb_erasure_segment_undropped_total";
     LedgerShort, LEDGER_SHORT_TOTAL, "rtdb_erasure_ledger_short_total";
     AuditFailed, AUDIT_FAILED_TOTAL, "rtdb_erasure_audit_failed_total";
     ReachedAfterPurge, REACHED_AFTER_PURGE_TOTAL, "rtdb_erasure_reached_after_purge_total";

@@ -53,6 +53,26 @@ pub struct EvidenceBound {
     pub before: Lsn,
     /// When the next pack below the floor may go, if one still answers retries and has such an instant.
     pub until: Option<Timestamp>,
+    /// What keeps the next pack below the floor once no retry can need it.
+    pub owed: Option<OwedPack>,
+}
+
+/// A pack whose segment still owes its drop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwedPack {
+    pub segment: u128,
+    /// The last commit time in the pack. `None` when it holds no timed frame.
+    pub committed: Option<Timestamp>,
+}
+
+impl OwedPack {
+    /// Whether the pack was already free of retries for `margin` at `lower`, a keeper-witnessed lower bound on now. A pack
+    /// without a time counts as overdue, since nothing else would report it.
+    pub fn overdue(&self, margin: std::time::Duration, lower: Timestamp) -> bool {
+        self.committed.is_none_or(|time| {
+            matches!(lapse::answering(time, RECEIPT_RETENTION.saturating_add(margin), Some(lower)), lapse::Answering::Ended)
+        })
+    }
 }
 
 pub struct Pack {
@@ -256,20 +276,29 @@ impl<'a> Archive<'a> {
     /// answers from its receipt until its horizon, and its evidence is a frame of a pack. A pack therefore stays until
     /// [`RECEIPT_RETENTION`] after its last frame, past every horizon in it. Without a witness it stays.
     /// A pack holds salted commitments and no plaintext, so what a purge erases is not in it.
-    pub async fn evidence_bound(&self, floor: Lsn, lower: Option<Timestamp>) -> Result<EvidenceBound> {
+    ///
+    /// A pack also stays while its segment is in `owed`, the segments whose drop is not settled
+    /// ([`super::collection::CollectionRecords::segments_owed_a_drop`]). When every keeper of such a segment is lost, only a
+    /// pack still describes it, and without a description its key can never be destroyed.
+    pub async fn evidence_bound(&self, floor: Lsn, lower: Option<Timestamp>, owed: &BTreeSet<u128>) -> Result<EvidenceBound> {
         let (manifest, _) = self.manifest().await?;
         let mut passed = manifest.retired_through;
         // The mark that collection leaves speaks for every record below it, so no pack goes past a missing one.
         for pack in &manifest.packs[..whole_prefix(&manifest.packs, passed, manifest.seek(floor))] {
-            if let Some(time) = self.last_time(pack.range).await? {
+            let committed = self.last_time(pack.range).await?;
+            if let Some(time) = committed {
                 if let lapse::Answering::Until(until) = lapse::answering(time, RECEIPT_RETENTION, lower) {
-                    return Ok(EvidenceBound { before: pack.range.first, until });
+                    return Ok(EvidenceBound { before: pack.range.first, until, owed: None });
                 }
+            }
+            let segment = pack.range.segment;
+            if owed.contains(&segment) {
+                return Ok(EvidenceBound { before: pack.range.first, until: None, owed: Some(OwedPack { segment, committed }) });
             }
             passed = pack.range.last;
         }
         // An upload that no manifest entry names yet lies past the last pack before a gap. It may hold a live retry's evidence.
-        Ok(EvidenceBound { before: floor.min(Lsn(passed.0.saturating_add(1))), until: None })
+        Ok(EvidenceBound { before: floor.min(Lsn(passed.0.saturating_add(1))), until: None, owed: None })
     }
 
     /// The commit time of the last timed frame in the pack of `range`. A decision is always timed, and times never fall
@@ -515,18 +544,48 @@ mod tests {
     async fn an_upload_below_the_floor_that_no_manifest_names_is_kept() {
         let store = rtdb_unit_store::memory::units();
         let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
-        assert_eq!(archive.evidence_bound(Lsn(0), None).await.unwrap(), EvidenceBound { before: Lsn(0), until: None });
+        let none = BTreeSet::new();
+        assert_eq!(archive.evidence_bound(Lsn(0), None, &none).await.unwrap(), EvidenceBound { before: Lsn(0), until: None, owed: None });
         // The indexed pack's object is gone already, so it holds nothing back. The upload after it may be in flight.
         let indexed = Entry { range: SegmentRange { first: Lsn(1), last: Lsn(4), segment: 1 }, birth: false, bytes: 90 };
         archive.index(indexed).await.unwrap();
         assert_eq!(archive.bytes_below(Lsn(4)).await.unwrap(), 0, "a pack that reaches the floor still serves reads");
         assert_eq!(archive.bytes_below(Lsn(5)).await.unwrap(), 90);
-        let bound = archive.evidence_bound(Lsn(20), None).await.unwrap();
-        assert_eq!(bound, EvidenceBound { before: Lsn(5), until: None });
+        let bound = archive.evidence_bound(Lsn(20), None, &none).await.unwrap();
+        assert_eq!(bound, EvidenceBound { before: Lsn(5), until: None, owed: None });
         assert_eq!(archive.retired(bound.before).await.unwrap(), vec![archive.key(indexed.range).unwrap()]);
         let upload = archive.key(SegmentRange { first: Lsn(5), last: Lsn(9), segment: 1 }).unwrap();
         assert!(!archive.expired_upload(&upload, bound.before));
-        assert_eq!(archive.evidence_bound(Lsn(3), None).await.unwrap().before, Lsn(1));
+        assert_eq!(archive.evidence_bound(Lsn(3), None, &none).await.unwrap().before, Lsn(1));
+    }
+
+    #[tokio::test]
+    async fn a_pack_stays_until_the_drop_of_its_segment_is_settled() {
+        let store = rtdb_unit_store::memory::units();
+        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
+        for (first, last, segment) in [(1, 4, 1), (5, 6, 2), (7, 9, 2), (10, 12, 3)] {
+            let range = SegmentRange { first: Lsn(first), last: Lsn(last), segment };
+            archive.index(Entry { range, birth: false, bytes: 1 }).await.unwrap();
+        }
+        let held = |segment| Some(OwedPack { segment, committed: None });
+        for (owed, before, by) in [
+            (vec![2], 5, held(2)), (vec![3, 2], 5, held(2)), (vec![1, 2], 1, held(1)), (vec![3], 10, held(3)),
+            (vec![4], 13, None), (vec![], 13, None),
+        ] {
+            let bound = archive.evidence_bound(Lsn(20), None, &owed.into_iter().collect()).await.unwrap();
+            assert_eq!((bound.before, bound.owed), (Lsn(before), by));
+        }
+        let bound = archive.evidence_bound(Lsn(5), None, &BTreeSet::from([2])).await.unwrap();
+        assert_eq!((bound.before, bound.owed), (Lsn(5), None), "a segment above the floor holds nothing back");
+    }
+
+    #[test]
+    fn an_owed_pack_is_overdue_a_margin_after_its_last_retry_ended() {
+        let day = RECEIPT_RETENTION.as_micros() as i64;
+        let pack = |committed| OwedPack { segment: 1, committed };
+        assert!(!pack(Some(Timestamp(0))).overdue(RECEIPT_RETENTION, Timestamp(day + 1)));
+        assert!(pack(Some(Timestamp(0))).overdue(RECEIPT_RETENTION, Timestamp(3 * day)));
+        assert!(pack(None).overdue(RECEIPT_RETENTION, Timestamp(0)));
     }
 
     #[tokio::test]
@@ -534,9 +593,10 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
         let pack = |first, last| Entry { range: SegmentRange { first: Lsn(first), last: Lsn(last), segment: 1 }, birth: false, bytes: 1 };
+        let none = BTreeSet::new();
         archive.index(pack(1, 4)).await.unwrap();
         archive.index(pack(8, 9)).await.unwrap();
-        assert_eq!(archive.evidence_bound(Lsn(20), None).await.unwrap().before, Lsn(5));
+        assert_eq!(archive.evidence_bound(Lsn(20), None, &none).await.unwrap().before, Lsn(5));
         // Even a caller that names both packs moves the mark only to the gap.
         let all = archive.retired(Lsn(20)).await.unwrap();
         archive.forget_deleted(&all.iter().collect()).await.unwrap();
@@ -546,7 +606,7 @@ mod tests {
         assert!(archive.accounted_below(Lsn(9)).await.unwrap().is_none());
         archive.index(pack(5, 7)).await.unwrap();
         assert!(archive.accounted_below(Lsn(9)).await.unwrap().is_some());
-        assert_eq!(archive.evidence_bound(Lsn(20), None).await.unwrap().before, Lsn(10));
+        assert_eq!(archive.evidence_bound(Lsn(20), None, &none).await.unwrap().before, Lsn(10));
     }
 
     #[test]

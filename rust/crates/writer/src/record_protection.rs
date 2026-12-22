@@ -62,6 +62,24 @@ impl DomainRecordKeys {
         Ok(Some(opening))
     }
 
+    /// Destroys the key of the birth record of `database` with the staged filter that `fork` keeps, which is sealed under the
+    /// same key. The birth root keeps that ciphertext for the life of the database, so without this it could still be opened
+    /// after the segment of the birth record was dropped without a keeper to read the record from.
+    pub(crate) async fn puncture_staged_filter(
+        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
+    ) -> Result<()> {
+        let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(()); };
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
+        let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
+        match self.log_record_keys(database, founder)
+            .puncture(rtdb_history::frame_header::FrameAddress::birth(at), &image.sealed_filter).await
+        {
+            // The whole keyring was destroyed before.
+            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(()),
+            outcome => outcome,
+        }
+    }
+
     /// The fork filter the birth record of `log`'s database carries, opened from its checked ciphertext; `None` for a
     /// database born unfiltered.
     pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {

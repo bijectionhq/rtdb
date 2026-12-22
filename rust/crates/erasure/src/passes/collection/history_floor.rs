@@ -27,7 +27,12 @@ impl ByReachability {
     /// A due wakes a cold database only when an explicit raise needs writer work, or when the object of its newest root is
     /// damaged: the wake stores that root again from the head, and the park after it cuts the next one. A database that is
     /// awake cuts a new root when its writer learns which one is damaged.
-    pub async fn history_writer_needed(&self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>) -> Result<HistoryWriter> {
+    ///
+    /// A parked segment that no keeper describes is judged as the writer judges it: from the archive, once its keepers'
+    /// stores are proven gone. Without that proof no writer could drop it, so none is woken, and the collection stays owed.
+    pub async fn history_writer_needed(
+        &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
+    ) -> Result<HistoryWriter> {
         if matches!(head.value, Head::End { .. }) { return Ok(HistoryWriter::NotNeeded); }
         let store = storage.store().as_ref();
         let db = log.database();
@@ -53,10 +58,16 @@ impl ByReachability {
             let roots = ParentRoots::cached();
             roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());
             roots.read_objects(Arc::clone(storage.store()))?;
-            match log.probe_parked_retirement(checkpoint, &roots).await.map_err(rtdb_log::log_error)? {
+            let descriptions = rtdb_reclaim_ledger::segment_description::SegmentDescriptions {
+                store, domain: storage.domain_name(), destroyed,
+            };
+            match descriptions.probe_parked(log, checkpoint, &roots).await.map_err(rtdb_log::log_error)? {
                 None => None,
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => Some(checkpoint),
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(HistoryWriter::Prune),
+                Some(rtdb_log::SegmentRetirementProbe::Unresolved { key: rtdb_log::SegmentKeyState::Live, .. }) => {
+                    return Ok(HistoryWriter::NotNeeded);
+                }
                 Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
                     return Err(rtdb_log::log_error(
                         rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref()),
@@ -128,10 +139,11 @@ impl Reclamation<'_> {
         // An archived run keeps the versions the floor retired: no pruning rewrite reads or replaces it.
         if keeps_archived_runs(&meta) { return Ok(true); }
         let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };
+        let owed = records.segments_owed_a_drop(log, &head.value).await?;
         if retirements_pending != 0
             || meta.fork_edge().is_some()
             || self.fork_uploads_in_flight(db).await?
-            || !archive.retired(archive.evidence_bound(archive_bound, self.witnessed_lower(db).await).await?.before).await?.is_empty()
+            || !archive.retired(archive.evidence_bound(archive_bound, self.witnessed_lower(db).await, &owed).await?.before).await?.is_empty()
             || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
         {
             return Ok(true);

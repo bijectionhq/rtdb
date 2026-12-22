@@ -764,7 +764,7 @@ impl<'a> EraseSwap<'a> {
                     return Ok(SwapAttempt::Closed(closed));
                 }
                 Err(error) => {
-                    if error.is_unknown_write() || matches!(error, rtdb_blob::error::Error::CorruptUnit { .. }) {
+                    if error.is_unknown_write() || matches!(error, rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::KeyHomeDamaged { .. }) {
                         // Separate successor reads and a live ring cannot witness this CAS.
                         // Keep its entire dependency set until generation closure and follow.
                         ambiguous.extend(swap.dependencies.iter().cloned());

@@ -235,6 +235,9 @@ impl DatabaseOpener {
         self.head_codec().inventory()
     }
 
+    /// The operator's records of keeper stores that no longer exist.
+    pub fn destroyed_stores(&self) -> &dyn rtdb_log::unread::DestroyedStores { self.ports.destroyed_stores.as_ref() }
+
     pub fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> {
         &self.incidents
     }

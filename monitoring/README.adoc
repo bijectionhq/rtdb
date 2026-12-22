@@ -320,6 +320,11 @@ With `rtdb.multi/erase-birth-under-way` the erase waits for a database whose bir
 |A suspended database has not dropped a log segment that holds an erase open within the margin of its deadline.
 |`RtdbErasureSuspendedSegmentUnread`
 
+|`rtdb_erasure_segment_undropped_total`
+|A log segment below the restorable floor is still not dropped a day after the last retry could need it. Its key lives, and the archive keeps its packs and every later one, because they describe the segment if its keepers are lost. A pass counts it again about once a day.
+The error log names the database and the segment. If one of its keepers is lost for good, record that with `rtdb destroyed-keeper-store`: the next visit of a writer then drops the segment. If all of them answer, look for the error of the drop in the log of the writer.
+|`RtdbErasureSegmentUndropped`
+
 |`rtdb_erasure_drop_unreadable_late_total`
 |The disposal of a dropped database is unfinished within seven days of its legal deadline, after it, or while that deadline cannot be read.
 |`RtdbErasureDropUnreadableLate`

@@ -189,8 +189,9 @@ pub struct Collected {
     pub deleted: usize,
     /// Retirement records, orphaned uploads and disposing children needing another visit.
     pub pending: usize,
-    /// When the next evidence pack below the floor stops answering retries, if one still does. It is not pending work: the
-    /// pack holds no rows and keeps no certification waiting.
+    /// When the next evidence pack below the floor stops answering retries, if one still does, or when to look again at a
+    /// pack that a segment keeps because its drop is owed. It is not pending work: the pack holds no rows and keeps no
+    /// certification waiting.
     pub revisit: Option<Timestamp>,
 }
 
@@ -937,6 +938,9 @@ fn streamed(walk: &Dated<Option<Uuid>>) -> Reader {
 }
 
 const MAX_CACHED_ROOT_OBJECTS: usize = 65_536;
+/// How long a segment may keep a pack of the archive that no retry needs before a pass reports it, and how often a pass
+/// looks again.
+const SEGMENT_DROP_MARGIN: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 const MAX_CACHED_ROOTS: usize = 16;
 
 /// Passive visitor over the catalog snapshots of reverse references.
@@ -1666,7 +1670,11 @@ impl Reclamation<'_> {
             return Ok(Collected::default());
         }
         let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
-        self.collect_retired(db, head, replication).await
+        let owed = match (log, head) {
+            (Some(log), Some(head)) => records.segments_owed_a_drop(log, &head.value).await?,
+            _ => BTreeSet::new(),
+        };
+        self.collect_retired(db, head, replication, &owed).await
     }
 
     /// Resume the child's own prepared completion after tombstone removal. A blocked or
@@ -1696,7 +1704,10 @@ impl Reclamation<'_> {
         records.delete_root_register(&ended, &self.time).await
     }
 
-    async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication) -> Result<Collected> {
+    /// `owed` names the segments of `db` whose drop is not settled, read from the log that `head` belongs to.
+    async fn collect_retired(
+        &self, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication, owed: &BTreeSet<u128>,
+    ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // A fork can still be writing the very objects a failed attempt retired.
@@ -1730,7 +1741,7 @@ impl Reclamation<'_> {
                 collected.deleted += self.retire_unheld_lost_payloads(&mut family, db).await?;
             }
         }
-        let orphans = self.collect_orphans(&mut family, db, head, replication).await?;
+        let orphans = self.collect_orphans(&mut family, db, head, replication, owed).await?;
         collected.deleted += orphans.deleted;
         collected.pending += orphans.pending;
         collected.revisit = orphans.revisit;
@@ -1779,6 +1790,21 @@ impl Reclamation<'_> {
             after = Some(cursor);
         }
         Ok(retired)
+    }
+
+    /// Reports a segment that has kept `pack` for longer than [`SEGMENT_DROP_MARGIN`] after no retry could need it, and
+    /// answers when to look again. The segment that a writer still appends to owes no drop yet, and its roll brings the next
+    /// pass.
+    fn review_owed_pack(
+        &self, db: Uuid, head: Option<&Versioned<Head>>, pack: rtdb_reclaim_ledger::seal_archive::OwedPack, lower: Timestamp,
+    ) -> Option<Timestamp> {
+        if matches!(head.map(|head| &head.value), Some(Head::Hot { genesis, .. }) if genesis.id().0 == pack.segment) { return None; }
+        if pack.overdue(SEGMENT_DROP_MARGIN, lower) {
+            super::erasure::ErasureIncident::SegmentUndropped {
+                database: db, segment: Uuid::from_u128(pack.segment), committed: pack.committed,
+            }.raise(self.storage.incidents());
+        }
+        Some(Timestamp(lower.0.saturating_add(SEGMENT_DROP_MARGIN.as_micros() as i64)))
     }
 
     /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:
@@ -2256,6 +2282,7 @@ impl Reclamation<'_> {
     /// Recheck candidate claims after sampling their physical admission revision.
     async fn collect_orphans(
         &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication,
+        owed: &BTreeSet<u128>,
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
@@ -2273,7 +2300,8 @@ impl Reclamation<'_> {
         let ended = family.disposed || collection.has_final_retirement(db).await?;
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, replication);
         let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));
-        let kept = archive.evidence_bound(archive_floor, witnessed_lower).await?;
+        let kept = archive.evidence_bound(archive_floor, witnessed_lower, owed).await?;
+        let revisit = kept.until.or_else(|| self.review_owed_pack(db, head, kept.owed?, witnessed_lower?));
         let mut expired: BTreeSet<_> = archive.retired(kept.before).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, kept.before)).cloned());
         let claims = self.project_claims(&tags, rooted_through, witnessed_lower).await?;
@@ -2303,7 +2331,7 @@ impl Reclamation<'_> {
         }
         ended_claims.retain(|_, claims| claims.iter().all(|claim| swap_claim_closed(claim, &closed)));
         if ended_claims.is_empty() {
-            return Ok(Collected { revisit: kept.until, ..Collected::default() });
+            return Ok(Collected { revisit, ..Collected::default() });
         }
         let candidates: Vec<(&ObjectKey, &[Claim])> = ended_claims.into_iter()
             .filter(|(key, _)| expired.contains(*key) || family.disposed || !rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key))
@@ -2443,7 +2471,7 @@ impl Reclamation<'_> {
         if let Some(error) = first_error {
             return Err(error);
         }
-        Ok(Collected { deleted: count, pending, revisit: kept.until })
+        Ok(Collected { deleted: count, pending, revisit })
     }
 
     /// What keeps each claimed object, as the decisions take it. The active erases are listed after the claims that name
@@ -2720,7 +2748,7 @@ impl Reclamation<'_> {
             collected.pending += final_collected.pending;
         }
         let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
-        collected.deleted += self.collect_orphans(&mut family, db_id, None, replication).await?.deleted;
+        collected.deleted += self.collect_orphans(&mut family, db_id, None, replication, &BTreeSet::new()).await?.deleted;
         if collected.pending > 0
             && !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?
         {
@@ -2753,7 +2781,7 @@ impl Reclamation<'_> {
             let mut ancestry = lineage::Ancestry::of(store, live);
             loop {
                 if disposal(store, live).await? == Disposal::Undisposed && !collection.has_final_retirement(live).await? {
-                    collected.deleted += self.collect_retired(live, None, replication).await?.deleted;
+                    collected.deleted += self.collect_retired(live, None, replication, &BTreeSet::new()).await?.deleted;
                 }
                 let Some(inherited) = ancestry.parent().await? else { break };
                 live = inherited.birth.database;

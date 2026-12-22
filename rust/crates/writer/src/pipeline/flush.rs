@@ -2054,6 +2054,7 @@ impl FlushWriter<'_> {
             let database = &*self.database;
             let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
             let checkpoint = coverage;
+            let descriptions = super::cut_evidence::segment_descriptions(database.store.as_ref(), &database.options);
             let mut blocked_tail = false;
             let mut sweep_result = Ok(());
             let mut opened_below = BTreeMap::new();
@@ -2077,7 +2078,7 @@ impl FlushWriter<'_> {
                     match &cursor.genesis.predecessor {
                         Predecessor::Segment { id, base, end, .. } => {
                             let (pred_id, pred_base, pred_end) = (*id, *base, *end);
-                            match log.probe_predecessor_retirement(&cursor).await.map_err(rtdb_log::log_error)? {
+                            match descriptions.probe_predecessor(log, &cursor).await.map_err(rtdb_log::log_error)? {
                                 Some(SegmentRetirementProbe::Tombstoned { opened: Some(older) }) => {
                                     let extent = SegmentExtent::fenced(&older.genesis, pred_end);
                                     records.record_outstanding_segment_drop(
@@ -2267,7 +2268,7 @@ impl FlushWriter<'_> {
                             break;
                         }
                         None if header.id() == id => log.segments.genesis(&log.db, id, &header.members).await.map(Some),
-                        None => log.segment_at_base(id, Lsn(record.extent.base)).await,
+                        None => descriptions.recorded(log, id, Lsn(record.extent.base), end).await,
                     },
                 };
                 let outcome = match described {

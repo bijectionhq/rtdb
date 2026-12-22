@@ -740,6 +740,12 @@ class LogShellTests(ShellCase):
              "before: floor.min(Lsn(passed.0.saturating_add(1)))", "before: floor"),
             ("a pack below the floor stays until every retry in it has expired",
              "whole_prefix(&manifest.packs, passed, manifest.seek(floor))", "manifest.seek(floor)"),
+            ("a pack below the floor stays until every retry in it has expired",
+             "if owed.contains(&segment) {", "if false {"),
+            ("a segment that left the installed record is looked up in the journal after it",
+             "chain(named), &journal)", "chain(named), &[])"),
+            ("a pass keeps the packs of every segment of its own log that still owes a drop",
+             "self.collect_retired(db, head, replication, &owed).await", "self.collect_retired(db, head, replication, &BTreeSet::new()).await"),
             ("a history is accounted for only through whole packs",
              "whole_through(&manifest.packs, manifest.retired_through, through)", "true"),
             ("the retired mark passes no gap",
@@ -1173,8 +1179,12 @@ class LogShellTests(ShellCase):
              "        let kept = self.kept_records(log, segment, through).await?;\n", ""),
             ("a drop skips the punctures of unread records only once no keeper stores the segment",
              "if !log.segment_stored_nowhere(segment, through, destroyed).await? { return Err(log_error(unread)); }", ""),
-            ("the archive describes a parked segment only where no keeper does and its key lives",
-             "        if frame.witness.genesis.header() != *checkpoint.genesis() { return Ok(None); }\n", ""),
+            ("a drop skips the punctures of unread records only once no keeper stores the segment",
+             "                    self.puncture_staged_filter().await?;\n", ""),
+            ("an archived description names the segment that was asked for and proves its loss",
+             "            if frame.witness.genesis.id() != id { return Ok(None); }\n", ""),
+            ("the archive describes a segment only where no keeper does and its key lives",
+             "key: SegmentKeyState::Live, .. })) | Err(Refusal::Unreachable)", ".. })) | Err(_)"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 

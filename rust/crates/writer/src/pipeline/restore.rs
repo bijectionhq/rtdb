@@ -1855,14 +1855,15 @@ pub enum HiddenReceipt {
     /// The receipt of a stamp. Only the keepers of its segment can finish the stamp until its private head is parked.
     Stamp,
     /// The receipt is absent although the private head is parked, which happens only after it was stored, or its bytes fail
-    /// their seal, their format or their check against the private segment. It is stored once and never replaced, so nobody
-    /// can finish the restore.
+    /// their seal, their format or their check against the private segment, or its key is destroyed. It is stored once and
+    /// never replaced, and a destroyed key never returns, so nobody can finish the restore.
     Unreadable,
 }
 
 impl HiddenReceipt {
     /// Reads the receipt of the restore that `hidden` names. A read that fails or gives no answer is an error and never a
-    /// damaged receipt. A receipt of another format of this software is unreadable here.
+    /// damaged receipt: so do a key home that does not answer, is damaged or knows no key. A receipt of another format of this
+    /// software is unreadable here.
     pub async fn read(
         store: &rtdb_unit_store::unit_store::UnitStore, domain: &str, hidden: &rtdb_log::HiddenBase,
     ) -> Result<Self> {
@@ -1872,7 +1873,9 @@ impl HiddenReceipt {
         let bytes = match receipt_seals::restore(store, domain, database, &retry).await {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return Ok(if parked { Self::Unreadable } else { Self::Settles }),
-            Err(error) if error.code == rtdb_blob::error::CORRUPT_UNIT => return Ok(Self::Unreadable),
+            // The provider's own bytes and the tombstone in the key home decide these two, and neither changes again.
+            Err(error) if [rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::UNIT_UNREADABLE].contains(&error.code) =>
+                return Ok(Self::Unreadable),
             Err(error) => return Err(error),
         };
         if bytes.starts_with(GIVEN_UP_FORMAT) {

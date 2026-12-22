@@ -1939,10 +1939,10 @@ mod tests {
     async fn a_drop_ends_the_base_under_a_restore_with_an_unreadable_receipt_or_a_stamp_without_keepers() {
         use rtdb_unit_store::{memory::{WRITER_LINEAGE, units_of}, publication::{UploadTag, WriterEpoch}};
         #[derive(Clone, Copy, Debug, PartialEq)]
-        enum Case { Whole, Damaged, AbsentAfterPark, Stamp }
+        enum Case { Whole, Damaged, KeyDestroyed, AbsentAfterPark, Stamp }
 
         const RETRY: [u8; 32] = [9; 32];
-        for case in [Case::Whole, Case::Damaged, Case::AbsentAfterPark, Case::Stamp] {
+        for case in [Case::Whole, Case::Damaged, Case::KeyDestroyed, Case::AbsentAfterPark, Case::Stamp] {
             let world = World::new();
             let db = Db(uuid::Uuid::from_u128(22));
             let log = world.log(1).database(db.0);
@@ -1973,7 +1973,7 @@ mod tests {
                 .publication(UploadTag::writer(Arc::new(units.clone()), db.0, WriterEpoch::GENESIS));
             let stamp = rtdb_writer::RecordedHeadRestore::stored_for_test(db.0, RETRY, at.0).unwrap();
             let receipt = match case {
-                Case::Whole | Case::Stamp => Some(stamp),
+                Case::Whole | Case::KeyDestroyed | Case::Stamp => Some(stamp),
                 Case::Damaged => Some(stamp.slice(..stamp.len() - 1)),
                 Case::AbsentAfterPark => None,
             };
@@ -1983,6 +1983,11 @@ mod tests {
                 let other = units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
                 let blind = LedgerReads { store: &other, ..ledgers };
                 heads.under_lost_restore(db, blind, None).await.map(|_| ()).unwrap_err();
+            }
+            if case == Case::KeyDestroyed {
+                let key = rtdb_blob::key::ObjectKey::new(format!("{}/restores/{}",
+                    rtdb_reclaim_ledger::receipt_seals::prefix("test", db.0), rtdb_reclaim_ledger::collection::hex(&RETRY))).unwrap();
+                units.puncture_object(&key, units.seal_of(&key).await.unwrap()).await.unwrap();
             }
             if case == Case::AbsentAfterPark {
                 let fence = private.fence_restore(&segment).await.unwrap();
@@ -2011,7 +2016,7 @@ mod tests {
                     assert!(heads.under_lost_restore(db, ledgers, None).await.unwrap().is_none());
                     continue;
                 }
-                Case::Damaged | Case::AbsentAfterPark => (None, Unfinishable::UnreadableReceipt { retry: RETRY }),
+                Case::Damaged | Case::KeyDestroyed | Case::AbsentAfterPark => (None, Unfinishable::UnreadableReceipt { retry: RETRY }),
                 Case::Stamp => {
                     for member in &segment.genesis.members { world.keepers.stop(member.keeper); }
                     assert!(heads.under_lost_restore(db, ledgers, None).await.unwrap().is_none(), "silence is no evidence");

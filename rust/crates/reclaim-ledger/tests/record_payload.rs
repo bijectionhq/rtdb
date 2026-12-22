@@ -125,6 +125,20 @@ async fn puncturing_one_home_frame_spares_the_other_frame_in_its_keyring() {
     assert_eq!(opened.as_ref().map(RecordPayload::plaintext), Some(b"first".as_slice()));
 }
 
+/// The birth root keeps the staged filter, so its key can go although no keeper gives the birth record any more.
+#[tokio::test]
+async fn the_staged_filter_alone_destroys_the_key_of_the_birth_record() {
+    let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+    let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(2));
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private account").unwrap();
+    let at = FrameAddress::birth(Lsn(3));
+    let (_, staged) = keys.stage_fork_filter(at, &filter).await.unwrap();
+    for _ in 0..2 {
+        keys.puncture(at, &staged).await.unwrap();
+        assert!(keys.open_staged_fork_filter(at, &staged).await.unwrap().is_none());
+    }
+}
+
 #[tokio::test]
 async fn puncturing_the_birth_record_also_erases_the_staged_filter() {
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();

@@ -532,7 +532,7 @@ async fn parking_preserves_the_due_for_an_unpruned_raise() {
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let log = cell.logs.observer(DATABASE);
     let collector = rtdb_erasure::ByReachability::without_retirement();
-    assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
+    assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold, &rtdb_log::unread::NoneDestroyed).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
 }
 
 #[tokio::test]
@@ -562,7 +562,7 @@ async fn a_retired_park_without_a_journal_tile_still_needs_the_history_writer() 
         &rows, uuid::Uuid::from_u128(active.id.0), active.genesis.base.0, checkpoint.through.0,
     ));
     let collector = rtdb_erasure::ByReachability::without_retirement();
-    assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
+    assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold, &rtdb_log::unread::NoneDestroyed).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
 }
 
 #[tokio::test]

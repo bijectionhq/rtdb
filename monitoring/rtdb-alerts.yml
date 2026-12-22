@@ -135,6 +135,11 @@ groups:
         expr: increase(rtdb_erasure_suspended_segment_unread_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A suspended database keeps log frames that an erase covers, and the deadline of the erase is near or has passed
+      - alert: RtdbErasureSegmentUndropped
+        # A pass looks at such a segment once a day, so the window covers two passes.
+        expr: increase(rtdb_erasure_segment_undropped_total{job="rtdb"}[2d]) > 0
+        annotations:
+          summary: A log segment that no reader needs is not dropped, so its key lives and the archive of its database keeps growing. The log line names the database and the segment
       - alert: RtdbErasureDropUnreadableLate
         expr: increase(rtdb_erasure_drop_unreadable_late_total{job="rtdb"}[15m]) > 0
         annotations:

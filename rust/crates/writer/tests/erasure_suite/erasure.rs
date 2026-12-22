@@ -4121,7 +4121,7 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
     assert!(collected.pending > 0, "the pass stays owed");
     let head = log.head().await.unwrap();
     let needed = || async {
-        ByReachability::without_retirement().history_writer_needed(&cell.erasure(), &log, &head).await.unwrap()
+        ByReachability::without_retirement().history_writer_needed(&cell.erasure(), &log, &head, &rtdb_log::unread::NoneDestroyed).await.unwrap()
     };
     assert_eq!(needed().await, HistoryWriter::ReplaceRoot(Some(damaged)));
     writer.reclaim_keys().await.unwrap();
@@ -4250,7 +4250,7 @@ async fn an_erase_over_a_fork_with_a_damaged_birth_root_ends_parked_and_awake() 
         let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_db(&log).await.unwrap();
         if let Some(child) = &child {
             assert!(collected.pending > 0, "the pass stays owed");
-            assert_eq!(reach.history_writer_needed(&cell.erasure(), &log, &head).await.unwrap(), HistoryWriter::ReplaceRoot(None));
+            assert_eq!(reach.history_writer_needed(&cell.erasure(), &log, &head, &rtdb_log::unread::NoneDestroyed).await.unwrap(), HistoryWriter::ReplaceRoot(None));
             child.replace_damaged_root(None).await.unwrap();
             assert!(CollectionRecords::new(cell.store.as_ref()).has_published_root(CHILD).await.unwrap());
         } else {

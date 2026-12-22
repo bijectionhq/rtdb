@@ -4768,6 +4768,7 @@ dependencies = [
  "rtdb-value",
  "serde",
  "serde_json",
+ "tracing",
  "uuid",
 ]
 

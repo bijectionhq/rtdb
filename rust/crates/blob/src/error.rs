@@ -47,6 +47,8 @@ pub const KEY_HOME_BUSY: Code = Code::new("rtdb.storage/key-home-busy", Kind::Bu
 /// The code of [`Error::KeyHomeUnsettled`]: a key-home write may or may not have landed.
 pub const KEY_HOME_UNSETTLED: Code =
     Code::new("rtdb.storage/key-home-unsettled", Kind::Unavailable(UnavailableKind::OutcomeUnknown));
+/// The code of [`Error::KeyHomeDamaged`]: the key home needs an operator, and the unit itself may be whole.
+pub const KEY_HOME_DAMAGED: Code = Code::new("rtdb.storage/key-home-damaged", Kind::Fault(FaultKind::CorruptObject));
 /// The code of [`Error::KeyHomeConflict`]: a key-home compare-and-swap lost to a concurrent write.
 pub const KEY_HOME_CONFLICT: Code = Code::new("rtdb.storage/key-home-conflict", Kind::Conflict(ConflictKind::Conflict));
 /// A held view reaches a key or object its database erased: the data the view names no longer exists.
@@ -125,6 +127,10 @@ pub enum Error {
     KeyLeaseExpired { key: String },
     #[error("invalid key-home operation for {key}: {reason}")]
     KeyHomeInvalid { key: String, reason: String },
+    /// A key-home object that does not decode, or whose copies disagree. An operator can still repair it, so it says nothing
+    /// about the sealed object and nothing about whether its key was destroyed.
+    #[error("the key-home object of {key} is damaged: {reason}")]
+    KeyHomeDamaged { key: String, reason: String },
     #[error("key-home judge refused {key} ({code}): {detail}")]
     KeyHomeRefused { key: String, code: String, detail: String },
     #[error("the held view requires an erased storage key")]
@@ -219,6 +225,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::RegisterChanged { key } => (Kind::Conflict(ConflictKind::Conflict).code(), serde_json::json!({"key": key})),
             Error::KeyLeaseExpired { key } => (READ_LEASE_EXPIRED, serde_json::json!({"key": key})),
             Error::KeyHomeInvalid { key, .. } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key})),
+            Error::KeyHomeDamaged { key, .. } => (KEY_HOME_DAMAGED, serde_json::json!({"key": key})),
             Error::KeyHomeRefused { key, code, .. } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key, "judge": code})),
             Error::Remote { key, .. } => (REMOTE, serde_json::json!({"key": key})),
             Error::PermissionDenied { key, .. } => (PERMISSION_DENIED, serde_json::json!({"key": key})),
