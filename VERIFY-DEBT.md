@@ -2798,3 +2798,11 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes a Rust check of rtdb-writer, Verus `retained_watch_ack` (controls `witness_time_at_the_before_bound`, `witness_time_unwitnessed_lower`), link `--area cut_action` (2 new controls), `lake build RTDB.Writer.AppendWitness`.
 - fix(tx): a SQL claim judges valid-time boundaries from `judged_at`, as it judges expiry, so a passed boundary on a quiet database no longer fails every retry. A commit time below `judged_at` is checked the other way round.
   Owes `cargo test --locked -p rtdb-tx a_sql_claim` (new: `a_sql_claim_holds_past_a_valid_time_boundary_its_statement_already_read`) and the `funded-clock-range` shell gate with its mutants (matched by text only). Nothing was compiled, proved or run.
+
+- spec(erasure): row keys are erased content, and an erase is hidden, then acknowledged, then purged. New obligation of the reclaim code: `DisposalKeepsOwedErases`.
+  Read only, and not repaired here. Main breaks the obligation on the certified path. `Collector::drive_disposal` closes the masking mark (`settle_issuer`) before any verdict, and `Reader::observe_disposal` reads `owes_erase` only while coverage is unknown.
+  History: P has a living fork C. The writer of P commits an erase E and dies before it raises the mark, so E is durable and unacknowledged. A Drop ends P from Hot without a writer (`drop_selected`, routes LastHot and Disputed), and nothing on those routes publishes the owed notice: `finish_sealed_erasure` has one caller, the fork boundary.
+  The disposal closes the mark below E. `certify_held_tail` opens the last segment and coverage is known, so P is retired and its segment keys go. C never masks E, and no incident, flag or wait names it.
+  A disposal that did report `UnreadWait::OwedErase` loses that wait the same way, once a later pass certifies the tail.
+  To check by the owner of the reclaim code: a declared-loss successor S that is dropped while an erase it published is not purged in a fork taken from the lost database before the loss. That fork is no child of S, so it is no lineage hold, and `sweep_disposed` keeps S only for a patch that already exists.
+  `unresolved_issuer`, `resume_archive` and `reviewed` then take the settled disposal of S as the end of the erase.
