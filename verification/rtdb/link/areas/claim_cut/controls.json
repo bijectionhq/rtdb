@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_basis_past_the_applied_version_is_known",
+    "file": "rust/crates/tx/src/transact/cut_step.rs",
+    "find": "if !same_database || applied < version {",
+    "replace": "if !same_database {",
+    "theorem": "link_source"
+  },
+  {
+    "name": "a_missing_time_is_the_least",
+    "file": "rust/crates/tx/src/transact/cut_step.rs",
+    "find": "None => if position == 0 { Some(i64::MIN as int) } else { None },",
+    "replace": "None => Some(i64::MIN as int),",
+    "theorem": "link_recorded"
+  }
+]

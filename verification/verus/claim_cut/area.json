@@ -1,0 +1,69 @@
+{
+  "summary": "Where a basis takes its time. cut_source refuses a basis of another database or past the last applied version, answers the head's own basis with the head, opens the history at or past the last batch and reads the batch index below it; recorded_time refuses a position above zero that no batch recorded. Link area claim_cut proves both equal to Lean RTDB.Multi.ClaimCut.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cut_step::cut_source": "rust/crates/tx/src/transact/cut_step.rs",
+    "proof::cut_step::recorded_time": "rust/crates/tx/src/transact/cut_step.rs",
+    "proof::laws::an_unapplied_basis_is_unknown": "verification/verus/claim_cut/laws.rs",
+    "proof::laws::an_unwritten_fork_opens_its_history": "verification/verus/claim_cut/laws.rs",
+    "proof::laws::a_missing_time_is_refused": "verification/verus/claim_cut/laws.rs"
+  },
+  "controls": {
+    "a_basis_past_the_applied_version": {
+      "defect": "A claim names a version that is not applied yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "find": "if !same_database || version > applied {",
+          "replace": "if !same_database {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "function": "cut_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unwritten_fork_reads_its_parent_s_root": {
+      "defect": "A fork that has written nothing answers its birth version with its head, which holds more than it may read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "find": "    } else if version == head && !below_root {\n        CutSource::Head\n    } else if version >= head {",
+          "replace": "    } else if version == head {\n        CutSource::Head\n    } else if version >= head {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "function": "cut_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_time_is_the_least": {
+      "defect": "A position whose batch time is lost is taken as the start of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "find": "        Some(time) => Some(time),\n        None => if position == 0 { Some(i64::MIN) } else { None },",
+          "replace": "        Some(time) => Some(time),\n        None => Some(i64::MIN),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/cut_step.rs",
+          "function": "recorded_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

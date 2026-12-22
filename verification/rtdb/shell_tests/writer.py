@@ -2379,12 +2379,13 @@ class WriterShellTests(ShellCase):
     def test_placed_claim_checks_point_erasure_valid_boundaries_and_compound_ranges(self):
         for law, original, replacement in (
             ("the placed claim uses the retained time of its exact cut",
-             "Some(recorded) => recorded,\n        None if position == 0 => Timestamp::MIN,",
-             "Some(_) => head.system_time,\n        None if position == 0 => Timestamp::MIN,"),
+             "let found = reads.batch_time(position)?.map(|time| time.0);",
+             "let found = Some(head.system_time.0);"),
             ("the placed claim uses the retained time of its exact cut",
-             "None if position == 0 => Timestamp::MIN,", "None => Timestamp::MIN,"),
+             "let time = recorded_time(found, position)\n                .ok_or_else(|| unknown(\"No retained batch time establishes the requested cut\"))?;",
+             "let time = found.unwrap_or(i64::MIN);"),
             ("the placed claim uses the retained time of its exact cut",
-             "if basis == head.basis && !below_root { return Ok(head); }", "if basis == head.basis { return Ok(head); }"),
+             "applied.0, below_root)", "applied.0, false)"),
             ("a claimed point checks its erase and current generation before accepting",
              "rows.reads().erased_after(table, *iid, cut)?", "false"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
@@ -2432,11 +2433,11 @@ class WriterShellTests(ShellCase):
              "if basis.position() > below {",
              "if basis.position() > below + 1 {"),
             ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
-             "Some(system_time) => Ok(Cut { basis, system_time }),",
-             "Some(_) => Ok(Cut { basis, system_time: head.system_time }),"),
+             "let found = reads.cut_time(basis.position())?.map(|time| time.0);",
+             "let found = Some(head.system_time.0);"),
             ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
-             "None if basis.position() == 0 => Ok(Cut { basis, system_time: Timestamp::MIN }),",
-             "None => Ok(Cut { basis, system_time: Timestamp::MIN }),"),
+             "let time = recorded_time(found, basis.position())\n        .ok_or_else(|| unknown(\"No shard's retained batch time establishes the requested cut\"))?;",
+             "let time = found.unwrap_or(i64::MIN);"),
         ):
             self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 

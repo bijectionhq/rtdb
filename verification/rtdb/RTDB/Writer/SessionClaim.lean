@@ -171,20 +171,19 @@ theorem disjoint_extension_iff {lo hi : Option Int} {position : Nat} {cut start 
     exact ⟨before.1, fun cross => ((boundary_split a b v).mp cross).elim before.2 (quiet v hv)⟩
 
 open RTDB.Multi.ClaimCut in
-/-- Resolve the cross-shard cut from the merged batch times before applying the range scan.
+/-- Resolve the claim's cut from its recorded batch time before applying the range scan.
 Unknown and undone cuts cannot satisfy this judgment. -/
-theorem placed_validation_iff {head : Head} {pos below : Nat} {undone : Nat → Bool}
-    (batchTime cutTime : Nat → Option Int) (kept : undone pos = false)
-    (within : pos ≤ below) {cut start stop : Int} (merged : cutTime pos = some cut)
+theorem placed_validation_iff {head : Head} {pos : Nat} {undone : Nat → Bool}
+    (batchTime : Nat → Option Int) (kept : undone pos = false) (valid : head.position ≤ head.applied)
+    (older : pos < head.position) {cut start stop : Int} (found : batchTime pos = some cut)
     {lo hi : Option Int} {edits : List (List Version × List Version)}
     (a : cut ≤ start) (b : start ≤ stop)
     (fresh : ∀ e ∈ edits, ∀ v ∈ e.1, later pos cut v)
     (pending : validRange lo hi pos cut start (edits.map Prod.snd)) :
-    (∃ t, claimCut undone (some below) head head.db pos batchTime cutTime = .cut t ∧
+    (∃ t, claimCut undone head head.db pos batchTime = .cut t ∧
       validRange lo hi pos t stop (edits.map fun e => e.1 ++ e.2)) ↔
       disjoint lo hi start stop edits := by
-  rw [a_basis_at_or_below_the_read_version_takes_the_cross_shard_time
-    (head := head) batchTime cutTime kept within merged]
+  rw [an_older_basis_takes_its_recorded_time (head := head) batchTime kept valid older found]
   constructor
   · rintro ⟨t, eq, valid⟩
     cases eq

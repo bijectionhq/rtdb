@@ -48,6 +48,7 @@ pub use adapter_resolve::{
 };
 pub use rtdb_index_witness::footprint::Use;
 mod candidate;
+mod cut_step;
 mod fences;
 mod failed_guards;
 mod answer;

@@ -76,7 +76,6 @@ import RTDB.Multi.TrimAdmission
 import RTDB.Multi.ClaimCut
 import RTDB.Multi.RootChain
 import RTDB.Multi.ReaderEpoch
-import RTDB.Multi.GroupCommit
 import RTDB.Multi.Completeness
 import RTDB.Multi.FreshRead
 import RTDB.Serve.DropDeadline

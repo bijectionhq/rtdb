@@ -11,6 +11,7 @@ use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
 use super::checked::Checked;
+use super::cut_step::{CutSource, cut_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
 use super::db_writer::{
@@ -1495,39 +1496,36 @@ fn newest_batch_time(meta: &DbHead, head: Cut) -> Option<Option<Timestamp>> {
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
     let observed = reads.head();
     let applied = head.frontier(observed.applied_version());
-    if basis.database_id() != head.basis.database_id() || basis.version() > applied {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, "The basis is not an applied cut of this history"));
-    }
+    let unknown = |message: &'static str| Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, message);
     // A fork that has written nothing yet starts at its parent's root, and reads less of it than its own version says.
     let below_root = observed.meta.starts_below_root(head.basis.version());
-    if basis == head.basis && !below_root { return Ok(head); }
-    if basis.version() >= head.basis.version() {
-        let version_floor = rtdb_value::coord::Version(observed.meta.raised_floor().map_or(0, |floor| floor.position));
-        let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied.0),
-            version_floor, Some(observed.catalog().fold().read_floor()));
-        let latest = observed.meta.restore_links().find(|restore| restore.marker <= basis.version());
-        let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), observed.meta.restore_links(),
-            |cut| {
-                let time = match rtdb_fold_persisted::persisted::trailing_data_time(head, latest, below_root) {
-                    Some(time) => time,
-                    None => reads.batch_time(cut.position())?,
-                };
-                Ok((time, ()))
-            })?;
-        return Ok(Cut { basis: opened.cut(), system_time: opened.recorded_time().unwrap_or(Timestamp::MIN) });
-    }
-    let position = basis.position();
-    let system_time = match reads.batch_time(position)? {
-        Some(recorded) => recorded,
-        None if position == 0 => Timestamp::MIN,
-        None => {
-            return Err(Anomaly::from_code(
-                rtdb_fold_persisted::errors::UNKNOWN_BASIS,
-                "No retained batch time establishes the requested cut",
-            ));
+    let same_database = basis.database_id() == head.basis.database_id();
+    match cut_source(same_database, basis.position(), head.basis.position(), applied.0, below_root) {
+        CutSource::Unknown => Err(unknown("The basis is not an applied cut of this history")),
+        CutSource::Head => Ok(head),
+        CutSource::Trailing => {
+            let version_floor = rtdb_value::coord::Version(observed.meta.raised_floor().map_or(0, |floor| floor.position));
+            let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied.0),
+                version_floor, Some(observed.catalog().fold().read_floor()));
+            let latest = observed.meta.restore_links().find(|restore| restore.marker <= basis.version());
+            let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), observed.meta.restore_links(),
+                |cut| {
+                    let time = match rtdb_fold_persisted::persisted::trailing_data_time(head, latest, below_root) {
+                        Some(time) => time,
+                        None => reads.batch_time(cut.position())?,
+                    };
+                    Ok((time, ()))
+                })?;
+            Ok(Cut { basis: opened.cut(), system_time: opened.recorded_time().unwrap_or(Timestamp::MIN) })
         }
-    };
-    Ok(Cut { basis, system_time })
+        CutSource::Recorded => {
+            let position = basis.position();
+            let found = reads.batch_time(position)?.map(|time| time.0);
+            let time = recorded_time(found, position)
+                .ok_or_else(|| unknown("No retained batch time establishes the requested cut"))?;
+            Ok(Cut { basis, system_time: Timestamp(time) })
+        }
+    }
 }
 
 /// The cut a claim's basis names (SHARD-v1 §13 A4). A session claim's basis is home's head, which need be no version of
@@ -1550,11 +1548,10 @@ pub(crate) fn claim_cut(meta: &DbHead, reads: &Reads<'_>, head: Cut, basis: Basi
     if basis.position() > below {
         return Err(unknown("The basis is not below the decision's version"));
     }
-    match reads.cut_time(basis.position())? {
-        Some(system_time) => Ok(Cut { basis, system_time }),
-        None if basis.position() == 0 => Ok(Cut { basis, system_time: Timestamp::MIN }),
-        None => Err(unknown("No shard's retained batch time establishes the requested cut")),
-    }
+    let found = reads.cut_time(basis.position())?.map(|time| time.0);
+    let time = recorded_time(found, basis.position())
+        .ok_or_else(|| unknown("No shard's retained batch time establishes the requested cut"))?;
+    Ok(Cut { basis, system_time: Timestamp(time) })
 }
 
 /// Reads of rows by the rules every guard and constraint uses: before a decision, at [`View`];
