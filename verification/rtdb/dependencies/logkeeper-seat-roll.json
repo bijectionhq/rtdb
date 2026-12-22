@@ -144,7 +144,7 @@
         "src/log/fresh.rs"
       ],
       "require": {
-        "a fresh caller can join only a round whose send has not started": "let joinable = rounds\\.get\\(&key\\)\\.is_some_and\\(\\|round\\| law::may_join\\(round\\.sent\\)\\)\\s*&& !logkeeper_contract::buggify!\\(\"log_fresh_rounds_no_coalesce\", 200\\);\\s*if joinable \\{\\s*if let Some\\(round\\) = rounds\\.get_mut\\(&key\\) \\{\\s*round\\.replies\\.push\\(reply\\);"
+        "a fresh caller can join only a round whose send has not started": "(?s)fn close\\(&self\\) -> Option<Replies<T>> \\{\\s*let mut open = self\\.rooms\\.lock\\(\\);\\s*let replies = open\\.rounds\\.get_mut\\(&self\\.key\\)\\?\\.close\\(self\\.round\\)\\?;\\s*open\\.rounds\\.remove\\(&self\\.key\\);\\s*Some\\(replies\\).*?let round = rounds\\.entry\\(key\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| law::FreshRound::after\\(\\*last\\)\\);\\s*let Ok\\(entered\\) = round\\.enter\\(reply\\) else \\{.*?let Some\\(replies\\) = leader\\.close\\(\\) else \\{\\s*return;\\s*\\};(?:(?!send\\.await).)*let outcome = send\\.await;"
       }
     },
     {

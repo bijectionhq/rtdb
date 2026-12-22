@@ -1,4 +1,4 @@
-import RTDB.Core.Values
+import Bits.Words
 import RTDB.Erase.PageValues
 
 namespace RTDB.Log.FrameCommitment
@@ -592,41 +592,26 @@ and the compact prefix in `basis/marker_bytes.rs`. -/
 
 namespace RestoreWord
 
-open RTDB.Core.Values
-
 abbrev limit : Nat := 18446744073709551616
 abbrev half : Nat := 9223372036854775808
 
-def pack (n : Nat) : Bytes := (bigEndian 8 n).map UInt8.ofFin
+def pack (n : Nat) : Bytes := Bits.Words.bigEndian 8 n
 
-def value (raw : Bytes) : Nat := unsignedWord ((raw.take 8).map UInt8.toFin)
+def value (raw : Bytes) : Nat := (raw.take 8).foldl (fun a b => a * 256 + b.toNat) 0
 
-@[simp] theorem pack_length (n : Nat) : (pack n).length = 8 := by
-  simp [pack, big_endian_length]
+@[simp] theorem pack_length (n : Nat) : (pack n).length = 8 := Bits.Words.be_length 8 n
 
 theorem value_pack (n : Nat) (fits : n < limit) (rest : Bytes) :
     value (pack n ++ rest) = n := by
-  rw [value, List.take_left' (pack_length n), pack, List.map_map]
-  change unsignedWord ((bigEndian 8 n).map id) = n
-  rw [List.map_id]
-  exact big_endian_word _ _ fits
+  rw [value, List.take_left' (pack_length n)]
+  exact Bits.Words.be_value 8 n fits
 
 theorem pack_value (raw : Bytes) (room : 8 ≤ raw.length) :
     pack (value raw) = raw.take 8 ∧ value raw < limit := by
-  let digits : List Byte := (raw.take 8).map UInt8.toFin
-  have length : digits.length = 8 := by simp [digits, Nat.min_eq_left room]
-  have fits := unsigned_word_fits_in_its_bytes digits
-  rw [length] at fits
-  have same : bigEndian 8 (value raw) = digits := by
-    apply equal_width_words_are_injective
-    · simp [big_endian_length, length]
-    · exact big_endian_word 8 _ fits
-  refine ⟨?_, fits⟩
-  rw [pack, same]
-  unfold digits
-  rw [List.map_map]
-  change (raw.take 8).map id = raw.take 8
-  exact List.map_id _
+  have length : (raw.take 8).length = 8 := by rw [List.length_take, Nat.min_eq_left room]
+  obtain ⟨fits, same⟩ := Bits.Words.be_canonical (raw.take 8)
+  rw [length] at fits same
+  exact ⟨same, fits⟩
 
 def serialize (xs : List Nat) : Bytes := xs.flatMap pack
 

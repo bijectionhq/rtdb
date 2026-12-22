@@ -5,7 +5,7 @@ package rtdb where
   leanOptions := #[⟨`warningAsError, true⟩]
 
 require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
-  "ac6a6bcbce6ee7417e7ff64e673159e53514a9e9" / "verification/lean"
+  "51bd1908357d70d4a10eed3a3172e64d04e81f98" / "verification/lean"
 
 @[default_target]
 lean_lib RTDB
@@ -24,10 +24,6 @@ lean_lib RTDB.Serve where
 
 lean_lib RTDB.Liveness where
   globs := #[.one `RTDB.Liveness.Default]
-
--- `RTDB` imports the checker. The tactic and the codec laws stay out of the default build until they have been run.
-lean_lib RTDB.Bits where
-  globs := #[.submodules `RTDB.Bits]
 
 lean_lib RTDB.Core where
   globs := #[

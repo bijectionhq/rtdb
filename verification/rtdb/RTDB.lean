@@ -1,5 +1,3 @@
-import RTDB.Bits.Refute
-import RTDB.Bits.Gates
 import RTDB.Algebra.Cut
 import RTDB.Algebra.Fold
 import RTDB.Algebra.Heap

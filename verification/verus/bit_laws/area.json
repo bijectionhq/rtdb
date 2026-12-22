@@ -1,5 +1,5 @@
 {
-  "summary": "Bit laws that codec proofs share, each one bit_vector query: ZigZag at 64 and 128 bits, the base-128 group, the sign flip that orders signed words, and the injectivity of big-endian bytes. Lean RTDB.Bits.Codec states the same laws on BitVec; no link area binds the two.",
+  "summary": "Bit laws that codec proofs share, each one bit_vector query: ZigZag at 64 and 128 bits, the base-128 group, the sign flip that orders signed words, and the injectivity of big-endian bytes. Logkeeper's Lean Bits.Codec states the same laws on BitVec; no link area binds the two.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
