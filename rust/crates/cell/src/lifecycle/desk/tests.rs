@@ -940,7 +940,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
         pool: Pool::new("p1"),
         db: ledger,
         target: TerminalCut { position: 4, time_micros: None },
-        statement: no_installation(ledger), lifter: rtdb_cell_records::standing::SuspensionLifter::Operator,
+        statement: no_installation(ledger),
         keep_as: None,
         history_window: None,
     };
@@ -1236,7 +1236,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     let db = Db(Uuid::from_u128(72));
     let order = |pool: &str, time_micros| LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new(pool), db, target: TerminalCut { position: 15, time_micros },
-        statement: no_installation(db), lifter: rtdb_cell_records::standing::SuspensionLifter::Operator, keep_as: None, history_window: None,
+        statement: no_installation(db), keep_as: None, history_window: None,
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: key.into() };
     let first = order("p1", None).restore_digest(&key("first")).unwrap();
@@ -1246,7 +1246,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     assert_ne!(order("p1", None).fingerprint().unwrap(), order("p1", Some(5)).fingerprint().unwrap());
     let elsewhere = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new("p1"), db, target: TerminalCut { position: 15, time_micros: None },
-        statement: no_installation(Db(Uuid::from_u128(73))), lifter: rtdb_cell_records::standing::SuspensionLifter::Operator, keep_as: None, history_window: None,
+        statement: no_installation(Db(Uuid::from_u128(73))), keep_as: None, history_window: None,
     };
     assert_ne!(order("p1", None).fingerprint().unwrap(), elsewhere.fingerprint().unwrap());
 }
@@ -1304,7 +1304,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     let parent = Db(Uuid::from_u128(70));
     let restore = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: pool.clone(), db: parent, target: TerminalCut { position: 15, time_micros: None },
-        statement: no_installation(parent), lifter: rtdb_cell_records::standing::SuspensionLifter::Operator,
+        statement: no_installation(parent),
         keep_as: Some(DatabaseName::parse("before-restore").unwrap()), history_window: None,
     };
     let restore_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "restore".into() };

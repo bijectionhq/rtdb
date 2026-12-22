@@ -42,7 +42,7 @@ use rtdb_cell_records::records::{
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::LossEvidence;
-use rtdb_cell_records::standing::{ResumeTarget, SuspensionId, SuspensionLifter};
+use rtdb_cell_records::standing::{ResumeTarget, SuspensionId};
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
 };
@@ -225,8 +225,6 @@ pub enum LifecycleRequest {
         target: TerminalCut,
         /// What was decided about the legal holds, and the suspension it was decided under.
         statement: RestoreStatement,
-        /// Who sends the order. The receipt key names the same caller, so a repeat needs no comparison of its own.
-        lifter: SuspensionLifter,
         keep_as: Option<DatabaseName>,
         history_window: Option<Duration>,
     },
@@ -552,7 +550,7 @@ impl LifecycleRequest {
     /// for the same cut and each is a restore of its own. It leaves the pool out, so a repeat after a pool move finds its
     /// record. Refused for any other request.
     pub(super) fn restore_digest(&self, key: &ReceiptKey) -> Result<[u8; 32]> {
-        let Self::Restore { db, target, statement, keep_as, history_window, custody_edep, name: _, pool: _, lifter: _ } = self else {
+        let Self::Restore { db, target, statement, keep_as, history_window, custody_edep, name: _, pool: _ } = self else {
             return Err(rtdb_cell_records::extension::unsupported());
         };
         let order = serde_json::to_vec(&(key, db, target, statement, keep_as, history_window, custody_edep))
@@ -626,7 +624,6 @@ pub enum LifecycleAct {
         db: Db,
         target: TerminalCut,
         statement: RestoreStatement,
-        lifter: SuspensionLifter,
         keep_as: Option<(DatabaseName, Db)>,
         window: Duration,
         retry_digest: [u8; 32],

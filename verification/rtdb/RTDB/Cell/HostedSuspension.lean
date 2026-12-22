@@ -3,13 +3,12 @@ import Std
 set_option linter.unusedVariables false
 
 /-!
-Who suspends, reads the suspension of, resumes and restores a database of a hosted cell.
+Who suspends, reads the suspension of, and resumes a database of a hosted cell.
 
 A Drop and a Restore run only over a suspension, so a customer's service has to suspend its databases, and a suspension stops
 every commit. So the verbs that begin, read and end one need the right of the acts that they serve and a member of the
 database's audience, and a caller lifts only what its own order froze. Bijection relies on the last part when it decides about
-legal holds under a suspension: no other hosted caller's Resume lets the database commit again. An operator freezes a
-database to look at something, and no hosted caller's Restore undoes commits under that freeze.
+legal holds under a suspension: no other hosted caller's Resume lets the database commit again.
 
 Production correspondence:
 - `Caller.recover`: `BoundLifecycle::admit` with `access_step::admits` (Verus area `lifecycle_access`), over a leaf that
@@ -18,14 +17,13 @@ Production correspondence:
   know is `none`, and one that is not attached has nobody in its audience.
 - `call`: the arms of `LifecycleApi::dispatch` in `adapter-server/src/cell/lifecycle/hosted.rs`, where
   `require_audience` comes before every read of the database.
-- `Suspension.beganBy`: `SuspensionId.began_by`, written by the act that suspends. `lifts`: `restore_step::admit_resume` and
-  `restore_step::admit_restore` (Verus area `restore_step`). The second also compares the fence, the database and the hold
-  decision, which only refuse more.
+- `Suspension.beganBy`: `SuspensionId.began_by`, written by the act that suspends. `lifts`: `restore_step::admit_resume`
+  (Verus area `restore_step`).
 - A `Caller.operator` is the configured operator of the cell, who presents no capability.
 
 That the principal of a caller is fixed by its first delegated key and account is `lifecycle_principal`, whose hash is an
-input here. The lost answer and the exact repeat are answered from the receipt (`RTDB.Cell.Receipts`). A Drop is left out: it
-ends a database under the suspension of anybody, because a legal hold is the means to stop a deletion, and a freeze is not.
+input here. A Restore can end a suspension too, under the hold decision that it carries, and is not modelled. The lost
+answer and the exact repeat are answered from the receipt (`RTDB.Cell.Receipts`).
 -/
 
 namespace RTDB.Cell.HostedSuspension
@@ -54,7 +52,6 @@ inductive Call where
   | suspend (epoch retryKey : Nat)
   | read
   | resume (epoch retryKey : Nat)
-  | restore (epoch retryKey : Nat)
   deriving DecidableEq, Repr
 
 inductive Answer where
@@ -64,11 +61,9 @@ inductive Answer where
   | running
   | noDecision
   | resumed
-  | restored
-  | stale
   deriving DecidableEq, Repr
 
-/-- The gate of the four verbs. `none` is a database that the cell does not know. -/
+/-- The gate of the three verbs. `none` is a database that the cell does not know. -/
 def admitted (c : Caller) (db : Option Database) : Bool :=
   c.operator || (c.recover && match db with
     | some held => held.audience.contains c.member
@@ -98,13 +93,6 @@ def act (c : Caller) (db : Database) : Call → Answer × Database
             (.resumed, { db with suspension := none, retired := max db.retired standing.epoch })
           else if epoch ≤ db.retired then (.gone, db) else (.suspended standing, db)
       | none => (.noDecision, db)
-  | .restore epoch retryKey =>
-      match db.suspension with
-      | some standing =>
-          if lifts c epoch retryKey standing = true then
-            (.restored, { db with suspension := none, retired := max db.retired standing.epoch })
-          else (.suspended standing, db)
-      | none => (.stale, db)
 
 def call (c : Caller) (db : Option Database) (asked : Call) : Answer × Option Database :=
   if admitted c db = true then
@@ -154,23 +142,6 @@ theorem a_resume_is_the_beginners (c : Caller) (held : Database) (epoch retryKey
         · by_cases old : epoch ≤ held.retired <;> simp [act, stands, may, old] at resumed
   · simp [call, gate] at resumed
 
-/-- A hosted caller's restore undoes commits only under the suspension that its own order began. -/
-theorem a_restore_is_the_beginners (c : Caller) (held : Database) (epoch retryKey : Nat) (hosted : c.operator = false)
-    (restored : (call c (some held) (.restore epoch retryKey)).1 = .restored) :
-    held.suspension = some ⟨epoch, retryKey, c.principal⟩ := by
-  by_cases gate : admitted c (some held) = true
-  · simp only [call, gate, if_true] at restored
-    cases stands : held.suspension with
-    | none => simp [act, stands] at restored
-    | some standing =>
-        by_cases may : lifts c epoch retryKey standing = true
-        · simp only [lifts, hosted, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at may
-          obtain ⟨⟨sameEpoch, sameKey⟩, samePrincipal⟩ := may
-          cases standing
-          simp_all
-        · simp [act, stands, may] at restored
-  · simp [call, gate] at restored
-
 /-- A suspension that somebody else began stands after every call of a hosted caller. -/
 theorem a_foreign_freeze_stands (c : Caller) (held : Database) (standing : Suspension) (asked : Call)
     (hosted : c.operator = false) (stands : held.suspension = some standing) (foreign : standing.beganBy ≠ c.principal) :
@@ -187,10 +158,6 @@ theorem a_foreign_freeze_stands (c : Caller) (held : Database) (standing : Suspe
           have other : ¬ c.principal = standing.beganBy := fun same => foreign same.symm
           have closed : lifts c epoch retryKey standing = false := by simp [lifts, hosted, other]
           by_cases old : epoch ≤ held.retired <;> simp [act, stands, closed, old]
-      | restore epoch retryKey =>
-          have other : ¬ c.principal = standing.beganBy := fun same => foreign same.symm
-          have closed : lifts c epoch retryKey standing = false := by simp [lifts, hosted, other]
-          simp [act, stands, closed]
     simp [call, gate, unmoved]
   · simp [call, gate]
 
@@ -216,8 +183,7 @@ def liftsByName (epoch retryKey : Nat) (standing : Suspension) : Bool :=
 
 theorem a_name_without_its_beginner_lifts_the_operators_freeze :
     liftsByName 5 9 ⟨5, 9, 77⟩ = true
-      ∧ (call member (some frozenByOperator) (.resume 5 9)).2 = some frozenByOperator
-      ∧ (call member (some frozenByOperator) (.restore 5 9)).2 = some frozenByOperator := by decide
+      ∧ (call member (some frozenByOperator) (.resume 5 9)).2 = some frozenByOperator := by decide
 
 end Controls
 

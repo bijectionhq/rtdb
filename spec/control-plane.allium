@@ -351,7 +351,7 @@ enum RegisterClass {
 
 value SuspensionId {
     -- The writer epoch and the retry key of the order that began the suspension, and the lifecycle principal that sent it.
-    -- A caller of a hosted cell resumes, and restores under, only a suspension that it began itself, because the epoch and the key are told to every member of the audience.
+    -- A caller of a hosted cell resumes only a suspension that it began itself, because the epoch and the key are told to every member of the audience.
     id: Bytes
     began_by: String
 }
@@ -1923,7 +1923,6 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
     -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and fence. It carries the decision that no hold stood, and that decision names the database.
     -- It is judged under the database's turn before its record is written. A fresh order runs only while exactly that suspension stands, so no commit and no hold lies between the decision and the cut that it undoes. An order that arrives after a resume undoes nothing.
-    -- A caller of a hosted cell must have begun that suspension. An operator freezes a database to look at something, and no customer's restore lifts that freeze or undoes commits under it. The configured operator restores under any suspension that it names.
     -- An operator of the cell can state instead that the database belongs to no installation, or that a signed statement released its holds. Either covers a serving database only, and names the last commit that the operator saw before looking at the holds.
     -- The last commit of the head must be exactly that one, when the order is judged and again on the parked head that the restore replaces. Records that only maintain storage are no commits.
     -- A refusal leaves the suspension as it was. The write that shows the restored head ends it and retires every epoch through the head that it replaced.

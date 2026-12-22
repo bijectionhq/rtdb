@@ -58,8 +58,8 @@ impl LifecycleActs {
             LifecycleAct::Attach { name, db } => self.attach(db, name.as_ref()).await,
             LifecycleAct::DiscardFork { child, order, target } => self.discard_fork(child, order, target).await,
             LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
-            LifecycleAct::Restore { db, target, statement, lifter, keep_as, window, retry_digest, custody_edep } => {
-                self.restore(db, super::RestoreOrder { target, statement, lifter, keep_as, window, retry_digest, custody_edep }).await
+            LifecycleAct::Restore { db, target, statement, keep_as, window, retry_digest, custody_edep } => {
+                self.restore(db, super::RestoreOrder { target, statement, keep_as, window, retry_digest, custody_edep }).await
             }
             LifecycleAct::Suspend { db, identity } => {
                 let parked = self.heads.derive(db, Disposition::Parked).await?;

@@ -424,7 +424,7 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     let restore = |db: Db, mode| crate::protocol::decode::cell::DecodedRestore {
         custody_edep: None, scope: ScopeRef { database_id: db, writer_epoch: 2 },
         target: TerminalCut { position: 3, time_micros: Some(300) }, keep_name: None, retry_key: issued_key(20),
-        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } }, mode: Some(mode),
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation }, mode: Some(mode),
     };
 
     for db in [foreign, unattached, absent] {
@@ -451,7 +451,7 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
 async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audience_under_recover() {
     use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedSuspend};
     use rtdb_cell_records::records::NamedRecord;
-    use rtdb_cell_records::standing::{ResumeTarget, SuspensionLifter};
+    use rtdb_cell_records::standing::{ResumeTarget, ResumedBy};
     use rtdb_database::attached::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
@@ -514,9 +514,7 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     };
     assert_eq!(identity.began_by, owner.caller.principal());
     assert_eq!(order.key.principal, identity.began_by);
-    assert_eq!(suspension, &ResumeTarget { writer_epoch: 2, retry_key: issued_key(6).to_vec(), by: SuspensionLifter::Caller {
-        principal: owner.caller.principal().to_owned(),
-    } });
+    assert_eq!(suspension, &ResumeTarget { writer_epoch: 2, retry_key: issued_key(6).to_vec(), by: ResumedBy::Beginner });
 }
 
 #[tokio::test]

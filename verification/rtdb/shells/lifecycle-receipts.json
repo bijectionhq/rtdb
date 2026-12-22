@@ -213,9 +213,7 @@
         "only a receipt of the same order answers a caller whose database was disposed of": "match self\\.require_audience\\(capability, actor, database\\)\\.await \\{\\s*Err\\(Reason::Forbidden\\(_\\)\\) if self\\.desk\\.ordered\\(key, order\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\? => Ok\\(\\(\\)\\),\\s*answer => answer,",
         "a hosted suspension checks the audience before the desk, and records who began it": "Request::Suspend\\(req\\) => \\{\\s*let scope = req\\.scope;\\s*let identity = SuspensionId \\{[^}]*began_by: caller\\.principal\\(\\)\\.to_owned\\(\\),\\s*\\};\\s*let \\(now, key\\) = self\\.receipt_key\\(caller, &req\\.retry_key\\)\\?;\\s*let cell_req = LifecycleRequest::Suspend \\{[^}]*\\};\\s*self\\.require_audience_or_own_order\\(capability, creator, scope\\.database_id, &key, &cell_req\\)\\.await\\?;\\s*match self\\.desk\\.admit\\(",
         "a hosted suspension read checks the audience before it reads the database": "Request::ReadSuspension\\(req\\) => \\{\\s*let scope = req\\.0;\\s*self\\.require_audience\\(capability, creator, scope\\.database_id\\)\\.await\\?;\\s*let name = self\\.resolve_name_for_db\\(scope\\.database_id\\)",
-        "a hosted resume checks the audience before the desk, and lifts only what its own caller began": "Request::Resume\\(req\\) => \\{\\s*let scope = req\\.scope;\\s*let \\(now, key\\) = self\\.receipt_key\\(caller, &req\\.retry_key\\)\\?;\\s*let cell_req = LifecycleRequest::Resume \\{[\\s\\S]*?retry_key: req\\.suspension_retry_key\\.to_vec\\(\\),\\s*by: lifter\\(caller, capability\\),\\s*\\},[^}]*\\};\\s*self\\.require_audience_or_own_order\\(capability, creator, scope\\.database_id, &key, &cell_req\\)\\.await\\?;\\s*match self\\.desk\\.admit\\(",
-        "only a caller without a capability ends the suspension of somebody else": "fn lifter\\(caller: &CallerScope, capability: Option<&AdmittedCapability>\\) -> SuspensionLifter \\{\\s*match capability \\{\\s*Some\\(_\\) => SuspensionLifter::Caller \\{ principal: caller\\.principal\\(\\)\\.to_owned\\(\\) \\},\\s*None => SuspensionLifter::Operator,",
-        "a hosted restore checks the audience before the desk, and names who sends it": "LifecycleRequest::Restore \\{[^}]*lifter: lifter\\(caller, capability\\),[^}]*\\};\\s*self\\.require_audience_or_own_order\\(capability, creator, req\\.scope\\.database_id, &key, &cell_req\\)\\.await\\?;"
+        "a hosted resume checks the audience before the desk, and lifts only what its own caller began": "Request::Resume\\(req\\) => \\{\\s*let scope = req\\.scope;\\s*let \\(now, key\\) = self\\.receipt_key\\(caller, &req\\.retry_key\\)\\?;\\s*let cell_req = LifecycleRequest::Resume \\{[\\s\\S]*?retry_key: req\\.suspension_retry_key\\.to_vec\\(\\),\\s*by: if capability\\.is_some\\(\\) \\{ ResumedBy::Beginner \\} else \\{ ResumedBy::Operator \\},\\s*\\},[^}]*\\};\\s*self\\.require_audience_or_own_order\\(capability, creator, scope\\.database_id, &key, &cell_req\\)\\.await\\?;\\s*match self\\.desk\\.admit\\("
       }
     },
     {
@@ -223,7 +221,7 @@
         "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
-        "a resume is admitted by the suspension that stands before anything is selected": "current\\.require_unquarantined\\(db\\)\\?;[\\s\\S]*?identity\\.admit_resume\\(db, suspension, retired_through, fence\\)\\?;\\s*if expected_cut !="
+        "a resume is admitted by the suspension that stands before anything is selected": "current\\.require_unquarantined\\(db\\)\\?;[\\s\\S]*?identity\\.admit_resume\\(db, suspension, &order, retired_through, fence\\)\\?;\\s*if expected_cut !="
       }
     },
     {
@@ -231,15 +229,7 @@
         "rust/crates/cell-records/src/standing/mod.rs"
       ],
       "require": {
-        "a beginner is known by its lifecycle principal": "Self::Caller \\{ principal \\} => Lifter::Caller\\(principal\\.as_bytes\\(\\)\\),[\\s\\S]*?admit_resume\\(held, self\\.began_by\\.as_bytes\\(\\), named, target\\.by\\.judged\\(\\), retired_through\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/acts/restoration.rs"
-      ],
-      "require": {
-        "a restore is judged with its sender under the turn": "let admitted = statement\\.admit\\(&ServingScope \\{[\\s\\S]*?\\}, &current, last_commit, &lifter\\)\\?;"
+        "a beginner is known by the principal of its own receipt": "ResumedBy::Beginner => Lifter::Caller\\(order\\.key\\.principal\\.as_bytes\\(\\)\\),[\\s\\S]*?admit_resume\\(held, self\\.began_by\\.as_bytes\\(\\), named, lifter, retired_through\\)"
       }
     }
   ]

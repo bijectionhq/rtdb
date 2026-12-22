@@ -441,8 +441,7 @@ rule AccessAdmitsItsVerbs {
     -- Hosted database lifecycle verbs need a current assignment leaf covering the cell except for source-authorized Copy preparation, discard and fresh Attach.
     -- Cell coverage names no tenant, so Restore, Drop, Suspend, ReadSuspension and Resume also need the subject in the target database's audience; a foreign database and an unknown one refuse alike.
     -- A repeat of the subject's own admitted Restore, Drop, Suspend or Resume is answered from its receipt once disposal has deleted the birth record, so Forbidden always means that the order did nothing.
-    -- A subject resumes, and restores under, only the suspension that its own order began, named by its retry key and writer epoch. The configured operator does both under any that it names.
-    -- A subject may drop a database under the suspension of somebody else. A legal hold is the means to stop a deletion, and a freeze is not.
+    -- A subject resumes only the suspension that its own order began, named by its retry key and writer epoch. The configured operator resumes any that it names.
     -- Fork access also admits Attach and DiscardFork under that subject's original retry namespace.
     -- Shape's terminal authority applies to a range split.
     when: AssignedCallRequested(leaf, verb)

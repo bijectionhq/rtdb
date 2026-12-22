@@ -501,13 +501,15 @@ fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_database::attached::Ten
     )
 }
 
-/// The suspension that `owner` began.
+/// The suspension that the caller of [`test_resume_order`] began.
 fn lifts(writer_epoch: u64, retry_key: &[u8]) -> ResumeTarget {
-    ResumeTarget { writer_epoch, retry_key: retry_key.to_vec(), by: SuspensionLifter::Caller { principal: "owner".into() } }
+    ResumeTarget { writer_epoch, retry_key: retry_key.to_vec(), by: rtdb_cell_records::standing::ResumedBy::Beginner }
 }
 
 #[tokio::test]
 async fn a_caller_resumes_only_the_suspension_that_its_own_order_began() {
+    use rtdb_cell_records::standing::ResumedBy;
+
     let db = Db(Uuid::from_u128(2));
     let cut = TerminalCut { position: 10, time_micros: None };
     for (began_by, target, code) in [
@@ -515,8 +517,8 @@ async fn a_caller_resumes_only_the_suspension_that_its_own_order_began() {
         ("another caller", lifts(12, b"suspension"), Some(rtdb_value::error::SUSPENDED)),
         ("owner", lifts(12, b"another order"), Some(rtdb_value::error::SUSPENDED)),
         ("owner", lifts(13, b"suspension"), Some(rtdb_value::error::SUSPENDED)),
-        ("operator", ResumeTarget { by: SuspensionLifter::Operator, ..lifts(12, b"another order") }, Some(rtdb_value::error::SUSPENDED)),
-        ("operator", ResumeTarget { by: SuspensionLifter::Operator, ..lifts(12, b"suspension") }, None),
+        ("operator", ResumeTarget { by: ResumedBy::Operator, ..lifts(12, b"another order") }, Some(rtdb_value::error::SUSPENDED)),
+        ("operator", ResumeTarget { by: ResumedBy::Operator, ..lifts(12, b"suspension") }, None),
         ("owner", lifts(12, b"suspension"), None),
     ] {
         let (trace, acts, _, _) = harness((20, 10, Standing::default()));
@@ -787,14 +789,13 @@ fn restore_to(db: Db, position: u64, retry: u8) -> super::RestoreOrder {
     super::RestoreOrder {
         target: TerminalCut { position, time_micros: None },
         statement: RestoreStatement { restored: db, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit: 10 } },
-        lifter: SuspensionLifter::Operator,
         keep_as: None, window: Duration::from_secs(60), retry_digest: [retry; 32], custody_edep: None,
     }
 }
 
 fn restore_act(db: Db, position: u64, retry: u8, keep_as: Option<(rtdb_cell_records::name::DatabaseName, Db)>) -> LifecycleAct {
-    let super::RestoreOrder { target, statement, lifter, window, retry_digest, custody_edep, .. } = restore_to(db, position, retry);
-    LifecycleAct::Restore { custody_edep, db, target, statement, lifter, keep_as, window, retry_digest }
+    let super::RestoreOrder { target, statement, window, retry_digest, custody_edep, .. } = restore_to(db, position, retry);
+    LifecycleAct::Restore { custody_edep, db, target, statement, keep_as, window, retry_digest }
 }
 
 fn name(text: &str) -> rtdb_cell_records::name::DatabaseName { rtdb_cell_records::name::DatabaseName::parse(text).unwrap() }
@@ -1090,13 +1091,6 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
     }
 
     let (trace, acts) = started(suspended(3, b"looked")).await;
-    let foreign = SuspensionLifter::Caller { principal: "somebody else".into() };
-    let kept = Db(Uuid::from_u128(90));
-    let refused = acts.restore(db, super::RestoreOrder {
-        lifter: foreign, keep_as: Some((name("orders-before"), kept)), ..order(6)
-    }).await.unwrap_err();
-    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "the freeze of another caller stands");
-    assert!(trace.standing.lock().2.is_suspended());
     let stamp = acts.restore(db, super::RestoreOrder { custody_edep: Some(9), ..order(10) }).await.unwrap_err();
     assert_eq!(stamp.code, STANDING_STATE);
     let unchanged = acts.restore(db, order(10)).await.unwrap();
