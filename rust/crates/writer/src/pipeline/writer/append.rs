@@ -938,16 +938,16 @@ impl Writes<'_> {
             self.database.row_expiry.arm(deadline);
         }
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
-        let (rolled, full) = super::super::cut_evidence::packs_due(before, authorized.through(), segment_base);
+        let due = authorized.due(before, segment_base);
         // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`
         // closes fenced predecessor packs (`closed = true`) and persists fork-birth evidence
         // (`ensure_durable_fork_birth`) before replying or allowing predecessor segment retirement.
-        let rolled_kept = if rolled {
+        let rolled_kept = if due.rolled() {
             Some(Box::pin(self.database.write_view().keep_rolled_evidence(writer_epoch)).await?)
         } else {
             None
         };
-        let (full_kept, full_evidence) = if full {
+        let (full_kept, full_evidence) = if due.full() {
             if defer_full_evidence {
                 let (discharged, work) = self.database.write_view().prepare_full_evidence_packs(writer_epoch, through)?;
                 (Some(discharged), work)
@@ -957,7 +957,7 @@ impl Writes<'_> {
         } else {
             (None, None)
         };
-        let kept = authorized.kept(rolled, rolled_kept, full, full_kept)
+        let kept = due.kept(rolled_kept, full_kept)
             .ok_or_else(|| order_error("The acknowledged group's due pack evidence was not kept"))?;
         let confirmed = kept.confirmed(still_owned(self.database)?).ok_or_else(no_writer)?;
         let acknowledging = now();
@@ -1535,7 +1535,7 @@ mod tests {
         assert!(writer.seat.phase.serving().is_some());
         let group = |through: Lsn| publish_order::owned(through.0, epoch.epoch.0, true, true).unwrap();
         let confirmed = group(through).installed().authorized(Some(epoch.epoch.0)).unwrap()
-            .kept(false, None, false, None).unwrap().confirmed(group(through)).unwrap();
+            .due(through.0, 0).kept(None, None).unwrap().confirmed(group(through)).unwrap();
         assert!(writer.writes().acknowledge_publication(confirmed, change).is_err());
         assert!(writer.seat.phase.writer().is_none());
         assert_eq!(writer.state().head, through);

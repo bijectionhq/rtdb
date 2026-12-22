@@ -1707,3 +1707,15 @@ Written, not run (no cargo, no terraform under the owner rule):
   `python3 verification/rtdb/shell_gate.py` for the rebound laws of `staged-publication`, `authz-client-admission-ingress`, `authz-erasure`, `generation-floor`, `speculative-submit-settlement`, `suspension` and `adapter-erase`, and the shell tests that carry their controls.
   Neither a cancelled call nor a closing attachment before the first poll of a keyed write has its own test.
   A peer of an earlier build can still answer a relayed Publish with a definite status raised before its receipt lookup.
+
+- refactor(writer): decide the due packs on the authorized publication token.
+  `Authorized::due` decides the due packs by the verified R79 rule (`cut_evidence/packs.rs` `packs_due`, formerly
+  unverified in `cut_evidence.rs`) over the group's own end; `Due::kept` takes `RolledEvidence` and `FullEvidence`, which
+  only the `cut_evidence` evidence calls construct and which name the writer epoch (and, for full packs, the end) they
+  kept, so a swapped, foreign or short evidence value is refused. The `packs_due` and `kept` argument bindings of the
+  `append-witness` stage law are deleted; `owner-seal-archive` keeps only the provenance of `before` and `segment_base`.
+  Unbuilt: `cut_evidence.rs`, `packs.rs`, `stages.rs`, `publish_order.rs`, `append.rs` (including the
+  `a_failed_control_after_a_witness_withdraws_only_the_writer` test, which now confirms through `due(through, 0)`), and
+  the `rtdb-writer` append and group-commit tests remain unrun. Verus `retained_watch_ack` baseline and the 18
+  `publish_*`/`packs_*` controls match (10 new, 2 rewritten); the full suite was not re-run before landing. Touched shell
+  test methods pass and the full manifest run shows no new failure.

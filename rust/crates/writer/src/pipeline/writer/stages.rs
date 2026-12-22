@@ -8,7 +8,9 @@ pub(super) mod reply;
 pub(super) mod sparse;
 
 use super::*;
-use crate::pipeline::cut_evidence::Discharged;
+use crate::pipeline::cut_evidence::{FullEvidence, RolledEvidence, packs_due};
+#[cfg(verus_keep_ghost)]
+use crate::pipeline::cut_evidence::obligations;
 
 /// Log quorum confirmation -> Apply handoff: one quorum-acknowledged batch bound to its writer
 /// epoch and waiting callers. The accepted frames own the only copy of the confirmed interval.

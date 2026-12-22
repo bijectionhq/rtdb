@@ -1,11 +1,14 @@
 //! The publication order of one acknowledged group. The sending seat owns the group, its prefix installs, the writer that
-//! admitted it is still the writer, its due pack evidence is kept, the seat still owns it, and only then is the group
-//! acknowledged. Each stage is a token only this module constructs, and each transition consumes the token before it, so
-//! the type checker carries the order through the asynchronous publish path and Verus checks every transition.
+//! admitted it is still the writer, the packs its commit makes due are decided and their evidence is kept, the seat still
+//! owns it, and only then is the group acknowledged. Each stage is a token only this module constructs, and each
+//! transition consumes the token before it, so the type checker carries the order through the asynchronous publish path
+//! and Verus checks every transition.
 
 #![allow(unexpected_cfgs)]
 
-use super::Discharged;
+use super::{FullEvidence, RolledEvidence, packs_due};
+#[cfg(verus_keep_ghost)]
+use super::obligations;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -17,6 +20,9 @@ pub(crate) struct Installed { through: u64, epoch: u64 }
 
 /// The installed group's writer epoch is still this database's writer.
 pub(crate) struct Authorized { through: u64, epoch: u64 }
+
+/// The authorized group with the pack obligations its commit made due.
+pub(crate) struct Due { through: u64, epoch: u64, rolled: bool, full: bool }
 
 /// The authorized group's due pack evidence is kept, or held by the work that keeps it.
 pub(crate) struct Kept { through: u64, epoch: u64 }
@@ -36,6 +42,12 @@ verus! {
 
     impl Authorized {
         pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
+    }
+
+    impl Due {
+        pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
+
+        pub(crate) closed spec fn obligations(self) -> (bool, bool) { (self.rolled, self.full) }
     }
 
     impl Kept {
@@ -83,24 +95,54 @@ impl Installed {
 }
 
 impl Authorized {
-    /// The end of the authorized group, which decides which packs are due.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == self.group().0,
-    ))]
-    pub(crate) fn through(&self) -> u64 { self.through }
-
-    /// Keeps the group only when every due pack obligation was discharged: the rolled segments' when `rolled_due`, the
-    /// seat's own full packs when `full_due`.
+    /// Decides the packs the group's commit makes due, by the shared rule over the group's own end: the commit moved the
+    /// seat's acknowledged head from `before`, on a segment whose records start after `segment_base`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == ((rolled_due ==> rolled is Some) && (full_due ==> full is Some)),
+            out.group() == self.group(),
+            out.obligations() == obligations(before, self.group().0, segment_base),
+    ))]
+    pub(crate) fn due(self, before: u64, segment_base: u64) -> Due {
+        let (rolled, full) = packs_due(before, self.through, segment_base);
+        Due { through: self.through, epoch: self.epoch, rolled, full }
+    }
+}
+
+impl Due {
+    /// Whether the fenced segments' packs are due.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.obligations().0,
+    ))]
+    pub(crate) fn rolled(&self) -> bool { self.rolled }
+
+    /// Whether the seat's own full packs are due.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.obligations().1,
+    ))]
+    pub(crate) fn full(&self) -> bool { self.full }
+
+    /// Keeps the group only when every due obligation was discharged by the group's own writer: the fenced segments'
+    /// when rolled packs are due, and the seat's own full packs through the group's end when they are due.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.is_some() == (
+                (self.obligations().0 ==> (rolled matches Some(r) && r.writer() == self.group().1))
+                && (self.obligations().1 ==> (full matches Some(f) && f.covers() == (self.group().1, self.group().0)))
+            ),
             out matches Some(kept) ==> kept.group() == self.group(),
     ))]
-    pub(crate) fn kept(
-        self, rolled_due: bool, rolled: Option<Discharged>, full_due: bool, full: Option<Discharged>,
-    ) -> Option<Kept> {
-        if (rolled_due && rolled.is_none()) || (full_due && full.is_none()) {
-            return None;
+    pub(crate) fn kept(self, rolled: Option<RolledEvidence>, full: Option<FullEvidence>) -> Option<Kept> {
+        if self.rolled {
+            match &rolled {
+                Some(evidence) if evidence.epoch() == self.epoch => {}
+                _ => return None,
+            }
+        }
+        if self.full {
+            match &full {
+                Some(evidence) if evidence.epoch() == self.epoch && evidence.through() == self.through => {}
+                _ => return None,
+            }
         }
         Some(Kept { through: self.through, epoch: self.epoch })
     }

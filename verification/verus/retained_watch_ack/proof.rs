@@ -141,8 +141,10 @@ mod log_entry { pub type GenesisAppend = crate::Payload<20>; }
 mod history { pub type IndexHead = crate::Payload<21>; }
 mod erasure { pub type LedgerMark = crate::Payload<22>; }
 mod replay { pub type DeferredEntry = crate::Payload<23>; }
-// A discharged pack-evidence obligation is opaque here: only its presence is checked.
-type Discharged = Payload<29>;
+// The pack rule and the evidence that due packs were kept are checked verbatim.
+#[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/packs.rs"]
+mod packs;
+use packs::{FullEvidence, RolledEvidence, obligations, packs_due};
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"]
 mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
@@ -806,23 +808,28 @@ fn staged_publication<I: Fn(&InFlight) -> applied::Opening<'_> + Copy>(
 
 /// The publish path's stage order, composed as `publish_staged_with_evidence` threads it. A group is confirmed for
 /// acknowledgement exactly when its sending seat owned it before install, the writer at its own epoch is current after
-/// install, every due pack obligation was discharged, and the seat owned the same group again afterwards. The confirmed
-/// token names that group's own end and epoch.
+/// install, the packs its commit from `before` on the segment after `base` makes due were kept by that writer (the full
+/// packs through the group's own end), and the seat owned the same group again afterwards. The due packs are decided by
+/// the shared rule over the group's own end, so no caller chooses which obligations to discharge. The confirmed token
+/// names that group's own end and epoch.
 fn publish_stages(
-    through: u64, epoch: u64, first: (bool, bool), current: Option<u64>,
-    rolled_due: bool, rolled: Option<Discharged>, full_due: bool, full: Option<Discharged>, second: (bool, bool),
+    through: u64, epoch: u64, first: (bool, bool), current: Option<u64>, before: u64, base: u64,
+    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: (bool, bool),
 ) -> (out: Option<publish_order::Confirmed>)
     ensures
         out.is_some() == (first.0 && first.1 && current == Some(epoch)
-            && (rolled_due ==> rolled is Some) && (full_due ==> full is Some) && second.0 && second.1),
+            && (obligations(before, through, base).0 ==> (rolled matches Some(r) && r.writer() == epoch))
+            && (obligations(before, through, base).1 ==> (full matches Some(f) && f.covers() == (epoch, through)))
+            && second.0 && second.1),
         out matches Some(confirmed) ==> confirmed.group() == (through, epoch),
 {
     let owned = match publish_order::owned(through, epoch, first.0, first.1) { Some(owned) => owned, None => return None };
     let installed = owned.installed();
     let authorized = match installed.authorized(current) { Some(authorized) => authorized, None => return None };
-    let end = authorized.through();
-    assert(end == through);
-    let kept = match authorized.kept(rolled_due, rolled, full_due, full) { Some(kept) => kept, None => return None };
+    let due = authorized.due(before, base);
+    let (rolled_due, full_due) = (due.rolled(), due.full());
+    assert(rolled_due == (before <= base));
+    let kept = match due.kept(rolled, full) { Some(kept) => kept, None => return None };
     let again = match publish_order::owned(through, epoch, second.0, second.1) { Some(owned) => owned, None => return None };
     let confirmed = kept.confirmed(again);
     if let Some(confirmed) = &confirmed {
@@ -831,6 +838,23 @@ fn publish_stages(
         assert(end == through && sent == epoch);
     }
     confirmed
+}
+
+/// The shared pack rule over concrete commits: the first record of a fresh segment owes the fenced packs and no full
+/// pack, a commit inside one pack owes nothing, the commit that fills a pack owes it, and the next one does not again.
+fn pack_rule() {
+    assert(obligations(10, 11, 10) == (true, false)) by (compute);
+    assert(obligations(11, 200, 10) == (false, false)) by (compute);
+    assert(obligations(265, 266, 10) == (false, true)) by (compute);
+    assert(obligations(266, 300, 10) == (false, false)) by (compute);
+    let fresh = packs_due(10, 11, 10);
+    assert(fresh.0 && !fresh.1);
+    let inside = packs_due(11, 200, 10);
+    assert(!inside.0 && !inside.1);
+    let fills = packs_due(265, 266, 10);
+    assert(!fills.0 && fills.1);
+    let next = packs_due(266, 300, 10);
+    assert(!next.0 && !next.1);
 }
 
 fn one_record<W>(write: W, stored: &[u8], identity: [u8; 32]) {

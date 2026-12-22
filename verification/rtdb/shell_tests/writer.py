@@ -372,15 +372,12 @@ class WriterShellTests(ShellCase):
         for original in ("if verified.end() != expected {", "|| verified.db() != &origin.log.db",
                          "|| verified.header() != &origin.sent_stand.segment.genesis.header()"):
             self.check_rejected_replacements("append-witness", law, original, ("",))
-        stages = "the publication stages take each input from the sending seat, the install and the due evidence"
+        stages = "the publication stages take each input from the sending seat and the install"
         for original, replacement in (
             ("seat.require_settlement(&packets)", "Ok::<(), ()>(())"),
             ("Arc::ptr_eq(&sending, &seat.writer)", "true"),
             ("database.require_live_seat()?;", ""),
             ("self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0)", "Some(group.1)"),
-            ("packs_due(before, authorized.through(), segment_base)", "packs_due(before, before, segment_base)"),
-            ("authorized.kept(rolled, rolled_kept, full, full_kept)", "authorized.kept(false, rolled_kept, false, full_kept)"),
-            ("authorized.kept(rolled, rolled_kept, full, full_kept)", "authorized.kept(rolled, full_kept, full, rolled_kept)"),
         ):
             self.check_rejected_replacements("append-witness", stages, original, (replacement,))
         self.check_rejected_replacements(
@@ -2147,8 +2144,10 @@ class WriterShellTests(ShellCase):
              "self.archive_feed(epoch).keep_packs(log, head, segment, through, closed, self.birth_segment(segment)).await",
              ("Ok(())",)),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
-             "let (rolled, full) = super::super::cut_evidence::packs_due(before, authorized.through(), segment_base);",
-             ("let (rolled, full) = (before <= segment_base, false);",)),
+             "let due = authorized.due(before, segment_base);",
+             ("let due = authorized.due(segment_base, segment_base);", "let due = authorized.due(before, 0);")),
+            ("home's writer decides due packs by the shared rule (R79 §3.2)",
+             "let before = batch.before();", ("let before = cut.through;",)),
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
 

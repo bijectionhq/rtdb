@@ -15,13 +15,17 @@ use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use std::sync::Arc;
 
 mod home_archive;
+mod packs;
 pub use home_archive::{HOME_OWNER,
     CertifiedHomePage, HomeArchive, as_certificate_frame, certificate_log_end, home_certificate_extent,
     owner_certificate_required, single_log_page_cut, single_log_scope_owner,
 };
 
 const ARCHIVE_PAGE: usize = 128;
-pub(super) const PACK_RECORDS: u64 = 256;
+pub(super) use packs::PACK_RECORDS;
+pub(crate) use packs::{FullEvidence, RolledEvidence, packs_due};
+#[cfg(verus_keep_ghost)]
+pub(crate) use packs::obligations;
 
 pub(super) enum HomeFrameLookup<'a> {
     Retained,
@@ -291,38 +295,40 @@ impl WriteView<'_> {
         Ok(())
     }
 
-    pub(super) async fn keep_rolled_evidence(&self, epoch: super::AppendAuthority) -> Result<Discharged> {
+    pub(super) async fn keep_rolled_evidence(&self, epoch: super::AppendAuthority) -> Result<RolledEvidence> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
-        if stand.tail.is_empty() { return Ok(Discharged(())); }
+        if stand.tail.is_empty() { return Ok(RolledEvidence::kept(epoch.epoch.0)); }
         let head = seat.log.head().await.map_err(log_error)?;
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
             let end = next_segment.genesis.predecessor_end();
             self.keep_segment_evidence(epoch, &seat.log, &head, segment, end).await?;
         }
-        Ok(Discharged(()))
+        Ok(RolledEvidence::kept(epoch.epoch.0))
     }
 
     pub(super) async fn keep_full_evidence_packs(
         &self, epoch: super::AppendAuthority, through: Lsn,
-    ) -> Result<Discharged> {
+    ) -> Result<FullEvidence> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.segment();
-        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(Discharged(())); }
+        let kept = FullEvidence::kept(epoch.epoch.0, through.0);
+        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(kept); }
         let head = seat.log.head().await.map_err(log_error)?;
         self.keep_evidence(epoch, &seat.log, &head, &segment, through, false).await?;
-        Ok(Discharged(()))
+        Ok(kept)
     }
 
     /// Captures passive full-pack archive work at a pack boundary so the writer actor can run it
     /// concurrently while later burst groups commit. The returned work holds the obligation it discharges.
     pub(super) fn prepare_full_evidence_packs(
         &self, epoch: super::AppendAuthority, through: Lsn,
-    ) -> Result<(Discharged, Option<FullEvidenceWork>)> {
+    ) -> Result<(FullEvidence, Option<FullEvidenceWork>)> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.segment();
-        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok((Discharged(()), None)); }
-        Ok((Discharged(()), Some(FullEvidenceWork {
+        let kept = FullEvidence::kept(epoch.epoch.0, through.0);
+        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok((kept, None)); }
+        Ok((kept, Some(FullEvidenceWork {
             feed: self.archive_feed(epoch),
             seat: seat.clone(),
             segment: segment.clone(),
@@ -556,10 +562,6 @@ impl ArchiveSource {
     }
 }
 
-/// A pack-evidence obligation was discharged: its packs are kept, or the work that keeps them holds it. Only this module
-/// constructs it, so a publication that requires one has awaited the evidence call that returned it.
-pub(crate) struct Discharged(());
-
 /// Passive seal-pack archiving work for one active segment at a pack boundary.
 /// Owns only immutable handles and runs to completion on whichever task polls it.
 pub(super) struct FullEvidenceWork {
@@ -586,15 +588,6 @@ struct ArchiveFeed {
     source: ArchiveSource,
     database: Uuid,
     tag: UploadTag,
-}
-
-/// Whether a commit that moved a seat's acknowledged head from `before` to `through`, on a segment whose records start after
-/// `segment_base`, makes packs due: the fenced segments' once the seat rolled since `before`, and the seat's own full packs once
-/// the commit crossed a pack boundary. Home's writer and every owner writer decide by it (R79 §3.2).
-pub fn packs_due(before: u64, through: u64, segment_base: u64) -> (bool, bool) {
-    let rolled = before <= segment_base;
-    let full = before.saturating_sub(segment_base) / PACK_RECORDS < through.saturating_sub(segment_base) / PACK_RECORDS;
-    (rolled, full)
 }
 
 impl ArchiveFeed {
