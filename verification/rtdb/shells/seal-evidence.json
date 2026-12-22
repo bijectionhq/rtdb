@@ -418,7 +418,7 @@
         "rust/proto/data/submit.proto"
       ],
       "require": {
-        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;[^}]*?^  DecisionEvidence decision = 16;\\s*^\\}"
+        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;[^}]*?^  DecisionEvidence decision = 16;[^}]*?^  bool replayed = 17;\\s*^\\}"
       }
     },
     {

@@ -3310,7 +3310,7 @@ mod tests {
         let isolated = first_page(client.read(read(None, expect(None, &[(bob, Some(1))]))).await.unwrap()).await;
         assert_eq!(isolated.epochs.unwrap().domains[0].epoch, Some(1));
         match submitted(&mut client, guarded(2)).await {
-            proto::submit_reply::Outcome::Applied(replayed) => assert_eq!(replayed.cut, applied.cut),
+            proto::submit_reply::Outcome::Applied(replayed) => assert_eq!((&replayed.cut, applied.replayed, replayed.replayed), (&applied.cut, false, true)),
             other => panic!("expected receipt replay, got {other:?}"),
         }
         let proto::submit_reply::Outcome::Refusal(refusal) = submitted(&mut client, guarded(3)).await else {

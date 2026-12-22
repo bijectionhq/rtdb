@@ -107,6 +107,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
         } => SubmitResult::Applied(proto::Applied {
             write_admission: None,
             decision: None,
+            replayed: false,
             cut: Some(submit_cut_to_wire(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
@@ -197,6 +198,7 @@ pub fn receipt_submit(
                 applied.write_admission = receipt.admission.as_deref()
                     .map(rtdb_wire::admission::decode_write_admission).transpose().map_err(|_| unavailable())?;
                 applied.decision = receipt.decision.map(|binding| proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) });
+                applied.replayed = receipt.replayed;
             }
             Ok(result)
         }
@@ -1133,9 +1135,13 @@ mod tests {
             };
             let mut receipt = tx::AdapterReceipt {
                 basis: rtdb_value::coord::Cut::new(database.0, 2), system_time: Timestamp(200),
-                adapter: Some(recorded.into()), reservation_guard: None, extension: None, admission: None, decision: None,
+                adapter: Some(recorded.into()), reservation_guard: None, extension: None, admission: None, decision: None, replayed: false,
             };
             let Ok(SubmitResult::Applied(applied)) = receipt_submit(database, &receipt) else { panic!("expected an applied receipt") };
+            receipt.replayed = true;
+            let Ok(SubmitResult::Applied(replay)) = receipt_submit(database, &receipt) else { panic!("expected an applied replay") };
+            assert!(!applied.replayed);
+            assert_eq!(replay, proto::Applied { replayed: true, ..applied.clone() }, "a replay repeats the decision and says so");
             receipt.system_time = Timestamp(201);
             assert!(receipt_submit(database, &receipt).is_err());
             receipt.system_time = Timestamp(200);

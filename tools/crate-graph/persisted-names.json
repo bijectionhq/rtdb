@@ -3214,6 +3214,7 @@
    "rtdb.data.v1.Applied.fences=12",
    "rtdb.data.v1.Applied.fit_denials=11",
    "rtdb.data.v1.Applied.frame=8",
+   "rtdb.data.v1.Applied.replayed=17",
    "rtdb.data.v1.Applied.row_deadlines=6",
    "rtdb.data.v1.Applied.sealed=4",
    "rtdb.data.v1.Applied.took_alternative=2",

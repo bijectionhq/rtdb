@@ -2120,3 +2120,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run.
 - refactor(log): the seat's prior-roll answer (fence first, recovered end, owned unknown) is selection::prior_roll, verified in segment_boundary.
   Owes Verus `segment_boundary` (baseline + prior_roll_after_fence, prior_roll_owned_fenced) and `packet_cover`, cargo -p rtdb-log.
+- feat(submit): say whether an applied reply is original or replayed.
+  Owes `cargo test --locked -p rtdb-adapter-server -p rtdb-database`. Nothing was compiled or run.

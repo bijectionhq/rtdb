@@ -108,6 +108,8 @@ pub struct AdapterReceipt {
     pub admission: Option<Vec<u8>>,
     /// Opens the commitment the decision's frame header signed ([`decision::commitment`]).
     pub decision: Option<decision::Binding>,
+    /// Whether an earlier send committed this decision, rather than the turn this receipt answers.
+    pub replayed: bool,
 }
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.

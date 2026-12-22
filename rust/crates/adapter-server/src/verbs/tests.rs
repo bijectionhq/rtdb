@@ -412,6 +412,7 @@ impl SealedSubmits {
             cancelled_deadlines: vec![],
             fit_denials: vec![],
             write_admission: None,
+            replayed: false,
         }))
     }
 }
@@ -487,6 +488,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         cancelled_deadlines: vec![],
         fit_denials: vec![],
         write_admission: None,
+        replayed: false,
     };
     assert!(data::applied(&applied(3), &DATABASE).is_ok());
     assert!(data::applied(&applied(4), &DATABASE).is_ok(), "a covering seal of a later batch end");
@@ -524,6 +526,7 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         cancelled_deadlines: vec![],
         fit_denials: vec![],
         write_admission: None,
+        replayed: false,
     };
 
     use rtdb_adapter_api::evidence::certificate;
@@ -1140,7 +1143,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
             basis: Cut::new(BOUND.0, 7),
             system_time: Timestamp(10),
             adapter: Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }.at(site))),
-            reservation_guard: None, extension: None, admission: None, decision: None,
+            reservation_guard: None, extension: None, admission: None, decision: None, replayed: false,
         };
         let request = submit(52);
         let decoded = crate::protocol::DecodedSubmit::decode(&request, 128).unwrap();
@@ -1173,6 +1176,7 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         cancelled_deadlines: vec![],
         fit_denials: vec![],
         write_admission: None,
+        replayed: false,
     };
     assert!(data::applied(&applied, &DATABASE).is_ok());
     let mut untimed = applied.clone();
@@ -4207,7 +4211,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
-        reservation_guard: None, extension: None, admission: None, decision: None,
+        reservation_guard: None, extension: None, admission: None, decision: None, replayed: false,
     };
     let stale = rtdb_tx::transact::reservation_order_refusal(
         rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),
@@ -4296,7 +4300,7 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     let head = tx::Head { cut: LogCut { log, through: cut.version() }, time: Some(time) };
     let fence = FenceState { fence: id, value: FenceValue::at(9).unwrap(), raised_at: Version(8) };
     let receipt = tx::AdapterReceipt {
-        basis: cut, system_time: time, reservation_guard: None, extension: None, admission: None, decision: None,
+        basis: cut, system_time: time, reservation_guard: None, extension: None, admission: None, decision: None, replayed: false,
         adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
     };
     let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };

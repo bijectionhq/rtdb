@@ -372,7 +372,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     ).unwrap();
     let receipt = tx::AdapterReceipt {
         basis: cut, system_time: Timestamp(2), adapter: Some(evidence),
-        reservation_guard: None, extension: None, admission: None, decision: Some(binding),
+        reservation_guard: None, extension: None, admission: None, decision: Some(binding), replayed: false,
     };
     let Ok(crate::protocol::SubmitResult::Applied(mut honest)) = crate::protocol::receipt_submit(database, &receipt)
         else { panic!("an applied receipt") };
