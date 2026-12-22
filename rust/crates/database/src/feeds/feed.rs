@@ -49,22 +49,23 @@ impl Changes {
     }
 
     /// Reads one held page per observed applied position until the request can answer or its wait expires.
-    pub async fn poll_attachment<Page>(
+    pub async fn poll_attachment<Answer: AsRef<ChangePage>, Page>(
         &self, watch: impl Future<Output = AppliedProgress>, now: impl Fn() -> Instant,
         cancellation: &CancellationToken, interrupted: impl FnOnce() -> Anomaly, mut read: impl FnMut() -> Page,
-    ) -> Result<ChangePage>
+    ) -> Result<Answer>
     where
-        Page: Future<Output = Result<ChangePage>>,
+        Page: Future<Output = Result<Answer>>,
     {
         cancellation.run_until_cancelled(async {
             let start = now();
             let mut applied = watch.await;
             loop {
                 applied.mark_seen();
-                let page = read().await?;
+                let answer = read().await?;
+                let page = answer.as_ref();
                 let remaining = self.wait.saturating_sub(now().saturating_duration_since(start));
                 if !page.groups.is_empty() || page.restored.is_some() || self.until.is_some() && page.complete || remaining.is_zero() {
-                    return Ok(page);
+                    return Ok(answer);
                 }
                 applied.changed(now() + remaining).await?;
             }
@@ -83,6 +84,10 @@ pub struct ChangePage {
     pub through: Basis,
     pub complete: bool,
     pub key_generation: Option<u64>,
+}
+
+impl AsRef<ChangePage> for ChangePage {
+    fn as_ref(&self) -> &ChangePage { self }
 }
 
 pub struct ChangeGroup {

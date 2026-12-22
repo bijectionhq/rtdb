@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use rtdb_database::{
     feeds::{ChangePage, Changes, MultiFollowerProgress},
     held_read::HeldRead, read_capture::{CapturedHead, DatabaseRead},
+    read_progress::InflightBasis,
     read_selector::ReadSelector,
     serving::{HostedFollower, HostedDatabase},
     transaction::OrderedTransaction,
@@ -342,17 +343,27 @@ impl WritePort<'_> {
     }
 }
 
+/// A label scoped change page, with the basis its delivery is judged against until its last frame.
+pub struct ScopedChangePage {
+    pub page: ChangePage,
+    pub inflight: InflightBasis,
+}
+
+impl AsRef<ChangePage> for ScopedChangePage {
+    fn as_ref(&self) -> &ChangePage { &self.page }
+}
+
 impl FeedPort<'_> {
     pub async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
-                            cancellation: &CancellationToken) -> Result<ChangePage> {
+                            cancellation: &CancellationToken) -> Result<ScopedChangePage> {
         self.0.placed.serve(async {
             let request = &request;
             request.poll_attachment(self.0.placed.watch_applied(), || self.0.placed.runtime_now(), cancellation, interrupted, || async move {
                 let (head, floor) = self.0.placed.admitted_change_head().await?;
                 let page = scope.changes(self.0.placed.change_source(&head, floor), request).await?;
-                let basis = rtdb_database::read_progress::InflightBasis::of(&head);
-                self.0.placed.handle().require_current_family(&basis).await?;
-                Ok(page)
+                let inflight = InflightBasis::of(&head);
+                self.0.placed.handle().require_current_family(&inflight).await?;
+                Ok(ScopedChangePage { page, inflight })
             }).await
         }).await
     }

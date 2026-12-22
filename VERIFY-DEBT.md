@@ -2443,6 +2443,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run.
 - test(shells): the row expiry, covered slice and float list laws follow the shared timeline and the truth fold.
   Owes the shell gates `row-expiry`, `answer-guard` and `page-exclusion`, with the mutants of the first two; `page-exclusion` has none for this law. Matched as text only.
+- fix(session): each frame of a label scoped `rtdb.v1` change page is judged against the erases that followed its read.
+  Owes a build of `rtdb-database`, `rtdb-session` and `rtdb-host`, the host tests `held_query_delivery` (one new test, which fails without the fix by reading) and `session_serving`,
+  and the shell gates `change-feed` and `queries-filter` with their mutants.
+  Open: a Flight statement on an analytical reader node is judged only when its view opens. No Bijection deployment selects that node role. Nothing was compiled or run.
 - refactor(adapter): every unary answer leaves only as `Cleared`: checked, exempt by a named reason (`NoErasable`), or listed as an open gap (`Unjudged`).
   Owes a build of `rtdb-database`, `rtdb-cell` and `rtdb-adapter-server` with their unit tests, the host tests `sealed_changes`, `flight` and `noninterference`,
   the shell gates `authz-read-release`, `fence-actor`, `pending-dues-scope`, `reaction-debt` and `route-journal` with their mutants, and the release-path export of `verification/authz`.

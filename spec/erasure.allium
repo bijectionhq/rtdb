@@ -421,6 +421,8 @@ rule FamilyReadAdmitsCommittedErase {
 -- Each path that hands on an answer captured under one closure judges the closure again before the answer leaves, in exactly one of five ways.
 -- A single protected answer rechecks the closure at release (FamilyReadRelease, or SpeculativeReadRelease comparing the whole admission fingerprint).
 -- A change page rechecks the closure after the page is read and before it returns (require_current_family).
+-- A SQL change page then leaves over many frames, so each frame judges the closure and the in-flight deadlines again (HeldQueryDelivery), for a label scoped caller as for an unscoped one.
+-- Open gap: a Flight statement on an analytical reader node judges the closure only when its cut view opens, so a frame that a slow caller takes later can carry a row erased since.
 -- The fold holds up to 1024 open deadline entries in position order.
 -- On overflow the last entry keeps the earliest legal deadline and the last absorbed erase position instead of one admission time.
 -- Closure covers that entire span and restoration requires disjoint advancing entries with their exact observation kind.

@@ -5259,6 +5259,15 @@ class TransactionShellTests(ShellCase):
             ("request.terminal",),
         )
 
+    def test_a_label_scoped_change_page_is_judged_at_every_frame(self):
+        for law, original, mutant in (
+            ("each frame of a label scoped change page is judged against the erases that followed its read",
+             "Arc::clone(ports.node.catalog()), database, inflight,", "Arc::clone(ports.node.catalog()), database, later,"),
+            ("a read with no partition keeps the delivery guard it was opened with",
+             "delivery_guard: Some(delivery_guard), ..", ".."),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_r94_held_global_generations(self):
         shell = "global-expectation"
         for law, original, mutants in (

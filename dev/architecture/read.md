@@ -1422,6 +1422,10 @@ This section records how release is gated, the endgame in which every release sp
   Every unary answer of the Data and Cell services (`UnaryAnswer`), every watch batch and every change feed frame (`FeedFrame::Released`) requires it, and `ReleasedFrames::cleared` holds the custody it carries until the last frame has entered the stream.
   `Cleared::unjudged` names the replies that can say something about an erased row and that no closure check covers yet (`Unjudged`): the armed and fired deadline lists, the row dues of a pool feed page and the logical census.
   The live typed and SQL reads still check the closure beside their release (`StreamEgress::admit`, `DeliveryGrant::deliver`), so their list is still kept by hand.
+  Every grant of a streamed answer comes from one of two owners: `AnswerRead::grant`, which rechecks the family closure of a typed read, or `QueryDelivery::grant`, which asks the statement's `QueryDeliveryGuard`.
+  Flight SQL statements on an attached database, both `rtdb.v1` change feeds and pgwire are opened with `HeldQueryDelivery` as that guard.
+  An `rtdb.v1` query is opened with no guard, and `check_target_delivery` judges each of its frames beside the release instead.
+  A Flight statement on an analytical reader node has neither: its closure is judged once, when its cut view opens.
 - `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
 - `PoolEnvelope` reports pool limits, headroom and writer capacity, and `GrantRoots` publishes public verification material.
   Neither reads database state, so neither takes a release.

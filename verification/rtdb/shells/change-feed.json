@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/statement_read.rs"
+      ],
+      "require": {
+        "a read with no partition keeps the delivery guard it was opened with": "(?s)pub fn without_partitions\\((?:(?!\\n    \\}).)*?ReadSettings \\{ delivery_guard: Some\\(delivery_guard\\), \\.\\.ReadSettings::at\\(clock, \"UTC\", reader_scope\\) \\};\\s*detached_admission\\(database, snapshot, memory, settings,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/index-witness/src/witness.rs"
       ],
       "require": {
@@ -275,6 +283,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
+        "each frame of a label scoped change page is judged against the erases that followed its read": "let ScopedChangePage \\{ page, inflight \\} = feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?;[^;]*?let guard = Arc::new\\(HeldQueryDelivery::new\\(\\s*ports\\.node\\.monotonic\\(\\), Arc::clone\\(ports\\.node\\.catalog\\(\\)\\), database, inflight,\\s*\\)\\);\\s*let read = StatementRead::without_partitions\\([^;]*?self\\.reader_scope\\(\\)\\.clone\\(\\),\\s*guard,",
         "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)ReadCoordinates::Main \\{ \\.\\. \\} => \\{\\s*let context = cancellation\\s*\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*database\\.name\\(\\),\\s*ports\\.principal,\\s*false,\\s*cancellation,\\s*\\)\\)\\s*\\.await\\s*\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*feed\\.changes_with_delivery\\(change, context, self\\.reader_scope\\(\\), cancellation\\)\\.await",
         "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?rtdb_database::serving::check_attachment\\(\\s*database\\.as_ref\\(\\), principal\\.tenant_member\\(\\), \\|\\| \\{\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?let \\(page, delivery\\) = match &self\\.coordinates \\{.*?feed\\.changes_with_delivery\\(change, context, self\\.reader_scope\\(\\), cancellation\\)\\.await\\?.*?feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?.*?\\};\\s*let snapshot = ports\\.node\\.monotonic\\(\\)\\.now\\(\\);\\s*self\\.check_delivery_after_read\\(snapshot\\)\\.await\\?;\\s*Ok\\(\\(page, delivery\\)\\).*?async fn check_delivery_after_read\\(&self, snapshot: logkeeper_contract::effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = &self\\.ports;\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
       }

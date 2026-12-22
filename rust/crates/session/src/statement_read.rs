@@ -20,7 +20,7 @@ use rtdb_columnar::{
 use rtdb_value::claim::ClaimFootprint;
 pub use rtdb_plan::Schema;
 use rtdb_plan::{Binder, QualifiedTable, TableBinding};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryHost, QueryOptions, ReadSettings, open_source};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, open_source};
 use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{coord::Cut, error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -380,11 +380,12 @@ impl StatementRead {
     /// A read over a database with no partition under its admitted scope.
     pub fn without_partitions(
         database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp,
-        reader_scope: rtdb_value::labels::ReaderScope, observation: Observation,
+        reader_scope: rtdb_value::labels::ReaderScope, delivery_guard: Arc<dyn QueryDeliveryGuard>, observation: Observation,
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
-        detached_admission(database, snapshot, memory, ReadSettings::at(clock, "UTC", reader_scope), observation, cancellation)?
+        let settings = ReadSettings { delivery_guard: Some(delivery_guard), ..ReadSettings::at(clock, "UTC", reader_scope) };
+        detached_admission(database, snapshot, memory, settings, observation, cancellation)?
             .open(Default::default()).map(Self::new)
     }
 

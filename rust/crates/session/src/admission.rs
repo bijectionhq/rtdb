@@ -18,6 +18,7 @@ use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,
     node_runtime::{Database, Node},
+    serving::{HeldQueryDelivery, ScopedChangePage},
     statement_read::MaterializedDelivery,
 };
 
@@ -326,13 +327,18 @@ impl Admitted<'_> {
                     .ok_or_else(interrupted)??;
                 self.check_still_attached()?;
                 let now = ports.node.now();
-                let page = feed.changes_scoped(change, scope, cancellation).await?;
+                let ScopedChangePage { page, inflight } = feed.changes_scoped(change, scope, cancellation).await?;
+                // The page leaves over many frames, so each one is judged against the erases that followed its read.
+                let guard = Arc::new(HeldQueryDelivery::new(
+                    ports.node.monotonic(), Arc::clone(ports.node.catalog()), database, inflight,
+                ));
                 let read = StatementRead::without_partitions(
                     database.name(),
                     database.storage(),
                     Arc::clone(memory),
                     now,
                     self.reader_scope().clone(),
+                    guard,
                     ports.node.wire_observation(None),
                     cancellation,
                 )?;

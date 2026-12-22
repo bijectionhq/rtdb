@@ -366,7 +366,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
         tables: BTreeSet::new(), after: Some(receipt.basis), until: None,
         order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 1, wait: Duration::ZERO,
     };
-    let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap();
+    let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().page;
     assert_eq!(page.through, receipt.basis);
     assert!(page.groups.is_empty());
     let key2 = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap();
@@ -399,7 +399,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     });
     assert_eq!(refused.basis, receipt.basis);
     assert!(refused.system_time > raw.system_time, "the refusal keeps its own ordered receipt time");
-    assert!(driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().groups.is_empty());
+    assert!(driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().page.groups.is_empty());
     let mut replayed = refused;
     replayed.replayed = true;
     let retry = driver.write().transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
@@ -419,7 +419,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     assert_eq!(selected.basis.position(), 2, "hidden writes and refused requirements leave the projected basis where it was");
     let admitted = tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap().unwrap();
     assert_eq!(admitted.cut.basis, next_visible);
-    let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap();
+    let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().page;
     assert_eq!(page.through, selected.basis);
     let [group] = page.groups.as_slice() else { panic!("expected one change group"); };
     let [row] = group.rows.as_slice() else { panic!("expected one changed row"); };
