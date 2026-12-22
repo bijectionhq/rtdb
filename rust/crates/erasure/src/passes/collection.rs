@@ -2923,7 +2923,11 @@ impl Reclamation<'_> {
         // The successor's published root or terminal disposition settled the birth pin.
         // Its live lineage still protects every ancestor file its roots or retained cuts reach.
         if !lineage::close_edge(store, database, lost.successor()).await? {
-            return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
+            // An attempt that is not settled keeps its edge until the edge expires, so the release waits no longer than that.
+            self.settle_birth_attempts(database).await?;
+            if !lineage::close_edge(store, database, lost.successor()).await? {
+                return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
+            }
         }
         if !self.fork_uploads_in_flight(database).await? {
             self.delete_root_register_with_leases(database).await?;

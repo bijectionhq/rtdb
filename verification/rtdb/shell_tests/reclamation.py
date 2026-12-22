@@ -612,7 +612,7 @@ class ReclamationShellTests(ShellCase):
             ("closing the first fork edge leaves the separate reverse reference",
              "recorded.membership().settles_edge(recorded.parent() == Some(parent), has_child(store, parent, child).await?)", "true"),
             ("a birth reference goes only where the child's own register lets it go",
-             "recorded.membership().settles_reference(owned, recorded.placed_ever)", "true"),
+             "recorded.membership().settles_reference(owned)", "true"),
             ("the archive encoder accepts a birth only in the first singleton batch",
              "opening.batch_position(genesis, batch, index as u64).is_none()", "false"),
             ("an archived opening selects its birth flag and the exact batch bounds",

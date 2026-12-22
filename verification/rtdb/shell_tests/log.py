@@ -452,6 +452,8 @@ class LogShellTests(ShellCase):
             ("the release refuses an unrooted successor before any release edit",
              "DisposalVerdict::Await(reason) => return Err(LossReleaseRefusal::Await(reason)),",
              "DisposalVerdict::Await(_) => {},"),
+            ("the release refuses an unrooted successor before any release edit",
+             "if !super::owed_erase::record_lost_erases(self.storage, lost).await? {", "if false {"),
             ("the unrooted successor refusal comes strictly from reclaim disposal_verdict",
              "records.has_published_root(lost.successor()).await?", "true"),
             ("a checked drop releases only the predecessor that names it",

@@ -168,11 +168,12 @@ impl Lineage {
         Membership {
             born: self.born_of, spent: self.unlinked, children: self.live_children,
             edit: self.child_edit, edges: !self.edges.is_empty(), refused: self.unlink_refused.map(|unlink| unlink.as_u128()),
-            closed: self.closed,
+            closed: self.closed, placed: self.placed_ever,
         }
     }
 
-    /// Takes what a decision over [`Lineage::membership`] stores. Only [`open_birth_edge`] and its siblings change edges.
+    /// Takes what a decision over [`Lineage::membership`] stores. Only [`open_birth_edge`] and its siblings change edges,
+    /// and only [`mark_placed_ever`] marks a placement.
     fn decide(&mut self, next: Membership<Parent, ChildEdit>) {
         self.born_of = next.born;
         self.unlinked = next.spent;
@@ -679,7 +680,7 @@ pub async fn reference_birth_root(
 pub async fn release_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
     let recorded = lineage(store, child).await?;
     let owned = admits_birth_owner(store, owner, child).await?;
-    if !recorded.membership().settles_reference(owned, recorded.placed_ever) { return Ok(false); }
+    if !recorded.membership().settles_reference(owned) { return Ok(false); }
     delete_birth_root(store, owner, child).await?;
     Ok(true)
 }
@@ -934,6 +935,8 @@ async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<(
         match lineage.membership().bear(born, recorded.is_some()) {
             Bearing::Spent => Err(unlinked()),
             Bearing::Other => Err(parent_conflict()),
+            Bearing::Founder => Err(Anomaly::from_code(
+                crate::errors::FORK_PARENT_CONFLICT, "A database that founded its fork family cannot be born of a parent")),
             Bearing::Recorded => { accepted = recorded.unwrap_or(born); Ok(false) }
             Bearing::Record(next) => { lineage.decide(next); Ok(true) }
         }
@@ -1605,6 +1608,11 @@ mod tests {
         assert!(!exists(&store, founder).await.unwrap());
         assert!(lineage(&store, founder).await.unwrap().placed_ever());
         assert_eq!(mark_placed_ever(&store, founder).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+
+        super::super::lineage_secrets::write_birth(&store, unrelated, unrelated).await.unwrap();
+        mark_placed_ever(&store, unrelated).await.unwrap();
+        let refused = record_child(&store, sibling, unrelated, FORK, None).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::FORK_PARENT_CONFLICT, "a placed founder is never born as a fork");
     }
 
     #[tokio::test]

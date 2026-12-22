@@ -54,7 +54,7 @@
       ],
       "require": {
         "closing the first fork edge leaves the separate reverse reference": "pub async fn close_edge\\([^\\n]*\\n\\s*let recorded = lineage\\(store, child\\)\\.await\\?;\\s*if !recorded\\.membership\\(\\)\\.settles_edge\\(recorded\\.parent\\(\\) == Some\\(parent\\), has_child\\(store, parent, child\\)\\.await\\?\\) \\{\\s*return Ok\\(!lineage\\(store, parent\\)\\.await\\?\\.edges\\.contains_key\\(&edge_key\\(child\\)\\)\\);\\s*\\}\\s*let child = edge_key\\(child\\);\\s*edit\\(store, parent, \\|lineage\\| Ok\\(lineage\\.edges\\.remove\\(&child\\)\\.is_some\\(\\)\\)\\)\\.await\\?;\\s*Ok\\(true\\)\\s*\\}",
-        "a birth reference goes only where the child's own register lets it go": "pub async fn release_birth_root\\([^\\n]*\\n\\s*let recorded = lineage\\(store, child\\)\\.await\\?;\\s*let owned = admits_birth_owner\\(store, owner, child\\)\\.await\\?;\\s*if !recorded\\.membership\\(\\)\\.settles_reference\\(owned, recorded\\.placed_ever\\) \\{ return Ok\\(false\\); \\}\\s*delete_birth_root\\(store, owner, child\\)\\.await\\?;"
+        "a birth reference goes only where the child's own register lets it go": "pub async fn release_birth_root\\([^\\n]*\\n\\s*let recorded = lineage\\(store, child\\)\\.await\\?;\\s*let owned = admits_birth_owner\\(store, owner, child\\)\\.await\\?;\\s*if !recorded\\.membership\\(\\)\\.settles_reference\\(owned\\) \\{ return Ok\\(false\\); \\}\\s*delete_birth_root\\(store, owner, child\\)\\.await\\?;"
       }
     },
     {

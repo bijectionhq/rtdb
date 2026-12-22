@@ -28,6 +28,8 @@ pub struct Membership<P, E> {
     pub refused: Option<u128>,
     /// The database lets no new reader in: its disposal asks who reads, and later deletes what one would read.
     pub closed: bool,
+    /// The database was placed as the founder of its fork family, so it was never born of a parent. No decision changes it.
+    pub placed: bool,
 }
 
 /// What an attempt to bear the database finds.
@@ -39,6 +41,8 @@ pub enum Bearing<P, E> {
     Recorded,
     /// The database was born of another parent or at another cut.
     Other,
+    /// The database founded its fork family and lives without a parent.
+    Founder,
     Spent,
 }
 
@@ -155,7 +159,8 @@ impl<P, E> Membership<P, E> {
     /// An attempt bears the database of `parent`. `same` is whether the recorded birth is the one the attempt names.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Bearing::Record(next) =>
-            self.born is None && !self.spent && next == (Membership { born: Some(parent), ..self }),
+            self.born is None && !self.spent && !self.placed && next == (Membership { born: Some(parent), ..self }),
+        Bearing::Founder => self.born is None && !self.spent && self.placed,
         Bearing::Recorded => bears(self.born is Some, self.spent) && same,
         Bearing::Other => bears(self.born is Some, self.spent) && !same,
         Bearing::Spent => self.spent,
@@ -163,6 +168,8 @@ impl<P, E> Membership<P, E> {
     pub fn bear(self, parent: P, same: bool) -> Bearing<P, E> {
         if self.spent {
             Bearing::Spent
+        } else if self.born.is_none() && self.placed {
+            Bearing::Founder
         } else if self.born.is_none() {
             Bearing::Record(Membership { born: Some(parent), ..self })
         } else if same {
@@ -195,13 +202,15 @@ impl<P, E> Membership<P, E> {
     pub fn settles_edge(&self, here: bool, linked: bool) -> bool { self.spent || (self.born.is_some() && (!here || linked)) }
 
     /// Whether nobody reads through this child's birth reference to a catalog of some owner. `owned` is whether the recorded
-    /// birth leads to that owner, and `placed` whether the database was placed as the founder of a family. A database that
-    /// is alive with no recorded birth was not born of the owner. One of which nothing is recorded may still be born.
+    /// birth leads to that owner. A placed founder is never born of anyone ([`Self::bear`]). Neither is a database that
+    /// something links to while no birth is recorded: a fork is taken only of a database with a head, and the head of a
+    /// fork comes after its recorded birth, so this one has no parent. Its family record is older than its head and
+    /// refuses an attempt of another family before that attempt writes a reference. One of which nothing is recorded may still be born.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (
-        self.spent || (self.born is Some && !owned) || (self.born is None && (placed || !self.free()))
+        self.spent || (self.born is Some && !owned) || (self.born is None && (self.placed || !self.free()))
     )))]
-    pub fn settles_reference(&self, owned: bool, placed: bool) -> bool {
-        if self.spent { true } else if self.born.is_some() { !owned } else { placed || self.held() }
+    pub fn settles_reference(&self, owned: bool) -> bool {
+        if self.spent { true } else if self.born.is_some() { !owned } else { self.placed || self.held() }
     }
 
     /// Lets no new reader in, for good. `None` when none is let in already.
@@ -306,6 +315,7 @@ impl<P, E> Membership<P, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Ending::End(next) => self.born is Some && self.spent && self.free() && next == (Membership {
             born: None::<P>, spent: true, children: 0, edit: None::<E>, edges: false, refused: None::<u128>, closed: false,
+            placed: self.placed,
         }),
         Ending::Ended => ended(self.born is Some, self.spent),
         Ending::Held => !self.spent || (self.born is Some && !self.free()),
@@ -316,7 +326,9 @@ impl<P, E> Membership<P, E> {
         } else if !self.spent || self.held() {
             Ending::Held
         } else {
-            Ending::End(Membership { born: None, spent: true, children: 0, edit: None, edges: false, refused: None, closed: false })
+            Ending::End(Membership {
+                born: None, spent: true, children: 0, edit: None, edges: false, refused: None, closed: false, placed: self.placed,
+            })
         }
     }
 }
@@ -326,7 +338,9 @@ mod tests {
     use super::*;
 
     type Register = Membership<u8, u8>;
-    const FRESH: Register = Membership { born: None, spent: false, children: 0, edit: None, edges: false, refused: None, closed: false };
+    const FRESH: Register = Membership {
+        born: None, spent: false, children: 0, edit: None, edges: false, refused: None, closed: false, placed: false,
+    };
 
     #[test]
     fn a_spent_id_is_never_borne_and_takes_no_child() {
@@ -339,6 +353,7 @@ mod tests {
         let born = || Register { born: Some(1), ..FRESH };
         assert_eq!(FRESH.bear(1, false), Bearing::Record(born()));
         assert_eq!((born().bear(1, true), born().bear(2, false)), (Bearing::Recorded, Bearing::Other));
+        assert_eq!(Register { placed: true, ..FRESH }.bear(1, false), Bearing::Founder, "a founder is no fork later");
     }
 
     #[test]
@@ -403,10 +418,12 @@ mod tests {
             assert!(!FRESH.settles_edge(here, linked) && spent.settles_edge(here, linked));
             assert_eq!(born.settles_edge(here, linked), !here || linked);
         }
-        assert!(!FRESH.settles_reference(false, false), "nothing recorded: an attempt may still bear the child");
-        assert!(!born.settles_reference(true, false) && !born.settles_reference(true, true), "it reads through the reference");
-        assert!(born.settles_reference(false, false) && spent.settles_reference(true, false));
-        assert!(FRESH.settles_reference(false, true) && Register { children: 1, ..FRESH }.settles_reference(false, false));
+        assert!(!FRESH.settles_reference(false), "nothing recorded: an attempt may still bear the child");
+        assert!(!born.settles_reference(true), "it reads through the reference");
+        assert!(born.settles_reference(false) && spent.settles_reference(true));
+        for founder in [Register { placed: true, ..FRESH }, Register { children: 1, ..FRESH }] {
+            assert!(founder.settles_reference(false));
+        }
     }
 
     #[test]
