@@ -2145,6 +2145,14 @@ class ControlPlaneShellTests(ShellCase):
              'if let Err(running) = self.require_stopped(&pool).await {', 'if let Err(running) = Ok::<(), Anomaly>(()) {'),
             ("a domain without media that has pools takes none but by its move",
              'if !pools.is_empty() {', 'if false {'),
+            ("a process confirms its media after it advertised itself, and only a confirmation lets it enter",
+             'match self.records.confirm_pool_domain(&self.pool, opened).await {', 'match Ok::<(), Anomaly>(()) {'),
+            ("a process that runs has entered",
+             'if !self.enter(&cancellation).await? { return Ok(()); }', 'let _ = self.enter(&cancellation).await;'),
+            ("no component starts before the process entered its pool",
+             '() = entered.cancelled() => {}', '() = std::future::ready(()) => {}'),
+            ("only an entry, or a process that enters no pool, lets the components start",
+             'if !self.enters { self.entered.cancel(); }', 'self.entered.cancel();'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

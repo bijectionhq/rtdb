@@ -32,7 +32,6 @@ use rtdb_maintenance::jobs::DomainJobs;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::LineageSecrets};
 use tokio::sync::watch;
-use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
@@ -767,9 +766,10 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     } else {
         // Followers and stateless readers share the log constructor but
         // never own regional key repair.
-        let started = node(settings, domain, supervision).await?;
-        logs.start_retirements()?;
-        started
+        let (handle, mut driver) = node(settings, domain, supervision).await?;
+        let retiring = Arc::clone(&logs);
+        driver.spawn(async move { retiring.start_retirements() });
+        (handle, driver)
     };
     let cancellation = driver.cancellation();
     let admission_cancellation = cancellation.clone();
@@ -1029,7 +1029,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             identity: &settings.identity, registers: settings.registers.clone(), membership: Some(Arc::clone(&membership)),
             zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
         };
-        if let Some(route) = join(peer, cancellation.clone(), driver.components())? {
+        if let Some(route) = join(peer, cancellation.clone(), &mut driver)? {
             agent_options.serves_cache = true;
             member_routes.push(route);
         }
@@ -1085,6 +1085,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     }
     // The agent's exit request (drained, certificate expiry, every watchdog fired) stops the node.
     driver.exit_on(agent.exit());
+    {
+        let (agent, cancellation) = (Arc::clone(&agent), cancellation.clone());
+        driver.enter_with(async move { agent.enter(&cancellation).await });
+    }
     driver.spawn(server_driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     if let Some(client) = client {
@@ -1600,6 +1604,10 @@ async fn stateless_analytical_node(
         }));
     }
     {
+        let (entering, cancellation) = (Arc::clone(&member), cancellation.clone());
+        driver.enter_with(async move { entering.enter(&cancellation).await });
+    }
+    {
         let cancellation = cancellation.clone();
         driver.spawn(member.run(cancellation));
     }
@@ -1696,7 +1704,7 @@ pub(crate) struct PeerCache<'a> {
 /// Joins the zone's peer cache unless `peerCache.enabled` is false: `cache` asks the zone's peers before its provider,
 /// and the returned route serves them on the member's peer listener under the `rtdb-cache/1` ALPN. The roster selects
 /// processes in its zone; a member that returns a route advertises `serves_cache`.
-pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<MemberRoute>> {
+pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, driver: &mut HostDriver) -> Result<Option<MemberRoute>> {
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
     let endpoint = network_caps::bind(CachePeer(peer.settings.timeout), &peer.network, &MemberContext {
@@ -1713,7 +1721,7 @@ pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: 
         let id = peer.identity.node().to_string();
         let wall = Arc::clone(&peer.wall);
         let cancellation = cancellation.clone();
-        tasks.spawn(async move {
+        driver.spawn(async move {
             rtdb_cell_membership::membership::run_pool(&reader, registers.directory(), &client, &pool, &id, wall.as_ref(), cancellation).await;
             Ok(())
         });

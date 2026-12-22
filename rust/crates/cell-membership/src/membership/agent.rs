@@ -15,7 +15,7 @@
 //! - Withdraws its own advertisement by observed `Tag` when stopping or draining.
 //! - Reads NO pool format floor (T41a).
 
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -132,6 +132,8 @@ pub struct MembershipAgent {
     drain: Arc<dyn DisplacedDrain>,
     /// The storage domain and media this process opened, which its pool must still be bound to once it is advertised.
     opened: Option<StorageBinding>,
+    /// Whether [`Self::enter`] found the pool still bound to them.
+    entered: AtomicBool,
     state: Mutex<PresenceState>,
     /// One advertisement write at a time, so none sends a record built before a later one landed. `true` once this
     /// process withdrew its record: it never advertises again.
@@ -173,12 +175,13 @@ impl MembershipAgent {
             records,
             drain,
             opened: None,
+            entered: AtomicBool::new(false),
             state: Mutex::new(PresenceState::Starting),
             withdrawn: tokio::sync::Mutex::new(false),
         })
     }
 
-    /// Has [`Self::run`] confirm, after the first advertisement, that the pool is still bound to what this process opened.
+    /// Has [`Self::enter`] confirm, after the first advertisement, that the pool is still bound to what this process opened.
     pub fn with_opened(mut self, opened: StorageBinding) -> Self {
         self.opened = Some(opened);
         self
@@ -416,40 +419,60 @@ impl MembershipAgent {
         }
     }
 
-    /// Runs the per-process membership Active Object until it is cancelled, which withdraws the record.
+    /// Advertises this process and waits until its pool is confirmed to have the media it opened. Answers `false` when it
+    /// was cancelled first, which withdraws the record.
+    ///
+    /// The process does no work before: over media that were moved away it would find nothing owed and record that. So a
+    /// register that does not answer is asked again, and other names end the process.
+    pub async fn enter(&self, cancellation: &CancellationToken) -> Result<bool> {
+        let Some(opened) = &self.opened else { return Ok(true) };
+        let interval = self.config.heartbeat_interval();
+        while !self.entered.load(Ordering::Acquire) {
+            let state = self.renew_once().await;
+            // An operator who moves the media takes the binding away before he lists the members. So this read comes after
+            // the advertisement: he saw this process, or it sees what he did.
+            if matches!(state, PresenceState::Active { .. }) {
+                match self.records.confirm_pool_domain(&self.pool, opened).await {
+                    Ok(()) => {
+                        self.entered.store(true, Ordering::Release);
+                        break;
+                    }
+                    Err(error) if error.category() == AnomalyCategory::Incorrect => {
+                        self.withdraw().await;
+                        return Err(error);
+                    }
+                    Err(error) => tracing::warn!(code = %error.code.name, "Could not confirm the pool's storage domain; the process waits"),
+                }
+            }
+            if matches!(state, PresenceState::Displaced) { return Err(displaced()); }
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => {
+                    self.withdraw().await;
+                    return Ok(false);
+                }
+                _ = tokio::time::sleep(interval) => {}
+            }
+        }
+        Ok(true)
+    }
+
+    /// Runs the per-process membership Active Object until it is cancelled, which withdraws the record. It [enters](Self::enter)
+    /// first where the process did not.
     /// It refuses `rtdb.multi/member-displaced` once the record is another's or states that this process ended, after
     /// the drain hook ran. A displaced process ends: it may serve nothing more under a name it no longer holds.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) -> Result<()> {
         let interval = self.config.heartbeat_interval();
-        let mut unconfirmed = self.opened.as_ref();
+        if !self.enter(&cancellation).await? { return Ok(()); }
         loop {
             let state = self.renew_once().await;
-            // An operator who moves the media takes the binding away before he lists the members. So this read comes after
-            // the advertisement: he saw this process, or it sees what he did.
-            if matches!(state, PresenceState::Active { .. }) && let Some(opened) = unconfirmed {
-                match self.records.confirm_pool_domain(&self.pool, opened).await {
-                    Ok(()) => unconfirmed = None,
-                    Err(error) if error.category() == AnomalyCategory::Incorrect => {
-                        let _ = tokio::time::timeout(
-                            self.config.displaced_park_deadline,
-                            self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
-                        ).await;
-                        self.withdraw().await;
-                        return Err(error);
-                    }
-                    Err(error) => tracing::warn!(code = %error.code.name, "Could not confirm the pool's storage domain"),
-                }
-            }
             if matches!(state, PresenceState::Displaced) {
                 let _ = tokio::time::timeout(
                     self.config.displaced_park_deadline,
                     self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
                 )
                 .await;
-                return Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::MEMBER_DISPLACED,
-                    "This process's member record is another's, or states that this process ended",
-                ));
+                return Err(displaced());
             }
             tokio::select! {
                 biased;
@@ -463,10 +486,15 @@ impl MembershipAgent {
     }
 }
 
+fn displaced() -> Anomaly {
+    Anomaly::from_code(
+        rtdb_cell_records::errors::MEMBER_DISPLACED,
+        "This process's member record is another's, or states that this process ended",
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
     use rtdb_cell_records::records::EndEvidence;
 
     use super::*;
@@ -481,20 +509,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_process_stops_where_the_media_it_opened_are_no_longer_its_pools() {
+    async fn a_process_enters_only_where_the_media_it_opened_are_its_pools() {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let (pool, node, opened) = (Pool::new("p1"), NodeId::new("n1"), StorageBinding::in_memory("d1"));
-        let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
-        let agent = Arc::new(MembershipAgent::new(
+        let agent = || Arc::new(MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), pool.clone(), node.clone(), "z1".into(),
             MemberRole::Follower { addr: "[fd00::1]:1".into(), cache: None, schemas: Default::default(), draining: false },
             rtdb_identity::PoolRole::Follower, MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
-            records.clone(), drain.clone(),
-        ).unwrap().with_opened(opened));
-        let refused = agent.run(CancellationToken::new()).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::POOL_DOMAIN);
-        assert!(drain.0.load(Ordering::SeqCst));
-        assert!(records.read_member(&pool, &node).await.unwrap().is_none(), "it withdrew its advertisement");
+            records.clone(), Arc::new(StatelessDrain),
+        ).unwrap().with_opened(opened.clone()));
+        for refused in [agent().enter(&CancellationToken::new()).await.unwrap_err(), agent().run(CancellationToken::new()).await.unwrap_err()] {
+            assert_eq!(refused.code, rtdb_cell_records::errors::POOL_DOMAIN);
+            assert!(records.read_member(&pool, &node).await.unwrap().is_none(), "it withdrew its advertisement");
+        }
+        records.bind_pool_domain(&pool, &opened).await.unwrap();
+        assert!(agent().enter(&CancellationToken::new()).await.unwrap());
+        assert!(records.read_member(&pool, &node).await.unwrap().is_some(), "an operator who moves the media sees it");
     }
 
     #[tokio::test]

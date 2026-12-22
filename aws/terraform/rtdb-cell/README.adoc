@@ -102,9 +102,11 @@ Use the cell's existing `pool_contract` for the pool root.
 The issuer verifies that each data pool has a durable binding to `storage.domain` before issuing its certificate.
 Head grants use that same cell domain and the member account and pool role conditions, so adding or retiring a pool leaves the cell policy and existing pool roles unchanged.
 The first pool of the domain also binds the names of the domain's object store and both key buckets, and a process whose configuration names others does not start.
-To move a bucket, stop every process of every pool of the domain, copy the objects and both sets of keys, then run `rtdb move-domain-media --from OLD_FILE --config NEW_FILE` under the home control role with `allow_domain_rebind` set.
+To move a bucket, stop automatic restarts and scaling of every pool of the domain and then every process of those pools, copy the objects and both sets of keys, give the keepers the new key buckets, which the command does not do, and run `rtdb move-domain-media --from OLD_FILE --config NEW_FILE` under the home control role with `allow_domain_rebind` set.
 Without that input the command is refused and the old media stay bound.
-If the command stops halfway, the domain has no media: every process of its pools ends or does not start and reports `rtdb.directory/pool-domain` with "has no media: a move of them is not complete", and `bind-pool-domain` refuses too.
+Run one move of a domain at a time. A stalled second call can bind the new media after another call gave the domain the old ones back.
+That every process ended is observed, from its member record or from an operator's statement of its end. It is not proved.
+If the command stops halfway, also when it cannot list the pools after it took the old record away, the domain has no media: every process of its pools ends or does not start and reports `rtdb.directory/pool-domain` with "has no media: a move of them is not complete", and `bind-pool-domain` refuses too.
 Nothing is lost then. Run the same `move-domain-media` command with the same two files again until it returns, and then start the pools.
 Start the pools with the new configuration and unset `allow_domain_rebind`.
 For a break-glass domain rebind, drain the pool and revoke grants using the old binding before deleting it or admitting the pool under another binding.

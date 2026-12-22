@@ -1487,6 +1487,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The first pool of a domain creates DomainMedia, and a later pool that names other media is not bound.
 -- A node, worker or follower whose deployment differs from either in any name opens no medium and does not start.
 -- After its first advertisement it reads both once more and stops when one differs or is gone.
+-- It does no work and accepts no call before that read answered. An outage of the registers makes it wait and ask again.
 -- MoveDomainMedia removes DomainMedia, requires that no process of any pool bound to the domain is advertised or that each is stated as ended, and binds the new names.
 -- While a process may still run it binds the old names again.
 -- No two pools of a domain have different media, because no pool holds the names.

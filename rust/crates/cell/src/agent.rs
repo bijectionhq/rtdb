@@ -203,6 +203,12 @@ impl NodePresence {
         ).await
     }
 
+    /// Advertises this node and waits until its pool is confirmed to have the media it opened ([`MembershipAgent::enter`]).
+    async fn enter(&self, utilization: f64, cancellation: &CancellationToken) -> Result<bool> {
+        self.sync_role(utilization);
+        self.agent.enter(cancellation).await
+    }
+
     async fn run_agent(
         &self,
         utilization: impl Fn() -> f64,
@@ -476,7 +482,23 @@ impl Agent {
         acts.install(self.acts(), &self.presence);
     }
 
+    /// Advertises this node and waits until its pool is confirmed to have the media it opened. No other part of the node
+    /// starts before this answers `true`; it answers `false` when it was cancelled first.
+    pub async fn enter(&self, cancellation: &CancellationToken) -> Result<bool> {
+        self.presence.enter(self.residency.utilization(), cancellation).await
+    }
+
+    /// Runs the node until it is cancelled. It enters its pool first where the process did not.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
+        match self.enter(&cancellation).await {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => {
+                tracing::error!(code = %error.code.name, "The node did not enter its pool; exiting");
+                self.exit.cancel();
+                return;
+            }
+        }
         futures::join!(
             self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
             self.presence.run_membership(&self.membership_client, cancellation.clone()),

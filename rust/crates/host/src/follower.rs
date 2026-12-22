@@ -275,6 +275,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         driver.drain_with(FOLLOWER_DRAIN_WITHIN, Box::pin(async move { drain(&relays, &member).await; }));
     }
     {
+        let (entering, cancellation) = (Arc::clone(&member), cancellation.clone());
+        driver.enter_with(async move { entering.enter(&cancellation).await });
+    }
+    {
         let cancellation = cancellation.clone();
         driver.spawn(member.run(cancellation));
     }

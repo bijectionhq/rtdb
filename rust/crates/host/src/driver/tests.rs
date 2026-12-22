@@ -99,6 +99,51 @@ async fn a_process_that_fails_to_become_ready_never_serves() {
     assert!(run.await.unwrap().is_err());
 }
 
+/// A process whose pool's media were moved away finds an empty store, and what it does there it would record as done.
+#[tokio::test]
+async fn no_component_runs_and_nothing_serves_before_the_process_entered_its_pool() {
+    let worked = |driver: &mut HostDriver| {
+        let worked = Arc::new(AtomicBool::new(false));
+        let component = Arc::clone(&worked);
+        driver.spawn(async move { component.store(true, Ordering::SeqCst); Ok(()) });
+        worked
+    };
+
+    let Supervision { mut driver, commands, mut lifecycle } = ready_driver();
+    let (confirmed, entry) = tokio::sync::oneshot::channel::<()>();
+    let before = worked(&mut driver);
+    driver.enter_with(async move { Ok(entry.await.is_ok()) });
+    let after = worked(&mut driver);
+    let run = tokio::spawn(driver.run());
+    for _ in 0..16 { tokio::task::yield_now().await; }
+    assert!(!before.load(Ordering::SeqCst) && !after.load(Ordering::SeqCst));
+    assert_eq!(lifecycle.current(), HostStatus::Starting);
+    confirmed.send(()).unwrap();
+    lifecycle.serving().await.unwrap();
+    for _ in 0..16 { tokio::task::yield_now().await; }
+    assert!(before.load(Ordering::SeqCst) && after.load(Ordering::SeqCst));
+    commands.send(Command::Kill).unwrap();
+    run.await.unwrap().unwrap();
+
+    let Supervision { mut driver, commands: _commands, mut lifecycle } = ready_driver();
+    let held = worked(&mut driver);
+    driver.enter_with(async { Err(Anomaly::from_code(TEST_FAILED, "other media")) });
+    let error = tokio::spawn(driver.run()).await.unwrap().unwrap_err();
+    assert_eq!(error.code, TEST_FAILED);
+    assert!(matches!(lifecycle.stopped().await, HostExit::Failed(_)));
+    assert!(!held.load(Ordering::SeqCst));
+
+    let Supervision { mut driver, commands, mut lifecycle } = ready_driver();
+    let held = worked(&mut driver);
+    let cancellation = driver.cancellation();
+    driver.enter_with(async move { cancellation.cancelled().await; Ok(false) });
+    let run = tokio::spawn(driver.run());
+    commands.send(Command::Shutdown).unwrap();
+    assert_eq!(lifecycle.stopped().await, HostExit::Drained);
+    run.await.unwrap().unwrap();
+    assert!(!held.load(Ordering::SeqCst));
+}
+
 #[tokio::test]
 async fn a_component_that_finishes_does_not_stop_the_process() {
     let Supervision { mut driver, commands, mut lifecycle } = ready_driver();

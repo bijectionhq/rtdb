@@ -156,11 +156,15 @@ a false statement makes erase receipts false. Control signs it. A second loss ne
 bind-pool-domain binds the pool to the storage domain of the deployment in FILE. The first pool of a domain also binds the\n\
 names of its object store and both key stores, once for all pools of the domain. A process whose document names others does\n\
 not start. An edit of a document never changes the binding.\n\
-move-domain-media gives a storage domain other media. Do this in order: stop every process of every pool of the domain; copy\n\
-each object and each key of both key stores under its own name; run the command, with --from the old document and --config\n\
-the new one; start the pools with the new document. It finds every pool that is bound to the domain itself. It refuses while\n\
+move-domain-media gives a storage domain other media. Do this in order: stop automatic restarts and scaling of every\n\
+pool of the domain; stop every process of those pools; copy each object and each key of both key stores under its own name;\n\
+give the keepers the new key stores, which this command does not do; run the command, with --from the old document and\n\
+--config the new one; start the pools with the new document. Run one move of a domain at a time: a stalled second call can\n\
+bind the new media after another call gave the domain the old ones back. It finds every pool that is bound to the domain itself. It refuses while\n\
 a process of one of them is advertised (settle_member states the end of a lapsed one), and then leaves the old media bound.\n\
-If it stops halfway no process of the domain starts until the same command completes. It does not check the copy.\n\
+That every process ended is observed from its member record and the operator's statements, not proved. If the command stops\n\
+halfway, also when it cannot list the pools, the domain has no media and none of its processes starts: only the same command\n\
+gives it media again. It does not check the copy.\n\
 On AWS, run both commands under the home control role. move-domain-media deletes the record of the old media, which that role\n\
 may do only while the cell's Terraform input allow_domain_rebind is true. Without it the command is refused and changes\n\
 nothing. Set the input to false again after.\n\

@@ -138,7 +138,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             lifetime,
             memory: &memory,
         };
-        if let Some(route) = join(peer, cancellation.clone(), driver.components())? {
+        if let Some(route) = join(peer, cancellation.clone(), &mut driver)? {
             serves_cache = true;
             routes.push(route);
         }
@@ -161,6 +161,10 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         ControlRecords::new(store),
         Arc::new(StatelessDrain),
     )?.with_opened(opened));
+    {
+        let (entering, cancellation) = (Arc::clone(&agent), cancellation.clone());
+        driver.enter_with(async move { entering.enter(&cancellation).await });
+    }
     {
         let cancellation = cancellation.clone();
         driver.spawn(agent.run(cancellation));

@@ -109,6 +109,9 @@ pub struct HostDriver {
     components: JoinSet<Result<()>>,
     cancellation: CancellationToken,
     exit: CancellationToken,
+    /// Cancelled once the components may work: when the process entered its pool, or at the start where it enters none.
+    entered: CancellationToken,
+    enters: bool,
     ready: BoxFuture<'static, Result<Addresses>>,
     drain: Option<BoxFuture<'static, ()>>,
     drain_within: Duration,
@@ -132,7 +135,7 @@ impl HostDriver {
         let (status, lifecycle) = watch::channel(HostStatus::Starting);
         let (commands, receiver) = mpsc::unbounded_channel();
         let driver = Self {
-            probe: None, status, commands: receiver, components: JoinSet::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), ready: Box::pin(std::future::pending()),
+            probe: None, status, commands: receiver, components: JoinSet::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), entered: CancellationToken::new(), enters: false, ready: Box::pin(std::future::pending()),
             drain: None, drain_within: Duration::ZERO, stop: None, after_stop: None, held: Vec::new(),
         };
         Supervision { driver, commands, lifecycle: HostLifecycle(lifecycle) }
@@ -162,14 +165,29 @@ impl HostDriver {
         self.cancellation.clone()
     }
 
-    /// Adds a component future; it runs until the driver stops.
+    /// Adds a component future; it runs until the driver stops. It starts with the process, or once the process entered
+    /// its pool ([`Self::enter_with`]), and never where the process stops before.
     pub(crate) fn spawn(&mut self, component: impl Future<Output = Result<()>> + Send + 'static) {
-        self.components.spawn(component);
+        let (entered, stopped) = (self.entered.clone(), self.cancellation.clone());
+        self.components.spawn(async move {
+            tokio::select! {
+                biased;
+                () = stopped.cancelled() => return Ok(()),
+                () = entered.cancelled() => {}
+            }
+            component.await
+        });
     }
 
-    /// The components joined so far, for assembly helpers that add theirs to a set.
-    pub(crate) fn components(&mut self) -> &mut JoinSet<Result<()>> {
-        &mut self.components
+    /// Holds every component, and the process from serving, until `entry` answers `true`. An error of `entry` ends the
+    /// process. `entry` watches the driver's cancellation and answers `false` for it.
+    pub(crate) fn enter_with(&mut self, entry: impl Future<Output = Result<bool>> + Send + 'static) {
+        self.enters = true;
+        let entered = self.entered.clone();
+        self.components.spawn(async move {
+            if entry.await? { entered.cancel(); }
+            Ok(())
+        });
     }
 
     /// What a requested shutdown runs before the components stop, bounded by `within`.
@@ -196,13 +214,15 @@ impl HostDriver {
     /// Runs the process to its end. `Err` when it failed to start or a component failed.
     pub fn run(mut self) -> impl Future<Output = Result<()>> + Send {
         async move {
+            if !self.enters { self.entered.cancel(); }
+            let entered = self.entered.clone();
             let mut ready = std::mem::replace(&mut self.ready, Box::pin(std::future::pending()));
             let mut probe = None;
             let mut serving = false;
             let exit = loop {
                 tokio::select! {
                     biased;
-                    addresses = &mut ready, if !serving => match addresses {
+                    addresses = &mut ready, if !serving && entered.is_cancelled() => match addresses {
                         Ok(mut addresses) => {
                             if let Some((handle, listener)) = self.probe.take() {
                                 addresses.probe = Some(handle.address().clone());
@@ -218,7 +238,7 @@ impl HostDriver {
                         Command::Shutdown => {
                             if let Some(listener) = probe { listener.shutdown(); }
                             self.status.send_replace(HostStatus::Draining);
-                            if let Some(drain) = self.drain.take() {
+                            if entered.is_cancelled() && let Some(drain) = self.drain.take() {
                                 let _ = tokio::time::timeout(self.drain_within, drain).await;
                             }
                             HostExit::Drained
