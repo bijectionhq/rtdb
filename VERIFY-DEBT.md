@@ -1984,7 +1984,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer, cell): the withdrawn writer reports its held seal only within its acknowledged bound; carve the quarantine bound into Verus and link it.
   Owes `cargo test --locked -p rtdb-writer -p rtdb-cell`, Verus `quarantine_bound` (baseline + 7 controls), link `--area quarantine_bound` (3 controls), Lean `RTDB.System.SuccessorCut`.
 
-
 - fix(log): pin Logkeeper daaf372177e79a7946dad690ebf81ac7c3b2e928 for Rust, and hold the head lease in Logkeeper's own types.
   Lean stays at 2edb7c2, which contains it. No Logkeeper manifest changed between f57f7a708 and daaf3721,
   so `Cargo.lock` and `bench/Cargo.lock` were edited by hand to the revision only; `cargo metadata --locked` and lake resolution are unrun.
@@ -2005,10 +2004,12 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the shell gate with `adapter-erase`, `host-maintenance-authority`, `multi-replay`, `seat-roll`, `seal-evidence` and `window-pending`,
   and the Lean build of `RTDB.System.Multi.SuccessionTokens` with `floor_bound`, `own_head_serves` and `burst_answer`.
 
-
 - fix(trust): a host suspend no longer extends the root freshness window or a capability's projected proof time. Unbuilt.
   Owes `cargo test --locked -p rtdb-value -p rtdb-trust -p rtdb-auth -p rtdb-cell -p rtdb-adapter-server`, including
   `a_suspend_ends_root_freshness_though_the_ticks_did_not_move` and `a_suspend_counts_against_a_holder_whose_ticks_stopped`, a compile of the host tests
   (every root install now passes `RootReadStart`), and the `scoped-delivery` and `authz-root-observation-cell` shell gates with their controls.
 - verify(lean): LogkeeperWitness, a concrete log trace of LogkeeperJournal.backend for the flagship (claim, two appends, answered head round, sealTo replacement, checkpoint release, trims); Quiet relaxed to declared segments.
   Owes Lean `RTDB.System.Compose.LogkeeperWitness` (risks: anonymous constructors against Cert/Replicated/NextOk/KeyReady, the 23-deep Reachable term, `decide` over concrete keeper states, literal-pattern reduction of `states`/`acts` at n + 26).
+- fix(evidence): the signed birth binds the database class, ServingScope answers both, and reply evidence checks its writer against the cell authority.
+  Owes `cargo` tests of rtdb-history, rtdb-fold-persisted, rtdb-tx, rtdb-writer, rtdb-cell, rtdb-adapter-api and rtdb-adapter-server, and the authz-read-release, founder-authority, frame-commitment, route-journal and shard-lifecycle-guard shell gates.
+  The cold root format moved from 20 to 21 and the birth encoding gained its class, so an existing database does not open.

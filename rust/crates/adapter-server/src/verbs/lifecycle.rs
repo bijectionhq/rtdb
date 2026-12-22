@@ -19,7 +19,7 @@ use crate::protocol::{
 use crate::protocol::fields::*;
 
 pub(crate) fn created(
-    created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8],
+    created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8], class: rtdb_history::lineage::DatabaseClass,
     replication: logkeeper_contract::Replication,
 ) -> Result<(), Status> {
     if created.database_id.as_ref() != database_id {
@@ -30,9 +30,11 @@ pub(crate) fn created(
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(evidence)) }) = &created.birth else {
         return Err(internal("adapter create omitted the sealed birth evidence"));
     };
-    let ((database, writer_epoch), genesis) = seal_evidence::verify_created_birth_with_replication(evidence, replication)
+    let (birth, genesis) = seal_evidence::verify_created_birth_with_replication(evidence, replication)
         .map_err(|_| internal("adapter create has invalid birth evidence"))?;
+    let (database, writer_epoch) = birth.created().ok_or_else(|| internal("adapter create has invalid birth evidence"))?;
     if database.0.as_slice() != database_id
+        || birth.class() != class
         || writer_epoch.0 == 0
         || writer_epoch.0 > scope_ref.writer_epoch
         || genesis.db.cell.as_str() != scope.cell.as_str()

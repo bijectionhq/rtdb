@@ -894,7 +894,8 @@ mod tests {
     fn birth_placement_peers_require_the_canonical_tenant_audience() {
         use rtdb_cell_records::standing::ReceiptKey;
         use crate::lifecycle::placement::{PlacedAttach, PlacedAttachAudience, PlacedCreate};
-        use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::DatabaseClass};
+        use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass};
+        use rtdb_history::lineage::DatabaseClass;
         use rtdb_format::census::CensusRegister;
         use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 

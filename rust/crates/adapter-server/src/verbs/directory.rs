@@ -36,6 +36,14 @@ pub(super) async fn attach_recovery_coverage(coverage: Option<&dyn CellCoverageR
     }
 }
 
+/// A refused scope states neither a class nor a birth.
+pub(super) fn refused_scope(database_id: bytes::Bytes, verb: Verb, reason: proto::refusal::Reason) -> proto::ServingScopeReply {
+    proto::ServingScopeReply {
+        database_id, recovery_coverage: None, class: None, birth: None,
+        outcome: Some(proto::serving_scope_reply::Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true))),
+    }
+}
+
 pub(super) async fn release_scope(
     backend: &BoundHeads, reply: proto::ServingScopeReply, verb: Verb,
 ) -> Result<UnaryAnswer<proto::ServingScopeReply>, Status> {
@@ -47,10 +55,7 @@ pub(super) async fn release_scope(
             let database = rtdb_value::coord::DatabaseId::from_slice(&reply.database_id).ok_or_else(invalid)?;
             match backend.release_scope(database, scope).await {
                 Ok(release) => Ok(UnaryAnswer::released(reply, release)),
-                Err(reason) => Ok(UnaryAnswer::refused(proto::ServingScopeReply {
-                    database_id: reply.database_id, recovery_coverage: None,
-                    outcome: Some(Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true))),
-                })),
+                Err(reason) => Ok(UnaryAnswer::refused(refused_scope(reply.database_id, verb, reason))),
             }
         }
     }

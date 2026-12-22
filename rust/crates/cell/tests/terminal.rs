@@ -15,11 +15,12 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::RestorePoints;
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, ForkDiscard,
+    ControlFamily, ControlRecords, DropOrigin, DropRecord, ForkDiscard,
     ForkDiscardTarget, HistoryPolicy, LifecycleOutcome, QuarantineEvidenceRecord,
     RestoreReceipt, TerminalSealEvidenceRecord,
 };

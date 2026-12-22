@@ -82,6 +82,9 @@ The Move desk carries the selected source route stamp through peer preparation, 
 The acting pool verifies the selected phase after observing its keeper predecessor.
 The source marker removes only the invitation generations, fired entry tags, and name tag observed under that published move.
 `rtdb-cell-records` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
+The first writer signs the same class in the database's birth header, which `Birth::Created` carries.
+`ServingScope` answers the recorded class and that signed birth, and refuses when the two differ.
+`rtdb_adapter_api::evidence::reply::ReplyVerifier::database_class` lets a caller refuse a wrong class on reopen from the reply and the cell's certificate authority.
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
 The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.
 A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_history::fork_filter::ForkFilter`); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.

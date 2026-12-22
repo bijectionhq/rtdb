@@ -1573,7 +1573,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let cold = log.head().await.unwrap();
     let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
-    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0) };
+    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), class: rtdb_history::lineage::DatabaseClass::Data };
     writer.send(Lsn(1), vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(created))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
     log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
@@ -1584,7 +1584,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
         panic!("expected signed created birth evidence");
     };
     let (verified, genesis) = verify_created_birth(&proof).unwrap();
-    assert_eq!(verified, created.created().unwrap());
+    assert_eq!(verified, created);
     assert_eq!(genesis.id(), writer.segment().id);
     let Some(Evidence::Genesis(start)) = initial.restorable_floor.unwrap().evidence else { panic!("expected Genesis floor") };
     assert_eq!(start.segment_id.as_ref(), writer.segment().id.0.to_be_bytes().as_slice());

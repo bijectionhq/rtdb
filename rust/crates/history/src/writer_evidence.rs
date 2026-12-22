@@ -105,6 +105,12 @@ impl WriterSegment {
             && self.first_position() == 1
     }
 
+    /// Checks that `trust` certified this segment's writer key at the time its genesis was issued.
+    /// The caller supplies the authority of the cell it asked. The genesis cannot name its own.
+    pub fn verify_writer(&self, trust: &dyn crate::certificate::IdentityVerifier) -> Result<(), Invalid> {
+        crate::certificate::verify_writer(&self.0, trust)
+    }
+
     pub fn verify(&self, bytes: &[u8]) -> Result<VerifiedBatch, Invalid> {
         let batch = BatchSeal::decode(bytes).ok_or(Invalid::Malformed)?;
         let seal = VerifiedSeal::verify(&self.0, &batch).map_err(|_| Invalid::Seal)?;

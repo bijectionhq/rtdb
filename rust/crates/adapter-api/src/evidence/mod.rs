@@ -14,6 +14,7 @@ pub mod globals;
 pub mod publication;
 pub mod purge;
 pub mod read_selection;
+pub mod reply;
 pub mod recovery_certificate;
 pub mod recovery_certificate_read;
 pub mod member_read;

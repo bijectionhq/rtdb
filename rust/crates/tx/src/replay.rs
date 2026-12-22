@@ -853,7 +853,7 @@ impl Committed {
     pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::durable_roots::ColdRoot) -> Result<Self> {
         use rtdb_fold_persisted::durable_roots::ColdRoot;
         match cold {
-            ColdRoot::Empty { window, lost, census, custody_edep } => {
+            ColdRoot::Empty { window, lost, census, custody_edep, .. } => {
                 let head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
                 let mut meta = DbHead::clone(&head.meta).with_census_register(census.clone());
                 if let Some(lost) = lost {

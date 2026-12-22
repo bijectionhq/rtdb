@@ -21,7 +21,7 @@ use super::hosted_cell::HostedCell;
 
 /// The birth image of an empty database under `register`, with the default history window.
 pub fn empty_birth(register: CensusRegister) -> ColdImage {
-    ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap()
+    ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::DatabaseClass::Data).unwrap()
 }
 
 /// Bears `child` in `cell` as a fork of `parent` at its retained root `(at, root)`, cut at the head, with the default

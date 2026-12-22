@@ -168,8 +168,8 @@ pub struct PreparedFork {
 /// What a birth seals: the database is born `Cold` with no writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
-    /// A new empty database, born with its census register.
-    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, census: CensusRegister, custody_edep: Option<u64> },
+    /// A new empty database, born with its class and census register.
+    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
     Forked { parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
     /// The successor of a database declared lost, inheriting its newest durable root.

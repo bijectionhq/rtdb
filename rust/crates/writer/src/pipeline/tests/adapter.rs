@@ -1167,7 +1167,7 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
     let cell = Cell::new();
     let grouped = adapter_group("rows", family(b"d"));
     let register = CensusRegister::new(1, vec![grouped.clone()]).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::DatabaseClass::Data).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = define_rows(&cell, &mut writer).await;
@@ -1208,7 +1208,7 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     let register = CensusRegister::with_counters(1, Vec::new(), vec![CensusCounter {
         name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"account"), field: COUNTER_FIELD.into(),
     }]).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::DatabaseClass::Data).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.logs.set_time(1_000);
@@ -1253,7 +1253,7 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
             name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"acct"), field: COUNTER_FIELD.into(),
         }],
     ).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::DatabaseClass::Data).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
 
@@ -1554,7 +1554,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let left = adapter_group("left", places(&[&family_place(b"left/a")]));
     let right = adapter_group("right", family(b"right"));
     let register = CensusRegister::new(1, vec![left.clone(), right.clone()]).unwrap();
-    let parent_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone()).unwrap();
+    let parent_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone(), rtdb_history::lineage::DatabaseClass::Data).unwrap();
     cell.logs.bear(DATABASE, &parent_birth).await.unwrap();
     let (mut parent, epoch) = writer_with_history(&cell).await;
     assert_eq!(parent.head().meta.census_register(), &register);
@@ -4466,7 +4466,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
             name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"left/acct"), field: COUNTER_FIELD.into(),
         }],
     ).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::DatabaseClass::Data).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut parent = cell.writer(DATABASE, 1).await;
     cell.logs.set_time(5_000);

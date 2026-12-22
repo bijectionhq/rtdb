@@ -33,6 +33,7 @@ use std::time::Duration;
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::census::CensusRegister;
 use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use logkeeper_contract::{
@@ -54,7 +55,7 @@ use uuid::Uuid;
 /// Format 19 named no fold encoder on empty and fork roots, whose bodies hold no publication to name it.
 /// An imported birth root is a kind of its own, so adding it changed no other kind's bytes.
 /// So is the prefix of a root or fork root whose database still owes family erases: a root that owes none keeps its bytes.
-const FORMAT: u8 = 20;
+const FORMAT: u8 = 21;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -372,7 +373,8 @@ impl ImportedRoot {
 pub enum ColdRoot {
     /// A database created empty, keeping superseded versions for `window` from its first cut.
     /// A loss successor names the never-flushed predecessor and stays parked until its checked `End` names the successor.
-    Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister, custody_edep: Option<u64> },
+    /// The first writer signs `class` in the database's birth. A loss successor is always a data database.
+    Empty { window: Duration, lost: Option<Uuid>, class: DatabaseClass, census: CensusRegister, custody_edep: Option<u64> },
     Root(RootRef),
     Fork(ForkRoot),
     /// A regional replacement's birth root, or an in-Cell loss successor's of a replacement that never flushed.
@@ -491,11 +493,11 @@ impl ColdImage {
     /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
     /// is written.
     pub fn empty(window: Duration) -> Result<Self> {
-        Self::empty_birth(window, CensusRegister::ungrouped())
+        Self::empty_birth(window, CensusRegister::ungrouped(), DatabaseClass::Data)
     }
 
-    pub fn empty_birth(window: Duration, census: CensusRegister) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)?, lost: None, census, custody_edep: None }, RootBasis::Empty)
+    pub fn empty_birth(window: Duration, census: CensusRegister, class: DatabaseClass) -> Result<Self> {
+        Self::of(&ColdRoot::Empty { window: birth_window(window)?, lost: None, class, census, custody_edep: None }, RootBasis::Empty)
     }
 
     /// Includes the admitted client stamp in the authenticated birth image before it is registered.
@@ -741,16 +743,18 @@ impl ColdRoot {
         let mut bytes = BytesMut::new();
         bytes.put_u8(FORMAT);
         match self {
-            Self::Empty { window, lost, census, .. } => {
+            Self::Empty { window, lost, class, census, .. } => {
                 bytes.put_u8(EMPTY);
                 bytes.put_u64(crate::sections::FOLD_ENCODER);
                 bytes.put_u64(window_micros(*window)?);
-                match lost {
-                    None => bytes.put_u8(0),
-                    Some(lost) => {
+                match (lost, class) {
+                    (None, DatabaseClass::Data) => bytes.put_u8(0),
+                    (Some(lost), DatabaseClass::Data) => {
                         bytes.put_u8(1);
                         bytes.put_slice(lost.as_bytes());
                     }
+                    (None, DatabaseClass::Ledger) => bytes.put_u8(2),
+                    (Some(_), DatabaseClass::Ledger) => return Err(malformed("a ledger database has no loss successor")),
                 }
                 let mut declaration = Vec::new();
                 ciborium::into_writer(census, &mut declaration)
@@ -866,10 +870,11 @@ impl ColdRoot {
             }
             EMPTY if bytes.remaining() >= 9 => {
                 let window = decoded_window(bytes.get_u64())?;
-                let lost = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, _) => None,
-                    (1, remaining) if remaining > 16 => Some(take_uuid(&mut bytes)),
-                    _ => return Err(malformed("an empty birth root's loss predecessor is malformed")),
+                let (lost, class) = match (take_u8(&mut bytes)?, bytes.remaining()) {
+                    (0, _) => (None, DatabaseClass::Data),
+                    (1, remaining) if remaining > 16 => (Some(take_uuid(&mut bytes)), DatabaseClass::Data),
+                    (2, _) => (None, DatabaseClass::Ledger),
+                    _ => return Err(malformed("an empty birth root's class or loss predecessor is malformed")),
                 };
                 let mut declaration = bytes;
                 let census = ciborium::from_reader(&mut declaration)
@@ -877,7 +882,7 @@ impl ColdRoot {
                 if !declaration.is_empty() {
                     return Err(malformed("bytes follow an empty birth root's census register"));
                 }
-                Ok(Self::Empty { window, lost, census, custody_edep: None })
+                Ok(Self::Empty { window, lost, class, census, custody_edep: None })
             }
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             IMPORTED => ImportedRoot::decode_body(bytes).map(Self::Imported),
@@ -1666,8 +1671,8 @@ pub async fn put_unflushed_loss_successor(
 ) -> Result<(ColdImage, RootBasis)> {
     let birth = birth_object(store, lost).await?.ok_or_else(|| malformed("the lost database has no birth root"))?;
     let cold = match (birth.decode()?, &birth.basis) {
-        (ColdRoot::Empty { window, census, custody_edep: inherited, .. }, RootBasis::Empty) =>
-            ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost), census, custody_edep: inherited.max(custody_edep) }, RootBasis::Empty)?,
+        (ColdRoot::Empty { window, class, census, custody_edep: inherited, .. }, RootBasis::Empty) =>
+            ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost), class, census, custody_edep: inherited.max(custody_edep) }, RootBasis::Empty)?,
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             fork.birth_time = witnessed.upper();
             fork.custody_edep = fork.custody_edep.max(custody_edep);
@@ -1773,7 +1778,7 @@ pub(crate) mod tests {
             ..fork.clone()
         });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9), inherited: None }, ..fork.clone() });
-        let empty_loss = ColdRoot::Empty { window: DAY, lost: Some(Uuid::from_u128(9)), census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
+        let empty_loss = ColdRoot::Empty { window: DAY, lost: Some(Uuid::from_u128(9)), class: DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
         let filtered = ColdRoot::Fork(ForkRoot {
             filtered: Some(FilteredFork {
                 owner: Uuid::from_u128(3), digest: [6; 32], position: 5, time: Timestamp(5),
@@ -1803,7 +1808,8 @@ pub(crate) mod tests {
                 assert!(cold.encode().is_err());
             }
         }
-        for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
+        for cold in [ColdRoot::Empty { window: DAY, lost: None, class: DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None },
+            ColdRoot::Empty { window: DAY, lost: None, class: DatabaseClass::Ledger, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }
@@ -1866,7 +1872,7 @@ pub(crate) mod tests {
     fn cold_root_time_decodes_root_time_and_propagates_decode_errors() {
         let root = ColdRoot::Root(RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
-        let empty = ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
+        let empty = ColdRoot::Empty { window: DAY, lost: None, class: DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
         assert_eq!(cold_root_time(&empty.encode().unwrap()).unwrap(), None);
         assert!(cold_root_time(&[0, 1, 2]).is_err());
     }

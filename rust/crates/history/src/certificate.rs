@@ -32,8 +32,10 @@ pub enum Invalid {
     Seal,
     /// Step 1: invalid home Mark, cut or fold, or a judge time below a sealed owner's committed time.
     Judge,
-    /// A signed birth names another database.
+    /// A signed birth names another database or class.
     Identity,
+    /// The segment's writer key is not certified by the cell's authority.
+    Writer,
     /// The signed loss evidence does not name the expected lineage.
     Loss,
     /// A Home owner page names an invalid owner, table or cell window.
@@ -87,6 +89,14 @@ impl OpenedFrame {
         let version = header.coordinates().and_then(|coordinates| coordinates.version(at)).map_err(|_| Invalid::Malformed)?.0;
         Ok(Self { at: at.0, version, header, database })
     }
+}
+
+/// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.
+pub(crate) fn verify_writer(genesis: &SegmentGenesis, trust: &dyn IdentityVerifier) -> Result<(), Invalid> {
+    if !genesis.well_formed_with_replication(trust.replication()) || !genesis.verify_writer_binding(trust) {
+        return Err(Invalid::Writer);
+    }
+    Ok(())
 }
 
 impl SealedFrame {
@@ -144,6 +154,30 @@ impl SealedFrame {
         let replication = crate::writer_evidence::segment_replication(&self.genesis)?;
         crate::frame_facts::VerifiedOpening::verify(self.position()?, self.opening.clone(), &self.genesis, &self.seal, &self.path,
             replication)
+    }
+
+    /// Checks that `trust` certified the writer whose key signs this segment, at the time its genesis was issued.
+    /// The seal alone proves only that the frame agrees with the key its own genesis carries.
+    pub fn verify_writer(&self, trust: &dyn IdentityVerifier) -> Result<(), Invalid> {
+        verify_writer(&self.genesis, trust)
+    }
+
+    /// Opens a database's singleton birth: the first frame of its first segment, alone in its batch.
+    pub fn birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<crate::lineage::Birth> {
+        if !self.opening.header.is_genesis() || self.seal.last != self.genesis.base
+            || self.seal.previous_last != self.genesis.predecessor_end()
+        {
+            return Err(Invalid::Seal.anomaly());
+        }
+        let verified = self.verified_opening().map_err(Invalid::anomaly)?;
+        let birth = facts.birth(&verified)?.ok_or_else(|| Invalid::Malformed.anomaly())?;
+        if birth.database().0 != self.genesis.db.db.0.to_be_bytes() { return Err(Invalid::Identity.anomaly()); }
+        if matches!(birth, crate::lineage::Birth::Created { .. })
+            && !matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+        {
+            return Err(Invalid::Seal.anomaly());
+        }
+        Ok(birth)
     }
 
     fn position(&self) -> Result<Lsn, Invalid> {
@@ -1350,7 +1384,7 @@ mod tests {
         let writer = WriterSegment::decode(database, segment.0.to_be_bytes(), &genesis.bytes()).unwrap();
         let birth = FrameHeader::Genesis {
             segment,
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1) },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1), class: crate::lineage::DatabaseClass::Data },
             coordinates: FrameCoordinates::default(),
             digest: [0x88; 32],
         };

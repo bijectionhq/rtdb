@@ -477,7 +477,7 @@
         "rust/crates/adapter-server/src/verbs/directory.rs"
       ],
       "require": {
-        "a failed scope recheck removes its recovery coverage and returns only a refusal": "match\\s+backend\\.release_scope\\(database,\\s+scope\\)\\.await\\s+\\{\\s+Ok\\(release\\)\\s+=>\\s+Ok\\(UnaryAnswer::released\\(reply,\\s+release\\)\\),\\s+Err\\(reason\\)\\s+=>\\s+Ok\\(UnaryAnswer::refused\\(proto::ServingScopeReply\\s+\\{\\s+database_id:\\s+reply\\.database_id,\\s+recovery_coverage:\\s+None,\\s+outcome:\\s+Some\\(Outcome::Refusal\\("
+        "a failed scope recheck removes its recovery coverage and returns only a refusal": "match\\s+backend\\.release_scope\\(database,\\s+scope\\)\\.await\\s+\\{\\s+Ok\\(release\\)\\s+=>\\s+Ok\\(UnaryAnswer::released\\(reply,\\s+release\\)\\),\\s+Err\\(reason\\)\\s+=>\\s+Ok\\(UnaryAnswer::refused\\(refused_scope\\(reply\\.database_id,\\s+verb,\\s+reason\\)\\)\\)"
       }
     },
     {

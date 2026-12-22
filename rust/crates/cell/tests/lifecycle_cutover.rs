@@ -23,11 +23,12 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell::lifecycle::seats::Rolled;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    ControlRecords, DatabaseClass, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, HistoryPolicy,
+    ControlRecords, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, HistoryPolicy,
     LifecycleOutcome, NamedRecord, QuarantineEvidenceRecord, RestoreReceipt, RestoredCut, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };

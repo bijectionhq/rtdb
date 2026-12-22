@@ -17,7 +17,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, NamedRecord, Pool, PoolReference};
+use rtdb_cell_records::records::{ControlFamily, ControlRecords, NamedRecord, Pool, PoolReference};
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
 use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}};

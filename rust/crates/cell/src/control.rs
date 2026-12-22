@@ -29,6 +29,7 @@ use uuid::Uuid;
 use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
 use rtdb_cell_records::extension::unsupported;
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
@@ -43,7 +44,7 @@ use rtdb_cell_membership::pool_envelope::{PlacementCapacity, placement_pool};
 use rtdb_cell_records::pool_class::PoolClass;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    ControlRecords, DatabaseClass, DropOrigin, EndEvidence, FounderRaise, HistoryPolicy,
+    ControlRecords, DropOrigin, EndEvidence, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
     ReceiptBirth, ReceiptBirthOwner, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,

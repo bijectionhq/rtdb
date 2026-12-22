@@ -259,7 +259,7 @@ pub fn exact_version_frame(
 
 pub fn verify_created_birth(
     evidence: &proto::CreatedBirthEvidence,
-) -> Result<((DatabaseId, WriterEpoch), SegmentGenesis), SealRefused> {
+) -> Result<(Birth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let (genesis, _) = decode(sealed, None)?;
     verify_created_birth_with_replication(evidence, segment_replication(&genesis))
@@ -268,7 +268,7 @@ pub fn verify_created_birth(
 pub fn verify_created_birth_with_replication(
     evidence: &proto::CreatedBirthEvidence,
     replication: logkeeper_contract::Replication,
-) -> Result<((DatabaseId, WriterEpoch), SegmentGenesis), SealRefused> {
+) -> Result<(Birth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let (genesis, batch) = decode(sealed, None)?;
@@ -281,14 +281,15 @@ pub fn verify_created_birth_with_replication(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame_with_replication(frame, sealed, genesis.base, replication)?;
-    let (database, writer_epoch) = header.opening().header.birth().and_then(Birth::created).ok_or(SealRefused::Malformed)?;
+    let birth = header.opening().header.birth().ok_or(SealRefused::Malformed)?;
+    let (database, writer_epoch) = birth.created().ok_or(SealRefused::Malformed)?;
     if database.0 != genesis.db.db.0.to_be_bytes()
         || database == DatabaseId::default()
         || writer_epoch.0 == 0
     {
         return Err(SealRefused::Discontinuous);
     }
-    Ok(((database, writer_epoch), genesis))
+    Ok((birth, genesis))
 }
 
 pub fn verify_fork_birth(
@@ -327,8 +328,7 @@ pub fn verify_birth(
 ) -> Result<(Birth, SegmentGenesis), SealRefused> {
     use proto::birth_evidence::Birth as WireBirth;
     match evidence.birth.as_ref().ok_or(SealRefused::Malformed)? {
-        WireBirth::Created(created) => verify_created_birth(created)
-            .map(|((database, writer_epoch), genesis)| (Birth::Created { database, writer_epoch }, genesis)),
+        WireBirth::Created(created) => verify_created_birth(created),
         WireBirth::Forked(forked) => verify_fork_birth_with_genesis(forked)
             .map(|(birth, genesis)| (Birth::Forked(birth), genesis)),
     }

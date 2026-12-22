@@ -63,8 +63,8 @@ impl Seats {
         };
         let prepared: Result<(Bytes, RootBasis)> = async {
             match plan {
-                BirthPlan::Created { window, census, custody_edep, .. } => {
-                    let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_custody_edep(*custody_edep)?;
+                BirthPlan::Created { window, census, class, custody_edep, .. } => {
+                    let cold = RootImage::empty_birth(*window, census.clone(), *class)?.with_birth_custody_edep(*custody_edep)?;
                     // Before the head: a failover finds the birth window only in this object.
                     let buffers = self.databases.opener().buffers();
                     rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;

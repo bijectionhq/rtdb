@@ -270,7 +270,7 @@ pub fn created_birth_evidence(
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
             coordinates: Default::default(), digest: [3; 32],
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch) },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), class: rtdb_history::lineage::DatabaseClass::Data },
         },
         record_leaf: [5; 32],
     };
@@ -318,6 +318,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     let (birth, genesis) = verify_birth(&wrapped).unwrap();
     let opened = birth.created().unwrap();
     assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
+    assert_eq!(birth.class(), rtdb_history::lineage::DatabaseClass::Data);
     assert_eq!((genesis.db.pool.name.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     let mut edited = created;
     let frame = edited.frame.as_mut().unwrap();
@@ -326,6 +327,40 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     digest[0] ^= 1;
     frame.header = header.encode().unwrap().into();
     assert!(matches!(verify_created_birth(&edited), Err(SealRefused::BadSignature)));
+}
+
+#[test]
+fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() {
+    use rtdb_adapter_api::evidence::reply::ReplyVerifier;
+    use rtdb_history::lineage::DatabaseClass;
+    struct Refuses;
+    impl logkeeper_contract::IdentityVerifier for Refuses {
+        fn verify_identity(
+            &self, _: logkeeper_contract::KeeperId, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
+        ) -> Option<logkeeper_contract::Zone> { None }
+        fn verify_keeper_node(
+            &self, _: logkeeper_contract::KeeperId, _: &CellId, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
+        ) -> bool { false }
+        fn verify_caller(
+            &self, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
+        ) -> Option<logkeeper_contract::Caller> { None }
+    }
+    let birth = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created_birth_evidence([6; 16], 2, "p", "c"))) };
+    let reply = |class: proto::DatabaseClass, birth| proto::ServingScopeReply {
+        database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, class: Some(class.into()), birth,
+        outcome: Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
+            proto::ScopeRef { database_id: Bytes::from_static(&[6; 16]), writer_epoch: 2 }, "p", "c",
+        ))),
+    };
+    let trust = TestIdentities::new();
+    let verifier = ReplyVerifier::new("c", [6; 16], &trust);
+    let honest = reply(proto::DatabaseClass::Data, Some(birth.clone()));
+    assert_eq!(verifier.database_class(&honest, DatabaseClass::Data).unwrap().class(), DatabaseClass::Data);
+    assert!(verifier.database_class(&honest, DatabaseClass::Ledger).is_err());
+    assert!(verifier.database_class(&reply(proto::DatabaseClass::Ledger, Some(birth)), DatabaseClass::Ledger).is_err(), "the stated class is not the signed one");
+    assert!(verifier.database_class(&reply(proto::DatabaseClass::Data, None), DatabaseClass::Data).is_err(), "a class without its birth");
+    assert!(ReplyVerifier::new("other", [6; 16], &trust).database_class(&honest, DatabaseClass::Data).is_err());
+    assert!(ReplyVerifier::new("c", [6; 16], &Refuses).database_class(&honest, DatabaseClass::Data).is_err());
 }
 
 #[test]

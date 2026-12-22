@@ -324,6 +324,7 @@ enum MemberLiveness {
 
 enum DatabaseClass {
     -- Fixed at birth in the database's name-binding record and never changed.
+    -- The signed birth binds the class, so a caller that reopens the database can refuse a wrong class from the reply alone.
     -- A ledger database is never forked, restored, rewound or succeeded from surviving history.
     -- Capability admission never reads the class: a grant covering the database, or its route, admits reads and writes of a ledger as of any other database.
     -- A ledger's synchronous replicas lie apart from the data's (log.allium LedgerReplicasApartFromData).
@@ -1842,7 +1843,7 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- Cell.Create decodes the birth placement and retry key once after service admission.
     -- Malformed frames fail before dispatch.
     -- An invalid name is a Create refusal subject to lifecycle authority.
-    -- The signed birth in a successful reply must bind the admitted database and feed key.
+    -- The signed birth in a successful reply must bind the admitted database, class and feed key.
     -- Hosted Create requires cell-covering Recover access and supplies a pool class.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- A pool advertises its immutable provisioned class and must have fresh membership and enough free capacity to take placement.

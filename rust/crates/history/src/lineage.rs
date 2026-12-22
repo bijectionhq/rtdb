@@ -27,9 +27,25 @@ use crate::{
 
 pub use crate::basis::interval::RestoreMark;
 
+/// The class a database is created with, signed in its birth and fixed for its life.
+///
+/// A ledger database is never forked, restored, rewound or succeeded from surviving history.
+/// Erasure, reads, writes and capability admission treat it as any other database.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatabaseClass {
+    #[default]
+    Data,
+    Ledger,
+}
+
+impl DatabaseClass {
+    pub fn is_data(&self) -> bool { matches!(self, Self::Data) }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Birth {
-    Created { database: DatabaseId, writer_epoch: WriterEpoch },
+    Created { database: DatabaseId, writer_epoch: WriterEpoch, class: DatabaseClass },
     Forked(ForkedBirth),
 }
 
@@ -395,8 +411,8 @@ impl ForkedBirth {
 }
 
 impl Birth {
-    /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database and small epoch).
-    pub const MIN_CANONICAL_BYTES: usize = 22;
+    /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database, small epoch and class).
+    pub const MIN_CANONICAL_BYTES: usize = 24;
 
     /// A loss has either a filter commitment or an imported root, each a 32-byte field.
     /// Its Protobuf tags and length prefixes fit in one byte, and each point varint can take ten bytes.
@@ -417,8 +433,16 @@ impl Birth {
 
     pub fn created(self) -> Option<(DatabaseId, WriterEpoch)> {
         match self {
-            Self::Created { database, writer_epoch } => Some((database, writer_epoch)),
+            Self::Created { database, writer_epoch, .. } => Some((database, writer_epoch)),
             Self::Forked(_) => None,
+        }
+    }
+
+    /// The class this birth signs. No ledger is forked or succeeded, so a fork is always a data database.
+    pub fn class(self) -> DatabaseClass {
+        match self {
+            Self::Created { class, .. } => class,
+            Self::Forked(_) => DatabaseClass::Data,
         }
     }
 
@@ -478,9 +502,13 @@ impl From<Birth> for proto::Birth {
     fn from(birth: Birth) -> Self {
         use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
         let origin = match birth {
-            Birth::Created { database, writer_epoch } => Origin::Created(proto::Created {
+            Birth::Created { database, writer_epoch, class } => Origin::Created(proto::Created {
                 database: Some(database.0.to_vec()),
                 writer_epoch: Some(writer_epoch.0),
+                class: Some(match class {
+                    DatabaseClass::Data => proto::DatabaseClass::Data,
+                    DatabaseClass::Ledger => proto::DatabaseClass::Ledger,
+                }.into()),
             }),
             Birth::Forked(fork) => {
                 let origin = match fork.origin() {
@@ -512,6 +540,12 @@ impl TryFrom<proto::Birth> for Birth {
             Origin::Created(created) => Ok(Self::Created {
                 database: database(created.database)?,
                 writer_epoch: WriterEpoch(created.writer_epoch.ok_or_else(|| invalid("Writer epoch is absent"))?),
+                class: match created.class.map(proto::DatabaseClass::try_from) {
+                    Some(Ok(proto::DatabaseClass::Data)) => DatabaseClass::Data,
+                    Some(Ok(proto::DatabaseClass::Ledger)) => DatabaseClass::Ledger,
+                    Some(Err(_)) => return Err(invalid("The birth names an unknown database class")),
+                    None => return Err(invalid("The birth's database class is absent")),
+                },
             }),
             Origin::Forked(fork) => {
                 let origin = match fork.origin.ok_or_else(|| invalid("Fork origin is absent"))? {
@@ -616,7 +650,7 @@ mod tests {
             filter: Some(FilterDigest([4; 32])),
         };
         let births = [
-            Birth::Created { database: child, writer_epoch: WriterEpoch(5) },
+            Birth::Created { database: child, writer_epoch: WriterEpoch(5), class: DatabaseClass::Ledger },
             Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }).unwrap()),
             Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::Empty }).unwrap()),
             Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) }).unwrap()),
@@ -626,7 +660,7 @@ mod tests {
             assert!(encoded.len() >= Birth::MIN_CANONICAL_BYTES);
             assert_eq!(Birth::try_decode(&encoded).unwrap(), birth);
         }
-        let shortest = Birth::Created { database: child, writer_epoch: WriterEpoch(1) };
+        let shortest = Birth::Created { database: child, writer_epoch: WriterEpoch(1), class: DatabaseClass::Data };
         assert_eq!(shortest.canonical_bytes().len(), Birth::MIN_CANONICAL_BYTES);
     }
 

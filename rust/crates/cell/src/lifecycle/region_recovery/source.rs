@@ -10,7 +10,8 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::{Lsn, SegmentRef};
-use rtdb_cell_records::records::{ControlRecords, DatabaseClass};
+use rtdb_cell_records::records::ControlRecords;
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_crypto::Signer;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_domain::names::CellName;

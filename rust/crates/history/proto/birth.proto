@@ -12,6 +12,13 @@ message Birth {
 message Created {
   optional bytes database = 1;
   optional uint64 writer_epoch = 2;
+  optional DatabaseClass class = 3;
+}
+
+// The class a database is created with. A ledger is never forked or succeeded, so a forked birth is always DATA.
+enum DatabaseClass {
+  DATABASE_CLASS_DATA = 0;
+  DATABASE_CLASS_LEDGER = 1;
 }
 
 message Forked {

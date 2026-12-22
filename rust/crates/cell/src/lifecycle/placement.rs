@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{DatabaseClass, LifecycleOutcome}, standing::ReceiptKey};
+use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::LifecycleOutcome, standing::ReceiptKey};
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{Db, Pool};

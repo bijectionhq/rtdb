@@ -9,7 +9,8 @@ use super::*;
 use super::suspension::resume_unsettled;
 use rtdb_cell_due::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
-use rtdb_cell_records::records::{ControlFamily, DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
+use rtdb_cell_records::records::{ControlFamily, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell_records::standing::Quarantine;
 const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
@@ -752,7 +753,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     let control = founder_control().await;
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
-    acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, census: CensusRegister::ungrouped() }, BirthAdmission::Fresh).await.unwrap();
+    acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped() }, BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);

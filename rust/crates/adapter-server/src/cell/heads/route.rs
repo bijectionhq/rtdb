@@ -460,6 +460,24 @@ impl BoundHeads {
         self.directory_release(database.uuid(), &scope.pool).await
     }
 
+    /// The serving scope with the class recorded at the database's birth.
+    pub(crate) async fn classed_scope(&self, database: DatabaseId) -> Reply<(proto::ServingScope, proto::DatabaseClass)> {
+        let scope = self.serving_scope(database).await?;
+        let class = self.heads.access.class(database.uuid()).await.map_err(|error| refusal(&error))?;
+        Ok((scope, class_wire(class)))
+    }
+
+    /// The scope, the recorded class and the signed birth that binds it.
+    /// A birth signing another class than the record refuses, and one not yet published is absent.
+    pub(crate) async fn opened_scope(
+        &self, database: DatabaseId,
+    ) -> Reply<(proto::ServingScope, proto::DatabaseClass, Option<proto::BirthEvidence>)> {
+        let scope = self.serving_scope(database).await?;
+        let (class, birth) = self.heads.access.signed_class(&scope.pool, database.uuid()).await.map_err(|error| refusal(&error))?;
+        let birth = birth.as_ref().map(crate::protocol::seal_evidence::birth_evidence).transpose().map_err(|error| refusal(&error))?;
+        Ok((scope, class_wire(class), birth))
+    }
+
     pub(crate) async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
         let db = uuid::Uuid::from_bytes(database.0);
         let (db, pool) = if let Some(capability) = self.principal.capability() {
@@ -502,6 +520,14 @@ impl BoundHeads {
         Ok(proto::ServingScope::placed(
             proto::ScopeRef { database_id: Bytes::copy_from_slice(&database.0), writer_epoch: epoch }, pool.as_str(), self.heads.access.cell(),
         ))
+    }
+}
+
+fn class_wire(class: rtdb_history::lineage::DatabaseClass) -> proto::DatabaseClass {
+    use rtdb_history::lineage::DatabaseClass;
+    match class {
+        DatabaseClass::Data => proto::DatabaseClass::Data,
+        DatabaseClass::Ledger => proto::DatabaseClass::Ledger,
     }
 }
 

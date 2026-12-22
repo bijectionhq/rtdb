@@ -1129,14 +1129,15 @@ pub async fn serving_scope(
     use proto::serving_scope_reply::Outcome;
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
-    let outcome = match backend.serving_scope(database).await {
-        Ok(scope) => {
+    let mut reply = match backend.opened_scope(database).await {
+        Ok((scope, class, birth)) => {
             fields::serving_scope_reply(Some(&scope), &database_id)?;
-            Outcome::Scope(scope)
+            proto::ServingScopeReply {
+                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth,
+            }
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ServingScope, reason, true)),
+        Err(reason) => directory::refused_scope(database_id, Verb::ServingScope, reason),
     };
-    let mut reply = proto::ServingScopeReply { database_id, outcome: Some(outcome), recovery_coverage: None };
     directory::attach_recovery_coverage(coverage, std::slice::from_mut(&mut reply)).await;
     directory::release_scope(backend, reply, Verb::ServingScope).await
 }
@@ -1212,14 +1213,15 @@ pub async fn confirm_scopes(
     let mut scopes = futures::stream::iter(databases)
         .map(|database| async move {
             let database_id = Bytes::copy_from_slice(&database.0);
-            let outcome = match backend.serving_scope(database).await {
-                Ok(scope) => {
+            Ok(match backend.classed_scope(database).await {
+                Ok((scope, class)) => {
                     fields::serving_scope_reply(Some(&scope), &database_id)?;
-                    Outcome::Scope(scope)
+                    proto::ServingScopeReply {
+                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth: None,
+                    }
                 }
-                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ConfirmScopes, reason, true)),
-            };
-            Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome), recovery_coverage: None })
+                Err(reason) => directory::refused_scope(database_id, Verb::ConfirmScopes, reason),
+            })
         })
         .buffered(32)
         .collect::<Vec<Result<_, Status>>>()
@@ -1498,9 +1500,10 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
         Ok(decoded) => {
             let database = decoded.placement.database.0;
             let feed_key = rtdb_log::feed_key::at_birth(&decoded.placement.feed_key, database);
+            let class = decoded.placement.class;
             let result = backend.create(decoded).await;
             if let Ok(created) = &result {
-                lifecycle::created(created, database.as_bytes(), &feed_key, backend.replication()).map_err(post)?;
+                lifecycle::created(created, database.as_bytes(), &feed_key, class, backend.replication()).map_err(post)?;
             }
             (database, result)
         }

@@ -15,7 +15,8 @@ use rtdb_cell_due::due::{Disposition, EndDisposition};
 use rtdb_history::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{DatabaseClass, DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RouteClaim};
+use rtdb_history::lineage::DatabaseClass;
+use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
@@ -166,7 +167,7 @@ impl LifecycleActs {
         let Created { window, class, census, access, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
         let named = NamedRecord { class, birth_access: Some(access), ..NamedRecord::new(name.as_str()) };
-        let born = self.execute_birth(db, BirthPlan::Created { founder, window, census, custody_edep }, named, claim).await?;
+        let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,

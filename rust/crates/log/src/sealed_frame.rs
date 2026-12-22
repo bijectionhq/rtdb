@@ -628,6 +628,7 @@ pub(crate) mod tests {
                 birth: Birth::Created {
                     database: super::DatabaseId(child.to_be_bytes()),
                     writer_epoch: super::WriterEpoch(1),
+                    class: rtdb_history::lineage::DatabaseClass::Data,
                 },
                 coordinates: FrameCoordinates::default(),
                 digest: [3; 32],

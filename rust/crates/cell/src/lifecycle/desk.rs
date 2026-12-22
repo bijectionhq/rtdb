@@ -14,6 +14,7 @@
 //! It NEVER reads or seals a database head.
 
 use rtdb_cell_records::extension::ExtensionPayload;
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,7 +35,7 @@ mod genesis;
 pub use genesis::{GenesisCreator, GenesisDatabase};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
+    ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
     HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RouteGeneration,
     TerminalSealEvidenceRecord,
 };

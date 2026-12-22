@@ -678,7 +678,7 @@ impl WriterCore {
                 self.db_log.set_fork_birth(birth, None);
                 Some(rtdb_tx::log_entry::GenesisAppend::Imported)
             }
-            ColdRoot::Empty { lost: None, .. } => Some(rtdb_tx::log_entry::GenesisAppend::Created),
+            ColdRoot::Empty { lost: None, class, .. } => Some(rtdb_tx::log_entry::GenesisAppend::Created { class: *class }),
             ColdRoot::Root(_) => None,
         })
     }

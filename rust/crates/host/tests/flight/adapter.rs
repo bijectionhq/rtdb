@@ -1478,7 +1478,7 @@ mod pool_desk {
             header: FrameHeader::Genesis { segment: genesis.id(),
                 coordinates: Default::default(),
                 digest: [3; 32],
-                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1) },
+                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), class: rtdb_history::lineage::DatabaseClass::Data },
             },
             record_leaf: [5; 32],
         };

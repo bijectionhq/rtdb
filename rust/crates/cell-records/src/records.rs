@@ -8,6 +8,7 @@
 
 use crate::standing::ReceiptKey;
 use rtdb_database::attached::TenantAccess;
+use rtdb_history::lineage::DatabaseClass;
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
@@ -553,31 +554,6 @@ pub struct DatabaseBinding {
     pub access: rtdb_database::serving::AttachmentAccess,
 }
 
-/// The class a database is created with, recorded immutably in its [`NamedRecord`].
-///
-/// A ledger database is never forked, restored, rewound or succeeded from
-/// surviving history: every lifecycle act that would re-create its state from an earlier cut refuses it
-/// [`crate::errors::LEDGER_CLASS`]. Erasure, reads, writes and capability admission treat it as any other database.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DatabaseClass {
-    #[default]
-    Data,
-    Ledger,
-}
-
-impl DatabaseClass {
-    pub fn is_data(&self) -> bool { matches!(self, Self::Data) }
-
-    /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create a ledger database's state from an earlier cut.
-    pub fn require_rebuildable(self, db: Db) -> Result<()> {
-        match self {
-            Self::Data => Ok(()),
-            Self::Ledger => Err(Anomaly::from_code(crate::errors::LEDGER_CLASS, format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"))),
-        }
-    }
-}
-
 /// A caller-reserved database and the decision that owns its birth.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -958,7 +934,10 @@ impl ControlRecords {
 
     /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
     pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.class(cell, db).await?.require_rebuildable(db)
+        match self.class(cell, db).await? {
+            DatabaseClass::Data => Ok(()),
+            DatabaseClass::Ledger => Err(Anomaly::from_code(crate::errors::LEDGER_CLASS, format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"))),
+        }
     }
 
     pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<DatabaseBinding>> {

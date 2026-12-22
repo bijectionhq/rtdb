@@ -661,7 +661,7 @@ impl FrameHeader {
             Some(HeaderCommitment::IdleTail(_)) => return Err(malformed()),
         }
         if let Some(birth) = self.birth() {
-            if let Birth::Created { database, writer_epoch } = birth
+            if let Birth::Created { database, writer_epoch, .. } = birth
                 && (database == DatabaseId::default() || writer_epoch.0 == 0)
             {
                 return Err(malformed());
@@ -708,7 +708,7 @@ impl FrameHeader {
         if !continuing {
             if time != ContinuingTime::Untimed { return Err(malformed()); }
             let birth = Birth::from_canonical_bytes(bytes).map_err(|_| malformed())?;
-            if let Birth::Created { database, writer_epoch } = birth
+            if let Birth::Created { database, writer_epoch, .. } = birth
                 && (database == DatabaseId::default() || writer_epoch.0 == 0)
             {
                 return Err(malformed());
@@ -899,7 +899,7 @@ mod tests {
     use uuid::Uuid;
 
     fn created() -> Birth {
-        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2) }
+        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2), class: crate::lineage::DatabaseClass::Data }
     }
 
     fn forked(position: u64, time: Timestamp, filter: Option<FilterDigest>) -> Birth {
@@ -1032,11 +1032,11 @@ mod tests {
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
-        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3) };
+        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3), class: crate::lineage::DatabaseClass::Data };
         assert_ne!(genesis(edited, FrameCoordinates::default()).commitment(&leaf).unwrap(), commit);
         for invalid in [
-            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2) },
-            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0) },
+            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2), class: crate::lineage::DatabaseClass::Data },
+            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0), class: crate::lineage::DatabaseClass::Data },
         ] {
             let bad = genesis(invalid, FrameCoordinates::default());
             assert_eq!(bad.encode().unwrap_err().code.name, "rtdb.adapter/frame-header");
@@ -1328,7 +1328,7 @@ mod tests {
     fn frame_opening_decodes_each_header_variant_at_its_own_minimum_and_refuses_the_other() {
         let genesis_opening = FrameOpening {
             header: genesis(
-                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1) },
+                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1), class: crate::lineage::DatabaseClass::Data },
                 FrameCoordinates::default(),
             ),
             record_leaf: [4; 32],

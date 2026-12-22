@@ -1,0 +1,80 @@
+//! One synchronous verifier of the evidence a reply carries.
+//!
+//! The caller builds a [`ReplyVerifier`] from what it knows without RTDB: the cell and database it asked, and the
+//! authority that certifies the cell's writers. Every check starts from those and never from a value the reply names.
+//! A frame's own seal proves only that it agrees with the key in the genesis beside it, so each check also requires that
+//! authority to have certified the writer ([`SealedFrame::verify_writer`]).
+
+use rtdb_history::certificate::{IdentityVerifier, Invalid, SealedFrame};
+use rtdb_history::frame_facts::AlignedFacts;
+use rtdb_history::lineage::{Birth, DatabaseClass};
+use rtdb_value::error::Result;
+
+use super::certificate::required;
+use crate::cell::v1 as cell;
+use crate::data::v1 as proto;
+
+/// The scope a caller verifies replies for.
+#[derive(Clone, Copy)]
+pub struct ReplyVerifier<'a> {
+    cell: &'a str,
+    database: [u8; 16],
+    writers: &'a dyn IdentityVerifier,
+}
+
+impl<'a> ReplyVerifier<'a> {
+    /// `writers` holds the certificate authority of `cell`, which the caller obtained apart from the replies it checks.
+    pub fn new(cell: &'a str, database: [u8; 16], writers: &'a dyn IdentityVerifier) -> Self {
+        Self { cell, database, writers }
+    }
+
+    /// Verifies that an opened database is of the class the caller expects.
+    /// The class the reply states must equal the class its signed birth binds, and both must equal `expected`.
+    /// A reply without a birth is refused, because the stated class is then the node's word alone.
+    pub fn database_class(&self, reply: &cell::ServingScopeReply, expected: DatabaseClass) -> Result<Birth> {
+        let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = &reply.outcome else {
+            return Err(Invalid::Malformed.anomaly());
+        };
+        if reply.database_id.as_ref() != self.database || scope.cell != self.cell { return Err(Invalid::Identity.anomaly()); }
+        let stated = reply.class.and_then(|class| cell::DatabaseClass::try_from(class).ok())
+            .ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let birth = self.birth(required(&reply.birth)?)?;
+        if birth.class() != expected || class_of(stated) != expected { return Err(Invalid::Identity.anomaly()); }
+        Ok(birth)
+    }
+
+    /// Verifies the database's signed birth. Its pool can be an earlier one, because a move keeps the birth.
+    pub fn birth(&self, evidence: &cell::BirthEvidence) -> Result<Birth> {
+        use cell::birth_evidence::Birth as Wire;
+        let (sealed, frame, created) = match required(&evidence.birth)? {
+            Wire::Created(created) => (&created.sealed, &created.frame, true),
+            Wire::Forked(forked) => (&forked.sealed, &forked.frame, false),
+        };
+        let (sealed, frame) = (required(sealed)?, required(frame)?);
+        if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() {
+            return Err(Invalid::Malformed.anomaly());
+        }
+        let frame = SealedFrame::decode_birth(
+            &sealed.segment_id, &sealed.genesis, &sealed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+        ).map_err(Invalid::anomaly)?;
+        self.admit_writer(&frame)?;
+        let birth = frame.birth(&AlignedFacts)?;
+        if birth.created().is_some() != created { return Err(Invalid::Malformed.anomaly()); }
+        Ok(birth)
+    }
+
+    /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
+    fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
+        if frame.genesis.db.cell.as_str() != self.cell || frame.genesis.db.db.0.to_be_bytes() != self.database {
+            return Err(Invalid::Identity.anomaly());
+        }
+        frame.verify_writer(self.writers).map_err(Invalid::anomaly)
+    }
+}
+
+fn class_of(wire: cell::DatabaseClass) -> DatabaseClass {
+    match wire {
+        cell::DatabaseClass::Data => DatabaseClass::Data,
+        cell::DatabaseClass::Ledger => DatabaseClass::Ledger,
+    }
+}

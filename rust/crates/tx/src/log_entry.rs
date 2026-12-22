@@ -66,7 +66,8 @@ pub fn hold_writes(effects: &[Effect]) -> HoldWrites {
 
 /// The sections a writer will append in its singleton genesis.
 pub enum GenesisAppend {
-    Created,
+    /// The class comes from the database's registered birth root.
+    Created { class: rtdb_history::lineage::DatabaseClass },
     EmptyLoss,
     Forked { catalog: ForkCatalog, opening: Option<ForkFilterOpening> },
     /// A regional replacement's genesis, succeeding its source's declared loss at the certified cut: its birth root is
@@ -145,8 +146,8 @@ impl RecordLog for SegmentLog {
         let coordinates = stream.require_aligned()?;
         let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. }))?;
         let (birth, fork, body, filter) = match genesis {
-            GenesisAppend::Created => (
-                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, sections, None,
+            GenesisAppend::Created { class } => (
+                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch, class: *class }, None, sections, None,
             ),
             GenesisAppend::EmptyLoss => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
@@ -434,7 +435,7 @@ fn decode_fork_body(
 }
 
 pub fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch, header: &FrameHeader) -> Result<bool> {
-    let Some(Birth::Created { database: born, writer_epoch }) = header.birth() else { return Ok(true); };
+    let Some(Birth::Created { database: born, writer_epoch, .. }) = header.birth() else { return Ok(true); };
     Ok(born.0 == database.into_bytes() && !database.is_nil() && epoch == writer_epoch && epoch.0 > 0
         && at == Lsn(1) && header.coordinates()?.version(at)?.0 == 1)
 }
@@ -822,7 +823,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
-            birth: Birth::Created { database: database.into(), writer_epoch: epoch },
+            birth: Birth::Created { database: database.into(), writer_epoch: epoch, class: rtdb_history::lineage::DatabaseClass::Data },
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
         };
@@ -884,7 +885,7 @@ mod tests {
         let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(7), &mut entry(), &forked()).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment", "a composed child's line above its cap");
         // So is a created one.
-        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created).await.unwrap_err();
+        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created { class: rtdb_history::lineage::DatabaseClass::Data }).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.log/plain-commitment");
         // A fork at offset 0, as every existing fork is made, passes the genesis checks and reaches sealing, which this
         // unprotected log then refuses for another reason.
@@ -935,7 +936,7 @@ mod tests {
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
             coordinates: FrameCoordinates::default(),
-            birth: Birth::Created { database: database.into(), writer_epoch: epoch }, digest: [0; 32],
+            birth: Birth::Created { database: database.into(), writer_epoch: epoch, class: rtdb_history::lineage::DatabaseClass::Data }, digest: [0; 32],
         };
         let order = EdepHeadRestore { cut: Version(0), retry_digest: [7; 32] };
         let cover = 0;

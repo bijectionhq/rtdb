@@ -3,6 +3,8 @@ syntax = "proto3";
 package rtdb.cell.v1;
 
 import "cell/administration.proto";
+import "cell/heads.proto";
+import "cell/lifecycle.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
@@ -24,6 +26,11 @@ message ServingScopeReply {
   }
   // Latest independently certified position for this database, when available.
   CoveredCut recovery_coverage = 3;
+  // The class recorded with the database's birth, present exactly with a scope.
+  optional DatabaseClass class = 4;
+  // The signed birth whose header binds that class. ServingScope sends it once the birth is published.
+  // ConfirmScopes omits it: a caller verifies the immutable class when it opens the database.
+  BirthEvidence birth = 5;
 }
 
 // Route: where a database lives (round 28 G3). Any node of any pool of the

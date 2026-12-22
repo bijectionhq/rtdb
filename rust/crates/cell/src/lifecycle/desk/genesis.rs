@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord, NamedRecord};
+use rtdb_history::lineage::DatabaseClass;
+use rtdb_cell_records::records::{ControlFamily, ControlRecords, LifecycleOutcome, NameRecord, NamedRecord};
 
 /// The one local account the deployment selects as this genesis database's creator: its name and its incarnation, the
 /// nil UUID for the single root account.
