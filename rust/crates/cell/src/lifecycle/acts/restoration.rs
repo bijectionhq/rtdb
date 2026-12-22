@@ -64,7 +64,7 @@ impl LifecycleActs {
             return Err(ended(db));
         }
         current.require_not_resuming()?;
-        self.records.require_rebuildable(&self.cell, db).await?;
+        let source = self.records.require_rebuildable(&self.cell, db).await?;
         if let Standing::Live { service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, .. } = &current {
             return Err(Anomaly::suspended(
                 *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),
@@ -111,7 +111,7 @@ impl LifecycleActs {
         let after = self.heads.derive(db, Disposition::Parked).await?;
         let plan = SealPlan {
             cover: Some(standing.join(&after)),
-            seal: SealOp::Restore { expected_version: version, target_position, next_standing: current, retry_digest, kept, custody_edep },
+            seal: SealOp::Restore { expected_version: version, target_position, next_standing: current, retry_digest, kept, custody_edep, source },
             exact: after,
             successor_version: version + 1,
         };

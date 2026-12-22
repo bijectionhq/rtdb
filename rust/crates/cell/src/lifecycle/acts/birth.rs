@@ -16,7 +16,7 @@ use rtdb_history::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_history::lineage::DatabaseClass;
-use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RouteClaim};
+use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
@@ -191,7 +191,7 @@ impl LifecycleActs {
         if let Some(filter) = &filter {
             admit_fork_filter(filter)?;
         }
-        self.records.require_rebuildable(&self.cell, parent).await?;
+        let source = self.records.require_rebuildable(&self.cell, parent).await?;
         let named = NamedRecord {
             birth_access: Some(self.inherited_tenant_access(parent).await?),
             fork_source: Some(ForkSource {
@@ -200,7 +200,7 @@ impl LifecycleActs {
             }),
             ..NamedRecord::new(name.as_str())
         };
-        let plan = BirthPlan::Forked { parent, cut_position, filter, window, custody_edep };
+        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep };
         let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
         Ok(LifecycleOutcome::Forked {
             child,
@@ -234,17 +234,19 @@ impl LifecycleActs {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
             }
         }
-        self.records.require_rebuildable(&self.cell, fork.parent).await?;
+        let source = self.records.require_rebuildable(&self.cell, fork.parent).await?;
         let prepared = {
             let tenancy = self.residency.tenancy(child);
             let _turn = tenancy.lock_turn().await;
-            self.prepare_fork_under_turn(child, &tenancy, fork).await
+            self.prepare_fork_under_turn(child, &tenancy, source, fork).await
         };
 
         prepared
     }
 
-    async fn prepare_fork_under_turn(&self, child: Db, tenancy: &Tenancy, fork: PreparedFork) -> Result<LifecycleOutcome> {
+    async fn prepare_fork_under_turn(
+        &self, child: Db, tenancy: &Tenancy, source: Rebuildable, fork: PreparedFork,
+    ) -> Result<LifecycleOutcome> {
         if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|state| {
             matches!(state.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
         }) {
@@ -253,7 +255,7 @@ impl LifecycleActs {
         let parent = fork.parent;
         let cut = fork.cut;
         let expected_feed_key = rtdb_log::feed_key::at_birth(&fork.feed_key, child.0);
-        let born = self.heads.prepare_fork(child, fork).await?;
+        let born = self.heads.prepare_fork(child, source, fork).await?;
         let named = NamedRecord {
             feed_key: expected_feed_key.clone(),
             fork_source: Some(ForkSource { parent, cut }),

@@ -59,7 +59,7 @@ impl Seats {
         let edge = match plan {
             BirthPlan::Created { .. } => None,
             BirthPlan::Forked { parent, .. } | BirthPlan::LossSuccessor { lost: parent, .. } =>
-                Some(self.arm_fork_edge(*parent, db).await?),
+                Some(self.arm_fork_edge(parent.db(), db).await?),
         };
         let prepared: Result<(Bytes, RootBasis)> = async {
             match plan {
@@ -71,9 +71,9 @@ impl Seats {
                     Ok((cold.root, RootBasis::Empty))
                 }
                 BirthPlan::Forked { parent, cut_position, filter, window, custody_edep } => {
-                    self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window, *custody_edep).await
+                    self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep).await
                 }
-                BirthPlan::LossSuccessor { lost, custody_edep, .. } => self.loss_successor_root(*lost, db, *custody_edep).await,
+                BirthPlan::LossSuccessor { lost, custody_edep, .. } => self.loss_successor_root(lost.db(), db, *custody_edep).await,
             }
         }.await;
         let (root, basis) = match prepared {

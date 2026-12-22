@@ -25,7 +25,7 @@ use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
     ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
-    MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
+    MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
@@ -124,6 +124,7 @@ pub enum SealOp {
         retry_digest: [u8; 32],
         kept: Option<Db>,
         custody_edep: Option<u64>,
+        source: Rebuildable,
     },
     /// Park the source and verify the owner streams are ready for a destination pull.
     PrepareMove { to_pool: Pool, authority: MoveAuthority },
@@ -171,9 +172,9 @@ pub enum BirthPlan {
     /// A new empty database, born with its class and census register.
     Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
-    Forked { parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
+    Forked { parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
     /// The successor of a database declared lost, inheriting its newest durable root.
-    LossSuccessor { lost: Db, window: Duration, custody_edep: Option<u64> },
+    LossSuccessor { lost: Rebuildable, window: Duration, custody_edep: Option<u64> },
 }
 
 /// A confirmed birth.
@@ -305,7 +306,7 @@ pub trait HeadAuthority: Send + Sync {
     async fn birth(&self, db: Db, plan: BirthPlan, admission: BirthAdmission) -> Result<Born>;
     /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
     /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name.
-    async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born>;
+    async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born>;
     /// Refuses an id with a disposal tombstone or pre-existing birth media before recording a genesis claim.
     async fn require_unused_media(&self, db: Db) -> Result<()>;
     /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.

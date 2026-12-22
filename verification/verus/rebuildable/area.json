@@ -1,0 +1,55 @@
+{
+  "summary": "A database may be created again from an earlier cut only when its birth record says it is a data database. A ledger and a database without a birth record are refused.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell/src/lifecycle/acts.rs",
+    "rust/crates/cell/src/lifecycle/acts/birth.rs",
+    "rust/crates/cell/src/lifecycle/acts/restoration.rs",
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs",
+    "rust/crates/cell/src/lifecycle/node_heads.rs",
+    "rust/crates/cell/src/lifecycle/seats/birth.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::rebuildable::Rebuildable::db": "rust/crates/cell-records/src/records/rebuildable.rs",
+    "proof::rebuildable::rebuildable": "rust/crates/cell-records/src/records/rebuildable.rs"
+  },
+  "controls": {
+    "missing_record_reads_as_data": {
+      "defect": "A database without a birth record is forked or restored as a data database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/rebuildable.rs",
+          "find": "None => Err(Refusal::Unrecorded),",
+          "replace": "None => Ok(Rebuildable { db }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/rebuildable.rs",
+          "function": "rebuildable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ledger_is_rebuilt": {
+      "defect": "A ledger is forked or restored.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/rebuildable.rs",
+          "find": "Some(DatabaseClass::Ledger) => Err(Refusal::Ledger),",
+          "replace": "Some(DatabaseClass::Ledger) => Ok(Rebuildable { db }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/rebuildable.rs",
+          "function": "rebuildable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -61,6 +61,8 @@ pub use receipt_reclamation::{
     ReceiptSweepTenure, WatermarkAdvanceEvidence,
 };
 mod quarantine;
+mod rebuildable;
+pub use rebuildable::Rebuildable;
 mod restore;
 mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
@@ -825,12 +827,8 @@ pub struct ControlRecords {
     route_appender: Option<Arc<RouteAppends>>,
 }
 
-fn rebuildable(db: Db, class: DatabaseClass) -> Result<()> {
-    match class {
-        DatabaseClass::Data => Ok(()),
-        DatabaseClass::Ledger => Err(Anomaly::from_code(crate::errors::LEDGER_CLASS,
-            format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"))),
-    }
+fn unrecorded_class(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::CLASS_UNRECORDED, format!("{db} has no birth record, so its class is unknown"))
 }
 
 impl ControlRecords {
@@ -947,19 +945,27 @@ impl ControlRecords {
     /// The class `db` was created with. A database without a birth record has no known class, never the Data class.
     pub async fn class(&self, cell: &Cell, db: Db) -> Result<DatabaseClass> {
         self.named(cell, db).await?.map(|named| named.value.class)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::CLASS_UNRECORDED, format!("{db} has no birth record, so its class is unknown")))
+            .ok_or_else(|| unrecorded_class(db))
     }
 
     /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
     /// A database without a birth record refuses [`crate::errors::CLASS_UNRECORDED`]: it may be a ledger.
-    pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<()> {
-        rebuildable(db, self.class(cell, db).await?)
+    pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<Rebuildable> {
+        let class = self.named(cell, db).await?.map(|named| named.value.class);
+        rebuildable::rebuildable(db, class).map_err(|refused| match refused {
+            rebuildable::Refusal::Ledger => Anomaly::from_code(crate::errors::LEDGER_CLASS,
+                format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded")),
+            rebuildable::Refusal::Unrecorded => unrecorded_class(db),
+        })
     }
 
     /// The part of [`Self::require_rebuildable`] a request answers before its receipt is read. Disposal deletes a birth record,
     /// so an absent one leaves the request to its receipt, which may hold a settled answer, and then to the act.
     pub async fn refuse_ledger_rebuild(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.named(cell, db).await?.map_or(Ok(()), |named| rebuildable(db, named.value.class))
+        match self.require_rebuildable(cell, db).await {
+            Err(error) if error.code != crate::errors::CLASS_UNRECORDED => Err(error),
+            _ => Ok(()),
+        }
     }
 
     pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<DatabaseBinding>> {

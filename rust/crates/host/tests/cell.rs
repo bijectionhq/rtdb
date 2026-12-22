@@ -2903,9 +2903,12 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
     node.park(parent).await.unwrap();
 
     let child = Db(uuid::Uuid::new_v4());
+    let source = node.registers().control_records().require_rebuildable(
+        &rtdb_cell_records::records::Cell::new(cell_support::CELL), parent,
+    ).await.unwrap();
     let born = node.seats().birth(child, &BirthPlan::Forked {
         custody_edep: None,
-        parent, cut_position: version, filter: None, window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        parent: source, cut_position: version, filter: None, window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
     }, BirthAdmission::Fresh).await.unwrap();
     assert!(born.birth_bytes.is_empty());
     assert!(born.lsn > version);

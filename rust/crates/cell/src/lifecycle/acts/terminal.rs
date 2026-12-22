@@ -246,10 +246,10 @@ impl LifecycleActs {
             return Ok(loss_outcome(db, successor, *end_position, original.born));
         }
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
-        self.retain_completed_resume(db, &current).await?;
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
+        let source = self.records.require_rebuildable(&self.cell, db).await?;
+        self.retain_completed_resume(db, &current).await?;
         self.heads.admit_loss(db, version, successor, &evidence).await?;
-        self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
         let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
         let named = NamedRecord {
@@ -258,7 +258,7 @@ impl LifecycleActs {
             birth_access: Some(self.inherited_tenant_access(db).await?),
             ..NamedRecord::new(successor_name.as_str())
         };
-        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window, custody_edep }, named, IdClaim::Again).await?;
+        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, window, custody_edep }, named, IdClaim::Again).await?;
         // A declared loss introduces no predecessor dues. Its previous report remains
         // in force until End, so planning the seal needs no read from the lost segment.
         let plan = SealPlan::unbracketed(

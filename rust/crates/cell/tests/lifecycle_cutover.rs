@@ -228,7 +228,7 @@ impl HeadAuthority for FakeHeads {
         Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: bytes, loss_cut: None })
     }
 
-    async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born> {
+    async fn prepare_fork(&self, child: Db, _: rtdb_cell_records::records::Rebuildable, fork: PreparedFork) -> Result<Born> {
         self.events.lock().push(format!("prepare:{child}:pos={}:exp={}", fork.cut.position, fork.expires_at));
         self.heads.lock().entry(child).or_insert((1, fork.cut.position, 2, Standing::default()));
         let bytes = format!("fork-birth:{child}").into_bytes();

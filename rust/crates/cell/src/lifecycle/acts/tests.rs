@@ -270,11 +270,11 @@ impl HeadAuthority for Trace {
         Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: db.0.as_bytes().to_vec(), loss_cut: None })
     }
 
-    async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born> {
+    async fn prepare_fork(&self, child: Db, parent: rtdb_cell_records::records::Rebuildable, fork: PreparedFork) -> Result<Born> {
         self.birth(
             child,
             BirthPlan::Forked {
-                parent: fork.parent,
+                parent,
                 cut_position: fork.cut.position,
                 filter: fork.filter,
                 window: fork.window,
@@ -866,7 +866,7 @@ async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_
     let bound = records.binding(&Cell::new("c1"), kept).await.unwrap().unwrap();
     assert_eq!(bound.birth.fork_source.map(|source| (source.parent, source.cut.position)), Some((parent, 10)));
     assert_eq!(records.name(&Pool::new("p1"), "orders-before").await.unwrap().unwrap().value.serving(), Some(kept));
-    assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p == parent));
+    assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p.db() == parent));
 
     let past = acts
         .act(LifecycleAct::Restore { custody_edep: None, db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })

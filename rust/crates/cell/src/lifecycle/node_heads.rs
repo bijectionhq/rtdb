@@ -26,9 +26,17 @@ use crate::PoolLogs;
 use crate::decide::Place;
 use rtdb_cell_due::due::{Disposition, DueSet, EndDisposition, ReportPosition};
 use rtdb_cell_records::records::{
-    ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
+    ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_records::standing::Standing;
+
+/// The evidence that `db` may be created again must be about `db`.
+fn require_source(source: Rebuildable, db: Db) -> Result<()> {
+    if source.db() != db {
+        return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("The rebuild of {db} was admitted for {}", source.db())));
+    }
+    Ok(())
+}
 
 /// The node's one injected head port: [`PoolHeads`] and [`Seats`].
 pub struct NodeHeads {
@@ -161,7 +169,8 @@ impl HeadAuthority for NodeHeads {
                 self.seats.require_parked_home_history(db, expected_version).await?;
                 self.heads.end_parked(db, expected_version, &decision).await
             }
-            SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept, custody_edep } => {
+            SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept, custody_edep, source } => {
+                require_source(source, db)?;
                 let version = if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
                     self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &next_standing).await?.version.0
                 } else {
@@ -206,7 +215,8 @@ impl HeadAuthority for NodeHeads {
         self.seats.birth(db, &plan, admission).await
     }
 
-    async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born> {
+    async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born> {
+        require_source(parent, fork.parent)?;
         self.seats.prepare_fork(child, &fork).await
     }
 

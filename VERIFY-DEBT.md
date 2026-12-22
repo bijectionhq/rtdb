@@ -2490,3 +2490,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(cell): one verified file, `cell/src/lifecycle/succession.rs`, decides where a head leaves an act, how it may end, what a declared loss does and how a pool move settles. Nothing was compiled, proved or run.
   Owes Verus `seat_ownership` (now 19 controls, 7 new laws), `lake build RTDB.System.Multi.SeatOwnership` (`install` takes the observed version), its link area, `cargo test --locked -p rtdb-cell`, the `terminal-successor` and `standing` shell gates with their mutants, and a regenerated `census.tsv`.
   `RTDB.System.Multi.SeatOwnership` does not state these decisions: Logkeeper's seal order carries the pool-move and End steps.
+- refactor(cell): `require_rebuildable` gives out `Rebuildable`, which a fork, a prepared fork, a restore and a declared loss need for their first effect; a declared loss now checks the class before it settles an earlier resume.
+  Owes Verus `rebuildable` (new area, 2 controls), `cargo test --locked -p rtdb-cell-records -p rtdb-cell -p rtdb-host`, and the shell gate suspension. Nothing was compiled or run.
