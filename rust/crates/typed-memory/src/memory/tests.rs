@@ -1246,6 +1246,48 @@ fn a_pending_ancestor_erase_leaves_no_evidence_for_a_guard_over_its_rows() {
     assert!(matches!(census_guard(&mut child, 7, witness), Ok(Evidence::Validated { .. })));
 }
 
+/// A fork that settles its ancestor's erase gives back what its own erased rows took from a bound, and keeps charging for
+/// a row it inherited, which the erase masks rather than ends here.
+#[test]
+fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
+    use rtdb_typed::{model::{IndexDef, IndexKind, TotalBound}, submit::{BoundDebit, BoundDebits, BoundDisposition, BoundGroup}};
+
+    let bounded = || {
+        let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+        def.indexes = vec![IndexDef { name: "charges".into(), kind: IndexKind::Total {
+            group_by: vec!["body".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+            bound: Some(TotalBound::new(String::new(), 1, vec!["body".into()])),
+        } }];
+        Mutation::Define(def)
+    };
+    let seat = |id, unit: &[u8]| {
+        let Mutation::Put { table, mut row } = put(id, "l", unit) else { panic!("a put") };
+        row.bound_debits = BoundDebits::new(vec![BoundDebit {
+            group: BoundGroup { table: table.clone(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] },
+            disposition: BoundDisposition::Refuse,
+        }]).unwrap();
+        Mutation::Put { table, row }
+    };
+    let take = |db: &mut MemoryDatabase, time: u8, id| {
+        let request = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: Vec::new(), alternative: None, within: None, ops: vec![seat(id, b"unit/other")],
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    for inherited in [false, true] {
+        let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut parent, 1, vec![bounded()]);
+        if inherited { apply(&mut parent, 2, vec![seat(1, b"unit/ada")]); }
+        let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+        if !inherited { apply(&mut child, 3, vec![seat(1, b"unit/ada")]); }
+        assert!(take(&mut child, 4, 2).is_err(), "the bound is full");
+        apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
+        child.purge(Timestamp(6)).unwrap();
+        assert_eq!(take(&mut child, 7, 2).is_ok(), !inherited);
+    }
+}
+
 fn census_page(
     db: &MemoryDatabase, start: rtdb_typed::place_census::Start, limit: usize,
 ) -> Result<rtdb_typed::place_census::Page, read::ReadRefusal> {

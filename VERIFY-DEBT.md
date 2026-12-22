@@ -2476,3 +2476,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(recovery): the step a recovery walk takes is one function under contract, and a root object is read back before it is stored. Unexecuted.
   Owes the `recovery_tail` area with `a_root_below_the_walk_is_opened`, the `compaction_step` area with `a_closed_cell_is_never_read`, and `cargo test -p rtdb-writer recovery`, `-p rtdb-fold-persisted durable_roots` and `-p rtdb-maintenance route`.
   A birth root object has no digest of its own. A changed empty birth that still decodes is not detected.
+- fix(typed-memory): an embedded member's purge refunds the bounds of its own erased rows.
+  Nothing was compiled or run. Owes the `rtdb-typed-memory` suite with `vopr_tree`.

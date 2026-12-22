@@ -266,6 +266,25 @@ impl State {
         Ok(evidence)
     }
 
+    /// Applies the ledger rows a purge settles, which are puts and deletes alone, at the position it publishes.
+    pub(super) fn apply_settlement(
+        &mut self, database: [u8; 16], writes: &[Write], at: u64, time: Timestamp, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
+    ) -> Result<()> {
+        let Effects { delta, changes, feed, .. } = effects;
+        for (ordinal, write) in writes.iter().enumerate() {
+            let (table, key, operation, valid) = match write {
+                Write::Put { table, row } => (table, row.key(), EventOperation::Put(row.clone()), row.valid),
+                Write::Delete { table, key, valid, units } => (table, key.clone(), EventOperation::Delete(units.clone()), valid.at(time.0)),
+                _ => return Err(Anomaly::from_code(Kind::Fault(rtdb_value::error::FaultKind::Internal).code(), "A purge settles ledger rows alone")),
+            };
+            self.apply_row(database, table, key, operation, valid, at, time.0, ordinal, erased, delta, changes, feed);
+        }
+        for (key, entries) in delta.iter() {
+            self.sections.entry(key.clone()).or_default().apply(entries);
+        }
+        Ok(())
+    }
+
     fn apply_row(
         &mut self, database: [u8; 16], table: &TableName, key: Vec<u8>, operation: EventOperation, valid: ValidTime,
         at: u64, time: i64, ordinal: usize, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,

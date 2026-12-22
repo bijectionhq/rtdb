@@ -17,8 +17,9 @@ use rtdb_value::{
 use rtdb_typed::{
     changes::ChangeAction,
     erase::binding::{self, AdoptionBirth, BindingRef, BindingState, DescendantBindingProbe},
-    model::{PLACE, TableName},
-    submit::Refusal,
+    judge::StoredRows,
+    model::{PLACE, Row, TableName},
+    submit::{Refusal, Write},
     index_projection::{keeps_on_erase, kept_group, maintained_keys},
     purge::{ErasureState, PurgeFacts},
     submit::{FamilyHoldVersion, UnitVersion, erasure_of},
@@ -476,6 +477,23 @@ impl State {
     }
 }
 
+/// The rows a purge reads its bounds' ledgers from.
+struct PurgedRows<'a> {
+    state: &'a State,
+    closed: &'a BTreeSet<UnitDigest>,
+    at: Timestamp,
+}
+
+impl StoredRows for PurgedRows<'_> {
+    fn versions(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
+        let Some(table) = self.state.tables.get(table) else { return Ok(Cow::Borrowed(&[])); };
+        let Some(events) = table.rows.get(key) else { return Ok(Cow::Borrowed(&[])); };
+        Ok(table.row_versions(events, self.closed))
+    }
+
+    fn time(&self) -> i64 { self.at.0 }
+}
+
 impl MemoryDatabase {
     /// Read the outcome of an erase this database recorded, even after its commit cut is reclaimed.
     pub fn erase_status(&self, id: &[u8; 16]) -> Result<ErasureState> {
@@ -534,6 +552,7 @@ impl MemoryDatabase {
         } else {
             None
         };
+        let settled = self.purge_settlement(&units, &family.settled_closed_units(own), observed)?;
         self.reflect_history(&family)?;
         for key in pending {
             let erase = family.erases.get_mut(&key).expect("a pending erase exists");
@@ -546,8 +565,33 @@ impl MemoryDatabase {
             state.reaction_progress = staged.reaction_progress;
         }
         state.time = Some(observed);
-        self.publish(position, state, Effects { erased, feed, ..Effects::default() });
+        let mut effects = Effects { erased, feed, ..Effects::default() };
+        state.apply_settlement(self.id, &settled, position, observed, &family.closed_units(own), &mut effects)?;
+        self.publish(position, state, effects);
         Ok(())
+    }
+
+    /// The ledger rows of the bounds that charged the rows `units` end here at `at`, as a hosted member's resolution
+    /// refunds them (`MemberResolvesFamilyEraseInOrder`). A row another member wrote is masked rather than ended, and its
+    /// bound stays charged.
+    fn purge_settlement(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>, at: Timestamp) -> Result<Vec<Write>> {
+        let mut ended = Vec::new();
+        for table in self.state.tables.values() {
+            let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
+                table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
+                    .filter_map(|key| rtdb_typed::seek::unit_row(key))
+            }).collect();
+            for events in keys.into_iter().filter_map(|key| table.rows.get(&key)) {
+                ended.extend(table.visible(events, |event| event.owner != self.id || !event.erased(units) || event.erased(closed))
+                    .filter(|(row, _)| table.def.def.valid_time() || row.valid.contains(at.0))
+                    .map(|(row, _)| (&table.def, row)));
+            }
+        }
+        if ended.is_empty() { return Ok(Vec::new()); }
+        let stored = PurgedRows { state: &self.state, closed, at };
+        rtdb_typed::judge::settle_erased(&stored, ended.iter().map(|(defined, row)| (*defined, row.as_ref()))).map_err(|_| {
+            Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "A purged row's bound has no ledger to refund")
+        })
     }
 
     pub(super) fn reflect_history(&mut self, family: &Family) -> Result<()> {
