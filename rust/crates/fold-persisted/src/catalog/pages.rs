@@ -657,14 +657,6 @@ impl BoundedCatalog {
         Ok(())
     }
 
-    pub async fn verify_cold_manifest(&self, cold: &rtdb_catalog::ColdReplacement) -> Result<()> {
-        let stored = rtdb_catalog::read_cold_manifest(&self.store.objects, &cold.summary.manifest_key, &self.cache.reads).await?;
-        if stored != cold.manifest {
-            return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold upload differs from ordered manifest"));
-        }
-        Ok(())
-    }
-
     pub fn retired_at(&self, record: &PublishRecord, at: Version) -> bool {
         self.published_table(record).ok().and_then(|table| self.tables.table_cat(table, &self.store, &self.cache).ok())
             .is_some_and(|cat| record.publication().inputs.iter().all(|input|

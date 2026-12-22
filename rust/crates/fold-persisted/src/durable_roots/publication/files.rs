@@ -5,11 +5,14 @@
 //! `InStore` holds a name only once its put was confirmed here, or once this process found the object a worker put. The
 //! names of a catalog are then those it had before and those of stored files.
 //!
-//! The manifest objects of a cold archive are not object names of a record. The writer reads a new manifest back
-//! before it appends the offload that names it (`BoundedCatalog::verify_cold_manifest`).
+//! The manifest that an offload or a succession installs in a table's archive is one of these names. It is the one
+//! object whose content the record states, so it is also read back and compared.
+
+use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{PublishRecord, UnitSet, proto::publication, put_unit_set, sealed_under};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_history::Entry;
@@ -75,14 +78,16 @@ impl InStore {
 
     /// The objects `record` names, each looked for at the provider. A worker built the record, and its puts were
     /// confirmed in another process: the record carries the names, and this process asks the store itself. A name that is
-    /// not there is the store's own refusal. The object's stored length is checked against its header, not its digest.
-    pub async fn find(store: &UnitStore, record: &PublishRecord) -> Result<Self> {
-        let named: Vec<ObjectName> = record.object_names().collect();
+    /// not there is the store's own refusal. An object's stored length is checked against its header. Its digest is not:
+    /// no cloud provider reports one with the presence answer, and the put itself checked the bytes it sent.
+    pub async fn find(store: &UnitStore, memory: &Arc<MemoryBudget>, record: &PublishRecord) -> Result<Self> {
+        let named = record.added_objects()?;
         let mut names = Vec::with_capacity(named.len());
         for some in named.chunks(FINDS) {
             let finds: Vec<_> = some.iter().copied().map(|name| find_one(store, name)).collect();
             names.extend(futures::future::try_join_all(finds).await?);
         }
+        if let Some(summary) = record.installed_manifest() { summary.open(store, memory).await?; }
         Ok(Self { names })
     }
 
@@ -113,7 +118,7 @@ impl FileRecords {
     pub fn of(built: Vec<(PublishRecord, InStore)>) -> Result<Self> {
         let mut entries = Vec::with_capacity(built.len());
         for (record, objects) in built {
-            let named: Vec<Name> = record.object_names().map(key_of).collect();
+            let named: Vec<Name> = record.added_objects()?.into_iter().map(key_of).collect();
             if !all_stored(&named, &objects.names) {
                 return Err(Anomaly::from_code(crate::errors::RECORD_NAMES_UNSTORED, "A file record names an object that was not stored for it"));
             }
@@ -134,7 +139,6 @@ impl FileRecords {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     use rtdb_catalog::publish::Publication;
     use rtdb_value::{coord::{Lsn, Version}, object::ObjectRef};
@@ -179,9 +183,10 @@ mod tests {
         let media = rtdb_unit_store::memory::MemoryUnits::new();
         let store = Arc::clone(media.writer());
         let record = record(file(&store, &mut InStore::default()).await);
-        let found = InStore::find(&store, &record).await.unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let found = InStore::find(&store, &memory, &record).await.unwrap();
         assert_eq!(FileRecords::of(vec![(record.clone(), found)]).unwrap().entries().len(), 1);
         media.retire(&ObjectKey::new(published_object_key(physical(1).history_name()).unwrap()).unwrap()).await.unwrap();
-        assert!(InStore::find(&store, &record).await.is_err());
+        assert!(InStore::find(&store, &memory, &record).await.is_err());
     }
 }

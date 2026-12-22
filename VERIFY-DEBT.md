@@ -2628,3 +2628,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run.
 - feat(evidence): `ReplyVerifier::unrecorded` names what RTDB says in an answer no record holds (`UnrecordedAnswer`) and refuses a recorded answer stripped of its proof.
   Owes `cargo test --locked -p rtdb-adapter-server an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_not`. Nothing was compiled or run.
+- feat(writer): a root record is appended only by `append_root_record`, from `Publishable<RootPublish>`; the manifest an offload or a cold succession installs is found and compared before the append (`InStore::find`); an upload whose sealed file changed on the local disk is refused by the uploader.
+  Owes `cargo test --locked -p rtdb-catalog -p rtdb-unit-store -p rtdb-fold-persisted -p rtdb-maintenance -p rtdb-writer`, Verus `root_cover`, and the shell gates `native-decisions`, `owner-catalog-maintenance`, `page-successors`, `registered-retained-roots` and `staged-publication` with their mutants (matched by text only). Nothing was compiled, proved or run for these three changes.

@@ -1481,7 +1481,7 @@ It does not establish authentication, native decoding or the full caller corresp
 In the unrooted replay arm even a boundary with no unflushed transaction installs a pending cut.
 `flush_start` resumes it before sampling policy.
 A successful own cut needs a settled reservation, a completed transaction and a committed seal at the same post-erasure prefix.
-`append_entries`, behind `append_section_group` and `append_files`, checks the epoch again after suspension.
+`append_entries`, behind `append_section_group`, `append_files` and `append_root_record`, checks the epoch again after suspension.
 See `FreshFlush.same_writer`, `own_sample`, `resume_file` and `interrupted_file`.
 `RegisteredPublication.suffixPackets` proves that two table reports, publication and coverage preserve every prefix slot at any synchronized position with four slots available.
 Both the ordinary claim and data reports and the fresh Own report use this law to retain their exact bytes.

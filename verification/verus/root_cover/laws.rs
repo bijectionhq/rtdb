@@ -217,14 +217,14 @@ pub fn oldest_lost(rows: &[(u64, bool)], cut: u64) -> (out: Option<u64>)
     oldest
 }
 
-/// The catalog after one file record: the names it had less those the record takes out, and the record's own.
+/// The names of a catalog and its cold archives after one file record, the manifest it installs included: the names it had less those the record takes out, and the record's own.
 pub open spec fn applied(before: Set<Name>, removed: Set<Name>, named: Seq<Name>, next: Set<Name>) -> bool {
     forall|n: Name| #[trigger] next.contains(n) == ((before.contains(n) && !removed.contains(n)) || named.contains(n))
 }
 
 /// A root claims the names of its catalog, and each is stored. `stored` is the store's objects when the record is
 /// appended. The catalog's own names are in it (they are kept while a root or the log tail names them), and so is every
-/// object put for the record. `FileRecords::of` admits the record only then, so the next catalog names nothing else.
+/// object put for the record. `FileRecords::of` admits the record, with the manifest it installs, only then, so the next catalog names nothing else.
 pub fn names_stored(
     named: &[Name], put: &[Name],
     Ghost(before): Ghost<Set<Name>>, Ghost(removed): Ghost<Set<Name>>, Ghost(next): Ghost<Set<Name>>, Ghost(stored): Ghost<Set<Name>>,

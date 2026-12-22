@@ -951,6 +951,7 @@ mod tests {
 
     use rtdb_fold_core::erasure::EraseInflight;
     use rtdb_catalog::ErasureStage;
+    use rtdb_fold_persisted::durable_roots::publication::{FileRecords, InStore};
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
@@ -1574,7 +1575,7 @@ mod tests {
         assert!(resident.step(Version(4), &CatalogEvent::Publish(PublishRecord::try_from(wire)?)).is_err());
         let mut wire = decoded.wire().clone();
         wire.cold_replacement.as_mut().unwrap().manifest_key = Some(published_object_key(name(999))?);
-        assert!(resident.catalog().verify_cold_manifest(PublishRecord::try_from(wire)?.cold_replacement().unwrap()).await.is_err());
+        assert!(InStore::find(&store, &memory, &PublishRecord::try_from(wire)?).await.is_err(), "no manifest at that name");
         let mut wire = decoded.wire().clone();
         wire.cold_replacement.as_mut().unwrap().manifest.as_mut().unwrap().pop();
         assert!(PublishRecord::try_from(wire).is_err());
@@ -1651,7 +1652,11 @@ mod tests {
         assert_eq!(read_cold_manifest(&store, &orphan, &memory).await?, successor.successor);
         assert!(DomainJobs::owed_cold_sections(&reopened, &reached, 0).eq([&cold.summary]));
 
+        assert!(InStore::find(&store, &memory, &sectioned).await.is_err(), "the successor manifest is not stored yet");
         let event = CatalogEvent::Publish(DomainJobs::stage_cold_successor(&store, sectioned.clone(), &cancel).await?);
+        FileRecords::of(vec![(sectioned.clone(), InStore::find(&store, &memory, &sectioned).await?)])?;
+        assert_eq!(FileRecords::of(vec![(sectioned.clone(), InStore::default())]).unwrap_err().code,
+            rtdb_fold_persisted::errors::RECORD_NAMES_UNSTORED);
         let stepped = reopened.make_event_resident(&event).await?.step(Version(5), &event)?;
         assert_eq!(stepped.cold_archive(&archive_table).unwrap().manifests, vec![successor.successor_summary.clone()]);
         assert!(stepped.holds_cold_successor(successor) && !reopened.holds_cold_successor(successor));

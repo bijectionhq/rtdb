@@ -3,13 +3,13 @@
     {
       "paths": ["rust/crates/tx/src/replay.rs"],
       "forbid": {
-        "replay cannot re-elect a cold winner from current storage": "verify_cold_manifest|ledger_overtaken"
+        "replay cannot re-elect a cold winner from current storage": "InStore::find|ledger_overtaken"
       }
     },
     {
       "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
       "require": {
-        "live admission checks the cold manifest and planning ledger before append": "resident\\.catalog\\(\\)\\.verify_cold_manifest[\\s\\S]*?ledger_overtaken[\\s\\S]*?append_files\\(writer_epoch, files\\)"
+        "live admission checks the cold manifest and planning ledger before append": "InStore::find\\(self\\.store\\.as_ref\\(\\), &self\\.memory, &record\\)[\\s\\S]*?ledger_overtaken[\\s\\S]*?append_files\\(writer_epoch, files\\)"
       }
     },
     {

@@ -661,9 +661,7 @@ impl ColdSuccessor {
 
     /// The successor manifest's object, which every successor adds: what a refusal of the successor names.
     pub fn successor_object(&self) -> Result<ObjectName> {
-        self.successor_summary.manifest_key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
-            .map(rtdb_value::object::PhysicalObjectName::history_name)
-            .map_err(|_| invalid_publication("A cold manifest must name a publication object"))
+        self.successor_summary.object()
     }
 
     /// The section key a sections successor records; `None` for an erase settlement.
@@ -902,6 +900,13 @@ impl PublishRecord {
         self.files.iter().flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
             .chain(self.derivations.iter().flat_map(Derivation::object_names))
             .chain(self.cold_successor().into_iter().flat_map(ColdSuccessor::object_names))
+    }
+
+    /// [`Self::object_names`] and the manifest the publication installs: every object it is the first to name.
+    pub fn added_objects(&self) -> Result<Vec<ObjectName>> {
+        let mut added: Vec<_> = self.object_names().collect();
+        if let Some(summary) = self.installed_manifest() { added.push(summary.object()?); }
+        Ok(added)
     }
 
     /// The live tries a derived publication extends; empty for any other publication.

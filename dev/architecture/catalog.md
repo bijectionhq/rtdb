@@ -227,6 +227,7 @@ A cold manifest's successor (`PublishRecord::cold_successor`, wire `Publication.
 `ColdSuccession::Sections` records one index section outcome per run that owed it (`ColdManifest::with_index_backfills`): every run, bound, source and erase settlement stays, and each named run's descriptor records its backfill, so a cold run's sections are read from its descriptor exactly as a hot file's are.
 `ColdSuccession::EraseSettled` carries a `ColdEraseSettlement`, the record that waits for the erase job's evidence (`ColdManifest::with_erase_settled_through`): every run is settled through the table's latest erase and nothing else changes (`spec/erasure.allium` `SettleColdErasure`).
 `TableCat` changes no live file for either; it applies a settlement only through exactly the table's latest erase, and a sections successor only over a settled manifest.
+The writer appends it only after it found the successor manifest at its key and compared it with the record, as for an offload (`InStore::find`).
 The head fold replaces the summary after `HeadState::check_cold_successor` confirms the predecessor summary is its archive's own and no restore follows the planning root.
 No publication returns a cold run to the hot catalog.
 `ColdArchiveIndex` admits a root only through validating constructors, its checkpoint decode included, so attaching a head's archives to a snapshot cannot fail on a restored or imported checkpoint.

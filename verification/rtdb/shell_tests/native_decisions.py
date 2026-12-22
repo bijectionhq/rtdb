@@ -194,7 +194,7 @@ class NativeDecisions(ShellCase):
             ("own seal and completed version share the sampled prefix",
              "tip.with_seal(&seal)", "tip.with_seal(&another)"),
             ("section append rechecks the supplied authority",
-             "for sections in &entries { refuse_file_records(sections)?; }", ""),
+             "for sections in &entries { refuse_claimed_records(sections)?; }", ""),
             ("section append rechecks the supplied authority",
              "self.database.require_settled_epoch(writer_epoch)?;", ""),
             ("an empty boundary still installs pending state",

@@ -511,6 +511,13 @@ impl ColdManifestSummary {
         Ok(manifest)
     }
 
+    /// The object this summary names, as a publication names it.
+    pub fn object(&self) -> Result<rtdb_value::object::ObjectName> {
+        self.manifest_key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
+            .map(rtdb_value::object::PhysicalObjectName::history_name)
+            .map_err(|_| corrupt("a manifest is not a publication object"))
+    }
+
     /// Checks structural invariants of this summary.
     pub fn validate(&self) -> Result<()> {
         if self.min_system_from > self.max_system_from {

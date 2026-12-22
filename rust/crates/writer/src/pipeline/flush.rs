@@ -815,6 +815,7 @@ pub(super) struct PublicationBasis {
     owed: Option<u64>,
     ledger: rtdb_erase_ledger::erase_ledger::EraseLedger,
     store: Arc<UnitStore>,
+    memory: Arc<MemoryBudget>,
 }
 
 impl FlushRead<'_> {
@@ -830,6 +831,7 @@ impl FlushRead<'_> {
             owed: state.transactions.owed_notice().map(|owed| owed.at().0),
             ledger: self.database.erase_ledger(),
             store: Arc::clone(&self.database.store),
+            memory: Arc::clone(&self.database.options.memory),
         })
     }
 }
@@ -930,7 +932,7 @@ impl PublicationBasis {
         });
         let pages = resident.catalog().publication_pages(&record);
         let keys = published_keys(&record)?;
-        let files = match InStore::find(self.store.as_ref(), &record).await {
+        let files = match InStore::find(self.store.as_ref(), &self.memory, &record).await {
             Ok(objects) => FileRecords::of(vec![(record, objects)]),
             Err(error) => Err(error),
         };
@@ -1494,11 +1496,9 @@ impl FlushWriter<'_> {
         planned: Option<&rtdb_fold_core::erasure::LedgerMark>, dropped: bool,
     ) -> Result<Option<Lsn>> {
         if !self.root_erasure_current(planned).await? { return Ok(None); }
+        let root = (stored.named().through.0, stored.named().root);
         let Some(publishable) = self.database.flush_read().publishable(stored).await? else { return Ok(None) };
-        let root_publish = publishable.into_named();
-        let root = (root_publish.through.0, root_publish.root);
-        let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
-        let root_published = self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
+        let root_published = self.database.writes().append_root_record(writer_epoch, publishable).await?;
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
@@ -1664,7 +1664,6 @@ impl FlushWriter<'_> {
                     return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Cold offload needs a fresh planning root"));
                 }
                 resident.check_cold_archive(&cold)?;
-                resident.catalog().verify_cold_manifest(&cold).await?;
             }
             // Unlike an offload, a cold manifest's successor reads nothing at its planning root that the ordered head does
             // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections
@@ -2509,7 +2508,7 @@ impl FlushRead<'_> {
     }
 
     /// `stored` as an append may publish it, `None` where its claim could end within the commit margin.
-    async fn publishable<T>(&self, stored: Stored<T>) -> Result<Option<Publishable<T>>> {
+    pub(super) async fn publishable<T>(&self, stored: Stored<T>) -> Result<Option<Publishable<T>>> {
         let needed = self.commit_margin(stored.expires()).await?;
         Ok(stored.outlasting(needed))
     }

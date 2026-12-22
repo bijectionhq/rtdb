@@ -412,7 +412,12 @@ Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage
 - A file record (`CatalogPublish`) is appended only from `FileRecords`, which encodes a record beside the names of the objects stored for it and refuses any other name (`rtdb.catalog/record-names-unstored`).
   A flush records a name once its put was confirmed.
   For a record a maintenance worker built, the writer looks for each named object at the provider before it takes the log-tail claim, and a missing one is refused `ROOT_OVERTAKEN`, so the job is planned again.
-  The records then pass the lease check below as one `Stored` value, and every other append refuses a file record.
+  A cold manifest that the record installs, by offload or by succession, is one of these objects, and is also read back and compared.
+  The records then pass the lease check below as one `Stored` value.
+  Every other append refuses a file record, and a root record, which only `append_root_record` appends.
+  No cloud provider reports a SHA-256 digest with its presence answer, so the writer checks an object's length and not its digest.
+  The uploader compares the digest its upload hashed with the one its receipt states, while the inputs still exist.
+  A page damaged later fails its authentication when it is read (`rtdb.storage/corrupt-unit`), and its inputs may be gone by then.
 - Live-epoch writer uploads (flush cuts, checkpoints, root objects, and domain maintenance jobs via `JobRoot::upload_expires`) carry a keeper-witnessed upload lease (`WRITER_UPLOAD_LEASE = 15 min`); writers enforce an `UPLOAD_COMMIT_MARGIN = 5 min` pre-append fence before appending `Publish` or `RootPublish` (derived publications write the physical tail claim before the final lease and ledger checks), while lapsed live-epoch claims reconcile in collection without waiting for the writer epoch to end.
 - Census snapshots (`persist_census_snapshot`) hand off from a temporary tracked `WriterEpoch` claim to `Claimant::LogTail { position, projected }` carrying the publication keyring; once the naming record commits (`apply_lineage_masks`, `edit_census_register`, hot and parked `restore`), `claim_committed_census` promotes `projected` to the committed version so post-erase `review_images` passes while collection reclaims superseded snapshots in the live epoch once `rooted_through >= position`.
 - Disposal retries are idempotent and monotone: `write_disposal_ready` CAS-merges `lease_deadline` monotonically instead of conflicting when `RetiredKeyLeases` changes between retries; `DeclaredLoss` prepares `DisposalReady` -> `DisposalSettled` once its lost log settles; and parent collection prunes settled `disposing-children` holds left by a crash between tombstone deletion and parent release.
