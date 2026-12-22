@@ -38,7 +38,8 @@
     "proof::decision::ProvedMark::finished": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::ProvedMark::database": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::same_digest": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-    "proof::decision::closes_the_record": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
+    "proof::decision::closes_the_record": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::is_held": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
   },
   "controls": {
     "a_mark_passes_an_erase_without_an_entry": {
@@ -259,6 +260,23 @@
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
           "function": "closes_the_record",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_held_ledger_ignores_the_mark": {
+      "defect": "A reader keeps the ledger that it holds although the mark moved past it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    may_pass(newest, mark) && may_pass(newest, retired)\n",
+          "replace": "    may_pass(newest, retired)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "is_held",
+          "category": "postcondition not satisfied"
         }
       ]
     }

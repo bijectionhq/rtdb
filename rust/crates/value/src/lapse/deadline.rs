@@ -28,6 +28,11 @@ pub open spec fn within(start: Timestamp, duration: (u64, u32), horizon: Timesta
     horizon.0 <= fence(start, duration)
 }
 
+/// The deadline `recorded` after `ceiling` is one that the range holds, and `upper` leaves more than `reserve` before it.
+pub open spec fn in_reserve(ceiling: int, recorded: nat, reserve: nat, upper: int) -> bool {
+    ceiling + recorded as int <= i64::MAX && upper < ceiling + recorded as int - reserve as int
+}
+
 pub open spec fn due(ceiling: Timestamp, duration: (u64, u32), witnessed: Option<Timestamp>) -> Option<Timestamp> {
     let end = fence(ceiling, duration);
     match witnessed {
@@ -61,6 +66,32 @@ pub(super) fn arm(ceiling: Timestamp, duration: (u64, u32)) -> Option<Timestamp>
     let length = checked_micros_up(duration)?;
     let lease = Lease::<()>::grant(Some(ceiling.0), length)?;
     Some(Timestamp(lease.fence))
+}
+
+/// The instant `reserve` before the deadline that is `recorded` after `ceiling`, both in whole microseconds. `None` where
+/// the range does not hold that deadline, or where the reserve is longer than the whole bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (reserve <= recorded && ceiling.0 as int + recorded as int <= i64::MAX),
+        out matches Some(by) ==> by.0 as int == ceiling.0 as int + recorded as int - reserve as int,
+))]
+pub fn arm_less(ceiling: Timestamp, recorded: u64, reserve: u64) -> Option<Timestamp> {
+    if recorded < reserve { return None; }
+    Lease::<()>::grant(Some(ceiling.0), recorded)?;
+    let lease = Lease::<()>::grant(Some(ceiling.0), recorded - reserve)?;
+    Some(Timestamp(lease.fence))
+}
+
+/// Whether a witnessed upper bound leaves more than `reserve` before the deadline that is `recorded` after `ceiling`.
+/// A deadline that the range does not hold leaves nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reserve <= recorded && in_reserve(ceiling.0 as int, recorded as nat, reserve as nat, witnessed_upper.0 as int)),
+))]
+pub fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, witnessed_upper: Timestamp) -> bool {
+    match arm_less(ceiling, recorded, reserve) {
+        Some(by) => before(by, witnessed_upper),
+        None => false,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

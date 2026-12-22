@@ -22,7 +22,9 @@ This is the logical half. That a finished purge leaves no stored copy is `Erase.
 
 Premises of a use: marks and ledger entries are durable and only grow, a chain never loses a database, a read opens its
 masks from fresh marks, and every read applies the mask it opened. Verus area `erase_fences` ties `Step.mark` to the
-production transition of a mark. The other steps have no link to the Rust.
+production transition of a mark, `Erase.HeldLedger` with link area `held_ledger` ties `Step.open_` to the refresh of a
+reader, and link area `erase_acknowledgement` ties the check of an acknowledgement. `crash` and `birth` have no link to
+the Rust.
 
 Row reads take their mask from `admit_replica_read`, whose `read_masks` reads every mark afresh. The writer's own head
 can carry an ancestor's mark up to `L_KEY` old (`AncestorMarks::Leased`), so an answer taken from that head without an

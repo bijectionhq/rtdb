@@ -21,7 +21,7 @@ use bytes::Bytes;
 use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
-use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_whole, may_enter}, missing, skipped, unconfigured};
+use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_whole, may_enter}, missing, skipped, unconfigured};
 use super::retirement;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
@@ -1432,7 +1432,7 @@ impl ErasureReader {
                 mark = Some(marks.whole_over_a_told_erase(*db, read).await?);
             }
             if let Some(mark) = mark
-                && cached.is_some_and(|ledger| mark.erase.max(retired) <= ledger.newest())
+                && cached.is_some_and(|ledger| is_held(ledger.newest(), mark.erase, retired))
             {
                 continue;
             }

@@ -885,5 +885,17 @@
       "outranks": "RTDB.Core.Temporal.Outranks",
       "wins": "RTDB.Core.Temporal.Wins"
     }
+  },
+  "erase_acknowledgement": {
+    "rust/crates/value/src/lapse/deadline.rs": {
+      "in_reserve": "RTDB.Erase.Inflight.acknowledgeable"
+    }
+  },
+  "held_ledger": {
+    "rust/crates/erase-ledger/src/masking_mark/decision.rs": {
+      "reaches": null,
+      "passes": null,
+      "already_holds": "RTDB.Erase.HeldLedger.alreadyHolds"
+    }
   }
 }

@@ -141,15 +141,19 @@ impl EraseInflight {
     }
 
     /// The keeper time strictly before which the erase admitted at `t_e` must have become visible to every capture for
-    /// it to be acknowledged: `T_INFLIGHT` less [`Self::DELIVERY_MARGIN`] armed on `t_e` ([`lapse::arm`], Logkeeper
+    /// it to be acknowledged: `T_INFLIGHT` less [`Self::DELIVERY_MARGIN`] armed on `t_e` ([`lapse::arm_less`], Logkeeper
     /// `arm_deadline`). The subtraction is of two budgets, never of a time: [`Self::MIN`] exceeds the margin, so it never
     /// underflows. The budget is taken in whole microseconds rounded down, and [`Self::deadline`] rounds `T_INFLIGHT` up,
-    /// so the bound never passes the deadline less the margin. `None` past the timestamp range, which refuses the
-    /// acknowledgement.
+    /// so the bound never passes the deadline less the margin. `None` where the timestamp range does not hold the deadline
+    /// itself, which refuses the acknowledgement.
     pub fn acknowledge_by(self, t_e: Timestamp) -> Option<Timestamp> {
-        let budget = u64::try_from(self.0.saturating_sub(Self::DELIVERY_MARGIN).as_micros()).ok()?;
-        lapse::arm(t_e, Duration::from_micros(budget))
+        lapse::arm_less(t_e, self.recorded_micros(), Self::MARGIN_MICROS)
     }
+
+    const MARGIN_MICROS: u64 = Self::DELIVERY_MARGIN.as_micros() as u64;
+
+    /// `T_INFLIGHT` in whole microseconds, as an erase's entry records it. One that did not fit would leave no time.
+    fn recorded_micros(self) -> u64 { u64::try_from(self.0.as_micros()).unwrap_or(0) }
 
     /// The erase acknowledgement bound (formerly Premise ledger X-16), checked: `witnessed_upper` is the upper bound of
     /// a fresh keeper round started after the erase became visible, so true time at visibility is at or below it (X-7).
@@ -158,9 +162,10 @@ impl EraseInflight {
     /// [`crate::errors::ERASE_ACKNOWLEDGED_LATE`] otherwise: the erase stands, but no receipt states a bound that was
     /// not met.
     ///
-    /// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before`], `logkeeper_law::witness_before`).
+    /// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before_reserve`], `logkeeper_law::witness_before`),
+    /// and link area `erase_acknowledgement` ties it to Lean `RTDB.Erase.Inflight.acknowledgeable`.
     pub fn require_acknowledged(self, t_e: Timestamp, witnessed_upper: Timestamp) -> Result<()> {
-        if self.acknowledge_by(t_e).is_some_and(|by| lapse::before(by, witnessed_upper)) { return Ok(()); }
+        if lapse::before_reserve(t_e, self.recorded_micros(), Self::MARGIN_MICROS, witnessed_upper) { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::ERASE_ACKNOWLEDGED_LATE, format!(
             "The erase admitted at {} became visible no earlier than {}, past its in-flight deadline {} less the delivery margin {:?}: \
              it stands, but its in-flight bound is not certified",
@@ -253,6 +258,9 @@ mod tests {
         let t_e = Timestamp(i64::MAX - 1);
         assert_eq!(EraseInflight::DEFAULT.acknowledge_by(t_e), None);
         assert_eq!(EraseInflight::DEFAULT.require_acknowledged(t_e, Timestamp(i64::MIN)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
+        let within_the_margin = Timestamp(i64::MAX - i64::try_from(EraseInflight::DEFAULT.duration().as_micros()).unwrap() + 1);
+        assert_eq!(EraseInflight::DEFAULT.acknowledge_by(within_the_margin), None, "the deadline itself is past the range");
+        assert_eq!(EraseInflight::DEFAULT.deadline(within_the_margin), within_the_margin);
         let low = Timestamp(i64::MIN);
         assert!(EraseInflight::DEFAULT.acknowledge_by(low).is_some(), "the bound is armed on t_e, so no time is subtracted");
     }

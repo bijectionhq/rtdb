@@ -1,0 +1,16 @@
+[
+ {
+  "name": "held_whatever_the_mark_says",
+  "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+  "find": "    passes(newest, mark) && passes(newest, retired)\n",
+  "replace": "    passes(newest, retired)\n",
+  "theorem": "link_already_holds"
+ },
+ {
+  "name": "held_below_the_frontier",
+  "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+  "find": "    passes(newest, mark) && passes(newest, retired)\n",
+  "replace": "    passes(newest, mark)\n",
+  "theorem": "link_already_holds"
+ }
+]

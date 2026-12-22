@@ -666,12 +666,36 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, "an erase's receipt and ledger entry never carry the default bound where a configured one is in force (K11)", path_original, (mutant,))
 
+    def test_a_read_opens_its_masks_from_marks_that_it_reads_afresh(self):
+        for law, original, mutants in (
+            ("a refresh reads every mark of the chain and keeps only a held ledger that reaches it",
+             "AncestorMarks::Fresh => marks.fresh(*db).await?,", ("AncestorMarks::Fresh => marks.leased(*db).await?,",)),
+            ("a refresh reads every mark of the chain and keeps only a held ledger that reaches it",
+             "_ if *db == self.own => marks.read(*db).await?,", ("_ if *db == self.own => continue,",)),
+            ("a refresh reads every mark of the chain and keeps only a held ledger that reaches it",
+             "&& cached.is_some_and(|ledger| is_held(ledger.newest(), mark.erase, retired))", ("&& cached.is_some()",)),
+            ("a fresh mark is read from the register and never from the lease",
+             "        let started = self.clock.now();\n        let mark = self.read(db).await?;",
+             ("        let started = self.clock.now();\n        let mark = self.leased(db).await?;",)),
+            ("a live snapshot reads the mark of its whole chain afresh for each read",
+             "                &chain, snapshot.erase_ledger_bytes,\n                rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,",
+             ("                &chain, snapshot.erase_ledger_bytes,\n                rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,",
+              "                &chain[..1], snapshot.erase_ledger_bytes,\n                rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,",)),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, mutants)
+
     def test_an_erase_is_acknowledged_only_before_its_deadline_less_the_delivery_margin(self):
         shell = "captured-erasure"
         for law, original, mutants in (
             ("an erase is acknowledged only strictly before its deadline less the delivery margin",
-             "if self.acknowledge_by(t_e).is_some_and(|by| lapse::before(by, witnessed_upper)) { return Ok(()); }",
-             ("if self.acknowledge_by(t_e).is_some_and(|by| witnessed_upper <= by) { return Ok(()); }", "if self.acknowledge_by(t_e).is_none_or(|by| lapse::before(by, witnessed_upper)) { return Ok(()); }",)),
+             "if lapse::before_reserve(t_e, self.recorded_micros(), Self::MARGIN_MICROS, witnessed_upper) { return Ok(()); }",
+             ("if lapse::before_reserve(t_e, self.recorded_micros(), 0, witnessed_upper) { return Ok(()); }",
+              "if lapse::before(self.deadline(t_e), witnessed_upper) { return Ok(()); }",)),
+            ("the acknowledgement keeps the whole delivery margin of the recorded bound",
+             "const MARGIN_MICROS: u64 = Self::DELIVERY_MARGIN.as_micros() as u64;",
+             ("const MARGIN_MICROS: u64 = 0;",)),
+            ("the acknowledgement keeps the whole delivery margin of the recorded bound",
+             "u64::try_from(self.0.as_micros()).unwrap_or(0)", ("u64::try_from(self.0.as_micros()).unwrap_or(u64::MAX)",)),
             ("the acknowledgement check judges the recorded entry on a fresh keeper round",
              "inflight.require_acknowledged(entry.t_e, now.upper())",
              ("inflight.require_acknowledged(entry.t_e, now.lower())",)),

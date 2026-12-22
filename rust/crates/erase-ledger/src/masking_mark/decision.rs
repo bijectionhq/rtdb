@@ -4,7 +4,9 @@
 //! erase only when the ledger holds its entry, a reader takes the entries through the mark and no other, an erase is
 //! reported only once the mark reached it, and a root is published only over erases that it reached. An entry is written
 //! only once the mark reached every erase before it, so a mark at no position over more than one entry was lost.
-//! `verification/verus/erase_mark` mounts this file. Its law is `RTDB.System.Compose.EraseMark`.
+//! A reader keeps
+//! the ledger that it holds only while that reaches the mark. `verification/verus/erase_mark` mounts this file. Its laws are
+//! `RTDB.System.Compose.EraseMark` and `RTDB.Erase.HeldLedger`.
 
 #![allow(unexpected_cfgs)]
 
@@ -71,6 +73,11 @@ pub open spec fn passes(mark: Option<nat>, after: Option<nat>) -> bool {
 /// The erase at `at` may be reported. `owed` is the newest erase that the log owes an entry.
 pub open spec fn tells(mark: Option<nat>, owed: Option<nat>, at: nat) -> bool {
     reaches(mark, at) || match owed { Some(owed) => owed < at, None => true }
+}
+
+/// A ledger that a reader holds through `newest` has each entry that the mark counts, and nothing was retired above it.
+pub open spec fn already_holds(newest: Option<nat>, mark: Option<nat>, retired: Option<nat>) -> bool {
+    passes(newest, mark) && passes(newest, retired)
 }
 
 pub open spec fn names(at: Option<nat>, through: nat) -> bool {
@@ -171,6 +178,16 @@ fn at_or_above(mark: Option<u64>, at: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == passes(natural(mark), natural(after))))]
 pub fn may_pass(mark: Option<u64>, after: Option<u64>) -> bool {
     match after { Some(after) => at_or_above(mark, after), None => true }
+}
+
+/// Whether a reader that holds a ledger through `newest` may keep it as it is, under the mark that it read just now and the
+/// retirement frontier (Lean `RTDB.Erase.HeldLedger`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == already_holds(natural(newest), natural(mark), natural(retired)),
+    out ==> forall|at: u64| #[trigger] reaches(natural(mark), at as nat) ==> reaches(natural(newest), at as nat),
+))]
+pub fn is_held(newest: Option<u64>, mark: Option<u64>, retired: Option<u64>) -> bool {
+    may_pass(newest, mark) && may_pass(newest, retired)
 }
 
 /// Whether the erase at `at` may be reported as committed: the mark reached it, or it owes no entry. An erase at or below

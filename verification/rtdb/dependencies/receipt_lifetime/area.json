@@ -312,7 +312,9 @@
     "proof::transaction::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
     "proof::read_rounds": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::replay_equality": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
-    "proof::deadline::answering": "rust/crates/value/src/lapse/deadline.rs"
+    "proof::deadline::answering": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::deadline::arm_less": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::deadline::before_reserve": "rust/crates/value/src/lapse/deadline.rs"
   },
   "controls": {
     "replacement_forgets_floor": {
@@ -3254,6 +3256,40 @@
         {
           "file": "rust/crates/value/src/lapse/deadline.rs",
           "function": "answering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserve_past_the_range": {
+      "defect": "A bound whose deadline the range does not hold still leaves time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "    Lease::<()>::grant(Some(ceiling.0), recorded)?;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "arm_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserve_is_spent": {
+      "defect": "The bound is armed whole, so nothing is left for the delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "Lease::<()>::grant(Some(ceiling.0), recorded - reserve)?",
+          "replace": "Lease::<()>::grant(Some(ceiling.0), recorded)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "arm_less",
           "category": "postcondition not satisfied"
         }
       ]

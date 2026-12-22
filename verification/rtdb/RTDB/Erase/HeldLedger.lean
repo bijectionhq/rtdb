@@ -1,0 +1,117 @@
+import RTDB.Erase.Lifetime
+import RTDB.System.Compose.EraseMark
+
+/-!
+# A read opens its masks from marks that it reads afresh
+
+See spec/erasure.allium.
+
+A read asks the mark of every database of its chain and opens the entries that the mark counts. `ErasureReader::refresh`
+keeps a ledger that it holds already where `alreadyHolds` says so, and otherwise reads the entries past the held ones.
+
+* `a_refreshed_ledger_holds_every_counted_entry`: either way it holds each entry that the mark counts.
+* `a_refreshed_chain_hides_what_a_view_hides`: so the masks of the chain are at least those of `Lifetime.Step.open_`.
+* `an_acknowledged_erase_is_in_every_opened_mask`: and an erase that was acknowledged before is among them.
+* `a_remembered_mark_leaves_an_entry_out`: with a mark from before the erase, the held ledger is kept without its entry.
+
+Premises, each at its use: `listed` is `LedgerCount.an_admitted_listing_is_whole`; `raised` says that an erase is entered
+before its mark is raised (`EraseMark.told_is_read`) and that the register was read after that, which a lease of the mark
+does not give; `held` starts empty, and later entries lie above the held ones (`LedgerCount.opened_in_order`).
+-/
+
+namespace RTDB.Erase.HeldLedger
+
+open RTDB.System.Compose.EraseMark
+
+structure Entry where
+  position : Nat
+  subject : Nat
+
+/-- Lean form of `already_holds` (`masking_mark/decision.rs`): the ledger held through `newest` needs no read. -/
+def alreadyHolds (newest mark retired : Option Nat) : Bool := mayPass newest mark && mayPass newest retired
+
+/-- `held` has every entry of the ledger through `newest`. -/
+def Holds (ledger held : List Entry) (newest : Option Nat) : Prop :=
+  ∀ e ∈ ledger, reachesTo newest e.position = true → e ∈ held
+
+theorem nothing_is_held_through_nothing (ledger : List Entry) : Holds ledger [] none := by
+  intro e _ reached
+  simp [reachesTo] at reached
+
+/-- An entry that is written later lies above the held ones, so what is held stays whole. -/
+theorem a_later_entry_leaves_it_whole {ledger held : List Entry} {newest : Option Nat} {later : Entry}
+    (holds : Holds ledger held newest) (above : reachesTo newest later.position = false) :
+    Holds (later :: ledger) held newest := by
+  intro e member reached
+  rcases List.mem_cons.mp member with rfl | old
+  · rw [above] at reached
+    cases reached
+  · exact holds e old reached
+
+theorem reached_through {newest mark : Option Nat} {position : Nat} (passed : mayPass newest mark = true)
+    (counted : reachesTo mark position = true) : reachesTo newest position = true := by
+  obtain ⟨m, rfl, below⟩ := reaches_iff.mp counted
+  obtain ⟨n, rfl, over⟩ := reaches_iff.mp (show reachesTo newest m = true from passed)
+  exact reaches_iff.mpr ⟨n, rfl, Nat.le_trans below over⟩
+
+/-- What the reader holds after a refresh that found `listing`. -/
+def refresh (held listing : List Entry) (newest mark retired : Option Nat) : List Entry :=
+  if alreadyHolds newest mark retired then held
+  else held ++ listing.filter fun e => !reachesTo newest e.position
+
+/-- **A refreshed ledger holds every entry that the mark counts.** -/
+theorem a_refreshed_ledger_holds_every_counted_entry {ledger held listing : List Entry}
+    {newest mark retired : Option Nat} (holds : Holds ledger held newest)
+    (listed : ∀ e ∈ ledger, reachesTo mark e.position = true → e ∈ listing) :
+    Holds ledger (refresh held listing newest mark retired) mark := by
+  intro e member counted
+  unfold refresh
+  cases enough : alreadyHolds newest mark retired with
+  | true =>
+    rw [if_pos rfl]
+    have passed : mayPass newest mark = true := by
+      unfold alreadyHolds at enough
+      exact (Bool.and_eq_true_iff.mp enough).1
+    exact holds e member (reached_through passed counted)
+  | false =>
+    rw [if_neg Bool.false_ne_true]
+    cases reached : reachesTo newest e.position with
+    | true => exact List.mem_append_left _ (holds e member reached)
+    | false =>
+      exact List.mem_append_right _ (List.mem_filter.mpr ⟨listed e member counted, by rw [reached]; rfl⟩)
+
+/-- What a read applies: the subjects of every ledger of its chain. -/
+def opened (chain : List Nat) (held : Nat → List Entry) : List Nat :=
+  chain.flatMap fun db => (held db).map Entry.subject
+
+/-- **The masks that a read opens are at least those of `Lifetime.Step.open_`.** -/
+theorem a_refreshed_chain_hides_what_a_view_hides {s : Lifetime.State} {db : Nat} {ledger held : Nat → List Entry}
+    {mark : Nat → Option Nat}
+    (raised : ∀ m ∈ s.marks, m.db ∈ s.chain db →
+      ∃ e ∈ ledger m.db, e.subject = m.subject ∧ reachesTo (mark m.db) e.position = true)
+    (refreshed : ∀ issuer ∈ s.chain db, Holds (ledger issuer) (held issuer) (mark issuer)) {subject : Nat}
+    (hidden : subject ∈ s.mask db) : subject ∈ opened (s.chain db) held := by
+  obtain ⟨m, stands, inChain, same⟩ := Lifetime.mem_mask.mp hidden
+  obtain ⟨e, entered, names, counted⟩ := raised m stands inChain
+  exact List.mem_flatMap.mpr ⟨m.db, inChain,
+    List.mem_map.mpr ⟨e, refreshed m.db inChain e entered counted, names.trans same⟩⟩
+
+/-- **An erase that was acknowledged is in every mask opened later.** -/
+theorem an_acknowledged_erase_is_in_every_opened_mask {start s t : Lifetime.State} {issuer subject db : Nat}
+    {ledger held : Nat → List Entry} {mark : Nat → Option Nat} (fresh : Lifetime.Fresh start)
+    (before : Lifetime.Reach start s) (acked : (issuer, subject) ∈ s.acked) (after : Lifetime.Reach s t)
+    (inFamily : issuer ∈ t.chain db)
+    (raised : ∀ m ∈ t.marks, m.db ∈ t.chain db →
+      ∃ e ∈ ledger m.db, e.subject = m.subject ∧ reachesTo (mark m.db) e.position = true)
+    (refreshed : ∀ issuer ∈ t.chain db, Holds (ledger issuer) (held issuer) (mark issuer)) :
+    subject ∈ opened (t.chain db) held :=
+  a_refreshed_chain_hides_what_a_view_hides raised refreshed
+    (Lifetime.acknowledged_erase_hides_from_every_later_view fresh before acked after inFamily)
+
+/-- **A remembered mark leaves an entry out.** The erase at 5 was entered and its mark raised over it. A reader that takes
+the mark from before, at 3, keeps the ledger that it holds through 3. -/
+theorem a_remembered_mark_leaves_an_entry_out :
+    alreadyHolds (some 3) (some 3) none = true ∧ alreadyHolds (some 3) (some 5) none = false := by
+  decide
+
+end RTDB.Erase.HeldLedger

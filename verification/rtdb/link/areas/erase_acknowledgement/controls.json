@@ -1,0 +1,16 @@
+[
+ {
+  "name": "acknowledged_at_the_margin",
+  "file": "rust/crates/value/src/lapse/deadline.rs",
+  "find": "    ceiling + recorded as int <= i64::MAX && upper < ceiling + recorded as int - reserve as int\n",
+  "replace": "    ceiling + recorded as int <= i64::MAX && upper <= ceiling + recorded as int - reserve as int\n",
+  "theorem": "link_in_reserve"
+ },
+ {
+  "name": "no_margin_is_kept",
+  "file": "rust/crates/value/src/lapse/deadline.rs",
+  "find": "    ceiling + recorded as int <= i64::MAX && upper < ceiling + recorded as int - reserve as int\n",
+  "replace": "    ceiling + recorded as int <= i64::MAX && upper < ceiling + recorded as int\n",
+  "theorem": "link_in_reserve"
+ }
+]

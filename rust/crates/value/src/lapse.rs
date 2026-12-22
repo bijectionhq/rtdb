@@ -23,7 +23,7 @@
 use std::time::Duration;
 
 mod deadline;
-pub use deadline::{Answering, before, lapsed};
+pub use deadline::{Answering, arm_less, before, before_reserve, lapsed};
 
 /// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
 /// cut: `rtdb_reclaim_ledger::held_answers`).

@@ -437,6 +437,7 @@ rule LedgerEntryCreateOnly {
 -- The observed mark commits the ledger prefix for shared readers.
 -- Read-only confirmation requires the complete captured issuer chain, current frontiers and fresh evidence that no issuer has advanced.
 -- The returned family masks and ledger mark come from the same immutable ledger capture.
+-- A reader keeps a ledger that it holds only while that reaches the mark it just read, and otherwise opens every entry past it (RTDB.Erase.HeldLedger.a_refreshed_ledger_holds_every_counted_entry).
 -- A stale capture leaves the writer’s refresh state untouched.
 -- An entry beyond the mark is prepared, and any missing marked entry refuses admission.
 -- Rewrites use the same evidence as reads: a job plans under each ancestor's ledger through its masking mark, and under the database's own ledger whole, since its own log holds those erases. The database's own mark has to account for its ledger too.
