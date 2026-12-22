@@ -905,9 +905,6 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_a_pool_move_never_completes_with_a_source_only_due(self):
         for law, original, mutants in (
-            ("an owner database is ended or gone and anything else waits",
-             "Ok(_) => Err(Anomaly::from_code(\n            rtdb_cell_records::errors::MOVE_OWNER_UNENDED",
-             ("Ok(_) => Ok(()),\n        Err(Anomaly::from_code(\n            rtdb_cell_records::errors::MOVE_OWNER_UNENDED",)),
             ("the writer park uses the same merge and home-history certification as the Cold park",
              "let writer_epoch = self.database.prepare_park().await?;",
              ("let writer_epoch = self.database.authority()?;",)),

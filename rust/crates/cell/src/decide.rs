@@ -14,7 +14,7 @@ use rtdb_cell_records::records::HistoryPolicy;
 use rtdb_value::coord::Version;
 use logkeeper_contract::{
     Checkpoint, DbId, DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
-    Predecessor, Refusal, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
+    Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
@@ -356,25 +356,12 @@ pub fn successor_unrecorded(successor: Db) -> Anomaly {
 }
 
 // -------------------------------------------------------------------------------------------------
-// Drop, pool move
+// Drop
 
 /// The `End` a drop seals from the parked head at `through`: terminal, with no memo (API-v1 OQ-13). Every `End`'s
 /// basis is a checkpoint (IDEAL §0.2). A parked head ends on its root, which carries over.
 pub fn end(through: Lsn) -> Next {
     Next::End(Ending::Terminal { expected_end: through, memo: Bytes::new() })
-}
-
-/// An owner database of a moving database that holds nothing (an unplaced prepared database, or a retired one): its head is
-/// `End` (a disposal sealed it, or a move did), or its log is gone. A head still `Hot` or `Cold` answers `MOVE_OWNER_UNENDED` (busy), which the
-/// shard's own disposal pass finishes (SHARD-v2 R46); an unreadable one answers its own refusal.
-pub fn owner_ended(owner: uuid::Uuid, head: std::result::Result<Versioned<Head>, Refusal>) -> Result<()> {
-    match head {
-        Ok(Versioned { value: Head::End { .. }, .. }) | Err(Refusal::NotFound) => Ok(()),
-        Ok(_) => Err(Anomaly::from_code(
-            rtdb_cell_records::errors::MOVE_OWNER_UNENDED, format!("The moving database's owner {owner} is not ended; its disposal has not run"),
-        )),
-        Err(refusal) => Err(rtdb_log::log_error(refusal)),
-    }
 }
 
 // -------------------------------------------------------------------------------------------------

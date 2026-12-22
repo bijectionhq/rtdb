@@ -1,6 +1,6 @@
 use super::*;
 
-use logkeeper_contract::KeeperId;
+use logkeeper_contract::{KeeperId, Refusal};
 
 fn key(n: u8) -> KeyDigest { [n; 32] }
 
@@ -443,14 +443,4 @@ fn a_quiet_window_leaves_a_declared_loss_room_to_answer() {
     assert_eq!(QuietWindow::admit(Duration::from_millis(29_850)).unwrap_err().code, rtdb_cell_records::errors::QUIET_WINDOW);
     assert!(QuietWindow::admit(Duration::from_secs(60)).is_err(), "one wait would fit and two do not");
     assert!(QuietWindow::admit(Duration::from_millis(u64::MAX)).is_err());
-}
-
-#[test]
-fn a_pool_move_waits_for_every_owner_database_to_end() {
-    let owner = uuid::Uuid::from_u128(7);
-    let terminal = EndCause::Terminal { last: None, held: None, memo: Bytes::new() };
-    assert!(owner_ended(owner, Ok(ended_by(terminal))).is_ok(), "a disposed owner holds nothing");
-    assert!(owner_ended(owner, Err(Refusal::NotFound)).is_ok(), "a collected owner is gone");
-    assert_eq!(owner_ended(owner, Ok(cold(2))).unwrap_err().code, rtdb_cell_records::errors::MOVE_OWNER_UNENDED, "a Cold owner is disposed of first");
-    assert!(owner_ended(owner, Err(Refusal::Unreachable)).is_err(), "an unreadable owner proves nothing");
 }

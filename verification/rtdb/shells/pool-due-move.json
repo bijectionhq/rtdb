@@ -10,14 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/decide.rs"
-      ],
-      "require": {
-        "an owner database is ended or gone and anything else waits": "Ok\\(Versioned \\{ value: Head::End \\{ \\.\\. \\}, \\.\\. \\}\\) \\| Err\\(Refusal::NotFound\\) => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_cell_records::errors::MOVE_OWNER_UNENDED"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
