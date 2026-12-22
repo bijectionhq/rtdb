@@ -653,7 +653,7 @@ impl RegisterDisposer<'_> {
                     continue;
                 }
                 self.dispose_name(cell, &bound_pool, db, name).await?;
-                records.forget_attached_fork(cell, &bound_pool, db).await?;
+                records.end_fork_attach(cell, &bound_pool, db).await?;
                 self.forget_disposed_timers(&bound_pool, db).await?;
                 let reg_key = rtdb_cell_records::records::ControlFamily::NameIndex.key(
                     cell.as_str(),
@@ -689,10 +689,10 @@ impl RegisterDisposer<'_> {
             {
                 return Ok(());
             }
-            records.forget_attached_fork(cell, &reserved_pool, db).await?;
+            records.end_fork_attach(cell, &reserved_pool, db).await?;
         }
         self.forget_disposed_timers(pool, db).await?;
-        records.forget_attached_fork(cell, pool, db).await?;
+        records.end_fork_attach(cell, pool, db).await?;
         records.forget_named(cell, db).await?;
         self.0.directory().shared().terminals().forget_decision(cell, db).await
     }

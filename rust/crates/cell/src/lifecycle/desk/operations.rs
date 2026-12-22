@@ -374,6 +374,7 @@ impl LifecycleDesk {
             }
         };
         match state {
+            ForkDisposition::Ended { .. } => Err(fork_ended()),
             ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
             ForkDisposition::Claimed { binding: prior } | ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
                 if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience
@@ -405,43 +406,17 @@ impl LifecycleDesk {
     /// client came back for take the same steps. Each of them repeats without effect or is decided by one compare-and-set, so
     /// both may run at the same time.
     pub(crate) async fn complete_attach(&self, pool: &Pool, child: Db, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
-        let binding = loop {
-            let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
-                Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
-            })?;
-            match prior.value {
-                // Whatever the register says after this decides: the name was taken for this attach, or another step came first.
-                ForkDisposition::Claimed { .. } => { self.records.name_attach(&self.cell, pool, child, &prior).await?; }
-                ForkDisposition::Attached { binding, pool, writer_epoch } => {
-                    return Ok(LifecycleOutcome::Created {
-                        database: child,
-                        writer_epoch,
-                        pool,
-                        birth_bytes: binding.birth_bytes,
-                    });
-                }
-                ForkDisposition::Attaching { binding } => break binding,
-                ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
-                }
-            }
+        let binding = match self.selected_attach(pool, child).await? {
+            SelectedAttach::Open(binding) => binding,
+            SelectedAttach::Published(outcome) => return Ok(outcome),
+            SelectedAttach::Ended => return Err(fork_ended()),
         };
         let name = binding.name.as_deref().map(DatabaseName::parse).transpose()?;
-        let destination = match self.records.reserve_birth_pool(&self.cell, &binding.placement, child).await {
-            // The placement closed after the claim and holds nothing of the fork, which then stays where it was prepared.
-            Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED && binding.placement != *pool => {
-                self.records.reserve_birth_pool(&self.cell, pool, child).await?
-            }
-            reserved => reserved?,
-        };
-        // The fork's disposal gives up its placement and forgets the claim, so what was reserved after it is given up here.
-        if self.records.fork_disposition(pool, child).await?.is_none() {
-            self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "The fork ended before its attach"));
-        }
-        if let Some(name) = name.as_ref() {
-            self.records.reserve_create_name(&self.cell, &destination, name.as_str(), child).await?;
-        }
+        let reserved = self.reserve_attach(pool, child, &binding).await;
+        // Whoever ends the fork writes that first and gives the attach's reservations up after it. So what was reserved before
+        // the attach is read as open is given up there, and everything else here. That holds for a failed reservation too.
+        if let Some(answer) = self.leave_ended_attach(pool, child, &binding).await? { return answer; }
+        let destination = reserved?;
         let authority = MoveAuthority::PreparedFork(binding.owner.clone());
         if destination != *pool && self.records.read_route(&self.cell, child).await?.is_none() {
             match self.execute_admitted_pool_move(
@@ -456,7 +431,10 @@ impl LifecycleDesk {
                 }
                 Err(error) => {
                     // Whoever finishes the same attach at this time may have adopted and published the fork since.
-                    if self.records.read_route(&self.cell, child).await?.is_none() { return Err(error); }
+                    if self.records.read_route(&self.cell, child).await?.is_none() {
+                        if let Some(answer) = self.leave_ended_attach(pool, child, &binding).await? { return answer; }
+                        return Err(error);
+                    }
                 }
             }
         }
@@ -493,10 +471,88 @@ impl LifecycleDesk {
             {
                 writer_epoch = *recorded_epoch;
             }
+            ForkDisposition::Ended { .. } => {
+                self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
+                return Err(fork_ended());
+            }
             _ => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
             }
         }
         Ok(LifecycleOutcome::Created { database, writer_epoch, pool: created_pool, birth_bytes })
     }
+
+    /// Reads where the attach of `child` stands, and lets a claim go on that has its name to take first.
+    async fn selected_attach(&self, pool: &Pool, child: Db) -> Result<SelectedAttach> {
+        loop {
+            let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
+                Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
+            })?;
+            return Ok(match prior.value {
+                // Whatever the register says after this decides: the name was taken for this attach, or another step came first.
+                ForkDisposition::Claimed { .. } => {
+                    self.records.name_attach(&self.cell, pool, child, &prior).await?;
+                    continue;
+                }
+                ForkDisposition::Attached { binding, pool, writer_epoch } => SelectedAttach::Published(LifecycleOutcome::Created {
+                    database: child,
+                    writer_epoch,
+                    pool,
+                    birth_bytes: binding.birth_bytes,
+                }),
+                ForkDisposition::Attaching { binding } => SelectedAttach::Open(binding),
+                ForkDisposition::Ended { .. } => SelectedAttach::Ended,
+                ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+                }
+            });
+        }
+    }
+
+    /// Holds the pool and the name of an open attach. A placement that closed after the claim holds nothing of the fork, which
+    /// then stays where it was prepared. That pool may drain too: it does not retire before the attach has ended.
+    async fn reserve_attach(&self, pool: &Pool, child: Db, binding: &ForkPublication) -> Result<Pool> {
+        let destination = if binding.placement == *pool {
+            self.records.reserve_prepared_pool(&self.cell, pool, child).await?
+        } else {
+            match self.records.reserve_birth_pool(&self.cell, &binding.placement, child).await {
+                Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED => {
+                    self.records.reserve_prepared_pool(&self.cell, pool, child).await?
+                }
+                reserved => reserved?,
+            }
+        };
+        if let Some(name) = binding.name.as_deref() {
+            self.records.reserve_create_name(&self.cell, &destination, name, child).await?;
+        }
+        Ok(destination)
+    }
+
+    /// Gives up what was reserved for an attach that is over, and answers how it ended. An open attach answers nothing and keeps
+    /// its reservations, and so does one whose state could not be read: the recovery takes it up.
+    async fn leave_ended_attach(
+        &self, pool: &Pool, child: Db, binding: &ForkPublication,
+    ) -> Result<Option<Result<LifecycleOutcome>>> {
+        let answer = match self.records.fork_disposition(pool, child).await?.map(|attach| attach.value) {
+            Some(ForkDisposition::Attaching { binding: open }) if open == *binding => return Ok(None),
+            Some(ForkDisposition::Attached { binding, pool, writer_epoch }) => Ok(LifecycleOutcome::Created {
+                database: child, writer_epoch, pool, birth_bytes: binding.birth_bytes,
+            }),
+            _ => Err(fork_ended()),
+        };
+        // Takes nothing from a published fork, whose route already holds its pool and its name.
+        self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
+        Ok(Some(answer))
+    }
+}
+
+/// Where a call of [`LifecycleDesk::complete_attach`] finds the attach.
+enum SelectedAttach {
+    Open(ForkPublication),
+    Published(LifecycleOutcome),
+    Ended,
+}
+
+fn fork_ended() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "The fork ended before its attach")
 }

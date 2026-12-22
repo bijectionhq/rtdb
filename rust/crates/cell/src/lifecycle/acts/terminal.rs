@@ -502,7 +502,7 @@ impl LifecycleActs {
                 let prior = self.records.fork_disposition(&self.pool, db).await?
                     .ok_or_else(|| terminal_unsettled(db))?;
                 match prior.value.clone() {
-                    ForkDisposition::Attached { .. } | ForkDisposition::Discarded { .. } => return Ok(false),
+                    ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. } | ForkDisposition::Discarded { .. } => return Ok(false),
                     // An attach that does not hold its name yet has moved nothing.
                     ForkDisposition::Claimed { .. } => {
                         let ended = self.records.put_fork_disposition(&self.pool, db, Some(&prior), &ForkDisposition::Expired).await?;
@@ -568,7 +568,8 @@ impl LifecycleActs {
                     if reservation != &self.pool { return Ok(false); }
                     if let Some(state) = self.records.fork_disposition(reservation, db).await? {
                         match state.value {
-                            ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(false),
+                            ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }
+                            | ForkDisposition::Ended { .. } => return Ok(false),
                             ForkDisposition::Discarded { fence, .. } => {
                                 if matches!(fence, rtdb_cell_records::records::ForkDiscardFence::Unborn(_)) {
                                     self.heads.arm_unborn_disposal(db).await?;

@@ -428,6 +428,9 @@ impl LifecycleDesk {
             LifecycleRequest::Extension { .. } => return Err(rtdb_cell_records::extension::unsupported()),
         };
 
+        if let LifecycleRequest::Attach { child, name, reservation_receipt, .. } = &request {
+            self.free_attach_receipt(pool_ref, receipt_key, fingerprint, *child, name.as_ref(), reservation_receipt).await?;
+        }
         let request_ref = &request;
         self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, _| async move {
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
@@ -472,6 +475,25 @@ impl LifecycleDesk {
             }
             self.dispatch(pool_ref, act, budget).await
         }).await
+    }
+
+    /// An attach has one receipt key for each fork reservation, and its fingerprint holds the name. If the name was taken, the
+    /// claim ended and the receipt has no outcome, so it would refuse the same fork under every other name. The receipt of
+    /// another request goes when it says nothing any more: no claim stands, or the one that stands is this request's own.
+    /// The claim alone decides what the fork publishes, so a request that still runs under the deleted receipt either makes
+    /// that claim first, and this one is refused, or finds this one's.
+    async fn free_attach_receipt(
+        &self, pool: &Pool, receipt_key: &ReceiptKey, fingerprint: [u8; 32], child: Db, name: Option<&DatabaseName>, owner: &ReceiptKey,
+    ) -> Result<()> {
+        let Some(held) = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await? else { return Ok(()) };
+        if held.value.outcome.is_some() || held.value.request_fingerprint == fingerprint { return Ok(()); }
+        let free = match self.records.fork_disposition(pool, child).await? {
+            None => true,
+            Some(attach) => attach.value.binding()
+                .is_some_and(|binding| binding.owner == *owner && binding.name.as_deref() == name.map(DatabaseName::as_str)),
+        };
+        if free { self.records.delete_unfinished_receipt(pool, receipt_key, held.value.request_fingerprint).await?; }
+        Ok(())
     }
 
     /// The caller presented a pool-lifecycle grant at the control process.

@@ -369,14 +369,126 @@ async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
     records.name_attach(&cell, &reservation, child, &claimed).await.unwrap().applied().unwrap();
     records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
     assert_eq!(records.retire_route_pool(&cell, &reservation).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    assert!(records.route_pool_draining(&cell, &reservation).await.unwrap().is_none(), "a pool that is in use stays open");
 
     for _ in 0..2 {
-        records.forget_attached_fork(&cell, &reservation, child).await.unwrap();
+        records.end_fork_attach(&cell, &reservation, child).await.unwrap();
+    }
+    assert!(records.birth_pool(&cell, child).await.unwrap().is_none());
+    let ended = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
+    assert!(matches!(&ended.value, ForkDisposition::Ended { binding } if Some(binding) == claim.binding()));
+    let revived = ForkDisposition::Attaching { binding: claim.binding().unwrap().clone() };
+    assert_eq!(records.put_fork_disposition(&reservation, child, Some(&ended), &revived).await.unwrap_err().code, crate::errors::STANDING_STEP);
+
+    // A process that read the open attach before its end reserves for it now, and stops before it reads again.
+    records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
+    records.reserve_create_name(&cell, &pool, "fork", child).await.unwrap();
+    let page = records.open_attaches_page(&reservation, None).await.unwrap();
+    assert_eq!((page.attaching, page.ended), (Vec::new(), vec![child]));
+    assert_eq!(records.retire_route_pool(&cell, &reservation).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    for _ in 0..2 {
+        records.forget_ended_attach(&cell, &reservation, child).await.unwrap();
     }
     assert!(records.fork_disposition(&reservation, child).await.unwrap().is_none());
     records.reserve_create_name(&cell, &pool, "fork", db(2)).await.unwrap();
+    for pool in [&pool, &reservation] {
+        records.retire_route_pool(&cell, pool).await.unwrap();
+    }
+}
+
+fn unnamed_attach(placement: &Pool) -> ForkPublication {
+    ForkPublication {
+        name: None, placement: placement.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(
+            "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
+        ).unwrap(),
+    }
+}
+
+/// The parent of a prepared fork has left the pool, so only the fork's timer says that a node is still needed there.
+#[tokio::test]
+async fn a_pool_does_not_retire_over_an_armed_timer() {
+    use crate::records::DueItemState;
+    let (records, cell) = records();
+    let (pool, fork) = (Pool::new("preparation"), db(1));
+    let timer = ControlFamily::DueItemState.key(pool.as_str(), &[&fork.to_string()]).unwrap();
+    let armed = records.due_items().cas(&timer, None, &DueItemState::Pending { due_at_micros: 1 }).await.unwrap().applied().unwrap();
     records.drain_route_pool(&cell, &pool).await.unwrap();
+    assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    records.due_items().delete_tagged(&timer, &armed).await.unwrap();
+    assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap(), RoutePosition(2));
+}
+
+/// The pool drains between the claim and the name. The claim ends, and an attach that already goes on finds its pool until it
+/// has ended.
+#[tokio::test]
+async fn a_draining_pool_ends_a_claim_and_keeps_an_attach_that_goes_on() {
+    let (records, cell) = records();
+    let (pool, late, going) = (Pool::new("preparation"), db(1), db(2));
+    let binding = unnamed_attach(&pool);
+    for child in [late, going] {
+        records.put_fork_disposition(&pool, child, None, &ForkDisposition::Claimed { binding: binding.clone() }).await.unwrap()
+            .applied().unwrap();
+    }
+    let claimed = records.fork_disposition(&pool, going).await.unwrap().unwrap();
+    records.name_attach(&cell, &pool, going, &claimed).await.unwrap().applied().unwrap();
+    records.drain_route_pool(&cell, &pool).await.unwrap();
+
+    let claimed = records.fork_disposition(&pool, late).await.unwrap().unwrap();
+    assert_eq!(records.name_attach(&cell, &pool, late, &claimed).await.unwrap_err().code, crate::errors::POOL_CLOSED);
+    assert!(records.fork_disposition(&pool, late).await.unwrap().is_none());
+
+    assert_eq!(records.reserve_birth_pool(&cell, &pool, going).await.unwrap_err().code, crate::errors::POOL_CLOSED);
+    assert_eq!(records.reserve_prepared_pool(&cell, &pool, going).await.unwrap(), pool);
+    assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    records.end_fork_attach(&cell, &pool, going).await.unwrap();
+    records.forget_ended_attach(&cell, &pool, going).await.unwrap();
     records.retire_route_pool(&cell, &pool).await.unwrap();
+    assert_eq!(records.reserve_prepared_pool(&cell, &pool, going).await.unwrap_err().code, crate::errors::POOL_CLOSED);
+}
+
+/// The attach published its route and stopped before the mark, and the fork's log was then declared lost. Its slot goes to the
+/// successor, and nothing of the attach holds a pool afterwards.
+#[tokio::test]
+async fn a_declared_loss_ends_the_attach_of_the_lost_fork() {
+    for finished in [false, true] {
+        let (records, cell) = records();
+        let (reservation, pool, child, successor) = (Pool::new("reservation"), Pool::new("destination"), db(1), db(2));
+        let binding = ForkPublication { name: Some("fork".into()), ..unnamed_attach(&pool) };
+        records.create_named(&cell, child, &crate::records::NamedRecord {
+            fork_reservation_pool: Some(reservation.clone()),
+            ..crate::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+        records.put_fork_disposition(&reservation, child, None, &ForkDisposition::Claimed { binding: binding.clone() }).await.unwrap();
+        let claimed = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
+        records.name_attach(&cell, &reservation, child, &claimed).await.unwrap().applied().unwrap();
+        records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
+        records.bind_name(&cell, &pool, "fork", child, RouteClaim::Claim).await.unwrap();
+        if finished {
+            let open = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
+            let attached = ForkDisposition::Attached { binding, pool: pool.clone(), writer_epoch: 1 };
+            records.put_fork_disposition(&reservation, child, Some(&open), &attached).await.unwrap().applied().unwrap();
+        }
+
+        for _ in 0..2 {
+            records.succeed_name(&cell, &pool, "fork", child, successor).await.unwrap();
+        }
+        assert_eq!(records.read_named_route(&cell, "fork").await.unwrap().unwrap().value.database, successor);
+        let left = records.fork_disposition(&reservation, child).await.unwrap().unwrap().value;
+        if finished {
+            assert!(matches!(left, ForkDisposition::Attached { .. }), "an attach that ended still says who may read the database");
+            continue;
+        }
+        assert!(matches!(left, ForkDisposition::Ended { .. }));
+        assert!(records.open_attaches_page(&reservation, None).await.unwrap().attaching.is_empty());
+
+        // The recovery had read the open attach before the loss.
+        records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
+        records.forget_ended_attach(&cell, &reservation, child).await.unwrap();
+        assert!(records.birth_pool(&cell, child).await.unwrap().is_none());
+        assert_eq!(records.read_named_route(&cell, "fork").await.unwrap().unwrap().value.database, successor);
+    }
 }
 
 #[tokio::test]
@@ -610,7 +722,10 @@ async fn pool_retirement_refuses_a_nonempty_pool_without_appending_a_closure() {
     records.forget_route(&cell, &pool, db(1), stamp).await.unwrap();
     let retired = records.retire_route_pool(&cell, &pool).await.unwrap();
     let entries = page(&records, &cell, &pool, RoutePosition(2), 16).await;
-    assert_eq!(entries, [RouteEntry { position: retired, event: RouteEvent::PoolClosed { pool: pool.clone() }, projection: None }]);
+    assert_eq!(entries, [
+        RouteEntry { position: RoutePosition(3), event: RouteEvent::PoolDraining { pool: pool.clone() }, projection: None },
+        RouteEntry { position: retired, event: RouteEvent::PoolClosed { pool: pool.clone() }, projection: None },
+    ]);
     let snapshot = records.route_snapshot(&cell, &pool, None, 16).await.unwrap();
     assert_eq!(snapshot.closed_pools, [ClosedRoutePool { pool, position: retired }]);
 }
@@ -740,7 +855,7 @@ async fn a_closed_destination_cancels_the_source_reservation_and_refuses_new_cla
     accepted_without_settlement(&records, &cell, db(1), &from,
         RouteWrite::Reserve { to: to.clone(), relocation: Relocation::Lifecycle(retry.clone()) }).await;
     let closed = records.retire_route_pool(&cell, &to).await.unwrap();
-    assert_eq!(closed, RoutePosition(1));
+    assert_eq!(closed, RoutePosition(2));
     assert_eq!(
         records.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: None }).await.unwrap(),
         MoveReservation::Lost,
@@ -855,7 +970,7 @@ async fn retry_helps_a_move_after_either_partitions_cas_without_another_admissio
         assert_eq!(restarted.route_tip(&cell, &to).await.unwrap(), RoutePosition(2));
         assert_eq!(restarted.retire_route_pool(&cell, &from).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
         restarted.release_route_move(&cell, &from, db(1), &Relocation::Lifecycle(retry.clone())).await.unwrap();
-        assert_eq!(restarted.retire_route_pool(&cell, &from).await.unwrap(), RoutePosition(3));
+        assert_eq!(restarted.retire_route_pool(&cell, &from).await.unwrap(), RoutePosition(4));
         assert!(restarted.publish_route_move(&cell, &from, db(1), &Relocation::Lifecycle(retry.clone())).await.unwrap().is_none());
     }
 }

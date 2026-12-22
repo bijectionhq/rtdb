@@ -243,12 +243,21 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             rtdb_cell_records::records::ControlFamily::NameBinding
             | rtdb_cell_records::records::ControlFamily::DeclaredLoss
             | rtdb_cell_records::records::ControlFamily::DropEvidence
-            | rtdb_cell_records::records::ControlFamily::ForkDisposition
             | rtdb_cell_records::records::ControlFamily::ParkedSeal
             | rtdb_cell_records::records::ControlFamily::NameIndex
             | rtdb_cell_records::records::ControlFamily::Quarantine => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
+            }
+            // The end of the attach stands until the recovery of the attaches forgets it.
+            rtdb_cell_records::records::ControlFamily::ForkDisposition => {
+                assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
+                let records = registers.control_records();
+                for location in [&former, &pool] {
+                    assert!(matches!(records.fork_disposition(location, db).await.unwrap().unwrap().value, ForkDisposition::Ended { .. }));
+                    records.forget_ended_attach(&cell, location, db).await.unwrap();
+                }
+                assert!(!has_family(&keys(&store).await, family, &db_str), "the recovery left {family:?}");
             }
             rtdb_cell_records::records::ControlFamily::DueTimeIndex => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");

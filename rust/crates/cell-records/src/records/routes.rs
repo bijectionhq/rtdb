@@ -84,6 +84,8 @@ pub struct AttachRecoveryPage {
     pub next: Option<String>,
     /// Each fork whose attach was claimed and not published to its end, and what the claim binds.
     pub attaching: Vec<(Db, ForkPublication)>,
+    /// Each fork whose attach is over for good and whose record still stands ([`ControlRecords::forget_ended_attach`]).
+    pub ended: Vec<Db>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -430,6 +432,7 @@ pub(super) enum RouteStep<T> {
     Done(T),
     Claim { pool: Pool },
     ReserveBirth { pool: Pool },
+    KeepBirth { pool: Pool },
     PublishBirth,
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation, name: Option<String> },
@@ -687,8 +690,13 @@ impl ControlRecords {
 
     /// A pool closes only once no route names it. An admitted move names its destination until the route releases it, and that
     /// needs the publication or the source's own refusal, which no adopted head can give. So no pool closes over a head that a
-    /// move brought there and that its route does not follow. Nor does it close while the attach of a fork that was
-    /// prepared here is open: the head can still be here, and only a node of this pool lets go of it.
+    /// move brought there and that its route does not follow. Nor does it close over the other work that only a node of this
+    /// pool does ([`Self::pool_still_needed`]).
+    ///
+    /// The pool drains before the scan that lets it close. A fork's preparation and its attach write their own record first and
+    /// read the drain after it, so either the scan finds the record or its writer finds the drain and gives up. A pool that
+    /// the first scan finds in use is refused and stays open. One that is taken into use between the two scans is refused and
+    /// stays draining.
     async fn retire_route_pool_at(
         &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
     ) -> Result<Option<RoutePosition>> {
@@ -696,18 +704,13 @@ impl ControlRecords {
         if let Some(closed) = self.route_pool_closures().read(&key).await? {
             return Ok(Some(closed.value.position));
         }
-        if self.route_pool_has_entries(cell, pool).await? {
-            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("A route still names pool {pool}")));
+        let draining = self.route_pool_draining(cell, pool).await?.is_some();
+        if let Some(need) = self.pool_still_needed(cell, pool).await? {
+            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("Pool {pool} is still needed: {need}")));
         }
-        if self.pool_has_open_attach(pool).await? {
-            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY,
-                format!("Pool {pool} still has to finish the attach of a fork that was prepared in it")));
-        }
-        // A moving database's hold was written while its route still named the pool, so this read, which follows the
-        // empty route index, sees it.
-        if self.pool_holds_segments(pool).await? {
-            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY,
-                format!("Pool {pool} still has to release segments of a database that moved away")));
+        if !draining {
+            self.drain_route_pool_at(cell, pool, observed, tenure).await?;
+            return Ok(None);
         }
         let position = next_position(observed)?;
         let entry = RouteEntry { position, event: RouteEvent::PoolClosed { pool: pool.clone() }, projection: None };
@@ -716,6 +719,26 @@ impl ControlRecords {
             return Ok(Some(position));
         }
         Ok(None)
+    }
+
+    /// What a node of `pool` still has to do, if anything. Each kind of work is read before the kinds that it can turn into, so
+    /// none is missed on its way. A timer turns into the claim of an attach only under a pool that does not drain
+    /// ([`Self::name_attach`]), and an attach into a route only with an entry in the journal that the closure compares against.
+    pub async fn pool_still_needed(&self, cell: &Cell, pool: &Pool) -> Result<Option<&'static str>> {
+        if self.route_pool_has_entries(cell, pool).await? { return Ok(Some("a route names it")); }
+        if self.pool_has_attach(pool).await? { return Ok(Some("the attach of a fork that was prepared in it has not been settled")); }
+        if self.pool_has_dues(pool).await? { return Ok(Some("a timer of a database is armed in it")); }
+        // A moving database's hold was written while its route still named the pool, so this read, which follows the
+        // empty route index, sees it.
+        if self.pool_holds_segments(pool).await? { return Ok(Some("a database that moved away left segments in it")); }
+        Ok(None)
+    }
+
+    /// Whether a timer is armed in `pool`. Each one names a database, and only a node of `pool` fires it: the expiry of a
+    /// prepared fork, the disposal that the expiry orders, and the deletions that a dropped database still owes.
+    async fn pool_has_dues(&self, pool: &Pool) -> Result<bool> {
+        let prefix = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?;
+        Ok(!self.store.list(prefix.as_str(), None, 1).await?.is_empty())
     }
 
     async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<Option<RouteSlot>> {
@@ -796,40 +819,52 @@ impl ControlRecords {
         let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
         let keys = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
         let next = if keys.len() == SCAN_PAGE { keys.last().cloned() } else { None };
-        let attaching = stream::iter(keys).map(|key| async move {
-            self.open_attach(pool, &key).await.unwrap_or_else(|error| {
+        let mut page = AttachRecoveryPage { next, ..AttachRecoveryPage::default() };
+        let mut found = stream::iter(keys).map(|key| async move {
+            self.unsettled_attach(pool, &key).await.unwrap_or_else(|error| {
                 tracing::warn!(code = %error.code, "Could not read a fork disposition");
                 None
             })
-        }).buffer_unordered(ROUTE_READS).filter_map(std::future::ready).collect().await;
-        Ok(AttachRecoveryPage { next, attaching })
+        }).buffer_unordered(ROUTE_READS).filter_map(std::future::ready);
+        while let Some((child, attach)) = found.next().await {
+            match attach {
+                Some(binding) => page.attaching.push((child, binding)),
+                None => page.ended.push(child),
+            }
+        }
+        Ok(page)
     }
 
-    async fn pool_has_open_attach(&self, pool: &Pool) -> Result<bool> {
+    /// Whether the attach of a fork that was prepared in `pool` is open, or ended without being forgotten yet: what was
+    /// reserved for it late is found by its record alone.
+    async fn pool_has_attach(&self, pool: &Pool) -> Result<bool> {
         let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
         let mut after = None;
         loop {
             let keys = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
             let full = keys.len() == SCAN_PAGE;
             after = keys.last().cloned();
-            let mut open = stream::iter(keys).map(|key| async move { self.open_attach(pool, &key).await }).buffered(ROUTE_READS);
-            while let Some(open) = open.try_next().await? {
-                if open.is_some() { return Ok(true); }
+            let mut found = stream::iter(keys).map(|key| async move { self.unsettled_attach(pool, &key).await }).buffered(ROUTE_READS);
+            while let Some(found) = found.try_next().await? {
+                if found.is_some() { return Ok(true); }
             }
             if !full { return Ok(false); }
         }
     }
 
-    async fn open_attach(&self, pool: &Pool, key: &str) -> Result<Option<(Db, ForkPublication)>> {
-        let Some(ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding }) =
-            self.listed::<ForkDisposition>(ControlFamily::ForkDisposition, key).await?
-            else { return Ok(None) };
+    /// The fork that `key` names with what its open attach binds, or with nothing if the attach ended.
+    async fn unsettled_attach(&self, pool: &Pool, key: &str) -> Result<Option<(Db, Option<ForkPublication>)>> {
+        let attach = match self.listed::<ForkDisposition>(ControlFamily::ForkDisposition, key).await? {
+            Some(ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding }) => Some(binding),
+            Some(ForkDisposition::Ended { .. }) => None,
+            _ => return Ok(None),
+        };
         let child = key.rsplit('/').next().and_then(|name| Uuid::parse_str(name).ok()).map(Db)
             .ok_or_else(|| unavailable("Fork disposition key names no database"))?;
         if self.fork_disposition_key(pool, child)?.as_str() != key {
             return Err(unavailable("Fork disposition key names another database"));
         }
-        Ok(Some((child, binding)))
+        Ok(Some((child, attach)))
     }
 
     /// Gives the source back to its pool. The class's work resumes every other balance move, but its holder drops the work once

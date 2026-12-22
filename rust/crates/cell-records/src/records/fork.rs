@@ -40,6 +40,10 @@ pub enum ForkDisposition {
     /// The attach holds the name and goes on to its end ([`ControlRecords::name_attach`]).
     Attaching { binding: ForkPublication },
     Attached { binding: ForkPublication, pool: Pool, writer_epoch: u64 },
+    /// The fork ended, by its disposal or by a declared loss. A process that still carries the attach reads this after it
+    /// reserved something and gives that back. The recovery of the attaches deletes the record later
+    /// ([`ControlRecords::forget_ended_attach`]).
+    Ended { binding: ForkPublication },
     /// The expiry owner won the reservation. Head retirement is still a separate step.
     Expired,
     Discarding { order: ForkDiscard, target: ForkDiscardTarget },
@@ -52,6 +56,7 @@ impl ForkDisposition {
             Self::Claimed { .. } => Phase::Claimed,
             Self::Attaching { .. } => Phase::Attaching,
             Self::Attached { .. } => Phase::Attached,
+            Self::Ended { .. } => Phase::Ended,
             Self::Expired => Phase::Expired,
             Self::Discarding { .. } => Phase::Discarding,
             Self::Discarded { .. } => Phase::Discarded,
@@ -61,7 +66,7 @@ impl ForkDisposition {
     /// The publication that an attach claimed.
     pub fn binding(&self) -> Option<&ForkPublication> {
         match self {
-            Self::Claimed { binding } | Self::Attaching { binding } | Self::Attached { binding, .. } => Some(binding),
+            Self::Claimed { binding } | Self::Attaching { binding } | Self::Attached { binding, .. } | Self::Ended { binding } => Some(binding),
             Self::Expired | Self::Discarding { .. } | Self::Discarded { .. } => None,
         }
     }
@@ -71,6 +76,8 @@ impl ForkDisposition {
         match (self, next) {
             (Self::Claimed { binding }, Self::Attaching { binding: named }) => binding == named,
             (Self::Attaching { binding }, Self::Attached { binding: published, .. }) => binding == published,
+            (Self::Claimed { binding } | Self::Attaching { binding } | Self::Attached { binding, .. }, Self::Ended { binding: ended }) =>
+                binding == ended,
             (Self::Discarding { order, target }, Self::Discarded { order: ended, target: named, .. }) =>
                 order == ended && target == named,
             _ => false,
@@ -110,23 +117,34 @@ impl ControlRecords {
     /// prepared, and the caller learns which name. The register decides between this, the fork's expiry and a second caller,
     /// so a refusal is only answered by the call that ended the claim. A name taken for an attach that did not go on stays
     /// with the fork, whose disposal finds it by its name index.
+    ///
+    /// A pool that drains ends the claim too. The pool is read after the claim stands, and a retirement scans the claims after
+    /// its drain stands ([`ControlRecords::pool_still_needed`]), so one of the two sees the other. An attach that goes on already
+    /// holds its pool open until it ends.
     pub async fn name_attach(&self, cell: &Cell, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>) -> Result<CasOutcome> {
         let ForkDisposition::Claimed { binding } = &claimed.value else {
             return Err(Anomaly::from_code(crate::errors::STANDING_STEP, format!("{db}'s attach has no open claim")));
         };
+        if let Err(closed) = self.require_open_route_pool(cell, pool).await {
+            return self.withdraw_claim(pool, db, claimed, closed).await;
+        }
         if let Some(name) = binding.name.as_deref() {
             self.index_name(cell, db, &binding.placement, name).await?;
             if let Err(error) = self.reserve_create_name(cell, &binding.placement, name, db).await {
-                if error.code == crate::errors::NAME_TAKEN
-                    && self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &claimed.tag).await?
-                        == rtdb_blob::DeleteOutcome::Conflict
-                {
-                    return Ok(CasOutcome::Conflict);
-                }
+                if error.code == crate::errors::NAME_TAKEN { return self.withdraw_claim(pool, db, claimed, error).await; }
                 return Err(error);
             }
         }
         self.put_fork_disposition(pool, db, Some(claimed), &ForkDisposition::Attaching { binding: binding.clone() }).await
+    }
+
+    /// Ends a claim that cannot go on and answers why. The fork is as it was prepared, and its expiry still finds it.
+    async fn withdraw_claim(&self, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>, why: Anomaly) -> Result<CasOutcome> {
+        if why.code != crate::errors::POOL_CLOSED && why.code != crate::errors::NAME_TAKEN { return Err(why); }
+        match self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &claimed.tag).await? {
+            rtdb_blob::DeleteOutcome::Conflict => Ok(CasOutcome::Conflict),
+            _ => Err(why),
+        }
     }
 
     /// Refuses a move of a fork whose attach has not ended. Its route is published before its head lets go of the attach's own
@@ -142,18 +160,54 @@ impl ControlRecords {
         Ok(())
     }
 
-    /// Forgets the attach of `db`, a fork that ended. An attach that never published holds a placement and maybe a name,
-    /// and its caller may never ask again. Both are given up first, so a disposal that stops here does it again.
-    pub async fn forget_attached_fork(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+    /// Ends the attach of `db`, a fork that ended, and gives up the placement and the name that it held. The end is written
+    /// first: a process that reserves for the attach later reads it and gives that back too. A disposal that stops here does
+    /// both again.
+    pub async fn end_fork_attach(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+        if let Some(binding) = self.record_attach_end(pool, db, |_| true).await? {
+            self.release_fork_placement(cell, db, binding.name.as_deref()).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends the open attach of `db`, whose loss was declared after its route was published and before its attach ended. Its
+    /// slot is about to be vacated, and the recovery would otherwise reserve a pool in it again, for a database that nobody
+    /// can publish any more. An attach that ended keeps its record, which says who may read the database.
+    pub(super) async fn end_lost_attach(&self, cell: &Cell, db: Db) -> Result<()> {
+        if let Some(pool) = self.named(cell, db).await?.and_then(|birth| birth.value.fork_reservation_pool) {
+            self.record_attach_end(&pool, db, |attach| !matches!(attach, ForkDisposition::Attached { .. })).await?;
+        }
+        Ok(())
+    }
+
+    /// Writes the end of the attach of `db` if `ends` takes what stands, and answers what an ended attach had bound.
+    async fn record_attach_end(
+        &self, pool: &Pool, db: Db, ends: impl Fn(&ForkDisposition) -> bool,
+    ) -> Result<Option<ForkPublication>> {
+        const ATTEMPTS: usize = 8;
+        for _ in 0..ATTEMPTS {
+            let Some(record) = self.fork_disposition(pool, db).await? else { return Ok(None) };
+            let binding = match &record.value {
+                ForkDisposition::Ended { binding } => return Ok(Some(binding.clone())),
+                ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. }
+                    if ends(&record.value) => binding.clone(),
+                _ => return Ok(None),
+            };
+            let ended = ForkDisposition::Ended { binding: binding.clone() };
+            if self.put_fork_disposition(pool, db, Some(&record), &ended).await?.applied().is_some() { return Ok(Some(binding)); }
+        }
+        Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("The attach of the fork {db} kept changing; retry")))
+    }
+
+    /// Deletes the record of an attach that ended long ago, after it gave up once more what a process that stopped may have
+    /// reserved for it since. The caller waits for longer than any process holds an attach between a reservation and the read
+    /// that follows it.
+    pub async fn forget_ended_attach(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
         if let Some(record) = self.fork_disposition(pool, db).await?
-            && matches!(record.value, ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. })
+            && let ForkDisposition::Ended { binding } = &record.value
         {
-            if let ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding } = &record.value {
-                self.release_fork_placement(cell, db, binding.name.as_deref()).await?;
-            }
-            self.fork_dispositions()
-                .delete_tagged(&self.fork_disposition_key(pool, db)?, &record.tag)
-                .await?;
+            self.release_fork_placement(cell, db, binding.name.as_deref()).await?;
+            self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &record.tag).await?;
         }
         Ok(())
     }

@@ -340,7 +340,7 @@ impl LifecycleActs {
         &self, child: Db, tenancy: &Tenancy, source: Rebuildable, fork: PreparedFork,
     ) -> Result<LifecycleOutcome> {
         if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|state| {
-            matches!(state.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+            matches!(state.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
         }) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
         }
@@ -523,7 +523,7 @@ impl LifecycleActs {
                 if *recorded == order && original == target => {
                 observed.clone()
             }
-            Some(ForkDisposition::Expired | ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. }) => {
+            Some(ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. }) => {
                 return Err(conflict());
             }
             None => {

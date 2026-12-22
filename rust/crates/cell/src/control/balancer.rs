@@ -18,6 +18,9 @@ use pressure::{JournalWindow, PoolPressure};
 const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
 /// How long a stopped attach may fail before an operator hears of it, and again after each such time.
 const ATTACH_UNFINISHED_AFTER_MILLIS: i64 = 60 * 60 * 1000;
+/// How long the record of an ended attach stands. It is far longer than an act runs, and no call holds an attach between a
+/// reservation and the read that follows it for more than one act.
+const ENDED_ATTACH_KEPT_MILLIS: i64 = 60 * 60 * 1000;
 /// The lifecycle Moves that one control process finishes at a time, and the attaches of one pool.
 const RECOVERED_MOVES: usize = 8;
 
@@ -54,6 +57,8 @@ struct AttachScan {
     waiting: Waiting<ForkPublication>,
     /// When each stopped attach first failed, or was last reported to an operator.
     failing: BTreeMap<Db, i64>,
+    /// When this process first saw each attach that is over and still has its record.
+    ended: BTreeMap<Db, i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +180,14 @@ impl ControlPlane {
         let page = self.desk.records().open_attaches_page(pool, scan.after.as_deref()).await?;
         let stopped = scan.waiting.observe(page.attaching, page.next.is_none());
         scan.after = page.next;
+        for child in page.ended {
+            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            if now.saturating_sub(*scan.ended.entry(child).or_insert(now)) < ENDED_ATTACH_KEPT_MILLIS { continue; }
+            match self.desk.records().forget_ended_attach(self.desk.cell(), pool, child).await {
+                Ok(()) => { scan.ended.remove(&child); }
+                Err(error) => tracing::warn!(database = %child, code = %error.code, "Could not forget an ended fork attach yet"),
+            }
+        }
         let mut finished = stream::iter(stopped).map(|(child, _)| async move {
             let budget = &DispatchBudget::standard(self.dialer.monotonic());
             (child, self.desk.complete_attach(pool, child, budget).await)
@@ -322,8 +335,8 @@ impl ControlPlane {
                 let Some(after) = snapshot.after else { break };
                 cursor = Some((snapshot.position, after));
             }
-            // A pool that still has to release a moved database's segments cannot retire yet, and other work goes first.
-            if !records.route_pool_has_entries(cell, pool).await? && !records.pool_holds_segments(pool).await? {
+            // A pool that a node still has work in cannot retire yet, and other work goes first.
+            if records.pool_still_needed(cell, pool).await?.is_none() {
                 return Ok(Some(BalanceWork::Retire(pool.clone())));
             }
         }

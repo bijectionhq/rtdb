@@ -340,6 +340,10 @@ Tenure transfer keeps the same work and its publication phase so a restart can r
 A different terminal source decision can win the source seal while a balance move is admitted.
 The owner then journals the release in the destination and leaves the source route for disposal.
 When the class owner finds a Closed pool without references, its journal appender verifies the scan at the same bounds CAS that retires the pool.
+The scan covers what a node of the pool still has to do (`pool_still_needed`): the routes that name it, the attaches of forks that were prepared in it, every armed timer, and the segments that a moved database left.
+So a pool holds until a dropped database's last timer has fired, and `RtdbDueOverdue` tells of one that does not.
+A pool drains before the scan that lets it close, and a preparation and the claim of an attach write their own record before they ask whether the pool drains, so one of the two finds the other (`RTDB.System.Multi.PoolRetirement`).
+A retirement that finds the pool in use only after it drained is refused and leaves the pool draining.
 After Closed-pool work, the owner uses the newest pool envelopes to balance Open pools.
 It compares physical appends with R20 capacity, ingress reads with R13 serving capacity, and settled journal position changes with a one-hour cursor retention budget.
 At 85 percent occupancy it ranks database contributions in the pressured dimensions.
@@ -601,7 +605,12 @@ No database waits for that retry: every control process scans the routes, and fi
 It acts under the order, principal and request that the receipt records, through the steps of the client's own retry.
 The attach of a prepared fork has no route to be found by before it is published, so the same process lists the fork dispositions of each pool, and no pool waits for another's.
 The claim `ForkPublication` names the placement, and `complete_attach` finishes the attach from the claim alone (`RTDB.System.Multi.ForkPlacement`).
-It takes the name first (`name_attach`): until then the attach is only `Claimed`, the fork's expiry ends it, and a name of another database withdraws it.
+It takes the name first (`name_attach`): until then the attach is only `Claimed`, the fork's expiry ends it, and a name of another database or a draining preparation pool withdraws it.
+A withdrawn claim leaves no finished receipt, so the same reservation can ask again under another name (`free_attach_receipt`).
+An attach that holds its name goes on in a draining pool, which does not retire before it ends.
+The fork's disposal, and a loss declared before the attach ended, first write `Ended` over it and then give up its pool and name (`end_fork_attach`).
+Every process reads the attach again after it reserved something for it, and gives that back if the attach is over.
+The recovery deletes the `Ended` record after an hour and gives up once more what a process that stopped in between had reserved. Until then the record, which holds the fork's name and audience, outlives the fork, and the pool does not retire.
 No move is reserved for a fork whose attach is open (`require_no_open_attach`), because its head selects the attach's own move until the source is marked.
 An attach that fails for an hour is an incident in the control process's log, and an operator has to bring a node to a preparation pool that has none.
 A failed move releases its admission only after the source refuses it.

@@ -1,5 +1,5 @@
 {
-  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, and a fork is attached or discarded, never both.",
+  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/fork.rs"
   ],
@@ -11,7 +11,8 @@
   "required_functions": {
     "proof::production::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::a_binding_is_written_once": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::an_attach_that_goes_on_only_ends_attached": "rust/crates/cell-records/src/records/fork_step.rs"
+    "proof::production::an_attach_that_goes_on_is_published_or_ended": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::an_ended_attach_stays_ended": "rust/crates/cell-records/src/records/fork_step.rs"
   },
   "controls": {
     "an_attach_goes_on_with_another_binding": {
@@ -55,6 +56,23 @@
           "file": "rust/crates/cell-records/src/records/fork_step.rs",
           "find": "(Some(Phase::Attaching), Phase::Attached) => keeps,",
           "replace": "(Some(Phase::Attaching | Phase::Attached), Phase::Attached) => keeps,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_attach_goes_on": {
+      "defect": "An attach whose fork ended is taken up again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(Some(Phase::Claimed), Phase::Attaching) => keeps,",
+          "replace": "(Some(Phase::Claimed | Phase::Ended), Phase::Attaching) => keeps,"
         }
       ],
       "expect": [

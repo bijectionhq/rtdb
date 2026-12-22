@@ -167,6 +167,17 @@ impl ControlRecords {
         })).await
     }
 
+    /// [`Self::reserve_birth_pool`] in the pool `pool` that `db` was prepared in, also while that pool drains. The caller read
+    /// the open attach of `db`, and no pool retires over one, so the reservation finds the pool until the attach ends.
+    pub async fn reserve_prepared_pool(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<Pool> {
+        self.transit_route(cell, db, None, |current| Ok(match current {
+            RouteState::Vacant => RouteStep::KeepBirth { pool: pool.clone() },
+            RouteState::BirthReserved(reference) => RouteStep::Done(reference.pool().clone()),
+            RouteState::Routed(placed) => RouteStep::Done(placed.route.pool.clone()),
+            _ => return Err(move_conflict(db)),
+        })).await
+    }
+
     pub async fn birth_pool(&self, cell: &Cell, db: Db) -> Result<Option<Pool>> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?;
         Ok(slot.and_then(|slot| match slot.value.state() {
@@ -391,6 +402,7 @@ impl ControlRecords {
     }
 
     async fn retire_lost_route(&self, cell: &Cell, previous: Db, pool: &Pool, successor: Db) -> Result<()> {
+        self.end_lost_attach(cell, previous).await?;
         self.transit_route(cell, previous, Some(pool), |current| Ok(match current {
             RouteState::Vacant => RouteStep::Done(()),
             RouteState::Replacing { database, .. } if *database == successor => RouteStep::Done(()),

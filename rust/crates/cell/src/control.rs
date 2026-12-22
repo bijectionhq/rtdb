@@ -1341,7 +1341,7 @@ impl ControlHandler {
             let disposition = records.fork_disposition(&reservation, db).await?;
             if !disposition.is_some_and(|disposition| match disposition.value {
                 ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. } => binding.name == name,
-                ForkDisposition::Claimed { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => false,
+                ForkDisposition::Claimed { .. } | ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => false,
             }) || records.birth_pool(cell, db).await?.as_ref() != Some(&pool) {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "No matching fork publication belongs to this pool and database"));
             }

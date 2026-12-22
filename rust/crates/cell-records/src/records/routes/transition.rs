@@ -6,6 +6,8 @@ use super::*;
 pub(super) enum RouteWrite {
     Claim { incarnation: Uuid },
     ReserveBirth,
+    /// Reserves a prepared fork's own pool, which may drain already.
+    KeepBirth,
     PublishBirth,
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation },
@@ -48,6 +50,12 @@ impl ControlRecords {
                 (RouteStep::ReserveBirth { pool }, RouteState::Vacant) => {
                     self.require_open_route_pool(cell, &pool).await?;
                     (pool, RouteWrite::ReserveBirth)
+                }
+                (RouteStep::KeepBirth { pool }, RouteState::Vacant) => {
+                    if self.route_pool_retired(cell, &pool).await?.is_some() {
+                        return Err(Anomaly::from_code(crate::errors::POOL_CLOSED, format!("Pool {pool} is retired")));
+                    }
+                    (pool, RouteWrite::KeepBirth)
                 }
                 (RouteStep::PublishBirth, RouteState::BirthReserved(reference)) => {
                     (reference.pool.clone(), RouteWrite::PublishBirth)
@@ -130,6 +138,7 @@ impl ControlRecords {
             Err(error) if error.code == crate::errors::POOL_CLOSED => true,
             Err(error) => return Err(error),
         };
+        let retired = closed && self.route_pool_retired(cell, pool).await?.is_some();
         let mut entries = Vec::new();
         let mut confirmed = std::collections::BTreeSet::new();
         let mut pending = stream::iter(intents).map(|(database, nonce)| async move {
@@ -143,7 +152,7 @@ impl ControlRecords {
             if intent.nonce != nonce || intent.pool != *pool || !confirmed.insert(nonce) {
                 continue;
             }
-            if closed && intent.write.requires_open_pool() {
+            if (closed && intent.write.requires_open_pool()) || (retired && matches!(intent.write, RouteWrite::KeepBirth)) {
                 self.clear_route_intent(&key, &slot, slot.value.state.clone()).await?;
                 continue;
             }
@@ -178,7 +187,7 @@ impl RouteIntent {
     fn effect(&self, database: Db, before: &RouteState, position: RoutePosition) -> Result<(RouteEvent, RouteState)> {
         let route = before.routed();
         let (change, state) = match (&self.write, before) {
-            (RouteWrite::ReserveBirth, RouteState::Vacant) => {
+            (RouteWrite::ReserveBirth | RouteWrite::KeepBirth, RouteState::Vacant) => {
                 let pool = self.pool.clone();
                 let state = RouteState::BirthReserved(PoolReference { pool: pool.clone(), admitted: self.nonce });
                 return Ok((RouteEvent::BirthReserved { pool }, state));

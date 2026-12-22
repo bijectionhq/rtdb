@@ -15,6 +15,8 @@ pub enum Phase {
     Claimed,
     Attaching,
     Attached,
+    /// The attach is over for good, and nothing is reserved for it any more.
+    Ended,
     Expired,
     Discarding,
     Discarded,
@@ -24,15 +26,16 @@ pub enum Phase {
 verus! {
 
 /// The dispositions that hold the fork's binding.
-pub open spec fn bound(phase: Phase) -> bool { phase is Attaching || phase is Attached }
+pub open spec fn bound(phase: Phase) -> bool { phase is Attaching || phase is Attached || phase is Ended }
 
 /// `keeps` says that `next` repeats the claim of `prior`: the binding of an attach, or the order and target of a
 /// discard.
 pub open spec fn step(prior: Option<Phase>, next: Phase, keeps: bool) -> bool {
     match prior {
         None => next is Claimed || next is Expired || next is Discarding,
-        Some(Phase::Claimed) => next is Expired || (next is Attaching && keeps),
-        Some(Phase::Attaching) => next is Attached && keeps,
+        Some(Phase::Claimed) => next is Expired || ((next is Attaching || next is Ended) && keeps),
+        Some(Phase::Attaching) => (next is Attached || next is Ended) && keeps,
+        Some(Phase::Attached) => next is Ended && keeps,
         Some(Phase::Discarding) => next is Discarded && keeps,
         Some(_) => false,
     }
@@ -47,10 +50,17 @@ pub proof fn a_binding_is_written_once(prior: Phase, next: Phase, keeps: bool)
         bound(next) ==> bound(prior) || prior is Claimed,
 {}
 
-/// Once an attach goes on, no expiry and no discard takes the fork from it. Before that its expiry still can.
-pub proof fn an_attach_that_goes_on_only_ends_attached(next: Phase, keeps: bool)
+/// Once an attach goes on, no expiry and no discard takes the fork from it. Before that its expiry still can. Only the
+/// fork's own end stops it, and that says so in the register.
+pub proof fn an_attach_that_goes_on_is_published_or_ended(next: Phase, keeps: bool)
     requires step(Some(Phase::Attaching), next, keeps),
-    ensures next is Attached,
+    ensures next is Attached || next is Ended,
+{}
+
+/// No disposition follows an ended attach. So whoever reserved something for it and then reads `Ended` or nothing gives the
+/// reservation back, and nobody who reads later takes the attach up again.
+pub proof fn an_ended_attach_stays_ended(next: Phase, keeps: bool)
+    ensures !step(Some(Phase::Ended), next, keeps),
 {}
 
 }
@@ -62,6 +72,7 @@ pub const fn may_follow(prior: Option<Phase>, next: Phase, keeps: bool) -> bool 
         (Some(Phase::Claimed), Phase::Expired) => true,
         (Some(Phase::Claimed), Phase::Attaching) => keeps,
         (Some(Phase::Attaching), Phase::Attached) => keeps,
+        (Some(Phase::Claimed | Phase::Attaching | Phase::Attached), Phase::Ended) => keeps,
         (Some(Phase::Discarding), Phase::Discarded) => keeps,
         _ => false,
     }

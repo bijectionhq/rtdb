@@ -7,7 +7,8 @@ of `Act`, and a crash is a list that ends early.
 
 Production correspondence (shell rules `route-journal`, by reading):
 - `claim`: `LifecycleDesk::claim_attach`. `name`: `ControlRecords::name_attach` with a name that is free, and `taken` with
-  one that another database holds. `expire`: `LifecycleActs::expire_fork`. All of them replace the one disposition by its
+  one that another database holds. A preparation pool that drains ends a claim in the same way
+  (`RTDB.System.Multi.PoolRetirement`). `expire`: `LifecycleActs::expire_fork`. All of them replace the one disposition by its
   tag, so an attach that holds its name neither expires nor is withdrawn.
 - `reserve`, `publish`, `mark`, `finish`: the steps of `LifecycleDesk::complete_attach`. It reads what to do from the claim
   and takes nothing from its caller.
@@ -22,7 +23,9 @@ Production correspondence (shell rules `route-journal`, by reading):
   claim that two scans in a row find, while a control process runs and the preparation pool has a live member. A pool
   without one is reported to an operator.
 
-A fork that stays in its preparation pool selects no move, and is not in this model. -/
+A fork that stays in its preparation pool selects no move, and is not in this model. Nor is a process that reserves for an
+attach whose fork has ended since. The disposal and a declared loss write that end first (`ForkDisposition::Ended`), and
+`complete_attach` reads it after each reservation (Verus `fork_step`, `an_ended_attach_stays_ended`). -/
 
 set_option autoImplicit false
 

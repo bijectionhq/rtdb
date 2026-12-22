@@ -153,6 +153,10 @@ impl Seats {
 
         let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
         self.registers.timers().arm_named(&expiry, self.node.as_str(), None).await?;
+        // The pool is read after its timer stands, and its retirement scans the timers after the drain stands
+        // (`ControlRecords::pool_still_needed`), so no fork is prepared in a pool that retires without it. The timer of a
+        // refused preparation ends by itself.
+        self.records.require_open_route_pool(&self.cell, &self.pool).await?;
         let edge = self.arm_fork_edge(parent, child, false).await?;
         // A list of the parent's forks reads the parent's head and then its edges. This attempt judges the parent again after its
         // edge is open, so one that such a list does not name finds the parent suspended or ended here (`RTDB.Cell.ForkList`).
@@ -330,7 +334,7 @@ impl Seats {
         // in the same create-only Logkeeper head slot.
         use rtdb_cell_records::records::ForkDisposition;
         if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|row| matches!(
-            row.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. }
+            row.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. }
         )) {
             return Err(Anomaly::gone("The fork reservation is closed"));
         }
