@@ -72,6 +72,8 @@ enum WriterOpening {
 pub(super) struct WriterState {
     /// Where this database's writer seat is in its lifecycle, with the prefix each phase holds.
     pub(super) phase: SeatPhase,
+    /// The highest writer epoch the seat started serving: [`SeatPhase::occupy`] starts a writer only above it.
+    pub(super) epochs: SeatEpochs,
     pub(super) witnessed: Arc<rtdb_log::WitnessedTime>,
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
@@ -104,6 +106,7 @@ impl WriterState {
     pub(super) fn unseated() -> Self {
         Self {
             phase: SeatPhase::Unseated { prefix: Health::Unloaded },
+            epochs: SeatEpochs::fresh(),
             witnessed: Arc::new(rtdb_log::WitnessedTime::new()),
             fresh: None,
             register: None,
@@ -221,7 +224,7 @@ pub(super) enum SeatPhase {
 }
 
 mod occupancy;
-pub use occupancy::SeatOccupancy;
+pub use occupancy::{SeatEpochs, SeatOccupancy};
 
 impl SeatPhase {
     /// The seat's occupancy: the only place a phase is judged for residency.
@@ -431,10 +434,16 @@ impl SeatPhase {
         Ok(())
     }
 
-    /// Starts `writer` serving on the vacant seat this database opened, over its ready prefix.
-    pub(super) fn occupy(&mut self, writer: super::Speculation) -> Result<()> {
+    /// Starts `writer` serving on the vacant seat this database opened, over its ready prefix, when its epoch lies above
+    /// every epoch the seat served ([`SeatEpochs::occupy`]). An epoch serves here at most once, so a withdrawn writer's
+    /// epoch is never served again.
+    pub(super) fn occupy(&mut self, writer: super::Speculation, epochs: &mut SeatEpochs) -> Result<()> {
         match self.take() {
             Self::Vacant { prefix: Health::Ready(prefix), opened } => {
+                if !epochs.occupy(writer.writer_epoch.epoch.0) {
+                    *self = Self::Vacant { prefix: Health::Ready(prefix), opened };
+                    return Err(rtdb_log::no_writer());
+                }
                 *self = Self::Writing { prefix, occupant: Occupant { writer, opened, mode: WriterMode::Serving, admits: Admits::Batches } };
                 Ok(())
             }

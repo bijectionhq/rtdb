@@ -2107,3 +2107,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   `LogLoad::relief`, checked against the code by reading only.
 - fix(log): let no single keeper trim, condemn or block a segment shipment.
   Owes `cargo test --locked -p rtdb-log recovery_history` and the `restorable-floor` shell gate. Nothing was compiled or run.
+- verify(reclaim-ledger): RootRegister::publication_occupies is checked in the segment_collection dependency area (it mounts collection/boundary.rs; winner_at merged into it).
+  Owes Verus `segment_collection` (baseline + occupies_without_membership, occupies_unordered).
+- verify(recovery): Opened needs no Logkeeper root completion (matched only); masking admission carved to catalog::readback::admits_masking, used by durable_roots::ColdImage.
+  Owes Lean NativeOpening + RecoveredImage importers, link `checkpoint_readback` (link_admits_masking + 2 controls), Verus `fold` (masking_raise_committed) and `page_reach`, `cargo test --locked -p rtdb-fold-persisted`.
+- refactor(writer): the seat starts a writer only above every epoch it served (SeatEpochs::occupy); final_acknowledgement derives "the withdrawn epoch is never served again".
+  Owes Verus `retained_watch_ack` (baseline + final_without_withdrawal, seat_epochs_*), `cargo test --locked -p rtdb-writer`.

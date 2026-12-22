@@ -66,6 +66,9 @@
     "proof::acked_monotone": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acked_frozen": "verification/verus/retained_watch_ack/proof.rs",
     "proof::final_acknowledgement": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::spent_stays": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::occupancy::SeatEpochs::fresh": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatEpochs::occupy": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::residency_release": "verification/verus/retained_watch_ack/proof.rs",
@@ -3791,8 +3794,8 @@
       "mutate": [
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "        forall|i: int| 0 <= i < after.len() ==> (#[trigger] after[i]).0 != Some(epoch),\n    ensures acked_end(start, epoch, (before + after).take(k))",
-          "replace": "    ensures acked_end(start, epoch, (before + after).take(k))"
+          "find": "        0 <= k <= before.len() + after.len(),\n        seat.spent(epoch),\n",
+          "replace": "        0 <= k <= before.len() + after.len(),\n"
         }
       ],
       "expect": [
@@ -3800,6 +3803,62 @@
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "final_acknowledgement",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "seat_epochs_reoccupy": {
+      "defect": "Start a writer at an epoch the seat already served.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "            if high >= epoch {",
+          "replace": "            if high > epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "occupy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_epochs_contract_reoccupy": {
+      "defect": "Let the epoch mark admit the epoch it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "        match self.served { Some(high) => high < epoch, None => true }",
+          "replace": "        match self.served { Some(high) => high <= epoch, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "occupy",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "spent_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_epochs_forget": {
+      "defect": "Starting a writer leaves the mark where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "        self.served = Some(epoch);\n        true",
+          "replace": "        true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "occupy",
+          "category": "postcondition not satisfied"
         }
       ]
     },

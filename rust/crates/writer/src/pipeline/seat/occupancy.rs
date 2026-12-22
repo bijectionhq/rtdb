@@ -1,6 +1,7 @@
 #![allow(unexpected_cfgs)]
 
-//! The residency verdicts over the writer seat's occupancy, checked by Verus (area `retained_watch_ack`).
+//! The residency verdicts over the writer seat's occupancy, and the epochs it served, checked by Verus (area
+//! `retained_watch_ack`).
 
 use rtdb_value::coord::WriterEpoch;
 #[cfg(verus_keep_ghost)]
@@ -51,5 +52,62 @@ impl SeatOccupancy {
             Self::HandedOff => false,
             Self::Vacated => true,
         }
+    }
+}
+
+/// The highest writer epoch this database's seat started serving. A writer starts only above it, so each epoch occupies
+/// the seat at most once: the writer a withdrawal consumes is the only one that ever served its epoch, and the seat never
+/// serves that epoch again. This is the seat's half of `RTDB.System.SuccessorCut.Final` (Verus `final_acknowledgement`).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct SeatEpochs {
+    pub(super) served: Option<u64>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl SeatEpochs {
+    /// Whether a writer at `epoch` may start serving: it lies above every epoch the seat served.
+    pub(super) open spec fn admits(self, epoch: u64) -> bool {
+        match self.served { Some(high) => high < epoch, None => true }
+    }
+
+    /// Whether `epoch` lies at or below the mark: a writer at it served here, or never may.
+    pub(super) open spec fn spent(self, epoch: u64) -> bool {
+        match self.served { Some(high) => epoch <= high, None => false }
+    }
+
+    /// The mark after an attempt to start a writer at `epoch`.
+    pub(super) open spec fn occupied(self, epoch: u64) -> Self {
+        if self.admits(epoch) { SeatEpochs { served: Some(epoch) } } else { self }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl SeatEpochs {
+    /// A seat that served no writer yet.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.served is None,
+    ))]
+    pub fn fresh() -> Self {
+        Self { served: None }
+    }
+
+    /// Starts a writer at `epoch` when it lies above every epoch the seat served, raising the mark to it; refuses it
+    /// otherwise and leaves the mark as it was.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == old(self).admits(epoch),
+            *final(self) == old(self).occupied(epoch),
+    ))]
+    pub fn occupy(&mut self, epoch: u64) -> bool {
+        if let Some(high) = self.served {
+            if high >= epoch {
+                return false;
+            }
+        }
+        self.served = Some(epoch);
+        true
     }
 }

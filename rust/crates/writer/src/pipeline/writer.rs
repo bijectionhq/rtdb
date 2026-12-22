@@ -3054,7 +3054,8 @@ impl Writes<'_> {
             sequencer,
             acknowledged: state.head,
         };
-        self.database.seat.phase.occupy(writer)
+        let seat = &mut self.database.seat;
+        seat.phase.occupy(writer, &mut seat.epochs)
     }
 
     pub async fn tx_status(&mut self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Receipt> {

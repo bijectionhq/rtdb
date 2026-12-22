@@ -80,8 +80,10 @@ most the end `acknowledged` it held when it withdrew. Proved in Verus (area `ret
 `stages/publish_order.rs` `Confirmed::acknowledge`, which advances it, never backwards, and only on
 the writer the seat serves under the confirmed group's own epoch (`acknowledge_step`); the end only
 advances along a run (`acked_monotone`) and stays put while the seat serves under no epoch of the
-withdrawn writer (`acked_frozen`). The remaining premise is that a successor is served only under a
-fresh epoch (`recovery/cursor.rs` `Kept::serving`). -/
+withdrawn writer (`acked_frozen`). The seat never serves the withdrawn epoch again: a writer starts
+only through `seat/occupancy.rs` `SeatEpochs::occupy`, which admits an epoch only above every epoch
+the seat served (`spent_stays`). The remaining premise is ownership: the withdrawal consumes the
+withdrawn writer, so every writer served afterwards started by a later admitted attempt. -/
 def Final (acked : Nat) (acknowledged : Option Nat) : Prop :=
   match acknowledged with
   | some held => acked ≤ held

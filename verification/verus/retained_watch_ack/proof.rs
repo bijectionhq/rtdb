@@ -913,16 +913,53 @@ proof fn acked_frozen(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<A
     }
 }
 
+/// The seat's epoch mark after a run of attempts to start writers, each through `SeatEpochs::occupy`.
+pub open spec fn seat_run(seat: occupancy::SeatEpochs, attempts: Seq<u64>) -> occupancy::SeatEpochs
+    decreases attempts.len(),
+{
+    if attempts.len() == 0 {
+        seat
+    } else {
+        seat_run(seat, attempts.drop_last()).occupied(attempts.last())
+    }
+}
+
+/// An epoch at or below the mark stays there through every later attempt, so it is never admitted again.
+proof fn spent_stays(seat: occupancy::SeatEpochs, attempts: Seq<u64>, epoch: u64)
+    requires seat.spent(epoch),
+    ensures seat_run(seat, attempts).spent(epoch), !seat_run(seat, attempts).admits(epoch),
+    decreases attempts.len(),
+{
+    if attempts.len() > 0 {
+        spent_stays(seat, attempts.drop_last(), epoch);
+    }
+}
+
 /// `RTDB.System.SuccessorCut.Final`: every end the writer of epoch `epoch` acknowledged, before or after its withdrawal,
 /// is at most the end it held when it withdrew. `before` is the run up to the withdrawal (`quarantine_writer` reads the end
-/// there, before `withdraw_writer`); in `after` the seat serves under no epoch of that writer, since a successor is served
-/// only under its own fresh epoch (`recovery/cursor.rs` `Kept::serving`).
-proof fn final_acknowledgement(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<AckStep>, k: int)
+/// there, before `withdraw_writer`). At the withdrawal the seat's epoch mark `seat` has reached `epoch` (the writer
+/// started through `SeatEpochs::occupy`). The withdrawal consumes that writer, so every writer the seat serves in `after`
+/// started by a later admitted attempt in `attempts`. The mark admits no such attempt at `epoch` (`spent_stays`), so in
+/// `after` the seat never serves that epoch.
+proof fn final_acknowledgement(
+    start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<AckStep>, k: int,
+    seat: occupancy::SeatEpochs, attempts: Seq<u64>,
+)
     requires
         0 <= k <= before.len() + after.len(),
-        forall|i: int| 0 <= i < after.len() ==> (#[trigger] after[i]).0 != Some(epoch),
+        seat.spent(epoch),
+        forall|i: int| 0 <= i < after.len() && (#[trigger] after[i]).0 is Some ==> exists|j: int|
+            0 <= j < attempts.len() && attempts[j] == after[i].0->0
+                && #[trigger] seat_run(seat, attempts.take(j)).admits(attempts[j]),
     ensures acked_end(start, epoch, (before + after).take(k)) <= acked_end(start, epoch, before),
 {
+    assert forall|i: int| 0 <= i < after.len() implies (#[trigger] after[i]).0 != Some(epoch) by {
+        if after[i].0 == Some(epoch) {
+            let j = choose|j: int| 0 <= j < attempts.len() && attempts[j] == after[i].0->0
+                && #[trigger] seat_run(seat, attempts.take(j)).admits(attempts[j]);
+            spent_stays(seat, attempts.take(j), epoch);
+        }
+    }
     acked_monotone(start, epoch, before + after, k);
     acked_frozen(start, epoch, before, after);
 }
