@@ -382,7 +382,7 @@ impl Agent {
             }));
             let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
             let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic), Arc::clone(&wall)));
-            let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), presence.node().as_str());
+            let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), cell_id.clone(), pool.clone(), presence.node().as_str());
             let acts = Arc::new(LifecycleActs::new(
                 cell_id.clone(), pool.clone(), Arc::clone(&tenancies),
                 registers.control_records().with_route_control(Arc::clone(&route_control) as Arc<dyn rtdb_cell_records::records::RoutePublication>), reporter, node_heads,
@@ -408,7 +408,7 @@ impl Agent {
         ).with_family_peers(Arc::clone(&mover)));
         let due_clock_bounds = log.clock_bounds();
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
-            cell: cell_id,
+            cell: cell_id.clone(),
             pool: pool.clone(),
             acts: Arc::clone(residency.acts()),
             registers: registers.clone(),
@@ -420,6 +420,7 @@ impl Agent {
             incidents,
         }));
         let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
+            cell: cell_id,
             pool,
             node: presence.node().clone(),
             monotonic,

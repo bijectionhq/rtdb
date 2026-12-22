@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use parking_lot::Mutex;
 
+use crate::database_dues::DatabaseDue;
 use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
 use crate::due_runner::LocalTimerNotices;
 use crate::selected_move::SelectedMove;
@@ -153,7 +154,7 @@ impl DueKind {
 
     /// Database obligations follow the database. Pool-local admission, seat and cleanup work
     /// still refers to the source objects that its invitation was armed to check.
-    fn follows_database(self) -> bool {
+    pub(crate) fn follows_database(self) -> bool {
         match self {
             Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
@@ -377,7 +378,7 @@ impl DueMarker {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MarkerBody {
+pub(crate) struct MarkerBody {
     failures: u8,
     /// When the first failure since the last success was settled.
     failing_since: Option<Millis>,
@@ -385,6 +386,12 @@ struct MarkerBody {
     deadline: Millis,
     armed_by: String,
     claim: Option<DueClaim>,
+}
+
+impl MarkerBody {
+    pub(crate) fn new(marker: &DueMarker, armed_by: &str, name: Option<String>) -> Self {
+        Self { failures: 0, failing_since: None, name, deadline: marker.at, armed_by: armed_by.into(), claim: None }
+    }
 }
 
 /// The claim a fire holds on the invitation it indexed: the node whose [`DueRegisters::retime`] won the claim, and the
@@ -684,7 +691,7 @@ enum MoveInvitations<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ArmSchedule {
+pub(crate) enum ArmSchedule {
     Keep,
     Advance,
 }
@@ -767,29 +774,45 @@ impl DueRegisters<'_> {
         rtdb_effects::entropy::uuid_from(self.entropy).map(uuid::Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
     }
 
+    /// Arms a due of this pool. One that follows its database has another way in, [`DueStore::arm_database_dues`], and is
+    /// refused here.
+    ///
+    /// [`DueStore::arm_database_dues`]: crate::due_store::DueStore::arm_database_dues
     pub async fn arm(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
         self.arm_named(marker, armed_by, None).await
     }
 
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
-        self.arm_indexed(marker, MarkerBody { failures: 0, failing_since: None, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
+        if marker.kind.follows_database() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY,
+                format!("{} follows its database, so its route decides the pool", marker.key())));
+        }
+        self.arm_in_pool(marker, armed_by, name).await
+    }
+
+    /// Writes the invitation in the pool that `marker` names, whoever runs it there.
+    pub(crate) async fn arm_in_pool(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
+        self.arm_indexed(marker, MarkerBody::new(marker, armed_by, name.map(str::to_owned)), ArmSchedule::Keep, None).await
+    }
+
+    /// The write of [`crate::due_store::DueStore::arm_database_dues`], which reads the route on both sides of it.
+    pub(crate) async fn arm_database_due(&self, pool: &Pool, due: &DatabaseDue) -> Result<()> {
+        let marker = DueMarker { pool: pool.clone(), ..due.marker.clone() };
+        self.arm_indexed(&marker, due.body.clone(), due.schedule, None).await
+    }
+
+    /// The due that a fire holds as `claimed`, as its database's pool has to get it. `None` when a renewal moved the claim.
+    pub(crate) async fn claimed_due(&self, claimed: &DueMarker) -> Result<Option<DatabaseDue>> {
+        Ok(self.entry(claimed).await?.map(|entry| DatabaseDue {
+            marker: claimed.moved_to(&claimed.pool, entry.body.deadline),
+            body: MarkerBody { claim: None, ..entry.body },
+            schedule: ArmSchedule::Advance,
+        }))
     }
 
     pub(crate) async fn arm_at_move(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>, guard: &SelectedMove<'_>) -> Result<()> {
-        let body = MarkerBody {
-            failures: 0, failing_since: None, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None,
-        };
+        let body = MarkerBody::new(marker, armed_by, name.map(str::to_owned));
         self.arm_indexed(marker, body, ArmSchedule::Keep, Some(guard)).await
-    }
-
-    /// Advances one scoped job by logical key. A live claim records a re-arm without transferring its ownership.
-    pub async fn advance(&self, marker: &DueMarker, armed_by: &str, payload: &str) -> Result<()> {
-        if !marker.is_scope_job() { return Err(invalid_key(&marker.key())); }
-        let body = MarkerBody {
-            failures: 0, failing_since: None, name: Some(payload.to_owned()),
-            deadline: marker.at, armed_by: armed_by.into(), claim: None,
-        };
-        self.arm_indexed(marker, body, ArmSchedule::Advance, None).await
     }
 
     /// Arms `marker` in one CAS of its subject's index, unless the index already holds the item
@@ -1364,7 +1387,7 @@ impl DueRegisters<'_> {
     /// armed there once more, and that fire finds nothing to do. The earlier of the two times stands.
     ///
     /// An arm that reads the route again after its write and still finds the source has its due listed here. A later arm
-    /// finds another route, and its caller arms again.
+    /// finds another route and goes there ([`crate::due_store::DueStore::arm_database_dues`]).
     ///
     /// Each source invitation goes by the generation that was read before the move was checked, and no later arm uses a
     /// generation again.
@@ -1665,7 +1688,7 @@ mod tests {
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::PinExpiry, db(8));
         let bucket = marker.prefix();
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let key = format!("{}00000000000000000000/scope_job/{}/malformed", queue_prefix(&pool, &bucket), marker.id);
         let value = encode_envelope(DUE_FORMAT, &()).unwrap();
         timers.store.create(&key, value.clone()).await.unwrap();
@@ -1725,7 +1748,7 @@ mod tests {
         let pool = Pool::new("p");
         let first = DueMarker::of_db(pool.clone(), 20, DueKind::Collect, db(8));
         let bucket = first.prefix();
-        timers.arm(&first, "n").await.unwrap();
+        timers.arm_in_pool(&first, "n", None).await.unwrap();
         for nonce in 0..REPAIR_PAGE {
             let work = DueWork {
                 marker: DueMarker { at: 21, ..first.clone() }, shard: bucket.clone(),
@@ -1738,7 +1761,7 @@ mod tests {
         assert!(timers.current(&page.work[0]).await.unwrap());
         let earlier = (9..).map(|id| DueMarker::of_db(pool.clone(), 10, DueKind::Collect, db(id)))
             .find(|marker| marker.prefix() == bucket).unwrap();
-        timers.arm(&earlier, "n").await.unwrap();
+        timers.arm_in_pool(&earlier, "n", None).await.unwrap();
         let last = timers.repair_page(&pool, &bucket, page.through, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(last.work.len(), 1);
         assert!(last.through.is_none() && last.rescan);
@@ -1753,11 +1776,11 @@ mod tests {
         let pool = Pool::new("p");
         let first = DueMarker::of_db(pool.clone(), 20, DueKind::Collect, db(8));
         let bucket = first.prefix();
-        timers.arm(&first, "n").await.unwrap();
+        timers.arm_in_pool(&first, "n", None).await.unwrap();
         for marker in (9..).map(|id| DueMarker::of_db(pool.clone(), 30, DueKind::Collect, db(id)))
             .filter(|marker| marker.prefix() == bucket).take(REPAIR_PAGE)
         {
-            timers.arm(&marker, "n").await.unwrap();
+            timers.arm_in_pool(&marker, "n", None).await.unwrap();
         }
         let page = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(page.work[0].marker, first);
@@ -1836,10 +1859,10 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
-        timers.arm_named(&marker, "x", Some("first")).await.unwrap();
-        timers.arm_named(&marker, "y", Some("second")).await.unwrap();
+        timers.arm_in_pool(&marker, "x", Some("first")).await.unwrap();
+        timers.arm_in_pool(&marker, "y", Some("second")).await.unwrap();
         let other = DueMarker::of_db(pool.clone(), 21, DueKind::Fork, db(2));
-        timers.arm_named(&other, "x", Some("other")).await.unwrap();
+        timers.arm_in_pool(&other, "x", Some("other")).await.unwrap();
         assert_eq!(timers.marker_name(&marker).await.unwrap().as_deref(), Some("first"));
         assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()]);
         timers.clear(&marker).await.unwrap();
@@ -1852,7 +1875,7 @@ mod tests {
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
         let timers = registers.timers();
-        timers.arm(&marker, "node").await.unwrap();
+        timers.arm_in_pool(&marker, "node", None).await.unwrap();
         let shard = marker.prefix();
         let work = timers.due(&pool, &shard, 20, 1).await.unwrap().pop().unwrap();
         timers.change_summary(&pool, &shard, |value| {
@@ -1877,12 +1900,12 @@ mod tests {
         let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         timers.settle(&work, 20).await.unwrap();
         let key = subject_key(&pool, marker.subject()).unwrap();
         assert!(store.get_tagged(&key).await.unwrap().is_none());
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         timers.settle(&work, 20).await.unwrap();
         assert!(timers.armed(&marker).await.unwrap());
     }
@@ -1906,13 +1929,13 @@ mod tests {
         let marker = DueMarker::of_db(pool.clone(), 10, DueKind::Fork, db(1));
         let root = marker.prefix();
         let child = root.child(&marker).unwrap();
-        timers.arm_named(&marker, "n", Some("name")).await.unwrap();
+        timers.arm_in_pool(&marker, "n", Some("name")).await.unwrap();
         assert!(timers.split(&pool, &root).await.unwrap());
         let work = timers.due(&pool, &root, 10, 10).await.unwrap();
         timers.relocate(&work[0]).await.unwrap();
         let later = (20..).map(|at| DueMarker { at, ..marker.clone() })
             .find(|later| later.prefix() == root && root.child(later) == Some(child.clone())).unwrap();
-        timers.arm(&later, "n").await.unwrap();
+        timers.arm_in_pool(&later, "n", None).await.unwrap();
         assert!(timers.due(&pool, &root, Millis::MAX, 10).await.unwrap().is_empty());
         assert_eq!(timers.due(&pool, &child, Millis::MAX, 10).await.unwrap().into_iter()
             .map(|work| work.marker).collect::<Vec<_>>(), [marker.clone(), later]);
@@ -1940,7 +1963,7 @@ mod tests {
         let root = marker.prefix();
         let child = root.child(&marker).unwrap();
         timers.split(&pool, &root).await.unwrap();
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let old = timers.entry(&marker).await.unwrap().unwrap();
         assert_eq!(old.shard, child);
         timers.merge_if_empty(&pool, &root).await.unwrap();
@@ -1961,7 +1984,7 @@ mod tests {
 
         timers.clear(&marker).await.unwrap();
         timers.split(&pool, &root).await.unwrap();
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         assert_eq!(timers.entry(&marker).await.unwrap().unwrap().shard, child);
         assert!(timers.armed(&marker).await.unwrap());
     }
@@ -1988,11 +2011,11 @@ mod tests {
         let shard = first.prefix();
         let later = (2..=128).map(|id| DueMarker::of_db(pool.clone(), 30, DueKind::Fork, db(id)))
             .find(|later| later.prefix() == shard).unwrap();
-        timers.arm(&first, "writer").await.unwrap();
+        timers.arm_in_pool(&first, "writer", None).await.unwrap();
         let RegisterRead::Changed(Tagged { value: before, tag: seen }) = timers.range_revisions(&pool, None).await.unwrap()
             else { panic!("first revision") };
         assert!(matches!(timers.range_revisions(&pool, Some(&seen)).await.unwrap(), RegisterRead::Unchanged));
-        timers.arm(&later, "writer").await.unwrap();
+        timers.arm_in_pool(&later, "writer", None).await.unwrap();
         let RegisterRead::Changed(Tagged { value: after, .. }) = timers.range_revisions(&pool, Some(&seen)).await.unwrap()
             else { panic!("advanced revision") };
         assert!(after[&shard] > before[&shard]);
@@ -2006,7 +2029,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         assert!(timers.due(&pool, &marker.prefix(), 19, 8).await.unwrap().is_empty());
     }
 
@@ -2016,7 +2039,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let shard = marker.prefix();
         let work = timers.due(&pool, &shard, 20, 1).await.unwrap().pop().unwrap();
         let key = work.key();
@@ -2049,8 +2072,8 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Erasure, db(1));
-        timers.arm(&marker, "n").await.unwrap();
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         assert_eq!(work.generation.as_bytes()[0], 1);
         let next = timers.retime(&work, 30, Attempt::Retry { now: 20 }).await.unwrap().unwrap().work;
@@ -2066,7 +2089,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Erasure, db(1));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let mut work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let node = NodeId::new("n");
         for (attempt, expected, since) in [
@@ -2087,7 +2110,7 @@ mod tests {
         }
 
         let next = DueMarker { at: 7_000, ..marker.clone() };
-        timers.arm(&next, "n").await.unwrap();
+        timers.arm_in_pool(&next, "n", None).await.unwrap();
         let new = timers.due(&pool, &next.prefix(), 7_000, 8).await.unwrap().into_iter().find(|work| work.marker == next).unwrap();
         let failed = timers.retime(&new, 8_000, Attempt::Retry { now: 7_500 }).await.unwrap().unwrap();
         assert_eq!((failed.failures, failed.failing_since), (1, Some(7_500)), "another due of the kind inherits nothing");
@@ -2126,7 +2149,7 @@ mod tests {
         let family = DueMarker::of_db(from.clone(), 17, DueKind::RowExpiry, shard);
         let elsewhere = DueMarker::of_db(from.clone(), 20, DueKind::Sweep, other);
         for marker in [&collect, &awake, &family, &elsewhere] {
-            timers.arm(marker, "source").await.unwrap();
+            timers.arm_in_pool(marker, "source", None).await.unwrap();
         }
         let work = timers.due(&from, &collect.prefix(), collect.at, 8).await.unwrap()
             .into_iter().find(|work| work.marker == collect).unwrap();
@@ -2159,7 +2182,7 @@ mod tests {
         // The source accepted this one after the destination read its queue. The first retirement carries it over.
         let late = DueMarker::of_db(from.clone(), 30, DueKind::Sweep, home);
         let carried = DueMarker::of_db(to.clone(), 30, DueKind::Sweep, home);
-        timers.arm(&late, "another pool").await.unwrap();
+        timers.arm_in_pool(&late, "another pool", None).await.unwrap();
         assert!(!timers.armed(&carried).await.unwrap());
         for _ in 0..2 {
             timers.retire_database_move(&guard, home).await.unwrap();
@@ -2180,7 +2203,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Collect, db(2));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let nodes: Vec<_> = (0..8).map(|id| NodeId::new(format!("n{id}"))).collect();
         let claims = futures::future::join_all(nodes.iter().map(|by| timers.retime(&work, 60_020, Attempt::Claim { by }))).await;
@@ -2203,7 +2226,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Collect, db(3));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let first = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let subject = subject_key(&pool, marker.subject()).unwrap();
         let mut observed = read_env::<MarkerIndex>(timers.store, &subject, DUE_FORMAT).await.unwrap().unwrap();
@@ -2229,7 +2252,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::RowExpiry, db(3));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let retimed = timers.retime(&work, 5_020, Attempt::Succeeded).await.unwrap().unwrap();
         let successor = retimed.work;
@@ -2252,7 +2275,7 @@ mod tests {
         let pool = Pool::new("p");
         let issuer = db(3);
         let timers = registers.timers();
-        let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "n");
+        let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "n");
         let payload = r#"{"job":"HoldFenceClose","owner":0,"database":"00000000-0000-0000-0000-000000000003","erase":0}"#;
         let prior = DueMarker {
             pool: pool.clone(),
@@ -2260,7 +2283,7 @@ mod tests {
             kind: DueKind::ScopeJob,
             id: "00000000000000000000000000000003.h0000000000000000-s00000000-00000000000000000000000000000003".to_owned(),
         };
-        timers.advance(&prior, "old", payload).await.unwrap();
+        timers.arm_database_due(&pool, &DatabaseDue::named(prior.clone(), "old", payload.to_owned()).advancing()).await.unwrap();
 
         reporter.arm_hold_fence_close(HoldFenceClose(issuer.0)).await.unwrap();
         reporter.arm_hold_fence_close(HoldFenceClose(issuer.0)).await.unwrap();
@@ -2286,7 +2309,7 @@ mod tests {
         let after = AfterErase::router_retirement(issuer.0, 5);
         let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
         let payload = serde_json::to_string(&after).unwrap();
-        timers.arm_named(&marker, node.as_str(), Some(&payload)).await.unwrap();
+        timers.arm_in_pool(&marker, node.as_str(), Some(&payload)).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
 
@@ -2305,12 +2328,12 @@ mod tests {
         let node = NodeId::new("n");
         let timers = registers.timers();
         let first = DueMarker::of_db(pool.clone(), 20, DueKind::Maintenance, database);
-        timers.arm(&first, node.as_str()).await.unwrap();
+        timers.arm_in_pool(&first, node.as_str(), None).await.unwrap();
         let work = timers.due(&pool, &first.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
         assert!(timers.holds_maintenance_claim(&pool, database, &crate::due_runner::MaintenanceWork::Pass, &node, 21).await.unwrap());
         let next = DueMarker::of_db(pool.clone(), 25, DueKind::Maintenance, database);
-        timers.arm(&next, node.as_str()).await.unwrap();
+        timers.arm_in_pool(&next, node.as_str(), None).await.unwrap();
         timers.settle(&claim.work, 22).await.unwrap();
         assert!(!timers.holds_maintenance_claim(&pool, database, &crate::due_runner::MaintenanceWork::Pass, &node, 22).await.unwrap());
         let owed = timers.markers_of(&pool, first.subject()).await.unwrap();
@@ -2344,7 +2367,7 @@ mod tests {
             let pool = pool.clone();
             async move {
                 let marker = DueMarker::of_row_deadline(pool, db, &row);
-                timers.arm_named(&marker, "n", Some(&serde_json::to_string(&row).unwrap())).await.unwrap();
+                timers.arm_in_pool(&marker, "n", Some(&serde_json::to_string(&row).unwrap())).await.unwrap();
                 marker
             }
         };
@@ -2352,7 +2375,7 @@ mod tests {
         arm(db(2), timer(b"timer/b", "owner", 2_000, 12)).await;
         arm(db(3), timer(b"timer/c", "owner", 9_000, 13)).await;
         arm(db(4), timer(b"other", "lease", 1_500, 14)).await;
-        timers.arm(&DueMarker::of_db(pool.clone(), 1_200, DueKind::Fork, db(5)), "n").await.unwrap();
+        timers.arm_in_pool(&DueMarker::of_db(pool.clone(), 1_200, DueKind::Fork, db(5)), "n", None).await.unwrap();
 
         let owners = |_: Db, row: &RowDeadlineTimer| row.role == "owner" && row.row_key.starts_with(b"timer/");
         let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, owners).await.unwrap();
@@ -2418,11 +2441,11 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db(5));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
         let node = NodeId::new("n");
         let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
-        timers.arm(&marker, "report").await.unwrap();
+        timers.arm_in_pool(&marker, "report", None).await.unwrap();
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [claim.work.marker.clone()]);
         let Invitation::Armed { claim: Some(held) } = timers.invitation(&claim.work.marker).await.unwrap() else {
             panic!("the claim stands");
@@ -2431,14 +2454,14 @@ mod tests {
 
         let backoff = timers.retime(&claim.work, 61_000, Attempt::Retry { now: 60_000 }).await.unwrap().unwrap();
         for _ in 0..3 {
-            timers.arm(&marker, "report").await.unwrap();
+            timers.arm_in_pool(&marker, "report", None).await.unwrap();
         }
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [backoff.work.marker.clone()]);
         assert_eq!(timers.invitation(&backoff.work.marker).await.unwrap(), Invitation::Armed { claim: None });
         assert_eq!(backoff.work.marker.at, 61_000, "reports never re-time a backed-off chain");
 
         let later = DueMarker { at: 7_000, ..marker.clone() };
-        timers.arm(&later, "report").await.unwrap();
+        timers.arm_in_pool(&later, "report", None).await.unwrap();
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap().len(), 2, "another deadline is another item");
     }
 
@@ -2449,10 +2472,10 @@ mod tests {
         let timers = registers.timers();
         let node = NodeId::new("n");
         let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RowExpiry, db(6));
-        timers.arm(&marker, "n").await.unwrap();
+        timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
-        timers.arm(&marker, "report").await.unwrap();
+        timers.arm_in_pool(&marker, "report", None).await.unwrap();
         timers.settle(&claim.work, 5_000).await.unwrap();
         let rearmed = timers.markers_of(&pool, marker.subject()).await.unwrap();
         assert_eq!(rearmed.iter().map(|marker| (marker.kind, marker.at)).collect::<Vec<_>>(), [(DueKind::RowExpiry, 5_000)]);
@@ -2475,10 +2498,10 @@ mod tests {
         let due = ScopeJobDue::HoldFenceClose(HoldFenceClose(issuer.0));
         let payload = serde_json::to_string(&due).unwrap();
         let marker = DueMarker::scope_job(pool.clone(), 500, &due);
-        timers.advance(&marker, "close", &payload).await.unwrap();
+        timers.arm_database_due(&pool, &DatabaseDue::named(marker.clone(), "close", payload.clone()).advancing()).await.unwrap();
         let earlier = DueMarker { at: 100, ..marker.clone() };
-        timers.advance(&earlier, "owner open", &payload).await.unwrap();
-        timers.advance(&marker, "late reconciliation", &payload).await.unwrap();
+        timers.arm_database_due(&pool, &DatabaseDue::named(earlier.clone(), "owner open", payload.clone()).advancing()).await.unwrap();
+        timers.arm_database_due(&pool, &DatabaseDue::named(marker.clone(), "late reconciliation", payload.clone()).advancing()).await.unwrap();
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [earlier.clone()]);
 
         let armed = timers.due(&pool, &earlier.prefix(), 100, 8).await.unwrap().pop().unwrap();
@@ -2486,7 +2509,7 @@ mod tests {
         let retried = timers.retime(&armed, 120, Attempt::Retry { now: 110 }).await.unwrap().unwrap();
         let node = NodeId::new("n");
         let held = timers.retime(&retried.work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
-        timers.advance(&DueMarker { at: 125, ..marker.clone() }, "purge", &payload).await.unwrap();
+        timers.arm_database_due(&pool, &DatabaseDue::named(DueMarker { at: 125, ..marker.clone() }, "purge", payload.clone()).advancing()).await.unwrap();
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [held.work.marker.clone()]);
         let waited = timers.retime_fire(&held.work, 126, 62_000, Attempt::Wait).await.unwrap().unwrap();
         assert_eq!(waited.failures, 1);

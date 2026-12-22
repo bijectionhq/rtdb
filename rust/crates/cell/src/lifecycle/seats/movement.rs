@@ -284,8 +284,9 @@ impl Seats {
         // the database there. So the head is read again before each removal, and once more after the last.
         let head = AdoptedHead::new(&destination, id);
         let selected = SelectedMove::new(guard, &head);
-        self.registers.timers().retire_database_move(&selected, db).await?;
-        self.registers.fired_dues().retire_database_move(&selected, db).await?;
+        rtdb_cell_due::due_runner::row_deadlines::retire_move(
+            &self.registers, &selected, &destination, &self.databases.opener().settings().memory,
+        ).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
             .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;

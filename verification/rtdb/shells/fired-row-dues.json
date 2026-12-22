@@ -15,7 +15,7 @@
         "rust/crates/cell-due/src/due_runner.rs"
       ],
       "require": {
-        "an awake restore re-indexes the restored pending fires": "row_deadlines::reconcile_timers\\(&self\\.registers, &self\\.pool, db, &stored\\.timers, &slots\\.armed, &self\\.armed_by\\)\\.await\\?;\\s+self\\.registers\\.fired_dues\\(\\)\\.reconcile\\(&self\\.pool, db, &stored\\.fired, &slots\\.fired, &slots\\.armed\\)\\.await",
+        "an awake restore re-indexes the restored pending fires": "row_deadlines::reconcile_timers\\(&self\\.registers, &self\\.cell, &self\\.pool, db, &stored\\.timers, &slots\\.armed, &self\\.armed_by\\)\\.await\\?;\\s+self\\.registers\\.fired_dues\\(\\)\\.reconcile\\(&self\\.pool, db, &stored\\.fired, &slots\\.fired, &slots\\.armed\\)\\.await",
         "the pool forgets every fired slot a settled write ended": "for due in ended \\{\\s+let timer = rtdb_row_deadlines::RowDeadlineTimer::from\\(due\\);\\s+let marker = DueMarker::of_row_deadline\\(self\\.pool\\.clone\\(\\), Db\\(database\\), &timer\\);\\s+for listed in timers\\.listed_deadlines_under\\(&self\\.pool, &marker\\.id\\)\\.await\\? \\{\\s+stored\\.push\\(\\(due\\.event_id, listed\\)\\);\\s+\\}\\s+let listed = fired\\.listed\\(&self\\.pool, crate::fired_dues::FiredDue \\{ db: Db\\(database\\), timer \\}\\)\\.await\\?;[\\s\\S]*?let Some\\(named\\) = named\\.await\\?[\\s\\S]*?if !named\\.contains\\(event\\) \\{\\s+fired\\.forget_listed\\(listed\\)\\.await\\?;\\s+\\}"
       }
     },

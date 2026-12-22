@@ -175,7 +175,7 @@ A row can name several functions that ask one question.
 | `cell-membership/src/membership.rs` | `resolve_named_writer` | `?.ok()??` | Who is this member? | safe | No redirect is given. |
 | `cell/src/lifecycle/seats.rs`, `pool_heads.rs` | `observe`, `read`, `read_for_attach` | `Err(NotFound) => Ok(None)` | Is there a head? | cannot fail | `DatabaseLog::head` gives `NotFound` only for a register that was read and is empty. |
 | `cell/src/lifecycle/seats/restore.rs` | the replay of a recorded restore | `Err(NotFound) => false` | Does this pool still serve the database? | safe | No timer is reconciled for a database without a head. |
-| `cell/src/node_dues.rs` | `drive_frame_drops`, `holds_due_for_move` | `Err(NotFound) => Ok(..)` | Is there a head to act on? | safe | Without a head there is nothing to park or move. The due then reads the head itself before it acts. |
+| `cell/src/node_dues.rs` | `drive_frame_drops`, `due_place` | `Err(NotFound) => Ok(..)` | Is there a head to act on? | safe | Without a head there is nothing to park or move. The due then reads the head itself before it acts. |
 | `cell/src/control/fence_recovery.rs` | `observed_homes`, `ask_writer` | `Err(NotFound or RetiredUnborn) => None` | Is this database a home of the fence? | cannot fail | The register was read and holds no head. Any other refusal ends the recovery. |
 | `cell/src/head_access.rs` | the fence enrolment list | `Err(NotFound) => false` | Was the database disposed of? | safe | Not disposed, so its enrolment stays. |
 | `cell/src/head_access.rs`, `head_access/row_deadlines.rs` | `read_feed_head`, `moved_from`, `row_deadline_read` | `Err(NotFound) => Ok(None)` | Does this pool hold the database? | cannot fail | The register was read and holds no head. |

@@ -122,11 +122,11 @@ pub fn node_domain(
         ),
         registers: opened.registers,
         incidents: Arc::clone(&incidents),
-        terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers, seat.cell)),
+        terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers, seat.cell.clone())),
         objects: rtdb_unit_store::retirement::ObjectRetirement::new(objects_retirement),
     }).with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
-    let mut ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    let mut ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     // Every writer of a serving node re-authorizes a gated reaction arm against the cell's one grant-root observation.
     ports.firing_authority = Some(firing);
     // A serving node's writer records an equivocation before it answers the refused writes.
@@ -243,7 +243,7 @@ pub(crate) fn follower_opener(
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A read follower never deletes objects and takes no provider retirement handle"));
     }
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
-    let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     DatabaseOpener::new(OpenerParts {
         replication: seat.replication,
         interpreters: runtime.interpreters(),
@@ -277,7 +277,7 @@ pub(crate) fn analytical_reader_opener(
     let keys = Arc::clone(keys.service());
     let OpenedObjects { opened, retirement: _ } = objects;
     let opened = open_domain(configuration, &domain, opened, keyrings, analytical_memory, cache, effects)?;
-    let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     DatabaseOpener::new(OpenerParts {
         replication: seat.replication,
         interpreters: runtime.interpreters(),

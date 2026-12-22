@@ -2760,7 +2760,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let registers = crate::fixtures::cell::registers();
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
             ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
-            ports.due_reporter = Some(CellDueReporter::new(registers.clone(), Pool::new("pool"), "reaction-test"));
+            ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), Pool::new("pool"), "reaction-test"));
         })).with_scoped_heads();
         logs.create(DATABASE).await.unwrap();
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());

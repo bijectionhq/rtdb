@@ -39,7 +39,39 @@
         "rust/crates/cell-due/src/due_runner/firing.rs"
       ],
       "require": {
-        "a fenced source neither starts a due nor supersedes a pending copy": "pub\\(crate\\)\\s*async\\s*fn\\s*fire_work\\([\\s\\S]*?let\\s*fenced\\s*=\\s*self\\.holds_due_for_move\\(&work\\.marker\\)\\.await\\?;\\s*//\\s*A\\s*blocked\\s*move\\s*read\\s*must\\s*not\\s*age\\s*the\\s*successor\\s*outside\\s*the\\s*measured\\s*lease\\.\\s*let\\s*claim_send\\s*=\\s*self\\.monotonic\\.now\\(\\);\\s*let\\s*claim_boot\\s*=\\s*self\\.monotonic\\.through_suspend\\(\\);\\s*let\\s*now\\s*=\\s*rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*if\\s*fenced\\s*\\{\\s*timers\\.retime\\(work,\\s*now\\.saturating_add\\(millis\\(ceiling\\)\\),\\s*Attempt::Wait\\)\\.await\\?;\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?Attempt::Claim\\s*\\{\\s*by:\\s*&self\\.node\\s*\\}[\\s\\S]*?let\\s*outcome\\s*=\\s*if\\s*self\\.holds_due_for_move\\(&work\\.marker\\)\\.await\\?\\s*\\{\\s*FireOutcome::NotYet\\s*\\}\\s*else\\s*\\{\\s*outcome\\s*\\};[\\s\\S]*?async\\s*fn\\s*fire_marker\\([\\s\\S]*?if\\s*self\\.holds_due_for_move\\(marker\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*let\\s*timers\\s*=\\s*self\\.registers\\.timers\\(\\);"
+        "a fenced source neither starts a due nor supersedes a pending copy": "pub\\(crate\\)\\s*async\\s*fn\\s*fire_work\\([\\s\\S]*?let held = self\\.due_place\\(&work\\.marker\\)\\.await\\? == DuePlace::Held;\\s*//\\s*A\\s*blocked\\s*move\\s*read\\s*must\\s*not\\s*age\\s*the\\s*successor\\s*outside\\s*the\\s*measured\\s*lease\\.\\s*let\\s*claim_send\\s*=\\s*self\\.monotonic\\.now\\(\\);\\s*let\\s*claim_boot\\s*=\\s*self\\.monotonic\\.through_suspend\\(\\);\\s*let\\s*now\\s*=\\s*rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*if held \\{\\s*timers\\.retime\\(work,\\s*now\\.saturating_add\\(millis\\(ceiling\\)\\),\\s*Attempt::Wait\\)\\.await\\?;\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?Attempt::Claim\\s*\\{\\s*by:\\s*&self\\.node\\s*\\}[\\s\\S]*?let moved = outcome != FireOutcome::HandedOver && self\\.due_place\\(&work\\.marker\\)\\.await\\? != DuePlace::Here;\\s*let outcome = if moved \\{\\s*FireOutcome::NotYet\\s*\\}\\s*else\\s*\\{\\s*outcome\\s*\\};[\\s\\S]*?async\\s*fn\\s*fire_marker\\([\\s\\S]*?match self\\.due_place\\(marker\\)\\.await\\? \\{\\s*DuePlace::Here => \\{\\}\\s*DuePlace::Held => return Ok\\(FireOutcome::NotYet\\),\\s*DuePlace::Elsewhere\\(pool\\) => return self\\.hand_over\\(claimed, &pool\\)\\.await,\\s*\\}\\s*let\\s*timers\\s*=\\s*self\\.registers\\.timers\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/database_dues.rs"
+      ],
+      "require": {
+        "a due that follows its database is written where the route names, and is armed only while the route stays": "let pool = match \\(&route, unrouted\\) \\{\\s*\\(Some\\(route\\), _\\) => route\\.pool\\.clone\\(\\),\\s*\\(None, Some\\(pool\\)\\) => pool\\.clone\\(\\),\\s*\\(None, None\\) => return Err\\(unsettled\\(db\\)\\),\\s*\\};\\s*for due in dues \\{ timers\\.arm_database_due\\(&pool, due\\)\\.await\\?; \\}\\s*let after = records\\.read_route\\(cell, db\\)\\.await\\?\\.map\\(\\|route\\| route\\.value\\);\\s*if after\\.as_ref\\(\\)\\.map\\(RouteRecord::stamp\\) == route\\.as_ref\\(\\)\\.map\\(RouteRecord::stamp\\) \\{ return Ok\\(pool\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/due_queue.rs"
+      ],
+      "require": {
+        "a due that follows its database has no other way into a queue": "pub async fn arm_named\\([^{]*\\{\\s*if marker\\.kind\\.follows_database\\(\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/due_runner/firing.rs"
+      ],
+      "require": {
+        "a due whose database is elsewhere ends here only after it is armed there": "async fn hand_over\\([\\s\\S]*?let placed = self\\.registers\\.arm_database_dues\\(&self\\.cell, Some\\(pool\\), &\\[due\\]\\)\\.await\\?;\\s*Ok\\(if placed == self\\.pool \\{ FireOutcome::NotYet \\} else \\{ FireOutcome::HandedOver \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a finisher checks its move again after its last write and takes back what a finished move left": "pub async fn retire_move\\([\\s\\S]*?let current = guard\\.check\\(\\)\\.await;\\s*if retired\\.is_err\\(\\) \\|\\| current\\.is_err\\(\\) \\{\\s*clear_unselected\\("
       }
     },
     {
@@ -47,7 +79,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "the admitted route and the head's placement hold due fire outside the current pool": "if\\ self\\.registers\\.control_records\\(\\)\\.holds_incoming_dues\\(\\&self\\.cell,\\ \\&self\\.pool,\\ db\\)\\.await\\?\\ \\{[\\s\\S]*?return\\ Ok\\(true\\);[\\s\\S]*?let log = self\\.log\\.database\\(db\\.0\\);\\s*match log\\.head\\(\\)\\.await \\{\\s*Ok\\(head\\) => Ok\\(head\\.pool != self\\.log\\.scope\\.pool \\|\\| log\\.move_control\\(&head\\)\\.await\\.map_err\\(log_error\\)\\?\\.is_some\\(\\)\\),"
+        "the admitted route and the head's placement hold due fire outside the current pool": "if records\\.holds_incoming_dues\\(&self\\.cell, &self\\.pool, db\\)\\.await\\? \\{ return Ok\\(DuePlace::Held\\); \\}[\\s\\S]*?let holder = Pool::new\\(head\\.pool\\.name\\.as_str\\(\\)\\);\\s*if holder == self\\.pool \\{\\s*let moving = log\\.move_control\\(&head\\)\\.await\\.map_err\\(log_error\\)\\?\\.is_some\\(\\);\\s*return Ok\\(if moving \\{ DuePlace::Held \\} else \\{ DuePlace::Here \\}\\);\\s*\\}\\s*let routed = records\\.read_route\\(&self\\.cell, db\\)\\.await\\?\\.map\\(\\|route\\| route\\.value\\.pool\\);\\s*Ok\\(DuePlace::away\\(holder, routed\\.as_ref\\(\\)\\)\\)"
       }
     },
     {

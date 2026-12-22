@@ -180,12 +180,12 @@ impl DueRunner {
             return Ok(());
         }
         let ceiling = self.config.escalation_ceiling;
-        let fenced = self.holds_due_for_move(&work.marker).await?;
+        let held = self.due_place(&work.marker).await? == DuePlace::Held;
         // A blocked move read must not age the successor outside the measured lease.
         let claim_send = self.monotonic.now();
         let claim_boot = self.monotonic.through_suspend();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        if fenced {
+        if held {
             timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
             return Ok(());
         }
@@ -203,9 +203,10 @@ impl DueRunner {
         };
         let claim = crate::due_queue::Retimed { work: held, ..claim };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let outcome = if self.holds_due_for_move(&work.marker).await? { FireOutcome::NotYet } else { outcome };
+        let moved = outcome != FireOutcome::HandedOver && self.due_place(&work.marker).await? != DuePlace::Here;
+        let outcome = if moved { FireOutcome::NotYet } else { outcome };
         match outcome {
-            FireOutcome::Done | FireOutcome::Superseded => timers.settle(&claim.work, now).await?,
+            FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver => timers.settle(&claim.work, now).await?,
             FireOutcome::Later { at } => {
                 timers.retime_fire(&claim.work, now, at.max(now), Attempt::Succeeded).await?;
             }
@@ -246,8 +247,10 @@ impl DueRunner {
         if rtdb_effects::buggify!("cell_due.runner.yield_before_marker", 100_000) {
             rtdb_effects::yield_now().await;
         }
-        if self.holds_due_for_move(marker).await? {
-            return Ok(FireOutcome::NotYet);
+        match self.due_place(marker).await? {
+            DuePlace::Here => {}
+            DuePlace::Held => return Ok(FireOutcome::NotYet),
+            DuePlace::Elsewhere(pool) => return self.hand_over(claimed, &pool).await,
         }
         let timers = self.registers.timers();
         let at_micros = marker.at.saturating_mul(1_000);
@@ -363,11 +366,22 @@ impl DueRunner {
         self.fire_purpose(db()?, &purpose).await
     }
 
-    async fn holds_due_for_move(&self, marker: &DueMarker) -> Result<bool> {
+    async fn due_place(&self, marker: &DueMarker) -> Result<DuePlace> {
         match marker.moving_database() {
-            Some(db) => self.executor.holds_due_for_move(db).await,
-            None => Ok(false),
+            Some(db) => self.executor.due_place(db).await,
+            None => Ok(DuePlace::Here),
         }
+    }
+
+    /// Arms the due in the pool that holds its database. It ends here only after that, and under the claim: a move that
+    /// brings the database back arms its dues here again and marks the claim, and then the settlement keeps the due.
+    ///
+    /// A failure is an attempt that failed, so it backs off and is told. The due of a pool that this node may not write
+    /// stays here until an operator acts.
+    async fn hand_over(&self, claimed: &DueMarker, pool: &Pool) -> Result<FireOutcome> {
+        let Some(due) = self.registers.timers().claimed_due(claimed).await? else { return Ok(FireOutcome::NotYet) };
+        let placed = self.registers.arm_database_dues(&self.cell, Some(pool), &[due]).await?;
+        Ok(if placed == self.pool { FireOutcome::NotYet } else { FireOutcome::HandedOver })
     }
 }
 

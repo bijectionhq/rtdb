@@ -53,7 +53,7 @@
         "rust/crates/cell-due/src/due_runner/firing.rs"
       ],
       "require": {
-        "the maintenance fire reserves before dispatch and settles its successor": "(?s)timers\\.retime\\(work, .*?Attempt::Claim.*?run_claimed\\(self\\.fire_marker.*?FireOutcome::Done \\| FireOutcome::Superseded => timers\\.settle\\(&claim\\.work, now\\).*?timers\\.retime_fire\\(&claim\\.work, now, at\\.max\\(now\\), Attempt::Succeeded\\).*?DueKind::Maintenance => .*?self\\.executor\\.maintain\\(db\\(\\)\\?, &MaintenanceWork::Pass\\)"
+        "the maintenance fire reserves before dispatch and settles its successor": "(?s)timers\\.retime\\(work, .*?Attempt::Claim.*?run_claimed\\(self\\.fire_marker.*?FireOutcome::Done \\| FireOutcome::Superseded \\| FireOutcome::HandedOver => timers\\.settle\\(&claim\\.work, now\\).*?timers\\.retime_fire\\(&claim\\.work, now, at\\.max\\(now\\), Attempt::Succeeded\\).*?DueKind::Maintenance => .*?self\\.executor\\.maintain\\(db\\(\\)\\?, &MaintenanceWork::Pass\\)"
       }
     },
     {

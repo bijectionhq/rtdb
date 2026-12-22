@@ -3,6 +3,7 @@
 
 pub mod backoff;
 pub mod bucket_bits;
+pub mod database_dues;
 pub mod due;
 pub mod due_queue;
 pub mod due_runner;

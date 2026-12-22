@@ -73,6 +73,8 @@ pub(crate) struct FlushCut {
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
     pub(super) unrooted: Option<rtdb_fold_core::erasure::LedgerMark>,
+    /// A root dropped sketches, and an erase job of the chain that has to cover it is not armed yet.
+    rerun_owed: bool,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -110,7 +112,7 @@ impl FlushCut {
         Self {
             flow: super::flow::Flow::default(),
             l0_limit: limits.l0_files_per_table,
-            policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
+            policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None, rerun_owed: false,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]
@@ -1558,7 +1560,9 @@ impl FlushWriter<'_> {
         if retires {
             self.database.flush_read().arm_collect().await;
         }
-        if dropped { self.database.flush_read().rerun_erasures().await; }
+        if dropped || self.database.flush_cut.rerun_owed {
+            self.database.flush_cut.rerun_owed = !self.database.flush_read().rerun_erasures().await;
+        }
         if self.database.flush_cut.unrooted.is_none() {
             let covered = rtdb_fold_persisted::sections::RootCovered {
                 publication: root_published.0, through: root.0, root: root.1,
@@ -2673,18 +2677,25 @@ impl FlushRead<'_> {
         Ok(self.database.require_live_seat().ok().map(|_| root.with_upload_expires(expires)))
     }
 
-    /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
-    async fn rerun_erasures(&self) {
+    /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop. `false`: one is not
+    /// armed, and the next root arms them again. A domain with no due reporter arms no erase job at all.
+    async fn rerun_erasures(&self) -> bool {
+        if self.database.options.due_reporter.is_none() { return true; }
         let chain = match self.database.durable_transactions().map(|transactions| transactions.head().meta.descent()) {
             Ok(descent) => self.database.chain_of(descent).await,
             Err(error) => Err(error),
         };
         match chain {
-            Ok(chain) => for issuer in chain {
-                self.database.erasure().arm_erasure(issuer).await;
-            },
-            Err(error) => tracing::warn!(code = %error.code, database = %self.database.options.database,
-                "The erase jobs of a root that dropped sketches could not be armed; their next timer runs them"),
+            Ok(chain) => {
+                let mut armed = true;
+                for issuer in chain { armed &= self.database.erasure().arm_erasure(issuer).await; }
+                armed
+            }
+            Err(error) => {
+                tracing::warn!(code = %error.code, database = %self.database.options.database,
+                    "The erase jobs of a root that dropped sketches could not be armed; the next root arms them");
+                false
+            }
         }
     }
 

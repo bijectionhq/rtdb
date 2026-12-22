@@ -406,7 +406,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
         }));
         let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
         let node_heads = Arc::new(NodeHeads::new(heads, seats, logs.clone(), Arc::clone(&monotonic), Arc::clone(&wall)));
-        let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
+        let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "node");
         Arc::new(LifecycleActs::new(
             Cell::new("cell"),
             pool.clone(),
@@ -499,7 +499,8 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let after = rtdb_cell_due::due::AfterErase::router_retirement(db.0, 1);
     let payload = serde_json::to_string(&after).unwrap();
     let follow_up = DueMarker::after_erase(from.clone(), db, &after);
-    timers.arm_named(&follow_up, "test", Some(&payload)).await.unwrap();
+    let due = [rtdb_cell_due::database_dues::DatabaseDue::named(follow_up.clone(), "test", payload.clone())];
+    assert_eq!(registers.arm_database_dues(&cell_name, None, &due).await.unwrap(), from);
     assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
     assert!(destination.adopt(db, Some(&orders), from.clone(), &authority).await.is_err());
     assert_eq!(to_db.head().await.unwrap().pool, from_db.db.pool);
@@ -740,7 +741,7 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
     let registers = DueStore::in_memory();
     let pool = Pool::new(cell.logs().observer_pool().scope.pool.name.as_str());
     let storage = cell.storage().reattached(|ports| {
-        ports.due_reporter = Some(CellDueReporter::new(registers.clone(), pool.clone(), "test"));
+        ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "test"));
         ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
         ports.census_fence_reader = Some(Arc::new(registers.control_records()));
     });
@@ -1063,7 +1064,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let log = pool_log.database(db.0);
 
     let storage = cell.storage().reattached(|ports| {
-        ports.due_reporter = Some(CellDueReporter::new(registers.clone(), pool.clone(), "test"));
+        ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "test"));
         ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
         ports.census_fence_reader = Some(Arc::new(registers.control_records()));
     });
@@ -1428,7 +1429,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     ).await.unwrap();
     assert_eq!(ended.len(), 2);
     log.compare_row_deadline_roots(head, next).await.unwrap();
-    let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "test");
+    let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "test");
     reporter.row_deadlines_ended(
         db.0, &[rtdb_cell_due::due::RowDeadlineDue::from(rearmed)], Box::pin(async { Ok(Some(std::collections::BTreeSet::new())) }),
     ).await.unwrap();

@@ -59,7 +59,7 @@ impl Timed {
         let registers = DueStore::in_memory();
         let pool = Pool::new(cell.logs().observer_pool().scope.pool.name.as_str());
         let storage = cell.storage().reattached(|ports| {
-            ports.due_reporter = Some(CellDueReporter::new(registers.clone(), pool.clone(), "node-1"));
+            ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "node-1"));
             ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         });

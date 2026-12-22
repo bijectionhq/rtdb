@@ -5,6 +5,8 @@ use rtdb_value::{coord::Lsn, id::TableRef};
 struct MockExecutor {
     head: Mutex<HeadFireState>,
     move_fenced: Mutex<bool>,
+    /// The pool that holds the head, where that is not the runner's.
+    elsewhere: Mutex<Option<Pool>>,
     row_fires: Mutex<Vec<Uuid>>,
     reseats: Mutex<Vec<Db>>,
     purposes: Mutex<Vec<Db>>,
@@ -21,6 +23,7 @@ impl Default for MockExecutor {
         Self {
             head: Mutex::new(HeadFireState::default()),
             move_fenced: Mutex::new(false),
+            elsewhere: Mutex::new(None),
             row_fires: Mutex::new(Vec::new()),
             reseats: Mutex::new(Vec::new()),
             purposes: Mutex::new(Vec::new()),
@@ -43,7 +46,7 @@ impl ShardOwnership for Owner {
 fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owner>) -> (DueStore, DueRunner) {
     let registers = DueStore::in_memory();
     let runner = DueRunner::new(DueRunnerParts {
-        pool: Pool::new("p"),
+        cell: Cell::new("cell"), pool: Pool::new("p"),
         node: NodeId::new("n"),
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::system::wall(),
@@ -65,8 +68,9 @@ impl Default for HeadFireState {
 
 #[async_trait]
 impl DueExecutor for MockExecutor {
-    async fn holds_due_for_move(&self, _db: Db) -> Result<bool> {
-        Ok(*self.move_fenced.lock())
+    async fn due_place(&self, _db: Db) -> Result<DuePlace> {
+        if let Some(pool) = self.elsewhere.lock().clone() { return Ok(DuePlace::Elsewhere(pool)); }
+        Ok(if *self.move_fenced.lock() { DuePlace::Held } else { DuePlace::Here })
     }
     async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
     async fn park_if_idle(&self, _db: Db) -> Result<()> { Ok(()) }
@@ -117,7 +121,7 @@ async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_
         table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
         event_id: Uuid::from_u128(80),
     };
-    row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
     let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
@@ -127,7 +131,7 @@ async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_
 
     let disposed = Db(Uuid::from_u128(81));
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, disposed);
-    timers.arm(&disposal, "n").await.unwrap();
+    timers.arm_in_pool(&disposal, "n", None).await.unwrap();
     let work = timers.due(&pool, &disposal.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == disposal).unwrap();
     runner.fire_work(&work, false).await.unwrap();
@@ -147,7 +151,7 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(90));
     let after = AfterErase::router_retirement(issuer.0, 0x2a);
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "n");
     reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
     reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
     let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
@@ -178,7 +182,7 @@ async fn frame_destruction_is_one_due_per_member_at_the_issuer() {
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(90));
     let after = |member| AfterErase::destroy_frames(issuer.0, 0x2a, Uuid::from_u128(member), Timestamp(25_001));
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "n");
     for member in [90, 91, 91] {
         reporter.arm_after_erase(issuer.0, after(member)).await.unwrap();
     }
@@ -196,7 +200,6 @@ async fn frame_destruction_is_one_due_per_member_at_the_issuer() {
 #[tokio::test]
 async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
     use crate::due::AfterErase;
-    use rtdb_store::register::Cell;
     use rtdb_value::timestamp::Timestamp;
 
     let exec = Arc::new(MockExecutor::default());
@@ -208,7 +211,7 @@ async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
     let reader = Db(Uuid::from_u128(91));
     registers.control_records().publish_unnamed_route(&cell, &reader_pool, reader).await.unwrap();
     let after = AfterErase::rewrite_condemned(issuer.0, 0x2a, reader.0, "cell".into(), Timestamp(25_001));
-    let reporter = CellDueReporter::new(registers.clone(), issuer_pool.clone(), "n");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), issuer_pool.clone(), "n");
     reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
     reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
 
@@ -244,12 +247,12 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
             role: "hold".into(), at_micros: 0, event_id: Uuid::from_u128(90 + u128::from(owner)),
         };
         let marker = DueMarker::of_row_deadline(pool.clone(), db, &base);
-        row_deadlines::arm(&registers, &pool, db, &base, "n").await.unwrap();
+        row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &base, "n").await.unwrap();
         let stale = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
         timers.clear(&marker).await.unwrap();
 
         let row = RowDeadlineTimer { target: DueTarget::Shard(owner), ..base };
-        row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+        row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
         assert_ne!(work, stale);
         runner.fire_work(&stale, false).await.unwrap();
@@ -273,7 +276,7 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
     ] {
         let marker = DueMarker::after_erase(pool.clone(), db, &AfterErase::router_retirement(db.0, position));
         let payload = serde_json::json!({ "position": position, "owed": owed, "owner": owner, "placed": placed, "database": db.0 });
-        timers.arm_named(&marker, "n", Some(&payload.to_string())).await.unwrap();
+        timers.arm_in_pool(&marker, "n", Some(&payload.to_string())).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap()
             .into_iter().find(|work| work.marker == marker).unwrap();
         assert_eq!(runner.fire_work(&work, false).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
@@ -300,7 +303,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     let payload = serde_json::json!({
         "position": 17, "owed": "PurgeLog", "owner": DueTarget::Shard(1), "placed": 7, "database": issuer.0,
     });
-    registers.timers().arm_named(&retired, "n", Some(&payload.to_string())).await.unwrap();
+    registers.timers().arm_in_pool(&retired, "n", Some(&payload.to_string())).await.unwrap();
 
     let row = RowDeadlineTimer {
         target: DueTarget::Unsharded,
@@ -311,7 +314,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     let bucket = retired.prefix();
     assert_eq!(bucket.as_str(), "0111");
     assert_eq!(home.prefix(), bucket);
-    row_deadlines::arm(&registers, &pool, issuer, &row, "n").await.unwrap();
+    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, issuer, &row, "n").await.unwrap();
 
     let restarted = DueStore::new(registers.directory().shared().objects().space().clone());
     let store = restarted.directory().shared().objects();
@@ -353,7 +356,7 @@ async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
     let old_owner = Arc::new(Owner(Mutex::new(true)));
     let (registers, old) = runner_with(exec.clone(), DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(), old_owner.clone());
     let new = DueRunner::new(DueRunnerParts {
-        pool: Pool::new("p"),
+        cell: Cell::new("cell"), pool: Pool::new("p"),
         node: NodeId::new("m"),
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::system::wall(),
@@ -364,7 +367,7 @@ async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
     });
     let db = Db(Uuid::from_u128(77));
     let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
-    registers.timers().arm(&marker, "n").await.unwrap();
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
 
     // The old owner claims the invitation and is mid-fire when ownership moves.
@@ -396,7 +399,7 @@ async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_cl
     let (registers, old) = runner(exec.clone());
     let db = Db(Uuid::from_u128(78));
     let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
-    registers.timers().arm(&marker, "n").await.unwrap();
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
 
     let gate = exec.gate.acquire().await.unwrap();
@@ -430,7 +433,7 @@ async fn a_runner_fires_only_the_shards_it_owns_and_reconciles_a_shard_when_it_a
     let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(), owner.clone());
     let runner = Arc::new(runner);
     let db = Db(Uuid::from_u128(79));
-    registers.timers().arm(&DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db), "elsewhere").await.unwrap();
+    registers.timers().arm_in_pool(&DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db), "elsewhere", None).await.unwrap();
 
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(Arc::clone(&runner).run(cancellation.clone()));
@@ -589,7 +592,7 @@ async fn saturated_writers_leave_maintenance_due_without_blocking_collection() {
     let db = Db(Uuid::from_u128(89));
     let _all = runner.wake_permits.acquire_many(runner.config.max_wake_concurrency as u32).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db);
-    timers.arm(&marker, "n").await.unwrap();
+    timers.arm_in_pool(&marker, "n", None).await.unwrap();
     let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
     tokio::time::timeout(runner.config.escalation_ceiling * 2, runner.fire_work(&work, false)).await.unwrap().unwrap();
     let page = timers.repair_page(&pool, &marker.prefix(), None, QueueScan::Acquire, &mut String::new()).await.unwrap();
@@ -608,7 +611,7 @@ async fn an_archived_erase_receipt_arms_the_existing_collection_chain() {
     let (registers, _) = runner(exec);
     let pool = Pool::new("p");
     let database = Db(Uuid::from_u128(90));
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "node");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "node");
     reporter.arm_erase_collection(database.0).await.unwrap();
     reporter.arm_erase_collection(database.0).await.unwrap();
     assert_eq!(
@@ -621,7 +624,7 @@ async fn an_archived_erase_receipt_arms_the_existing_collection_chain() {
 async fn a_restores_row_expiry_wakes_its_database_no_earlier_than_the_expiry() {
     let (registers, _) = runner(Arc::new(MockExecutor::default()));
     let (pool, database) = (Pool::new("p"), Db(Uuid::from_u128(91)));
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "node");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "node");
     reporter.arm_row_expiry(database.0, 10_001).await.unwrap();
     assert_eq!(
         registers.timers().markers_of(&pool, &database.to_string()).await.unwrap(),
@@ -636,7 +639,7 @@ async fn a_restores_due_stands_until_the_restore_is_settled() {
     let (registers, runner) = runner(exec.clone());
     let (pool, database) = (Pool::new("p"), Db(Uuid::from_u128(92)));
     let timers = registers.timers();
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "node");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "node");
     reporter.arm_restore(database.0, 0).await.unwrap();
     let armed = DueMarker::of_db(pool.clone(), 0, DueKind::Restore, database);
     assert_eq!(DueMarker::parse(&armed.key()).unwrap(), armed);
@@ -660,7 +663,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     let (registers, first) = runner(Arc::new(MockExecutor::default()));
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(97));
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "n");
     let timers = registers.timers();
     reporter.arm_erase_collection(issuer.0).await.unwrap();
     let collect = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, issuer);
@@ -677,7 +680,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     drop(reporter);
     let exec = Arc::new(MockExecutor::default());
     let restarted = DueRunner::new(DueRunnerParts {
-        pool: pool.clone(), node: NodeId::new("next"), registers: registers.clone(),
+        cell: Cell::new("cell"), pool: pool.clone(), node: NodeId::new("next"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: rtdb_effects::system::wall(),
         config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(), executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
     });
@@ -719,7 +722,7 @@ async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns(
     let (registers, _) = runner(Arc::new(MockExecutor::default()));
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(97));
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "n");
     let archive = AfterErase::review_archive(issuer.0, 8);
     reporter.arm_after_erase(issuer.0, archive.clone()).await.unwrap();
     let timers = registers.timers();
@@ -761,7 +764,7 @@ async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_
     let (registers, runner) = runner(exec.clone());
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(97));
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    let reporter = CellDueReporter::new(registers.clone(), Cell::new("cell"), pool.clone(), "n");
     let timers = registers.timers();
     let archive = AfterErase::review_archive(issuer.0, 8);
     let member = AfterErase::destroy_frames(issuer.0, 8, Uuid::from_u128(98), rtdb_value::timestamp::Timestamp(0));
@@ -856,7 +859,7 @@ async fn reconciling_row_deadlines_keeps_a_claimed_deadline_and_clears_only_one_
         table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
         event_id: Uuid::from_u128(93),
     };
-    row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
     let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
@@ -887,12 +890,12 @@ async fn a_review_does_not_clear_a_deadline_that_a_restore_armed_again_since() {
         event_id: Uuid::from_u128(95),
     };
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
-    row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     let review = timers.listed_row_deadlines(&pool, db).await.unwrap();
     let [listed] = review.as_slice() else { panic!("one timer is stored") };
 
     // The timer already stands, so this arm changes nothing but the register's write.
-    row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     assert!(!timers.clear_listed(listed).await.unwrap());
     row_deadlines::reconcile_timers(&registers, &pool, db, &review, &[], "n").await.unwrap();
     assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()], "an older reconciliation keeps it too");
@@ -901,7 +904,7 @@ async fn a_review_does_not_clear_a_deadline_that_a_restore_armed_again_since() {
     assert!(timers.clear_listed(&review[0]).await.unwrap());
     assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
     assert!(timers.clear_listed(&review[0]).await.unwrap(), "a repeat finds it gone");
-    row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     assert!(!timers.clear_listed(&review[0]).await.unwrap(), "a timer armed after the clear is another write");
 }
 
@@ -946,7 +949,7 @@ async fn a_pool_move_fence_keeps_the_source_due_queued_before_and_during_its_act
     let db = Db(Uuid::from_u128(95));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let timers = registers.timers();
-    timers.arm(&marker, "n").await.unwrap();
+    timers.arm_in_pool(&marker, "n", None).await.unwrap();
 
     *exec.move_fenced.lock() = true;
     let pending = fired_once(&registers, &runner, &marker).await;
@@ -989,7 +992,7 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
     let wanted = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref()) + 3_600_000;
     *exec.outcome.lock() = FireOutcome::Later { at: wanted };
     let mut marker = DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db);
-    registers.timers().arm(&marker, "n").await.unwrap();
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     for _ in 0..3 {
         marker = fired_once(&registers, &runner, &marker).await;
         assert_eq!(marker.at, wanted, "the act's requested time, not a back-off");
@@ -1029,13 +1032,13 @@ async fn a_due_that_fails_for_an_hour_without_a_success_counts_as_overdue() {
         let registers = DueStore::in_memory();
         let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(0)));
         let runner = DueRunner::new(DueRunnerParts {
-            pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
+            cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
             monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
             config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
             executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
         });
         let mut marker = DueMarker::of_db(Pool::new("p"), 0, kind, Db(Uuid::from_u128(98)));
-        registers.timers().arm(&marker, "n").await.unwrap();
+        registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
         let overdue = || runner.failures().totals()
             .find(|(name, phase, _)| (*name, *phase) == (kind.as_str(), "overdue")).unwrap().2;
         let mut steps: Vec<_> = (0..5).map(|n| (start + n, failed(), 0)).collect();
@@ -1069,14 +1072,14 @@ async fn an_unbound_database_that_cannot_end_tells_after_a_day_and_then_once_a_w
     let start = 10 * day;
     let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(start)));
     let runner = DueRunner::new(DueRunnerParts {
-        pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
+        cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
         config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
         executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
     });
     *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
     let mut marker = DueMarker::of_db(Pool::new("p"), start, DueKind::Unbound, Db(Uuid::from_u128(99)));
-    registers.timers().arm(&marker, "n").await.unwrap();
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     for _ in 0..5 {
         wall.0.store(marker.at, Ordering::SeqCst);
         marker = fired_once(&registers, &runner, &marker).await;
@@ -1103,7 +1106,7 @@ async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_r
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(96));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
-    registers.timers().arm(&marker, "n").await.unwrap();
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     let before = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     let rerouted = fired_once(&registers, &runner, &marker).await;
     assert_eq!(exec.disposals.lock().len(), 1);
@@ -1122,7 +1125,7 @@ async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_th
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(97));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
-    registers.timers().arm(&marker, "n").await.unwrap();
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
 
     let gate = exec.gate.acquire().await.unwrap();
@@ -1164,7 +1167,7 @@ async fn an_act_whose_claim_is_retired_while_it_runs_stops_and_settles_nothing()
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(98));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
-    registers.timers().arm(&marker, "n").await.unwrap();
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
 
     let _gate = exec.gate.acquire().await.unwrap();
@@ -1191,7 +1194,7 @@ async fn one_slow_claim_yields_the_shard_but_two_fill_both_slots() {
     let timers = registers.timers();
     let gate = exec.gate.acquire().await.unwrap();
     for due in (1..).map(marker).filter(|due| due.prefix() == shard).take(3) {
-        timers.arm(&due, "n").await.unwrap();
+        timers.arm_in_pool(&due, "n", None).await.unwrap();
     }
     let stop = CancellationToken::new();
     let (_review, receiver) = watch::channel(RangeRevisions::new());
@@ -1224,7 +1227,7 @@ async fn rank_churn_carries_one_stall_and_never_opens_a_third_slot() {
     let shard = first.prefix();
     let timers = registers.timers();
     let gate = exec.gate.acquire().await.unwrap();
-    timers.arm(&first, "n").await.unwrap();
+    timers.arm_in_pool(&first, "n", None).await.unwrap();
     let stop = CancellationToken::new();
     let task = tokio::spawn(Arc::new(runner).run(stop.clone()));
     let wait_for = |count| {
@@ -1239,14 +1242,14 @@ async fn rank_churn_carries_one_stall_and_never_opens_a_third_slot() {
     *owner.0.lock() = false;
     tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
     let healthy = (2..).map(|id| marker(id, DueKind::Maintenance)).find(|due| due.prefix() == shard).unwrap();
-    timers.arm(&healthy, "n").await.unwrap();
+    timers.arm_in_pool(&healthy, "n", None).await.unwrap();
     *owner.0.lock() = true;
     wait_for(2).await;
     assert_eq!(exec.purposes.lock()[1], healthy.db().unwrap());
 
     let blocked: Vec<_> = (2..).map(|id| marker(id, DueKind::Collect))
         .filter(|due| due.prefix() == shard).take(2).collect();
-    for due in &blocked { timers.arm(due, "n").await.unwrap(); }
+    for due in &blocked { timers.arm_in_pool(due, "n", None).await.unwrap(); }
     wait_for(3).await;
     for rank in [false, true, false, true] {
         *owner.0.lock() = rank;
@@ -1254,7 +1257,7 @@ async fn rank_churn_carries_one_stall_and_never_opens_a_third_slot() {
         assert_eq!(exec.purposes.lock().len(), 3);
     }
     let independent = (2..).map(|id| marker(id, DueKind::Maintenance)).find(|due| due.prefix() != shard).unwrap();
-    timers.arm(&independent, "n").await.unwrap();
+    timers.arm_in_pool(&independent, "n", None).await.unwrap();
     wait_for(4).await;
     assert_eq!(exec.purposes.lock()[3], independent.db().unwrap());
     stop.cancel();
@@ -1282,8 +1285,8 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
     let first = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(99)));
     let second = (100..).map(|id| DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(id))))
         .find(|other| other.prefix() == first.prefix()).unwrap();
-    registers.timers().arm(&first, "n").await.unwrap();
-    registers.timers().arm(&second, "n").await.unwrap();
+    registers.timers().arm_in_pool(&first, "n", None).await.unwrap();
+    registers.timers().arm_in_pool(&second, "n", None).await.unwrap();
 
     let gate = exec.gate.acquire().await.unwrap();
     let (_review_ranges, review_range) = watch::channel(RangeRevisions::new());
@@ -1352,7 +1355,7 @@ async fn staging_wait_retimes_only_its_child_and_rejects_a_swapped_attempt() {
     let swapped = marker(83, 93);
     for (item, payload) in [(&a, 91), (&b, 92), (&swapped, 91)] {
         let token = Uuid::from_u128(payload).simple().to_string();
-        timers.arm_named(item, "n", Some(&token)).await.unwrap();
+        timers.arm_in_pool(item, "n", Some(&token)).await.unwrap();
     }
     *exec.outcome.lock() = FireOutcome::NotYet;
     let pending = fired_once(&registers, &runner, &a).await;
@@ -1416,7 +1419,7 @@ async fn saturated_idle_roots_rotate_between_runners_and_reach_the_last_root() {
         let last = DueBucket::roots().pop().unwrap();
         let marker = (1..).map(|id| DueMarker::of_db(Pool::new("p"), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
             .find(|marker| marker.prefix() == last).unwrap();
-        store.timers().arm(&marker, "n").await.unwrap();
+        store.timers().arm_in_pool(&marker, "n", None).await.unwrap();
         observations.push((store, exec));
         tasks.spawn(Arc::new(runner).run(stop.clone()));
     }
@@ -1443,7 +1446,7 @@ async fn cancelled_director_drains_both_slots_before_another_run_can_enter() {
     for marker in (1..).map(|id| DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, Db(Uuid::from_u128(id))))
         .filter(|marker| marker.prefix() == first).take(3)
     {
-        store.timers().arm(&marker, "n").await.unwrap();
+        store.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     }
     let stop = CancellationToken::new();
     let task = tokio::spawn(Arc::clone(&runner).run(stop.clone()));
@@ -1531,7 +1534,7 @@ async fn abort_reaps_the_scanner_and_promoted_child_without_retiring_the_claim()
     let marker = (1..).map(|id| DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(id))))
         .find(|marker| marker.prefix() == first).unwrap();
     let _gate = exec.gate.acquire().await.unwrap();
-    store.timers().arm(&marker, "n").await.unwrap();
+    store.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     let task = tokio::spawn(Arc::clone(&runner).run(CancellationToken::new()));
     tokio::time::timeout(BUCKET_REVIEW_EVERY, async {
         while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(50)).await; }
@@ -1571,7 +1574,7 @@ async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance
             for (at, kind) in [(0, DueKind::Collect), (1, DueKind::Maintenance)] {
                 let marker = (1..).map(|id| DueMarker::of_db(pool.clone(), at, kind, Db(Uuid::from_u128(id))))
                     .find(|marker| marker.prefix() == root).unwrap();
-                store.timers().arm(&marker, "n").await.unwrap();
+                store.timers().arm_in_pool(&marker, "n", None).await.unwrap();
             }
         }
         let due = Arc::new(due);
@@ -1592,7 +1595,7 @@ async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance
     let first = DueBucket::roots().remove(0);
     let marker = (1..).map(|id| DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
         .find(|marker| marker.prefix() == first).unwrap();
-    store.timers().arm(&marker, "n").await.unwrap();
+    store.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     tasks.spawn(Arc::new(due).run(stop.clone()));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(target.purposes.lock().is_empty());
@@ -1631,7 +1634,7 @@ async fn parked_parent_survives_rank_loss_split_and_subscription_gap() {
     let marker = |kind| (1..).map(|id| DueMarker::of_db(pool.clone(), 0, kind, Db(Uuid::from_u128(id))))
         .find(|marker| marker.prefix() == parent).unwrap();
     let timers = store.timers();
-    timers.arm(&marker(DueKind::Collect), "n").await.unwrap();
+    timers.arm_in_pool(&marker(DueKind::Collect), "n", None).await.unwrap();
     let stop = CancellationToken::new();
     let task = tokio::spawn(due.clone().run(stop.clone()));
     tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
@@ -1643,7 +1646,7 @@ async fn parked_parent_survives_rank_loss_split_and_subscription_gap() {
     assert_eq!(due.capacity.available_permits(), 1);
     assert!(timers.split(&pool, &parent).await.unwrap());
     let healthy = marker(DueKind::Maintenance);
-    timers.arm(&healthy, "n").await.unwrap();
+    timers.arm_in_pool(&healthy, "n", None).await.unwrap();
     *owner.0.lock() = true;
     tokio::time::timeout(BUCKET_REVIEW_EVERY * 6, async {
         while exec.purposes.lock().len() < 2 { tokio::time::sleep(Duration::from_millis(50)).await; }
@@ -1705,7 +1708,7 @@ fn sixty_four_pending_first_summaries_yield_to_later_maintenance_before_any_read
         let first = DueBucket::roots().remove(0);
         let marker = (1..).map(|id| DueMarker::of_db(Pool::new("p"), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
             .find(|marker| marker.prefix() == first).unwrap();
-        healthy.timers().arm(&marker, "n").await.unwrap();
+        healthy.timers().arm_in_pool(&marker, "n", None).await.unwrap();
         tasks.spawn(Arc::new(due).run(stop.clone()));
         tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
             while target.purposes.lock().is_empty() {
@@ -1734,7 +1737,7 @@ async fn losing_a_promoted_maintenance_claim_cannot_recall_an_escaped_send() {
     let marker = (1..).map(|id| DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
         .find(|marker| marker.prefix() == first).unwrap();
     let timers = store.timers();
-    timers.arm(&marker, "n").await.unwrap();
+    timers.arm_in_pool(&marker, "n", None).await.unwrap();
     let stop = CancellationToken::new();
     let task = tokio::spawn(due.clone().run(stop.clone()));
     tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
@@ -1762,7 +1765,7 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
     let pool = Pool::new("p");
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(17)));
     let timers = store.timers();
-    timers.arm(&marker, "n").await.unwrap();
+    timers.arm_in_pool(&marker, "n", None).await.unwrap();
     let (_review, ranges) = watch::channel(RangeRevisions::new());
     let grant = BucketGrant { split: false, stop: CancellationToken::new() };
     let lease = Arc::new(WorkerLease {
@@ -1913,4 +1916,58 @@ async fn promotion_burst_during_initial_scan_is_retained_for_every_waiter() {
     for scan in &mut scans { assert!(futures::poll!(scan).is_pending()); }
     tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
     tokio::time::timeout(Duration::from_secs(1), futures::future::join_all(scans)).await.unwrap();
+}
+
+/// Control 11 of `RTDB.Erase.MovedCopies`: a process wrote the due here and stopped before it read the route again.
+#[tokio::test]
+async fn a_due_left_in_a_pool_without_its_database_goes_to_the_pool_that_holds_it() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let (cell, here, there) = (Cell::new("cell"), Pool::new("p"), Pool::new("there"));
+    let db = Db(Uuid::from_u128(1));
+    let timers = registers.timers();
+    registers.control_records().publish_unnamed_route(&cell, &there, db).await.unwrap();
+    let left = DueMarker::of_db(here.clone(), 20, DueKind::Erasure, db);
+    timers.arm_in_pool(&left, "stopped", None).await.unwrap();
+    let work = timers.due(&here, &left.prefix(), 20, 8).await.unwrap().into_iter().find(|work| work.marker == left).unwrap();
+
+    // While the move is not settled the due waits, and nothing of it is lost.
+    *exec.move_fenced.lock() = true;
+    runner.fire_work(&work, false).await.unwrap();
+    let [waiting] = timers.markers_of(&here, left.subject()).await.unwrap().try_into().unwrap();
+    assert!(timers.markers_of(&there, left.subject()).await.unwrap().is_empty());
+
+    *exec.elsewhere.lock() = Some(there.clone());
+    let work = timers.due(&here, &waiting.prefix(), Millis::MAX, 8).await.unwrap().into_iter()
+        .find(|work| work.marker == waiting).unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    assert!(timers.markers_of(&here, left.subject()).await.unwrap().is_empty());
+    assert_eq!(timers.markers_of(&there, left.subject()).await.unwrap(), [DueMarker::of_db(there, 20, DueKind::Erasure, db)]);
+    assert!(exec.purposes.lock().is_empty(), "the pool that does not hold the database runs nothing for it");
+}
+
+/// The route brought the database back while the due was handed over, so it stays.
+#[tokio::test]
+async fn a_due_whose_database_came_back_stays() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let (cell, here) = (Cell::new("cell"), Pool::new("p"));
+    let db = Db(Uuid::from_u128(1));
+    let timers = registers.timers();
+    registers.control_records().publish_unnamed_route(&cell, &here, db).await.unwrap();
+    let due = DueMarker::of_db(here.clone(), 20, DueKind::Collect, db);
+    timers.arm_in_pool(&due, "n", None).await.unwrap();
+    let work = timers.due(&here, &due.prefix(), 20, 8).await.unwrap().into_iter().find(|work| work.marker == due).unwrap();
+    *exec.elsewhere.lock() = Some(Pool::new("there"));
+    runner.fire_work(&work, false).await.unwrap();
+    assert_eq!(timers.markers_of(&here, due.subject()).await.unwrap().len(), 1);
+    assert!(exec.purposes.lock().is_empty());
+}
+
+#[test]
+fn the_head_decides_where_a_due_runs_and_the_route_must_follow_it() {
+    let (there, other) = (Pool::new("there"), Pool::new("other"));
+    assert_eq!(DuePlace::away(there.clone(), Some(&there)), DuePlace::Elsewhere(there.clone()));
+    assert_eq!(DuePlace::away(there.clone(), None), DuePlace::Elsewhere(there.clone()), "a database without a route is where its head is");
+    assert_eq!(DuePlace::away(there, Some(&other)), DuePlace::Held);
 }

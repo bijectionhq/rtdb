@@ -271,7 +271,8 @@ impl Seats {
             }
             if parked.owes_maintenance {
                 let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Maintenance, db);
-                self.registers.timers().arm(&marker, self.node.as_str()).await?;
+                let due = [rtdb_cell_due::database_dues::DatabaseDue::new(marker, self.node.as_str())];
+                self.registers.arm_database_dues(&self.cell, Some(&self.pool), &due).await?;
             }
             let successor = current.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
             self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;

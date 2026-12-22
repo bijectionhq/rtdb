@@ -6,7 +6,7 @@ use rtdb_cell_due::due_store::DueStore;
 use rtdb_fold_persisted::HeadExtension;
 use rtdb_history::{admission::SchemaInventory, frame_facts::FrameFacts};
 use rtdb_keys::StorageDomain;
-use rtdb_store::register::{NodeId, Pool};
+use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_unit_store::keyrings::LeaseClock;
 use rtdb_value::error::Result;
 use rtdb_writer::{OpenerInterpreters, PoolPorts};
@@ -32,10 +32,10 @@ impl Installation {
     }
 
     pub fn pool_ports(
-        &self, registers: &DueStore, pool: &Pool, node: &NodeId, domain: &StorageDomain,
+        &self, registers: &DueStore, cell: &Cell, pool: &Pool, node: &NodeId, domain: &StorageDomain,
         lease: Arc<dyn LeaseClock>,
     ) -> PoolPorts {
-        rtdb_cell::databases::pool_ports(registers, pool, node, domain, lease)
+        rtdb_cell::databases::pool_ports(registers, cell, pool, node, domain, lease)
     }
 
     pub fn interpreters(&self) -> OpenerInterpreters {

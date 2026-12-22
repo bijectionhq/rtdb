@@ -945,7 +945,7 @@ impl Cell {
                 objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(objects)),
             },
         ));
-        let mut ports = rtdb_host::database_runtime::install().pool_ports(&self.registers, pool, node, &domain, Arc::clone(keyrings.clock()));
+        let mut ports = rtdb_host::database_runtime::install().pool_ports(&self.registers, &rtdb_store::register::Cell::new(CELL), pool, node, &domain, Arc::clone(keyrings.clock()));
         ports.equivocations = Some(Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
             rtdb_cell::lifecycle::pool_heads::PoolHeads::new(
                 rtdb_store::register::Cell::new(CELL), pool.clone(), logs.of(pool).await?, Arc::clone(logs), self.registers.control_records(),
@@ -1373,7 +1373,7 @@ impl Node {
             let mut changed = false;
             for purpose in &matching {
                 match runner.fire_purpose(db, purpose).await? {
-                    FireOutcome::Done | FireOutcome::Superseded => {
+                    FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver => {
                         remaining.entries.retain(|entry| entry != purpose);
                         changed = true;
                     }

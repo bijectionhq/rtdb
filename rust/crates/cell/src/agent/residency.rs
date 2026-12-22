@@ -1080,7 +1080,8 @@ impl NodeServing {
         let now = rtdb_cell_records::timing::wall_millis(self.presence.wall.as_ref());
         let delay = i64::try_from(self.job_delay.as_millis()).unwrap_or(i64::MAX);
         let marker = DueMarker::of_db(self.seats.pool().clone(), now.saturating_add(delay), DueKind::Maintenance, db);
-        self.seats.registers().timers().arm(&marker, self.presence.node().as_str()).await?;
+        let due = [rtdb_cell_due::database_dues::DatabaseDue::new(marker, self.presence.node().as_str())];
+        self.seats.registers().arm_database_dues(self.seats.cell(), Some(self.seats.pool()), &due).await?;
         let mut holdings = self.residency.holdings.lock();
         if let Some((_, current)) = holdings.get_mut(&db_id).filter(|(seated, _)| {
             Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch() == seated_epoch

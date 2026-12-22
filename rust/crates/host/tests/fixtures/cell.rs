@@ -731,7 +731,7 @@ pub fn node(
         Arc::clone(effects.monotonic()),
         Arc::clone(effects.wall()),
     ));
-    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), name);
+    let reporter = CellDueReporter::new(registers.clone(), cell.clone(), pool.clone(), name);
     let acts = Arc::new(LifecycleActs::new(
         cell.clone(),
         pool.clone(),
@@ -752,7 +752,7 @@ pub fn node(
         Arc::clone(&acts),
     ));
     let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
-        cell,
+        cell: cell.clone(),
         pool: pool.clone(),
         acts: Arc::clone(&acts),
         registers: registers.clone(),
@@ -764,6 +764,7 @@ pub fn node(
         incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
     }));
     let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
+        cell,
         pool,
         node: node_id.clone(),
         monotonic: Arc::clone(effects.monotonic()),

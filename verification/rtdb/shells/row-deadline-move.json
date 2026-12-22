@@ -38,7 +38,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "source cleanup waits for the destination pool in the shared head": "if adopted\\.head\\.pool != destination\\.db\\.pool \\{ return Err\\(log_error\\(Refusal::Busy\\)\\); \\}[\\s\\S]*?fence\\.require_order\\(guard\\.source\\(\\), guard\\.destination\\(\\), guard\\.authority\\(\\)\\)\\?;[\\s\\S]*?self\\.registers\\.timers\\(\\)\\.retire_database_move\\(&selected, db\\)\\.await\\?;"
+        "source cleanup waits for the destination pool in the shared head": "if adopted\\.head\\.pool != destination\\.db\\.pool \\{ return Err\\(log_error\\(Refusal::Busy\\)\\); \\}[\\s\\S]*?fence\\.require_order\\(guard\\.source\\(\\), guard\\.destination\\(\\), guard\\.authority\\(\\)\\)\\?;[\\s\\S]*?row_deadlines::retire_move\\(\\s*&self\\.registers, &selected, &destination,"
       }
     },
     {

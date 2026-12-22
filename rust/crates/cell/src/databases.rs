@@ -54,11 +54,11 @@ pub fn writer_databases(
 ///   database of a descendant reads in place of listing the ledgers, held for `lease`'s key lease;
 /// - they honour the census read fence the control records serve.
 pub fn pool_ports(
-    registers: &DueStore, pool: &Pool, node: &rtdb_store::register::NodeId, domain: &StorageDomain,
+    registers: &DueStore, cell: &Cell, pool: &Pool, node: &rtdb_store::register::NodeId, domain: &StorageDomain,
     lease: Arc<dyn LeaseClock>,
 ) -> PoolPorts {
     PoolPorts {
-        due_reporter: Some(rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), node.as_str())),
+        due_reporter: Some(rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), cell.clone(), pool.clone(), node.as_str())),
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
         )),

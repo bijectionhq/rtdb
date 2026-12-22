@@ -212,7 +212,8 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     };
     let marker = DueMarker::of_row_deadline(Pool::new("pool"), db, &timer);
     let payload = serde_json::to_string(&timer).unwrap();
-    fixture.registers.timers().arm_named(&marker, "n", Some(&payload)).await.unwrap();
+    let due = [rtdb_cell_due::database_dues::DatabaseDue::named(marker.clone(), "n", payload)];
+    fixture.registers.arm_database_dues(&Cell::new("cell"), Some(&Pool::new("pool")), &due).await.unwrap();
     let mut slots = Slots::default();
     slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
     let memory = MemoryBudget::new(1 << 20);

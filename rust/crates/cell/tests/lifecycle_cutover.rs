@@ -1577,6 +1577,7 @@ fn due_harness_recording(
         incidents,
     }));
     let runner = Arc::new(rtdb_cell_due::due_runner::DueRunner::new(rtdb_cell_due::due_runner::DueRunnerParts {
+        cell: Cell::new("c1"),
         pool: Pool::new("p1"),
         node: rtdb_store::register::NodeId::new("n1"),
         monotonic: rtdb_effects::system::monotonic(),

@@ -16,11 +16,15 @@ the database again, and never because no head was found (`Unread`). The deadline
 stored by database, so a move copies no page.
 
 A stager can stop at any point before the database leaves its pool. The premise that remains is `dies`: one that is
-suspended until its pool was left, writes, and then stops before it looks again, leaves its last copy. Such a timer
-clears itself when it fires, and a reader forgets such a fired entry.
+suspended until its pool was left, writes, and then stops before it looks again, leaves its last copy. The same is true
+of a finisher, which writes in the destination and looks again after that (`retire_move`). Such a timer runs nothing where
+it is, because the database is elsewhere. When its time comes, the runner of that pool hands it over to the pool that
+holds the database (`Followed`). Until that time it stays, and with it the row key it carries: no review lists that pool.
+A reader forgets such a fired entry.
 
 The call that ends a move first empties the source, and takes the move off the head after that (`Generations`). It arms in
-the destination what it takes from the source, so a due that the source accepted late is kept (`Handover`). A listing
+the destination what it takes from the source, so a due that the source accepted late is kept (`Handover`). A caller in any
+pool arms a due where the route of its database names, and reads the route again after the write (`Followed`). A listing
 that is the last one waits for the last write of the writer that was fenced (`Settled`).
 -/
 
@@ -333,6 +337,158 @@ theorem Handover.a_retirement_that_only_removes_loses_a_due :
     (Handover.Moves.next (Handover.Moves.next (Handover.Moves.next (Handover.Moves.next Handover.Moves.start
       Handover.Step.stageIn) (Handover.Step.arm rfl)) Handover.Step.publish) (Handover.Step.retire rfl))
     (And.intro rfl (And.intro rfl rfl)))
+
+/-! ## Followed: a due that was reported as armed is where its database lives, or on its way there -/
+
+namespace Followed
+
+/-- `routed`: the pool is the one that the route names, and not the caller's own. `looksAgain`: the route is read again
+after the write, and must be the same (`DueStore::arm_database_dues`). `handsOver`: a runner that holds a due of a database
+that is elsewhere arms it there (`DueRunner::hand_over`). -/
+structure Rules where
+  routed : Bool
+  looksAgain : Bool
+  handsOver : Bool
+
+/-- One due of one database. `home` is the pool that the route names. `leaving` is the source of a published move until its
+queue is retired. `aim` is the pool that a caller chose, `changed` whether the route changed since, and `wrote` whether the
+caller has written. `armed` holds from the report to the caller until the due ran. -/
+structure State where
+  home : Nat
+  leaving : Option Nat
+  copies : Nat → Prop
+  aim : Option Nat
+  changed : Bool
+  wrote : Bool
+  armed : Bool
+
+inductive Step (r : Rules) : State → State → Prop where
+  | aims {s : State} (p : Nat) (to : r.routed = true → p = s.home) :
+      Step r s { s with aim := some p, changed := false, wrote := false }
+  | writes {s : State} (p : Nat) (aimed : s.aim = some p) :
+      Step r s { s with copies := fun q => q = p ∨ s.copies q, wrote := true }
+  | confirms {s : State} (p : Nat) (aimed : s.aim = some p) (wrote : s.wrote = true)
+      (same : r.looksAgain = true → s.changed = false) :
+      Step r s { s with aim := none, armed := true }
+  | dies {s : State} : Step r s { s with aim := none }
+  /-- The route names another pool from here on. -/
+  | moves {s : State} (to : Nat) (free : s.leaving = none) :
+      Step r s { s with home := to, leaving := some s.home, changed := true }
+  /-- The end of the move arms in the destination what it takes from the source (`Handover`). -/
+  | retires {s : State} (old : Nat) (left : s.leaving = some old) :
+      Step r s { s with
+        leaving := none
+        copies := fun q => (q = s.home ∧ (s.copies s.home ∨ s.copies old)) ∨ (q ≠ old ∧ s.copies q) }
+  | handsOver {s : State} (p : Nat) (allowed : r.handsOver = true) (away : p ≠ s.home) (held : s.copies p) :
+      Step r s { s with copies := fun q => q = s.home ∨ (q ≠ p ∧ s.copies q) }
+  /-- Only the pool that holds the database runs the due. What was written before has then been acted on. -/
+  | runs {s : State} (held : s.copies s.home) :
+      Step r s { s with copies := fun q => q ≠ s.home ∧ s.copies q, wrote := false, armed := false }
+
+inductive Run (r : Rules) : State → Prop where
+  | start (home : Nat) : Run r ⟨home, none, fun _ => False, none, false, false, false⟩
+  | next {before after : State} (rest : Run r before) (step : Step r before after) : Run r after
+
+def Kept (s : State) : Prop :=
+  (∀ p, s.aim = some p → s.changed = false → p = s.home ∧ (s.wrote = true → s.copies p)) ∧
+  (s.armed = true → s.copies s.home ∨ ∃ old, s.leaving = some old ∧ s.copies old)
+
+theorem every_state_is_kept {hands : Bool} {s : State} (run : Run ⟨true, true, hands⟩ s) : Kept s := by
+  induction run with
+  | start home =>
+      exact ⟨fun p aimed _ => absurd (show (none : Option Nat) = some p from aimed) (by simp),
+        fun armed => absurd (show false = true from armed) (by decide)⟩
+  | next _ step ih =>
+      obtain ⟨aims, armed⟩ := ih
+      cases step with
+      | aims p to =>
+          refine ⟨fun q aimed _ => ⟨?_, fun wrote => absurd (show false = true from wrote) (by decide)⟩, armed⟩
+          have same : p = q := Option.some.inj aimed
+          exact same.symm.trans (to rfl)
+      | writes p aimed =>
+          refine ⟨fun q again same => ⟨(aims q again same).1, fun _ => Or.inl (Option.some.inj (again.symm.trans aimed))⟩,
+            fun owed => ?_⟩
+          rcases armed owed with home | ⟨old, left, copy⟩
+          · exact Or.inl (Or.inr home)
+          · exact Or.inr ⟨old, left, Or.inr copy⟩
+      | confirms p aimed wrote same =>
+          refine ⟨fun q again _ => absurd (show (none : Option Nat) = some q from again) (by simp), fun _ => Or.inl ?_⟩
+          have found := aims p aimed (same rfl)
+          have copy : _ := found.2 wrote
+          rw [found.1] at copy
+          exact copy
+      | dies =>
+          exact ⟨fun q again _ => absurd (show (none : Option Nat) = some q from again) (by simp), armed⟩
+      | moves to free =>
+          refine ⟨fun q _ same => absurd (show true = false from same) (by decide), fun owed => ?_⟩
+          rcases armed owed with home | ⟨old, left, _⟩
+          · exact Or.inr ⟨_, rfl, home⟩
+          · rw [free] at left; cases left
+      | retires old left =>
+          refine ⟨fun q aimed same => ?_, fun owed => Or.inl (Or.inl ⟨rfl, ?_⟩)⟩
+          · have found := aims q aimed same
+            refine ⟨found.1, fun wrote => Or.inl ⟨found.1, Or.inl ?_⟩⟩
+            have copy : _ := found.2 wrote
+            rw [found.1] at copy
+            exact copy
+          · rcases armed owed with home | ⟨other, also, copy⟩
+            · exact Or.inl home
+            · rw [left] at also
+              have same : old = other := Option.some.inj also
+              rw [← same] at copy
+              exact Or.inr copy
+      | handsOver p _ _ _ =>
+          exact ⟨fun q aimed same => ⟨(aims q aimed same).1, fun _ => Or.inl (aims q aimed same).1⟩,
+            fun _ => Or.inl (Or.inl rfl)⟩
+      | runs _ =>
+          exact ⟨fun q aimed same => ⟨(aims q aimed same).1, fun wrote => absurd (show false = true from wrote) (by decide)⟩,
+            fun owed => absurd (show false = true from owed) (by decide)⟩
+
+/-- The law. A due that was reported as armed is in the pool that its database's route names, or in the source of a move
+that still carries it there. -/
+theorem an_armed_due_reaches_its_database {hands : Bool} {s : State} (run : Run ⟨true, true, hands⟩ s)
+    (armed : s.armed = true) : s.copies s.home ∨ ∃ old, s.leaving = some old ∧ s.copies old :=
+  (every_state_is_kept run).2 armed
+
+/-- A copy that a stopped caller left elsewhere was reported to nobody, and it does not wait there for ever either. -/
+theorem a_due_left_elsewhere_goes_home {routed looks : Bool} {s : State} {p : Nat} (away : p ≠ s.home) (held : s.copies p) :
+    ∃ t, Step ⟨routed, looks, true⟩ s t ∧ t.home = s.home ∧ t.copies t.home ∧ ¬ t.copies p :=
+  ⟨_, Step.handsOver p rfl away held, rfl, Or.inl rfl, fun copy => copy.elim away (fun other => other.1 rfl)⟩
+
+/-- Control 9. A fork arms the erase of its ancestor in its own pool. The caller hears that it is armed and forgets it, and
+no move will carry it. -/
+theorem an_arm_in_the_callers_pool_is_reported_and_never_runs :
+    ∃ s, Run ⟨false, true, false⟩ s ∧ s.armed = true ∧ s.leaving = none ∧ ¬ s.copies s.home := by
+  refine ⟨_, Run.next (Run.next (Run.next (Run.start 0) (Step.aims 1 (fun e => absurd e (by decide))))
+    (Step.writes 1 rfl)) (Step.confirms 1 rfl rfl (fun _ => rfl)), rfl, rfl, ?_⟩
+  show ¬ ((0 : Nat) = 1 ∨ False)
+  decide
+
+/-- Control 10. The database moves and its source is retired between the choice of the pool and the write. An arm that does
+not read the route again is reported, and its due stays in the source. -/
+theorem an_arm_that_does_not_look_again_is_reported_and_never_runs :
+    ∃ s, Run ⟨true, false, false⟩ s ∧ s.armed = true ∧ s.leaving = none ∧ ¬ s.copies s.home := by
+  refine ⟨_, Run.next (Run.next (Run.next (Run.next (Run.next (Run.start 0) (Step.aims 0 (fun _ => rfl)))
+    (Step.moves 1 rfl)) (Step.retires 0 rfl)) (Step.writes 0 rfl))
+    (Step.confirms 0 rfl rfl (fun e => absurd e (by decide))), rfl, rfl, ?_⟩
+  show ¬ ((1 : Nat) = 0 ∨ (((1 : Nat) = 1 ∧ (False ∨ False)) ∨ ((1 : Nat) ≠ 0 ∧ False)))
+  decide
+
+/-- Control 11. A due that is only held where its database is not stays there after every step, until a move brings the
+database back. A stager or a finisher that writes late and stops leaves such a due. -/
+theorem a_due_that_is_only_held_stays {routed looks : Bool} {s t : State} {p : Nat} (step : Step ⟨routed, looks, false⟩ s t)
+    (quiet : s.leaving = none) (away : p ≠ s.home) (held : s.copies p) : t.copies p := by
+  cases step with
+  | aims _ _ => exact held
+  | writes _ _ => exact Or.inr held
+  | confirms _ _ _ _ => exact held
+  | dies => exact held
+  | moves _ _ => exact held
+  | retires old left => rw [quiet] at left; cases left
+  | handsOver _ allowed _ _ => exact absurd (show false = true from allowed) (by decide)
+  | runs _ => exact ⟨away, held⟩
+
+end Followed
 
 /-! ## Settled: the last write of a writer that was fenced -/
 

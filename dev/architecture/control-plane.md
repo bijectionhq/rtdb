@@ -572,6 +572,15 @@ A finisher reads a source copy, checks that the head still selects the move, and
 The call that ends a move empties the source first, and only then takes the move off the head.
 The source accepts dues until the route names the destination, also after the destination read its queue, so that call arms in the destination each due that it finds before it removes it.
 No due that the source accepted is absent from both pools (`RTDB.Erase.MovedCopies.Handover.every_accepted_due_is_kept`).
+A finisher looks at its move once more after its last write, as a stager does.
+A due that follows its database is armed only through `DueStore::arm_database_dues`, by callers in any pool: a fork arms the erase of its ancestor, which can be in another pool.
+It writes the due in the pool that the database's route names, reads the route again, and reports the due as armed only when the route is the same.
+So a due that was reported as armed is in the pool that holds the database, or in the source of a move that still carries it there (`RTDB.Erase.MovedCopies.Followed.an_armed_due_reaches_its_database`).
+Each arm costs two reads of the route.
+A process that stops between its write and the second read can leave a due in a pool that does not hold the database.
+The runner of that pool hands it over when it is due: it arms the due where the head is, and removes its own copy after that (`DueRunner::hand_over`).
+Until then a row deadline left in this way keeps its row key in that pool, and no review of an erase finds it.
+A node may write only its own pool's queue on AWS, so an arm or a hand-over in another pool needs the grant or the relay that `rtdb-cell` owns. A refusal is an error: the caller still owes the due, and a hand-over backs off and is told.
 A timer that is armed again keeps its generation, so a removal by generation is safe because of that order.
 The whole index and the timers of a dropped or lost database go only after the last write of its fenced writer can have landed: the end of its leases, and then `REQUEST_IN_FLIGHT`.
 The row-deadline index belongs to the cell and the database, not to a pool, so a move copies and deletes no page.

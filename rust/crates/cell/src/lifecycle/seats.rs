@@ -269,7 +269,7 @@ impl Seats {
     }
 
     pub(super) async fn report_due(&self, db: Db, position: ReportPosition, set: &DueSet) -> Result<()> {
-        rtdb_cell_due::due_runner::CellDueReporter::new(self.registers.clone(), self.pool.clone(), self.node.as_str())
+        rtdb_cell_due::due_runner::CellDueReporter::new(self.registers.clone(), self.cell.clone(), self.pool.clone(), self.node.as_str())
             .report(db.0, position, set).await
     }
 
