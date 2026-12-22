@@ -29,6 +29,7 @@ import RTDB.Reclaim.CatalogAdmissionFloor
 import RTDB.Reclaim.HoldAdmission
 import RTDB.Reclaim.CheckpointReplayClosure
 import RTDB.Reclaim.CheckpointSourceHandoff
+import RTDB.Reclaim.CheckpointTrim
 import RTDB.Reclaim.Classify
 import RTDB.Reclaim.Concurrency
 import RTDB.Reclaim.Minimality

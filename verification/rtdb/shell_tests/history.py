@@ -69,6 +69,32 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, law, original, (mutant,))
 
+    def test_no_deletion_takes_what_a_reader_still_asks_for(self):
+        shell = "deletion-sites"
+        for law, original, mutant in (
+            ("a birth below the kept checkpoints is refused", "        if at < kept_from {\n", "        if false {\n"),
+            ("a birth reads the floor of the head whose checkpoints it takes",
+             "let kept_from = if lost { position } else {", "let kept_from = if true { position } else {"),
+            ("a flush trims the checkpoints at the lower of the floor and the newest registered root",
+             ".min(self.loss_start.unwrap_or(Version(0)));", ";"),
+            ("the start of a declared loss is the newest root that the register publishes",
+             "Ok(registered.then_some(newest.frontier))", "Ok(Some(newest.frontier))"),
+            ("a raise trims the checkpoints at the lower of the floor and the newest registered root",
+             ".position).min(loss_start);", ".position);"),
+            ("a review trims the checkpoints at the oldest kept root",
+             "index.trim_reaction_cuts_below(roots, kept.oldest)", "index.trim_reaction_cuts_below(roots, kept.erased)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        head = "    pub(super) async fn birth_deadline_roots(\n"
+        for law, call in (
+            ("an object is deleted by the listed modules", "store.retire_ungated(name)"),
+            ("a key is destroyed or punctured by the listed modules", "keys.destroy_generation(name)"),
+            ("a record is deleted by the listed modules", "self.store.delete(key)"),
+            ("a log segment is dropped by the listed modules", "log.drop_segment(id)"),
+            ("the deadline index is trimmed and swept by the listed modules", "index.delete_all(ended)"),
+        ):
+            self.check_forbidden_replacements(shell, law, head, (f"    fn unlisted() {{ {call}; }}\n" + head,))
+
     def test_copy_opening_mutants(self):
         for law, original, mutant in (
             ("COPY file reserves before refusing footer disagreement",

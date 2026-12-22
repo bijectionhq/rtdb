@@ -301,8 +301,10 @@ mod tests {
         assert!(source.pages.root(initial.slots).await.is_err());
         assert_eq!(source.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));
         let child = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(3)));
-        let at_floor = child.stage_fork_reactions(&source.inherited(trimmed, Version(5)).await.unwrap(), [2; 32]).await.unwrap();
+        let at_floor = child.stage_fork_reactions(&source.inherited(trimmed, Version(5), Version(5)).await.unwrap(), [2; 32]).await.unwrap();
         assert!(child.reaction_enrollment(at_floor, id).await.unwrap().is_some());
+        assert_eq!(source.inherited(trimmed, Version(3), Version(5)).await.unwrap_err().code, crate::errors::CUT_RETIRED,
+            "a trimmed checkpoint never reads as a database without reactions");
 
         let latest = source.trim_reaction_cuts_below(trimmed, Version(8)).await.unwrap();
         assert_eq!(source.reaction_cut_roots(latest).await.unwrap(), BTreeSet::from([retained[2]]));
@@ -334,8 +336,8 @@ mod tests {
         let roots = parent.stage_rows(roots, BTreeMap::from([(selected.clone(), later)])).await.unwrap();
         let roots = parent.record_reaction_cut(roots, Version(5)).await.unwrap();
         let birth = [2; 32];
-        let inherited = child.stage_fork_reactions(&parent.inherited(roots, Version(4)).await.unwrap(), birth).await.unwrap();
-        assert_eq!(child.stage_fork_reactions(&parent.inherited(roots, Version(2)).await.unwrap(), birth).await.unwrap(),
+        let inherited = child.stage_fork_reactions(&parent.inherited(roots, Version(4), Version(0)).await.unwrap(), birth).await.unwrap();
+        assert_eq!(child.stage_fork_reactions(&parent.inherited(roots, Version(2), Version(0)).await.unwrap(), birth).await.unwrap(),
             RowDeadlineRoots::default());
 
         let expected = capped_slot.fork_reaction(birth);

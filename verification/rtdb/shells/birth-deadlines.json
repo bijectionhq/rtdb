@@ -30,7 +30,7 @@
         "rust/crates/writer/src/image_export.rs"
       ],
       "require": {
-        "an image carries what the source's slots hold at its last record": "version = coordinates\\.version\\(lsn\\)\\?;[\\s\\S]*?let deadlines = self\\.export_deadlines\\(&log, &head, version\\)\\.await\\?;[\\s\\S]*?let slots = log\\.retained_deadline_slots\\(head\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?\\.inherited\\(rtdb_log::deadline::RowDeadlineRoots \\{ slots, fired: None \\}, at\\)\\.await\\?"
+        "an image carries what the source's slots hold at its last record": "version = coordinates\\.version\\(lsn\\)\\?;[\\s\\S]*?let deadlines = self\\.export_deadlines\\(&log, &head, version\\)\\.await\\?;[\\s\\S]*?let slots = log\\.retained_deadline_slots\\(head\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?let kept_from = Version\\(rtdb_log::restorable_floor::RestorableFloor::from_head\\(head\\)[\\s\\S]*?\\.inherited\\(rtdb_log::deadline::RowDeadlineRoots \\{ slots, fired: None \\}, at, kept_from\\)\\.await\\?"
       }
     },
     {

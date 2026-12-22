@@ -217,7 +217,8 @@ impl Seats {
         let observed = log.head().await.map_err(log_error)?;
         let slots = log.lost_deadline_slots(&observed, None).await.map_err(log_error)?;
         let inherited = rtdb_row_deadlines::RowDeadlineIndex::new(deadlines, &storage.settings().memory, log.db.cell.as_str(), lost)
-            .inherited(RowDeadlineRoots { slots, fired: None }, imported.birth_version()).await?;
+            // It never registered a root, so nothing was ever trimmed.
+            .inherited(RowDeadlineRoots { slots, fired: None }, imported.birth_version(), imported.birth_version()).await?;
         crate::lifecycle::birth_deadlines::stage_imported(storage, self.cell.as_str(), successor, &imported, root, &inherited).await
     }
 

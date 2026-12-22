@@ -531,6 +531,7 @@ Fork and DiscardFork share a decoder for the reserved child, exact parent eviden
 Before the child seals its birth, discard checks the registered birth image against its head and opens the image's inherited version.
 An `EndedBeforeBirthSeal` fence certifies that the child's checked drop ended at the physical position of that registered birth image.
 A birth with one deadline source projects reaction checkpoints at the version selected in its registered fold.
+If the parent's restorable floor has passed that version meanwhile, the checkpoint can be trimmed and the birth is refused with `CUT_RETIRED`.
 The adapter admits one parent proof and checks the signed child birth before answering Fork.
 For an unplaced cut, Cell checks the Exact seal at the physical position obtained from the parent's version map.
 A retired certified parent cut is refused before fork dispatch.

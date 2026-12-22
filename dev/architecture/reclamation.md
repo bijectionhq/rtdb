@@ -213,6 +213,9 @@ A disposed database is under [Whole-log disposal](#whole-log-disposal).
 | The checkpoint of a head | A recovery that opens the head | A checkpoint has no object of its own. It names a root object by position and digest, so the rows of a root object decide it. | `rank_roots` |
 | The same root | A fork, a fork's birth, a registered root, a pending upload | Four holds, any one of which is enough | The same function, `independent_kept`, `fork_kept` |
 | A page, a file or a catalog object | Any reader that opens a kept root, a fork that shares the object, a pending upload | Reach from every kept root of every sharing database, and the claim of the upload. Unknown generations keep everything. | `removal_step` and `reach_step` (area `reclaim_kernel_step`), `Reclaim.Safety.reach_disjoint_granted`, `Reclaim.SharedReach` |
+| A checkpoint of the reactions in the deadline index | A restore, a continuing fork, an exported image, the successor of a declared loss. A missing checkpoint reads as a database without reactions, so no reader sees the loss. | A trim keeps the newest checkpoint at or below its bar and all later ones. The bar is the lower of the floor and the newest registered root, or the oldest kept root. A birth below the floor is refused. | `trim_reaction_cuts_below`, `RowDeadlineIndex::inherited`, `Reclaim.CheckpointTrim.every_reader_finds_its_checkpoint` |
+| A page of the deadline index | The head's roots, the slots that a dropped head keeps, every checkpoint they hold, a publication in progress | A listing before the head is read, reach from all of them, and a move of the head after the listing | `delete_unreached`, `Erase.DeadlineSweep` |
+| A row version that a rewrite leaves out | A read, a pin, a scoped hold or a restore at or above the read floor | The horizon of the rewrite is the lowest of the read floor, the holds, the pins and the pinned reads. It is judged at the publication and again at the replay. The read floor never falls, and a restore below it is refused. | `compaction_horizon`, `Erase.{DroppedRows,UndoneRows}` |
 
 What each row rests on, in the order of the table. A contract is Verus on the function that decides. In every row, that the caller hands that function the true lists is read in the source.
 
@@ -222,6 +225,7 @@ What each row rests on, in the order of the table. A contract is Verus on the fu
   * A restore point, a pin or a hold: the floor never passes a hold.
   * A page, a file or a catalog object: a whole walk returned every name of its root, and both `reach` and `reader_of`, the paged walk of a lineage too large for it, settle only by `reading_order::onward`. That a walk names every birth whose catalog shares the file is read.
 * **Read, one row:** a pack of the archive. `whole_prefix` and `answering` have contracts. `evidence_bound`, which joins them to the packs and their last times, has none.
+* **Lean on a model, three rows:** the checkpoint, the page of the deadline index and the row version. That the code has the steps of the model is read, with the shells `deletion-sites` and `deadline-copies`.
 * **Nothing:** no row.
 
 `System.KeptImage.a_presented_image_stays` joins the rows for roots and files over a whole run: if each deletion carries what this section says, a published root with all its files answers for a presented image at every later instant.
@@ -254,6 +258,32 @@ It deletes keys whose segments it cannot place, so one of them can belong to an 
 The sweep now also takes an `AccountedHistory`: packs hold every record from the start of the log through the barrier, or collection let them go. If the archive misses one, the sweep and all later drops of that log wait, and the writer reports it.
 
 One thing is still read from the source and not proved: the pack at a position comes from the segment that was installed there.
+
+### Every place that deletes
+
+The shell `deletion-sites` holds this list as text. A module outside it that deletes an object, a key, a record or a log segment, or trims the deadline index, fails the gate. Whoever adds a place adds it here with what keeps the thing for its readers.
+Paths are relative to `rust/crates/`.
+
+| Place | What it deletes | Why nobody needs it |
+| --- | --- | --- |
+| `erasure/src/passes/collection.rs` and `collection/root_objects.rs` | Objects of a live, dropped or lost database, and their keys | The table above, with an `Unneeded` for each name |
+| `erasure/src/passes/erasure/swap.rs` | Uploads of an erase that no swap installed, by their key | A claim of the same pass that no publication took |
+| `reclaim-ledger/src/collection/staged_payload.rs` | The payload of a commit that was not sent, or of a disposed database | The record has no accepted frame, or the tombstone stands |
+| `reclaim-ledger/src/held_answers.rs` | Kept answers | Their lease lapsed by the keepers' lower bound |
+| `reclaim-ledger/src/collection.rs`, `keeper_release.rs` | Claims, journals, hints, tombstones, the root register, keeper releases | A root or the deletion settled the claim, the stored ending precedes the register, every keeper answered |
+| `unit-store/src/publication.rs` | Claims of one pass | The log-tail claim of the landed publication holds the object |
+| `log/src/segment_log.rs`, `writer/src/pipeline/cut_evidence.rs` | Keys of single records and of a staged fork filter | A registered root covers the record and a pack holds it, or the filter was refused |
+| `writer/src/pipeline/{flush,fork,park,seat,writer}.rs`, `writer/ports.rs`, `cell/src/lifecycle/seats/parking.rs`, `log/src/database_scope.rs`, `database_scope/dead_keys.rs` | Log segments and their keys | `TrimBasis` and `KeptRecords`, or the end of the log |
+| `keys/src/database_keys.rs`, `family_head/recovery/buckets.rs`, `lineage/src/lineage_secrets.rs`, `lineage/hold_fence.rs` | The key series of a database, an expired recovery bucket, the secret and the fence of a family | The ended database gave up its last object, the bucket's time passed, the last member of the family is gone |
+| `lineage/src/lineage.rs` | Edges, birth references and index entries | The child ended, or a disposal receipt stands |
+| `writer/src/pipeline/{flush,writer/row_deadlines}.rs`, `cell-due/src/due_runner/row_deadlines.rs`, `row-deadlines/src/ended_copies.rs` | Checkpoints and pages of the deadline index | The two rows above, or an `UnreadHead` |
+| `cell-due/src/{due_queue,fired_dues}.rs` | Timers and fired entries | The delete names the write that was listed before the head was read, or the database is disposed |
+| `cell/src/disposal.rs`, `log/src/terminal_register.rs`, `cell-records/src/{records,fences}.rs` and `records/*.rs` | Control records of a database, a pool or a node | The drop is proven, or the delete names the write that was judged (`Erase.JudgedDelete`) |
+| `cell-records/src/records.rs` `retire_membership`, `records/routes.rs` `trim_route_journal` | Old membership changes and route pages | A published summary or floor names what stays, and a reader starts there |
+
+`blob`, `store`, `unit-store`, `keys` and `host/src/logkeeper_logs.rs` hold the primitives. They decide nothing.
+`erase-ledger/src/masking_mark.rs` and `fold-persisted/src/persisted/page_reader.rs` delete in tests only.
+Caches and in-memory indexes are not listed: a miss reads the store again.
 
 ### Collection and custody
 

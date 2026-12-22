@@ -1,0 +1,189 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/blob/src/spaces.rs",
+        "rust/crates/unit-store/src/retirement.rs",
+        "rust/crates/unit-store/src/memory.rs",
+        "rust/crates/erasure/src/passes/collection.rs",
+        "rust/crates/reclaim-ledger/src/held_answers.rs"
+      ],
+      "forbid": {
+        "an object is deleted by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:remove_immutable_tagged|remove_register_tagged|retire_ungated|retire_lease|retirement\\s*\\.\\s*(?:erase|delete_tagged|retire))\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/keys/src/database_keys.rs",
+        "rust/crates/keys/src/keyrings.rs",
+        "rust/crates/keys/src/memory.rs",
+        "rust/crates/keys/src/service.rs",
+        "rust/crates/keys/src/family_head/recovery/buckets.rs",
+        "rust/crates/unit-store/src/unit_store.rs",
+        "rust/crates/unit-store/src/record_payload.rs",
+        "rust/crates/log/src/segment_log.rs",
+        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs",
+        "rust/crates/erasure/src/passes/collection.rs",
+        "rust/crates/erasure/src/passes/erasure/swap.rs",
+        "rust/crates/writer/src/pipeline/cut_evidence.rs",
+        "rust/crates/writer/src/pipeline/flush.rs",
+        "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+      ],
+      "forbid": {
+        "a key is destroyed or punctured by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:destroy_generation|destroy_key|destroy_series(?:_in)?|destroy_last_member|puncture_(?:object|page|frame|row|accepted|segment_records|staged_filter))\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/blob/src/contract.rs",
+        "rust/crates/blob/src/faulty.rs",
+        "rust/crates/blob/src/probe.rs",
+        "rust/crates/blob/src/spaces.rs",
+        "rust/crates/blob/src/store.rs",
+        "rust/crates/store/src/register.rs",
+        "rust/crates/unit-store/src/passthrough.rs",
+        "rust/crates/unit-store/src/publication.rs",
+        "rust/crates/unit-store/src/unit_store.rs",
+        "rust/crates/row-deadlines/src/ended_copies.rs",
+        "rust/crates/cell-due/src/due_queue.rs",
+        "rust/crates/cell-due/src/fired_dues.rs",
+        "rust/crates/cell-records/src/cyclic_inventory.rs",
+        "rust/crates/cell-records/src/receipt_watermark.rs",
+        "rust/crates/cell-records/src/fences.rs",
+        "rust/crates/cell-records/src/records.rs",
+        "rust/crates/cell-records/src/records/control_members.rs",
+        "rust/crates/cell-records/src/records/domain_media.rs",
+        "rust/crates/cell-records/src/records/drop.rs",
+        "rust/crates/cell-records/src/records/fork.rs",
+        "rust/crates/cell-records/src/records/keeper_release.rs",
+        "rust/crates/cell-records/src/records/quarantine.rs",
+        "rust/crates/cell-records/src/records/routes.rs",
+        "rust/crates/cell/src/disposal.rs",
+        "rust/crates/erase-ledger/src/masking_mark.rs",
+        "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+        "rust/crates/host/src/logkeeper_logs.rs",
+        "rust/crates/lineage/src/lineage.rs",
+        "rust/crates/lineage/src/lineage/hold_fence.rs",
+        "rust/crates/lineage/src/lineage_secrets.rs",
+        "rust/crates/log/src/database_scope/dead_keys.rs",
+        "rust/crates/log/src/terminal_register.rs",
+        "rust/crates/reclaim-ledger/src/collection.rs",
+        "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",
+        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
+      ],
+      "forbid": {
+        "a record is deleted by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*delete_tagged\\(|\\b(?:store|objects|inner|\\w*keys|fences|space|\\w+\\(\\)|\\w+_index)\\s*\\.\\s*delete\\(|\\bdelete_missing_ok\\()"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/log/src/database_scope.rs",
+        "rust/crates/log/src/memory.rs",
+        "rust/crates/reclaim-ledger/src/collection.rs",
+        "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",
+        "rust/crates/cell/src/lifecycle/seats/parking.rs",
+        "rust/crates/writer/src/pipeline/cut_evidence.rs",
+        "rust/crates/writer/src/pipeline/flush.rs",
+        "rust/crates/writer/src/pipeline/fork.rs",
+        "rust/crates/writer/src/pipeline/park.rs",
+        "rust/crates/writer/src/pipeline/seat.rs",
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "forbid": {
+        "a log segment is dropped by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:drop_segment|drop_covered(?:_segments?)?|drop_journalled_segment|drop_parked_\\w+|drop_rolled_\\w+|drop_terminal_segment|drop_prepared_segments|retire_remaining_keys\\w*|retire_pre_barrier_keys|release_members)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
+        "rust/crates/writer/src/pipeline/flush.rs",
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "forbid": {
+        "the deadline index is trimmed and swept by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:trim_reaction_cuts_below|scrub_reaction_cuts|delete_unreached|delete_all)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/lib.rs"
+      ],
+      "require": {
+        "a birth below the kept checkpoints is refused": "pub async fn inherited\\(&self, roots: RowDeadlineRoots, at: Version, kept_from: Version\\) -> Result<InheritedDeadlines> \\{\\s*if at < kept_from \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "a birth reads the floor of the head whose checkpoints it takes": "let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;[\\s\\S]*?let kept_from = if lost \\{ position \\} else \\{ Version\\(RestorableFloor::from_head\\(&observed\\)\\.map_err\\(log_error\\)\\?\\.position\\) \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a flush trims the checkpoints at the lower of the floor and the newest registered root": "let retained = Version\\(floor\\.position\\.max\\(in_force\\.position\\)\\)\\.min\\(self\\.loss_start\\.unwrap_or\\(Version\\(0\\)\\)\\);[\\s\\S]*?index\\.trim_reaction_cuts_below\\(from, retained\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "the start of a declared loss is the newest root that the register publishes": "register\\.root_published\\(\\)\\.any\\(\\|root\\| root == \\(newest\\.through\\.0, newest\\.root\\)\\)\\);\\s*Ok\\(registered\\.then_some\\(newest\\.frontier\\)\\)",
+        "a raise trims the checkpoints at the lower of the floor and the newest registered root": "let Some\\(loss_start\\) = self\\.loss_start\\(\\)\\.await\\? else \\{ return Ok\\(observed\\); \\};[\\s\\S]*?\\.position\\)\\.min\\(loss_start\\);[\\s\\S]*?index\\.trim_reaction_cuts_below\\(roots, floor\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a review trims the checkpoints at the oldest kept root": "index\\.trim_reaction_cuts_below\\(roots, kept\\.oldest\\)\\.await\\?"
+      }
+    }
+  ]
+}

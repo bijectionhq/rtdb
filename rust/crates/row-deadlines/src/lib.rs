@@ -803,7 +803,13 @@ impl<'a> RowDeadlineIndex<'a> {
     }
 
     /// What a child that continues this database at `at` takes of the slots at `roots`, which stand at or above `at`.
-    pub async fn inherited(&self, roots: RowDeadlineRoots, at: Version) -> Result<InheritedDeadlines> {
+    ///
+    /// `kept_from` is the lowest version that `roots` still keep a reaction checkpoint for. Below it the checkpoint can be
+    /// trimmed, and then the slots look as if the database had no reaction at `at`, so the read is refused.
+    pub async fn inherited(&self, roots: RowDeadlineRoots, at: Version, kept_from: Version) -> Result<InheritedDeadlines> {
+        if at < kept_from {
+            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The database keeps no reaction checkpoint of this cut any more"));
+        }
         Ok(InheritedDeadlines {
             at,
             ended_through: self.birth(roots).await?.and_then(|birth| birth.ended_through),
@@ -1520,7 +1526,7 @@ mod tests {
 
     /// What `parent` holds at `roots`, as a child in another Cell reads it from an image.
     async fn carried(parent: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, at: Version) -> InheritedDeadlines {
-        let inherited = parent.inherited(roots, at).await.unwrap();
+        let inherited = parent.inherited(roots, at, at).await.unwrap();
         let decoded = InheritedDeadlines::decode(&inherited.encode().unwrap()).unwrap();
         assert_eq!(decoded, inherited);
         decoded
@@ -1587,7 +1593,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let parent = RowDeadlineIndex::new(&objects, &memory, "cell", PARENT);
         let child = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);
-        assert_eq!(parent.inherited(RowDeadlineRoots::default(), BORN.at).await.unwrap(), InheritedDeadlines::none(BORN.at));
+        assert_eq!(parent.inherited(RowDeadlineRoots::default(), BORN.at, Version(0)).await.unwrap(), InheritedDeadlines::none(BORN.at));
         let elsewhere = InheritedDeadlines::none(Version(BORN.at.0 + 1));
         assert!(child.stage_continued_birth(&elsewhere, folded(&[(b"armed", 1, 2)]), BORN).await.is_err(),
             "slots taken at another version are not the child's");

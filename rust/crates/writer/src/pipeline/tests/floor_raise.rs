@@ -735,3 +735,40 @@ async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_f
     assert_eq!(held_floor().await, in_force, "no answer below the floor in force is served again");
     assert_eq!(successor.raise_floor(requested).await.unwrap().floor.position, in_force);
 }
+
+#[tokio::test]
+async fn a_floor_above_the_newest_registered_root_keeps_the_checkpoint_that_a_loss_would_read() {
+    use rtdb_log::deadline::RowDeadlineRoots;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::Db;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let rooted = receipts[3].basis.version();
+    cell.at(5_000_000);
+    let tail = writer.apply_transaction(&put(5, 5, "above every root")).await.unwrap();
+    assert_eq!(writer.loss_start().await.unwrap(), Some(rooted), "a commit without a root moves no start");
+
+    let log = cell.logs.observer(DATABASE);
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&writer.options.memory);
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
+    let (older, newer) = (receipts[0].basis.version(), tail.basis.version());
+    let mut roots = RowDeadlineRoots::default();
+    for at in [older, newer] {
+        roots = index.record_reaction_cut(roots, at).await.unwrap();
+    }
+    log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
+    let floor = RestorableFloor { position: newer.0, time_micros: Some(tail.system_time.0) };
+    let at = writer.state().floor_lsn(newer).unwrap();
+    let raised = log.compare_hot_retention(log.observe_head().await.unwrap(), floor, at, None).await.unwrap();
+
+    let head = writer.trim_row_deadline_history(&log, raised).await.unwrap();
+    let kept = log.read_annex(&head).await.unwrap().row_deadlines;
+    assert_eq!(index.reaction_cut(kept, rooted).await.unwrap().unwrap().0, older);
+    // Control: a trim at the floor alone leaves the successor of a loss no reaction.
+    let past = index.trim_reaction_cuts_below(kept, newer).await.unwrap();
+    assert!(index.reaction_cut(past, rooted).await.unwrap().is_none());
+}

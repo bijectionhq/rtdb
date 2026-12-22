@@ -391,15 +391,31 @@ pub(super) struct OwnerReactions {
 }
 
 impl WriterCore {
+    /// The version of the newest root the register publishes, or `None` while the newest root is not registered and
+    /// in a pool that keeps no deadlines.
+    ///
+    /// The successor of a declared loss starts there and takes the reactions of that version. The restorable floor can stand
+    /// above it, since a floor follows the head, so a trim of the reaction checkpoints stops at the lower of the two.
+    pub(in crate::pipeline) async fn loss_start(&self) -> Result<Option<Version>> {
+        if self.options().row_deadline_store.is_none() { return Ok(None); }
+        let Some(newest) = self.require_prefix()?.newest_root().map(|root| root.root_publish.clone()) else { return Ok(None) };
+        let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
+            .read_root_register(self.options().database).await?;
+        let registered = register.is_some_and(|register|
+            register.root_published().any(|root| root == (newest.through.0, newest.root)));
+        Ok(registered.then_some(newest.frontier))
+    }
+
     pub(in crate::pipeline) async fn trim_row_deadline_history(
         &self, log: &DatabaseLog, mut observed: Versioned<Head>,
     ) -> Result<Versioned<Head>> {
         use rtdb_log::restorable_floor::RestorableFloor;
 
         let Some(objects) = &self.options().row_deadline_store else { return Ok(observed); };
+        let Some(loss_start) = self.loss_start().await? else { return Ok(observed); };
         let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         for _ in 0..8 {
-            let floor = Version(RestorableFloor::from_head(&observed).map_err(rtdb_log::log_error)?.position);
+            let floor = Version(RestorableFloor::from_head(&observed).map_err(rtdb_log::log_error)?.position).min(loss_start);
             if floor == Version(0) || matches!(observed.value, Head::End { .. }) { return Ok(observed); }
             let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
             if annex.has_pending_row_deadline_append() { return Ok(observed); }

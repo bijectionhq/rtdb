@@ -147,16 +147,18 @@ impl DatabaseOpener {
     }
 
     /// What `log`'s slots at the observed `head` hold for a replacement born at `at`. The head was observed at or after
-    /// the cut, and its slots keep the reaction checkpoint of every version a restore can select.
+    /// the cut, and its slots keep the reaction checkpoint of every version a restore can select. A cut below the floor of
+    /// that head is refused, and the next export takes a newer one.
     async fn export_deadlines(&self, log: &DatabaseLog, head: &Versioned<Head>, at: Version) -> Result<Zeroizing<Vec<u8>>> {
         use rtdb_row_deadlines::{InheritedDeadlines, RowDeadlineIndex};
         use rtdb_store::register::Db;
 
         let slots = log.retained_deadline_slots(head).await.map_err(rtdb_log::log_error)?;
+        let kept_from = Version(rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position);
         let inherited = match self.row_deadline_store() {
             Some(objects) => {
                 RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))
-                    .inherited(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, at).await?
+                    .inherited(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, at, kept_from).await?
             }
             None if slots.is_none() => InheritedDeadlines::none(at),
             None => return Err(Anomaly::from_code(

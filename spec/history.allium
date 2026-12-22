@@ -1339,7 +1339,8 @@ rule RaiseFloor {
     -- The writer clamps the requested cut to the lowest held cut (RaisedFloor clamping rule) before it logs the record; the fold refuses a raise that does not lie above the one before it.
     -- History compares the opened cut's recorded data time to the time floor, and its version independently to the raised version floor.
     -- Equality is admitted on both lines.
-    -- Floor advancement keeps the newest reaction checkpoint at or below the in-force floor and every later checkpoint.
+    -- Floor advancement keeps the newest reaction checkpoint at or below the trim bar and every later checkpoint. The bar is the lower of the in-force floor and the newest root that the root register publishes, since the successor of a declared loss starts at that root and the floor can stand above it. While the newest root is not registered nothing is trimmed (RTDB.Reclaim.CheckpointTrim.every_reader_finds_its_checkpoint).
+    -- A continuing fork and an exported image read the checkpoint after their cut was admitted, and the parent may have trimmed since. Below the floor of the head that they then read, the read is refused as a retired cut and never answers that there is no reaction.
     -- Superseded checkpoints are dropped from the open deadline root, so a pool transfer follows only the retained checkpoints.
     -- Lineage-mask evidence follows arming identity because an old arming may still be selected at or above the floor.
     -- The asked time of a fork remains its effective cap and does not qualify the selected cut for retention.

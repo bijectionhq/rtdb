@@ -2123,6 +2123,7 @@ rule AttachPublishesAReservedFork {
     -- A child that continues the database, as a loss successor does, owns each row deadline live at the inherited cut, armed at its instant under an event of the child.
     -- A deadline that had fired and was not handled at the cut is live, so it fires again in the child. One handled, moved, cancelled or removed with its row by the cut is not inherited.
     -- A continuing child opens only the last parent reaction checkpoint through the inherited version folded from the registered birth.
+    -- If the parent's floor passed that version before the child has a head, the birth is refused as a retired cut.
     -- The child projection checks that each inherited slot contains only the reaction purpose and its target is empty.
     -- The slots and child origin precede the single reaction checkpoint in the Cold birth.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
