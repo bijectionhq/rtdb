@@ -1201,6 +1201,8 @@ class WriterShellTests(ShellCase):
              "matches!(failed, AppendFailed::Definite { .. })", "matches!(failed, _)"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "wall_ahead.is_some() || !*resent && !stage.is_stopped()", "wall_ahead.is_some() || !stage.is_stopped()"),
+            ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
+             "if definite && !refused && (", "if definite && ("),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
              "AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(error)) => interrupted(super::super::segment_log_error(error)),",
              "AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(_)) => withdrawn(),"),

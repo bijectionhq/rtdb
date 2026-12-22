@@ -2063,3 +2063,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `(k18 c).facts`, `decide` on keeper times).
 - feat(adapter-api): an Exact applied reply opens its signed decision and `ReplyVerifier::applied` checks every stated part. Unbuilt.
   Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-database -p rtdb-typed`, including `an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome`.
+
+
+  Owes the `group-commit` shell gate with its new mutant, which drops the `!refused` guard.
