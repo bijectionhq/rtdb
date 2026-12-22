@@ -112,7 +112,12 @@
     "proof::control::decode": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
     "proof::control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::control_octet": "verification/rtdb/dependencies/segment_collection/proof.rs"
+    "proof::control_octet": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::annex_step::successor": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::annex_step::birth": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::annex_step::exposes": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::deliveries::initial": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::deliveries::replacement": "verification/rtdb/dependencies/segment_collection/deliveries.rs"
   },
   "controls": {
     "strict": {
@@ -508,18 +513,18 @@
       ]
     },
     "annex_jump": {
-      "defect": "Accept a skipped or older version on a direct write.",
+      "defect": "Accept a skipped or older version on a direct write or seal.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "&& current.0.checked_add(1) == Some(next.0)",
-          "replace": "&& current.0 != next.0"
+          "find": "current.checked_add(1) == Some(next)",
+          "replace": "current != next"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "function": "accepts",
+          "function": "successor",
           "category": "postcondition not satisfied"
         }
       ]
@@ -546,8 +551,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "        && next.1 == current.1\n        && current.0.checked_add(1)",
-          "replace": "        && current.0.checked_add(1)"
+          "find": "        && next.1 == current.1\n        && successor(current.0, next.0, ended)",
+          "replace": "        && successor(current.0, next.0, ended)"
         },
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
@@ -1079,6 +1084,101 @@
         {
           "file": "rust/crates/log/src/head_annex/control.rs",
           "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reopen_end": {
+      "defect": "Allow a seal to leave the terminal state.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "!ended && current.checked_add(1)",
+          "replace": "current.checked_add(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_end": {
+      "defect": "Expose a changed restore over an ended head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "    !ended && same_owner && current < next\n",
+          "replace": "    same_owner && current < next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "exposes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reuse_restore_version": {
+      "defect": "Permit restore exposure at an unchanged version in the gate and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "    !ended && same_owner && current < next\n",
+          "replace": "    !ended && same_owner && current <= next\n"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "(!ended && same_owner && current < next)",
+          "replace": "(!ended && same_owner && current <= next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "replacement",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "birth_shape": {
+      "defect": "Accept a hot or ended birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "    version == 1 && cold && length == 0\n",
+          "replace": "    version == 1 && length == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_opaque": {
+      "defect": "Open arbitrary annex data at birth by removing the empty input requirement from the gate and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "    version == 1 && cold && length == 0\n",
+          "replace": "    version == 1 && cold\n"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "(version == 1 && cold && length == 0)",
+          "replace": "(version == 1 && cold)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "initial",
           "category": "postcondition not satisfied"
         }
       ]

@@ -3692,6 +3692,8 @@ class ControlPlaneShellTests(ShellCase):
         matching = "cold rehome changes placement by CAS and keeps the image, feed key and annex"
         for law, original, replacement in (
             (matching, "if !head.db.same_database(&next.db) { return Err(malformed()); }", ""),
+            (matching, "if !annex_step::birth(next.version.0, matches!(&next.head, Head::Cold(_)), next.annex.len()) {",
+             "if false {"),
             (matching, "let Some(seal) = envelope else { return Err(RegisterError::Lost); };", ""),
             (matching, "if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }",
              "if envelope.is_some_and(|seal| head.version < seal.expected()) { return Err(RegisterError::Lost); }"),

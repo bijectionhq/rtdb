@@ -215,7 +215,11 @@ A [bounded control](../../rust/crates/log/src/head_annex/control.rs) uses one ki
 A direct update may carry standing data.
 A move, terminal or resume selection requires the corresponding prepared operation.
 An otherwise valid direct successor cannot reserve a move by copying a prepared digest.
-A birth starts with an empty collection section at floor zero.
+A birth proposes a Cold head at version one with an empty annex.
+Binding the birth roots keeps the collection section empty at floor zero.
+All seals and direct edits advance one version from an open head.
+Exposing a private restore may skip intermediate private versions, but the new head belongs to the same database and pool and its version increases strictly.
+A terminal head cannot be reopened.
 After a row deadline or control edit the register checks the final encoded annex.
 Seals, move and resume controls, and private restore exposure preserve the floor and both collection fields.
 A direct annex update may raise the floor while retaining the collected position, the pending claim and its signed deadline.

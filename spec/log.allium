@@ -367,7 +367,8 @@
 -- Invalid direct updates cannot become seals. Every seal presents its own envelope.
 -- A direct update can carry ordinary standing data only. It cannot select a move, a terminal decision or a resume.
 -- A seal's final bounded control must match its preparation. Each reserved kind excludes the other two.
--- Birth starts at floor zero with no released prefix or claim.
+-- Birth requires Cold at version one with an empty input annex. Added birth roots preserve floor zero and the empty collection section.
+-- Every seal advances exactly one version from the selected open head. An ended head cannot reopen.
 -- Seals, control-only writes and restore exposure carry the floor and both collection fields.
 -- Public control edits require the entire matched object to be public and every observed field to equal its decoding.
 -- The administrative reader selects the restore base for evidence. Neither the base nor the working view confers public write authority.

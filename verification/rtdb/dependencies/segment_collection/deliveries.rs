@@ -140,6 +140,63 @@ spec fn register(run: Run, n: int) -> Register
     }
 }
 
+/// Even after binding fork roots, a successful create projects to the
+/// initial register. No assumption about the incoming version, shape,
+/// annex length or final collection section is needed.
+fn initial(
+    version: u64, shape: head::HeadShape, length: usize, installed: History,
+    Ghost(run): Ghost<Run>,
+) -> (ok: bool)
+    ensures
+        ok == (version == 1 && shape is Cold && length == 0
+            && installed.floor == 0 && installed.collected == 0 && installed.held is None),
+        ok ==> version == register(run, 0).version && installed == section(register(run, 0)),
+        ok && shape == (head::HeadShape::Cold { through: run.through }) ==>
+            shape == register(run, 0).shape,
+{
+    annex_step::birth(version, matches!(shape, head::HeadShape::Cold { .. }), length)
+        && annex_step::sealed(None, installed)
+}
+
+/// Compare the two paths that can replace an open head. A seal takes
+/// the exact successor of its prepared version. A restore can expose
+/// multiple private steps at once in the same placement. Either one
+/// can occupy the corresponding carrying slot used by receipt_origin.
+fn replacement(
+    shape: head::HeadShape, current: u64, next: u64, expected: Option<u64>,
+    same_owner: bool, old: History, new: History, Ghost(run): Ghost<Run>, Ghost(i): Ghost<int>,
+) -> (ok: bool)
+    requires
+        0 <= i < run.slots.len(),
+        current == register(run, i).version,
+        shape == register(run, i).shape,
+        old == section(register(run, i)),
+        run.slots[i] matches Delivery::Carry { version, history, .. } && version == next && history == new,
+    ensures
+        ok == (!(shape is End) && old == new && match expected {
+            Some(base) => base == current && next == current + 1,
+            None => same_owner && current < next,
+        }),
+        ok ==> register(run, i + 1).version == next
+            && section(register(run, i + 1)) == old
+            && register(run, i) != register(run, i + 1),
+{
+    let ended = matches!(shape, head::HeadShape::End { .. });
+    let changes = match expected {
+        Some(base) => base == current && annex_step::successor(current, next, ended),
+        None => annex_step::exposes(current, next, ended, same_owner),
+    };
+    if !changes || !annex_step::sealed(Some(old), new) {
+        return false;
+    }
+    proof {
+        assert(!(shape is End));
+        assert(current < next);
+        assert(register(run, i + 1).version == next);
+    }
+    true
+}
+
 spec fn changed(run: Run, i: int) -> bool {
     register(run, i) != register(run, i + 1)
 }

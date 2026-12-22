@@ -7,6 +7,31 @@ use crate::WitnessedDeadline;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Logkeeper proposes an empty annex for every cold birth. The
+/// adapter can subsequently bind birth evidence and deadline roots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (version == 1 && cold && length == 0),
+))]
+pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {
+    version == 1 && cold && length == 0
+}
+
+/// A single seal or direct edit always takes the next version of an
+/// open head. An intervening private restore can expose several seals.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!ended && next == current + 1),
+))]
+pub(super) fn successor(current: u64, next: u64, ended: bool) -> bool {
+    !ended && current.checked_add(1) == Some(next)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!ended && same_owner && current < next),
+))]
+pub(super) fn exposes(current: u64, next: u64, ended: bool, same_owner: bool) -> bool {
+    !ended && same_owner && current < next
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (
         !ended && same_owner && same_feed && same_head
@@ -21,12 +46,11 @@ pub(super) fn accepts(
     same_feed: bool,
     same_head: bool,
 ) -> bool {
-    !ended
-        && same_owner
+    same_owner
         && same_feed
         && same_head
         && next.1 == current.1
-        && current.0.checked_add(1) == Some(next.0)
+        && successor(current.0, next.0, ended)
 }
 
 /// The protected fields of a decoded head. The enclosing decoder

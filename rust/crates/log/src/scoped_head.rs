@@ -849,7 +849,9 @@ impl ScopedHeadRegisters {
         let visible = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.base);
         let (next, _, _, published, _) = decode(visible).ok_or_else(malformed)?;
         if raw != published {
-            if next.db != head.db || next.version <= head.version {
+            if !annex_step::exposes(
+                head.version.0, next.version.0, matches!(&head.head, Head::End { .. }), next.db == head.db,
+            ) {
                 return Err(malformed());
             }
             Self::carried_annex(Some(&head.annex), &next.annex)?;
@@ -1750,16 +1752,16 @@ impl ScopedHeadRegisters {
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
-            if condition == Condition::Absent && next.version != HeadVersion(1) { return Err(malformed()); }
             if condition == Condition::Absent {
+                if !annex_step::birth(next.version.0, matches!(&next.head, Head::Cold(_)), next.annex.len()) {
+                    return Err(malformed());
+                }
                 self.provision_annex(&next.db).await?;
             }
             let envelope = match write {
                 HeadWrite::Direct => None,
                 HeadWrite::Seal(envelope) => {
-                    if key != head_key(envelope.db()) || envelope.expected().0.checked_add(1) != Some(next.version.0)
-                        || !matches!(&condition, Condition::Matches(_))
-                    {
+                    if key != head_key(envelope.db()) || !matches!(&condition, Condition::Matches(_)) {
                         return Err(RegisterError::Lost);
                     }
                     Some(envelope)
@@ -1780,6 +1782,11 @@ impl ScopedHeadRegisters {
                 let (head, epoch, cut, _, last_seal) = visible(bytes, turn.as_ref())?;
                 if !head.db.same_database(&next.db) { return Err(malformed()); }
                 if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }
+                if envelope.is_some() && !annex_step::successor(
+                    head.version.0, next.version.0, matches!(&head.head, Head::End { .. }),
+                ) {
+                    return Err(RegisterError::Lost);
+                }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
             let source = self.source.get().map_or(CutSource::Untracked, |bound| bound.cut_source(&next.db));
@@ -1858,7 +1865,6 @@ impl ScopedHeadRegisters {
                     Some((before, epoch, _, _)),
                     Head::Hot { writer, genesis: next_genesis, .. },
                 ) if before.db == next.db
-                    && before.version.0.checked_add(1) == Some(next.version.0)
                     && matches!(
                         &before.head,
                         Head::Hot { segment: from, writer: previous, genesis: prior_genesis }
@@ -1877,8 +1883,6 @@ impl ScopedHeadRegisters {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 if prior.as_deref().is_some_and(|bytes| bytes.starts_with(RESTORE_TAG))
                     || current.db != next.db
-                    || current.version.0.checked_add(1) != Some(next.version.0)
-                    || matches!(&current.head, Head::End { .. })
                     || (matches!(&next.head, Head::End { cause: EndCause::Lost { .. }, .. })
                         && !matches!(&current.head, Head::Hot { .. }))
                 {
@@ -1956,9 +1960,7 @@ impl ScopedHeadRegisters {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 let (Head::Cold(_), Head::Hot { genesis, .. }) = (&current.head, &next.head)
                     else { return Err(resume_register_refusal()); };
-                if current.db != next.db || current.annex != next.annex
-                    || current.version.0.checked_add(1) != Some(next.version.0)
-                {
+                if current.db != next.db || current.annex != next.annex {
                     return Err(resume_register_refusal());
                 }
                 let wake = Next::Hot { checkpoint: None, last_allowed: None };
@@ -2318,6 +2320,9 @@ mod tests {
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let key = head_key(&db);
+        let nonempty = HeadAnnex { control: Bytes::from_static(b"premature"), ..HeadAnnex::default() }.encode().unwrap();
+        let forged = HeadRecord { annex: nonempty, ..current.clone() };
+        assert_eq!(registers.put_if(&key, forged.bytes().into(), Condition::Absent).await, Err(malformed()));
         let tag = registers.put_if(&key, current.bytes().into(), Condition::Absent).await.unwrap();
         let direct = |next: &HeadRecord| registers.put_if(&key, next.bytes().into(), Condition::Matches(tag.clone()));
         let next = HeadRecord { version: HeadVersion(2), ..current.clone() };
@@ -2678,10 +2683,15 @@ mod tests {
             &registers, &key, forged.bytes().into(), Condition::Matches(tag.clone()),
             &request.clone().with_annex(forged.annex.clone()),
         ).await, Err(malformed()));
-        assert_eq!(registers.read(&db, None).await.unwrap().head, current.into());
-        logkeeper::HeadRegister::put_for_seal(
+        assert_eq!(registers.read(&db, None).await.unwrap().head, current.clone().into());
+        let sealed = logkeeper::HeadRegister::put_for_seal(
             &registers, &key, end.bytes().into(), Condition::Matches(tag), &request.with_annex(annex.clone()),
         ).await.unwrap();
+        let reopened = HeadRecord { version: HeadVersion(4), ..current };
+        let request = SealEnvelope::new(&db, end.version, Next::Hot { checkpoint: None, last_allowed: None });
+        assert_eq!(logkeeper::HeadRegister::put_for_seal(
+            &registers, &key, reopened.bytes().into(), Condition::Matches(sealed), &request,
+        ).await, Err(RegisterError::Lost));
         let ended = registers.read(&db, None).await.unwrap();
         assert_eq!(ended.head, end.into());
         let selected = registers.read_control_record(&db, &annex, crate::head_annex::ControlKind::Terminal).await.unwrap();
