@@ -1068,7 +1068,7 @@ rust/crates/fold-persisted/src/head.rs	page_reach	verus	keep	r-w3-reclaim	Head a
 rust/crates/writer/src/pipeline/flush.rs	page_reach	verus	keep	r-w3-reclaim	Root cutting propagates pending sketch allocation failure	design	active
 rust/crates/fold-persisted/src/catalog/readback.rs	page_reach	verus	keep	r-w3-reclaim	Top and leaf address bounds, allocation, local high-water mark and delta selection	design	active
 rust/crates/writer/src/pipeline/fork.rs	page_reach	verus	keep	r-w3-reclaim	Projection caller uses the destination inventory before writing any file	design	active
-rust/crates/unit-store/src/retirement.rs	page_reach	verus	keep	r-w3-reclaim	Admission inventory streams permanent name reservations and rejects cyclic listings	design	active
+rust/crates/unit-store/src/retirement.rs	page_reach	verus	keep	r-w3-reclaim	Owned admission fold streams permanent name reservations and rejects cyclic listings	design	active
 rust/crates/unit-store/src/publication/claims.rs	page_reach	verus	keep	r-w3-reclaim	Canonical fixed-width erase claim position	design	active
 rust/crates/value/src/ordered_hex.rs	page_reach	verus	keep	r-w3-reclaim	Fixed-width physical key suffix parser for claims and catalog slots	design	active
 rust/crates/value/src/ordered_hex/fixed.rs	page_reach	verus	keep	r-w3-reclaim	Canonical sequence and byte encoding, injectivity and malformed component refusal	design	active

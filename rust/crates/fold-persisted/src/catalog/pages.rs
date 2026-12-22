@@ -486,17 +486,19 @@ impl BoundedCatalog {
     /// can still win after discovery, so immutable collisions remain fatal.
     pub async fn empty_projection(&self, destination: Arc<UnitStore>) -> Result<Self> {
         self.require_stationary()?;
-        let mut next = self.root.next_page;
+        let base = self.root.next_page;
         // A full source already covers every possible destination ordinal.
         // Once started, finish the listing and propagate even a late failure.
-        if super::readback::representable(next) {
+        let next = if super::readback::representable(base) {
             let directory = page_directory(self.database_id())?;
-            destination.visit_admission_names(&directory, |name| {
-                next = address::observe(directory.as_str().as_bytes(), name.as_str().as_bytes(), next);
-            }).await?;
-        } else if !super::readback::valid_count(next) {
+            destination.fold_admission_names(&directory, base, |cursor, name| {
+                address::observe(directory.as_str().as_bytes(), name.as_str().as_bytes(), cursor)
+            }).await?
+        } else if super::readback::valid_count(base) {
+            base
+        } else {
             return Err(super::decision::PageLimit.into());
-        }
+        };
         let mut empty = Self::empty(
             self.database_id(), self.schema.for_filtered_fork(), destination,
             self.store.names.clone(), Arc::clone(&self.cache),

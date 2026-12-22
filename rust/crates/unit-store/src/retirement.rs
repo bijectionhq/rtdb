@@ -256,11 +256,11 @@ impl UnitStore {
         })
     }
 
-    /// Visit permanent name reservations without materializing the inventory.
-    /// The caller must discard its partial fold on any listing error.
-    pub async fn visit_admission_names(
-        &self, directory: &ObjectKey, mut visit: impl FnMut(ObjectKey),
-    ) -> StorageResult<()> {
+    /// Return the fold only after explicit exhaustion of the inventory.
+    /// Keep the accumulator in this future so a failed listing drops it.
+    pub async fn fold_admission_names<T>(
+        &self, directory: &ObjectKey, mut state: T, step: impl Fn(T, ObjectKey) -> T,
+    ) -> StorageResult<T> {
         let root = ObjectKey::new("collection/object-admission")?;
         let prefix = admission_key(directory)?;
         let mut after = None;
@@ -274,19 +274,20 @@ impl UnitStore {
                 if !KeyFamily::of(&object)?.requires_close() {
                     return Err(Error::InvalidKey(row.key.to_string()));
                 }
-                visit(object);
+                state = step(state, object);
             }
             after = page.next;
-            if after.is_none() { return Ok(()); }
+            if after.is_none() { return Ok(state); }
         }
     }
 
     /// Keep discovery separate from observation so one unavailable register
     /// need not prevent independent closed names from being revisited.
     pub async fn admission_names(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
-        let mut names = Vec::new();
-        self.visit_admission_names(directory, |object| names.push(object)).await?;
-        Ok(names)
+        self.fold_admission_names(directory, Vec::new(), |mut names, object| {
+            names.push(object);
+            names
+        }).await
     }
 
     /// A failed read cannot be treated as removal because these rows are never deleted.

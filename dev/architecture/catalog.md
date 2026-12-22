@@ -141,7 +141,8 @@ The cursor advances on the raw bytes of each observed key without constructing a
 Every subsequent allocation in that space emits a name outside the listing, regardless of entry order or repetition.
 A stable, complete listing covers every previous attempt.
 A concurrent creator can still win after discovery, in which case conflicting bytes fail the immutable create.
-A failed inventory read aborts before the first projected file.
+The [admission fold](../../rust/crates/unit-store/src/retirement.rs) owns the provisional cursor until an explicit final page.
+A failed inventory read drops the cursor and aborts before the first projected file.
 Once a listing starts, recovery examines all n admission names and requests all p pages, even if it observes the last ordinal early.
 This preserves failures from the entire listing.
 The [adaptive scan bound](../../verification/rtdb/RTDB/Reclaim/CatalogInventory.lean) explains why an unobserved cell can change the cursor whenever the current count is below that cell's ceiling.
