@@ -1587,21 +1587,8 @@ pub struct AddResult {
     pub effective_delta: i64,
 }
 
-/// The store's identity of one erase, unique in its database: the batch position and the erase's operation ordinal.
-pub fn erasure_id(position: Version, ordinal: u32) -> [u8; 16] {
-    let mut id = [0u8; 16];
-    id[..8].copy_from_slice(&position.0.to_be_bytes());
-    id[8..12].copy_from_slice(&ordinal.to_be_bytes());
-    id
-}
-
-/// The batch position and operation ordinal an erasure id names.
-pub fn erasure_of(id: [u8; 16]) -> Option<(Version, u32)> {
-    if id[12..] != [0; 4] { return None; }
-    let position = u64::from_be_bytes(id[..8].try_into().expect("eight bytes"));
-    let ordinal = u32::from_be_bytes(id[8..12].try_into().expect("four bytes"));
-    (position > 0).then_some((Version(position), ordinal))
-}
+mod erasure;
+pub use erasure::{erasure_id, erasure_of};
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Recorded {

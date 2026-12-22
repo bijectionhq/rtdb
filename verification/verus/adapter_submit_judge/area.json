@@ -1,21 +1,21 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero.",
   "caller_sources": [
     "rust/crates/typed/src/judge.rs",
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/transact/decide/resolve.rs",
-    "rust/crates/tx/src/transact/decide/router.rs"
+    "rust/crates/tx/src/transact/decide/router.rs",
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
+    "rust/crates/adapter-server/src/protocol/decode/data.rs",
+    "rust/crates/adapter-api/src/typed/purge.rs"
   ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
-    "silent",
-    "--verify-module",
-    "production",
-    "--verify-module",
-    "laws"
+    "silent"
   ],
   "required_functions": {
     "proof::production::counter_expiry": "rust/crates/typed/src/judge/judge_step.rs",
@@ -57,9 +57,93 @@
     "proof::laws::a_basis_inside_the_window_is_retained": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_basis_older_than_the_window_retires": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_retired_basis_is_older_than_the_reported_floor": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::a_guard_reanchored_at_the_reported_floor_is_retained": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::a_guard_reanchored_at_the_reported_floor_is_retained": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::erasure::erasure_id": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::erasure_of": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::fields": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::canonical": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::laws::erasure_round_trip": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::erasure_identity": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::erasure_replay": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
+    "erasure_zero": {
+      "defect": "Accept an identifier at the initial position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "find": "position == 0 || id[12] != 0",
+          "replace": "id[12] != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "function": "erasure_of",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "function": "erasure_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "erasure_suffix": {
+      "defect": "Skip the final reserved byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "find": " || id[15] != 0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "function": "erasure_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "erasure_ordinal": {
+      "defect": "Read the low ordinal byte from the next coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "find": "| id[11] as u32;",
+          "replace": "| id[12] as u32;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "function": "erasure_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erasure_encoding": {
+      "defect": "Discard the high position byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "find": "p[0], p[1], p[2],",
+          "replace": "0, p[1], p[2],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "function": "erasure_id",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "shorten_live_counter": {
       "defect": "A shorter request expires an already live counter.",
       "mutate": [

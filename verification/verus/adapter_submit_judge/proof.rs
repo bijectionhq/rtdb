@@ -3,6 +3,14 @@
 #[path = "../../../rust/crates/typed/src/judge/judge_step.rs"]
 mod production;
 
+extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+pub mod coord;
+#[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
+mod erasure;
+
 mod laws;
 
 fn main() {}
