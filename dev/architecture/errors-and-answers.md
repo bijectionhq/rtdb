@@ -185,7 +185,7 @@ A row can name several functions that ask one question.
 | `cell/src/lifecycle/node_heads.rs`, `acts/terminal.rs`, `acts/restoration.rs`, `desk/operations.rs` | `basis_view`, `loss_standing`, `settle_hidden_restore`, `move_named` | `REFUSED_BUSY` as a branch | Does a pending restore hide the head? | safe | The restore is settled, or its basis is read. The act then reads the head again, and other errors propagate or are met there. |
 | `cell/src/lifecycle/desk/admission.rs` | `freeze_for_drop` | `Suspended` as the fence | Is the database frozen already? | safe | Only a refusal that carries the epoch and the fence counts. The Drop compares both with the head again. |
 | `cell/src/lifecycle/desk/operations.rs` | `execute_selected_route_move` | five refusals as a question | Must this move stay refused? | safe | The source judges its standing under the turn and records the refusal first. Otherwise the first error is returned. |
-| `cell/src/agent/key_watch.rs` | `look_at_key` | `.is_ok()`, `Err(_)` | Can this node, or its successor, read the segment key? | safe | The seat is given up only when the successor proved that it can. |
+| `cell/src/agent/key_watch.rs` | `look_at_key`, `leave_without_key` | `.is_ok()`, `Err(_)` | Can this node, or its successor, read the segment key? | safe | The seat is given up only when the successor proved that it can. |
 | `cell/src/lifecycle/region_recovery/enrollment.rs` | `check` | `Err(_) => Unreachable` | Does this cell still have the writer generation? | safe | The write is refused, and its outcome is not claimed. |
 
 ### Cell records and timers

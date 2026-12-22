@@ -652,6 +652,9 @@ impl WriterStatus {
         }
     }
 
+    /// The segment that the writer holds.
+    pub fn segment(&self) -> Option<logkeeper_contract::SegmentId> { Some(self.seat.as_ref()?.stand().segment.id) }
+
     /// The segment for which the node should test its keys: a send was refused for want of it, or the writer owes a roll,
     /// which creates a key.
     pub fn key_in_doubt(&self) -> Option<logkeeper_contract::SegmentId> {

@@ -1,5 +1,5 @@
 //! A writer whose node cannot use its segment keys. The node keeps the seat, asks the ranked successor whether it can use
-//! its keys, and hands the database over only on a proof ([`key_act`] decides each step).
+//! its keys, and hands the database over only on a proof ([`key_act`] decides each step). A node that leaves asks at once.
 
 use std::{collections::HashMap, time::Duration};
 
@@ -43,11 +43,13 @@ fn wait_after(moves: usize) -> Duration {
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// How long one own test may take. A slower one has failed.
 const OWN_KEYS_WITHIN: Duration = Duration::from_secs(5);
+/// How long a node that leaves waits before it asks. Its database loses this writer in any case.
+const LEAVING_WAITS_US: u64 = 0;
 /// How many seats one look tests, all at once and the longest untested first. It bounds what a node asks of the key home
 /// when very many of its writers owe a roll together, as after an outage of that key home.
 const TESTS_A_LOOK: usize = 64;
 /// How many questions and moves run at once.
-const QUESTIONS_AT_ONCE: usize = 16;
+pub(super) const QUESTIONS_AT_ONCE: usize = 16;
 
 /// The wait before the next own test of a seat after `alike` tests in a row with the same outcome: 5 s, twice as long each
 /// time, and never longer than the wait before a question.
@@ -237,6 +239,30 @@ impl Mover {
         doubt
     }
 
+    /// Moves a database off a node that leaves, after its ordinary move failed and the writer stayed. Answers false, and
+    /// moves nothing, where this node's keys work, because then something else stopped that move.
+    ///
+    /// The node stops soon, so it does not wait [`SEAT_WITHOUT_KEY_FOR`] first. The rest is as in [`Self::look_at_key`]: two
+    /// failed tests of its own, and between them the successor's proof. Both tests, the question and the move spend one
+    /// budget of [`TAKEOVER_WITHIN`], and the end of the drain cuts it short.
+    pub(super) async fn leave_without_key(&self, db_id: DatabaseId) -> Result<bool> {
+        let seat = self.residency.key_seat(db_id).ok_or_else(|| no_proof("this node no longer holds the writer"))?;
+        let clock = self.dialer.monotonic();
+        let began = clock.now();
+        let since_began = || micros(clock.now().saturating_duration_since(began));
+        let budget = &DispatchBudget::within(clock, TAKEOVER_WITHIN);
+        if self.own_keys_work(db_id, seat, budget).await.is_ok() { return Ok(false); }
+        let proof = self.ask_successor(db_id, seat, budget).await;
+        let unread_us = self.own_keys_work(db_id, seat, budget).await.err().map(|_| since_began());
+        let answered = KeyQuestion::Answered { proved: proof.is_ok(), age_us: since_began() };
+        match (key_act(unread_us, answered, LEAVING_WAITS_US, micros(TAKEOVER_WITHIN)), proof) {
+            (KeyAct::Move, Ok(proof)) => self.hand_over_proved(proof, budget).await.map(|()| true),
+            (KeyAct::Keep, _) => Ok(false),
+            (_, Err(error)) => Err(error),
+            (_, Ok(_)) => Err(no_proof("the proof came too late for a move")),
+        }
+    }
+
     /// The writer stays where it is, and an operator is told: once for each question, so the count rises while it lasts.
     /// `detail` is logged, so it names an error by its code only: the text can come from another node or from the writer.
     fn alarm(&self, db_id: DatabaseId, detail: String) {
@@ -310,6 +336,15 @@ mod tests {
         let spent = |moves: usize| (1..moves).map(wait_after).sum::<Duration>();
         assert!(spent(11) < MOVES_COUNTED_FOR, "the eleventh move still fits");
         assert!(spent(12) >= MOVES_COUNTED_FOR, "the twelfth does not");
+    }
+
+    #[test]
+    fn a_leaving_node_asks_at_once_and_still_moves_only_on_a_proof_and_its_own_failed_test() {
+        let act = |unread_us, proved, age_us| key_act(unread_us, KeyQuestion::Answered { proved, age_us }, LEAVING_WAITS_US, 30);
+        assert_eq!(act(Some(0), true, 30), KeyAct::Move);
+        assert_eq!(act(None, true, 0), KeyAct::Keep, "its own keys work again");
+        assert_eq!(act(Some(0), false, 0), KeyAct::Alarm, "the successor has no key either");
+        assert_eq!(act(Some(0), true, 31), KeyAct::Alarm, "the proof is too old");
     }
 
     #[test]

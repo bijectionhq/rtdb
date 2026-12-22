@@ -1,5 +1,6 @@
 use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 
+use futures::{StreamExt, channel::mpsc};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, logkeeper_contract::effects::WallClock};
@@ -11,7 +12,7 @@ use crate::handoff::{PreWarmAbort, PreWarmConfig, PreWarmPort, PreWarmReady};
 use crate::lifecycle::dispatch_unavailable;
 use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
 
-use super::{NodePresence, residency::{InUse, NodeServing, WakeKind, not_held}};
+use super::{NodePresence, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
 
 pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 /// How long a read waits for a follower to accept its relay before it tries the next one.
@@ -352,7 +353,40 @@ impl Mover {
         self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now)
     }
 
+    /// Moves every database. One that stays because this node cannot use its keys is tried once more beside the others, so
+    /// it holds none of them up.
     async fn move_all(&self) {
+        let (stayed, again) = mpsc::unbounded();
+        tokio::join!(
+            self.move_held(stayed),
+            again.for_each_concurrent(QUESTIONS_AT_ONCE, |(db_id, refused)| self.move_stayed(db_id, refused)),
+        );
+    }
+
+    /// `refused` is why the ordinary move of `db_id` failed.
+    async fn move_stayed(&self, db_id: DatabaseId, refused: Anomaly) {
+        let error = match self.leave_without_key(db_id).await {
+            Ok(true) => {
+                tracing::warn!(%db_id, "This node could not use its segment keys and handed the database to a node that can before it stops");
+                return;
+            }
+            Ok(false) => refused,
+            Err(error) => error,
+        };
+        self.left_behind(db_id, &error);
+    }
+
+    fn left_behind(&self, db_id: DatabaseId, error: &Anomaly) {
+        if self.residency.seats().held(Db(db_id.uuid())).is_some() {
+            tracing::error!(%db_id, code = %error.code.name,
+                "A drain could not move this database; this node serves it until it stops, and then it fails over after q");
+        } else {
+            tracing::warn!(%db_id, code = %error.code.name, "A drain move failed; the database fails over after q");
+        }
+    }
+
+    /// Moves the held databases one after the other at the drain rate, and sends on each whose move failed before its fence.
+    async fn move_held(&self, stayed: mpsc::UnboundedSender<(DatabaseId, Anomaly)>) {
         const PAGE: usize = 32;
         let mut cursor = None;
         loop {
@@ -366,11 +400,11 @@ impl Mover {
                     None => self.residency.park(db_id).await,
                 };
                 if let Err(error) = moved {
-                    if self.residency.seats().held(Db(db_id.uuid())).is_some() {
-                        tracing::error!(%db_id, code = %error.code.name,
-                            "A drain could not move this database; this node serves it until it stops, and then it fails over after q");
-                    } else {
-                        tracing::warn!(%db_id, code = %error.code.name, "A drain move failed; the database fails over after q");
+                    if self.residency.key_seat(db_id).is_none() {
+                        self.left_behind(db_id, &error);
+                    } else if let Err(unsent) = stayed.unbounded_send((db_id, error)) {
+                        let (db_id, error) = unsent.into_inner();
+                        self.left_behind(db_id, &error);
                     }
                 }
                 tokio::time::sleep(self.pace).await;

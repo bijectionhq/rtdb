@@ -168,6 +168,13 @@ impl NodeServing {
             .collect()
     }
 
+    /// The writer that this node still holds for `db_id`, and its segment.
+    pub(super) fn key_seat(&self, db_id: DatabaseId) -> Option<KeySeat> {
+        let seated = self.residency.get(Db(db_id.uuid()))?.held().filter(|seated| !seated.transient_erase())?;
+        let segment = seated.seat.writer().status().segment()?;
+        Some(KeySeat { writer_epoch: seated.writer_epoch(), segment })
+    }
+
     /// This node used its keys for `seat`, so a send that was refused for want of one says nothing any more.
     pub(super) fn keys_work(&self, db_id: DatabaseId, seat: KeySeat) {
         if let Some((seated, _)) = self.residency.holdings.lock().get(&db_id).filter(|(seated, _)| seated.writer_epoch() == seat.writer_epoch) {
