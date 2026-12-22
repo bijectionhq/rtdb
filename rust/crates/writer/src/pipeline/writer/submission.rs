@@ -1717,10 +1717,12 @@ impl JoinedRetries {
         })
     }
 
+    /// A retry that joined made no lookup of its own, and the error speaks of the write it joined. A successor can have
+    /// recorded the key between that write's decision and the retry, so the retry's key stays unknown.
     fn fail_parts(retries: Option<Vec<Work>>, origin: Origin, error: Anomaly) {
         if let Some(retries) = retries {
             for retry in retries {
-                retry.origin.fail(error.clone());
+                retry.origin.fail(error.clone().with_prior_use_unknown());
             }
         }
         origin.fail(error);
@@ -1904,8 +1906,11 @@ mod tests {
         assert!(reply.await.unwrap().unwrap_err().prior_use_unknown());
 
         let (leased, reply) = local(put(2, 2, "staged under the lease"));
+        let (retry, joined_reply) = local(put(2, 2, "staged under the lease"));
+        joined.retries.insert(leased.key(), vec![retry]);
         joined.fail(leased, withdrawn());
         assert!(!reply.await.unwrap().unwrap_err().prior_use_unknown());
+        assert!(joined_reply.await.unwrap().unwrap_err().prior_use_unknown(), "the retry that joined had no lookup of its own");
     }
 
     #[tokio::test]
