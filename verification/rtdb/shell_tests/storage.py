@@ -252,16 +252,24 @@ class StorageShellTests(ShellCase):
     def test_regional_reader_wait_covers_every_policy_rate_and_uses_directional_bounds(self):
         law = "regional retirement covers the slowest reader from the settlement upper bound"
         for original, changed in (
-            ("logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM)", "logkeeper_contract::L_KEY, self.effective_bounds().max_rate_ppm)"),
-            ("now.upper(), logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,",
-             "now.lower(), logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,"),
-            ("logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,",
-             "logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,"),
+            ("KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM)", "KEY_COPY_HOLD, self.effective_bounds().max_rate_ppm)"),
+            ("now.upper(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,",
+             "now.lower(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,"),
+            ("KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,",
+             "KEY_COPY_HOLD, now.effective_bounds().max_rate_ppm,"),
             ("rtdb_value::lapse::arm(now.upper(), duration)", "rtdb_value::lapse::arm(now.lower(), duration)"),
             ("self.judge_interval(now.lower(), now.upper())",
              "self.judge_interval(now.upper(), now.upper())"),
         ):
             self.check_rejected_replacements("keyring-lease", law, original, (changed,))
+
+    def test_the_waits_and_the_caches_share_the_key_watch(self):
+        self.check_rejected_replacements(
+            "keyring-lease", "every wait for a retired key counts the watch of its caches",
+            "logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);", ("logkeeper_contract::L_KEY;",))
+        self.check_rejected_replacements(
+            "keyring-lease", "cleanup wakes on the scheduler and evicts only by the safety clock",
+            "(*until - now).min(KEY_WATCH)", ("*until - now",))
 
     def test_key_home_lease_and_puncture_use_the_lineage_keyring(self):
         for shell, law, original, mutants in (

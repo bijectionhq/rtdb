@@ -381,8 +381,9 @@ It is never short: `export_image` reads the whole closure and every record to ex
 
 The evidence separates four distinct states and keeps its limits explicit:
 - **Logical masking** (`family_masked`, logged `Punctured` records, live head index mask) hides erased rows at commit and proves nothing destroyed.
-- **Inaccessible ciphertext** (`Log`, `Objects`, `Backups`, `Replica` settling as `Punctured`) requires two-region key tombstones or punctures plus keeper-witnessed `L_KEY` lease expiry (`FramesDestroyed`, `ImagesRetired` with `RetiredKeyLeases`, and regional recovery settlement).
-  For the key of a log segment the wait is `L_KEY + KEY_WATCH` (35 s, with the clock-rate margin) after its retirement in both regions, decided by `WitnessedDeadline::after_segment_key` alone.
+- **Inaccessible ciphertext** (`Log`, `Objects`, `Backups`, `Replica` settling as `Punctured`) requires two-region key tombstones or punctures plus a keeper-witnessed wait of `L_KEY + KEY_WATCH` (30 s and 5 s) (`FramesDestroyed`, `ImagesRetired` with `RetiredKeyLeases`, and regional recovery settlement).
+  The key of a log segment has the same wait, counted from its retirement in both regions (`WitnessedDeadline::after_segment_key`).
+  A suspended host keeps the bytes while it sleeps, which no wait covers, and uses none of them when it wakes.
   Every process that has a segment key, a replaced writer that is cut off included, uses it for at most `L_KEY` after a proof that it was live ([law](../../verification/rtdb/RTDB/Erase/SegmentKeyCopies.lean)).
 - **Rewritten/deleted live surfaces** (`Pages`, `Derived`, `IndexSections`, `IndexRouters` settling as `Deleted`) replace the live files; superseded copies are accounted for under `Objects` as `Punctured` plus best-effort object deletion.
 - **Provider limits** (provider object versions on data buckets, provider backups, keeper-local ciphertext retention, and unconfirmed physical media destruction) remain outside store evidence.

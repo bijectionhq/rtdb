@@ -22,7 +22,7 @@
     {
       "paths": ["rust/crates/keys/src/keyrings/leases.rs"],
       "require": {
-        "cleanup wakes on the scheduler and evicts only by the safety clock": "(?s)async fn expire.*?let now = clock\\.now\\(\\);\\s*state\\.evict_expired\\(now\\);.*?scheduler\\.sleep\\(delay\\)"
+        "cleanup wakes on the scheduler and evicts only by the safety clock": "(?s)async fn expire.*?let now = clock\\.now\\(\\);\\s*state\\.evict_expired\\(now\\);.*?\\(\\*until - now\\)\\.min\\(KEY_WATCH\\)\\s*\\};.*?scheduler\\.sleep\\(delay\\)"
       }
     },
     {
@@ -43,7 +43,8 @@
     {
       "paths": ["rust/crates/log/src/time.rs"],
       "require": {
-        "regional retirement covers the slowest reader from the settlement upper bound": "(?s)pub fn key_lease_wait\\(self\\) -> Duration \\{\\s+rtdb_value::lapse::rate_inflated\\(logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM\\)\\s+\\}.*?pub fn after_key_lease\\(now: Witnessed\\) -> Result<Self> \\{\\s+rtdb_value::lapse::deadline_with_rate_margin\\(\\s+now\\.upper\\(\\), logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,\\s+\\)\\.map\\(Self::at\\)\\.ok_or_else\\(Self::overflow\\)\\s+\\}.*?pub fn after\\(now: Witnessed, duration: Duration\\).*?rtdb_value::lapse::arm\\(now\\.upper\\(\\), duration\\)\\.map\\(Self::at\\)\\.ok_or_else.*?pub fn judge\\(self, now: Witnessed\\) -> DeadlineVerdict \\{\\s+self\\.judge_interval\\(now\\.lower\\(\\), now\\.upper\\(\\)\\)"
+        "every wait for a retired key counts the watch of its caches": "const KEY_COPY_HOLD: Duration = logkeeper_contract::L_KEY\\.saturating_add\\(logkeeper_contract::KEY_WATCH\\);[\\s\\S]*?pub fn after_segment_key\\(now: Witnessed\\) -> Result<Self> \\{\\s*Self::after_key_lease\\(now\\)\\s*\\}",
+        "regional retirement covers the slowest reader from the settlement upper bound": "(?s)pub fn key_lease_wait\\(self\\) -> Duration \\{\\s+rtdb_value::lapse::rate_inflated\\(KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM\\)\\s+\\}.*?pub fn after_key_lease\\(now: Witnessed\\) -> Result<Self> \\{\\s+rtdb_value::lapse::deadline_with_rate_margin\\(\\s+now\\.upper\\(\\), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,\\s+\\)\\.map\\(Self::at\\)\\.ok_or_else\\(Self::overflow\\)\\s+\\}.*?pub fn after\\(now: Witnessed, duration: Duration\\).*?rtdb_value::lapse::arm\\(now\\.upper\\(\\), duration\\)\\.map\\(Self::at\\)\\.ok_or_else.*?pub fn judge\\(self, now: Witnessed\\) -> DeadlineVerdict \\{\\s+self\\.judge_interval\\(now\\.lower\\(\\), now\\.upper\\(\\)\\)"
       }
     },
     {

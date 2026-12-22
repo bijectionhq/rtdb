@@ -199,7 +199,7 @@ mod tests {
             bounds.max_rate_ppm,
         );
         let wait = rtdb_value::lapse::rate_inflated(
-            logkeeper_contract::L_KEY,
+            crate::time::KEY_COPY_HOLD,
             logkeeper_contract::MAX_CLOCK_RATE_PPM,
         );
         let own_deadline = i64::try_from(own_wait.as_micros()).unwrap();

@@ -111,11 +111,11 @@ impl Witnessed {
         self.bounds
     }
 
-    /// True-time wait covering a cached KeyHome lease on the slowest allowed boot clock. The reader times that lease on
+    /// True-time wait covering a cached key ([`KEY_COPY_HOLD`]) on the slowest allowed boot clock. The reader times that lease on
     /// its own clock under its own policy, which this round does not state, so the wait takes the largest rate any
     /// [`ClockBounds`] admits and not this round's.
     pub fn key_lease_wait(self) -> Duration {
-        rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM)
+        rtdb_value::lapse::rate_inflated(KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM)
     }
 
     /// Whether this interval came from a live measured online round or offline verification.
@@ -131,15 +131,21 @@ impl Witnessed {
 mod deadline;
 pub use deadline::WitnessedDeadline;
 
-/// How long after its retirement a segment key can still be in some process ([`WitnessedDeadline::after_segment_key`]).
-const SEGMENT_KEY_HOLD: Duration = logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);
+/// How long after its retirement a leased key, a segment key or a keyring, can still be in the memory of a process that
+/// keeps running: its lease, and then the longest sleep of the timer that clears it. Logkeeper's timers and the lease
+/// cache of `rtdb_keys` all sleep for at most `KEY_WATCH`, so the waits and the timers share both constants.
+///
+/// No use needs the second term: each reads a clock that counts a host suspend and refuses once `L_KEY` passed. A
+/// suspended host keeps the bytes for as long as it sleeps, which no wait covers, and uses none of them when it wakes.
+/// Lean `Erase.SegmentKeyCopies.{a_copy_ends_within_the_watch, no_wait_covers_a_suspended_host}`.
+pub(crate) const KEY_COPY_HOLD: Duration = logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);
 
 impl WitnessedDeadline {
     /// Bounds leases started before this round, on any reader's clock ([`Witnessed::key_lease_wait`]). Sample after the
     /// last key retirement.
     pub fn after_key_lease(now: Witnessed) -> Result<Self> {
         rtdb_value::lapse::deadline_with_rate_margin(
-            now.upper(), logkeeper_contract::L_KEY, MAX_CLOCK_RATE_PPM,
+            now.upper(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,
         ).map(Self::at).ok_or_else(Self::overflow)
     }
 
@@ -151,9 +157,7 @@ impl WitnessedDeadline {
     /// from memory at most `KEY_WATCH` later: its cache, a page read, a seal and a writer that is cut off alike. No proof
     /// of a retired key is possible. Lean `Erase.SegmentKeyCopies.recorded_hold`.
     pub fn after_segment_key(now: Witnessed) -> Result<Self> {
-        rtdb_value::lapse::deadline_with_rate_margin(
-            now.upper(), SEGMENT_KEY_HOLD, MAX_CLOCK_RATE_PPM,
-        ).map(Self::at).ok_or_else(Self::overflow)
+        Self::after_key_lease(now)
     }
 
     /// The deadline `duration` after the witnessed upper bound, so it cannot expire early: Logkeeper's armed deadline
@@ -651,7 +655,8 @@ mod tests {
             EvidenceOrigin::Online { round_duration_us: 10 },
         ).unwrap();
         let deadline = WitnessedDeadline::after_key_lease(sample(90, 100)).unwrap();
-        let until = 100 + 30_150_754 + i64::try_from(rtdb_value::lapse::LEASE_PRECISION_US).unwrap();
+        // `L_KEY + KEY_WATCH`, 35 s, on a clock that runs 5_000 ppm slow.
+        let until = 100 + 35_175_880 + i64::try_from(rtdb_value::lapse::LEASE_PRECISION_US).unwrap();
         assert_eq!(deadline.as_micros(), until);
         assert_eq!(deadline.judge(sample(30_000_100, 30_000_101)), DeadlineVerdict::NotYet);
         assert_eq!(deadline.judge(sample(until - 1, until)), DeadlineVerdict::Undetermined);
@@ -667,9 +672,8 @@ mod tests {
         assert_eq!(WitnessedDeadline::after_key_lease(own).unwrap().as_micros(), until);
         let short = rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, own.effective_bounds().max_rate_ppm);
         assert!(short.as_micros() * 995_000 / 1_000_000 < logkeeper_contract::L_KEY.as_micros());
-        assert!(own.key_lease_wait().as_micros() * 995_000 / 1_000_000 >= logkeeper_contract::L_KEY.as_micros());
-        let watch = i64::try_from(logkeeper_contract::KEY_WATCH.as_micros()).unwrap();
-        assert!(WitnessedDeadline::after_segment_key(sample(90, 100)).unwrap().as_micros() >= deadline.as_micros() + watch);
+        assert!(own.key_lease_wait().as_micros() * 995_000 / 1_000_000 >= KEY_COPY_HOLD.as_micros());
+        assert_eq!(WitnessedDeadline::after_segment_key(sample(90, 100)).unwrap(), deadline, "one hold for every leased key");
     }
 
     #[test]

@@ -13,6 +13,7 @@ use tokio::{
 };
 
 use keyhome::LeaseClock;
+use logkeeper_contract::KEY_WATCH;
 
 pub(crate) const MAX_CACHED_KEYS: usize = 1024;
 
@@ -202,7 +203,9 @@ async fn expire<K, V>(
                 state.worker = None;
                 return;
             };
-            *until - now
+            // A timer stands still while the host is suspended. So the clock is read again soon, and an expired key leaves
+            // memory at most this much running time after its lease ended.
+            (*until - now).min(KEY_WATCH)
         };
         tokio::select! {
             biased;
@@ -248,5 +251,30 @@ mod tests {
         let _guard = slot.lock().await;
         assert!(slot.live().is_none());
         assert_eq!(leases.state.read().entries.len(), 1);
+    }
+
+    /// The host sleeps past the end of a lease: the lease clock moves on and the timers stand still.
+    #[tokio::test(start_paused = true)]
+    async fn a_key_whose_lease_ended_in_a_suspend_leaves_memory_within_the_watch() {
+        struct Paused(tokio::time::Instant, Arc<Clock>);
+        impl LeaseClock for Paused {
+            fn now(&self) -> Duration { self.1.now() + self.0.elapsed() }
+        }
+
+        let slept = Arc::new(Clock::default());
+        let clock = Arc::new(Paused(tokio::time::Instant::now(), slept.clone()));
+        let leases = Leases::new(clock, rtdb_effects::system::monotonic());
+        {
+            let slot = leases.slot(7);
+            let _guard = slot.lock().await;
+            assert!(slot.store(7, L_KEY));
+        }
+        // Lets the timer start before the host sleeps.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        slept.0.store(L_KEY.as_secs(), Ordering::Relaxed);
+        assert!(leases.live_cached(&7).is_none(), "no use passes the end of the lease");
+        assert_eq!(leases.state.read().entries.len(), 1, "the copy is still in memory");
+        tokio::time::sleep(KEY_WATCH).await;
+        assert!(leases.state.read().entries.is_empty());
     }
 }

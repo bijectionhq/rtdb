@@ -20,6 +20,11 @@ segment key"). Every copy is in Logkeeper, in the same processes:
 running time. A host that was suspended may still have the bytes for those 5 s after it wakes, and no use passes the
 lease then.
 
+While a host sleeps, no wait bounds how long its memory keeps the bytes (`no_wait_covers_a_suspended_host`). A copy is gone
+within `KEY_WATCH` of running time after its lease ended (`a_copy_ends_within_the_watch`), and no use passes the lease
+(`no_use_after_the_lease`). So the bound below is about use on every host, and about memory on a host that runs.
+The lease cache of `rtdb_keys`, which holds page keyrings, keeps the same two bounds and the same wait.
+
 A checkpoint, a compaction and a cold object hold rows under RTDB's own page keys, never under this key. `Key32` has no
 serializer and is zeroed when dropped, and the key home stores only its wrapped form.
 
@@ -131,7 +136,7 @@ theorem one_bound_for_every_kind {hold : Kind → Int} {clock T lease : Int} {s 
     (passed : T + lease < s.clock) : s.copies = [] :=
   retired_key_is_gone run retired (fun k => by have := each k; omega) passed
 
-/-- **The deadline that RTDB records for a segment key**, `SEGMENT_KEY_HOLD` after its retirement, covers every copy.
+/-- **The deadline that RTDB records for a segment key**, `KEY_COPY_HOLD` after its retirement, covers every copy.
 `leased` is Logkeeper's rule, for all kinds alike: `lease` is `L_KEY` and `watch` is `KEY_WATCH`. -/
 theorem recorded_hold {hold : Kind → Int} {lease watch : Nat} {clock T : Int} {s : State}
     (run : Reach hold (.born clock) s) (leased : ∀ k, hold k ≤ lease + watch) (retired : s.retired = some T)
@@ -151,6 +156,120 @@ theorem a_longer_writer_hold_outlives_the_bound {hold : Kind → Int} {lease : I
     simp only [State.born, List.mem_singleton] at mem
     subst mem
     simp only
+    omega
+
+/-! ## Two clocks -/
+
+/-- One copy on one host. `real` counts a suspend and `run` does not. `looked` is the running time at which the timer last
+read `real`, and `ended` the running time at which the lease ended. -/
+structure Host where
+  real : Int
+  run : Int
+  looked : Int
+  ended : Option Int
+  held : Bool
+
+def Host.fresh : Host := { real := 0, run := 0, looked := 0, ended := none, held := true }
+
+/-- Every use reads `real` first, and drops what it made if the lease ended meanwhile. -/
+def Host.Usable (lease : Int) (h : Host) : Prop := h.held = true ∧ h.real < lease
+
+inductive HostStep (lease watch : Int) (h : Host) : Host → Prop
+  /-- Both clocks move, inside the lease or after its end. The timer sleeps for at most `watch`. -/
+  | run (d : Int) (forward : 0 ≤ d) (timer : h.held = true → h.run + d ≤ h.looked + watch)
+      (inside : h.ended = none → h.real + d < lease) :
+      HostStep lease watch h { h with real := h.real + d, run := h.run + d }
+  /-- The lease ends while the host runs. -/
+  | reach (d : Int) (forward : 0 ≤ d) (timer : h.held = true → h.run + d ≤ h.looked + watch) (live : h.ended = none)
+      (to_end : h.real + d = lease) :
+      HostStep lease watch h { h with real := h.real + d, run := h.run + d, ended := some (h.run + d) }
+  /-- Only `real` moves, inside the lease or after its end. -/
+  | sleep (d : Int) (forward : 0 ≤ d) (inside : h.ended = none → h.real + d < lease) :
+      HostStep lease watch h { h with real := h.real + d }
+  /-- The lease ends in a suspend, so it ended at the running time at which the suspend began. -/
+  | oversleep (d : Int) (forward : 0 ≤ d) (live : h.ended = none) (past : lease ≤ h.real + d) :
+      HostStep lease watch h { h with real := h.real + d, ended := some h.run }
+  | look : HostStep lease watch h { h with looked := h.run, held := h.held && decide (h.real < lease) }
+
+inductive HostReach (lease watch : Int) : Host → Prop
+  | fresh : HostReach lease watch .fresh
+  | step {h k : Host} (past : HostReach lease watch h) (next : HostStep lease watch h k) : HostReach lease watch k
+
+structure Host.Watched (lease watch : Int) (h : Host) : Prop where
+  timer : h.held = true → h.run ≤ h.looked + watch
+  before : h.looked ≤ h.run
+  over : ∀ e, h.ended = some e → lease ≤ h.real ∧ e ≤ h.run ∧ (h.held = true → h.looked ≤ e)
+
+theorem HostStep.watched {lease watch : Int} (positive : 0 ≤ watch) {h k : Host} (step : HostStep lease watch h k)
+    (old : h.Watched lease watch) : k.Watched lease watch := by
+  obtain ⟨timer, before, over⟩ := old
+  cases step with
+  | run d forward slept inside =>
+    refine ⟨slept, ?_, fun e eq => ?_⟩
+    · show h.looked ≤ h.run + d
+      omega
+    · obtain ⟨past, ran, looked⟩ := over e eq
+      exact ⟨show lease ≤ h.real + d by omega, show e ≤ h.run + d by omega, looked⟩
+  | reach d forward slept live to_end =>
+    refine ⟨slept, ?_, fun e eq => ?_⟩
+    · show h.looked ≤ h.run + d
+      omega
+    · have same : h.run + d = e := by simpa using eq
+      exact ⟨show lease ≤ h.real + d by omega, show e ≤ h.run + d by omega, fun _ => show h.looked ≤ e by omega⟩
+  | sleep d forward inside =>
+    refine ⟨timer, before, fun e eq => ?_⟩
+    obtain ⟨past, ran, looked⟩ := over e eq
+    exact ⟨show lease ≤ h.real + d by omega, ran, looked⟩
+  | oversleep d forward live past =>
+    refine ⟨timer, before, fun e eq => ?_⟩
+    have same : h.run = e := by simpa using eq
+    exact ⟨past, show e ≤ h.run by omega, fun _ => show h.looked ≤ e by omega⟩
+  | look =>
+    refine ⟨fun _ => show h.run ≤ h.run + watch by omega, Int.le_refl _, fun e eq => ?_⟩
+    obtain ⟨past, ran, _⟩ := over e eq
+    refine ⟨past, ran, fun held => ?_⟩
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at held
+    omega
+
+theorem HostReach.watched {lease watch : Int} (positive : 0 ≤ watch) {h : Host}
+    (run : HostReach lease watch h) : h.Watched lease watch := by
+  induction run with
+  | fresh =>
+    exact ⟨fun _ => by simp only [Host.fresh]; omega, Int.le_refl _, fun e eq => by simp [Host.fresh] at eq⟩
+  | step _ next ih => exact next.watched positive ih
+
+/-- **No use passes the lease**, suspended or not. -/
+theorem no_use_after_the_lease {lease : Int} {h : Host} (late : lease ≤ h.real) : ¬ h.Usable lease := by
+  intro ⟨_, live⟩
+  omega
+
+/-- **The second bound.** A copy that is still in memory has seen at most `watch` of running time since its lease ended. -/
+theorem a_copy_ends_within_the_watch {lease watch e : Int} (positive : 0 ≤ watch) {h : Host}
+    (run : HostReach lease watch h) (ended : h.ended = some e) (held : h.held = true) : h.run ≤ e + watch := by
+  have now := run.watched positive
+  have timer := now.timer held
+  have looked := (now.over e ended).2.2 held
+  omega
+
+/-- On a host that has not slept, `lease + watch` covers the copy: the term that `KEY_COPY_HOLD` adds to a wait. -/
+theorem a_running_host_clears_in_time {lease watch e : Int} (positive : 0 ≤ watch) {h : Host}
+    (run : HostReach lease watch h) (ended : h.ended = some e) (awake : e ≤ lease) (level : h.run = h.real)
+    (passed : lease + watch < h.real) : h.held = false := by
+  cases held : h.held with
+  | false => rfl
+  | true =>
+    have bound := a_copy_ends_within_the_watch positive run ended held
+    omega
+
+/-- **Control.** Whatever the wait, a host that slept through it still has the bytes, and cannot use them. So the wait is a
+claim about use on every host, and about memory only on a host that runs. -/
+theorem no_wait_covers_a_suspended_host {lease watch : Int} (leased : 0 < lease) (wait : Int) (long : 0 ≤ wait) :
+    ∃ h, HostReach lease watch h ∧ h.held = true ∧ lease + wait ≤ h.real ∧ ¬ h.Usable lease := by
+  refine ⟨_, .step .fresh (.oversleep (lease + wait) (by omega) rfl (by simp only [Host.fresh]; omega)), rfl, ?_, ?_⟩
+  · simp only [Host.fresh]
+    omega
+  · rintro ⟨_, live⟩
+    simp only [Host.fresh] at live
     omega
 
 end RTDB.Erase.SegmentKeyCopies

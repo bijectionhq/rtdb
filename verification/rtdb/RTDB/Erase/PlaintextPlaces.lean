@@ -59,15 +59,15 @@ def today : Place → Discipline
 
 /-- The longest that a copy at each place lasts once it is made, or, for the writer and the follower, once an erase could
 stop reaching it.
-- `leaseCache`: `L_KEY`.
+- `leaseCache`: `L_KEY + KEY_WATCH`.
 - `query`: 30 s for an answer that nobody pulls and 15 s for its connection to go, on a clock that runs half as fast.
 - `catalogCache`: `PAGE_AGE`.
 - `follower`: `UNREAD_FOR` (600 s).
 - `writerLive`: `SEAT_UNREAD_FOR` (600 s), the 5 s between two looks and one act that has the turn (`ACT_TIMEOUT`, 120 s).
-- `segmentKey`: `SEGMENT_KEY_HOLD` (35 s) and the clock-rate margin. -/
+- `segmentKey`: `KEY_COPY_HOLD` (35 s) and the clock-rate margin. -/
 def seconds : Place → Nat
   | .telemetry | .coreDump | .deadFile | .freedMemory => 0
-  | .leaseCache => 30
+  | .leaseCache => 35
   | .query => 90
   | .catalogCache | .follower => 600
   | .writerLive => 900
