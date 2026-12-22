@@ -127,7 +127,7 @@ impl HeadAuthority for FakeHeads {
         self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&[u8]>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
@@ -148,7 +148,7 @@ impl HeadAuthority for FakeHeads {
                     head_position: entry.1, head_version: entry.0, time_micros: None, frame_digest: None,
                 };
                 entry.3 = entry.3.step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
-                    .and_then(|standing| standing.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity, cut }))
+                    .and_then(|standing| standing.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
                     .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
             }
             SealOp::Seat { next_standing, writer_epoch, .. } => {
@@ -963,7 +963,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
     let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
     let standing = Standing::default()
         .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
-        .and_then(|s| s.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut }))
+        .and_then(|s| s.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
         .unwrap();
     heads.heads.lock().insert(suspended_db, (2, 5, 1, standing));
     records.create_named(&Cell::new("c1"), suspended_db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
@@ -1424,7 +1424,7 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     let cut = SuspensionCut { head_position: 10, head_version: 2, time_micros: None, frame_digest: None };
     let suspended = Standing::default()
         .step(StandingEvent::BeginSuspend { identity: id.clone(), cut })
-        .and_then(|s| s.step(StandingEvent::CompleteSuspend { identity: id, cut }))
+        .and_then(|s| s.step(StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
         .unwrap();
     heads.heads.lock().insert(susp_db, (2, 10, 1, suspended));
 

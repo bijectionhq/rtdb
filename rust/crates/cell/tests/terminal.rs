@@ -70,7 +70,7 @@ impl HeadAuthority for StubHeads {
     async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence> {
         self.drops.lock().get(&(db, version)).cloned().ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing Drop evidence"))
     }
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&[u8]>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {

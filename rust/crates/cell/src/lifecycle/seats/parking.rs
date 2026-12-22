@@ -216,6 +216,12 @@ impl Seats {
         &self, db: Db, serving: &Seat, seated_epoch: u64, parked: rtdb_writer::ColdParked, segment: Option<&SegmentRef>,
         purpose: ParkPurpose,
     ) -> Result<(Versioned<Head>, Option<(u64, [u8; 32], Option<WriterSeal>)>)> {
+        // What the park reads of its settled head is not the park's to fail on. Only a suspension needs the seal, and it
+        // looks for one in the other places before it refuses.
+        let settled = serving.writer().settled_head().await.unwrap_or_else(|error| {
+            tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A park settled with no frame or seal read");
+            None
+        });
         // The cover can predate an admitted write. Verify the head is still this seat's tenure and segment before
         // arming maintenance or reporting a cover ranked above the head, so a superseded writer cannot pollute its successor.
         let standing = async {
@@ -257,7 +263,8 @@ impl Seats {
                     if !tenure::authorizes(standing_decision(identity.writer_epoch, &standing)?, self.standing_now(db, &current).await?) {
                         return Err(head_moved(db, "the writer changed while preparing suspension"));
                     }
-                    let standing = standing.suspend_at(identity, cut)?;
+                    let fence_sealed = self.suspension_seal(db, &current, cut.head_position, settled.as_ref()).await?;
+                    let standing = standing.suspend_at(identity, cut, fence_sealed)?;
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }
                 ParkPurpose::Move { destination, authority, writer_epoch, standing } => {
@@ -277,13 +284,25 @@ impl Seats {
                 }
             }
         }.await?;
-        // What the park reads of its settled head is never the park's to fail on.
-        let settled = serving.writer().settled_head().await.unwrap_or_else(|error| {
-            tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A park settled with no frame or seal read");
-            None
-        });
         let sealed = serving.writer().seal_parked_under(parked, standing).await;
         Ok((sealed?, settled))
+    }
+
+    /// The exact seal of the batch holding the fence `at` that a suspension keeps: the writer's own at its settled head,
+    /// else the one the keepers, the parked record or the archive hold. A suspension without it could never be answered,
+    /// so it is refused here, before the head parks under it. No batch holds position zero.
+    async fn suspension_seal(
+        &self, db: Db, current: &rtdb_log::scoped_head::HeadObservation, at: u64,
+        settled: Option<&(u64, [u8; 32], Option<WriterSeal>)>,
+    ) -> Result<Option<Vec<u8>>> {
+        if at == 0 { return Ok(None); }
+        let own = settled.and_then(|(position, _, sealed)| sealed.clone().filter(|_| *position == at));
+        let sealed = match own {
+            Some(own) => Some(own),
+            None => self.cut_seal_at_observation(db, &self.log(db), current, rtdb_value::coord::Lsn(at)).await?,
+        };
+        sealed.and_then(|seal| seal.bytes()).filter(|seal| WriterSeal::authenticates_exact(seal, db.0.into_bytes(), at)).map(Some)
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The suspension fence has no exact seal"))
     }
 
     pub(super) async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {

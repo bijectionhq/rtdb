@@ -217,8 +217,8 @@ impl HeadAuthority for NodeHeads {
         self.heads.selected_drop(db, version).await
     }
 
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut) -> Result<super::acts::ResumeCut> {
-        self.seats.resume_cut(db, expected_version, fence).await
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&[u8]>) -> Result<super::acts::ResumeCut> {
+        self.seats.resume_cut(db, expected_version, fence, fence_sealed).await
     }
 
     async fn selected_loss(&self, db: Db, version: u64) -> Result<super::acts::LossOrder> {

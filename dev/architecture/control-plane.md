@@ -589,6 +589,8 @@ Only a complete revision-guarded listing can move the minimum later, and malform
 Explicit move and cleanup operations can still require an ordered listing.
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.
+A suspension keeps the exact seal of the batch holding its fence, taken before the head parks, and the first answer, `ReadSuspension`, a retry and `Resume` all carry that one.
+A fence above position zero without an exact seal refuses the suspension before it takes effect.
 Serving ingress propagates the typed suspended refusal while an erase holds the transient seat.
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
@@ -596,6 +598,7 @@ Drop receives the admitted scope and records its writer epoch with the original 
 An operator's `Drop` and `DeleteInstallation` name the writer epoch too (`writer_epoch`), and an order without one is refused (`rtdb.cell/drop-writer`).
 The operator suspends the database with `rtdb.cell.v1` `Suspend`, looks at its legal holds, and then orders the drop with the epoch in the suspension receipt.
 A database that was resumed or replaced in between refuses the drop, and the operator starts again ([erasure](erasure.md)).
+That refusal is `WriterEpochStale` with the scope that is suspended, or the scope of the head if nothing suspends it, and the same order is refused again.
 A quarantined database cannot be suspended, and `read_quarantine` answers the epoch that its drop names.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).

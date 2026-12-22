@@ -512,8 +512,11 @@ impl PoolHeads {
                 WriterAdmission::Serving { .. } => None,
             };
             if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended)) {
-                return Err(head_moved(db, "the drop names a writer epoch that is not frozen, or that has moved; suspend the \
-                    database, look at its legal holds again and order the drop with the suspended epoch"));
+                return Err(rtdb_writer::errors::writer_epoch_stale(
+                    &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
+                    format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
+                        its legal holds again and order the drop with the suspended epoch"),
+                ));
             }
         }
         let log = self.log(db);
@@ -990,7 +993,7 @@ mod tests {
         let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
-            .and_then(|suspending| suspending.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut }))
+            .and_then(|suspending| suspending.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
             .unwrap()
     }
 
@@ -1029,7 +1032,8 @@ mod tests {
 
         let other_id = SuspensionId { retry_key: b"other".to_vec(), ..identity.clone() };
         let later_fence = SuspensionCut { head_version: fence.head_version + 1, ..*fence };
-        for changed in [serving.suspend_at(other_id, *fence).unwrap(), serving.suspend_at(identity.clone(), later_fence).unwrap()] {
+        for changed in [serving.suspend_at(other_id, *fence, None).unwrap(), serving.suspend_at(identity.clone(), later_fence, None).unwrap(),
+            serving.suspend_at(identity.clone(), *fence, Some(vec![1])).unwrap()] {
             assert_eq!(sealed.require_annex_preserves_suspension(&changed).unwrap_err().code, STANDING_STATE);
         }
     }
@@ -1758,7 +1762,7 @@ mod tests {
         let mut retired = Disputed::drop_record(77);
         retired.origin.scope_epoch = Some(heads.read(db).await.unwrap().unwrap().writer_epoch + 1);
         let retired = heads.drop_selected(db, disputed.version, disputed.evidence(retired)).await.unwrap_err();
-        assert_eq!(retired.code, rtdb_log::errors::HEAD_MOVED);
+        assert_eq!(retired.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
         assert_eq!(disputed.head_version().await, disputed.version);
 
         heads.drop_selected(db, disputed.version, evidence).await.unwrap();
@@ -1773,7 +1777,7 @@ mod tests {
         let born = log.create(Bytes::new()).await.unwrap();
         let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
-            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec() }, cut).unwrap();
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec() }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
         let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
         let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())), records);
@@ -1787,7 +1791,9 @@ mod tests {
             }
         };
         let moved = heads.drop_selected(db, parked.version(), order(parked.writer_epoch + 1)).await.unwrap_err();
-        assert_eq!(moved.code, rtdb_log::errors::HEAD_MOVED);
+        assert_eq!(moved.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+        assert_eq!(moved.context["writer-epoch"], 0, "the refusal names the suspended scope");
+        assert_eq!((&moved.context["pool"], &moved.context["cell"]), (&log.db.pool.name.as_str().into(), &log.db.cell.as_str().into()));
         heads.drop_selected(db, parked.version(), order(0)).await.unwrap();
         assert_eq!(heads.selected_drop(db, parked.version() + 1).await.unwrap(), order(0));
     }
@@ -1818,7 +1824,7 @@ mod tests {
         let born = log.create(Bytes::new()).await.unwrap();
         let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
-            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec() }, cut).unwrap();
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec() }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
 
         let parked = log.observe_head().await.unwrap();

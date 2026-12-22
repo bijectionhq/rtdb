@@ -181,7 +181,8 @@ message CreateReply {
 // disposal collects the database's sealed evidence archive.
 // The scope names the original writer epoch, including while a suspension runs an erase-only writer at a higher epoch.
 // Suspend the database first. A drop parks a serving database, which moves its epoch, so one that names the epoch of a
-// serving writer is refused.
+// serving writer is refused. That refusal is WriterEpochStale, whose current_scope is the suspended scope, or the head's
+// if nothing suspends it. It is final for that order: look at the legal holds again before a new one.
 
 message DropRequest {
   reserved 1;
@@ -569,7 +570,7 @@ message SuspensionReceipt {
   // with the exact seal in sealed.
   rtdb.data.v1.ReadCutEvidence cut_evidence = 4;
   // The exact seal of the batch holding fence_cut, its segment genesis
-  // inlined (SEALREC-v1), taken before the first answer and kept with the
+  // inlined (SEALREC-v1), taken before the head parks and kept with the
   // suspension, so every answer carries the same one. Absent only at
   // position zero, which no batch holds.
   rtdb.data.v1.SealEvidence sealed = 5;

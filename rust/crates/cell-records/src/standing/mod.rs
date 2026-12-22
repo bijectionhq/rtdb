@@ -151,6 +151,9 @@ pub enum Service {
         verified_through: u64,
         non_erase_at: Option<u64>,
         retired_through: u64,
+        /// The exact seal of the batch holding `fence`, taken before the head parked. Absent only at position zero.
+        /// Erases move the head and release the segment the fence is in, so every later answer reads this one.
+        fence_sealed: Option<Vec<u8>>,
     },
     /// Resuming: retires every epoch up to `retired_through`; once a successor epoch seats above
     /// `retired_through`, transitions to [`Service::Serving`].
@@ -231,8 +234,8 @@ impl Default for Standing {
 pub enum StandingEvent {
     /// Begin suspending after draining wider commits under the turn.
     BeginSuspend { identity: SuspensionId, cut: SuspensionCut },
-    /// Complete parking the database into `Suspended` (no idle seat).
-    CompleteSuspend { identity: SuspensionId, cut: SuspensionCut },
+    /// Complete parking the database into `Suspended` (no idle seat), with the exact seal of its fence.
+    CompleteSuspend { identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<Vec<u8>> },
     /// Transient erase-only act while `Suspended`, gated by mandatory `expected_head` CAS.
     EraseWhileSuspended {
         expected_head: ExpectedHead,
@@ -337,19 +340,20 @@ impl Standing {
         Ok(standing)
     }
 
-    pub fn suspend_at(&self, identity: SuspensionId, cut: SuspensionCut) -> Result<Self> {
+    /// Suspends at `cut`. `fence_sealed` is the exact seal of the batch holding it.
+    pub fn suspend_at(&self, identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<Vec<u8>>) -> Result<Self> {
         let suspending = self.step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
             .map_err(StandingRefusal::into_anomaly)?;
-        suspending.step(StandingEvent::CompleteSuspend { identity, cut }).map_err(StandingRefusal::into_anomaly)
+        suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed }).map_err(StandingRefusal::into_anomaly)
     }
 
     pub fn require_annex_preserves_suspension(&self, next: &Self) -> Result<()> {
         let allowed = match next {
             Self::Live { service: Service::Suspending { .. }, .. } => false,
-            Self::Live { service: Service::Suspended { identity, fence, .. }, .. } => matches!(
+            Self::Live { service: Service::Suspended { identity, fence, fence_sealed, .. }, .. } => matches!(
                 self,
-                Self::Live { service: Service::Suspended { identity: current, fence: sealed, .. }, .. }
-                    if identity == current && fence == sealed
+                Self::Live { service: Service::Suspended { identity: current, fence: sealed, fence_sealed: kept, .. }, .. }
+                    if identity == current && fence == sealed && fence_sealed == kept
             ),
             _ => true,
         };
@@ -385,7 +389,7 @@ impl Standing {
                 _ => Err(StandingRefusal::InvalidState { expected: "serving" }),
             },
 
-            StandingEvent::CompleteSuspend { identity, cut } => match service {
+            StandingEvent::CompleteSuspend { identity, cut, fence_sealed } => match service {
                 Service::Suspending { identity: existing, retired_through, .. } if *existing == identity => {
                     Ok(Self::Live {
                         service: Service::Suspended {
@@ -395,6 +399,7 @@ impl Standing {
                             verified_through: cut.head_position,
                             non_erase_at: None,
                             retired_through: *retired_through,
+                            fence_sealed,
                         },
                         quarantine: *quarantine,
                     })
@@ -404,7 +409,7 @@ impl Standing {
             },
 
             StandingEvent::EraseWhileSuspended { expected_head, next_cut, writer_epoch, non_erase_at } => match service {
-                Service::Suspended { identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through } => {
+                Service::Suspended { identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through, fence_sealed } => {
                     if expected_head.position != cut.head_position || expected_head.version != cut.head_version {
                         return Err(StandingRefusal::HeadMismatch {
                             current_head: cut.head_position,
@@ -431,6 +436,7 @@ impl Standing {
                             },
                             non_erase_at: merged_non_erase,
                             retired_through: (*retired_through).max(writer_epoch),
+                            fence_sealed: fence_sealed.clone(),
                         },
                         quarantine: *quarantine,
                     })
@@ -447,7 +453,7 @@ impl Standing {
                         cut: SuspensionCut { head_version: next_head_version, ..*cut },
                         retired_through: *retired_through,
                     },
-                    Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through } => {
+                    Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed } => {
                         Service::Suspended {
                             identity: identity.clone(),
                             fence: *fence,
@@ -455,6 +461,7 @@ impl Standing {
                             verified_through: *verified_through,
                             non_erase_at: *non_erase_at,
                             retired_through: *retired_through,
+                            fence_sealed: fence_sealed.clone(),
                         }
                     }
                     Service::Resuming { selected, .. } => {
@@ -468,7 +475,7 @@ impl Standing {
                 if quarantine.is_some() {
                     return Err(StandingRefusal::Quarantined);
                 }
-                let Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through } = service else {
+                let Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed } = service else {
                     return Err(StandingRefusal::InvalidState { expected: "suspended" });
                 };
                 if let Some(position) = *non_erase_at {
@@ -490,6 +497,9 @@ impl Standing {
                 let retired_through = (*retired_through).max(retire_through).max(identity.writer_epoch);
                 if selected.successor_epoch <= retired_through {
                     return Err(StandingRefusal::EpochRetired { retired_through, attempted: selected.successor_epoch });
+                }
+                if selected.fence_sealed != *fence_sealed {
+                    return Err(StandingRefusal::InvalidState { expected: "the seal kept with the suspension" });
                 }
                 if !selected.ordered(identity, retired_through) {
                     return Err(StandingRefusal::InvalidState { expected: "an ordered Resume selection" });
@@ -545,6 +555,7 @@ impl Standing {
                         verified_through: selected.verified_through,
                         non_erase_at: None,
                         retired_through: *retired_through,
+                        fence_sealed: selected.fence_sealed.clone(),
                     },
                     quarantine: Some(quarantine.unwrap_or(mark)),
                 })
@@ -695,7 +706,9 @@ mod tests {
     fn suspension_preserves_identity_across_floor_raise_pool_move_and_enforces_cas() {
         let standing = Standing::default();
         let suspending = standing.step(StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) }).unwrap();
-        let suspended = suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5) }).unwrap();
+        let suspended = suspending.step(StandingEvent::CompleteSuspend {
+            identity: id(), cut: cut(10, 5), fence_sealed: Some(vec![5]),
+        }).unwrap();
         assert!(suspended.is_suspended());
         assert!(matches!(&suspended, Standing::Live { service, .. } if service.requires_idle_parked()));
 
@@ -733,8 +746,8 @@ mod tests {
         }).unwrap();
 
         assert!(matches!(&erased, Standing::Live {
-            service: Service::Suspended { retired_through: 8, verified_through: 11, .. }, ..
-        }));
+            service: Service::Suspended { retired_through: 8, verified_through: 11, fence_sealed: Some(kept), .. }, ..
+        } if *kept == [5]), "a floor raise, a move and an erase keep the seal of the fence");
 
         let selected = Box::new(ResumeSelection {
             order: ResumeOrder {
@@ -743,7 +756,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: cut(10, 5), cut: cut(11, 8), verified_through: 11,
-            successor_epoch: 10, fence_sealed: None, sealed: None, due: rtdb_writer::due::DueSet::empty(),
+            successor_epoch: 10, fence_sealed: Some(vec![5]), sealed: Some(vec![11]), due: rtdb_writer::due::DueSet::empty(),
         });
         assert_eq!(
             erased.step(StandingEvent::BeginResume {
@@ -752,6 +765,13 @@ mod tests {
             Err(StandingRefusal::HeadMismatch { current_head: 11, current_version: 8, suspension_identity: id() })
         );
 
+        let another = Box::new(ResumeSelection { fence_sealed: Some(vec![6]), ..(*selected).clone() });
+        assert_eq!(
+            erased.step(StandingEvent::BeginResume {
+                expected_head: ExpectedHead { position: 11, version: 8 }, retire_through: 8, selected: another,
+            }),
+            Err(StandingRefusal::InvalidState { expected: "the seal kept with the suspension" }),
+        );
         let resuming = erased.step(StandingEvent::BeginResume {
             expected_head: ExpectedHead { position: 11, version: 8 }, retire_through: 8, selected,
         }).unwrap();
@@ -776,7 +796,7 @@ mod tests {
     #[test]
     fn a_quarantine_retires_the_seat_of_an_uncompleted_resume_and_can_be_cleared() {
         let parked_cut = cut(10, 5);
-        let suspended = Standing::default().suspend_at(id(), parked_cut).unwrap();
+        let suspended = Standing::default().suspend_at(id(), parked_cut, Some(vec![5])).unwrap();
         let selected = ResumeSelection {
             order: ResumeOrder {
                 key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
@@ -784,7 +804,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: parked_cut, cut: cut(10, 7), verified_through: 10,
-            successor_epoch: 9, fence_sealed: None, sealed: None, due: rtdb_writer::due::DueSet::empty(),
+            successor_epoch: 9, fence_sealed: Some(vec![5]), sealed: Some(vec![5]), due: rtdb_writer::due::DueSet::empty(),
         };
         let resuming = suspended.step(StandingEvent::BeginResume {
             expected_head: ExpectedHead { position: 10, version: 7 },
@@ -798,9 +818,9 @@ mod tests {
         let mark = Quarantine { evidence_digest: [9; 32], verified_through: None };
         let unseated = resuming.step(StandingEvent::QuarantineUnseatedResume { mark, next_head_version: 9 }).unwrap();
         assert!(matches!(unseated, Standing::Live {
-            service: Service::Suspended { identity, fence, cut: restored, retired_through: 5, .. },
+            service: Service::Suspended { identity, fence, cut: restored, retired_through: 5, fence_sealed: Some(kept), .. },
             quarantine: Some(recorded),
-        } if identity == id() && fence == parked_cut && restored == cut(10, 9) && recorded == mark));
+        } if kept == [5] && identity == id() && fence == parked_cut && restored == cut(10, 9) && recorded == mark));
 
         let quarantined = resuming.step(StandingEvent::RecordQuarantine(mark)).unwrap();
         assert_eq!(quarantined, Standing::Live {
@@ -854,7 +874,7 @@ mod tests {
         };
         let suspended = Standing::default()
             .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(9, 5) })
-            .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(9, 5) }))
+            .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(9, 5), fence_sealed: Some(vec![5]) }))
             .unwrap();
         let WriterAdmission::Suspended { scope, fence, .. } = suspended.writer_admission() else {
             panic!("a suspended standing admits only as suspended");
@@ -888,7 +908,7 @@ mod tests {
 
         let suspended = Standing::default()
             .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) }).unwrap()
-            .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5) }).unwrap();
+            .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(vec![5]) }).unwrap();
         let bytes = suspended.encode().unwrap();
         assert_eq!(Standing::decode(&bytes).unwrap(), suspended);
         assert_eq!(Standing::decode(b"rtdb/standing/v0\0{}").unwrap_err().code.name, "rtdb.directory/format-unsupported");

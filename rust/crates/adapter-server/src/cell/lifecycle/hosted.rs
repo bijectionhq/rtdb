@@ -430,6 +430,7 @@ impl LifecycleApi {
                 match self.desk.read(caller, read_req).await {
                     Ok(LifecycleReadAnswer::Head(Some(view))) => {
                         render_standing_read(scope.database_id, view.writer_epoch, &view.standing, &self.pool, self.desk.cell())
+                            .unwrap_or_else(|error| Err(refusal(&error)))
                     }
                     Ok(LifecycleReadAnswer::Head(None)) => Err(gone(GoneCause::Unspecified)),
                     Ok(_) => Err(unavailable()),
@@ -550,13 +551,14 @@ impl LifecycleApi {
                     successor: Some(scope_proto(&receipt.successor)),
                 })
             }
-            LifecycleOutcome::Suspended { identity, cut } => {
-                Done::Suspended(render_suspension_receipt(identity, cut, &self.pool, cell))
+            LifecycleOutcome::Suspended { identity, cut, sealed } => {
+                Done::Suspended(render_suspension_receipt(identity, cut, sealed.as_deref(), &self.pool, cell)?)
             }
             LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position, evidence } => {
                 let db = Db(identity.database_id);
-                let mut suspension = render_suspension_receipt(identity, &evidence.suspension, &evidence.pool, cell);
-                suspension.sealed = crate::cell::lifecycle::custody_seal(evidence.fence_sealed.as_deref())?;
+                let suspension = render_suspension_receipt(
+                    identity, &evidence.suspension, evidence.fence_sealed.as_deref(), &evidence.pool, cell,
+                )?;
                 Done::Resumed(proto::ResumptionReceipt {
                     suspension: Some(suspension),
                     successor: Some(placed_scope(
@@ -686,35 +688,46 @@ fn render_standing_read(
     standing: &Standing,
     pool: &Pool,
     cell: &Cell,
-) -> Reply<Done> {
-    match standing {
+) -> Result<Reply<Done>> {
+    Ok(match standing {
         Standing::Live {
-            service: Service::Suspended { identity, fence: cut, .. } | Service::Suspending { identity, cut, .. },
+            service: Service::Suspended { identity, fence, fence_sealed, .. },
             ..
-        } => Ok(Done::SuspensionRead(SuspensionRead::Suspended(render_suspension_receipt(identity, cut, pool, cell)))),
+        } => Ok(Done::SuspensionRead(SuspensionRead::Suspended(
+            render_suspension_receipt(identity, fence, fence_sealed.as_deref(), pool, cell)?,
+        ))),
+        // No sealed head carries it (`Standing::read_live` refuses one), so there is no receipt to answer yet.
+        Standing::Live { service: Service::Suspending { .. }, .. } => Err(unavailable()),
         Standing::Live { service: Service::Resuming { identity, selected, .. }, .. } => {
             Ok(Done::SuspensionRead(SuspensionRead::Suspended(render_suspension_receipt(
-                identity, &selected.fence, &selected.pool, cell,
-            ))))
+                identity, &selected.fence, selected.fence_sealed.as_deref(), &selected.pool, cell,
+            )?)))
         }
         Standing::Live { service: Service::Serving { .. }, .. } => {
             let scope = placed_scope(ScopeRef { database_id: db, writer_epoch }, pool, cell);
             Ok(Done::SuspensionRead(SuspensionRead::Running(scope)))
         }
         Standing::Ended(_) => Err(gone(GoneCause::Ended)),
-    }
+    })
 }
 
 fn render_suspension_receipt(
     identity: &SuspensionId,
     cut: &SuspensionCut,
+    sealed: Option<&[u8]>,
     pool: &Pool,
     cell: &Cell,
-) -> proto::SuspensionReceipt {
+) -> Result<proto::SuspensionReceipt> {
     let db = Db(identity.database_id);
     let database_id = wire(db);
-    let anchor = (cut.head_position == 0).then_some(proto::read_cut_evidence::Anchor::Genesis(Empty {}));
-    proto::SuspensionReceipt {
+    let anchor = if cut.head_position == 0 {
+        Some(proto::read_cut_evidence::Anchor::Genesis(Empty {}))
+    } else {
+        cut.frame_digest.map(|digest| proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
+            frame_digest: Bytes::copy_from_slice(&digest),
+        }))
+    };
+    Ok(proto::SuspensionReceipt {
         scope: Some(placed_scope(ScopeRef { database_id: db, writer_epoch: identity.writer_epoch }, pool, cell)),
         retry_key: Bytes::copy_from_slice(&identity.retry_key),
         fence_cut: Some(proto::Cut {
@@ -724,8 +737,8 @@ fn render_suspension_receipt(
         }),
         fence_head_version: cut.head_version,
         cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { frame: None, anchor: Some(anchor), sealed: None, certificate: None }),
-        sealed: None,
-    }
+        sealed: crate::cell::lifecycle::custody_seal(sealed)?,
+    })
 }
 
 fn render_terminal_replay(db: Db, replay: &TerminalReplay) -> Result<Reply<Done>> {
@@ -841,19 +854,28 @@ mod tests {
         let pool = Pool::new("p");
         let cell = Cell::new("c");
         let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16] };
-        let cut = SuspensionCut { head_position: 7, head_version: 6, time_micros: Some(7), frame_digest: None };
+        let cut = SuspensionCut { head_position: 7, head_version: 6, time_micros: Some(7), frame_digest: Some([3; 32]) };
+        let writer = logkeeper_contract::Signer::generate().unwrap();
+        let segment = crate::protocol::seal_evidence::tests::genesis(&writer, 1, logkeeper_contract::Predecessor::Empty);
+        let kept = rtdb_log::writer_seal::WriterSeal {
+            seal: Some(crate::protocol::seal_evidence::tests::seal(&writer, &segment, 3, 7, [1; 32], [2; 32], 7)), genesis: segment,
+        };
         let suspended = Standing::Live {
-            service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0 },
+            service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0, fence_sealed: kept.bytes() },
             quarantine: None,
         };
-        let read = render_standing_read(db, 4, &suspended, &pool, &cell).unwrap();
+        let read = render_standing_read(db, 4, &suspended, &pool, &cell).unwrap().unwrap();
         let Done::SuspensionRead(SuspensionRead::Suspended(receipt)) = read else {
             panic!("expected suspended read");
         };
         assert_eq!(receipt.fence_cut.as_ref().map(|c| c.position), Some(7));
+        assert_eq!(receipt.sealed, crate::cell::lifecycle::custody_seal(kept.bytes().as_deref()).unwrap(), "the read answers the seal kept with the fence");
+        assert_eq!(receipt.cut_evidence.unwrap().anchor, Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
+            frame_digest: vec![3; 32].into(),
+        })));
         assert_eq!(super::super::placed_ref(receipt.scope.as_ref()).map(|s| s.writer_epoch), Some(4));
 
-        let running = render_standing_read(db, 5, &Standing::default(), &pool, &cell).unwrap();
+        let running = render_standing_read(db, 5, &Standing::default(), &pool, &cell).unwrap().unwrap();
         let Done::SuspensionRead(SuspensionRead::Running(scope)) = running else {
             panic!("expected running read");
         };

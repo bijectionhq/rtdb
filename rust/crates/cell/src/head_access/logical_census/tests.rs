@@ -67,7 +67,7 @@ async fn suspension_fixture(log: &DatabaseLog, key: &[u8]) -> (Versioned<Head>, 
         time_micros: fence.time_micros, frame_digest: observed.cut.frame_digest,
     };
     let standing = Standing::read_live(log, &observed.head).await.unwrap().suspend_at(
-        SuspensionId { database_id: scope.database_id.0, writer_epoch: scope.writer_epoch, retry_key: key.to_vec() }, cut,
+        SuspensionId { database_id: scope.database_id.0, writer_epoch: scope.writer_epoch, retry_key: key.to_vec() }, cut, None,
     ).unwrap();
     (fixture_standing(log, observed.head, &standing).await, fence, scope)
 }

@@ -56,6 +56,8 @@ pub enum LifecycleOutcome {
     Suspended {
         identity: SuspensionId,
         cut: SuspensionCut,
+        /// The exact seal of the batch holding `cut`, as the standing keeps it. Absent only at position zero.
+        sealed: Option<Vec<u8>>,
     },
     Resumed {
         identity: SuspensionId,

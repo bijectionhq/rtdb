@@ -127,6 +127,15 @@ pub const WORKLOAD_GRANT: Code =
     Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const WRITER_EPOCH_STALE: Code =
     Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));
+/// An order named a writer epoch that does not serve `db`. The refusal carries the scope that does, or the suspended one,
+/// so a caller can see what moved. It is definite: the same order is refused again.
+pub fn writer_epoch_stale(db: &logkeeper_contract::DbRef, current_epoch: u64, message: String) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(WRITER_EPOCH_STALE, message)
+        .with_context("database", rtdb_log::log_address::database(db).simple().to_string().into())
+        .with_context("writer-epoch", current_epoch.into())
+        .with_context("pool", db.pool.name.as_str().into())
+        .with_context("cell", db.cell.as_str().into())
+}
 pub const WRITER_EQUIVOCATED: Code = rtdb_log::errors::WRITER_EQUIVOCATED;
 pub const WRITER_QUARANTINED: Code = rtdb_log::errors::WRITER_QUARANTINED;
 /// A write whose log append may or may not have landed: the caller resolves it by key before re-running it.

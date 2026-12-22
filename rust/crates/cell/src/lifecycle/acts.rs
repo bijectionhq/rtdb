@@ -192,10 +192,9 @@ pub struct Born {
     pub loss_cut: Option<rtdb_cell_records::records::LossRecord>,
 }
 
-/// Exact seals for both ends of the erase-only interval selected by Resume.
+/// The parked cut selected by Resume, with the exact seal of the batch holding it. The suspension keeps the fence's own.
 pub struct ResumeCut {
     pub cut: SuspensionCut,
-    pub fence_sealed: Option<Vec<u8>>,
     pub sealed: Option<Vec<u8>>,
 }
 
@@ -305,7 +304,7 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether `evidence` shows the hot segment of `db`'s head at `version` lost, judged before the declaration waits,
     /// births a successor or recovers a root, so a refusal leaves nothing behind.
     async fn admit_loss(&self, db: Db, version: u64, successor: Db, evidence: &LossEvidence) -> Result<()>;
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: SuspensionCut) -> Result<ResumeCut>;
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<&[u8]>) -> Result<ResumeCut>;
     /// Births `db` (`Heads::birth` → `Cold`) under a birth that signs `terms`; create-only, so a retry answers the birth
     /// that stands.
     async fn birth(&self, db: Db, plan: BirthPlan, terms: BirthTerms, admission: BirthAdmission) -> Result<Born>;

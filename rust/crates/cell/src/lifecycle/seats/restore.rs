@@ -192,7 +192,7 @@ impl Seats {
     }
 
     pub(in crate::lifecycle) async fn resume_cut(
-        &self, db: Db, expected_version: u64, fence: SuspensionCut,
+        &self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<&[u8]>,
     ) -> Result<crate::lifecycle::acts::ResumeCut> {
         let log = self.log(db);
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
@@ -200,26 +200,22 @@ impl Seats {
         if observed.head.version.0 != expected_version || !matches!(&observed.head.value, Head::Cold(_)) {
             return Err(head_moved(db, "the parked suspension changed before Resume"));
         }
-        let reopen = |at: Lsn| {
-            let log = &log;
-            let observed = &observed;
-            async move {
-            if at.0 == 0 { return Ok(None); }
-            self.cut_seal_at_observation(db, &log, &observed, at).await?
-                .and_then(|seal| seal.bytes()).map(Some).ok_or_else(|| {
-                    Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal")
-                })
-            }
-        };
         let at = observed.head.value.recorded();
-        let sealed = reopen(at).await?;
-        let fence_sealed = if at.0 == fence.head_position { sealed.clone() } else { reopen(Lsn(fence.head_position)).await? };
+        // Only an erase moves the head past the fence. Without one, the seal the suspension kept is the seal of this cut.
+        let sealed = if at.0 == fence.head_position {
+            fence_sealed.map(<[u8]>::to_vec)
+        } else {
+            self.cut_seal_at_observation(db, &log, &observed, at).await?.and_then(|seal| seal.bytes())
+        };
+        if at.0 != 0 && sealed.is_none() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal"));
+        }
         Ok(crate::lifecycle::acts::ResumeCut {
             cut: SuspensionCut {
                 head_position: at.0, head_version: expected_version,
                 time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
             },
-            fence_sealed, sealed,
+            sealed,
         })
     }
 

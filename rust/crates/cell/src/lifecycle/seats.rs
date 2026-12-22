@@ -582,7 +582,7 @@ mod tests {
         let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
-            .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity, cut }))
+            .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
             .unwrap()
     }
 

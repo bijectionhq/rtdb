@@ -123,12 +123,12 @@ impl HeadAuthority for Trace {
         self.drop_evidence.lock().clone().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, expected_version: u64, _: SuspensionCut) -> Result<ResumeCut> {
+    async fn resume_cut(&self, _: Db, expected_version: u64, _: SuspensionCut, _: Option<&[u8]>) -> Result<ResumeCut> {
         let state = self.standing.lock();
         assert_eq!(state.0, expected_version);
         Ok(ResumeCut {
             cut: SuspensionCut { head_version: state.0, head_position: state.1, time_micros: None, frame_digest: None },
-            fence_sealed: None, sealed: None,
+            sealed: None,
         })
     }
 
@@ -190,7 +190,7 @@ impl HeadAuthority for Trace {
                 assert_eq!(state.0, expected_version);
                 state.0 += 1;
                 let cut = SuspensionCut { head_position: state.1, head_version: state.0, time_micros: None, frame_digest: None };
-                state.2 = state.2.suspend_at(identity, cut)?;
+                state.2 = state.2.suspend_at(identity, cut, None)?;
                 self.events.lock().push(format!("seal:v{}", state.0));
             }
             SealOp::Seat { expected_version, permit, writer_epoch, next_standing } => {
@@ -1154,7 +1154,7 @@ async fn accepting_quarantine_reseats_above_an_interrupted_resume_epoch() {
         order: test_resume_order(1), pool: Pool::new("p1"), fence, cut: fence,
         verified_through: 10, successor_epoch: 6, fence_sealed: None, sealed: None, due: DueSet::empty(),
     };
-    let pending = Standing::default().suspend_at(identity, fence).unwrap()
+    let pending = Standing::default().suspend_at(identity, fence, None).unwrap()
         .step(StandingEvent::BeginResume {
             expected_head: ExpectedHead { position: 10, version: 4 }, retire_through: 3, selected: Box::new(selected),
         }).unwrap()

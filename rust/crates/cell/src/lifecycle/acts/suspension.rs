@@ -15,10 +15,10 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         let (version, _, current) = self.heads.read_standing(db).await?;
-        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, .. }, .. } = &current
+        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed, .. }, .. } = &current
             && held == &identity
         {
-            return Ok(LifecycleOutcome::Suspended { identity, cut: *cut });
+            return Ok(LifecycleOutcome::Suspended { identity, cut: *cut, sealed: fence_sealed.clone() });
         }
         current.require_not_resuming()?;
         self.retain_completed_resume(db, &current).await?;
@@ -31,10 +31,10 @@ impl LifecycleActs {
         match self.execute_seal_plan_locked(db, &tenancy, plan, Vec::new()).await? {
             SealOutcome::Sealed { .. } => {
                 let (_, _, standing) = self.heads.read_standing(db).await?;
-                if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, .. }, .. } = standing
+                if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed: sealed, .. }, .. } = standing
                     && held == identity
                 {
-                    return Ok(LifecycleOutcome::Suspended { identity, cut });
+                    return Ok(LifecycleOutcome::Suspended { identity, cut, sealed });
                 }
                 Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original suspension seal cannot be confirmed"))
             }
@@ -63,7 +63,7 @@ impl LifecycleActs {
                 }
                 (current, view.version)
             }
-            Standing::Live { service: Service::Suspended { identity, fence, verified_through, .. }, .. } => {
+            Standing::Live { service: Service::Suspended { identity, fence, verified_through, fence_sealed, .. }, .. } => {
                 current.require_unquarantined(db)?;
                 if identity.database_id != db.0 || identity.writer_epoch != suspended_epoch {
                     return Err(Anomaly::gone("The suspension scope has been replaced"));
@@ -73,7 +73,7 @@ impl LifecycleActs {
                         current_head: view.position, current_version: view.version, suspension_identity: identity.clone(),
                     }.into_anomaly());
                 }
-                let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, *fence).await?;
+                let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_deref()).await?;
                 let began = view.version.checked_add(1).ok_or_else(exhausted)?;
                 let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;
                 let retired_through = match &current {
@@ -81,7 +81,8 @@ impl LifecycleActs {
                     Standing::Ended(_) => unreachable!(),
                 };
                 let selected = Box::new(ResumeSelection {
-                    order, pool: self.pool.clone(), fence: *fence, cut, verified_through: *verified_through, successor_epoch, fence_sealed, sealed, due: serving_set,
+                    order, pool: self.pool.clone(), fence: *fence, cut, verified_through: *verified_through, successor_epoch,
+                    fence_sealed: fence_sealed.clone(), sealed, due: serving_set,
                 });
                 let resuming = current.step(StandingEvent::BeginResume {
                     expected_head: ExpectedHead { position: view.position, version: view.version },
