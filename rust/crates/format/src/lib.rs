@@ -51,7 +51,7 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/protos.rs"));
 }
 
-pub use iid_block::intersects as intersects_iids;
+pub use iid_block::{intersects as intersects_iids, intervals_meet, selection_meets};
 pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange, matching_iid_rows};
 pub mod log_record;
 

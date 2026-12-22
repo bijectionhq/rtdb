@@ -142,6 +142,31 @@
       "require": {
         "a row history gives one touch for each version its page keeps": "(?s)for \\(index, event\\) in events\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!continue|break|return).)*if !in_window \\{ continue; \\}(?:(?!continue|break|return).)*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*if !within_frontier\\(at, receipt\\) \\{ continue; \\}(?:(?!continue|break|return).)*changes\\.push\\(\\(index, event, at, receipt, disclose_redaction, source_redacted, change\\)\\);\\s*\\}.*?in changes\\.into_iter\\(\\)\\.rev\\(\\) \\{(?:(?!continue|break|return).|return Err\\(cursor_expired\\(\\)\\);|let Some\\(cells\\) = image else \\{ continue; \\};)*?touches\\.push\\(AdapterTouch \\{\\s*at, event_key: receipt, key: key\\.to_vec\\(\\), change,(?:(?!continue|break|return).)*?\\}\\);\\s*\\}\\s*Ok\\(latest_erasure\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+      ],
+      "require": {
+        "a history reads every file, whatever its date": "(?s)pub\\(super\\) fn history\\((?:(?!\\n    \\}).)*?reader\\.at_head = false;\\s*reader\\.valid_from = Timestamp::MIN;\\s*reader\\.cold_window = Some\\(crate::persisted::ColdReadWindow::Range \\{\\s*from: Timestamp::MIN,\\s*to: reader\\.cut\\.system_time,\\s*\\}\\);\\s*Ok\\(reader\\).*?fn files\\(&self, table: &TableRef, iid: Option<Iid>\\) -> Vec<&CatalogTrie> \\{\\s*files_at\\(&self\\.snapshot, self\\.at_head\\.then\\(\\|\\| self\\.floor\\(\\)\\), table, iid\\)",
+        "a history skips a file only by the ids it may hold": "(?s)async fn visit_source_rows\\(.*?for trie in self\\.files\\(table, selected\\.point\\(\\)\\)\\.into_iter\\(\\)\\.chain\\(cold_tries\\.iter\\(\\)\\) \\{(?:(?!continue|break|return).)*?let \\(lo, hi\\) = rtdb_format::metadata::iid_path::path_range\\(trie\\.key\\.part\\(\\)\\)\\?;\\s*if !selected\\.meets\\(lo, hi\\) \\{ continue; \\}(?:(?!continue|break|return).)*?let \\(lower, upper\\) = prefixes\\.bounds\\(\\);\\s*if !selected\\.meets\\(lower, upper\\) \\{ continue; \\}(?:(?!continue|break|return).)*?if iids\\.iter\\(\\)\\.all\\(\\|&iid\\| !rtdb_format::metadata::iid_path::path_contains\\(trie\\.key\\.part\\(\\), iid\\)\\s*\\|\\| files\\.is_some_and\\(\\|files\\| evidence\\.excludes\\(pool, files, iid\\)\\)\\)\\s*\\{\\s*continue;\\s*\\}(?:(?!continue|break|return).)*?page_reader::route_pages\\([^;]*?\\|first, last\\| selected\\.meets\\(first, last\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/feed.rs"
+      ],
+      "require": {
+        "a feed reads its histories with the reader of every file, and takes each version of them": "(?s)pub async fn open\\((?:(?!\\n    \\}).)*?let reader = Reader::history\\(head, storage, Arc::clone\\(&memory\\)\\)\\?;.*?async fn histories\\((?:(?!\\n    \\}|return Ok\\(\\(\\)\\)).)*?self\\.reader\\.visit_feed\\(self\\.table, selection\\(iids\\), &sources\\.cold,(?:(?!\\n    \\}|return Ok\\(\\(\\)\\)).)*?events\\.push\\(event\\);\\s*Ok\\(\\(\\)\\)\\s*\\}\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+      ],
+      "require": {
+        "a feed drops a page by its keys only when each of its leaves rules it out": "(?s)async fn retain_feed_keys\\((?:(?!\\n    \\}).)*?let possible = stats\\.root_column\\(\"_id\"\\)\\.and_then\\(\\|column\\| column\\.byte_bounds\\(\\)\\)\\s*\\.is_none_or\\(\\|bounds\\| keys\\.iter\\(\\)\\.any\\(\\|&\\(lo, hi\\)\\| rtdb_format::metadata::byte_bounds_meet\\(bounds, lo, hi\\)\\)\\);\\s*\\*admitted\\.entry\\(\\*data_page_index\\)\\.or_insert\\(false\\) \\|= possible;\\s*\\}\\s*self\\.pages\\.retain\\(\\|page, _\\| admitted\\.get\\(page\\)\\.copied\\(\\)\\.unwrap_or\\(true\\)\\);"
+      }
     }
   ]
 }

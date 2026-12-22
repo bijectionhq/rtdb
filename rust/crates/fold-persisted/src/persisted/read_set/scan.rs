@@ -537,13 +537,12 @@ pub enum EventSelection<'a> {
 }
 
 impl EventSelection<'_> {
+    /// Whether an id between `first` and `last` may be one the read wants. A read skips a file, a branch or a row on it.
     pub(crate) fn meets(self, first: Iid, last: Iid) -> bool {
         match self {
             Self::Span(lower, upper) => first <= upper && lower <= last,
-            Self::Intervals { iids, .. } => iids.get(iids.partition_point(|(_, hi)| *hi < first))
-                .is_some_and(|(lo, _)| *lo <= last),
-            Self::Selected(iids) => iids.get(iids.partition_point(|iid| *iid < first))
-                .is_some_and(|iid| *iid <= last),
+            Self::Intervals { iids, .. } => rtdb_format::intervals_meet(iids, &first, &last),
+            Self::Selected(iids) => rtdb_format::selection_meets(iids, &first, &last),
         }
     }
 

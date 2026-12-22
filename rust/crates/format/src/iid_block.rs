@@ -4,6 +4,9 @@
 //!
 //! A read skips a page whose block holds none of the ids it wants, so a wrong miss loses rows. [`contains`], [`meets`] and
 //! [`intersects`] answer exactly for a block that [`in_order`] accepts. The Verus area `iid_block` proves it.
+//!
+//! A read also skips a file, a branch of its page tree or a row by the ids between which it lies. [`selection_meets`] and
+//! [`intervals_meet`] answer that for the ids a read wants.
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
@@ -23,6 +26,12 @@ pub open spec fn ascending(keys: Seq<[u8; 16]>) -> bool {
 
 pub open spec fn selected(probes: Seq<Iid>) -> bool {
     forall|i: int, j: int| 0 <= i <= j < probes.len() ==> !lex::before(#[trigger] probes[j].0@, #[trigger] probes[i].0@)
+}
+
+/// Inclusive intervals in ascending order, none of which touches the next.
+pub open spec fn disjoint(spans: Seq<(Iid, Iid)>) -> bool {
+    &&& forall|i: int| 0 <= i < spans.len() ==> !lex::before((#[trigger] spans[i]).1.0@, spans[i].0.0@)
+    &&& forall|i: int, j: int| 0 <= i < j < spans.len() ==> lex::before((#[trigger] spans[i]).1.0@, (#[trigger] spans[j]).0.0@)
 }
 
 pub open spec fn holds(keys: Seq<[u8; 16]>, key: Seq<u8>) -> bool {
@@ -304,6 +313,93 @@ pub fn intersects(keys: &[[u8; 16]], probes: &[Iid]) -> bool {
     false
 }
 
+/// Whether a selected id lies between `first` and `last`, both included.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires selected(probes@),
+    ensures out == exists|i: int| 0 <= i < probes@.len()
+        && !lex::before((#[trigger] probes@[i]).0@, first.0@) && !lex::before(last.0@, probes@[i].0@),
+))]
+pub fn selection_meets(probes: &[Iid], first: &Iid, last: &Iid) -> bool {
+    let at = seek_probe(probes, 0, &first.0);
+    let found = at < probes.len() && !less(&last.0, &probes[at].0);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if found {
+            assert(!lex::before(probes@[at as int].0@, first.0@) && !lex::before(last.0@, probes@[at as int].0@));
+        } else {
+            assert forall|i: int| 0 <= i < probes@.len()
+                implies lex::before((#[trigger] probes@[i]).0@, first.0@) || lex::before(last.0@, probes@[i].0@) by {
+                if i >= at { leads(last.0@, probes@[at as int].0@, probes@[i].0@); }
+            }
+        }
+    }
+    found
+}
+
+/// Whether one of the intervals `spans` holds an id between `first` and `last`, both included.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires disjoint(spans@),
+    ensures out == exists|i: int| 0 <= i < spans@.len()
+        && !lex::before((#[trigger] spans@[i]).1.0@, first.0@) && !lex::before(last.0@, spans@[i].0.0@),
+))]
+pub fn intervals_meet(spans: &[(Iid, Iid)], first: &Iid, last: &Iid) -> bool {
+    let mut low = 0usize;
+    let mut high = spans.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            disjoint(spans@),
+            low <= high <= spans@.len(),
+            forall|i: int| 0 <= i < low ==> lex::before((#[trigger] spans@[i]).1.0@, first.0@),
+            forall|i: int| high <= i < spans@.len() ==> !lex::before((#[trigger] spans@[i]).1.0@, first.0@),
+        decreases high - low,
+    ))]
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if less(&spans[middle].1.0, &first.0) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let m = middle as int;
+                assert forall|i: int| 0 <= i < middle + 1 implies lex::before((#[trigger] spans@[i]).1.0@, first.0@) by {
+                    if i < m {
+                        leads(spans@[i].1.0@, spans@[m].0.0@, spans@[m].1.0@);
+                        lex::transitive(spans@[i].1.0@, spans@[m].1.0@, first.0@);
+                    }
+                }
+            }
+            low = middle + 1;
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let m = middle as int;
+                assert forall|i: int| middle <= i < spans@.len() implies !lex::before((#[trigger] spans@[i]).1.0@, first.0@) by {
+                    if i > m && lex::before(spans@[i].1.0@, first.0@) {
+                        leads(spans@[m].1.0@, spans@[i].0.0@, spans@[i].1.0@);
+                        lex::transitive(spans@[m].1.0@, spans@[i].1.0@, first.0@);
+                    }
+                }
+            }
+            high = middle;
+        }
+    }
+    let found = low < spans.len() && !less(&last.0, &spans[low].0.0);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let at = low as int;
+        if found {
+            assert(!lex::before(spans@[at].1.0@, first.0@) && !lex::before(last.0@, spans@[at].0.0@));
+        } else {
+            assert forall|i: int| 0 <= i < spans@.len()
+                implies lex::before((#[trigger] spans@[i]).1.0@, first.0@) || lex::before(last.0@, spans@[i].0.0@) by {
+                if i > at {
+                    trails(spans@[at].0.0@, spans@[at].1.0@, spans@[i].0.0@);
+                    lex::transitive(last.0@, spans@[at].0.0@, spans@[i].0.0@);
+                }
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,6 +423,32 @@ mod tests {
                     let probes: Vec<_> = (0..8u8).filter(|n| wanted >> n & 1 == 1).map(|n| Iid(key(3 * n))).collect();
                     let scanned = probes.iter().any(|probe| keys.contains(&probe.0));
                     assert_eq!(intersects(&keys, &probes), scanned, "{keys:?} {probes:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_selection_meets_what_a_scan_of_its_ids_does() {
+        let id = |n| Iid(key(n));
+        for mask in 0u16..256 {
+            let held: Vec<u8> = (0..8u8).filter(|n| mask >> n & 1 == 1).map(|n| 2 * n + 1).collect();
+            let probes: Vec<_> = held.iter().map(|&n| id(n)).collect();
+            // Each run of set bits is one interval, so no interval touches the next.
+            let mut spans: Vec<(u8, u8)> = Vec::new();
+            for &n in &held {
+                match spans.last_mut() {
+                    Some(span) if span.1 + 2 == n => span.1 = n,
+                    _ => spans.push((n, n)),
+                }
+            }
+            let intervals: Vec<_> = spans.iter().map(|&(lo, hi)| (id(lo), id(hi))).collect();
+            for first in 0..18 {
+                for last in first..18 {
+                    assert_eq!(selection_meets(&probes, &id(first), &id(last)),
+                        held.iter().any(|n| (first..=last).contains(n)), "{held:?} {first} {last}");
+                    assert_eq!(intervals_meet(&intervals, &id(first), &id(last)),
+                        spans.iter().any(|&(lo, hi)| first <= hi && lo <= last), "{spans:?} {first} {last}");
                 }
             }
         }

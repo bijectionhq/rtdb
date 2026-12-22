@@ -107,7 +107,8 @@
     "proof::rebuild_account::RebuildAccount::settle": "rust/crates/catalog/src/rebuild_account.rs",
     "proof::rebuild_account::RebuildAccount::closes": "rust/crates/catalog/src/rebuild_account.rs",
     "proof::laws::a_rebuilt_table_holds_what_its_sources_held": "verification/verus/compaction_step/laws.rs",
-    "proof::laws::a_rebuild_forgets_no_source": "verification/verus/compaction_step/laws.rs"
+    "proof::laws::a_rebuild_forgets_no_source": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_version_from_the_floor_on_stays": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
     "copy_a_capped_date": {
@@ -872,6 +873,23 @@
           "file": "rust/crates/catalog/src/rebuild_account.rs",
           "function": "leaving",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_from_below_the_floor_stays": {
+      "defect": "A history has every version, also one that was written and replaced before the floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "        (last_prunable is Some ==> last_prunable->0 < times[index])\n            || forall|newer: int| 0 <= newer < index ==> !defined_by(#[trigger] versions[newer], at),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "a_version_from_the_floor_on_stays",
+          "category": "assertion failed"
         }
       ]
     }

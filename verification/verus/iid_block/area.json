@@ -1,8 +1,9 @@
 {
-  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. Whether the block holds the id of every row of the page is a premise of the laws. iid_native::before is a trusted library specification.",
+  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. The ids and the id intervals of a read answer exactly whether one lies between two bounds, so a read that skips a file, a branch or a page by its bounds skips no row it wants. Whether the block holds the id of every row of the page, and whether the bounds enclose them, are premises of the laws. iid_native::before is a trusted library specification.",
   "caller_sources": [
     "rust/crates/format/src/run_index.rs",
-    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -20,7 +21,11 @@
     "proof::iid_block::trails": "rust/crates/format/src/iid_block.rs",
     "proof::laws::a_point_skips_no_row": "verification/verus/iid_block/laws.rs",
     "proof::laws::a_range_skips_no_row": "verification/verus/iid_block/laws.rs",
-    "proof::laws::a_selection_skips_no_row": "verification/verus/iid_block/laws.rs"
+    "proof::laws::a_selection_skips_no_row": "verification/verus/iid_block/laws.rs",
+    "proof::iid_block::intervals_meet": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::selection_meets": "rust/crates/format/src/iid_block.rs",
+    "proof::laws::a_selection_skips_no_file": "verification/verus/iid_block/laws.rs",
+    "proof::laws::intervals_skip_no_file": "verification/verus/iid_block/laws.rs"
   },
   "controls": {
     "a_descent_is_accepted": {
@@ -71,6 +76,40 @@
           "file": "rust/crates/format/src/iid_block.rs",
           "function": "meets",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_selected_id_past_the_bounds_counts": {
+      "defect": "A file that ends before the first selected id at or after its start is read as holding one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": " && !less(&last.0, &probes[at].0)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "selection_meets",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_interval_is_found_by_its_start": {
+      "defect": "The search passes over an interval that starts before the file and ends in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if less(&spans[middle].1.0, &first.0) {",
+          "replace": "if less(&spans[middle].0.0, &first.0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "intervals_meet",
+          "category": "precondition not satisfied"
         }
       ]
     }

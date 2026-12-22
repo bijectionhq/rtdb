@@ -1,4 +1,4 @@
-use crate::iid_block::{contains, holds, intersects, meets};
+use crate::iid_block::{chained, contains, holds, intersects, intervals_meet, meets, selection_meets};
 use crate::id::Iid;
 use crate::lex;
 use vstd::prelude::*;
@@ -42,6 +42,45 @@ fn a_selection_skips_no_row(keys: &[[u8; 16]], rows: Ghost<Seq<[u8; 16]>>, probe
             assert forall|r: int, j: int| 0 <= r < rows@.len() && 0 <= j < probes@.len()
                 implies #[trigger] rows@[r]@ != #[trigger] probes@[j].0@ by {
                 assert(holds(keys@, rows@[r]@));
+            }
+        }
+    }
+}
+
+/// What the bounds of a file, a branch or a page owe: the id of every row lies between them.
+pub open spec fn bounded(rows: Seq<[u8; 16]>, first: Seq<u8>, last: Seq<u8>) -> bool {
+    forall|r: int| 0 <= r < rows.len() ==> !lex::before(#[trigger] rows[r]@, first) && !lex::before(last, rows[r]@)
+}
+
+/// LAW IID-BLOCK-4. A read of selected ids that skips a file by its bounds skips no row of a selected entity.
+fn a_selection_skips_no_file(rows: Ghost<Seq<[u8; 16]>>, probes: &[Iid], first: &Iid, last: &Iid)
+    requires crate::iid_block::selected(probes@), bounded(rows@, first.0@, last.0@),
+{
+    if !selection_meets(probes, first, last) {
+        proof {
+            assert forall|r: int, j: int| 0 <= r < rows@.len() && 0 <= j < probes@.len()
+                implies #[trigger] rows@[r]@ != (#[trigger] probes@[j]).0@ by {
+                assert(lex::before(probes@[j].0@, first.0@) || lex::before(last.0@, probes@[j].0@));
+            }
+        }
+    }
+}
+
+/// LAW IID-BLOCK-5. A read of id intervals that skips a file by its bounds skips no row of an interval.
+fn intervals_skip_no_file(rows: Ghost<Seq<[u8; 16]>>, spans: &[(Iid, Iid)], first: &Iid, last: &Iid)
+    requires crate::iid_block::disjoint(spans@), bounded(rows@, first.0@, last.0@),
+{
+    if !intervals_meet(spans, first, last) {
+        proof {
+            assert forall|r: int, j: int| 0 <= r < rows@.len() && 0 <= j < spans@.len()
+                implies lex::before(#[trigger] rows@[r]@, (#[trigger] spans@[j]).0.0@)
+                    || lex::before(spans@[j].1.0@, rows@[r]@) by {
+                let row = rows@[r]@;
+                if !lex::before(row, spans@[j].0.0@) && !lex::before(spans@[j].1.0@, row) {
+                    chained(first.0@, row, spans@[j].1.0@);
+                    chained(spans@[j].0.0@, row, last.0@);
+                    assert(false);
+                }
             }
         }
     }

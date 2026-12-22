@@ -17,6 +17,10 @@ So the append is judged again by the bounds that hold there (`admits`, linked to
   `Step.Keeps` here. An admitted step has its horizon at or below the first time anything may still read, so the cut of
   every reader and hold is above it (`an_admitted_run_changes_no_readable_answer`). A crash leaves the steps appended before
   it, which are such a run too.
+* The same step keeps every version from its horizon on that no erase takes, also one that a later write replaced at once
+  (Verus `a_version_from_the_floor_on_stays`, here `Step.KeepsFrom`). So a history read after any run of admitted steps has
+  every version from the floor on (`an_admitted_run_keeps_every_version_from_the_floor`). The change feed needs this. The
+  answers at a cut do not.
 * A step that rewrites files after a restore reads them under the restore's cap, and its output is read whole
   (`an_admitted_rewrite_keeps_every_row`). One planned before the restore brings the undone rows back
   (`a_rewrite_from_before_a_restore_revives_an_undone_row`).
@@ -87,6 +91,52 @@ theorem an_admitted_run_changes_no_readable_answer (time : Nat → Int) {first l
       (fun r held => admitted r (List.mem_cons_of_mem s held)) (fun r held => readable r (List.mem_cons_of_mem s held))
     exact tail.trans here
 
+/-! Whole histories. -/
+
+/-- The law of one merge about versions, not answers: one from the horizon on stays, unless an erase takes it. -/
+def Step.KeepsFrom (time : Nat → Int) (erased : Version V → Prop) (s : Step V) : Prop :=
+  ∀ v, v ∈ s.before → ¬ erased v → (∀ first, s.horizon = some first → first ≤ time v.at_) → v ∈ s.after
+
+/-- A version from the floor on is in the history after any run of admitted steps. `floor` holds of a history floor that
+never falls: each step kept what was readable at its append, and the floor of the reader is that one or a later one. -/
+theorem an_admitted_run_keeps_every_version_from_the_floor (time : Nat → Int) (erased : Version V → Prop)
+    {first last : List (Version V)} {steps : List (Step V)} (run : Run first steps last) (v : Version V)
+    (written : v ∈ first) (stands : ¬ erased v) (keeps : ∀ s, s ∈ steps → s.KeepsFrom time erased)
+    (admitted : ∀ s, s ∈ steps → s.Admitted) (floor : ∀ s, s ∈ steps → s.kept ≤ time v.at_) : v ∈ last := by
+  induction run with
+  | nil _ => exact written
+  | cons s rest last later ih =>
+    have here : v ∈ s.after := by
+      apply keeps s List.mem_cons_self v written stands
+      intro horizon given
+      have bounds := admitted s List.mem_cons_self
+      have low := floor s List.mem_cons_self
+      unfold Step.Admitted admits at bounds
+      rw [given] at bounds
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at bounds
+      omega
+    exact ih here (fun r held => keeps r (List.mem_cons_of_mem s held))
+      (fun r held => admitted r (List.mem_cons_of_mem s held)) (fun r held => floor r (List.mem_cons_of_mem s held))
+
+def lateVersion : Version Nat := ⟨0, 10, false, 5, 1⟩
+def lateStep : Step Nat := ⟨some 6, 5, false, 0, none, [lateVersion], []⟩
+
+/-- Control: a horizon above the floor takes a version that the feed still owes, and only the bound refuses the step. -/
+theorem a_horizon_above_the_floor_loses_a_version :
+    lateStep.KeepsFrom Int.ofNat (fun _ => False) ∧ lateStep.kept ≤ Int.ofNat lateVersion.at_ ∧
+      lateVersion ∈ lateStep.before ∧ lateVersion ∉ lateStep.after ∧ ¬ lateStep.Admitted := by
+  refine ⟨?_, by show (5 : Int) ≤ Int.ofNat 5; decide, List.mem_singleton.mpr rfl, ?_, ?_⟩
+  · intro v member _ low
+    have same : v = lateVersion := List.mem_singleton.mp member
+    have bound : (6 : Int) ≤ Int.ofNat v.at_ := low 6 rfl
+    rw [same] at bound
+    exact absurd bound (by show ¬ (6 : Int) ≤ Int.ofNat 5; decide)
+  · intro held
+    have none_ : lateVersion ∈ ([] : List (Version Nat)) := held
+    cases none_
+  · show ¬ (admits (some 6) 5 false 0 none = true)
+    decide
+
 /-! Restored files. -/
 
 /-- A file of a catalog: the position its publication took, and its rows. -/
@@ -148,6 +198,7 @@ theorem a_horizon_above_a_pin_changes_its_answer :
       admits (some 5) 3 false 0 none = false := by decide
 
 #print axioms an_admitted_run_changes_no_readable_answer
+#print axioms an_admitted_run_keeps_every_version_from_the_floor
 #print axioms an_admitted_rewrite_keeps_every_row
 
 end RTDB.Read.MaintenanceStep

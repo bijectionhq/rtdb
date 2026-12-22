@@ -2543,6 +2543,34 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("sealed-changes", 'a row history gives one touch for each version its page keeps', original, (replacement,))
 
+    def test_a_history_leaves_out_no_file_that_may_hold_a_version(self):
+        for law, original, replacement in (
+            ("a history reads every file, whatever its date",
+             "        let mut reader = Self::new(head, storage, head.cut(), memory)?;\n        reader.at_head = false;\n",
+             "        let mut reader = Self::new(head, storage, head.cut(), memory)?;\n"),
+            ("a history reads every file, whatever its date",
+             "            from: Timestamp::MIN,\n            to: reader.cut.system_time,",
+             "            from: reader.cut.system_time,\n            to: reader.cut.system_time,"),
+            ("a history reads every file, whatever its date",
+             "self.at_head.then(|| self.floor())", "Some(self.floor())"),
+            ("a history skips a file only by the ids it may hold",
+             "            let files = Files::of(trie);\n",
+             "            if !trie.may_hold_at(self.cut.system_time) { continue; }\n            let files = Files::of(trie);\n"),
+            ("a history skips a file only by the ids it may hold",
+             "                if !selected.meets(lo, hi) { continue; }\n", "                if selected.meets(lo, hi) { continue; }\n"),
+            ("a feed reads its histories with the reader of every file, and takes each version of them",
+             "let reader = Reader::history(head, storage, Arc::clone(&memory))?;",
+             "let reader = Reader::new(head, storage, head.cut(), Arc::clone(&memory))?;"),
+            ("a feed reads its histories with the reader of every file, and takes each version of them",
+             "                let events = &mut histories[index];\n",
+             "                let events = &mut histories[index];\n                if events.len() > 64 { return Ok(()); }\n"),
+            ("a feed drops a page by its keys only when each of its leaves rules it out",
+             "or_insert(false) |= possible;", "or_insert(true) &= possible;"),
+            ("a feed drops a page by its keys only when each of its leaves rules it out",
+             "admitted.get(page).copied().unwrap_or(true)", "admitted.get(page).copied().unwrap_or(false)"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
     def test_durable_cursor_pin_generation_progress_and_expiry(self):
         law = "a durable cursor pin moves a live generation forward without changing its deadline"
         for original, replacement in (

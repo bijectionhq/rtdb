@@ -127,6 +127,7 @@ mod tests {
     fn a_version_is_left_out_only_when_every_cell_closed_before_the_horizon() {
         assert_eq!(seen(&[(0, 5, 3), (5, 9, 4)], Some(4)).current_until(false, None), None);
         assert_eq!(seen(&[(0, 5, 3), (5, 9, 6)], Some(4)).current_until(false, None), Some(6));
+        assert_eq!(seen(&[(0, 9, 5)], Some(4)).current_until(false, Some(5)), Some(5), "written and replaced at the floor");
         assert_eq!(seen(&[(0, 5, 3)], None).current_until(false, None), Some(3), "no horizon leaves nothing out");
         assert_eq!(seen(&[(0, 5, i64::MAX)], Some(i64::MAX)).current_until(false, None), Some(5), "an open cell never closes");
         assert_eq!(seen(&[(0, 5, 3)], Some(4)).current_until(true, None), Some(i64::MAX), "a marker stays");

@@ -24,6 +24,9 @@ fact, that it opens such a file:
 * `index_reads_the_row`: an index read takes its candidates from each file's
   section and resolves each candidate as a point read does.
 
+A history asks for more: every version, not the ones that show. `a_history_reads_every_version` gives it for a reader that
+skips by IID alone (`reader.rs` `Reader::history`), and `a_dated_file_holds_a_version` shows why it must not skip by date.
+
 `Described` is what a file records of its rows. The bounds come from the page
 builder, and a merge computes the date from the versions it sees
 (`DatedFile.partial_history_bounds`). A cap makes the date say nothing, so a
@@ -216,6 +219,34 @@ theorem point_reads_the_row {files opened : List File} {top floor valid cut : In
   · intro now
     exact ⟨reach e now asked, now.2.1, fun o om => now.2.2 o (smaller o om)⟩
 
+/-- **Histories.** A reader that skips a file, a branch or a page only where no wanted IID lies between its bounds has every
+stored version of every wanted entity. -/
+theorem a_history_reads_every_version {files opened : List File} {wanted : Nat → Prop}
+    (bounds : ∀ f ∈ files, ∀ e ∈ f.rows, f.iidLo ≤ e.iid ∧ e.iid ≤ f.iidHi)
+    (sub : ∀ f ∈ opened, f ∈ files)
+    (opens : ∀ f ∈ files, (∃ iid, wanted iid ∧ f.iidLo ≤ iid ∧ iid ≤ f.iidHi) → f ∈ opened)
+    {e : Event} (asked : wanted e.iid) : e ∈ rowsOf opened ↔ e ∈ rowsOf files := by
+  constructor
+  · exact rows_sub sub e
+  · intro member
+    obtain ⟨f, fm, held⟩ := mem_rowsOf.mp member
+    exact mem_rowsOf.mpr ⟨f, opens f fm ⟨e.iid, asked, bounds f fm e held⟩, held⟩
+
+/-- A file of one version that was replaced at 20. -/
+def pastFile : File := ⟨[⟨1, 0, 1000, 10, 1⟩], false, some 20, 0, 1000, 10, 10, 1, 1⟩
+
+/-- Control: from 30 on the version of `pastFile` shows nowhere, so a point read skips the file. A history that did so would
+lose the version. -/
+theorem a_dated_file_holds_a_version :
+    ¬ PassesDate pastFile 30 ∧ (⟨1, 0, 1000, 10, 1⟩ : Event) ∈ rowsOf [pastFile] := by
+  refine ⟨?_, mem_rowsOf.mpr ⟨pastFile, List.mem_singleton.mpr rfl, List.mem_singleton.mpr rfl⟩⟩
+  intro passes
+  rcases passes with capped | dated
+  · have no : false = true := capped
+    cases no
+  · have past : (30 : Int) < 20 := dated 20 rfl
+    exact absurd past (by decide)
+
 /-- The temporal test of a page in a scan of valid times `[lo, hi)` and system times `[since, till)`. The Rust spec
 `meets` of `reach_step.rs` has the same body. -/
 def meets (validFrom validTo startFrom date lo hi since till : Int) : Prop :=
@@ -380,6 +411,7 @@ theorem a_match_from_a_past_page_is_stale :
 #print axioms point_reads_the_row
 #print axioms scan_reads_the_row
 #print axioms index_reads_the_row
+#print axioms a_history_reads_every_version
 
 /-! ### Kind summaries
 

@@ -312,6 +312,42 @@ proof fn a_merge_loses_only_what_an_erase_hides(
     }
 }
 
+/// A merge keeps every version written from the first readable time on, also one that a later write replaced at once, and
+/// every version that no newer one replaced at some instant, whenever it was written. An erase alone takes one. So a history
+/// read from the files has each version from the floor on, which is more than the newest of every instant.
+///
+/// `times` fall along the merge order. This is `RTDB.Read.MaintenanceStep.Step.KeepsFrom` for one key.
+proof fn a_version_from_the_floor_on_stays(
+    versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, cells: spec_fn(int) -> Seq<(i64, i64, i64)>,
+    kept: spec_fn(int) -> bool, last_prunable: Option<i64>, index: int, at: int,
+)
+    requires
+        cells_tell_ahead(versions, times, cells),
+        times.len() == versions.len(),
+        forall|i: int, j: int| 0 <= i && i < j && j < times.len() ==> #[trigger] times[j] <= #[trigger] times[i],
+        forall|i: int| 0 <= i < versions.len() && !#[trigger] kept(i)
+            ==> behind(versions, i) || (!versions[i].2 && all_closed(cells(i), last_prunable)),
+        0 <= index < versions.len(),
+        defined_by(versions[index], at),
+        !behind(versions, index),
+        (last_prunable is Some ==> last_prunable->0 < times[index])
+            || forall|newer: int| 0 <= newer < index ==> !defined_by(#[trigger] versions[newer], at),
+    ensures kept(index),
+{
+    if !kept(index) {
+        assert(cell_tells(versions, times, cells(index), index, at));
+        let c = choose|c: int| 0 <= c && c < cells(index).len() && (#[trigger] cells(index)[c]).0 <= at && at < cells(index)[c].1
+            && (cells(index)[c].2 < i64::MAX ==> closed_by(versions, times, index, at, cells(index)[c].2));
+        let cell = cells(index)[c];
+        assert(cell_closed_by_horizon(cell.0 as int, cell.1 as int, cell.2 as int, last_prunable->0 as int));
+        assert(closed_by(versions, times, index, at, cell.2));
+        let newer = choose|newer: int| 0 <= newer && newer < index && defined_by(#[trigger] versions[newer], at) && times[newer] == cell.2;
+        assert(times[index] <= times[newer]);
+        assert(last_prunable->0 < times[index]);
+        assert(false);
+    }
+}
+
 /// The parts [`crate::same_time_step::part_stays`] keeps cover the instant.
 pub open spec fn part_left(cells: Seq<(i64, i64, i64)>, time: i64, at: int) -> bool {
     exists|c: int| 0 <= c && c < cells.len() && (#[trigger] cells[c]).0 <= at && at < cells[c].1 && time < cells[c].2
