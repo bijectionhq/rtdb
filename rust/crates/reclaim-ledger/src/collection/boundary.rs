@@ -129,6 +129,25 @@ impl RootRegister {
         self.selected(at, i);
     }
 
+    // The answer of `RootRegister::publication` for a root is whether that
+    // root occupies its position: on a consistent register the register
+    // winner at a cut is exactly what the verified read publishes there
+    // (RTDB.System.Multi.NativeOpening.publication_occupant).
+    pub(super) proof fn publication_occupies(&self, root: RegisteredRoot)
+        requires self.consistent(),
+        ensures self.lookup(root).is_some() == (self.occupant(root.0) == Some(root)),
+    {
+        self.occurrence(root);
+        if exists|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root {
+            let i = choose|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root;
+            self.position_of(i);
+        }
+        if self.occupant(root.0) == Some(root) {
+            let i = choose|i: int| self.first_at(root.0, i);
+            assert(0 <= i < self.covered@.len() && self.covered@[i].root == root);
+        }
+    }
+
     pub(super) proof fn winner_record(&self, at: u64)
         requires self.consistent(),
         ensures self.occupant(at) == match coverage::lookup(self.covered@, at) {

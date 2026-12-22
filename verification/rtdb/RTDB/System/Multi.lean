@@ -6,6 +6,7 @@ import RTDB.System.Multi.HistoryReclamation
 import RTDB.System.Multi.PublicationCycle
 import RTDB.System.Multi.SplitReclamation
 import RTDB.System.Multi.TailPage
+import RTDB.System.Multi.NativeOpening
 import RTDB.System.Multi.NativeSegment
 import RTDB.System.Multi.RootPromotion
 import RTDB.System.Multi.AdvanceRoot

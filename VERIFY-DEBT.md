@@ -2030,3 +2030,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-auth --test oidc`, including `a_token_expires_during_a_host_suspend_though_the_ticks_did_not_move`, and the `oidc-validity` shell gate.
 - fix(database): a pool node's served claim lapses across a host suspend. Unbuilt.
   Owes `cargo test --locked -p rtdb-effects -p rtdb-log -p rtdb-database`, including `a_pool_nodes_claim_is_asked_again_before_it_lapses_and_for_every_new_position`.
+- verify(lean): recovery's checkpoint store premises assembled from production decisions (NativeOpening: Published from the
+  verified RootRegister::publication answer, Opened from the store read, Logkeeper root completion, codecs and the linked readback).
+  Owes Lean `RTDB.System.Multi.NativeOpening` (risks: `List.pairwise_cons` unfolding through `Positioned`, `rw` of the iff in
+  publication_occupant, anonymous `Opened` construction) and Verus `RootRegister::publication_occupies` (reclaim-ledger collection).
