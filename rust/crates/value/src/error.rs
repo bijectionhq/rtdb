@@ -262,6 +262,9 @@ pub enum ConflictKind {
     StagedRestored { position: u64, cap: u64, released_bytes: u64 },
     RetryUnverifiable { position: u64 },
     RetryBirthRebound,
+    /// The key's original birth ended in a declared loss, and the history that survived holds no receipt for it. The
+    /// write may have applied in the part that was lost.
+    RetryHistoryLost,
     Suspended,
     HeadMoved,
     CutUndone,
@@ -543,6 +546,7 @@ impl Kind {
                 | ConflictKind::FusionImageConflict
                 | ConflictKind::KeyConflict
                 | ConflictKind::RetryBirthRebound
+                | ConflictKind::RetryHistoryLost
                 | ConflictKind::PublicationMoved { .. }
                 | ConflictKind::PublicationAbandoned { .. }
                 | ConflictKind::StagedErased { .. }
@@ -639,7 +643,7 @@ impl Kind {
             // An equivocated append's own batch may be held: Logkeeper's definite form stored nothing of it, but its
             // positions may hold the other signer's records, and its unknown form may hold the batch itself.
             Self::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) | Self::Unavailable(_) | Self::Fault(_)
-            | Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => {
+            | Self::Conflict(ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryHistoryLost) => {
                 OutcomeEffect::MayHaveApplied
             }
             Self::Incorrect(_)
@@ -784,6 +788,7 @@ impl Kind {
             Self::Conflict(ConflictKind::StagedRestored { .. }) => "rtdb.error/conflict-staged-restored",
             Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => "rtdb/retry-unverifiable",
             Self::Conflict(ConflictKind::RetryBirthRebound) => "rtdb.error/conflict-retry-birth-rebound",
+            Self::Conflict(ConflictKind::RetryHistoryLost) => "rtdb.error/conflict-retry-history-lost",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",

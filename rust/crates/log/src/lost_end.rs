@@ -49,6 +49,54 @@ impl LostEnd {
     pub fn durable(self) -> Option<u64> { self.durable }
 }
 
+/// The declared losses that lead from one lost database to the database that continues its history now. Only
+/// [`crate::PoolLog::loss_chain`] builds one, from the checked head of every database on the way.
+///
+/// ```compile_fail
+/// let chain = rtdb_log::lost_end::LossChain { last: todo!(), successors: vec![] };
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LossChain {
+    last: LostEnd,
+    /// Every successor, oldest first. The last one is `last`'s.
+    successors: Vec<[u8; 16]>,
+}
+
+impl LossChain {
+    pub(crate) fn begin(first: LostEnd) -> Result<Self> {
+        Self { last: first, successors: Vec::new() }.append(first)
+    }
+
+    /// The chain after `next`, the declared loss of this chain's successor.
+    pub(crate) fn followed_by(self, next: LostEnd) -> Result<Self> {
+        if next.db != self.successor() { return Err(broken_chain(next.db)); }
+        self.append(next)
+    }
+
+    fn append(mut self, next: LostEnd) -> Result<Self> {
+        let successor = next.successor.into_bytes();
+        // A loss without its evidence names no surviving history, and a database never succeeds itself.
+        if next.durable.is_none() || next.successor == next.db || self.successors.contains(&successor) {
+            return Err(broken_chain(next.db));
+        }
+        self.successors.push(successor);
+        self.last = next;
+        Ok(self)
+    }
+
+    /// The database that continues the lost history now.
+    pub fn successor(&self) -> Uuid { self.last.successor }
+
+    /// The database whose declared loss the current successor was born from.
+    pub fn last_lost(&self) -> Uuid { self.last.db }
+
+    pub fn successors(&self) -> &[[u8; 16]] { &self.successors }
+}
+
+fn broken_chain(db: Uuid) -> Anomaly {
+    Anomaly::from_code(crate::errors::MULTI_NOT_LOST, format!("the declared loss of {db} does not name the history that survived it"))
+}
+
 /// The hot segment a declared loss gave up, committed in the End's control record. The `Lost` head names only the
 /// durable point, so without this no reader could find the segment to destroy its key.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -158,6 +206,18 @@ mod tests {
         let RootBasis::Lost { certificate, .. } = &mut basis else { unreachable!() };
         certificate.members.swap(0, 1);
         assert!(matches!(open(&record, 5, &basis), Err(Refusal::InvalidBasis)));
+    }
+
+    #[test]
+    fn a_loss_chain_follows_each_loss_to_a_new_successor_only() {
+        let id = Uuid::from_u128;
+        let lost = |db, successor| LostEnd { db: id(db), successor: id(successor), end: 3, durable: Some(2) };
+        let chain = LossChain::begin(lost(1, 2)).unwrap().followed_by(lost(2, 3)).unwrap();
+        assert_eq!((chain.last_lost(), chain.successor()), (id(2), id(3)));
+        assert_eq!(chain.successors(), [id(2).into_bytes(), id(3).into_bytes()]);
+        assert!(chain.clone().followed_by(lost(2, 4)).is_err(), "another database's loss does not extend it");
+        assert!(chain.followed_by(lost(3, 2)).is_err(), "a successor appears once");
+        assert!(LossChain::begin(LostEnd { durable: None, ..lost(1, 2) }).is_err(), "a loss without evidence names no surviving history");
     }
 
     #[test]

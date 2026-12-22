@@ -603,7 +603,9 @@ rule CommitTransaction {
 -- A recorded receipt replays under current disclosure rights.
 -- Proven absence returns RetryBirthRebound (150), not applied, releasing the caller's key without admitting a write at the rebound name.
 -- Any uncertainty about the original directory returns Unavailable with prior use unknown and preserves the caller's key.
--- A name that moved to the successor of a declared loss is a rebound name. The lost birth's directory does not open, so its keys stay unknown, at or below the surviving cut too.
+-- A name that moved to the successor of a declared loss is a rebound name. The checked End head of the lost birth names the successor, which answers for the history it inherited.
+-- A receipt at or below the surviving cut is answered from the successor. A key with none there returns RetryHistoryLost (162), MAY_HAVE_APPLIED, and is never decided afresh.
+-- An unreadable loss, an unreadable successor, or a receipt the successor cannot place on the lost history returns Unavailable with prior use unknown.
 -- An authorized exact retry can still obtain the original decision and its original outcome.
 -- A changed request under the same retained key conflicts.
 -- A fresh R84 namespace act uses the deciding predecessor's terminal revocations for the acting principal.
@@ -1048,7 +1050,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A session commit is decided in the ledger slot a Native keyed write uses: its key's kind-tagged ledger key under the same horizon (SubmissionKey::ledger_key), in its principal's receipt namespace, the one Native Transact uses, at Home.
 -- The namespace is its stable actor's, never a display name, grant or label set, so two actors never share a key space and one actor keeps one across grant, label and credential changes.
 -- In a cell a commit under a client key binds the key to the attached name's current birth in Control before the writer can admit anything under it, as Native Transact does (session key_births, one port for both protocols).
--- A commit whose key is bound to another birth of the name is answered from the original birth's slot: its recorded receipt, RetryBirthRebound (150) on a complete lookup that found none, or Unavailable with prior use unknown on any other failure; it is never decided at the new birth.
+-- A commit whose key is bound to another birth of the name is answered from the original birth's slot: its recorded receipt, RetryBirthRebound (150) on a complete lookup that found none, RetryHistoryLost (162) when that birth ended in a declared loss and no receipt survived, or Unavailable with prior use unknown on any other failure; it is never decided at the new birth.
 -- A minted session key lives in one commit call on one attachment, which a rebind ends, so it is never bound.
 -- A principal without a stable actor (a named development account) cannot bind a client key, and its keyed commit is refused before any effect.
 -- A session commit's receipt anchor is Home: no production resolution anchors session effects elsewhere, so the Home slot a binding names is the slot the commit decided in.

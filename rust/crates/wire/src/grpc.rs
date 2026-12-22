@@ -31,7 +31,8 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::ConfigurationDrift,
         ) => Code::PermissionDenied,
         Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded
-            | ConflictKind::GenerationBelowFloor | ConflictKind::RetryBirthRebound | ConflictKind::ReactionSourcesRetired) => Code::FailedPrecondition,
+            | ConflictKind::GenerationBelowFloor | ConflictKind::RetryBirthRebound | ConflictKind::RetryHistoryLost
+            | ConflictKind::ReactionSourcesRetired) => Code::FailedPrecondition,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => Code::ResourceExhausted,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => Code::FailedPrecondition,

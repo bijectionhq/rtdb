@@ -3516,11 +3516,42 @@ impl WriteView<'_> {
     pub(crate) async fn original_receipt(
         &self, current: &CurrentReceipts, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
     ) -> Result<Option<Receipt>> {
-        let applied = self.database.applied_prefix();
-        let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
-        let Some(receipt) = Recorded::at(applied, found).answer(current)? else { return Ok(None) };
+        let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
         Ok(Some(self.project_receipt(receipt, Some(scope)).await?.into_receipt()))
+    }
+
+    /// The receipt that the history lost along `chain` recorded under `namespace` and this database inherited, or `None`
+    /// when the surviving history holds none. A receipt this database cannot place on that history is refused.
+    pub(crate) async fn inherited_receipt(
+        &self, current: &CurrentReceipts, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_value::retry_identity::RetryIdentity,
+        namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
+    ) -> Result<Option<Receipt>> {
+        let unplaced = |detail| Anomaly::from_code(
+            rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(), detail,
+        );
+        let head = self.database.head();
+        if head.cut().basis.database_id() != chain.successor().into_bytes()
+            || head.meta.succeeds_loss() != Some(chain.last_lost().into_bytes())
+        {
+            return Err(unplaced("This database does not continue the lost history"));
+        }
+        let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };
+        if !rtdb_fold_core::ancestry::Ancestor::inherits_origin(
+            head.meta.ancestors(), chain.successors(), receipt.basis.database_id(), receipt.basis.position(),
+        ) {
+            return Err(unplaced("The receipt under this key is not on the lost history"));
+        }
+        let scope = WriteAuthority { labels, receipt_namespace: namespace };
+        Ok(Some(self.project_receipt(receipt, Some(scope)).await?.into_receipt()))
+    }
+
+    async fn recorded_original(
+        &self, current: &CurrentReceipts, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
+    ) -> Result<Option<Receipt>> {
+        let applied = self.database.applied_prefix();
+        let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
+        Recorded::at(applied, found).answer(current)
     }
 
     /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving

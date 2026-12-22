@@ -85,6 +85,24 @@ impl ControlKeyBirths {
     }
 }
 
+impl ControlKeyBirths {
+    /// A receipt of the lost birth is served by the database that continues it, so the principal must still be admitted
+    /// there, and under the same reader scope.
+    async fn require_successor_access(&self, principal: &Principal, successor: Db, scope: &ReaderScope) -> Result<()> {
+        let binding = self.records.binding(&self.cell, successor).await?.ok_or_else(unknown)?;
+        if !binding.access.admits(principal.tenant_member()) { return Err(unknown()); }
+        if let Some(capability) = principal.capability() {
+            let permit = capability.authorize_database(
+                self.log.scope.pool.name.as_str(), successor.0.into_bytes(),
+                &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, successor.0), binding.access.explicit_ceilings(),
+                RightSet::only(Right::Write), self.wall.now(),
+            )?;
+            if permit.reader_scope() != scope { return Err(unknown()); }
+        }
+        Ok(())
+    }
+}
+
 fn unknown() -> Anomaly {
     Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(),
         "The original receipt directory cannot establish the key's outcome").with_prior_use_unknown()
@@ -149,8 +167,7 @@ impl KeyBirths for ControlKeyBirths {
         require_incarnation(&birth, principal.receipt_namespace().into_bytes())?;
         if birth.database().0 != original.uuid() { return Err(unknown()); }
         let scope = self.disclosure(principal, &birth).await?;
-        let directory = self.directory(birth.database()).await?;
-        require_floor(&birth, directory.position())?;
+        let lost = self.log.loss_chain(birth.database().0).await?;
         let public = rtdb_value::labels::LabelScope::default();
         let labels = match &scope {
             ReaderScope::Unrestricted => None,
@@ -159,16 +176,31 @@ impl KeyBirths for ControlKeyBirths {
         };
         // The directory judges the key against its witnessed time before it reads the row, so an expired key is refused
         // here and a miss is never a collected receipt.
-        let result = directory.lookup(key, birth.namespace(), birth.anchor(), labels).await?;
+        let result = if let Some(chain) = &lost {
+            // The surviving cut can lie below the recorded first claim, so the claim is no floor for the successor. The
+            // chain and the successor's own lineage say what it inherited.
+            let successor = Db(chain.successor());
+            self.require_successor_access(principal, successor, &scope).await?;
+            let directory = self.directory(successor).await?;
+            match directory.inherited(chain, key, birth.namespace(), birth.anchor(), labels).await? {
+                Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
+                None => OriginalReceipt::Lost,
+            }
+        } else {
+            let directory = self.directory(birth.database()).await?;
+            require_floor(&birth, directory.position())?;
+            match directory.lookup(key, birth.namespace(), birth.anchor(), labels).await? {
+                Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
+                None => OriginalReceipt::Absent,
+            }
+        };
         if self.control.original_receipt_birth(actor, key).await?.as_ref() != Some(&birth)
             || self.disclosure(principal, &birth).await? != scope
         {
             return Err(unknown());
         }
-        Ok(match result {
-            Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
-            None => OriginalReceipt::Absent,
-        })
+        if let Some(chain) = &lost { self.require_successor_access(principal, Db(chain.successor()), &scope).await?; }
+        Ok(result)
     }
 }
 

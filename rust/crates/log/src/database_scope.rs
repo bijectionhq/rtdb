@@ -741,6 +741,17 @@ impl PoolLog {
         Ok(Some(lost))
     }
 
+    /// The declared losses that lead from `db` to the database that continues its history, or `None` when `db` did not end
+    /// in one that names a successor. A successor can be lost in its turn.
+    pub async fn loss_chain(&self, db: Uuid) -> Result<Option<crate::lost_end::LossChain>> {
+        let Some(first) = self.lost_end(db).await? else { return Ok(None) };
+        let mut chain = crate::lost_end::LossChain::begin(first)?;
+        while let Some(next) = self.lost_end(chain.successor()).await? {
+            chain = chain.followed_by(next)?;
+        }
+        Ok(Some(chain))
+    }
+
     /// Re-offer a known database to the native keeper worker. Separately supplied
     /// roles have no native queue. Admission never certifies a retirement.
     pub fn wake_retirements(&self, database: Uuid) -> Result<()> {

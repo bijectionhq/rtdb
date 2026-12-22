@@ -40,7 +40,10 @@ pub trait KeyBirths: Send + Sync {
 
 pub enum OriginalReceipt {
     Recorded(Receipt),
+    /// The original birth still answers for its whole history, and holds no receipt for the key.
     Absent,
+    /// The original birth ended in a declared loss, and the history that survived holds no receipt for the key.
+    Lost,
 }
 
 /// The answer a keyed request whose key lies at `origin` takes before admission: the original birth's receipt for a
@@ -54,8 +57,9 @@ pub async fn settle_origin(
     }
 }
 
-/// Only a complete lookup that found no receipt releases the key; any failure leaves its prior use unknown. An expired
-/// key keeps its own refusal: no later lookup can settle it.
+/// Only a complete lookup of a whole history that found no receipt releases the key; any failure leaves its prior use
+/// unknown. After a declared loss a miss speaks of the surviving history only, so it says that the history was lost and
+/// leaves prior use unknown. An expired key keeps its own refusal: no later lookup can settle it.
 fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
     match read {
         Ok(OriginalReceipt::Recorded(receipt)) => Ok(receipt),
@@ -63,6 +67,10 @@ fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
             Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
             "The original database has no receipt for this key and the name has been rebound",
         )),
+        Ok(OriginalReceipt::Lost) => Err(Anomaly::from_code(
+            Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
+            "The original database was lost and the history that survived has no receipt for this key",
+        ).with_prior_use_unknown()),
         Err(error) if matches!(error.kind, Kind::NotFound(NotFoundKind::KeyExpired)) => Err(error.with_prior_use_unknown()),
         Err(_) => Err(Anomaly::from_code(
             Kind::Unavailable(UnavailableKind::Unavailable).code(),
@@ -80,6 +88,9 @@ mod tests {
         let absent = settle(Ok(OriginalReceipt::Absent)).err().unwrap();
         assert_eq!(absent.kind, Kind::Conflict(ConflictKind::RetryBirthRebound));
         assert!(!absent.prior_use_unknown());
+        let lost = settle(Ok(OriginalReceipt::Lost)).err().unwrap();
+        assert_eq!(lost.kind, Kind::Conflict(ConflictKind::RetryHistoryLost));
+        assert!(lost.prior_use_unknown());
         let unreadable = settle(Err(Anomaly::gone("Original dropped"))).err().unwrap();
         assert_eq!(unreadable.kind, Kind::Unavailable(UnavailableKind::Unavailable));
         assert!(unreadable.prior_use_unknown());

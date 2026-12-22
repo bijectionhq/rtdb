@@ -90,4 +90,31 @@ impl Ancestor {
         let inherited = if own { None } else { Self::shared_through(ancestors, issuer) };
         on_history(own, inherited, position)
     }
+    /// Whether this database holds a decision because it inherited it from the database a declared loss ended, and not
+    /// because a successor decided it. `successors` are the databases that continued the lost history, this one included.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (!successors@.contains(issuer) && inherited(ancestors@, issuer, position)),
+    ))]
+    pub fn inherits_origin(ancestors: &[Self], successors: &[[u8; 16]], issuer: [u8; 16], position: u64) -> bool {
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= successors@.len(),
+                forall|j: int| 0 <= j < i ==> #[trigger] successors@[j] != issuer,
+            decreases successors@.len() - i,
+        ))]
+        while i < successors.len() {
+            let successor = successors[i];
+            if successor == issuer {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(successor =~= issuer);
+                    assert(successors@[i as int] == issuer);
+                }
+                return false;
+            }
+            i += 1;
+        }
+        on_history(false, Self::shared_through(ancestors, issuer), position)
+    }
 }

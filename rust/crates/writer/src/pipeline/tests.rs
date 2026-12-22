@@ -4236,7 +4236,7 @@ async fn root_the_successor(cell: &Cell) {
 }
 
 /// A name can move to the successor of a declared loss. A key bound to the lost birth then asks that birth's receipts, and
-/// they do not open: the key is unknown, never absent, and the successor does not decide it afresh.
+/// they do not open. Its successor answers for the history that survived.
 #[tokio::test]
 async fn a_lost_database_opens_no_receipt_directory() {
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
@@ -4244,6 +4244,38 @@ async fn a_lost_database_opens_no_receipt_directory() {
     cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     assert!(cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.is_err());
     assert!(cell.storage.receipt_directory(cell.logs.observer(CHILD)).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_successor_answers_only_the_receipts_that_survived_the_declared_loss() {
+    use rtdb_value::{id::Place, labels::DecisionVisibility};
+
+    let namespace = [4; 32];
+    let visibility = DecisionVisibility::unrestricted();
+    let order = || writer::TransactionOrder::Admitted(&visibility, Some(namespace));
+    let key = |id: u8| rtdb_value::retry_identity::RetryIdentity::perpetual([id; 16]).unwrap();
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut lost = cell.writer(DATABASE, 1).await;
+    let kept = lost.apply_serial_transaction(&put(1, 1, "survived"), order(), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
+    let at = bear_loss_successor(&cell, &mut lost).await;
+    lost.apply_serial_transaction(&put(2, 2, "lost"), order(), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+    let pool = cell.logs.pool_log(Arc::new(cell.logs.handle(1)));
+    assert!(pool.loss_chain(DATABASE).await.unwrap().is_none(), "no loss is declared yet");
+    cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+
+    let chain = pool.loss_chain(DATABASE).await.unwrap().unwrap();
+    assert_eq!((chain.last_lost(), chain.successor()), (DATABASE, CHILD));
+    let directory = cell.storage.receipt_directory(cell.logs.observer(CHILD)).await.unwrap();
+    let replay = directory.inherited(&chain, &key(1), namespace, Place::Home, None).await.unwrap().unwrap();
+    assert_eq!(replay.basis, kept.basis, "the receipt keeps the lost database as its issuer");
+    assert!(directory.inherited(&chain, &key(2), namespace, Place::Home, None).await.unwrap().is_none());
+
+    let mut successor = cell.writer(CHILD, 1).await;
+    successor.apply_serial_transaction(&put(2, 2, "the successor's own"), order(), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+    let directory = cell.storage.receipt_directory(cell.logs.observer(CHILD)).await.unwrap();
+    assert!(directory.inherited(&chain, &key(2), namespace, Place::Home, None).await.is_err(),
+        "the successor's own decision is not the lost database's");
 }
 
 #[tokio::test]

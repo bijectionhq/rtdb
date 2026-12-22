@@ -283,7 +283,7 @@ impl Node {
 
     /// Bind-then-admit for a client key: its original birth is fixed in Control before the writer can admit anything
     /// under it, so a commit retried after the attached name was rebound is answered from the original birth (its
-    /// receipt, or `RetryBirthRebound` on a complete miss) or left indeterminate, and never decided afresh at the new
+    /// receipt, `RetryBirthRebound` on a complete miss, or `RetryHistoryLost` on a miss after a declared loss) or left indeterminate, and never decided afresh at the new
     /// birth. A minted session key lives in one commit call on one attachment, which a rebind ends, so it is not bound.
     /// A node outside a cell has no bindings.
     async fn original_outcome(&self, key: &SubmissionKey, principal: &Principal, database: &Arc<Database>) -> Result<Option<SubmittedTx>> {

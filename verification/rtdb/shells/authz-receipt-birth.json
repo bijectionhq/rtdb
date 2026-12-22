@@ -215,10 +215,19 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "a successor answers a receipt only when its own lineage places it on the lost history": "(?s)async fn inherited_receipt\\(.*?head\\.meta\\.succeeds_loss\\(\\) != Some\\(chain\\.last_lost\\(\\)\\.into_bytes\\(\\)\\).*?Ancestor::inherits_origin\\(\\s*head\\.meta\\.ancestors\\(\\), chain\\.successors\\(\\), receipt\\.basis\\.database_id\\(\\), receipt\\.basis\\.position\\(\\),\\s*\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/key_births.rs"
       ],
       "require": {
         "a rebound always settles the original receipt and never admits fresh work": "KeyOrigin::Current \\| KeyOrigin::Unbound => Ok\\(None\\),\\s*KeyOrigin::Rebound \\{ original \\} => settle\\(births\\.original_receipt\\(principal, key, original\\)\\.await\\)\\.map\\(Some\\),",
+        "a miss after a declared loss names the loss and preserves prior use unknown": "Ok\\(OriginalReceipt::Lost\\) => Err\\(Anomaly::from_code\\(\\s*Kind::Conflict\\(ConflictKind::RetryHistoryLost\\)\\.code\\(\\),\\s*\"[^\"]*\",\\s*\\)\\.with_prior_use_unknown\\(\\)\\),",
         "only complete absence releases a rebound key and unreadability preserves prior use unknown": "(?s)Ok\\(OriginalReceipt::Recorded\\(receipt\\)\\) => Ok\\(receipt\\),\\s*Ok\\(OriginalReceipt::Absent\\) => Err\\(Anomaly::from_code\\(\\s*Kind::Conflict\\(ConflictKind::RetryBirthRebound\\).+?Err\\(_\\) => Err\\(Anomaly::from_code\\(\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\).+?\\.with_prior_use_unknown\\(\\)\\)"
       }
     },
@@ -230,7 +239,8 @@
         "a binding another incarnation made is unknown before its database is compared or its receipt read": "async\\s+fn\\s+bound\\([\\s\\S]*?if\\s+let\\s+Some\\(birth\\)\\s+=\\s+&birth\\s+\\{\\s+require_incarnation\\(birth,\\s+principal\\.receipt_namespace\\(\\)\\.into_bytes\\(\\)\\)\\?;\\s+\\}[\\s\\S]*?if\\s+birth\\.namespace\\(\\)\\s+!=\\s+namespace\\s+\\{\\s+return\\s+Err\\(unknown\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+existing\\s+=\\s+self\\.bound\\(principal,\\s+key\\)\\.await\\?;[\\s\\S]*?require_incarnation\\(&original,\\s+current\\.namespace\\(\\)\\)\\?;[\\s\\S]*?async\\s+fn\\s+original_receipt\\([\\s\\S]*?require_incarnation\\(&birth,\\s+principal\\.receipt_namespace\\(\\)\\.into_bytes\\(\\)\\)\\?;\\s+if\\s+birth\\.database\\(\\)",
         "a pool node binds the exact Control birth of the named database for its principal's stable actor": "async\\s+fn\\s+bind\\([\\s\\S]*?let\\s+actor\\s+=\\s+principal\\.tenant_member\\(\\)\\.ok_or_else\\(unbindable\\)\\?;[\\s\\S]*?let\\s+current\\s+=\\s+self\\.current\\(principal,\\s+database,\\s+anchor\\)\\.await\\.map_err\\(\\|_\\|\\s+unknown\\(\\)\\)\\?;\\s+let\\s+original\\s+=\\s+self\\.control\\.bind_original_receipt_birth\\(actor,\\s+key,\\s+current\\.clone\\(\\)\\)\\.await\\?;[\\s\\S]*?Ok\\(origin\\(Some\\(&original\\),\\s+database,\\s+Some\\(current\\.feed_key\\(\\)\\)\\)\\)",
         "a binding at another database or birth key is rebound": "(?s)None => KeyOrigin::Unbound,\\s*Some\\(original\\) if original\\.database\\(\\) == database && feed_key\\.is_none_or\\(\\|key\\| original\\.feed_key\\(\\) == key\\) => KeyOrigin::Current,\\s*Some\\(original\\) => KeyOrigin::Rebound \\{ original: DatabaseId::from_uuid\\(original\\.database\\(\\)\\.0\\) \\},",
-        "the original namespace and anchor are read only at or above the recorded first claim": "(?s)if position < birth\\.first_claim\\(\\) \\{ return Err\\(unknown\\(\\)\\); \\}.*?async fn original_receipt\\(.*?let directory = self\\.directory\\(birth\\.database\\(\\)\\)\\.await\\?;\\s*require_floor\\(&birth, directory\\.position\\(\\)\\)\\?;.*?let result = directory\\.lookup\\(key, birth\\.namespace\\(\\), birth\\.anchor\\(\\), labels\\)\\.await\\?;.*?None => OriginalReceipt::Absent,"
+        "a lost birth is answered by the successor that inherited it, and a miss there is lost and never absent": "(?s)let lost = self\\.log\\.loss_chain\\(birth\\.database\\(\\)\\.0\\)\\.await\\?;.*?if let Some\\(chain\\) = &lost \\{.*?let successor = Db\\(chain\\.successor\\(\\)\\);\\s*self\\.require_successor_access\\(principal, successor, &scope\\)\\.await\\?;\\s*let directory = self\\.directory\\(successor\\)\\.await\\?;\\s*match directory\\.inherited\\(chain, key, birth\\.namespace\\(\\), birth\\.anchor\\(\\), labels\\)\\.await\\? \\{.*?None => OriginalReceipt::Lost,",
+        "the original namespace and anchor are read only at or above the recorded first claim": "(?s)if position < birth\\.first_claim\\(\\) \\{ return Err\\(unknown\\(\\)\\); \\}.*?async fn original_receipt\\(.*?\\} else \\{\\s*let directory = self\\.directory\\(birth\\.database\\(\\)\\)\\.await\\?;\\s*require_floor\\(&birth, directory\\.position\\(\\)\\)\\?;\\s*match directory\\.lookup\\(key, birth\\.namespace\\(\\), birth\\.anchor\\(\\), labels\\)\\.await\\? \\{.*?None => OriginalReceipt::Absent,"
       }
     },
     {

@@ -76,6 +76,7 @@
     "proof::cut_selection::on_history": "rust/crates/value/src/cut_selection.rs",
     "proof::ancestry::Ancestor::shared_through": "rust/crates/fold-core/src/ancestry.rs",
     "proof::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
+    "proof::ancestry::Ancestor::inherits_origin": "rust/crates/fold-core/src/ancestry.rs",
     "proof::prepend": "verification/verus/receipt_visibility/proof.rs",
     "proof::issuer_state": "verification/verus/receipt_visibility/proof.rs",
     "proof::intervening_fork": "verification/verus/receipt_visibility/proof.rs",
@@ -882,6 +883,23 @@
           "file": "rust/crates/fold-core/src/ancestry.rs",
           "function": "shared_through",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "successor_origin": {
+      "defect": "A decision of the successor passes as a receipt of the database that was lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "if successor == issuer {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "inherits_origin",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

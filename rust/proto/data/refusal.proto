@@ -729,6 +729,9 @@ message Refusal {
     EpochMismatch epoch_mismatch = 159;
     // Positive unit key absence. Does not settle an in-flight write.
     Empty key_missing = 160;
+    // MAY_HAVE_APPLIED: the key's original birth ended in a declared loss, and the history that survived holds no receipt
+    // for it. No later lookup can settle the key.
+    Empty retry_history_lost = 162;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

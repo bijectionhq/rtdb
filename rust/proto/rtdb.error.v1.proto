@@ -237,6 +237,9 @@ enum ErrorKind {
   ERROR_KIND_NOT_FOUND_FENCE_REBUILD_UNKNOWN = 191;
   // The rebuild identity is bound to another lineage, or a member disposal retry names another caller label.
   ERROR_KIND_CONFLICT_FENCE_REBUILD_CONFLICT = 192;
+  // The key's original birth ended in a declared loss, and the history that survived holds no receipt for it. The write
+  // may have applied in the part that was lost, and no later lookup can settle the key.
+  ERROR_KIND_CONFLICT_RETRY_HISTORY_LOST = 193;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is
