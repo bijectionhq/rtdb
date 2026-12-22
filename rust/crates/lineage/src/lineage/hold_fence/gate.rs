@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use logkeeper_contract::effects::{Monotonic, Tick};
-use rtdb_value::error::Retry;
+use rtdb_value::outcome::Turn;
 
 
 use super::*;
@@ -377,10 +377,11 @@ impl HoldGate {
 }
 
 
+/// The refusal of an append whose renewal failed. A renewal can be sent again, so one that may be tells the append to wait.
 fn gate_error(error: Anomaly) -> Anomaly {
-    match error.retry() {
-        Retry::Later | Retry::Now => fenced(),
-        Retry::Never | Retry::ResolveFirst => error,
+    match error.fate().turn() {
+        Turn::Again | Turn::SameKey => fenced(),
+        Turn::Stop => error,
     }
 }
 

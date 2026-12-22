@@ -23,14 +23,22 @@ A new one gets a row here.
 `Anomaly::fate_after_send` reads an error as the reply to a send, and `Anomaly::fate` reads it as the end of a request.
 `bind`, `map_refusal`, `retry_boundary` and `redact_for_audience` keep the fate, which `RTDB.Core.Outcome` states.
 
-The session's write retry uses it.
-These places still classify a failure by their own rule:
+These read a reply by it:
 
-- `cell/src/control.rs` retries by `Retry` and `prior_use_unknown`.
-- `lineage/src/lineage/hold_fence/gate.rs` `gate_error` tells a failed renewal by `Retry` alone.
-- `writer/src/pipeline/writer/recovery/failure.rs` classifies a failed append.
-- `tx/src/request.rs` `WriteOutcome` and `PublicationOutcome` carry an `OutcomeEffect` beside the refusal.
-- `adapter-server/src/protocol/status/effect.rs` derives the effect from the verb and the reason.
+- `session/src/connection/write_retry.rs`, the retry of a SQL write under its key.
+- `cell/src/control/act_sends.rs`, the sends of one lifecycle act to the nodes of a pool.
+- `lineage/src/lineage/hold_fence/gate.rs` `gate_error`, the refusal of an append whose renewal failed.
+- `adapter-server/src/admin/cell_operator.rs` `edit_refusal`, the effect of a refused operator edit.
+
+These do not, each for its reason:
+
+- `writer/src/pipeline/writer/recovery/failure.rs` says what the log may hold of a batch.
+  It makes the fact that a reply carries and reads no retry advice, and the contracts in Verus `retained_watch_ack` say that a batch the log may hold is never answered as refused.
+- `adapter-server/src/protocol/status/effect.rs` answers for every attempt under a key, also before the hand-off, from the verb and the wire reason.
+  A test holds its table of reasons to `fate_after_send`.
+- `cell/src/control.rs` `read` and `fold-persisted/src/durable_roots/fetch.rs` repeat a read, which has no effect.
+- `cell/src/control.rs` `genesis_databases` and `cell/src/lifecycle/seats/parking.rs` `seal_park` read what is recorded before each pass, so an unknown outcome is settled by the next pass and does not end them.
+- `blob/src/error.rs` `is_unknown_write` tells what a storage provider's answer leaves open.
 
 ## Verdicts
 
