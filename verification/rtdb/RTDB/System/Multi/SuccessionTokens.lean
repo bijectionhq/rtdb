@@ -494,23 +494,23 @@ theorem serving_answer (step : M → E → M) (init : M) (look : M → A) (unkno
     (leased : lease = true → s.register = me) (checked : passes lease s.register me = true)
     (tolerant : ∀ e ∈ (s.log.take s.sent).drop s.applied, ∀ state,
       look (step state e) = look state ∨ unknown (look (step state e))) :
-    current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
-        answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s ∨
-      ∃ told, current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s = some told ∧ unknown told := by
+    current (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
+        answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s ∨
+      ∃ told, current (Logkeeper.Fold.machine step) (fun f => look (f init)) s = some told ∧ unknown told := by
   have sound : Sound me s := run.sound (seated_sound whole)
   have owned : s.sent = s.log.length := (checked_rows whole run leased checked).1
   have within : s.applied ≤ s.log.length := Nat.le_trans sound.applied sound.sent
   rw [List.take_of_length_le (Nat.le_of_eq owned.symm)] at tolerant
-  have parts := Logkeeper.Fold.Fold.machine_checkpoint step init (s.log.take s.applied) (s.log.drop s.applied)
+  have parts := Logkeeper.Fold.machine_checkpoint step init (s.log.take s.applied) (s.log.drop s.applied)
   rw [List.take_append_drop] at parts
-  have mine : answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
+  have mine : answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
       some (look ((s.log.take s.applied).foldl step init)) := by
     unfold answer Logkeeper.Fold.Fold.readLog
-    rw [if_pos within] <;> rfl
-  have all : current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
+    rw [ite_eq_left within] <;> rfl
+  have all : current (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
       some (look (s.log.foldl step init)) := by
     unfold current Logkeeper.Fold.Fold.readLog
-    rw [if_pos (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)] <;> rfl
+    rw [ite_eq_left (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)] <;> rfl
   have told := foldl_lapses step look unknown (s.log.drop s.applied) tolerant ((s.log.take s.applied).foldl step init)
   rw [← parts] at told
   rcases told with same | lapsed
@@ -537,9 +537,9 @@ tells nobody. It is never another answer. -/
 theorem evidence_answer (step : M → E → M) (init : M) (look : M → A) (unknown : A → Prop) {burst : E → Prop}
     (tolerant : ∀ e, burst e → ∀ state, look (step state e) = look state ∨ unknown (look (step state e)))
     (evidence : Evidence me s burst) :
-    current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
-        answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s ∨
-      ∃ told, current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s = some told ∧ unknown told := by
+    current (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
+        answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s ∨
+      ∃ told, current (Logkeeper.Fold.machine step) (fun f => look (f init)) s = some told ∧ unknown told := by
   cases evidence with
   | read ending ends within reads =>
     have reached : ending ≤ s.applied := of_decide_eq_true reads
@@ -561,9 +561,9 @@ theorem evidence_answer (step : M → E → M) (init : M) (look : M → A) (unkn
 theorem never_absent (step : M → E → M) (init : M) (look : M → A) (unknown : A → Prop) {burst : E → Prop}
     (tolerant : ∀ e, burst e → ∀ state, look (step state e) = look state ∨ unknown (look (step state e)))
     (evidence : Evidence me s burst) {absent held : A}
-    (holds : current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s = some held)
+    (holds : current (Logkeeper.Fold.machine step) (fun f => look (f init)) s = some held)
     (told : held ≠ absent) (known : ¬ unknown held) :
-    answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s ≠ some absent := by
+    answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s ≠ some absent := by
   intro missed
   rcases evidence_answer step init look unknown tolerant evidence with same | ⟨lapsed, all, gone⟩
   · exact told (Option.some.inj (holds.symm.trans (same.trans missed)))
@@ -647,18 +647,18 @@ def shown : Option Nat × Bool → Except Unit (Option Nat)
 /-- **Why the claim is not equality.** A serving writer has not applied its last row, a plain witness. It returns receipt
 7, and the whole log refuses the key as lapsed. The answer was true when the request arrived. -/
 theorem lapses :
-    answer (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
+    answer (Logkeeper.Fold.machine stamp) (fun f => shown (f (none, false)))
         (⟨1, [.record 7, .witness], 2, 1⟩ : Seat Timed) = some (.ok (some 7)) ∧
-      current (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
+      current (Logkeeper.Fold.machine stamp) (fun f => shown (f (none, false)))
         (⟨1, [.record 7, .witness], 2, 1⟩ : Seat Timed) = some (.error ()) :=
   ⟨rfl, rfl⟩
 
 /-- **Why a miss needs the evidence too.** Epoch 2 owns the head and recorded receipt 7. The writer of epoch 1 applied
 nothing of it, so its lookup says absent. -/
 theorem unseen :
-    answer (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
+    answer (Logkeeper.Fold.machine stamp) (fun f => shown (f (none, false)))
         (⟨2, [.record 7], 0, 0⟩ : Seat Timed) = some (.ok none) ∧
-      current (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
+      current (Logkeeper.Fold.machine stamp) (fun f => shown (f (none, false)))
         (⟨2, [.record 7], 0, 0⟩ : Seat Timed) = some (.ok (some 7)) :=
   ⟨rfl, rfl⟩
 
