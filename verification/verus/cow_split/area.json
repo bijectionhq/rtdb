@@ -1,0 +1,35 @@
+{
+  "summary": "The copy-on-write writer's page width is split_width (ceil(count / pages) over ceil(count / max) pages, at least one), and cut_pages puts the items from page * width up to the next page's start on each page, none empty, covering the run.",
+  "flags": ["--no-external-by-default", "--verify-module", "production", "--rlimit", "40"],
+  "required_functions": {
+    "proof::production::ceil_div": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::page_width": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::cut_pages": "rust/crates/cow-tree/src/split_step.rs"
+  },
+  "controls": {
+    "width_without_the_page_floor": {
+      "mutate": [{
+        "file": "rust/crates/cow-tree/src/split_step.rs",
+        "find": "    let pages = if pages <= 1 { 1 } else { pages };\n",
+        "replace": "    let pages = if pages <= 1 { 2 } else { pages };\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/cow-tree/src/split_step.rs",
+        "function": "page_width",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "last_page_dropped": {
+      "mutate": [{
+        "file": "rust/crates/cow-tree/src/split_step.rs",
+        "find": "    if rest.len() > 0 {\n        pages.push(rest);\n    }\n",
+        "replace": "    if rest.len() > width {\n        pages.push(rest);\n    }\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/cow-tree/src/split_step.rs",
+        "function": "cut_pages",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

@@ -2,6 +2,7 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod errors;
+mod split_step;
 
 use std::{
     collections::{BTreeMap, btree_map::Entry},
@@ -132,30 +133,20 @@ impl Writer<'_> {
         })
     }
 
-    async fn leaves(&mut self, mut rows: Vec<Row>) -> Result<Vec<Edge>> {
+    async fn leaves(&mut self, rows: Vec<Row>) -> Result<Vec<Edge>> {
+        let width = split_step::page_width(rows.len(), MAX_LEAF_ROWS);
         let mut children = Vec::new();
-        let width = split_width(rows.len(), MAX_LEAF_ROWS);
-        while rows.len() > width {
-            let rest = rows.split_off(width);
-            children.push(self.write(Page::Leaf(rows), 0).await?);
-            rows = rest;
-        }
-        if !rows.is_empty() {
-            children.push(self.write(Page::Leaf(rows), 0).await?);
+        for page in split_step::cut_pages(rows, width) {
+            children.push(self.write(Page::Leaf(page), 0).await?);
         }
         Ok(children)
     }
 
-    async fn branches(&mut self, mut children: Vec<Edge>, height: u8) -> Result<Vec<Edge>> {
+    async fn branches(&mut self, children: Vec<Edge>, height: u8) -> Result<Vec<Edge>> {
+        let width = split_step::page_width(children.len(), MAX_FANOUT);
         let mut parents = Vec::new();
-        let width = split_width(children.len(), MAX_FANOUT);
-        while children.len() > width {
-            let rest = children.split_off(width);
-            parents.push(self.write(Page::Branch(children), height).await?);
-            children = rest;
-        }
-        if !children.is_empty() {
-            parents.push(self.write(Page::Branch(children), height).await?);
+        for page in split_step::cut_pages(children, width) {
+            parents.push(self.write(Page::Branch(page), height).await?);
         }
         Ok(parents)
     }
@@ -254,10 +245,6 @@ impl Writer<'_> {
             self.branches(updated, root.height).await
         })
     }
-}
-
-fn split_width(count: usize, max: usize) -> usize {
-    count.div_ceil(count.div_ceil(max).max(1))
 }
 
 fn merge(rows: Vec<Row>, edits: &[Edit]) -> Vec<Row> {

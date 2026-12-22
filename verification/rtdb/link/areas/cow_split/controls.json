@@ -1,0 +1,16 @@
+[
+  {
+    "name": "an_exact_run_takes_an_extra_page",
+    "file": "rust/crates/cow-tree/src/split_step.rs",
+    "find": "if count % max == 0 { 0nat } else { 1nat }",
+    "replace": "if count % max == 0 { 1nat } else { 1nat }",
+    "theorem": "link_rounded_up"
+  },
+  {
+    "name": "an_empty_run_takes_no_page",
+    "file": "rust/crates/cow-tree/src/split_step.rs",
+    "find": "if rounded_up(count, max) <= 1 { 1 } else { rounded_up(count, max) }",
+    "replace": "if rounded_up(count, max) <= 1 { 0 } else { rounded_up(count, max) }",
+    "theorem": "link_page_total"
+  }
+]

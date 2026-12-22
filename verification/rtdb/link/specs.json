@@ -245,6 +245,13 @@
       "supersedes": "RTDB.Read.FileReach.Supersedes"
     }
   },
+  "cow_split": {
+    "rust/crates/cow-tree/src/split_step.rs": {
+      "rounded_up": "RTDB.Repr.CowSplit.ceilDiv",
+      "page_total": "RTDB.Repr.CowSplit.pageTotal",
+      "split_width": "RTDB.Repr.CowSplit.splitWidth"
+    }
+  },
   "page_summary": {
     "rust/crates/format/src/trie/summary_step.rs": {
       "minimum_bound": "RTDB.Repr.Summary.lowerBound",
