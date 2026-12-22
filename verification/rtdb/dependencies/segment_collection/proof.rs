@@ -1719,7 +1719,8 @@ fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadSha
         head::annex_status(view(original.head), original.version.0, expected.0,
             requested@.len() as usize, match out { Ok(_) => Ok(()), Err(r) => Err(r) }),
         out.is_ok() == (!(view(original.head) is End) && original.version == expected
-            && requested@.len() <= head::MAX_HEAD_ANNEX && expected.0 < u64::MAX),
+            && requested@.len() <= head::MAX_HEAD_ANNEX
+            && expected.0 + 1 + head::reserved(head::kept_state(view(original.head))) <= u64::MAX),
         out matches Ok((accepted, reply)) ==> {
             &&& accepted == (
                 deliveries::matches_source(view(current.head), (current.version.0, current.nonce),

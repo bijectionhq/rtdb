@@ -25,7 +25,7 @@
         "src/seal_plan.rs"
       ],
       "require": {
-        "a roll seal admits only its exact Hot predecessor on the record read": "(?s)pub fn before_read\\(&self, envelope: &SealEnvelope\\) -> ReadResult<\\(\\)> \\{\\s*self\\.domain\\(envelope\\.db\\(\\)\\)\\?;\\s*if let Next::Move \\{ to \\} = envelope\\.next\\(\\) && to != self\\.pool \\{\\s*return Err\\(Refusal::InvalidBasis\\);\\s*\\}\\s*envelope\\.check\\(\\)\\s*\\}.*?let version = Versioned::from\\(record\\.clone\\(\\)\\)\\.seal_over\\(envelope\\.expected\\(\\)\\)\\?;\\s*let hot = match &record\\.head \\{\\s*Head::Hot \\{ segment, \\.\\. \\} => Some\\(segment\\.0\\),\\s*_ => None,\\s*\\};.*?if !law::roll_admits\\(envelope\\.roll\\(\\)\\.map\\(\\|from\\| from\\.0\\), hot\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\);\\s*\\}\\s*Ok\\(SealBasis \\{ version, target \\}\\)"
+        "a roll seal admits only its exact Hot predecessor on the record read": "(?s)pub fn before_read\\(&self, envelope: &SealEnvelope\\) -> ReadResult<\\(\\)> \\{\\s*self\\.domain\\(envelope\\.db\\(\\)\\)\\?;\\s*if let Next::Move \\{ to \\} = envelope\\.next\\(\\) && to != self\\.pool \\{\\s*return Err\\(Refusal::InvalidBasis\\);\\s*\\}\\s*envelope\\.check\\(\\)\\s*\\}.*?let version = Versioned::from\\(record\\.clone\\(\\)\\)\\.seal_over\\(envelope\\.expected\\(\\),\\s*envelope\\.next\\(\\)\\)\\?;\\s*let hot = match &record\\.head \\{\\s*Head::Hot \\{ segment, \\.\\. \\} => Some\\(segment\\.0\\),\\s*_ => None,\\s*\\};.*?if !law::roll_admits\\(envelope\\.roll\\(\\)\\.map\\(\\|from\\| from\\.0\\), hot\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\);\\s*\\}\\s*Ok\\(SealBasis \\{ version, target \\}\\)"
       }
     },
     {
