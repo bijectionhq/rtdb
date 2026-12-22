@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
 use rtdb_auth::{Authenticator, TrustRootLookup};
@@ -6,7 +6,7 @@ use rtdb_net::NetStream;
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::io::AsyncWrite;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use crate::ServerConfig;
@@ -17,16 +17,21 @@ pub async fn refuse_over_capacity<W: AsyncWrite + Unpin>(
     stream: &mut W,
     memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<()> {
-    let error = Anomaly::from_code(
-        crate::errors::TOO_MANY_CONNECTIONS,
-        "Too many client connections",
-    );
+    let error = over_capacity();
     let mut writer = crate::wire::Writer::new(stream, Arc::clone(memory));
     writer.error(&error, rtdb_pg_codec::PgType::Json, true).await.map_err(crate::error::Failure::into_anomaly)
 }
 
+pub(crate) fn over_capacity() -> Anomaly {
+    Anomaly::from_code(crate::errors::TOO_MANY_CONNECTIONS, "Too many client connections")
+}
+
+/// How long the refusal of a connection past capacity may take to write.
+const REFUSAL_WRITE: Duration = Duration::from_secs(1);
+
+/// `active_connections` counts every connection served, one that has not authenticated included.
 #[derive(Clone, Debug, Default)]
-pub struct ServerStatus { pub active_connections: usize, pub pending_connections: usize, pub accepted_connections: u64, pub refused_connections: u64, pub stopped: bool }
+pub struct ServerStatus { pub active_connections: usize, pub accepted_connections: u64, pub refused_connections: u64, pub stopped: bool }
 
 #[derive(Clone)]
 pub struct ServerHandle {
@@ -56,7 +61,7 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
         let reservation = self.memory.reserve(2048)?;
         let status = self.status.borrow();
         let active = self.registry.upgrade().map_or(0, |registry| registry.slots.lock().unwrap_or_else(|error| error.into_inner()).len());
-        let rows = [("pgwire.active_connections", active), ("pgwire.pending_connections", status.pending_connections)].into_iter()
+        let rows = [("pgwire.active_connections", active), ("pgwire.pending_connections", status.active_connections.saturating_sub(active))].into_iter()
             .map(|(name, value)| rtdb_observe::CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: None, value: value as f64 }).collect();
         Ok(rtdb_observe::CatalogRows::new(rows, reservation))
     }
@@ -66,8 +71,8 @@ pub struct ServerDriver { pooled: mpsc::Receiver<NetStream>, config: Arc<ServerC
 impl ServerDriver {
     /// Serves handoff streams. A startup can use a capability chain when supplied with its cell's trust roots.
     pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>) -> Result<(ServerHandle, Self)> {
-        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() {
-            return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive"));
+        if config.maximum_connections == 0 || config.maximum_connections > Semaphore::MAX_PERMITS || config.pending_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() || config.startup_message_timeout.is_zero() {
+            return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and startup timeouts must be positive"));
         }
         let shutdown = host.node().cancellation().child_token();
         let (status, receiver) = watch::channel(ServerStatus::default());
@@ -80,22 +85,20 @@ impl ServerDriver {
     pub async fn run(mut self) -> Result<()> {
         let cancellation = CancellationToken::new();
         let draining = CancellationToken::new();
-        let mut tasks = JoinSet::new(); let mut pending: VecDeque<NetStream> = VecDeque::new(); let mut next_process = 0i32;
-        let mut state = ServerStatus::default(); let mut failure = None;
+        let mut tasks = JoinSet::new(); let mut refusals = JoinSet::new(); let mut process = 0i32;
+        // A connection takes a session only once it has authenticated, so peers that never do take none.
+        let sessions = Arc::new(Semaphore::new(self.config.maximum_connections));
+        let connections = self.config.maximum_connections.saturating_add(self.config.pending_connections);
+        let mut state = ServerStatus::default();
         let mut pooled_open = true;
-        'accept: loop {
-            while tasks.len() < self.config.maximum_connections {
-                let Some(stream) = pending.pop_front() else { break; };
-                let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::from_code(crate::errors::PROCESS_ID, "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
-                let connection = crate::connection::ConnectionDriver::new(next_process, stream, self.host.clone(), Arc::clone(&self.auth), self.roots.clone(), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
-                tasks.spawn(connection.run());
-            }
-            state.active_connections = tasks.len(); state.pending_connections = pending.len(); self.status.send_replace(state.clone());
+        loop {
+            while refusals.try_join_next().is_some() {}
+            state.active_connections = tasks.len(); self.status.send_replace(state.clone());
             let connection: Option<NetStream> = tokio::select! {
                 biased;
                 _ = self.shutdown.cancelled() => break,
                 completion = tasks.join_next(), if !tasks.is_empty() => {
-                    if let Some(Err(error)) = completion { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); break; }
+                    ended(completion);
                     None
                 },
                 pooled = self.pooled.recv(), if pooled_open => match pooled {
@@ -110,31 +113,59 @@ impl ServerDriver {
                 },
             };
             if let Some(stream) = connection {
-                if tasks.len() < self.config.maximum_connections || pending.len() < self.config.pending_connections {
-                    pending.push_back(stream);
+                if tasks.len() < connections {
+                    process = self.registry.unused_after(process);
+                    let connection = crate::connection::ConnectionDriver::new(process, stream, self.host.clone(), Arc::clone(&self.auth), self.roots.clone(), Arc::clone(&self.config), Arc::clone(&sessions), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
+                    tasks.spawn(connection.run());
                 } else {
                     state.refused_connections = state.refused_connections.saturating_add(1);
                     if let Some(observer) = self.host.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
+                    if refusals.len() < self.config.pending_connections {
+                        let (mut stream, memory) = (stream, Arc::clone(self.host.memory()));
+                        refusals.spawn(async move { let _ = tokio::time::timeout(REFUSAL_WRITE, refuse_over_capacity(&mut stream, &memory)).await; });
+                    }
                 }
             }
         }
-        pending.clear(); draining.cancel();
+        drop(refusals); draining.cancel();
         let deadline = tokio::time::sleep(self.config.drain_timeout); tokio::pin!(deadline);
         while !tasks.is_empty() {
-            tokio::select! { biased; _ = &mut deadline => break, completion = tasks.join_next() => if let Some(Err(error)) = completion { if failure.is_none() { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); } } }
+            tokio::select! { biased; _ = &mut deadline => break, completion = tasks.join_next() => ended(completion) }
         }
         cancellation.cancel();
-        while let Some(completion) = tasks.join_next().await { if let Err(error) = completion { if failure.is_none() { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); } } }
-        state.active_connections = 0; state.pending_connections = 0; state.stopped = true; self.status.send_replace(state);
-        failure.map_or(Ok(()), Err)
+        while let Some(completion) = tasks.join_next().await { ended(Some(completion)); }
+        state.active_connections = 0; state.stopped = true; self.status.send_replace(state);
+        Ok(())
+    }
+}
+
+/// A connection's own failure was answered to its client. A panic ends that connection alone: what one client can
+/// send must never end the sessions of the others.
+fn ended(completion: Option<std::result::Result<Result<()>, tokio::task::JoinError>>) {
+    if let Some(Err(error)) = completion {
+        tracing::error!(%error, "A PostgreSQL connection task failed; its connection is closed and the listener goes on");
     }
 }
 
 #[derive(Default)]
-pub(crate) struct CancellationRegistry { slots: Mutex<BTreeMap<i32, Weak<CancellationSlot>>>, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>> }
+pub(crate) struct CancellationRegistry { slots: Mutex<BTreeMap<i32, (i32, Weak<CancellationSlot>)>>, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>> }
 impl CancellationRegistry {
-    pub fn register(self: &Arc<Self>, process: i32) -> Registration { let slot = Arc::new(CancellationSlot::default()); self.slots.lock().unwrap_or_else(|error| error.into_inner()).insert(process, Arc::downgrade(&slot)); Registration { process, slot, registry: Arc::clone(self) } }
-    pub fn cancel(&self, process: i32) { if let Some(slot) = self.slots.lock().unwrap_or_else(|error| error.into_inner()).get(&process).and_then(Weak::upgrade) { if let Some(observer) = &self.observer { observer.connection_event(rtdb_observe::ConnectionEvent::Cancelled); } slot.cancel(); } }
+    /// The next connection identifier: positive, and past `process` until the identifiers wrap. One still registered is
+    /// skipped, so a long-lived listener never runs out and never gives two sessions the same one.
+    fn unused_after(&self, process: i32) -> i32 {
+        let slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
+        let mut next = process;
+        loop {
+            next = next.checked_add(1).unwrap_or(1);
+            if !slots.contains_key(&next) { return next; }
+        }
+    }
+    /// `secret` is what BackendKeyData gave this session's client, and only a CancelRequest that states it cancels.
+    pub fn register(self: &Arc<Self>, process: i32, secret: i32) -> Registration { let slot = Arc::new(CancellationSlot::default()); self.slots.lock().unwrap_or_else(|error| error.into_inner()).insert(process, (secret, Arc::downgrade(&slot))); Registration { process, slot, registry: Arc::clone(self) } }
+    /// Cancels what `process` runs, if `secret` is that session's. A CancelRequest arrives on a connection of its own that
+    /// never authenticates, and identifiers are consecutive, so the secret is all that tells the session's client from
+    /// anyone else who can connect. A wrong one is not answered.
+    pub fn cancel(&self, process: i32, secret: i32) { if let Some(slot) = self.slots.lock().unwrap_or_else(|error| error.into_inner()).get(&process).filter(|(expected, _)| *expected == secret).and_then(|(_, slot)| slot.upgrade()) { if let Some(observer) = &self.observer { observer.connection_event(rtdb_observe::ConnectionEvent::Cancelled); } slot.cancel(); } }
 }
 pub(crate) struct Registration { process: i32, pub slot: Arc<CancellationSlot>, registry: Arc<CancellationRegistry> }
 impl Drop for Registration { fn drop(&mut self) { self.registry.slots.lock().unwrap_or_else(|error| error.into_inner()).remove(&self.process); } }
@@ -159,8 +190,8 @@ mod tests {
         use rtdb_observe::CatalogMetrics;
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let registry = Arc::new(CancellationRegistry::default());
-        let registration = registry.register(1);
-        let (_, status) = watch::channel(ServerStatus { active_connections: 3, pending_connections: 4, ..Default::default() });
+        let registration = registry.register(1, 0);
+        let (_, status) = watch::channel(ServerStatus { active_connections: 5, ..Default::default() });
         let provider = ConnectionMetrics { status, registry: Arc::downgrade(&registry), _reservation: memory.reserve(512).unwrap(), memory };
         let rows = provider.metrics().unwrap();
         assert!(rows.rows().iter().any(|metric| matches!(metric, rtdb_observe::CatalogMetric::Gauge { name, value, .. } if name == "pgwire.active_connections" && *value == 1.0)));
@@ -172,13 +203,23 @@ mod tests {
     #[test]
     fn cancel_targets_only_the_registered_active_query_and_does_not_latch() {
         let registry = Arc::new(CancellationRegistry::default());
-        let registration = registry.register(7);
+        let registration = registry.register(7, 99);
         let first = CancellationToken::new(); let active = registration.slot.enter(&first);
-        registry.cancel(8); assert!(!first.is_cancelled());
-        registry.cancel(7); assert!(first.is_cancelled()); drop(active);
+        registry.cancel(8, 99); assert!(!first.is_cancelled());
+        registry.cancel(7, 0); registry.cancel(7, 98); assert!(!first.is_cancelled(), "only the session's secret cancels");
+        registry.cancel(7, 99); assert!(first.is_cancelled()); drop(active);
         let second = CancellationToken::new(); let active = registration.slot.enter(&second);
         assert!(!second.is_cancelled()); drop(registration);
-        registry.cancel(7); assert!(!second.is_cancelled()); drop(active);
+        registry.cancel(7, 99); assert!(!second.is_cancelled()); drop(active);
+    }
+
+    #[test]
+    fn connection_identifiers_wrap_and_skip_the_registered() {
+        let registry = Arc::new(CancellationRegistry::default());
+        let _long_lived = registry.register(1, 5);
+        assert_eq!(registry.unused_after(0), 2);
+        assert_eq!(registry.unused_after(i32::MAX), 2);
+        assert_eq!(registry.unused_after(i32::MAX - 1), i32::MAX);
     }
 
     #[test]

@@ -585,6 +585,10 @@ rule LeafLivesAtMostFiveMinutes {
 
 -- A node's client front terminates client TLS before pgwire startup, and pgwire derives its proof from the presented client chain.
 -- pgwire terminates no TLS itself: it declines an SSLRequest, and a client reaches it over TLS only through a front that terminated it.
+-- A pgwire session gives its client a random secret, and only a CancelRequest that states that secret cancels its query.
+-- A pgwire connection takes a session only after it authenticates, and must send each startup message within a bounded time.
+-- Connections still starting up and CancelRequests have places of their own, so neither a silent peer nor a full server stops a cancel.
+-- A panic in one pgwire connection ends that connection and no other.
 -- Development Flight TLS binds only to loopback addresses.
 
 -- A data-pool certificate issued by the cell's AWS issuer carries the URI SAN `urn:logkeeper:domain:<d>`.

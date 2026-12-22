@@ -10,10 +10,6 @@ pub const CONFIGURATION: Code = Code::new(
     "rtdb.pgwire/configuration",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const CONNECTION_TASK: Code = Code::new(
-    "rtdb.pgwire/connection-task",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const COPY_IN_READ_ONLY_TX: Code = Code::new(
     "rtdb.pgwire/copy-in-read-only-tx",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -53,10 +49,6 @@ pub const MISSING_ARG_TYPES: Code = Code::new(
 pub const POOL_CAPACITY: Code = Code::new(
     "rtdb.pgwire/pool-capacity",
     Kind::Unavailable(UnavailableKind::Unavailable),
-);
-pub const PROCESS_ID: Code = Code::new(
-    "rtdb.pgwire/process-id",
-    Kind::Fault(FaultKind::Internal),
 );
 pub const READER_TASK: Code = Code::new(
     "rtdb.pgwire/reader-task",

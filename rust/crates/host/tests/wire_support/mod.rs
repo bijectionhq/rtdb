@@ -204,7 +204,7 @@ pub async fn listen(
     (Served { handle: server, address }, server_task)
 }
 
-pub struct Client<S = TcpStream> { pub stream: S, pub process: i32 }
+pub struct Client<S = TcpStream> { pub stream: S, pub process: i32, pub secret: i32 }
 impl Client {
     pub async fn connect(server: &Served, password: Option<&str>) -> Self {
         Self::connect_named(server, password, None).await
@@ -237,12 +237,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         }
         bytes.push(0);
         stream.write_i32((bytes.len() + 4) as i32).await.unwrap(); stream.write_all(&bytes).await.unwrap();
-        let mut client = Self { stream, process: 0 };
+        let mut client = Self { stream, process: 0, secret: 0 };
         loop {
             let (tag, bytes) = client.receive().await;
             match tag {
                 b'R' if bytes == 3i32.to_be_bytes() => client.send(b'p', &cstring(password.unwrap())).await,
-                b'K' => { client.process = i32::from_be_bytes(bytes[..4].try_into().unwrap()); assert_eq!(&bytes[4..], &[0; 4]); },
+                b'K' => { client.process = i32::from_be_bytes(bytes[..4].try_into().unwrap()); client.secret = i32::from_be_bytes(bytes[4..].try_into().unwrap()); },
                 b'Z' => { assert_eq!(bytes, b"I"); break; },
                 b'E' => return Err(bytes),
                 _ => (),

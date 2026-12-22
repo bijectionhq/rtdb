@@ -8,7 +8,7 @@ use rtdb_session::host::SessionHost;
 use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
 use tokio::io::AsyncWrite;
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 use crate::{
     ServerConfig,
@@ -21,6 +21,8 @@ use crate::{
 pub(crate) struct Startup {
     pub parameters: BTreeMap<String, String>,
     pub _reservation: Arc<MemoryReservation>,
+    /// The session's place among `maximum_connections`, held until the session closes.
+    _place: OwnedSemaphorePermit,
 }
 
 pub(crate) struct ConnectionDriver {
@@ -31,6 +33,7 @@ pub(crate) struct ConnectionDriver {
     auth: Arc<Authenticator>,
     roots: Option<Arc<dyn TrustRootLookup>>,
     config: Arc<ServerConfig>,
+    sessions: Arc<Semaphore>,
     registry: Arc<CancellationRegistry>,
     cancellation: CancellationToken,
     draining: CancellationToken,
@@ -44,6 +47,7 @@ impl ConnectionDriver {
         auth: Arc<Authenticator>,
         roots: Option<Arc<dyn TrustRootLookup>>,
         config: Arc<ServerConfig>,
+        sessions: Arc<Semaphore>,
         registry: Arc<CancellationRegistry>,
         cancellation: CancellationToken,
         draining: CancellationToken,
@@ -57,6 +61,7 @@ impl ConnectionDriver {
             auth,
             roots,
             config,
+            sessions,
             registry,
             cancellation,
             draining,
@@ -79,12 +84,13 @@ impl ConnectionDriver {
                     &self.auth,
                     self.roots.as_deref(),
                     &self.config,
+                    &self.sessions,
                     &self.registry,
                     &self.cancellation,
                 )),
             ))
             .await;
-        let (session, settings) = match startup {
+        let (session, settings, secret) = match startup {
             None | Some(None) | Some(Some(Ok(None))) => return Ok(()),
             Some(Some(Err(error))) => {
                 if let Some(stream) = &mut stream {
@@ -105,7 +111,7 @@ impl ConnectionDriver {
             Some(Some(Ok(Some(session)))) => session,
         };
         let stream = stream.take().ok_or_else(|| protocol("Connection transport is absent after authentication"))?;
-        let registration = self.registry.register(self.process);
+        let registration = self.registry.register(self.process, secret);
         if let Some(observer) = self.host.execution_observer() {
             observer.connection_event(rtdb_observe::ConnectionEvent::Opened);
         }
@@ -188,6 +194,13 @@ async fn decline_ssl_request(stream: &mut NetStream, memory: &Arc<rtdb_budget::m
     Writer::new(stream, memory.clone()).raw(b"N").await.map_err(Failure::into_anomaly)
 }
 
+/// Reads one message the server waits for before the client has proved anything.
+async fn arrives<T>(host: &SessionHost, config: &ServerConfig, read: impl Future<Output = Result<T>>) -> Result<T> {
+    rtdb_net::timeout(host.monotonic().as_ref(), config.startup_message_timeout, read)
+        .await
+        .unwrap_or_else(|| Err(protocol("The client's startup message did not arrive in time")))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn startup(
     process: i32,
@@ -196,25 +209,28 @@ async fn startup(
     auth: &Arc<Authenticator>,
     roots: Option<&dyn TrustRootLookup>,
     config: &ServerConfig,
+    sessions: &Arc<Semaphore>,
     registry: &CancellationRegistry,
     cancellation: &CancellationToken,
-) -> Result<Option<(Session, Startup)>> {
+) -> Result<Option<(Session, Startup, i32)>> {
+    let mut declined = false;
     loop {
         let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
-        let frame = Reader::new(&mut *stream, Arc::clone(host.memory())).startup(0).await?;
+        let frame = arrives(host, config, Reader::new(&mut *stream, Arc::clone(host.memory())).startup(0)).await?;
         let mut input = Input::new(&frame.body);
         let version = input.integer()?;
         match version {
             80877103 => {
                 input.end()?;
+                if std::mem::replace(&mut declined, true) { return Err(protocol("SSLRequest was already declined")); }
                 decline_ssl_request(stream, host.memory()).await?;
             }
             80877104 => return Err(protocol("GSSAPI is not supported")),
             80877102 => {
                 let process = input.integer()?;
-                let _secret = input.integer()?;
+                let secret = input.integer()?;
                 input.end()?;
-                registry.cancel(process);
+                registry.cancel(process, secret);
                 return Ok(None);
             }
             196608 => {
@@ -237,8 +253,7 @@ async fn startup(
                     Some(Method::Trust) => auth.name_trusted(user)?,
                     Some(method @ (Method::Password | Method::ClientCredentials)) => {
                         Writer::new(&mut *stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
-                        let password = Reader::new(&mut *stream, Arc::clone(host.memory()))
-                            .read(STARTUP_LIMIT)
+                        let password = arrives(host, config, Reader::new(&mut *stream, Arc::clone(host.memory())).read(STARTUP_LIMIT))
                             .await?
                             .ok_or_else(|| protocol("Connection closed during authentication"))?;
                         if password.tag != b'p' {
@@ -271,6 +286,10 @@ async fn startup(
                     }
                 };
                 let principal = auth.admit_login(outcome, parsed.capability_chain.as_deref(), proof, roots, host.node().now()).await?;
+                let place = rtdb_net::timeout(host.monotonic().as_ref(), config.session_wait, Arc::clone(sessions).acquire_owned())
+                    .await
+                    .and_then(|place| place.ok())
+                    .ok_or_else(crate::server::over_capacity)?;
                 let mut session = host.node().session(database, principal)?;
                 let database_id = session.database_id()?;
                 if let Some(required) = &parsed.require_installation {
@@ -309,14 +328,19 @@ async fn startup(
                     writer.auth(0).await.map_err(Failure::into_anomaly)?;
                 }
                 apply_startup(&mut session, &parameters, &mut writer).await.map_err(Failure::into_anomaly)?;
-                writer.backend_key(process).await.map_err(Failure::into_anomaly)?;
+                let mut secret = [0; 4];
+                rtdb_effects::entropy::fill_random_bytes(&mut secret);
+                let secret = i32::from_be_bytes(secret);
+                writer.backend_key(process, secret).await.map_err(Failure::into_anomaly)?;
                 writer.ready(b'I').await.map_err(Failure::into_anomaly)?;
                 return Ok(Some((
                     session,
                     Startup {
                         parameters,
                         _reservation: reservation,
+                        _place: place,
                     },
+                    secret,
                 )));
             }
             _ => return Err(protocol("Unknown protocol version")),

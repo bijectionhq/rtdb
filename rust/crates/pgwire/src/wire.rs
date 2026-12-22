@@ -38,6 +38,8 @@ fn grant_failure(error: Anomaly) -> Failure {
 }
 
 pub(crate) const STARTUP_LIMIT: usize = 10_000;
+/// What a message is charged before any of its body arrives.
+const FRAME_STEP: usize = 64 * 1024;
 /// ErrorResponse field carrying the code of a Busy, stopping or placement refusal in every detail format.
 pub const ANOMALY_CODE_FIELD: u8 = b'y';
 /// ErrorResponse fields of a `Moved` refusal, in every detail format: the pool that holds the database now and RTDB's
@@ -60,9 +62,23 @@ impl<R: AsyncRead + Unpin> Reader<R> {
         }
         let length = self.input.read_i32().await.map_err(network)?;
         let length = usize::try_from(length).ok().and_then(|n| n.checked_sub(4)).filter(|n| *n <= limit).ok_or_else(|| protocol("Invalid message length"))?;
-        // The frame charges its body; a decoder charges whatever it builds from it.
-        let charge = self.memory.reserve(length)?;
-        let mut body = vec![0; length]; self.input.read_exact(&mut body).await.map_err(network)?;
+        // The frame charges its body; a decoder charges whatever it builds from it. The charge follows the bytes that
+        // arrived, at most doubling them: a length alone, up to a gigabyte, takes nothing from the other sessions.
+        let mut held = length.min(FRAME_STEP);
+        let mut charge = self.memory.reserve(held)?;
+        let mut body = vec![0; held]; self.input.read_exact(&mut body).await.map_err(network)?;
+        while held < length {
+            let next = held.saturating_mul(2).min(length);
+            {
+                // Growing can hold the old allocation beside the new one while it copies.
+                let _moved = self.memory.reserve(held)?;
+                Arc::get_mut(&mut charge).expect("a frame being read shares its charge with nobody").grow_to(next)?;
+                body.reserve_exact(next - held);
+                body.resize(next, 0);
+            }
+            self.input.read_exact(&mut body[held..]).await.map_err(network)?;
+            held = next;
+        }
         Ok(Frame { tag, body, charge })
     }
 }
@@ -134,7 +150,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     pub async fn auth(&mut self, method: i32) -> Step<()> { self.send(b'R', &method.to_be_bytes()).await?; self.flush().await }
     pub async fn parameter(&mut self, key: &str, value: &str) -> Step<()> { self.record(b'S', key.len() + value.len() + 2, |bytes| { cstring(bytes, key)?; cstring(bytes, value) }).await?; self.flush().await }
     pub async fn ready(&mut self, status: u8) -> Step<()> { self.send(b'Z', &[status]).await?; self.flush().await }
-    pub async fn backend_key(&mut self, process: i32) -> Step<()> { self.record(b'K', 8, |bytes| { bytes.extend_from_slice(&process.to_be_bytes()); bytes.extend_from_slice(&0i32.to_be_bytes()); Ok(()) }).await }
+    pub async fn backend_key(&mut self, process: i32, secret: i32) -> Step<()> { self.record(b'K', 8, |bytes| { bytes.extend_from_slice(&process.to_be_bytes()); bytes.extend_from_slice(&secret.to_be_bytes()); Ok(()) }).await }
     pub async fn parameters(&mut self, oids: &[i32]) -> Step<()> { self.record(b't', 2 + oids.len() * 4, |bytes| { count(bytes, oids.len())?; for oid in oids { bytes.extend_from_slice(&(if *oid == 0 { 25 } else { *oid }).to_be_bytes()); } Ok(()) }).await }
     pub async fn columns(&mut self, columns: &[Column], fallback: PgType) -> Step<()> {
         let bound = columns.iter().try_fold(2usize, |n, column| n.checked_add(column.name.len() + 19).ok_or_else(|| protocol("Column description too large")))?;
@@ -213,6 +229,33 @@ mod tests {
         let failure = while_sending::<()>(&token, async { panic!("already cancelled") }).await.unwrap_err();
         let Failure::Refused(error) = failure else { panic!("a query cancelled before delivery is refused: {failure:?}") };
         assert_eq!(error.kind, cancelled().kind);
+    }
+
+    #[tokio::test]
+    async fn a_message_is_charged_for_what_arrived_and_not_for_what_it_declares() {
+        let memory = MemoryBudget::new(4 << 20);
+        let length = 3 * FRAME_STEP + 17;
+        let body: Vec<u8> = (0..length).map(|at| at as u8).collect();
+        let mut whole = vec![b'd'];
+        whole.extend_from_slice(&i32::try_from(length + 4).unwrap().to_be_bytes());
+        whole.extend_from_slice(&body);
+        let frame = Reader::new(whole.as_slice(), Arc::clone(&memory)).read(length).await.unwrap().unwrap();
+        assert_eq!((frame.tag, frame.body, frame.charge.bytes()), (b'd', body, length));
+        drop(frame.charge);
+
+        // A gigabyte is declared, past the whole budget, and nothing follows.
+        let mut declared = vec![b'd'];
+        declared.extend_from_slice(&0x3fff_ffffi32.to_be_bytes());
+        let (mut client, server) = tokio::io::duplex(64);
+        client.write_all(&declared).await.unwrap();
+        let mut reader = Reader::new(server, Arc::clone(&memory));
+        let mut read = Box::pin(reader.read(0x3fff_ffff));
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(50), &mut read).await.is_err());
+        assert_eq!(memory.used_bytes(), FRAME_STEP);
+        drop(client);
+        assert!(read.await.is_err());
+        drop(reader);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

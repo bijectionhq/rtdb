@@ -242,6 +242,51 @@ async fn sql_parse_failures_return_anomaly_details_and_an_idle_connection() {
     running.stop().await;
 }
 
+async fn cancel_request(address: std::net::SocketAddr, process: i32, secret: i32) {
+    let mut socket = TcpStream::connect(address).await.unwrap();
+    for word in [16, 80877102, process, secret] { socket.write_i32(word).await.unwrap(); }
+    socket.flush().await.unwrap();
+    // The server answers a cancel request only by closing.
+    let mut rest = Vec::new();
+    let _ = socket.read_to_end(&mut rest).await;
+    assert!(rest.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_request_without_the_sessions_secret_stops_nothing() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let (address, process, secret) = (running.server.address().as_tcp().unwrap(), client.process, client.secret);
+    let sql = "SELECT count(*) AS n FROM GENERATE_SERIES(1,3000000) AS system(_id)";
+    client.send(b'Q', &cstring(sql)).await;
+    for wrong in [secret.wrapping_add(1), !secret] { cancel_request(address, process, wrong).await; }
+    let frames = client.through(b'Z').await;
+    assert!(frames.iter().all(|frame| frame.0 != b'E'), "a stranger cancelled the query");
+    drop(client); running.stop().await;
+}
+
+/// Peers that connect and prove nothing take no session, and a query can be cancelled while every session is taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_belong_to_the_authenticated_and_cancels_pass_a_full_server() {
+    let config = ServerConfig { maximum_connections: 1, pending_connections: 3, session_wait: Duration::from_millis(50), ..ServerConfig::default() };
+    let running = Running::start(config, None).await;
+    let address = running.server.address().as_tcp().unwrap();
+    let silent = [TcpStream::connect(address).await.unwrap(), TcpStream::connect(address).await.unwrap()];
+    let mut client = Client::connect(&running.server, None).await;
+    let refused = match Client::startup(&running.server, "rtdb", "rtdb", None, None).await { Err(error) => error, Ok(_) => panic!("a second session was served") };
+    assert!(refused.split(|&byte| byte == 0).any(|field| field == b"C53300"), "{}", String::from_utf8_lossy(&refused));
+    client.send(b'Q', &cstring("FROM GENERATE_SERIES(1,10000000) AS system(_id) ORDER BY _id")).await;
+    let (process, secret) = (client.process, client.secret);
+    let canceller = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(2000)).await;
+        cancel_request(address, process, secret).await;
+    });
+    let frames = client.through(b'Z').await;
+    canceller.await.unwrap();
+    assert!(frames.iter().any(|(tag, body)| *tag == b'E' && body.split(|&byte| byte == 0).any(|field| field == b"C57014")));
+    drop((client, silent)); running.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancel_request_stops_a_large_sorted_query() {
     let running = Running::start(ServerConfig::default(), None).await;
@@ -250,11 +295,10 @@ async fn a_cancel_request_stops_a_large_sorted_query() {
     client.bind("", "").await;
     let mut describe = vec![b'P']; describe.extend_from_slice(&cstring("")); client.send(b'D', &describe).await;
     client.execute("", 0).await; client.send(b'S', &[]).await;
-    let (address, process) = (running.server.address().as_tcp().unwrap(), client.process);
+    let (address, process, secret) = (running.server.address().as_tcp().unwrap(), client.process, client.secret);
     let canceller = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(2000)).await;
-        let mut socket = TcpStream::connect(address).await.unwrap();
-        socket.write_i32(16).await.unwrap(); socket.write_i32(80877102).await.unwrap(); socket.write_i32(process).await.unwrap(); socket.write_i32(0).await.unwrap(); socket.flush().await.unwrap();
+        cancel_request(address, process, secret).await;
     });
     let started = std::time::Instant::now();
     let frames = client.through(b'Z').await;
@@ -2812,7 +2856,7 @@ async fn chain_client(
     startup.push(0);
     socket.write_i32(startup.len() as i32 + 4).await.unwrap();
     socket.write_all(&startup).await.unwrap();
-    let mut client = Client { stream: socket, process: 0 };
+    let mut client = Client { stream: socket, process: 0, secret: 0 };
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             match client.receive().await {

@@ -88,7 +88,12 @@ Startup `options` accepts escaped values and the `-c name=value` and `--name=val
 The server read-only flag applies to DML and COPY IN.
 COPY IN also enforces the connection's read-only transaction state.
 `SET ROLE` follows the pinned no-response visitor.
-CancelRequest uses the connection identifier and ignores the supplied secret; BackendKeyData sends zero as the secret.
+BackendKeyData sends a random secret for the session, and a CancelRequest that does not state it is ignored.
+Upstream sends zero and checks nothing, so anyone who can connect can cancel any query; RTDB differs here on purpose.
+`maximum_connections` counts authenticated sessions. Connections still starting up, and CancelRequests, use `pending_connections` once every session is taken.
+A client past both, or one that waits `session_wait` for a session, receives `53300`.
+A message is charged to the memory budget as its body arrives, never for the length it declares.
+A panic in one connection closes that connection alone.
 These protocol choices are compatibility behavior; transaction lifecycle semantics are specified in `spec/transaction.allium`.
 
 == Hosted capacity publication
