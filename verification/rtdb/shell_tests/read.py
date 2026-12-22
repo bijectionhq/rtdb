@@ -800,6 +800,12 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_another_databases_erase_is_told_whatever_its_batch_names(self):
+        self.check_rejected_replacements(
+            "sealed-changes", "a reader is told of another database's erase without a look at a batch's labels",
+            "if line == EraseLine::Inherited { return Ok(true); }", ("",),
+        )
+
     def test_no_marker_passes_a_restore_whose_erases_were_not_judged(self):
         for original, replacement in (
             ("past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await?",

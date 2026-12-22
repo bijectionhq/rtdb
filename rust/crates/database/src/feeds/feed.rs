@@ -6,7 +6,7 @@ use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
-use crate::ordered_reads::RangeErasures;
+use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::batch_order::{Span, superseded};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, erase_notice};
@@ -342,19 +342,21 @@ impl ChangeSource<'_> {
         let every_table = if tables.is_empty() { self.head.fold().snapshot().tables() } else { Default::default() };
         let order = &self.head.fold().meta;
         let database_id = self.head.cut().basis.database_id();
-        let mut erases = BTreeMap::<u64, BTreeSet<(TableRef, bool)>>::new();
+        let mut erases = BTreeMap::<u64, BTreeSet<(TableRef, bool, EraseLine)>>::new();
         for table in every_table.iter().chain(tables).filter(|table| table.schema != time_map::SCHEMA) {
-            for (iid, at) in RangeErasures::new(self.head, order, table).boundaries(Iid::MIN..=Iid::MAX) {
-                if at > after && at <= upper { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid))); }
+            for (iid, at, line) in RangeErasures::new(self.head, order, table).boundaries(Iid::MIN..=Iid::MAX) {
+                if at > after && at <= upper { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid), line)); }
             }
         }
         for (at, erased) in erases {
             let mut named = None;
-            for (table, shown) in erased {
+            for (table, shown, line) in erased {
                 let visibility = crate::visibility::visibility_at_cut(self.head, &table, Basis::new(database_id, at));
                 let may_read = match (scope, scope.for_table(visibility.is_some())) {
                     (_, RowAccess::All) => true,
                     (_, RowAccess::Hidden) => false,
+                    // No batch here recorded the labels of another database's erase.
+                    (ReaderScope::Scoped { labels }, RowAccess::Labels(_)) if line == EraseLine::Inherited => !labels.read.is_empty(),
                     (ReaderScope::Scoped { labels }, RowAccess::Labels(_)) if !labels.read.is_empty() => match named {
                         Some(named) => named,
                         None => {

@@ -554,6 +554,46 @@ async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() 
     assert!(unscoped(0).await.is_ok(), "a reader from genesis holds no row");
 }
 
+/// The record that reflects a parent's erase in a fork names no label. Every reader of a label is told of it.
+#[tokio::test]
+async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_label() {
+    use rtdb_value::labels::LabelScope;
+
+    let (cell, clock, parent, seat) = clocked_writer().await;
+    let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let cancel = CancellationToken::new();
+    let mut declared = write(1, "declaration", None);
+    declared.then = CatalogEffect::Declare {
+        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
+    }.into();
+    parent.write().transact(declared.into(), &cancel).await.unwrap();
+    let mut labelled = write(2, "row", None);
+    let RowEffect::Put { rows, .. } = &mut labelled.then.rows[0] else { unreachable!() };
+    rows[0].id = EntityId::Integer(1);
+    rows[0].valid = Some(Interval::ALL.into());
+    rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
+    clock.advance_to(20);
+    parent.write().transact(labelled.into(), &cancel).await.unwrap();
+    let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+    let child_seat = Seat::new(cell.writer(child_id, 1).await);
+    let child = Attachment::new(HostedDatabase::new(Arc::clone(child_seat.handle()), Arc::clone(&cell.memory)));
+    let labels = LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) };
+    let request = Changes {
+        tables: BTreeSet::new(), after: Some(Basis::new(labels.main_read_database_id(child_id.into_bytes().into()), 1)), until: None,
+        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
+    };
+    let scope = ServingScope { labels, receipt_namespace: [7; 32], hold: None };
+    assert!(child.feed().changes_scoped(request.clone(), &scope, &cancel).await.is_ok(), "nothing was erased yet");
+
+    clock.advance_to(30);
+    parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
+    cell.past_lease();
+    clock.advance_to(40);
+    assert!(child_seat.handle().writer().apply_lineage_masks().await.unwrap(), "the fork records the erase and no batch");
+    assert_eq!(child.feed().changes_scoped(request, &scope, &cancel).await.err().unwrap().code.name, "rtdb/cursor-expired");
+}
+
 #[tokio::test]
 async fn anchored_writes_route_with_or_without_a_namespace_and_visibility() {
     use rtdb_database::transaction::{AnchorRouter, AnchoredRequest, OrderedTransaction};

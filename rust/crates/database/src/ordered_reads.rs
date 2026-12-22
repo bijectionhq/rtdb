@@ -173,6 +173,16 @@ pub(crate) fn text_statistics(
     )
 }
 
+/// Whose log recorded an erase that this history reflects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EraseLine {
+    /// This history's: its batch at that position names the labels that the erase took from readers.
+    Own,
+    /// Another's: the record that reflects it here names no label of it, and a fork keeps the labels of a batch it shares
+    /// only for the rows that it still holds.
+    Inherited,
+}
+
 /// Lineage erase observations for one table on the held head.
 pub struct RangeErasures<'a> {
     order: &'a rtdb_fold_persisted::history::DbHead,
@@ -185,24 +195,29 @@ impl<'a> RangeErasures<'a> {
         Self { order, table, masks: rtdb_fold_persisted::read::masks(head.fold()) }
     }
 
-    pub fn boundaries(&self, range: std::ops::RangeInclusive<Iid>) -> impl Iterator<Item = (Iid, u64)> + '_ {
+    fn line(&self, boundary: &rtdb_fold_core::erasure::LedgerBoundary) -> EraseLine {
+        if boundary.issuer == self.order.head().basis.database_id() { EraseLine::Own } else { EraseLine::Inherited }
+    }
+
+    /// Each erased row with the receiving version.
+    pub fn boundaries(&self, range: std::ops::RangeInclusive<Iid>) -> impl Iterator<Item = (Iid, u64, EraseLine)> + '_ {
         self.masks.boundaries(self.table).into_iter().flat_map(move |entries| entries.range(range.clone())).flat_map(move |(&iid, boundaries)| {
             boundaries.iter().filter_map(move |boundary| {
-                self.order.erase_on_history(boundary.issuer, boundary.version.0).map(|at| (iid, at.0))
+                self.order.erase_on_history(boundary.issuer, boundary.version.0).map(|at| (iid, at.0, self.line(boundary)))
             })
         })
     }
 
     /// The receiving version and whether a surviving image must follow the erase notification.
-    pub fn boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (u64, bool)> + '_ {
+    pub fn boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (u64, bool, EraseLine)> + '_ {
         use rtdb_fold_core::erasure::LedgerTarget;
 
         self.masks.boundaries(self.table).and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten()
-            .filter_map(|boundary| {
+            .filter_map(move |boundary| {
                 let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;
                 let on_shared_line = boundary.issuer == self.order.head().basis.database_id()
                     || self.order.shared_ancestor_through(boundary.issuer).is_some_and(|through| boundary.version.0 <= through);
-                Some((at.0, matches!(&boundary.target, LedgerTarget::Exact(_)) || !on_shared_line))
+                Some((at.0, matches!(&boundary.target, LedgerTarget::Exact(_)) || !on_shared_line, self.line(boundary)))
             })
     }
 

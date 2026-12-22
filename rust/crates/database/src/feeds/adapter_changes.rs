@@ -24,7 +24,7 @@ use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
-use crate::ordered_reads::{RangeErasures, SeenRangeErase};
+use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use {
@@ -267,10 +267,10 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         let events = histories.point(table, iid)?;
         let Some(key) = feed_put_key(events)? else {
             // No version of the row still names it, so nothing below tells the reader that an erase took it.
-            for (at, _) in erasures.boundaries_of(iid) {
+            for (at, _, line) in erasures.boundaries_of(iid) {
                 if at > through || !selected.iter().any(|position| position.at.0 == at) { continue; }
                 let time = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;
-                if erase_ends_feed(head, storage, request, &scratch, &mut erase_times, None, time, at, false).await? {
+                if erase_ends_feed(head, storage, request, &scratch, &mut erase_times, None, time, (at, line), false).await? {
                     return Err(cursor_expired());
                 }
             }
@@ -677,7 +677,7 @@ impl Nomination {
             || !rtdb_typed::model::typed_table(&table.schema, &table.table)
             || meta.instant_series().is_instant_series_table(table)
             || crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1))
-            || RangeErasures::new(head, &order.fold().meta, table).boundaries(Iid::MIN..=Iid::MAX).any(|(_, at)| at >= first)
+            || RangeErasures::new(head, &order.fold().meta, table).boundaries(Iid::MIN..=Iid::MAX).any(|(_, at, _)| at >= first)
         {
             return Ok(None);
         }
@@ -948,14 +948,13 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         // Erase within the requested bounds and put the range's surviving rows again in the same batch.
         let possible_iids = feed_iid_bounds(&row_iids, lo, hi.as_deref());
         let point = possible_iids.start() == possible_iids.end();
-        let mut range_erases = BTreeSet::new();
-        for (iid, at) in erasures.boundaries(possible_iids.clone()) {
+        let mut range_erases = BTreeMap::<u64, EraseLine>::new();
+        for (iid, at, line) in erasures.boundaries(possible_iids.clone()) {
             if !named.contains(&iid) && includes(at)
                 && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell())))
-                && !range_erases.contains(&at)
             {
-                range_memory.charge(96)?;
-                range_erases.insert(at);
+                if !range_erases.contains_key(&at) { range_memory.charge(96)?; }
+                range_erases.entry(at).and_modify(|held| *held = line.max(*held)).or_insert(line);
             }
         }
         if cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(possible_iids.start().cell()))
@@ -963,7 +962,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
         }
-        for at in range_erases {
+        for (at, line) in range_erases {
             let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;
             let position = Some(at);
             let latest_erasure = Some(at).filter(|position| *position <= through);
@@ -973,7 +972,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
                 let place = lo.as_slice();
-                if erase_ends_feed(head, storage, request, &scratch, &mut erase_times, within_one_place.then_some(place), t_e, at, visible).await? {
+                if erase_ends_feed(head, storage, request, &scratch, &mut erase_times, within_one_place.then_some(place), t_e, (at, line), visible).await? {
                     return Err(cursor_expired());
                 }
                 charge_touch(budget, lo, range_end.len())?;
@@ -1044,13 +1043,13 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         };
         latest = latest.max(Some(at).filter(|at| *at <= through));
     }
-    let mut boundaries = BTreeMap::<u64, bool>::new();
-    for (at, repair) in erasures.boundaries_of(newest.iid) {
+    let mut boundaries = BTreeMap::<u64, (bool, EraseLine)>::new();
+    for (at, repair, line) in erasures.boundaries_of(newest.iid) {
         if at > through { continue; }
         latest = latest.max(Some(at));
         if includes(at) {
             row_memory.charge(128)?;
-            boundaries.entry(at).and_modify(|held| *held |= repair).or_insert(repair);
+            boundaries.entry(at).and_modify(|held| *held = (held.0 | repair, held.1.max(line))).or_insert((repair, line));
         }
     }
     let latest_erasure = latest;
@@ -1095,7 +1094,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let source_redacted = hidden || matches!(event.operation, StoredOperation::Redacted);
         changes.push((index, event, at, receipt, disclose_redaction, source_redacted, change));
     }
-    for (at, repair) in boundaries {
+    for (at, (repair, line)) in boundaries {
         if !repair && events.iter().any(|event| {
             matches!(event.operation, StoredOperation::Erase) && recorded_position(event) == Some(at)
         }) {
@@ -1107,7 +1106,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             || readable_before(head, table, events, time, position, scope);
         let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
         if request.retains_event(at, erase_receipt) && within_frontier(at, erase_receipt) {
-            if erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), time, at, visible).await? {
+            if erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), time, (at, line), visible).await? {
                 return Err(cursor_expired());
             }
             charge_touch(budget, key, key.len().saturating_add(1))?;
@@ -1156,7 +1155,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             }
         };
         if matches!(change, AdapterChange::Erase { .. })
-            && erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), event.system_from, at, visible).await?
+            && erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), event.system_from, (at, EraseLine::Own), visible).await?
         {
             return Err(cursor_expired());
         }
@@ -1330,14 +1329,14 @@ async fn past_restore(
             for (lo, hi) in ranges {
                 if hi.as_ref().is_some_and(|end| !end.is_empty() && lo >= end) { continue; }
                 let positions = boundaries.boundaries(feed_iid_bounds(&row_iids, lo, hi.as_deref()))
-                    .filter(|(iid, at)| (cap + 1..=mark.at).contains(at)
+                    .filter(|(iid, at, _)| (cap + 1..=mark.at).contains(at)
                         && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))))
-                    .map(|(_, at)| at).collect::<BTreeSet<_>>();
+                    .map(|(_, at, line)| (at, line)).collect::<BTreeSet<_>>();
                 let place = within_one_place(lo, hi.as_deref());
-                for at in positions {
+                for (at, line) in positions {
                     let reads = reads_range(head, table, scope, lo, place, Timestamp::MIN, Some(at));
                     let may_read = !reads && may_have_read(
-                        head, storage, table, scope, &scratch, &mut BTreeMap::new(), place.then_some(lo.as_slice()), Timestamp::MIN, at,
+                        head, storage, table, scope, &scratch, &mut BTreeMap::new(), place.then_some(lo.as_slice()), Timestamp::MIN, (at, line),
                     ).await?;
                     erases.push(IntervalErase { at, reads, may_read });
                 }
@@ -1473,10 +1472,10 @@ fn reads_range(
 #[allow(clippy::too_many_arguments)]
 async fn erase_ends_feed(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, scratch: &ReadBudget,
-    batches: &mut BTreeMap<u64, EraseBatch>, key: Option<&[u8]>, time: Timestamp, at: u64, visible: bool,
+    batches: &mut BTreeMap<u64, EraseBatch>, key: Option<&[u8]>, time: Timestamp, erase: (u64, EraseLine), visible: bool,
 ) -> Result<bool> {
     let may_read = visible
-        || may_have_read(head, storage, &request.table, &request.scope, scratch, batches, key, time, at).await?;
+        || may_have_read(head, storage, &request.table, &request.scope, scratch, batches, key, time, erase).await?;
     Ok(erase_notice(ErasedRow {
         reads: visible, may_read, named: true,
         starts_empty: request.after == 0 && request.after_event.is_none(),
@@ -1484,12 +1483,12 @@ async fn erase_ends_feed(
 }
 
 /// Whether a reader who cannot be shown the erase recorded at `at` may have read its row. A place label is judged by the
-/// row's place, where `key` names one. Any other is judged by the labels the erasing batch recorded, and where those are no
-/// longer held the reader may have read the row.
+/// row's place, where `key` names one. Any other is judged by the labels the erasing batch recorded. Where those are no
+/// longer held, or the erase is another database's and no batch here recorded them, the reader may have read the row.
 #[allow(clippy::too_many_arguments)]
 async fn may_have_read(
     head: &CapturedHead, storage: &DatabaseFiles, table: &TableRef, scope: &ReaderScope, scratch: &ReadBudget,
-    batches: &mut BTreeMap<u64, EraseBatch>, key: Option<&[u8]>, time: Timestamp, at: u64,
+    batches: &mut BTreeMap<u64, EraseBatch>, key: Option<&[u8]>, time: Timestamp, (at, line): (u64, EraseLine),
 ) -> Result<bool> {
     let visibility = visibility_at_change(head, table, time, Some(at));
     let access = scope.for_table(visibility.is_some());
@@ -1497,6 +1496,7 @@ async fn may_have_read(
     Ok(match (scope, access, place) {
         (_, RowAccess::Labels(_), Some((place, _))) => access.admits(Some(place)),
         (ReaderScope::Scoped { labels }, RowAccess::Labels(_), None) if !labels.read.is_empty() => {
+            if line == EraseLine::Inherited { return Ok(true); }
             match batches.get(&at).and_then(|batch| batch.names) {
                 Some(names) => names,
                 None => {
@@ -2507,8 +2507,8 @@ mod tests {
         let head = CapturedHead::from(base.fold().with_lineage_erasures(Arc::new(masks)));
         let erasures = RangeErasures::new(&head, &meta, &table);
 
-        assert_eq!(erasures.boundaries_of(iid).collect::<Vec<_>>(), vec![(3, false), (8, true)]);
-        assert_eq!(erasures.boundaries(iid..=iid).collect::<Vec<_>>(), vec![(iid, 3), (iid, 8)]);
+        assert_eq!(erasures.boundaries_of(iid).collect::<Vec<_>>(), vec![(3, false, EraseLine::Inherited), (8, true, EraseLine::Inherited)]);
+        assert_eq!(erasures.boundaries(iid..=iid).collect::<Vec<_>>(), vec![(iid, 3, EraseLine::Inherited), (iid, 8, EraseLine::Inherited)]);
     }
 
     #[test]
