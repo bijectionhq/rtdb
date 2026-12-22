@@ -1368,6 +1368,11 @@ If the quiescent open revision matches a prior sample, the entire register, incl
 `lost` excludes closing after arbitrarily many answered or capacity-refused retries of a prior unresolved send.
 Bucket identifiers denote nonempty destinations with exact equality.
 The model stops before retirement payment and treats a failed conditional installation as a stutter.
+For a local open register, `probe_exact` asks whether k successive admissions or k successive replies could fit.
+These are tests of the internal transition, with no external authority to fabricate replies.
+`distinguish` recovers the revision and debt from the two thresholds.
+`records` bijects the legal pairs at limit 2m − 1 with an m by (m + 1) rectangle by reflecting the high revisions.
+`exact_codes` and `counter_bits` give the minimum of 127 fixed bits for 64-bit counters, excluding the target and the open or closed tag.
 
 The [physical admission proof](../verus/physical_admission/proof.rs) follows the [register transition](../../rust/crates/unit-store/src/retirement/admission.rs) before creating or retiring one name.
 `changed` admits a send exactly when two positions fit beyond the revision and its existing debt.

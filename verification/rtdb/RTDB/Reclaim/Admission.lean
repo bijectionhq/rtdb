@@ -143,34 +143,34 @@ theorem reachable : Issued limit a ↔ Valid limit a := by
       constructor <;> omega)
     exact .install issued .close (by simp [propose])
 
-/-- Pay every outstanding reply, with the physical revision limit at
-each step. There is no advance on an empty suffix. -/
-def drain (limit : Nat) : Nat → State → Option State
+/-- Attempt a repeated edit until the first refusal. The empty
+sequence returns its starting state. -/
+def batch (limit : Nat) (edit : Edit) : Nat → State → Option State
   | 0, s => some s
-  | n + 1, s => (propose limit .answer s).bind (drain limit n)
+  | n + 1, s => (propose limit edit s).bind (batch limit edit n)
 
 theorem drain_exact (r : Nat) (within : r ≤ limit) (n : Nat) :
-    drain limit n (.available r n, target) =
+    batch limit .answer n (.available r n, target) =
       if r + n ≤ limit then some (.available (r + n) 0, target) else none := by
   induction n generalizing r with
-  | zero => simp [drain, within]
+  | zero => simp [batch, within]
   | succ n ih =>
     by_cases room : r < limit
-    · simp only [drain, propose, Nat.zero_lt_succ, room, and_self, ite_true, Nat.add_sub_cancel,
+    · simp only [batch, propose, Nat.zero_lt_succ, room, and_self, ite_true, Nat.add_sub_cancel,
         Option.bind_some, ih _ room]
       rw [show r + 1 + n = r + (n + 1) by omega]
-    · simp [drain, propose, room, show ¬r + (n + 1) ≤ limit by omega]
+    · simp [batch, propose, room, show ¬r + (n + 1) ≤ limit by omega]
 
 /-- A send fits exactly when all resulting replies could be recorded.
 This includes the final revision, where even the send cannot fit. -/
 theorem capacity :
     (propose limit .send (.available revision debt, target)).isSome =
-      (drain limit (debt + 1) (.available (revision + 1) (debt + 1), target)).isSome := by
+      (batch limit .answer (debt + 1) (.available (revision + 1) (debt + 1), target)).isSome := by
   by_cases room : revision < limit
   · rw [drain_exact _ room]
     simp only [propose]
     split <;> split <;> first | rfl | omega
-  · simp [drain, propose, show ¬ revision + debt + 2 ≤ limit by omega,
+  · simp [batch, propose, show ¬ revision + debt + 2 ≤ limit by omega,
       show ¬ revision + 1 < limit by omega]
 
 /-- With one slot left, a create would fit by itself and strand its
@@ -269,5 +269,137 @@ theorem lost (blocked : 0 < debt) (count : Nat) :
   obtain ⟨r, same⟩ := pending count
   rw [same]
   simp [propose, Nat.ne_of_gt blocked]
+
+/-! ## Information in a reachable local open record
+
+The only probes ask whether a run of k admissions or a run of k
+definite replies could fit. They interrogate the transition, without
+authorizing a caller to invent replies. Neither counter is returned.
+-/
+
+abbrev Pair := Nat × Nat
+
+def localOpen (limit : Nat) (p : Pair) : Prop :=
+  Issued limit (.available p.1 p.2, none)
+
+theorem legal (limit : Nat) (p : Pair) :
+    localOpen limit p ↔ p.2 ≤ p.1 ∧ p.1 + p.2 ≤ limit := by
+  simp [localOpen, reachable, Valid, cost]
+
+def probe (limit : Nat) (p : Pair) (k : Nat) : Bool × Bool :=
+  let initial : State := (.available p.1 p.2, none)
+  ((batch limit .answer k initial).isSome, (batch limit .admit k initial).isSome)
+
+private theorem answer_run (r n : Nat) (room : r + n ≤ limit) (k : Nat) :
+    (batch limit .answer k (.available r n, target)).isSome = decide (k ≤ n) := by
+  induction k generalizing r n with
+  | zero => simp [batch]
+  | succ k ih =>
+    cases n with
+    | zero => simp [batch, propose]
+    | succ n =>
+      have fits : r < limit := by omega
+      simp only [batch, propose, Nat.zero_lt_succ, fits, and_self, ite_true, Nat.add_sub_cancel,
+        Option.bind_some, Nat.succ_le_succ_iff]
+      exact ih _ _ (by omega)
+
+private theorem admit_run (r n : Nat) (room : r + n ≤ limit) (k : Nat) :
+    (batch limit .admit k (.available r n, target)).isSome = decide (k ≤ limit - (r + n)) := by
+  induction k generalizing r with
+  | zero => simp [batch]
+  | succ k ih =>
+    by_cases fits : r + n < limit
+    · simp only [batch, propose, fits, ite_true, Option.bind_some]
+      rw [ih _ (by omega)]
+      apply decide_eq_decide.mpr
+      constructor <;> omega
+    · simp [batch, propose, fits, show ¬k + 1 ≤ limit - (r + n) by omega]
+
+theorem probe_exact {p : Pair} (ok : localOpen limit p) (k : Nat) :
+    probe limit p k = (decide (k ≤ p.2), decide (k ≤ limit - (p.1 + p.2))) := by
+  have room := ((legal _ _).mp ok).2
+  simp only [probe, answer_run _ _ room, admit_run _ _ room]
+
+/-- Admission refusals determine remaining capacity. Reply refusals
+determine outstanding debt. Together they recover the whole record. -/
+theorem distinguish {x y : Pair} (hx : localOpen limit x) (hy : localOpen limit y) :
+    probe limit x = probe limit y ↔ x = y := by
+  refine ⟨?_, congrArg (probe limit)⟩
+  intro same
+  have agree (k : Nat) := (probe_exact hx k).symm.trans ((congrFun same k).trans (probe_exact hy k))
+  have a := congrArg Prod.fst (agree x.2)
+  have b := congrArg Prod.fst (agree y.2)
+  have c := congrArg Prod.snd (agree (limit - (x.1 + x.2)))
+  have d := congrArg Prod.snd (agree (limit - (y.1 + y.2)))
+  simp only [Nat.le_refl, decide_true, Bool.true_eq, decide_eq_true_eq] at a b c d
+  have l := ((legal _ _).mp hx).2
+  have r := ((legal _ _).mp hy).2
+  exact Prod.ext (by omega) (by omega)
+
+private def rectangle (m : Nat) (pos : 0 < m) :
+    Ranking (fun p : Pair => p.1 < m ∧ p.2 < m + 1) (m * (m + 1)) where
+  rank p := p.2 + (m + 1) * p.1
+  decode i := (i / (m + 1), i % (m + 1))
+  positive := Nat.mul_pos pos (Nat.succ_pos m)
+  packed p ok := by
+    obtain ⟨x, y⟩ := p
+    have low : x < m := ok.1
+    have high : y < m + 1 := ok.2
+    have row : (y + (m + 1) * x) / (m + 1) = x := by
+      rw [Nat.add_mul_div_left _ _ (Nat.succ_pos m), Nat.div_eq_of_lt high, Nat.zero_add]
+    have cell : (y + (m + 1) * x) % (m + 1) = y := by
+      rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt high]
+    exact ⟨(Nat.div_lt_iff_lt_mul (Nat.succ_pos m)).mp (by rw [row]; exact low), Prod.ext row cell⟩
+  unpacked i bound :=
+    ⟨⟨(Nat.div_lt_iff_lt_mul (Nat.succ_pos m)).mpr bound, Nat.mod_lt i (Nat.succ_pos m)⟩,
+      Nat.mod_add_div i (m + 1)⟩
+
+private def place (m : Nat) (p : Pair) : Pair :=
+  if p.1 < m then (p.2, p.1 + 1) else (2 * m - 1 - p.1, p.2)
+
+private def unpack (m : Nat) (p : Pair) : Pair :=
+  if p.1 < p.2 then (p.2 - 1, p.1) else (2 * m - 1 - p.1, p.2)
+
+/-- Split the legal triangle at revision m. Lower revisions fill the
+cells strictly above the diagonal. Reflecting the higher revisions
+fills the diagonal and every remaining cell. -/
+def records (m : Nat) (pos : 0 < m) :
+    Ranking (localOpen (2 * m - 1)) (m * (m + 1)) := by
+  refine (rectangle m pos).transport _ (place m) (unpack m) ?_ ?_
+  · rintro ⟨r, n⟩ ok
+    rw [legal] at ok
+    simp only at ok
+    by_cases low : r < m
+    · simp [place, unpack, low, show n < r + 1 by omega]
+      repeat' first | apply And.intro | omega
+    · simp [place, unpack, low, show ¬2 * m - 1 - r < n by omega]
+      repeat' first | apply And.intro | omega
+  · rintro ⟨x, y⟩ ok
+    simp only at ok
+    rw [legal]
+    by_cases small : x < y
+    · simp [place, unpack, small, show y - 1 < m by omega]
+      repeat' first | apply And.intro | omega
+    · simp [place, unpack, small, show ¬2 * m - 1 - x < m by omega]
+      repeat' first | apply And.intro | omega
+
+theorem exact_codes (m width : Nat) (pos : 0 < m) :
+    Fits (localOpen (2 * m - 1)) (probe (2 * m - 1)) width ↔ m * (m + 1) ≤ width :=
+  (records m pos).exact _ fun _ _ hx hy => (distinguish hx hy).mp
+
+/-- Two 64-bit counters encode exactly 2^63 · (2^63 + 1) observable
+local open states, with a least fixed-width budget of 127 bits. -/
+theorem counter_bits (bits : Nat) :
+    Fits (localOpen (2 ^ 64 - 1)) (probe (2 ^ 64 - 1)) (2 ^ bits) ↔ 127 ≤ bits := by
+  rw [show 2 ^ 64 - 1 = 2 * 2 ^ 63 - 1 by decide, exact_codes _ _ (by decide)]
+  constructor
+  · intro enough
+    apply Nat.le_of_not_gt
+    intro small
+    have bound := (bits_order bits 126).mpr (Nat.le_of_lt_succ small)
+    omega
+  · intro enough
+    have bound := (bits_order 127 bits).mpr enough
+    omega
 
 end RTDB.Reclaim.Admission

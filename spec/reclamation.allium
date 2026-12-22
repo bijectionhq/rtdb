@@ -742,6 +742,8 @@ rule CollectUnreachableObjects {
     -- An open record needs at least one revision per outstanding send and one additional revision for a selected recovery bucket.
     -- A selected bucket must be nonempty and cannot change.
     -- Reading an impossible counter pair or recovery target refuses before using that record for admission, transfer or retirement.
+    -- Internally, the answers for every length of a run of admissions and every length of a run of replies distinguish all reachable local open counter pairs.
+    -- This observation requires exactly 127 fixed bits for the pair, excluding the recovery target and lifecycle tag.
     -- An unknown or interrupted send remains outstanding across process loss, including after another upload observes matching content.
     -- Without terminal provider evidence such a debt can block physical retirement indefinitely.
     -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision only with no outstanding sends.

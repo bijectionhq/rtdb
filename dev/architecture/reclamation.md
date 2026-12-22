@@ -108,6 +108,10 @@ At r = 2^64 − 2 with no outstanding sends, accepting another create would leav
 The store refuses it before contacting the provider.
 An uncertain send can still block retirement indefinitely.
 The [finite register model](../../verification/rtdb/RTDB/Reclaim/Admission.lean) derives exactly the valid open and closed states and projects their transitions into the existing physical retirement proof.
+Even a probe that reports only whether k replies or k admissions could succeed distinguishes every local open pair.
+The reply threshold is n and the admission threshold is 2^64 − 1 − r − n.
+Thus the 2^63 × (2^63 + 1) reachable pairs require at least 127 bits in a fixed-width code, and reflecting the upper half of the revision range gives a code meeting the bound.
+This counts the counter state alone, without the recovery target or the lifecycle tag.
 Root collection grants keys through the ranking of the [root retention model](../../verification/rtdb/RTDB/Reclaim/RootRetention.lean), and the retirement probe fixes the version, so the released campaign ranking, the probe, the certificate and the removal form one chain there.
 
 * **Authority.** Logkeeper `src/log/heads/seal.rs` (`seal_steps`, `seal_attempt`) checks scope and predecessor, relinquishes the old writer for fencing and reads back a lost comparison without retrying over a new version.
