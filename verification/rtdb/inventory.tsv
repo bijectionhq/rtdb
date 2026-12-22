@@ -2953,6 +2953,8 @@ rust/crates/writer/src/pipeline.rs	system_time	verus	keep	r-w6-tenure	Caller inp
 rust/crates/writer/src/pipeline/replay.rs	fold	verus	keep	r-w2-fold	Caller input for fold Verus contract	design	active
 rust/crates/writer/src/pipeline/restore.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/writer/src/pipeline/writer.rs	fold	verus	keep	r-w2-fold	Caller input for fold Verus contract	design	active
+rust/crates/log/src/segment_log.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/value/src/coord.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/writer/src/pipeline/writer.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/writer/src/pipeline/writer.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/writer/src/pipeline/writer/append.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
