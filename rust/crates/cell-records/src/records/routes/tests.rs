@@ -686,6 +686,51 @@ async fn a_closed_destination_cancels_the_source_reservation_and_refuses_new_cla
     assert!(records.read_named_route(&cell, "orders").await.unwrap().is_none());
 }
 
+/// The holder of the class work checks that the destination is open, and stops before it sends its reservation. A second
+/// holder takes the work, finds the destination closed and nothing reserved, and drops the work. Then the reservation lands.
+#[tokio::test]
+async fn due_recovery_cancels_a_balance_reservation_that_landed_after_its_work_was_dropped() {
+    let (records, cell) = records();
+    let (from, to, open) = (Pool::new("source"), Pool::new("destination"), Pool::new("open"));
+    let (stranded, waiting) = (db(1), db(2));
+    for database in [stranded, waiting] {
+        records.publish_unnamed_route(&cell, &from, database).await.unwrap();
+    }
+    let order = Relocation::Balance(Uuid::new_v4());
+    records.retire_route_pool(&cell, &to).await.unwrap();
+    let dropped = records.reserve_route_move(
+        &cell, &from, &to, stranded, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
+    ).await.unwrap_err();
+    assert_eq!(dropped.code, crate::errors::POOL_CLOSED);
+    assert!(!records.holds_move_reservation(&cell, stranded, &order).await.unwrap(), "the second holder drops the work here");
+
+    accepted_without_settlement(&records, &cell, stranded, &from,
+        RouteWrite::Reserve { to: to.clone(), relocation: order.clone() }).await;
+    records.settled_route_tip(&cell, &from).await.unwrap();
+    assert!(records.holds_move_reservation(&cell, stranded, &order).await.unwrap());
+    let route = records.read_route(&cell, stranded).await.unwrap().unwrap().value;
+    assert_eq!((&route.pool, route.generation), (&from, RouteGeneration::FIRST));
+    let later = Relocation::Balance(Uuid::new_v4());
+    assert_eq!(records.reserve_route_move(
+        &cell, &from, &open, stranded, route.generation, &later, MoveAdmission::Order { name: None },
+    ).await.unwrap(), MoveReservation::Lost, "the reservation refuses every later move");
+    assert!(records.forget_route(&cell, &from, stranded, route.stamp()).await.is_err(), "and the end of the database");
+
+    accepted_without_settlement(&records, &cell, waiting, &from,
+        RouteWrite::Reserve { to: open.clone(), relocation: later.clone() }).await;
+    records.settled_route_tip(&cell, &from).await.unwrap();
+    for _ in 0..2 {
+        assert!(records.recover_moves_page(&cell, None).await.unwrap().unfinished.is_empty());
+    }
+    assert!(!records.holds_move_reservation(&cell, stranded, &order).await.unwrap());
+    assert!(records.holds_move_reservation(&cell, waiting, &later).await.unwrap(), "its work resumes a move to an open pool");
+    let route = records.read_route(&cell, stranded).await.unwrap().unwrap().value;
+    assert_eq!((&route.pool, route.generation), (&from, RouteGeneration::FIRST.next()));
+    assert!(matches!(records.reserve_route_move(
+        &cell, &from, &open, stranded, route.generation, &Relocation::Balance(Uuid::new_v4()), MoveAdmission::Order { name: None },
+    ).await.unwrap(), MoveReservation::Selected(_)));
+}
+
 #[tokio::test]
 async fn another_pools_claims_and_disposals_do_not_compete_with_retirement() {
     let (records, cell) = records();

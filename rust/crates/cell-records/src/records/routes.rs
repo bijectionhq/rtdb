@@ -631,10 +631,14 @@ impl ControlRecords {
     }
 
     pub async fn require_open_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<()> {
-        if self.route_pool_draining(cell, pool).await?.is_some() || self.route_pool_retired(cell, pool).await?.is_some() {
+        if !self.route_pool_open(cell, pool).await? {
             return Err(Anomaly::from_code(crate::errors::POOL_CLOSED, format!("Pool {pool} is closed")));
         }
         Ok(())
+    }
+
+    async fn route_pool_open(&self, cell: &Cell, pool: &Pool) -> Result<bool> {
+        Ok(self.route_pool_draining(cell, pool).await?.is_none() && self.route_pool_retired(cell, pool).await?.is_none())
     }
 
     pub async fn drain_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<appender::JournalReply> {
@@ -739,8 +743,8 @@ impl ControlRecords {
         }
     }
 
-    /// Releases admitted lifecycle Moves whose original receipts have already recorded a loss, and answers the others that
-    /// have not left their route slot.
+    /// Releases admitted lifecycle Moves whose original receipts have already recorded a loss and balance moves that wait
+    /// for a pool that closed, and answers the other lifecycle Moves that have not left their route slot.
     pub async fn recover_moves_page(&self, cell: &Cell, after: Option<&str>) -> Result<MoveRecoveryPage> {
         let prefix = ControlFamily::Route.prefix(cell.as_str(), &[])?;
         let keys = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
@@ -756,10 +760,20 @@ impl ControlRecords {
 
     async fn recover_refused_move(&self, cell: &Cell, key: &str) -> Result<Option<UnfinishedMove>> {
         let Some(slot) = self.listed::<RouteSlot>(ControlFamily::Route, key).await? else { return Ok(None) };
-        let RouteState::Moving { source, to, relocation: Relocation::Lifecycle(retry), admission } = slot.state() else { return Ok(None) };
+        let RouteState::Moving { source, to, relocation, admission } = slot.state() else { return Ok(None) };
         let db = source.route.database;
         let from = &source.route.pool;
         if self.route_key(cell, db)?.as_str() != key { return Err(unavailable("Route slot names another database")); }
+        let retry = match relocation {
+            Relocation::Lifecycle(retry) => retry,
+            Relocation::Balance(_) => {
+                if matches!(admission, Admission::SourceReserved) && !self.route_pool_open(cell, to).await? {
+                    self.cancel_closed_reservation(cell, db, relocation).await?;
+                }
+                return Ok(None);
+            }
+            Relocation::DirectoryMove => return Ok(None),
+        };
         let receipt = self.receipt_key(from, retry)?;
         if matches!(admission, Admission::DestinationAdmitted { .. }) && self.receipts().read(&receipt).await?.is_some_and(|record| {
             record.value.planned == Some(db) && matches!(record.value.outcome,
@@ -795,6 +809,16 @@ impl ControlRecords {
             return Err(unavailable("Fork disposition key names another database"));
         }
         Ok(Some((child, binding)))
+    }
+
+    /// Gives the source back to its pool. The class's work resumes every other balance move, but its holder drops the work once
+    /// the destination has closed and no reservation shows, and a reservation that an earlier holder had already sent can land
+    /// after that. A closed pool never opens again, so the order can only be cancelled, by whoever finds it.
+    async fn cancel_closed_reservation(&self, cell: &Cell, db: Db, order: &Relocation) -> Result<()> {
+        self.transit_route(cell, db, None, |state| Ok(match state {
+            RouteState::Moving { relocation: held, admission: Admission::SourceReserved, .. } if held == order => RouteStep::Admit,
+            _ => RouteStep::Done(()),
+        })).await
     }
 
     async fn trim_route_journal(&self, cell: &Cell, pool: &Pool, floor: RoutePosition) -> Result<()> {

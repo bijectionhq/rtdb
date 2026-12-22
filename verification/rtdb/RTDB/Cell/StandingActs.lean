@@ -175,12 +175,17 @@ theorem a_landed_suspension_is_suspended_and_holds_no_seat (retired : Nat) (quar
 /-! ## Resume -/
 
 /-- The selected parked revision already includes any floor-only advances.
-The parked position still has to be covered by the verified erase prefix. -/
-theorem begin_from_suspended (identity : SuspensionId) (cut : Cut) (verified retired : Nat) :
+The parked position still has to be covered by the verified erase prefix.
+`successor` is the revision after the selection's own. -/
+theorem begin_from_suspended (identity : SuspensionId) (cut : Cut) (verified retired : Nat)
+    (fresh : max retired identity.writerEpoch < cut.version + 2) :
     liveStep (.suspended identity cut verified none retired) none
-        (.beginResume ⟨cut.position, cut.version⟩ identity.writerEpoch) =
-      .ok (.live (.resuming identity (max (max retired identity.writerEpoch) identity.writerEpoch)) none) := by
-  simp [liveStep, mismatched]
+        (.beginResume ⟨cut.position, cut.version⟩ identity.writerEpoch (cut.version + 2)) =
+      .ok (.live (.resuming identity (max (max retired identity.writerEpoch) identity.writerEpoch)
+        ⟨cut, verified, cut.version + 2⟩) none) := by
+  have above : ¬ cut.version + 2 ≤ max (max retired identity.writerEpoch) identity.writerEpoch := by omega
+  have fits : ¬ mismatched ⟨cut.position, cut.version⟩ cut := by simp [mismatched]
+  simp only [liveStep, ite_eq_right fits, ite_eq_right above]
 
 structure Selection where
   identity : SuspensionId
@@ -195,10 +200,10 @@ structure Selection where
 supplies a landed seat. The same conditions apply after process replacement. -/
 def resume (s : Selection) (order : Nat) (seat finish : Option (Sealed × Nat)) : Option Standing :=
   if order = s.order ∧ s.cut.position ≤ s.verified ∧ s.identity.writerEpoch ≤ s.retired ∧
-      s.successor = s.cut.version + 2 ∧ s.successor < 18446744073709551615 ∧
+      s.retired < s.successor ∧ s.successor = s.cut.version + 2 ∧ s.successor < 18446744073709551615 ∧
       seat = some (.sealed s.successor, s.successor) ∧
       finish = some (.sealed (s.successor + 1), s.successor) then
-    match liveStep (.resuming s.identity s.retired) none (.completeResume s.successor) with
+    match liveStep (.resuming s.identity s.retired ⟨s.cut, s.verified, s.successor⟩) none (.completeResume s.successor) with
     | .ok next => some next
     | .refused _ => none
   else none
@@ -214,11 +219,9 @@ theorem a_resume_serves_only_after_its_successor_is_seated
   unfold resume at served
   split at served
   · rename_i h
-    obtain ⟨same, covered, retired, selected, _, landed, completed⟩ := h
-    by_cases stale : s.successor ≤ s.retired
-    · simp [liveStep, stale] at served
-    simp [liveStep, stale] at served
-    exact ⟨same, covered, retired, by omega, selected, landed,
+    obtain ⟨same, covered, retired, fresh, selected, _, landed, completed⟩ := h
+    simp [liveStep] at served
+    exact ⟨same, covered, retired, fresh, selected, landed,
       by rw [completed, selected], served.symm⟩
   · cases served
 
@@ -229,12 +232,11 @@ theorem a_retried_resume_serves_above_the_retired_epochs (s : Selection)
     resume s s.order (some (.sealed s.successor, s.successor))
         (some (.sealed (s.successor + 1), s.successor)) =
       some (.live (.serving s.retired) none) := by
-  have above : ¬ s.successor ≤ s.retired := by omega
   unfold resume
   split
-  · simp [liveStep, above]
+  · simp [liveStep]
   · rename_i refused
-    exact False.elim (refused ⟨rfl, covered, retired, selected, room, rfl, rfl⟩)
+    exact False.elim (refused ⟨rfl, covered, retired, fresh, selected, room, rfl, rfl⟩)
 
 /-- The fresh path selects from the observed cut, even when the retired
 floor lies far below it. The retry projection consumes this same selection. -/
@@ -246,15 +248,15 @@ theorem a_resume_from_a_suspension_serves_above_its_writer_epoch
     let floor := max (max retired identity.writerEpoch) identity.writerEpoch
     let selected : Selection := ⟨identity, floor, cut, verified, order, cut.version + 2⟩
     liveStep (.suspended identity cut verified none retired) none
-        (.beginResume ⟨cut.position, cut.version⟩ identity.writerEpoch) =
-      .ok (.live (.resuming identity floor) none) ∧
+        (.beginResume ⟨cut.position, cut.version⟩ identity.writerEpoch (cut.version + 2)) =
+      .ok (.live (.resuming identity floor ⟨cut, verified, cut.version + 2⟩) none) ∧
     resume selected order (some (.sealed (cut.version + 2), cut.version + 2))
         (some (.sealed (cut.version + 3), cut.version + 2)) =
       some (.live (.serving floor) none) ∧ identity.writerEpoch < selected.successor := by
   intro floor selected
   have above : identity.writerEpoch ≤ floor := Nat.le_max_right _ _
   have unretired : floor < cut.version + 2 := by unfold floor; omega
-  exact ⟨begin_from_suspended identity cut verified retired,
+  exact ⟨begin_from_suspended identity cut verified retired fresh,
     a_retried_resume_serves_above_the_retired_epochs selected covered above unretired rfl room,
     Nat.lt_of_le_of_lt above unretired⟩
 

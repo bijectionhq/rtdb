@@ -2373,6 +2373,7 @@ rule ReserveRouteMoveAtSource {
 rule AdmitReservedMoveBeforeSourceSeal {
     -- MoveAdmitted consumes the destination journal's same CAS as RetirePool.
     -- A closed destination instead leaves the source routed and publishes MoveCancelled on the source.
+    -- A balance reservation can land after its class work was dropped for that closed destination. The due recovery of every control process cancels it.
     -- Source sealing is authorized only after the destination admission is durable.
     when: DestinationRouteAdmitted(move, pool)
     requires: move.phase == source_reserved and pool.pool == move.destination.pool and pool.state == open

@@ -1330,6 +1330,14 @@ class ControlPlaneShellTests(ShellCase):
             ("due recovery releases only an admitted Move with a matching durable loser receipt",
              "Some(LifecycleOutcome::Refused { code, .. }) if code == crate::errors::MOVE_CONFLICT.name)\n        })",
              "Some(LifecycleOutcome::Refused { .. }))\n        })"),
+            ("due recovery cancels a balance reservation only toward a closed pool",
+             "if matches!(admission, Admission::SourceReserved) && !self.route_pool_open(cell, to).await? {",
+             "if matches!(admission, Admission::SourceReserved) {"),
+            ("due recovery cancels a balance reservation only toward a closed pool",
+             "self.cancel_closed_reservation(cell, db, relocation).await?;", ""),
+            ("due recovery cancels a balance reservation only toward a closed pool",
+             "admission: Admission::SourceReserved, .. } if held == order => RouteStep::Admit,",
+             "admission: Admission::SourceReserved, .. } => RouteStep::Admit,"),
         ):
             self.check_rejected_replacements("route-journal", law, original, (mutant,))
 

@@ -24,12 +24,12 @@ of Amendment 8. Absence forgets the specific refusal, never the denial. -/
 def grant : Standing → SeatKind → Option SeatGrant
   | .ended _, _ | .live _ (some _), _ => none
   | .live (.serving r) none, .serving
-  | .live (.resuming _ r) none, .serving => some (.serving r)
+  | .live (.resuming _ r _) none, .serving => some (.serving r)
   | .live (.suspended ..) none, .serving => none
   | .live (.suspending _ _ r) none, _
   | .live (.suspended _ _ _ _ r) none, .erasure
   | .live (.serving r) none, .erasure
-  | .live (.resuming _ r) none, .erasure => some (.erasureOnly r)
+  | .live (.resuming _ r _) none, .erasure => some (.erasureOnly r)
 
 def SeatGrant.admission : SeatGrant → Admission
   | .serving _ => .serving
@@ -53,7 +53,7 @@ theorem eligible_iff (standing : Standing) (kind : SeatKind)
     (delivery : current db id epoch = grant standing kind) :
     Eligible current db id epoch ↔ kind = .serving ∧
       (match standing with
-       | .live (.serving r) none | .live (.resuming _ r) none => r < epoch
+       | .live (.serving r) none | .live (.resuming _ r _) none => r < epoch
        | _ => False) := by
   unfold Eligible
   conv => lhs; rw [delivery]
