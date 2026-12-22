@@ -12,7 +12,7 @@
       ],
       "note": "SHARD-v2 §6 V11 looks up time on the version line.",
       "require": {
-        "shared time lookup accepts only a logical version": "pub async fn recorded_time\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version\\) -> Result<Option<Timestamp>>",
+        "shared time lookup accepts only a logical version": "async fn recorded_batch\\(\\s*head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,\\s*\\) -> Result<Option<\\(Version, Timestamp\\)>>",
         "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version> \\{\\s*Ok\\(super::first_surviving_version_at_or_after\\(head, storage, time\\)"
       }
     },
@@ -398,6 +398,41 @@
       ],
       "require": {
         "Snapshot refuses a supplied time above its transaction head even for an empty fold": "if cap\\.is_some_and\\(\\|cap\\| self\\.visible\\.basis\\.is_none_or\\(\\|basis\\| cap > basis\\.system_time\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FUTURE_READ_BASIS,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+      ],
+      "note": "A capped file still stores the batches after its cut, so the lookup bounds itself by the cap and passes over a batch that a restore took back.",
+      "require": {
+        "a batch that a restore took back never answers for a version": "pub\\(super\\) async fn batch\\([\\s\\S]*?let mut at = pos;\\s*while let Some\\(\\(iid, time\\)\\) = self\\.stored_batch\\(head, at, charge\\)\\.await\\? \\{\\s*let undone = batch_pos\\(iid\\)\\.and_then\\(\\|position\\| head\\.undone_cap\\(position\\)\\.filter\\(\\|cap\\| \\*cap < position\\)\\);\\s*let Some\\(cap\\) = undone else \\{ return Ok\\(Some\\(\\(iid, time\\)\\)\\); \\};\\s*at = cap;\\s*\\}\\s*Ok\\(None\\)",
+        "a capped file shows no batch after its cut": "fn batch_upper_bound\\([\\s\\S]*?let through = cap\\.map_or\\(through\\.0, \\|cap\\| cap\\.last_version\\(through\\.0\\)\\);\\s*let upper = target\\.min\\(batch_iid\\(through\\)\\);[\\s\\S]*?batch_upper_bound\\(target, file\\.first, file\\.key\\.through\\(\\), file\\.fork_cap\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/batch_times.rs"
+      ],
+      "require": {
+        "a cached batch that a restore took back is looked up again": "if let Some\\(row\\) = head\\.live\\(\\)\\.indexed_batch\\(version\\.0\\)\\s*&& row\\.is_none_or\\(\\|\\(at, _\\)\\| head\\.undone_cap\\(at\\)\\.is_none\\(\\)\\)"
+      },
+      "forbid": {
+        "the raw batch lookup stays inside its module": "pub(?:\\(crate\\))? async fn (?:recorded_batch|indexed_batch|recorded_time|batch_time)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+        "rust/crates/fold-persisted/src/persisted/batch_times.rs",
+        "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+        "rust/crates/fold-persisted/src/persisted/open_basis.rs"
+      ],
+      "forbid": {
+        "only the shared time function asks the raw batch index for the time of a version": "\\btrie_predecessor\\(|\\bbatch_times::(?:indexed|recorded)_batch\\b|\\bpersisted::recorded_(?:time|batch)\\b"
       }
     }
   ]

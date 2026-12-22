@@ -1734,7 +1734,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(cold_head.meta.fork_depth(), 0);
     assert_eq!(cold_head.meta.fork_edge(), None);
     let census = cold_head.meta.filtered_birth_census().unwrap();
-    let recorded = rtdb_fold_persisted::persisted::recorded_time(&cold_head, &cold_child.buffers, cut.basis.version()).await.unwrap();
+    let recorded = rtdb_fold_persisted::persisted::surviving_data_time(&cold_head, &cold_child.buffers, cut.basis.version()).await.unwrap();
     // No filtered birth ever lost a batch time: its parent's root has them all in files, and nothing is live beside it.
     assert_eq!(recorded, Some(cut.system_time), "the filter selects rows, and every batch time through the cut is kept");
     assert_eq!(cold_head.meta.census_fold().moment_time(), origin.birth_time);
@@ -3929,6 +3929,50 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     let moved = submit(&mut writer, epoch, guarded).await;
     assert!(matches!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
         "a later put of a row in range: {moved:?}");
+}
+
+/// A reader at a restore marker sees the rows that were live at the cut the restore went back to. A row whose expiry lies
+/// between that cut and the last batch the restore took back is live there, so a guard that starts at the marker must see
+/// it end. The guard once started at the time of the batch that was taken back, and passed.
+#[tokio::test]
+async fn a_guard_at_a_restore_marker_sees_a_row_expire_before_the_batches_that_were_taken_back() {
+    use rtdb_fold_persisted::persisted::{batch_time, surviving_data_time};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let write = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"soon", 2_000),
+    ]);
+    let kept = submit(&mut writer, epoch, write).await;
+    assert!(matches!(kept.adapter, Some(Evidence::Applied { .. })) && kept.system_time < Timestamp(2_000), "{kept:?}");
+    cell.at(3_000);
+    let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"zz", b"taken back")]);
+    let undone = submit(&mut writer, epoch, write).await;
+    assert!(undone.system_time > Timestamp(2_000));
+    cell.at(4_000);
+    writer.forks().restore_to(kept.system_time).await.unwrap();
+    let marker = writer.head().meta.last_restore_marker().unwrap();
+    assert_eq!(surviving_data_time(&writer.head(), &writer.buffers, marker).await.unwrap(), Some(kept.system_time));
+
+    let unchanged = || Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: marker.0 };
+    cell.at(5_000);
+    // First the marker is the head. Then a later write stands above it.
+    for (retry, id) in [(3, b"zy"), (4, b"zx")] {
+        let guarded = submission(&cell, &writer, retry, vec![unchanged()], vec![put_value(id, b"x")]);
+        let answer = submit(&mut writer, epoch, guarded).await;
+        assert!(matches!(answer.adapter,
+            Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }))),
+            "the row expired after the marker's time: {answer:?}");
+        let write = submission(&cell, &writer, retry + 10, vec![], vec![put_value(b"zz", b"after the restore")]);
+        assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+        assert!(writer.head().cut().basis.version() > marker);
+        assert_eq!(batch_time(&writer.head(), &writer.buffers, marker).await.unwrap(), kept.system_time);
+    }
 }
 
 #[tokio::test]

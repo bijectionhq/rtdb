@@ -116,7 +116,7 @@ impl OwnerArchive {
     }
 
     pub async fn cursor_time(&self, through: Version) -> Result<Option<Timestamp>> {
-        rtdb_fold_persisted::persisted::recorded_time(self.home.state(), &self.opener.buffers(), through).await
+        rtdb_fold_persisted::persisted::surviving_data_time(self.home.state(), &self.opener.buffers(), through).await
     }
 
     /// Clears a page read from this archive once the home's family is rechecked.

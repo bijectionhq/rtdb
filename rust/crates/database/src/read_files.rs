@@ -232,7 +232,7 @@ impl DatabaseFiles {
     }
 
     pub async fn recorded_time(&self, head: &CapturedHead, position: u64) -> Result<Option<Timestamp>> {
-        persisted::recorded_time(head.fold(), &self.0, rtdb_value::coord::Version(position)).await
+        persisted::surviving_data_time(head.fold(), &self.0, rtdb_value::coord::Version(position)).await
     }
 
     pub(crate) async fn first_surviving_version_at_or_after(&self, head: &CapturedHead, time: Timestamp) -> Result<Option<u64>> {

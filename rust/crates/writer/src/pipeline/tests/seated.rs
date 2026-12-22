@@ -5295,7 +5295,7 @@ async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
     let head = reader.state().transactions.head();
     assert!(head.live().batch_times().is_empty(), "the reader opened from the recovered root alone");
     assert_eq!(super::visible_docs(&reader).await, 1);
-    assert_eq!(rtdb_fold_persisted::persisted::recorded_time(head, &reader.buffers, written.basis.version()).await.unwrap(),
+    assert_eq!(rtdb_fold_persisted::persisted::surviving_data_time(head, &reader.buffers, written.basis.version()).await.unwrap(),
         Some(written.system_time));
     let registry = rtdb_fold_persisted::persisted::whole_rows_at_cut(
         head, &reader.buffers, &reader.catalogs.memory, &rtdb_tx::typed::cells::definitions(), head.cut().basis.position(), head.cut().system_time,

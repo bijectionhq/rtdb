@@ -2319,6 +2319,8 @@ class WriterShellTests(ShellCase):
              "Some(_) => head.system_time,\n        None if position == 0 => Timestamp::MIN,"),
             ("the placed claim uses the retained time of its exact cut",
              "None if position == 0 => Timestamp::MIN,", "None => Timestamp::MIN,"),
+            ("the placed claim uses the retained time of its exact cut",
+             "if basis == head.basis && !below_root { return Ok(head); }", "if basis == head.basis { return Ok(head); }"),
             ("a claimed point checks its erase and current generation before accepting",
              "rows.reads().erased_after(table, *iid, cut)?", "false"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",

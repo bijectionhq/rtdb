@@ -1,5 +1,5 @@
 {
-  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor. A birth reads its source's receipts through its cut, whole, so a key decided at or below the cut is never decided again. A transaction state changes its head only by the steps of `held`, so its head remembers exactly the decisions of the log it applied, and a lookup there is the check that `DecidedKeys.Judged` of Bijection asks for at each write. System time does not go back along the log, whichever writer appends. Each row effect of a record stages exactly one row, in order, and the record stages one receipt.",
+  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor. A birth reads its source's receipts through its cut, whole, so a key decided at or below the cut is never decided again. A transaction state changes its head only by the steps of `held`, so its head remembers exactly the decisions of the log it applied, and a lookup there is the check that `DecidedKeys.Judged` of Bijection asks for at each write. System time does not go back along the log, whichever writer appends. Each row effect of a record stages exactly one row, in order, and the record stages one receipt. Over a line whose times never go back, a cap made at one of its versions admits exactly the rows at or below that version, so a batch-time lookup in an inherited file may stop there (`ForkCap::last_version`, `admits_its_prefix`).",
   "caller_sources": [
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/state.rs",
@@ -42,6 +42,8 @@
     "proof::reopen": "verification/verus/decided_once/proof.rs",
     "proof::inherit": "verification/verus/decided_once/proof.rs",
     "proof::fork_cap::ForkCap::includes": "rust/crates/catalog/src/fork_cap.rs",
+    "proof::fork_cap::ForkCap::last_version": "rust/crates/catalog/src/fork_cap.rs",
+    "proof::fork_cap::admits_its_prefix": "rust/crates/catalog/src/fork_cap.rs",
     "proof::fork_cap::ForkCap::within": "rust/crates/catalog/src/fork_cap.rs",
     "proof::fork_cap::ForkCap::tightest": "rust/crates/catalog/src/fork_cap.rs",
     "proof::fork_cap::ForkCap::surviving": "rust/crates/catalog/src/fork_cap.rs",
@@ -86,6 +88,23 @@
     "proof::judged_projects_to_the_link": "verification/verus/decided_once/proof.rs"
   },
   "controls": {
+    "a_capped_file_shows_later_batches": {
+      "defect": "A lookup in a file that a fork or a restore inherits is not bounded by the cut, so a batch above the cut gives a version its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "if through <= self.position { through } else { self.position }\n    }",
+          "replace": "through\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "function": "last_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_decision_before_the_last_one": {
       "defect": "A writer whose clock went back seals a decision at an earlier system time than the last one, and a later cut hides it from its readers.",
       "mutate": [

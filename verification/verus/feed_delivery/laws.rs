@@ -141,8 +141,8 @@ pub fn a_batch_joins_the_line(Ghost(line): Ghost<Seq<TransactionKey>>, last: Tra
     }
 }
 
-/// The time the feed gives a version (`batch_time_at`, `recorded_time`): that of the last batch at or below it, and the
-/// least time where there is none.
+/// The time the feed gives a version (`batch_time_at`, `surviving_data_time`): that of the last batch at or below it that the
+/// history still holds, and the least time where there is none.
 pub open spec fn time_at(line: Seq<TransactionKey>, version: u64) -> i64
     decreases line.len(),
 {

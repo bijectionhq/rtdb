@@ -8,7 +8,8 @@ use crate::snapshot::ReadBasis;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
 
-use super::{ReadKey, ReadSet, batch_time, prefetch, projected_basis};
+use crate::HeadState;
+use super::{ReadKey, ReadSet, prefetch, projected_basis, surviving_data_time};
 
 /// A serving read is not an admitted batch, so it does not draw on the writer's `U`.
 /// It takes a budget of its own, sized to the read: past `bytes` the read refuses `Overloaded` before it returns.
@@ -41,7 +42,7 @@ pub enum ScopedCut {
 /// The cut that `projected` names, for a read. Refuses a number whose batch a restore undid as a read at that batch's own
 /// position is refused.
 pub async fn source_cut(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
 ) -> Result<Cut> {
     match scoped_cut(head, storage, memory, scope, projected).await? {
         ScopedCut::At(cut) => Ok(cut),
@@ -60,7 +61,7 @@ fn unknown_number() -> Anomaly {
 /// except at the record of a restore: a number between the last one before the record and the record itself is one that the
 /// restore took back.
 pub async fn scoped_cut(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
 ) -> Result<ScopedCut> {
     let current = head.cut();
     if projected.database_id() != current.basis.database_id() {
@@ -68,7 +69,12 @@ pub async fn scoped_cut(
     }
     let at = |position: u64| async move {
         let basis = Basis::new(current.basis.database_id(), position);
-        let cut = if position == current.basis.position() { current } else { Cut { basis, system_time: batch_time(head, storage, rtdb_value::coord::Version(position)).await? } };
+        let system_time = match surviving_data_time(head, storage, basis.version()).await? {
+            Some(time) => time,
+            None if position == current.basis.position() => rtdb_value::timestamp::Timestamp::MIN,
+            None => return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained")),
+        };
+        let cut = Cut { basis, system_time };
         Ok::<_, Anomaly>((cut, projected_basis(head, storage, memory, cut, scope).await?))
     };
     if at(current.basis.position()).await?.1 < projected.position() { return Err(basis_ahead()); }

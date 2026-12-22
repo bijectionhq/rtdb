@@ -204,24 +204,20 @@ impl HostedDatabase {
                                 admission.require_cut(ceiling)?;
                                 head.fold().meta.check_retained_version(Version(ceiling))?;
                                 head.check_not_undone(ceiling)?;
-                                let cut = if ceiling != current.basis.position() {
-                                    let time = storage
-                                        .recorded_time(&head, ceiling)
-                                        .await?
-                                        .unwrap_or(Timestamp::MIN);
-                                    if time < head.history_floor() {
-                                        return Err(Anomaly::from_code(
-                                            rtdb_fold_persisted::errors::CUT_RETIRED,
-                                            "The member cut is below its retained history",
-                                        )
-                                        .with_context("position", ceiling.into()));
-                                    }
-                                    TimedCut {
-                                        basis: Cut::new(current.basis.database_id(), ceiling),
-                                        system_time: time,
-                                    }
-                                } else {
-                                    current
+                                let time = storage
+                                    .recorded_time(&head, ceiling)
+                                    .await?
+                                    .unwrap_or(Timestamp::MIN);
+                                if ceiling != current.basis.position() && time < head.history_floor() {
+                                    return Err(Anomaly::from_code(
+                                        rtdb_fold_persisted::errors::CUT_RETIRED,
+                                        "The member cut is below its retained history",
+                                    )
+                                    .with_context("position", ceiling.into()));
+                                }
+                                let cut = TimedCut {
+                                    basis: Cut::new(current.basis.database_id(), ceiling),
+                                    system_time: time,
                                 };
                                 let tables = [binding::table(), binding::attachment_table()];
                                 let mut readable = [false; 2];

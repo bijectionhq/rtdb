@@ -366,7 +366,7 @@ pub async fn read_adapter_changes_from_floor(
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
-    let current = applied_cut(head);
+    let current = applied_cut(head, storage).await?;
     let seen = current.basis.position();
     let time = |position: u64| batch_time_at(head, storage, current, position);
     let mut budget = storage.read_budget()?;
@@ -404,7 +404,7 @@ pub(crate) async fn read_adapter_keyed_changes(
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
-    let current = applied_cut(head);
+    let current = applied_cut(head, storage).await?;
     let seen = current.basis.position();
     let time = |position| batch_time_at(head, storage, current, position);
     let order = &head.fold().meta;
@@ -521,12 +521,11 @@ async fn owner_time(head: &CapturedHead, storage: &DatabaseFiles, line: &dyn Lin
     if let Some(time) = line.time_at(version).await? {
         return Ok(time);
     }
-    let current = head.cut();
-    if current.basis.position() == version {
-        return Ok(current.system_time);
+    match storage.recorded_time(head, version).await? {
+        Some(time) => Ok(time),
+        None if version == head.cut().basis.position() => Ok(Timestamp::MIN),
+        None => Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "No retained batch gives the time of the requested version")),
     }
-    storage.recorded_time(head, version).await?.ok_or_else(||
-        Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "No retained batch gives the time of the requested version"))
 }
 
 /// Projects a single certified owner archive. Cell membership comes from the stored IID or the signed row address before
@@ -1264,12 +1263,15 @@ enum ChangeWindow {
     Open { after_time: Timestamp, through: u64, through_time: Timestamp },
 }
 
-fn applied_cut(head: &CapturedHead) -> rtdb_value::coord::TimedCut {
-    let cut = head.cut();
-    rtdb_value::coord::TimedCut {
-        basis: Basis::new(cut.basis.database_id(), head.fold().ordering_position().max(cut.basis.position())),
-        system_time: cut.system_time,
-    }
+fn applied_position(head: &CapturedHead) -> u64 { head.fold().ordering_position().max(head.cut().basis.position()) }
+
+/// The head of the version line and its time, which after a restore is that of the cut it went back to.
+async fn applied_cut(head: &CapturedHead, storage: &DatabaseFiles) -> Result<rtdb_value::coord::TimedCut> {
+    let position = applied_position(head);
+    Ok(rtdb_value::coord::TimedCut {
+        basis: Basis::new(head.cut().basis.database_id(), position),
+        system_time: storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN),
+    })
 }
 
 /// The rows whose erase a feed's reader must hear of.
@@ -1351,7 +1353,10 @@ async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
     line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>, follows: Follows<'_>,
 ) -> Result<ChangeWindow> {
-    let current = line.map_or_else(|| applied_cut(head), |(_, cut)| cut);
+    let current = match line {
+        Some((_, cut)) => cut,
+        None => applied_cut(head, storage).await?,
+    };
     let seen = current.basis.position();
     let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(CHANGE_WINDOW));
     let time = |position: u64| async move {
@@ -1415,7 +1420,7 @@ pub(crate) async fn read_adapter_progress(
     match change_window(head, storage, after, include_after, through, min_floor, line, Follows::Every(scopes)).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
-            seen: line.map_or_else(|| applied_cut(head).basis.position(), |(_, cut)| cut.basis.position()),
+            seen: line.map_or_else(|| applied_position(head), |(_, cut)| cut.basis.position()),
             owner_evidence: line.is_none().then(|| head.owner_read_evidence()),
             through,
             through_event: None,
@@ -1582,7 +1587,7 @@ async fn batch_time_at(
         0 => Ok(Timestamp::MIN),
         position if position == current.basis.position() => Ok(current.system_time),
         position if position > head.cut().basis.position() && position <= head.fold().ordering_position() => {
-            Ok(head.cut().system_time)
+            Ok(storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN))
         }
         position => storage.batch_time(head, position).await,
     }

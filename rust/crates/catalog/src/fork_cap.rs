@@ -49,6 +49,18 @@ impl ForkCap {
     }
 }
 
+/// Over a line whose times never go back, a cap made at one of its versions admits exactly the rows at or below that
+/// version. So the newest batch row that a capped file shows at or below `through` is the newest one at or below
+/// [`ForkCap::last_version`] of `through`.
+pub proof fn admits_its_prefix(cap: ForkCap, times: spec_fn(u64) -> Timestamp, position: u64)
+    requires
+        forall|at: u64| at <= cap.position ==> (#[trigger] times(at)).0 <= cap.system_time.0,
+        forall|at: u64| at > cap.position ==> (#[trigger] times(at)).0 >= cap.system_time.0,
+    ensures
+        cap.admits(times(position), position) <==> position <= cap.position,
+{
+}
+
 /// Every one of the first `n` caps that holds a file admitted at `capped_at` admits the row.
 pub open spec fn admitted(caps: Seq<ForkCap>, n: int, capped_at: u64, time: Timestamp, position: u64) -> bool
     decreases n,
@@ -89,6 +101,14 @@ impl ForkCap {
     pub fn includes(self, time: Timestamp, position: Option<u64>) -> bool {
         let position = position.unwrap_or(0);
         time.0 < self.system_time.0 || (time.0 == self.system_time.0 && position <= self.position)
+    }
+
+    /// The last version at or below `through` whose rows the cut holds.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if through <= self.position { through } else { self.position },
+    ))]
+    pub fn last_version(self, through: u64) -> u64 {
+        if through <= self.position { through } else { self.position }
     }
 
     /// What the valid-time bound leaves of `[lower, upper)`, or `None` where it leaves nothing. An upper bound at the last

@@ -1948,8 +1948,15 @@ class HistoryShellTests(ShellCase):
 
     def test_shared_batch_time_ports_stay_on_the_version_line(self):
         for law, original, mutant in (
-            ("shared time lookup accepts only a logical version", "version: Version) -> Result<Option<Timestamp>> {",
-             "version: Lsn) -> Result<Option<Timestamp>> {"),
+            ("shared time lookup accepts only a logical version",
+             "async fn recorded_batch(\n    head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,",
+             "async fn recorded_batch(\n    head: &crate::HeadState, storage: &Arc<BufferPool>, version: Lsn,"),
+            ("a batch that a restore took back never answers for a version",
+             "let Some(cap) = undone else { return Ok(Some((iid, time))); };", "let Some(cap) = undone else { return Ok(None); };"),
+            ("a capped file shows no batch after its cut",
+             "cap.map_or(through.0, |cap| cap.last_version(through.0))", "through.0"),
+            ("a cached batch that a restore took back is looked up again",
+             "&& row.is_none_or(|(at, _)| head.undone_cap(at).is_none())", ""),
             ("shared time selectors return logical versions",
              "pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>",
              "pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Lsn>"),
@@ -2936,7 +2943,8 @@ class HistoryShellTests(ShellCase):
              ("head.captured_at(self.transactions.cut().basis.version(), self.recorded_cut)",
               "head.captured_at(self.version_at(self.head)?, None)")),
             ("hosted-history-basis", "raw undone batch rows cannot supply the recorded data time",
-             "batch.is_none_or(|(at, _)| at < restore.marker)", ("false",)),
+             "Ok(super::batch_times::indexed_batch(head, buffers, version).await?.map(|(_, time)| time))",
+             ("Ok(super::page_reader::trie_predecessor(head, buffers, version).await?.map(|(_, time)| time))",)),
             ("hosted-history-basis", "cold receipt retry checks the marker instant against the separately authenticated opening",
              "|| sealed_restore.restore_time_micros() != recorded.restore.marker_commit.map(|time| time.0)",
              ("|| false",)),

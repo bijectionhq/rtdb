@@ -5,11 +5,15 @@ use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_value::coord::Version;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
-fn batch_upper_bound(target: Iid, first: Option<Version>, through: Version) -> Option<Iid> {
-    if first.is_some_and(|first| batch_iid(first.0) > target) {
+/// The last batch row at or below `target` that a file can show, or none where it starts above that. A fork or a restore
+/// that inherits the file hides the batches after its cut (`ForkCap::last_version`).
+fn batch_upper_bound(target: Iid, first: Option<Version>, through: Version, cap: Option<rtdb_catalog::ForkCap>) -> Option<Iid> {
+    let through = cap.map_or(through.0, |cap| cap.last_version(through.0));
+    let upper = target.min(batch_iid(through));
+    if first.is_some_and(|first| batch_iid(first.0) > upper) {
         return None;
     }
-    Some(target.min(batch_iid(through.0)))
+    Some(upper)
 }
 
 /// Reads raw events of the snapshot's live index and current files at one cut.
@@ -1762,7 +1766,20 @@ impl<'a> Reader<'a> {
         self.batch(head, pos, charge).await.map(|row| row.map(|(_, time)| time))
     }
 
+    /// The last batch at or below `pos` that the history holds. A batch that a restore took back can still be live or
+    /// staged in a file, so the search goes on at the cut of that restore, which lies below it.
     pub(super) async fn batch(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<(Iid, Timestamp)>> {
+        let mut at = pos;
+        while let Some((iid, time)) = self.stored_batch(head, at, charge).await? {
+            let undone = batch_pos(iid).and_then(|position| head.undone_cap(position).filter(|cap| *cap < position));
+            let Some(cap) = undone else { return Ok(Some((iid, time))); };
+            at = cap;
+        }
+        Ok(None)
+    }
+
+    /// The last batch row at or below `pos` in the live index and the files, each under its cap. Only [`Self::batch`] asks.
+    async fn stored_batch(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<(Iid, Timestamp)>> {
         if let Some((position, time)) = self.snapshot.staged_batch(pos.min(self.cut.basis.position())) {
             return Ok(Some((batch_iid(position), time)));
         }
@@ -1788,14 +1805,14 @@ impl<'a> Reader<'a> {
         }
         if let Some(entry) = self.snapshot.table_entry(&table) {
             let mut files = self.files(&table, None);
-            let bound = |file: &CatalogTrie| batch_upper_bound(target, file.first, file.key.through());
+            let bound = |file: &CatalogTrie| batch_upper_bound(target, file.first, file.key.through(), file.fork_cap);
             files.sort_by_key(|file| std::cmp::Reverse(bound(file)));
             for trie in files {
                 let Some(upper) = bound(trie) else { break };
                 if found.as_ref().is_some_and(|best| best.iid >= upper) {
                     break;
                 }
-                if let Some(event) = crate::persisted::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, target).await?
+                if let Some(event) = crate::persisted::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, upper).await?
                     && found.as_ref().is_none_or(|best| event.iid > best.iid)
                 {
                     found = Some(event);
@@ -1997,15 +2014,19 @@ mod batch_tests {
     #[test]
     fn batch_upper_bounds_keep_overlapping_and_unbounded_predecessors_across_gaps() {
         let files = [
-            (Some(12), 19, vec![12, 19]),
-            (Some(3), 15, vec![3, 5, 15]),
-            (None, 10, vec![0, 7, 10]),
-            (Some(1), 4, vec![1, 4]),
+            (Some(12), 19, vec![12, 19], None),
+            (Some(3), 15, vec![3, 5, 15], None),
+            (None, 10, vec![0, 7, 10], None),
+            (Some(1), 4, vec![1, 4], None),
+            // The cut at 6 hides batches 9 and 17 of the first file, and all of the second.
+            (Some(2), 17, vec![2, 6, 9, 17], Some(6)),
+            (Some(8), 18, vec![8, 18], Some(6)),
         ];
         for position in 0..=20 {
             let target = batch_iid(position);
-            let mut candidates: Vec<_> = files.iter().filter_map(|(first, through, rows)| {
-                batch_upper_bound(target, first.map(Version), Version(*through)).map(|upper| (upper, rows))
+            let mut candidates: Vec<_> = files.iter().filter_map(|(first, through, rows, cap)| {
+                let cap = cap.map(|position| rtdb_catalog::ForkCap { at: 18, position, system_time: Timestamp(60), valid_time: None });
+                batch_upper_bound(target, first.map(Version), Version(*through), cap).map(|upper| (upper, rows))
             }).collect();
             candidates.sort_by_key(|(upper, _)| std::cmp::Reverse(*upper));
             let mut best = None;
@@ -2013,9 +2034,9 @@ mod batch_tests {
             for (upper, rows) in candidates {
                 if best.is_some_and(|iid| iid >= upper) { break; }
                 opened += 1;
-                best = best.max(rows.iter().copied().map(batch_iid).filter(|iid| *iid <= target).max());
+                best = best.max(rows.iter().copied().map(batch_iid).filter(|iid| *iid <= upper).max());
             }
-            let expected = files.iter().flat_map(|(_, _, rows)| rows.iter().copied())
+            let expected = files.iter().flat_map(|(_, _, rows, cap)| rows.iter().copied().filter(move |row| cap.is_none_or(|cap| *row <= cap)))
                 .filter(|row| *row <= position).max().map(batch_iid);
             assert_eq!(best, expected);
             if position == 19 { assert_eq!(opened, 1); }

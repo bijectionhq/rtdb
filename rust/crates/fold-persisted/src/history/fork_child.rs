@@ -26,6 +26,12 @@ impl DbHead {
         self.index.lineage.ancestors().first().map(|parent| Version(parent.forked_at))
     }
 
+    /// Whether `version` is that of the root this fork started from, while the fork reads only an earlier cut of its parent.
+    /// The batch of that version is not in the fork's history, so its time is not the time of the version here.
+    pub fn starts_below_root(&self, version: Version) -> bool {
+        self.birth_root_lsn() == Some(Lsn(version.0)) && self.inherited_birth_version().is_some_and(|cut| cut < version)
+    }
+
     /// Placed operations replay only this member's own line, starting at its authenticated birth cut.
     pub fn check_birth_version(&self, cut: Version) -> Result<()> {
         if let Some(birth) = self.inherited_birth_version().filter(|birth| cut < *birth) {
@@ -421,6 +427,23 @@ mod tests {
         assert_eq!(child.check_birth_version(Version(3)).unwrap_err().code, crate::errors::CUT_RETIRED);
         child.check_birth_version(Version(4))?;
         assert_eq!(child.fork_caps(), [ForkCap { at: 5, position: 4, system_time: Timestamp(300), valid_time: None }]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_knows_when_its_first_version_has_no_batch_of_its_own_history() -> Result<()> {
+        let parent = parent()?;
+        let root = || BirthRoot { version: Version(3), time: Timestamp(300) };
+        let fork = |cut| DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root(), cut, None, lineage(3), HeadLimits::default());
+        let earlier = fork(Some(timed(1, 100)))?;
+        for child in [earlier.clone(), earlier.materialized_through(3)] {
+            assert!(child.starts_below_root(child.head().basis.version()), "batch 3 of the parent is not in the fork");
+            assert!(!child.starts_below_root(Version(4)), "a batch of the fork itself");
+        }
+        for whole in [fork(None)?, fork(Some(timed(3, 300)))?] {
+            assert!(!whole.starts_below_root(whole.head().basis.version()));
+        }
+        assert!(!parent.starts_below_root(Version(3)));
         Ok(())
     }
 

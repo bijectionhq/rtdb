@@ -67,7 +67,7 @@ impl ReadCut {
 
     /// Reads the time from the fold's stored frontier.
     pub fn row_fold(cut: TimedCut) -> Self {
-        Self { basis: cut.basis, recorded_time: crate::persisted::trailing_data_time(cut, None) }
+        Self { basis: cut.basis, recorded_time: (cut.system_time != Timestamp::MIN).then_some(cut.system_time) }
     }
 }
 

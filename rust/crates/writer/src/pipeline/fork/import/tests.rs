@@ -352,7 +352,7 @@ async fn a_replacement_holds_a_table_its_source_never_flushed() {
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
     assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await.len(), 1);
-    let time = rtdb_fold_persisted::persisted::recorded_time(&replacement.head(), &replacement.buffers, once.basis.version()).await.unwrap();
+    let time = rtdb_fold_persisted::persisted::surviving_data_time(&replacement.head(), &replacement.buffers, once.basis.version()).await.unwrap();
     assert_eq!(time, Some(once.system_time));
     let replay = replacement.apply_transaction(&put(2, 2, "once")).await.unwrap();
     assert!(replay.replayed);

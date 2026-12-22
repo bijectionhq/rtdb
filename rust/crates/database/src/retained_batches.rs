@@ -106,7 +106,11 @@ pub async fn read_applied_batches(
         after,
         upper,
         from: if after == 0 { Timestamp::MIN } else { storage.batch_time(head, after).await? },
-        through: if upper == current.basis.position() { current.system_time } else { storage.batch_time(head, upper).await? },
+        through: match storage.recorded_time(head, upper).await? {
+            None if upper == current.basis.position() => Timestamp::MIN,
+            Some(time) => time,
+            None => storage.batch_time(head, upper).await?,
+        },
     };
     let tables = if tables.is_empty() {
         head.fold().snapshot().tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()

@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{Cut, TimedCut, Version}, error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::HeadState;
-use super::BasisHead;
+use super::{BasisHead, basis_head::{TrailingTime, trailing_time}};
 
 #[derive(Clone, Copy)]
 pub enum BasisRequest {
@@ -86,6 +86,10 @@ impl<'a> BasisTimes<'a> {
     }
 }
 
+/// The system time of `version` in the history of `head`: that of the newest batch at or below it that the history still
+/// holds. `None` where no batch assigned one. Every answer about the time of a version comes from here, for a restored
+/// database and for a fork too, so one version never has two times. Only a decision asks the index by itself, through the
+/// keys it reads (`ReadKey::BatchTime`).
 pub async fn surviving_data_time(
     head: &HeadState, buffers: &Arc<BufferPool>, version: Version,
 ) -> Result<Option<Timestamp>> {
@@ -93,32 +97,34 @@ pub async fn surviving_data_time(
     data_time(head, buffers, restore, version).await
 }
 
-/// Data time at an applied record at or above the batch cut, after its newest applicable restore.
-pub fn trailing_data_time(current: TimedCut, restore: Option<RestoreLink>) -> Option<Timestamp> {
-    if let Some(restore) = restore
-        && (restore.marker >= current.basis.version()
-            || restore.marker_commit.is_some_and(|commit| current.system_time < commit))
-    {
-        return restore.cap_time;
+/// [`surviving_data_time`] of a version that must have one.
+pub async fn batch_time(head: &HeadState, buffers: &Arc<BufferPool>, version: Version) -> Result<Timestamp> {
+    surviving_data_time(head, buffers, version).await?.ok_or_else(|| Anomaly::from_code(
+        crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained",
+    ))
+}
+
+/// The time of a version at or above the newest batch `current`, after its newest applicable restore. `None` where only
+/// the batch index knows it. `below_root` is [`crate::history::DbHead::starts_below_root`] of that batch.
+pub fn trailing_data_time(current: TimedCut, restore: Option<RestoreLink>, below_root: bool) -> Option<Option<Timestamp>> {
+    let committed_before = restore.and_then(|link| link.marker_commit).is_some_and(|commit| current.system_time < commit);
+    match trailing_time(current.basis.version(), restore.map(|link| link.marker), committed_before, below_root) {
+        TrailingTime::Restore => Some(restore.and_then(|link| link.cap_time)),
+        TrailingTime::Head => Some((current.system_time != Timestamp::MIN).then_some(current.system_time)),
+        TrailingTime::Index => None,
     }
-    (current.system_time != Timestamp::MIN).then_some(current.system_time)
 }
 
 async fn data_time(
     head: &HeadState, buffers: &Arc<BufferPool>, restore: Option<RestoreLink>, version: Version,
 ) -> Result<Option<Timestamp>> {
     let current = head.cut();
-    if version >= current.basis.version() {
-        return Ok(trailing_data_time(current, restore));
-    }
-    let batch = super::batch_times::indexed_batch(head, buffers, version).await?;
-    if let Some(restore) = restore
-        && batch.is_none_or(|(at, _)| at < restore.marker)
+    if version >= current.basis.version()
+        && let Some(time) = trailing_data_time(current, restore, head.meta.starts_below_root(current.basis.version()))
     {
-        // The raw batch index can still hold rows from the undone suffix.
-        return Ok(restore.cap_time);
+        return Ok(time);
     }
-    Ok(batch.map(|(_, time)| time))
+    Ok(super::batch_times::indexed_batch(head, buffers, version).await?.map(|(_, time)| time))
 }
 
 #[cfg(test)]
@@ -126,7 +132,7 @@ mod tests {
     use super::*;
     use crate::{catalog::PageCache, history::{DbHead, RestoreRecord}, live::TransactionBuffer};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_value::{coord::{SpaceId, TimedCut}, error::{CUT_RETIRED, CUT_UNDONE, HISTORY_WINDOW}, position::{TransactionKey, TxId}};
+    use rtdb_value::{coord::SpaceId, error::{CUT_RETIRED, CUT_UNDONE, HISTORY_WINDOW}, position::{TransactionKey, TxId}};
 
     #[tokio::test]
     async fn indexed_floor_keeps_batch_gaps_and_ties_across_absorption() -> Result<()> {
@@ -215,6 +221,15 @@ mod tests {
             assert_eq!(select(BasisRequest::Exact(Version(at)), 0, 0).await.unwrap_err().code.name, CUT_UNDONE);
         }
         assert_eq!(select(BasisRequest::Head, 0, 0).await?.cut().position(), 23);
+        // Batches 15 and 19 are still in the index. The marker holds the time of the batch it went back to.
+        for (at, time) in [(9, 90), (10, 100), (20, 100), (21, 300), (23, 300)] {
+            assert_eq!(surviving_data_time(&head, &pool, Version(at)).await?, Some(Timestamp(time)), "{at}");
+            assert_eq!(batch_time(&head, &pool, Version(at)).await?, Timestamp(time), "{at}");
+            let keys = std::collections::BTreeSet::from([crate::persisted::ReadKey::BatchTime { pos: at }]);
+            let mut admission = crate::persisted::read_admission(1 << 20)?;
+            let reads = crate::persisted::prefetch(&head, &pool, &keys, head.cut(), &mut admission).await?;
+            assert_eq!(reads.batch_time(at)?, Some(Timestamp(time)), "a decision reads the same time at {at}");
+        }
         for time in [None, Some(Timestamp(400))] {
             let version = Version(23);
             let recorded = BasisHead::Recorded { version, time };

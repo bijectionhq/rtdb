@@ -1129,10 +1129,10 @@ impl RebindableAppend {
                 if since > predecessor.basis.position() { return Ok(None); }
                 let after = if since == 0 {
                     Timestamp::MIN
-                } else if since == predecessor.basis.position() {
-                    predecessor.system_time
-                } else if since == snapshot_cut.basis.position() {
-                    snapshot_cut.system_time
+                } else if let Some(time) = [predecessor, snapshot_cut].into_iter().find(|cut| cut.basis.position() == since)
+                    .and_then(|cut| newest_batch_time(check_meta, cut))
+                {
+                    time.unwrap_or(Timestamp::MIN)
                 } else {
                     let Some(batch_time) = reads.batch_time(since)? else { return Ok(None) };
                     batch_time
@@ -1479,20 +1479,35 @@ impl<'v> View<'v> {
     }
 }
 
+/// The time of the version of `head`, whose batch is the newest one there. `None` where only the batch index knows it.
+fn newest_batch_time(meta: &DbHead, head: Cut) -> Option<Option<Timestamp>> {
+    let version = head.basis.version();
+    let restore = meta.restore_links().find(|link| link.marker <= version);
+    rtdb_fold_persisted::persisted::trailing_data_time(head, restore, meta.starts_below_root(version))
+}
+
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
     let observed = reads.head();
     let applied = head.frontier(observed.applied_version());
     if basis.database_id() != head.basis.database_id() || basis.version() > applied {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, "The basis is not an applied cut of this history"));
     }
-    if basis == head.basis { return Ok(head); }
-    if basis.version() > head.basis.version() {
+    // A fork that has written nothing yet starts at its parent's root, and reads less of it than its own version says.
+    let below_root = observed.meta.starts_below_root(head.basis.version());
+    if basis == head.basis && !below_root { return Ok(head); }
+    if basis.version() >= head.basis.version() {
         let version_floor = rtdb_value::coord::Version(observed.meta.raised_floor().map_or(0, |floor| floor.position));
         let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied.0),
             version_floor, Some(observed.catalog().fold().read_floor()));
         let latest = observed.meta.restore_links().find(|restore| restore.marker <= basis.version());
         let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), observed.meta.restore_links(),
-            |_| Ok((rtdb_fold_persisted::persisted::trailing_data_time(head, latest), ())))?;
+            |cut| {
+                let time = match rtdb_fold_persisted::persisted::trailing_data_time(head, latest, below_root) {
+                    Some(time) => time,
+                    None => reads.batch_time(cut.position())?,
+                };
+                Ok((time, ()))
+            })?;
         return Ok(Cut { basis: opened.cut(), system_time: opened.recorded_time().unwrap_or(Timestamp::MIN) });
     }
     let position = basis.position();

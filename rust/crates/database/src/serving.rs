@@ -1807,8 +1807,10 @@ impl HostedDatabase {
     pub async fn adapter_witness_cause(&self, observed: &AdapterWitnessHead, at: Version) -> Result<Cut> {
         self.serve(async {
             let system_time = match at {
-                at if at == observed.cut.basis.version() => observed.cut.system_time,
                 Version(0) => Timestamp::MIN,
+                at if at == observed.cut.basis.version() => {
+                    self.storage.recorded_time(&observed.head, at.0).await?.unwrap_or(Timestamp::MIN)
+                }
                 at => self.storage.batch_time(&observed.head, at.0).await?,
             };
             Ok(Cut { basis: Basis::new(observed.cut.basis.database_id(), at.0), system_time })

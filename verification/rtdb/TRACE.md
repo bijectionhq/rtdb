@@ -2500,7 +2500,7 @@ Read off the code: `assemble_since`, `iid_rows` and `LiveIndex::apply` have the 
 A fork reads its own records above its birth and its parent's below (`a_fork_reads_its_parent_below`).
 A restore in place leaves the undone records in the journal, and the log of a key is that of the standing ones (`sorted_versions_are_the_standing_log`).
 A cut at or below the cap reads what it read before the restore, and the marker reads what the cap reads.
-Read off the code: a store holds the standing writes and no others after a restore, and the marker's record writes no row.
+Read off the code: after a restore a reader sees the standing writes and no others, and the marker's record writes no row. The files and the live index still hold undone rows, the batch times among them, and a reader passes over them by the cap of the file or of the restore.
 
 A token above the end of the log is refused on every node (`ReadNode.a_token_above_the_log_is_never_answered`), as `rtdb/basis-ahead` once the wait ends.
 Production has no `regressed` answer to a read: `Readiness.readiness` is linked to a model in `verification/verus/fold/ready.rs` and to no production code.
@@ -2581,9 +2581,12 @@ Position 0 has no exemption. A fork and an imported database inherit the time fl
 The time floor of a database younger than its window lies above the time of position 0, although no version is older. Its feed from position 0 is whole and is served (`floor_drops_a_version`).
 Times do not fall along the version line. A batch joins the log only by `TransactionKey::advances`, and Verus `segment_boundary` proves it of every group that the live index applies (`a_group_continues_the_line`).
 Verus `feed_delivery` takes the time of a cursor from that line (`a_later_batch_is_no_older`), and `FeedPage.a_time_floor_is_crossed_once` gives the model's floor from it.
-Read off the code: the batch table holds the key of every applied batch, and `recorded_time` answers the last one at or below a version. A fork, an import and a new root continue the line of their source.
+Read off the code: the batch table holds the key of every applied batch, also of those that a restore took back.
+A version has one time, that of the newest batch at or below it that the history still holds. `surviving_data_time` is the only function that answers it, and a decision reads the same through `ReadKey::BatchTime`. So a restore marker has the time of the cut it went back to, and a fork at an earlier cut has the time of that cut at every version up to the root it was made from. The shell `version-time` keeps the raw lookup inside its module.
+Until 2026-12-22 this section said that the raw lookup answered it. It did not: after a restore, once a later batch was applied, a guard at the marker took the time of the newest undone batch, and so did not see a row expire between the two times.
+A fork, an import and a new root continue the line of their source, except a filtered fork, whose own line is numbered from its log position. That is wrong where the versions of the source run ahead of its log, which only an import makes, and no import can be activated (`RecoveryActivation::require`).
 The archive of another owner has a line of its own, and its feed compares that owner's time of the cursor with the later of the two floors.
-The batch times that a fork or an import inherits reach below the floor. A batch row is the only version of its key, so no newer version replaces it and a merge keeps it whenever it was written (`a_version_from_the_floor_on_stays`). Read off the code: the key of a batch row is made of its position, no erase names one, and a filtered fork copies every batch time and leaves out labels only (`filtered_batch_times`).
+The batch times that a fork or an import inherits reach below the floor. A batch row is the only version of its key, so no newer version replaces it and a merge keeps it whenever it was written (`a_version_from_the_floor_on_stays`). Read off the code: the key of a batch row is made of its position, no erase names one, and a filtered fork copies every batch time up to its cut and leaves out labels only (`filtered_batch_times`).
 Once a root moved the time floor, the head annex names the first version as the position floor (`RetentionSnapshot::project`). The live feed then refuses position 0, also when nothing was pruned. That is safe, and stricter than the model needs.
 
 A feed that cannot go on says where to start again:
@@ -2600,7 +2603,7 @@ The head therefore keeps the first version from which every commit signed (`RowA
 | A new database | 1, since its writer admits the schema before the first transaction |
 | A database that admits the schema late | the one after the last transaction before the admission |
 | A fork, also of a fork or of a replacement, and a restored copy | the one after the cut it inherits |
-| A filtered fork | the first of its own log, which its line is numbered from |
+| A filtered fork | the first of its own log, which its line is numbered from. Known defect: this is right only where the source has no version above its log position |
 | A regional replacement | the one its source had, also when the source was a fork |
 | A restore in place | unchanged. The undone addresses are gone, and no commit lies between the cap and the marker |
 | A raised floor | the floor, if that is later |

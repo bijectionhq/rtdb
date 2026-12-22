@@ -29,7 +29,7 @@
         "rust/crates/cell/src/head_access/owner_archive.rs"
       ],
       "require": {
-        "SHARD-v2 §9 a single-log page cursor reads the recorded Home time": "persisted::recorded_time\\(self\\.home\\.state\\(\\), &self\\.opener\\.buffers\\(\\), through\\)\\.await"
+        "SHARD-v2 §9 a single-log page cursor reads the recorded Home time": "persisted::surviving_data_time\\(self\\.home\\.state\\(\\), &self\\.opener\\.buffers\\(\\), through\\)\\.await"
       }
     },
     {

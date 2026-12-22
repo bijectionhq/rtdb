@@ -15,6 +15,33 @@ pub enum BasisHead {
     Recorded { version: Version, time: Option<Timestamp> },
 }
 
+/// What knows the time of a version at or above the newest batch of a head.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum TrailingTime {
+    /// The newest restore at or below the version: it carries the time of its cut.
+    Restore,
+    /// The head's own newest batch.
+    Head,
+    /// Only the batch index, which knows the time of the cut that the head's history starts from.
+    Index,
+}
+
+/// The head's own time counts only where no restore took its batch back and it is not the batch of a root that a fork reads
+/// only up to an earlier cut. `committed_before` says that the batch was committed before the restore.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Restore <==> (marker matches Some(at) && (at.0 >= newest.0 || committed_before)),
+    out is Head <==> !below_root && !(marker matches Some(at) && (at.0 >= newest.0 || committed_before)),
+))]
+pub(crate) fn trailing_time(
+    newest: Version, marker: Option<Version>, committed_before: bool, below_root: bool,
+) -> TrailingTime {
+    if let Some(at) = marker {
+        if at.0 >= newest.0 || committed_before { return TrailingTime::Restore; }
+    }
+    if below_root { TrailingTime::Index } else { TrailingTime::Head }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
     impl BasisHead {

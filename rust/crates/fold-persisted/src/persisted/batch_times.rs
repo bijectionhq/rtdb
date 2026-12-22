@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_table};
@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use crate::snapshot::{ReadBasis, Snapshot};
 use rtdb_catalog::{Limits, UnpublishedBudget};
 
-use super::{ReadKey, page_reader::trie_predecessor, prefetch};
+use super::page_reader::trie_predecessor;
 
 /// The stored row of the batch applied at `at`. A live batch is not a row of any segment, so whoever writes the
 /// batch-time table forms its rows here: a flush cut, and a root rebuilt from a whole state.
@@ -38,18 +38,6 @@ pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<Store
     })
 }
 
-/// The system time of `head`'s batch at `version`.
-pub async fn batch_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version) -> Result<Timestamp> {
-    resident_batch_time(&with_batches(head).await?, storage, version.0).await
-}
-
-/// The system time of `head`'s last batch at or below `version`, `None` where no batch at or below it assigned one: an
-/// empty log's, or a root whose records are none of them batches.
-pub async fn recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version) -> Result<Option<Timestamp>> {
-    if version == Version(0) { return Ok(None); }
-    resident_recorded_time(&with_batches(head).await?, storage, version.0).await
-}
-
 /// A history probe below the row cut. Only share raw predecessors of the same
 /// durable stream. Overlays and restricted views use their own reader.
 pub(super) async fn indexed_batch(
@@ -64,7 +52,10 @@ pub(super) async fn indexed_batch(
     {
         return recorded_batch(head, storage, version).await;
     }
-    if let Some(row) = head.live().indexed_batch(version.0) {
+    // An index entry can name a batch that a later restore took back.
+    if let Some(row) = head.live().indexed_batch(version.0)
+        && row.is_none_or(|(at, _)| head.undone_cap(at).is_none())
+    {
         return Ok(row.map(|(at, time)| (Version(at), time)));
     }
     let row = recorded_batch(head, storage, version).await?;
@@ -72,10 +63,10 @@ pub(super) async fn indexed_batch(
     Ok(row)
 }
 
-/// The actual position and time of the last retained batch at or below `version`.
+/// The actual position and time of the last batch at or below `version` that the history of `head` holds.
 /// A version gap does not turn its upper bound into a batch coordinate.
-pub async fn recorded_batch(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version,
+async fn recorded_batch(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,
 ) -> Result<Option<(Version, Timestamp)>> {
     if version == Version(0) { return Ok(None); }
     let head = with_batches(head).await?;
@@ -89,23 +80,8 @@ pub async fn recorded_batch(
 
 /// `head` with its batch table's files resident: a head installed from a root has no table's leaves resident, and a
 /// lookup reads only resident files.
-async fn with_batches<H: ReadBasis>(head: &H) -> Result<H> {
+async fn with_batches(head: &crate::HeadState) -> Result<crate::HeadState> {
     head.make_resident(&[batches_table()]).await
-}
-
-/// [`batch_time`] over a head [`with_batches`] has made resident. The lookup decodes one `rtdb$batches` data page, so
-/// it may take what one scan through `storage` may.
-async fn resident_batch_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
-    resident_recorded_time(head, storage, position).await?.ok_or_else(|| Anomaly::from_code(
-        crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained",
-    ))
-}
-
-async fn resident_recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
-    let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|_| Anomaly::from_code(crate::errors::SCAN_LIMIT, "The scan byte limit exceeds u64"))?;
-    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
-    let reads = prefetch(head, storage, &BTreeSet::from([ReadKey::BatchTime { pos: position }]), head.cut(), &mut admission).await?;
-    reads.batch_time(position)
 }
 
 /// The position of the batch that wrote a surviving event that recorded only its system time.
@@ -147,6 +123,8 @@ pub async fn records_transaction(
             }
         }
     }
+    // The key proves itself: a row counts only where both its position and its time are the asked ones. So the cap of a file
+    // does not matter here, and this lookup never says what time a version has.
     if let Some(entry) = snapshot.table_entry(&table) {
         for trie in snapshot.trie_entries(&table) {
             if let Some(event) = trie_predecessor(storage, memory, cancellation, &entry.slug, trie, target).await?
@@ -203,8 +181,8 @@ mod tests {
         }
         assert_eq!(batch_written_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(42));
         assert_eq!(super::super::first_surviving_version_at_or_after(&head, &pool, Timestamp(20)).await.unwrap(), Some(Version(42)));
-        assert_eq!(recorded_time(&head, &pool, Version(43)).await.unwrap(), Some(Timestamp(20)));
-        assert_eq!(recorded_time(&head, &pool, Version(3)).await.unwrap(), None);
+        assert_eq!(super::super::surviving_data_time(&head, &pool, Version(43)).await.unwrap(), Some(Timestamp(20)));
+        assert_eq!(super::super::surviving_data_time(&head, &pool, Version(3)).await.unwrap(), None);
         assert_eq!(recorded_batch(&head, &pool, Version(50)).await.unwrap(), Some((Version(44), Timestamp(30))));
         assert_eq!(recorded_batch(&head, &pool, Version(43)).await.unwrap(), Some((Version(43), Timestamp(20))));
         assert_eq!(recorded_batch(&head, &pool, Version(40)).await.unwrap(), None);
