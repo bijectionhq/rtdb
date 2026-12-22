@@ -119,6 +119,13 @@ Installation checks these extents and delta validation checks each supplied chil
 The stored child objects cost exactly the entry length plus eight bytes per child, excluding parent references and storage envelopes.
 The partition makes it possible to rename a child on a fork and regenerate the exact bytes that its digest covers.
 
+A catalog page name carries a 62-bit ordinal under tag `10`.
+The tag `11` is reserved for the top page at a publication cut.
+The top page's local counter counts allocated names, so a full namespace has a legal count of 2^62.
+Both writing and decoding the top check that every direct child has a leaf name, strictly below this counter if local.
+Pages retained from the parent of a fork keep their own space.
+A delta writes only local page references in the half-open interval between the base and result counters.
+
 The [catalog page walk](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) holds one stack of pending references with their traversal roles.
 The root is emitted first, followed by terminal references, the census subtree and tables in registry order.
 Each table contributes its own reference before any leaves.

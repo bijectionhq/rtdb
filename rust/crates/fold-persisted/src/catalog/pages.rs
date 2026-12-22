@@ -75,7 +75,7 @@ use masks::MaskPage;
 pub use tables::PublicationPages;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
-pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
+pub use super::readback::LEAF_PAGE_SEQ;
 use super::readback::TOP_PAGE_SEQ;
 const PAGE_FORMAT: u32 = 27;
 const RETIRED_MASKED_FORMAT: u32 = 28;

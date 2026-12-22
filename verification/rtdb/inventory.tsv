@@ -1030,6 +1030,9 @@ verification/verus/page_reach/schedule.rs	-	verus	keep	r-w3-reclaim	Catalog dire
 verification/verus/page_reach/schedule.rs	page_reach	verus	keep	r-w3-reclaim	The full worklist schedules every and only published reference, including every register child	design	active
 verification/verus/page_reach/visits.rs	-	verus	keep	r-w3-reclaim	Finite-path protection under an arbitrary prefix of the root walk	design	active
 verification/verus/page_reach/visits.rs	page_reach	verus	keep	r-w3-reclaim	Connect published dependencies and directory expansion to ordered candidate subtraction	design	active
+verification/verus/page_reach/names.rs	-	verus	keep	r-w3-reclaim	Catalog namespace separation and exact fresh-page intervals	design	active
+verification/verus/page_reach/names.rs	page_reach	verus	keep	r-w3-reclaim	Delta composition and disjointness for local and inherited catalog pages	design	active
+rust/crates/fold-persisted/src/catalog/readback.rs	page_reach	verus	keep	r-w3-reclaim	Top and leaf address bounds, local high-water mark and delta selection	design	active
 rust/crates/fold-persisted/src/catalog/pages/walk.rs	page_reach	verus	keep	r-w3-reclaim	Publication edges, exact LIFO traversal order, optional sketches and descendant expansion	design	active
 rust/crates/fold-persisted/src/catalog/pages.rs	page_reach	verus	keep	r-w3-reclaim	Caller emits checked direct references in publication order	design	active
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	page_reach	verus	keep	r-w3-reclaim	Caller projects authenticated top fields into the dependency list	design	active

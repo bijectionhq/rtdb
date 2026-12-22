@@ -44,7 +44,15 @@
     "proof::visits::expand": "verification/verus/page_reach/visits.rs",
     "proof::visits::visit": "verification/verus/page_reach/visits.rs",
     "proof::visits::prefix": "verification/verus/page_reach/visits.rs",
-    "proof::visits::projection": "verification/verus/page_reach/visits.rs"
+    "proof::visits::projection": "verification/verus/page_reach/visits.rs",
+    "proof::readback::valid_count": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::child": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::fresh": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::sequence": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::names::distinct": "verification/verus/page_reach/names.rs",
+    "proof::names::partition": "verification/verus/page_reach/names.rs",
+    "proof::names::delta": "verification/verus/page_reach/names.rs",
+    "proof::names::full": "verification/verus/page_reach/names.rs"
   },
   "controls": {
     "accounted": {
@@ -281,6 +289,74 @@
         {
           "file": "verification/verus/page_reach/visits.rs",
           "function": "expand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversize": {
+      "defect": "Accept an unrepresentable page count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "    next <= PAGE_CAPACITY",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "valid_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unissued": {
+      "defect": "Allow a child to use the next unissued local number.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "seq - LEAF_PAGE_SEQ < next)",
+          "replace": "seq - LEAF_PAGE_SEQ <= next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inherit": {
+      "defect": "Compare an inherited page to the fork-local counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "(!local || seq - LEAF_PAGE_SEQ < next)",
+          "replace": "(seq - LEAF_PAGE_SEQ < next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rewrite": {
+      "defect": "Rewrite a page before the base cursor in a delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": " && seq - LEAF_PAGE_SEQ >= base",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "fresh",
           "category": "postcondition not satisfied"
         }
       ]

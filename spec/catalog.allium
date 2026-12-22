@@ -49,6 +49,11 @@
 -- A receiver needs the selected full reference and delivered evidence even when both catalog slots remain promoted.
 -- In the single-table projection the packed output names its last data version separately from the covered control tip.
 -- Its replacement consumes the boundary file and adjacent tail, retaining the removed lifetime and allocating distinct catalog pages for the new cut.
+-- Catalog child names use tag 10 followed by a 62-bit ordinal, distinct from top pages tagged 11.
+-- The local page count may equal 2^62 when full but cannot exceed it.
+-- Every direct child of a top must use a leaf name and every local one must lie strictly below that count.
+-- Inherited pages from another space are independent of this count.
+-- A delta selects local page ordinals from the base count inclusive to the new count exclusive.
 -- Equal live outputs do not determine the predecessor digest in the retained lifetime.
 -- Reopening the admitted output recognizes the incorporated publication as already applied, while a fold requiring a new application refuses it.
 -- Direct retry reads the occupied slot, comparison fingerprint, outcome, units, version, time and floor without reconstructing the canonical request.

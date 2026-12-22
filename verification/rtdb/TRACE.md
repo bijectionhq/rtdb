@@ -1400,6 +1400,12 @@ The joint control allows a cut to cover its own announcement in both the guard a
 The wrapper arguments and rejection of non-singleton frames remain caller bindings.
 The [catalog readback](../../rust/crates/fold-persisted/src/catalog/readback.rs) inverts the physical sequence before opening a published object.
 Only 62 bits remain for the cut after the two high tag bits.
+The [page number laws](../verus/page_reach/names.rs) separate every such top name from child addresses.
+`full` distinguishes a legal full namespace from an out-of-range count and a last local page from an unallocated one.
+`delta` characterizes fresh names by the difference in child eligibility between two images.
+`partition` derives additivity across an intermediate cut with no slot charged twice.
+The top encoder and decoder apply the direct-child predicate to all page roles.
+Their field extraction and namespace comparison remain caller obligations.
 `physical_checkpoint_readback` proves that acceptance at a written slot requires the same cut, the full object and reconstructed top digests, the fold digest, the recorded system time and a covered version.
 Together with admission and the signed coordinate check, the first unapplied position is the successor of that physical cut whenever a tail remains.
 The comparison assumes the supplied digest bytes. Fetch, hashing, cache identity, decoding, database ownership and the asynchronous installation caller remain separate proof obligations.

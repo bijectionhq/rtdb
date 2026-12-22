@@ -1036,6 +1036,62 @@ async fn a_home_catalog_writes_a_top_page_that_ends_after_its_positional_fields(
 }
 
 #[test]
+fn the_top_page_checks_its_own_cursor_and_the_subspace_of_every_child() -> Result<()> {
+    let full = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
+    let reference = |space: SpaceId, seq| PageRef { name: ObjectName { space: space.into(), seq }, digest: [1; 32] };
+    let mut top = TopPage {
+        format: PAGE_FORMAT, database_id: database_id().0, version_line: database_id().0, at: 1, next_page: full,
+        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: None, stats: None,
+        sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
+        extension_refs: None,
+    };
+    let reopen = |top: &TopPage| decode_top(&encode_top(top)?);
+    let last = reference(database_id(), TOP_PAGE_SEQ - 1);
+    top.schema = Some(last);
+    assert_eq!(reopen(&top)?.schema, Some(last));
+    top.next_page = full - 1;
+    assert_eq!(reopen(&top).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    top.schema = None;
+    for next in [full + 1, u64::MAX] {
+        top.next_page = next;
+        assert_eq!(reopen(&top).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    }
+    top.next_page = 0;
+    let inherited = reference(SpaceId([7; 32]), TOP_PAGE_SEQ - 1);
+    top.census = Some(inherited);
+    assert_eq!(reopen(&top)?.census, Some(inherited));
+    for seq in [0, LEAF_PAGE_SEQ - 1, TOP_PAGE_SEQ, u64::MAX] {
+        top.census = Some(reference(SpaceId([7; 32]), seq));
+        assert_eq!(reopen(&top).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    }
+    top.census = None;
+    top.stats = Some(last);
+    assert_eq!(reopen(&top).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    top.stats = None;
+    top.head = TopMeta::Paged(vec![inherited, last]);
+    assert_eq!(reopen(&top).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    top.head = TopMeta::Inline(Vec::new());
+    top.sketches.push(TopSketch { oid: 1, page: last });
+    assert_eq!(reopen(&top).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    Ok(())
+}
+
+#[test]
+fn delta_rejects_a_table_at_the_unissued_cursor_even_with_the_new_digest() -> Result<()> {
+    let store = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));
+    let catalog = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+    let mut delta = catalog.write_delta(&empty, Lsn(1))?;
+    let (_, bytes) = delta.pages.last_mut().unwrap();
+    let mut top = decode_top(bytes)?;
+    top.tables[0].page.name.seq = LEAF_PAGE_SEQ + top.next_page;
+    *bytes = encode_top(&top)?;
+    delta.top = sha256(bytes);
+    assert_eq!(delta.life_edges().unwrap_err().code, crate::errors::CORRUPT_PAGE);
+    Ok(())
+}
+
+#[test]
 fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     let page = TopPage {
         format: PAGE_FORMAT, database_id: [3; 32], version_line: [3; 32], at: 1, next_page: 0,

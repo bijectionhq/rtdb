@@ -7,6 +7,36 @@
 use vstd::prelude::*;
 
 pub(super) const TOP_PAGE_SEQ: u64 = 0xc000_0000_0000_0000;
+pub const LEAF_PAGE_SEQ: u64 = 0x8000_0000_0000_0000;
+const PAGE_CAPACITY: u64 = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
+
+/// The high-water mark counts allocated names. A full namespace is
+/// still a legal image even though its next allocation must fail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (next <= 0x4000_0000_0000_0000u64),
+))]
+pub(super) fn valid_count(next: u64) -> bool {
+    next <= PAGE_CAPACITY
+}
+
+/// Every referenced catalog child uses a leaf name. Only a name in
+/// this database's own space is bounded by the local high-water mark.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64
+        && (!local || (seq as int) < 0x8000_0000_0000_0000u64 + next as int)),
+))]
+pub(super) fn child(seq: u64, local: bool, next: u64) -> bool {
+    seq >= LEAF_PAGE_SEQ && seq < TOP_PAGE_SEQ && (!local || seq - LEAF_PAGE_SEQ < next)
+}
+
+/// Names written in the delta are the local ordinals in [base, next).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local && seq < 0xc000_0000_0000_0000u64 &&
+        0x8000_0000_0000_0000u64 + (base as int) <= (seq as int) < 0x8000_0000_0000_0000u64 + next as int),
+))]
+pub(super) fn fresh(seq: u64, local: bool, base: u64, next: u64) -> bool {
+    local && child(seq, true, next) && seq - LEAF_PAGE_SEQ >= base
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

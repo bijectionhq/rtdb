@@ -4,6 +4,9 @@
 mod catalog_candidates;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]
 mod tasks;
+#[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]
+mod readback;
+mod names;
 mod schedule;
 mod visits;
 

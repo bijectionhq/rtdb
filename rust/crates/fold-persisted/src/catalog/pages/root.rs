@@ -591,7 +591,9 @@ impl BoundedCatalog {
         if !crate::catalog::readback::representable(through.0) {
             return Err(Anomaly::from_code(crate::errors::ROOT_CUT, "A catalog root's cut exceeds the top-page name space"));
         }
-        let fresh = |page: &PageRef| page.name.space == ObjectSpace::from(self.root.database_id) && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;
+        let fresh = |page: &PageRef| crate::catalog::readback::fresh(
+            page.name.seq, page.name.space == ObjectSpace::from(self.root.database_id), since.root.next_page, self.root.next_page,
+        );
         let mut pages = Vec::new();
         self.tables.write_pages(&since.tables, &fresh, &mut pages)?;
         self.root.census.write(&fresh, &mut pages);
@@ -702,6 +704,7 @@ impl BoundedCatalog {
             pruning_frontiers: self.tables.pruning_frontiers(&self.schema),
             extension_refs: None,
         };
+        top.require_addresses()?;
         let bytes = encode_top(&top)?;
         let digest = sha256(&bytes);
         Ok((bytes, digest))

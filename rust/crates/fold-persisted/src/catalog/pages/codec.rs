@@ -44,6 +44,25 @@ impl TopTail {
 
 impl TopPage {
 
+    pub(super) fn require_addresses(&self) -> Result<()> {
+        if !crate::catalog::readback::valid_count(self.next_page) {
+            return Err(corrupt("The catalog page counter exceeds its name space"));
+        }
+        let registers: &[PageRef] = match &self.head {
+            TopMeta::Inline(_) => &[],
+            TopMeta::Paged(pages) => pages,
+        };
+        let mut children = registers.iter().chain(self.census.iter()).chain(self.schema.iter()).chain(self.stats.iter())
+            .chain(self.sketches.iter().map(|sketch| &sketch.page))
+            .chain(self.tables.iter().map(|table| &table.page));
+        if children.any(|page| !crate::catalog::readback::child(
+            page.name.seq, page.name.space.bytes() == self.database_id, self.next_page,
+        )) {
+            return Err(corrupt("The top page names a child outside its allocated catalog pages"));
+        }
+        Ok(())
+    }
+
     pub(super) fn require_distinct_table_oids(&self) -> Result<()> {
         let oids: BTreeSet<_> = self.tables.iter().map(|table| table.oid).collect();
         if oids.len() != self.tables.len() {
@@ -337,6 +356,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
             return Err(corrupt("A checkpoint register entry has an impossible child count")),
         _ => {}
     }
+    page.require_addresses()?;
     Ok(page)
 }
 
