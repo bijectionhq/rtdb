@@ -77,8 +77,8 @@ theorem link_place_of (bits : Nat) :
   unfold RTDB.Link.float_bits.place_of RTDB.Query.Binary64.place
   rw [link_field_of]
   by_cases z : RTDB.Query.Binary64.field bits = 0
-  · rw [if_pos z, if_pos z]
-  · rw [if_neg z, if_neg z, asNatural_of_nonneg]
+  · rw [ite_eq_left z, ite_eq_left z]
+  · rw [ite_eq_right z, ite_eq_right z, asNatural_of_nonneg]
     · omega
     · omega
 
@@ -90,7 +90,7 @@ theorem link_scale (k : Nat) : RTDB.Link.float_bits.scale k = RTDB.Query.Binary6
     rfl
   | succ k ih =>
     unfold RTDB.Link.float_bits.scale
-    rw [if_neg (Nat.succ_ne_zero k), asNatural_of_nonneg]
+    rw [ite_eq_right (Nat.succ_ne_zero k), asNatural_of_nonneg]
     · have back : (((k + 1 : Nat) : Int) - 1).toNat = k := by omega
       rw [back, ih]
       unfold RTDB.Query.Binary64.scale
@@ -112,12 +112,12 @@ theorem link_int_float_order (n : Int) (bits : Nat) :
   have same := link_not_number bits
   by_cases n' : RTDB.Query.Binary64.isNan bits
   · have g : RTDB.Link.float_bits.not_number bits := by rw [same]; exact n'
-    rw [if_pos g, if_pos n']
+    rw [ite_eq_left g, ite_eq_left n']
   · have g : ¬ RTDB.Link.float_bits.not_number bits := by rw [same]; exact n'
-    rw [if_neg g, if_neg n', link_magnitude_of]
+    rw [ite_eq_right g, ite_eq_right n', link_magnitude_of]
     by_cases inf : RTDB.Query.Binary64.magnitude bits = 9218868437227405312
-    · rw [if_pos inf, if_pos inf]
-    · rw [if_neg inf, if_neg inf, link_scaled_of, link_scale]
+    · rw [ite_eq_left inf, ite_eq_left inf]
+    · rw [ite_eq_right inf, ite_eq_right inf, link_scaled_of, link_scale]
       unfold RTDB.Link.float_bits.int_order RTDB.Query.Relational.byValue
       rfl
 

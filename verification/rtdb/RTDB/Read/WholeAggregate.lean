@@ -380,7 +380,7 @@ theorem a_greater_value_changes_nothing (c v : α) (above : order v c = .gt) :
   show step order true (some c) v = some c
   rw [step_least]
   unfold least
-  rw [if_neg (by rw [above]; decide)]
+  rw [ite_eq_right (by rw [above]; decide)]
 
 /-! ## Repeated inputs -/
 
