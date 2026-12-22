@@ -941,8 +941,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         for mutant in ("", "self.registers.timers().stage_database_move(&guard, db).await?;"):
             self.check_rejected_replacements(
-                "pool-due-move", "a retried or outlived move arms what an earlier attempt left out",
-                "if guard.outlives_route() { self.stage_moved_dues(guard, &destination, &adopted.head).await?; }", (mutant,),
+                "pool-due-move", "a retried move arms what an earlier attempt left out",
+                "self.stage_moved_dues(&guard, &log, &old.head).await?;", (mutant,),
             )
         for law, original, mutant in (
             ("a stager checks its move again after its last write and takes back what a finished move left",

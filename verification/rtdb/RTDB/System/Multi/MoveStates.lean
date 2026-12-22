@@ -11,7 +11,8 @@ Production correspondence (shell rules `route-journal`, by reading except for th
   at the version read. `pending` says that a fence checked on the current version is still on its way. Every write of the
   head moves its version, so it clears `pending`: a fence checked before it can no longer land.
 - `adopt`: `DatabaseLog::adopt_move_at`. It also checks the route, which no law here needs.
-- `record`: the desk stores `PoolMoved`, or the balancer its `Publish` work, after the destination answered.
+- `record`: the desk stores `PoolMoved`, or the balancer its `Publish` work, after the destination answered. It answers only
+  once it armed what the head owes, so a published move needs no arming.
 - `publish`, `mark`, `release`: `finish_pool_move` with `publish_route_move`, `MarkMoved` and `release_route_move`.
 - `refuse`, `abort`: `LifecycleActs::refuse_move`, which decides by `moveRefusal` (link area `seat_ownership`), and
   `abort_admitted_move`. Every head that selects a move refuses the read that a refusal starts with.

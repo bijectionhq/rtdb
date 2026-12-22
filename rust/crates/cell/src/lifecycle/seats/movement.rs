@@ -275,8 +275,6 @@ impl Seats {
         };
         fence.require_order(guard.source(), guard.destination(), guard.authority())?;
         if phase != MoveStep::Adopted { return Err(log_error(Refusal::Busy)); }
-        // The route of an outlived move followed the head without the adopter's answer, so dues can still be missing here.
-        if guard.outlives_route() { self.stage_moved_dues(guard, &destination, &adopted.head).await?; }
         self.registers.timers().retire_database_move(guard, db).await?;
         self.registers.fired_dues().retire_database_move(guard, db).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;

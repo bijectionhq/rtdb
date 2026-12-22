@@ -63,7 +63,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a retried or outlived move arms what an earlier attempt left out": "if step == MoveStep::Adopted \\{\\s*self\\.stage_moved_dues\\(&guard, &log, &old\\.head\\)\\.await\\?;[\\s\\S]*?if guard\\.outlives_route\\(\\) \\{ self\\.stage_moved_dues\\(guard, &destination, &adopted\\.head\\)\\.await\\?; \\}\\s*self\\.registers\\.timers\\(\\)\\.retire_database_move\\(guard, db\\)\\.await\\?;"
+        "a retried move arms what an earlier attempt left out": "if step == MoveStep::Adopted \\{\\s*self\\.stage_moved_dues\\(&guard, &log, &old\\.head\\)\\.await\\?;\\s*return Ok\\(SealOutcome::Sealed"
       }
     }
   ]
