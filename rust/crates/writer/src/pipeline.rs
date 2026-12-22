@@ -538,7 +538,7 @@ impl WriterCore {
         let writer_epoch = self.authority()?;
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
         let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?;
-        let meta = &self.state().transactions.head().meta;
+        let meta = &self.require_prefix()?.transactions.head().meta;
         meta.fold_control(&section, meta.head().basis.position())?;
         self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
         self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
@@ -561,7 +561,7 @@ impl WriterCore {
         upload_expires: u64,
     ) -> Result<StoredCensus> {
         let tag = self.flush_read()
-            .publications_under_leased(writer_epoch, upload_expires)
+            .publications_under_leased(writer_epoch, upload_expires)?
             .tracked_tag();
         let (keys_ring, store) = self.options.units.publication(tag.clone());
         let (digest, keys) = rtdb_fold_persisted::catalog::write_census_snapshot(
@@ -629,7 +629,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn persist_birth_census(
         &mut self, epoch: AppendAuthority, at: Lsn,
     ) -> Result<Option<(rtdb_history::Section, StoredCensus)>> {
-        if self.state().transactions.head().meta.census_fold().deferred_boundary().is_none() { return Ok(None); }
+        if self.require_prefix()?.transactions.head().meta.census_fold().deferred_boundary().is_none() { return Ok(None); }
         self.erasure_work().refresh_ledgers_now().await?;
         let Some(census) = self.applied_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
         let stored = self.persist_census_snapshot(epoch, at, &census).await?;
@@ -639,7 +639,7 @@ impl WriterCore {
 
     /// Promotes the claim of a birth census whose genesis committed at `at`.
     pub(in crate::pipeline) async fn claim_birth_census(&self, at: Lsn, stored: &StoredCensus) -> Result<()> {
-        let version = self.state().stream.version(at)?;
+        let version = self.require_prefix()?.stream.version(at)?;
         if let Err(error) = self.claim_committed_census(version, stored).await {
             tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a birth census at its version");
         }
@@ -656,7 +656,7 @@ impl WriterCore {
         let time = self.census_moment().await?;
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory).await?;
         let at_lsn = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
-        let version = self.state().stream.version(at_lsn)?;
+        let version = self.require_prefix()?.stream.version(at_lsn)?;
         let stored_census = self.persist_census_snapshot(epoch, at_lsn, &census).await?;
         let edit = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
             previous, declaration,
@@ -675,11 +675,15 @@ impl WriterCore {
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
     /// [`rtdb_fold_persisted::catalog::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.
-    pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog().fold().read_floor() }
+    pub fn history_floor(&self) -> Result<Timestamp> {
+        Ok(self.require_prefix()?.transactions.head().catalog().fold().read_floor())
+    }
 
     /// How far back in system time this database keeps superseded versions in its current files, as of its head;
     /// zero keeps only what is current.
-    pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
+    pub fn history_window(&self) -> Result<Duration> {
+        Ok(self.require_prefix()?.transactions.head().meta.history_window())
+    }
 
     pub fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { Arc::clone(&self.options.monotonic) }
 
@@ -704,8 +708,7 @@ impl WriterCore {
     /// Refuses as [`Self::require_prefix`] does while no prefix is recovered: such a database may hold rows, pins and a
     /// placed family, so it is never answered as an empty one.
     pub fn applied_head(&self) -> Result<HeadState> {
-        self.require_prefix()?;
-        Ok(self.erasure().masked(self.durable_transactions().head()))
+        Ok(self.erasure().masked(self.durable_transactions()?.head()))
     }
 
     /// The applied head of a database the test has opened.
@@ -719,7 +722,7 @@ impl WriterCore {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
         }
         self.refresh().await?;
-        let head = self.durable_transactions().head();
+        let head = self.durable_transactions()?.head();
         if at.basis.version() > head.cut().basis.version() {
             return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD,
                 "The requested basis has not applied"));
@@ -769,7 +772,7 @@ impl WriterCore {
                 writer::row_deadlines::settle(&seat.log).await?;
                 self.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
                 // An append arms the conversions it decides before its record; those a restore brings back follow its record.
-                if self.state().transactions.head().meta.restores().last().is_some() {
+                if self.require_prefix()?.transactions.head().meta.restores().last().is_some() {
                     self.arm_recovered_reaction_conversions(&seat.log).await?;
                 }
             }
@@ -809,7 +812,7 @@ impl WriterCore {
 
     fn publish_exact_mirror(&self) {
         let next = self.seat.phase.ready().and_then(|state| {
-            let applied = state.capture_basis(self.durable_transactions().head().clone()).ok()?;
+            let applied = state.capture_basis(self.durable_transactions().ok()?.head().clone()).ok()?;
             Some(VerifiedExactState::capture(
                 self.database_id(), state.head, applied, &self.erasure_reader, self.options.erase_ledger_bytes,
                 || self.erase_ledger(),
@@ -996,12 +999,13 @@ impl WriterCore {
         self.seat.phase.prefix().map(|state| state.floor)
     }
 
-    pub fn state(&self) -> &Committed {
-        self.seat.phase.prefix()
-            .expect("operation requires a recovered prefix")
-    }
+    /// The applied prefix of a database the test has opened.
+    #[cfg(test)]
+    #[track_caller]
+    pub(crate) fn state(&self) -> &Committed { self.require_prefix().expect("the test opened this database") }
 
-    /// Returns the applied prefix, or `no_writer` / the sticky regression fault when none is loaded.
+    /// Returns the applied prefix, or `no_writer` / the sticky regression fault when none is loaded. A failed or
+    /// cancelled apply and a failed replay leave none until the next replay, so every request can meet its absence.
     pub(crate) fn require_prefix(&self) -> Result<&Committed> {
         if let Some(prefix) = self.seat.phase.prefix() {
             return Ok(prefix);
@@ -1012,12 +1016,12 @@ impl WriterCore {
         Err(rtdb_log::no_writer())
     }
 
-    pub fn durable_transactions(&self) -> &TransactState {
-        let replay = &self.state().transactions;
-        self.seat.phase.writer()
+    pub fn durable_transactions(&self) -> Result<&TransactState> {
+        let replay = &self.require_prefix()?.transactions;
+        Ok(self.seat.phase.writer()
             .map(|writer| writer.pipeline.durable())
             .filter(|durable| durable.head().cut() == replay.head().cut())
-            .unwrap_or(replay)
+            .unwrap_or(replay))
     }
 
     #[track_caller]
@@ -1117,9 +1121,10 @@ impl WriterCore {
 
     async fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
         let fence = self.read_census_fence().await?;
-        let previous = self.seat.phase.writer()
-            .map(|writer| writer.pipeline.meta().census_fold().moment_time())
-            .unwrap_or_else(|| self.state().transactions.head().meta.census_fold().moment_time());
+        let previous = match self.seat.phase.writer() {
+            Some(writer) => writer.pipeline.meta().census_fold().moment_time(),
+            None => self.require_prefix()?.transactions.head().meta.census_fold().moment_time(),
+        };
         Ok(witnessed.max(fence).max(previous))
     }
 }

@@ -1816,7 +1816,7 @@ impl WriterCore {
         let epoch = self.flush_read().settled_authority()?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::FLUSH_UNSETTLED, "A flush cut waits for the writes in flight to settle")
         })?;
-        Ok(SettledPrefix { authority: epoch, state: self.state(), policy: &self.flush_cut })
+        Ok(SettledPrefix { authority: epoch, state: self.require_prefix()?, policy: &self.flush_cut })
     }
 
     fn require_settled_epoch(&self, epoch: AppendAuthority) -> Result<()> {
@@ -2826,7 +2826,7 @@ impl WriteView<'_> {
     pub(in crate::pipeline) async fn durable_lookup<T>(
         &self, first: BTreeSet<ReadKey>, mut query: impl FnMut(&TransactState, &ReadSet) -> Result<Lookup<T>>,
     ) -> Result<(T, ReadSet)> {
-        let state = self.database.durable_transactions().clone();
+        let state = self.database.durable_transactions()?.clone();
         let mut admission = Admission::read(&self.database.options.memory)?;
         read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
     }
@@ -2846,8 +2846,8 @@ impl WriteView<'_> {
             self.database.require_unsucceeded_prefix().await.map_err(Anomaly::with_prior_use_unknown)?;
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let applied = self.database.applied_prefix();
-        let state = self.database.durable_transactions();
+        let applied = self.database.applied_prefix()?;
+        let state = self.database.durable_transactions().map_err(Anomaly::with_prior_use_unknown)?;
         // A failed lookup says nothing of what an earlier send of the key decided. Only a guard-only request has no such send.
         let validates_only = request.validates_only();
         let lookup_error = |error: Anomaly| if validates_only { error } else { error.with_prior_use_unknown() };
@@ -2984,7 +2984,7 @@ impl Writes<'_> {
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
-        let stream = self.database.state().stream;
+        let stream = self.database.require_prefix()?.stream;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
@@ -3004,7 +3004,7 @@ impl Writes<'_> {
         };
         let position = write.at;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
-        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
+        let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         if self.database.ledger_overtaken(ancestors, planned).await? {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
@@ -3040,7 +3040,7 @@ impl WriteView<'_> {
     }
 
     pub(super) fn new_pipeline(&self) -> Result<SpeculativeHead> {
-        self.pipeline_from(self.database.state())
+        self.pipeline_from(self.database.require_prefix()?)
     }
 
     /// A pipeline whose durable state is `state` captured at its own head, with nothing in flight.
@@ -3076,11 +3076,11 @@ impl WriteView<'_> {
             due_reporter: self.database.options.due_reporter.clone(),
             writer_epoch,
             next: next(writer.acknowledged)?,
-            stream: self.database.state().stream,
-            budget: self.log_budget(),
+            stream: self.database.require_prefix()?.stream,
+            budget: self.log_budget()?,
             erasures_past_limit: self.database.kept_evidence.erasures_past_limit().clone(),
-            wal_schemas: Arc::clone(self.database.state().wal_schemas()),
-            wal_emitted: Arc::clone(self.database.state().wal_emitted()),
+            wal_schemas: Arc::clone(self.database.require_prefix()?.wal_schemas()),
+            wal_emitted: Arc::clone(self.database.require_prefix()?.wal_emitted()),
             runtime: Arc::clone(&self.database.options.monotonic),
         })
     }
@@ -3090,7 +3090,7 @@ impl Writes<'_> {
     /// Seats a writer that acknowledges exactly the head `serving` claimed and replayed. The first writer of a seat takes
     /// it from the same token as one that recovers. Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`.
     pub(in crate::pipeline) fn install_writer(&mut self, writer_epoch: AppendAuthority, serving: Serving) -> Result<()> {
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let head = Lsn(serving.head());
         let pipeline = self.database.write_view().new_pipeline()?;
         let (decided, next) = recovery::resume_position(state.stream, head, Version(pipeline.decided_through()))?;
@@ -3101,7 +3101,7 @@ impl Writes<'_> {
             pipeline,
             keeper_time: rtdb_log::KeeperTime::seated(&seat),
             idle_since: self.database.options.monotonic.now(),
-            hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, head),
+            hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, head)?,
             next,
             sequencer,
             acknowledged: head,
@@ -3134,7 +3134,7 @@ impl Writes<'_> {
         let current = self.database.refresh_receipts().await?;
         if self.database.write_view().is_deciding(namespace, key) { return Err(crate::speculation::pending_error()); }
         // Only a live key needs the point read. A failed refresh cannot certify even expiry.
-        let applied = self.database.applied_prefix();
+        let applied = self.database.applied_prefix()?;
         let found = self.database.write_view()
             .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await
             .map(|(receipt, _)| receipt);
@@ -3155,7 +3155,7 @@ impl Writes<'_> {
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await?;
-        let receipt = self.database.write_view().current_tx_status(key, scope).await.answer(&current)??;
+        let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)??;
         self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
     }
 
@@ -3182,7 +3182,7 @@ impl Writes<'_> {
 
     fn published_witnessed_lo(&self) -> Result<Option<Timestamp>> {
         if self.database.withheld_root().is_some() { return Ok(None); }
-        let Some(catalog) = self.database.state().delta_base() else {
+        let Some(catalog) = self.database.require_prefix()?.delta_base() else {
             return Ok(None);
         };
         let head_codec = self.database.options.head_extension;
@@ -3196,7 +3196,7 @@ impl Writes<'_> {
         epoch: AppendAuthority,
         horizon: Timestamp,
     ) -> Result<Option<ReceiptWitness>> {
-        if !self.database.state().transactions.head().meta.witnessed_lo().is_some_and(|lo| lo >= horizon) {
+        if !self.database.require_prefix()?.transactions.head().meta.witnessed_lo().is_some_and(|lo| lo >= horizon) {
             return Ok(None);
         }
         if self.published_witnessed_lo()?.is_some_and(|lo| lo >= horizon) {
@@ -3205,7 +3205,7 @@ impl Writes<'_> {
         let mut flush = self.database.settled_flush(epoch)?;
         while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
         let published_at = flush.publish_current_root(epoch).await?;
-        let at = self.database.state().stream.version(published_at)?;
+        let at = self.database.require_prefix()?.stream.version(published_at)?;
         if self.published_witnessed_lo()?.is_some_and(|lo| lo >= horizon) {
             Ok(Some(ReceiptWitness::Advanced(at)))
         } else {
@@ -3216,7 +3216,7 @@ impl Writes<'_> {
     async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<Version>> {
         self.database.refresh_for_write().await?;
         let epoch = self.database.settled_prefix()?.authority;
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let top = state.stream.version(state.head)?;
         if after > top || through <= top {
             return Ok(None);
@@ -3230,7 +3230,7 @@ impl Writes<'_> {
         if self.database.settled_prefix()?.authority.epoch != epoch.epoch {
             return Err(no_writer());
         }
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let top = state.stream.version(state.head)?;
         if after > top || through <= top {
             return Ok(None);
@@ -3255,7 +3255,7 @@ impl Writes<'_> {
         let mut flush = self.database.settled_flush(epoch)?;
         while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
         flush.publish_current_root(epoch).await?;
-        let committed_lo = self.database.state().transactions.head().meta.witnessed_lo();
+        let committed_lo = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
         Ok(committed_lo.is_some_and(|lo| lo > head_floor).then_some(at))
     }
 
@@ -3272,7 +3272,7 @@ impl Writes<'_> {
         if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? {
             return Ok(outcome);
         }
-        let head = self.database.state().transactions.head();
+        let head = self.database.require_prefix()?.transactions.head();
         let head_floor = head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time);
         let projection = self.database.db_log.project_idle_beacon(&sample)?;
         if projection.lower >= Timestamp(i64::MAX - 1) {
@@ -3299,7 +3299,7 @@ impl Writes<'_> {
         let mut flush = self.database.settled_flush(epoch)?;
         while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
         flush.publish_current_root(epoch).await?;
-        let committed_ok = self.database.state().transactions.head().meta.witnessed_lo().is_some_and(|lo| lo >= horizon);
+        let committed_ok = self.database.require_prefix()?.transactions.head().meta.witnessed_lo().is_some_and(|lo| lo >= horizon);
         let published_ok = self.published_witnessed_lo()?.is_some_and(|lo| lo >= horizon);
         if committed_ok && published_ok {
             Ok(ReceiptWitness::Advanced(at))
@@ -3312,7 +3312,7 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<()> {
         let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
-            self.database.state().transactions.head().meta.inherited_birth_admission()?
+            self.database.require_prefix()?.transactions.head().meta.inherited_birth_admission()?
         } else {
             None
         };
@@ -3367,7 +3367,7 @@ impl Writes<'_> {
             }
         }
         let at = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
-        let version = self.database.state().stream.version(at)?;
+        let version = self.database.require_prefix()?.stream.version(at)?;
         let section = rtdb_value::schema::Framed::encode(&pin)?;
         meta.fold_control(&section, version.0)?;
         let sections = rtdb_history::Entry::new(vec![section])?;
@@ -3393,7 +3393,7 @@ impl Writes<'_> {
     /// admitted schema differs from this build's write schema (Pass B §3.3, TB-25).
     pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
-        let Some(admission) = self.database.state().transactions.head().meta.admitted_schemas().admissions(&inventory)? else {
+        let Some(admission) = self.database.require_prefix()?.transactions.head().meta.admitted_schemas().admissions(&inventory)? else {
             return Ok(());
         };
         let sections = rtdb_history::Entry::new(vec![
@@ -3408,7 +3408,7 @@ impl Writes<'_> {
 
         if self.database.options.principal_revocations.is_none() { return Ok(()); }
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
-        let admission = self.database.state().transactions.head().meta.admitted_schemas()
+        let admission = self.database.require_prefix()?.transactions.head().meta.admitted_schemas()
             .lazy_admissions_for(&inventory, |family| family == PrincipalRevocationCheckpoint::NAME)?;
         if let Some(admission) = admission {
             self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;
@@ -3457,7 +3457,7 @@ impl Writes<'_> {
         Ok(Append {
             genesis: None,
             idle_time: None,
-            version: self.database.state().stream.version(at)?,
+            version: self.database.require_prefix()?.stream.version(at)?,
             at,
             admit_before: None,
             witness_ceiling: None,
@@ -3608,23 +3608,23 @@ impl WriteView<'_> {
     async fn recorded_original(
         &self, current: &CurrentReceipts, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
     ) -> Result<Option<Receipt>> {
-        let applied = self.database.applied_prefix();
+        let applied = self.database.applied_prefix()?;
         let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
         Recorded::at(applied, found).answer(current)
     }
 
     /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving
     /// writer reports a key it is still deciding as pending. What the lookup found, a miss included, waits for its evidence.
-    pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Recorded<Result<Receipt>> {
+    pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Recorded<Result<Receipt>>> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let applied = self.database.applied_prefix();
+        let applied = self.database.applied_prefix()?;
         let deciding = self.is_deciding(namespace, key);
         let found = self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(
             deciding, state, &namespace, (set, key),
             |state, namespace, (set, key)| state.tx_status(set, key, *namespace),
             || Err(crate::speculation::pending_error()),
         )).await.map(|(receipt, _)| receipt);
-        Recorded::at(applied, found)
+        Ok(Recorded::at(applied, found))
     }
 
     /// Whether this serving writer is still deciding the key, at any anchor. A lookup of the durable state cannot say.
@@ -3651,7 +3651,7 @@ impl WriteView<'_> {
     async fn project_with_labels(
         &self, receipt: Receipt, labels: Option<&LabelScope>,
     ) -> Result<rtdb_tx::ledger::ProjectedReceipt> {
-        let head = self.database.durable_transactions().head();
+        let head = self.database.durable_transactions()?.head();
         let buffers = &self.database.buffers;
         let memory = &self.database.options.memory;
         let Some(labels) = labels else {
@@ -3682,15 +3682,15 @@ impl WriteView<'_> {
         }
     }
 
-    pub(super) fn log_budget(&self) -> LogBudget {
-        let state = self.database.state();
-        LogBudget {
+    pub(super) fn log_budget(&self) -> Result<LogBudget> {
+        let state = self.database.require_prefix()?;
+        Ok(LogBudget {
             byte_limit: self.database.db_log.quota_bytes(),
             retained_bytes: state.retained_bytes(),
             crowded: self.database.log_crowded(),
             evidence_has_room: self.database.evidence_has_room(),
             erasures_past_limit: self.database.kept_evidence.erasures_past_limit().get(),
-        }
+        })
     }
 
     /// The bytes written and not yet in a flushed root: the live set, the frozen set a flush is uploading included,

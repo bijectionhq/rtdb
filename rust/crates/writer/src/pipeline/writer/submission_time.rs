@@ -65,11 +65,11 @@ impl FrontierEvent {
     pub(super) fn report(self, database: &WriterCore, tail: Option<(WriterEpoch, Lsn)>) {
         if !tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG) { return; }
         let Some(writer) = database.seat.phase.serving() else { return };
+        let Ok(state) = database.require_prefix() else { return };
         let epoch = writer.writer_epoch.epoch;
         let Some(sample) = self.sample(
-            epoch, database.state().stream, Version(writer.pipeline.decided_through()), writer.acknowledged, tail,
+            epoch, state.stream, Version(writer.pipeline.decided_through()), writer.acknowledged, tail,
         ) else { return };
-        let state = database.state();
         let storage = Materialization::sample(
             state.stream, sample.applied, state.cut.as_ref().map(|cut| Version(cut.through())),
             state.newest_root().map(|root| Lsn(root.root_publish.through.0)), state.floor,

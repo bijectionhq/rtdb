@@ -123,7 +123,7 @@ class NativeDecisions(ShellCase):
             ("certification compares the checkpoint with the cut and with the fold",
              "!consumed.admits(&checkpoint)", "false"),
             ("a writerless boundary compares its fence with the fold",
-             "!self.state().consumed().admits(&checkpoint)", "false"),
+             "!self.require_prefix()?.consumed().admits(&checkpoint)", "false"),
             ("an acknowledged packet gives a fold the chain a quorum signed over it",
              "{ below(&packet.stand) }", "{ None }"),
             ("an image that no packet names is refused", "Self::Unnamed => false,", "Self::Unnamed => true,"),

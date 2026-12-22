@@ -144,7 +144,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "a database without a recovered prefix refuses its head and is never answered as an empty one": "pub fn applied_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.require_prefix\\(\\)\\?;\\s*Ok\\(self\\.erasure\\(\\)\\.masked\\(self\\.durable_transactions\\(\\)\\.head\\(\\)\\)\\)\\s*\\}"
+        "a database without a recovered prefix refuses its head and is never answered as an empty one": "pub fn applied_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.erasure\\(\\)\\.masked\\(self\\.durable_transactions\\(\\)\\?\\.head\\(\\)\\)\\)\\s*\\}[\\s\\S]*?pub fn durable_transactions\\(&self\\) -> Result<&TransactState> \\{\\s*let replay = &self\\.require_prefix\\(\\)\\?\\.transactions;"
       }
     }
   ]

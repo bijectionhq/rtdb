@@ -14,9 +14,9 @@ use rtdb_value::error::Result;
 use super::WriterCore;
 
 impl WriterCore {
-    fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Vec<([u8; 16], u64)> {
+    fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Result<Vec<([u8; 16], u64)>> {
         let own = *self.options.database.as_bytes();
-        let head = self.state().transactions.head();
+        let head = self.require_prefix()?.transactions.head();
         let mut databases = std::collections::BTreeSet::new();
         for (database, _) in &ledgers.0 {
             if *database != own { databases.insert(*database); }
@@ -33,7 +33,7 @@ impl WriterCore {
                 erases.push((database, position));
             }
         }
-        erases
+        Ok(erases)
     }
 
     /// Confirms that the masks used by a recorded-cut census still belong to that cut, and that no unapplied
@@ -44,7 +44,7 @@ impl WriterCore {
         if ledgers.newest(*own.as_bytes()).is_some_and(|position| position > recorded) {
             return Ok(false);
         }
-        if !self.unapplied_lineage_masks(&ledgers).is_empty() {
+        if !self.unapplied_lineage_masks(&ledgers)?.is_empty() {
             return Ok(false);
         }
         self.erasure_work().refresh_ledgers_now().await?;
@@ -56,7 +56,7 @@ impl WriterCore {
     pub async fn pending_lineage_masks(&mut self) -> Result<bool> {
         self.erasure_work().refresh_ledgers_now().await?;
         let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
-        Ok(!self.unapplied_lineage_masks(&ledgers).is_empty())
+        Ok(!self.unapplied_lineage_masks(&ledgers)?.is_empty())
     }
 
     /// The single mask-advance path: records new ancestor erase masks as an ordered erase effect
@@ -67,7 +67,7 @@ impl WriterCore {
             return Ok(false);
         }
         let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
-        let erases = self.unapplied_lineage_masks(&ledgers);
+        let erases = self.unapplied_lineage_masks(&ledgers)?;
         if !erases.is_empty() {
             use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::{CensusSnapshot, TextEraseCorrections}};
             use rtdb_value::schema::{Framed, Schema};
@@ -80,7 +80,7 @@ impl WriterCore {
             let removals = self.masked_deadline_rows(&masks).await?;
             let fold = head.census_for_lineage_masks(census_moment, &masks)?;
             let next = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
-            let version = self.state().stream.version(next)?;
+            let version = self.require_prefix()?.stream.version(next)?;
             let admitted = head.meta.admitted_schemas().schemas()
                 .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
             let mut sections = Vec::new();

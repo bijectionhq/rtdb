@@ -127,7 +127,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_original_receipt_birth_mutants(self):
         for law, original, mutant in (
             ("only a confirmed fresh round opens the receipt directory",
-             "let (position, current) = reader.seat_lifecycle().confirm_fresh_read().await?;", "let position = reader.state().head;"),
+             "let (position, current) = reader.seat_lifecycle().confirm_fresh_read().await?;", "let position = reader.require_prefix()?.head;"),
             ("only complete absence releases a rebound key and unreadability preserves prior use unknown",
              "Ok(OriginalReceipt::Absent) => Err", "Ok(OriginalReceipt::Absent) | Err(_) => Err"),
             ("the original namespace and anchor are read only at or above the recorded first claim",
@@ -2209,14 +2209,14 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "drop-deadline", "an unbound end seals via SealPlan::for_drop",
             ("let plan = SealPlan::for_drop(\n"
-             "                &standing_set,\n"
-             "                dropped_set,\n"
-             "                SealOp::Drop {\n"
-             "                    expected_version: view.version,"), (("let plan = SealPlan::unbracketed(\n"
-                       "                &standing_set,\n"
-                       "                dropped_set,\n"
-                       "                SealOp::Drop {\n"
-                       "                    expected_version: view.version,"),),
+             "            &standing_set,\n"
+             "            dropped_set,\n"
+             "            SealOp::Drop {\n"
+             "                expected_version: view.version,"), (("let plan = SealPlan::unbracketed(\n"
+                       "            &standing_set,\n"
+                       "            dropped_set,\n"
+                       "            SealOp::Drop {\n"
+                       "                expected_version: view.version,"),),
         )
 
     def test_drop_record_cannot_replace_the_first_deadline(self):
@@ -3193,16 +3193,16 @@ class ControlPlaneShellTests(ShellCase):
     def test_an_unseated_fork_uses_its_lsn_for_evidence_and_version_for_admission(self):
         for shell, law, original, mutant in (
             ("inherited-restore", "a forked head with no birth evidence refuses rather than reporting no birth",
-             "let at = next(root_lsn)?;", "let at = next(self.database.state().stream.own_lsn(Version(root_lsn.0))?)?;"),
+             "let at = next(root_lsn)?;", "let at = next(self.database.require_prefix()?.stream.own_lsn(Version(root_lsn.0))?)?;"),
             ("inherited-restore", "rewind uses inherited proof only at the floor and exact above it",
              "self.birth_version().await?.is_some_and(|inherited| target <= inherited)",
              "head.meta.birth_edge().is_some_and(|edge| target <= edge.through)"),
             ("restore-scales", "unseated fork restore admits versions through the folded inherited frontier",
-             "let frontier = if let Some(inherited) = self.unwoken_version() {", "let frontier = if let Some(inherited) = None {"),
+             "let frontier = if let Some(inherited) = self.unwoken_version()? {", "let frontier = if let Some(inherited) = None {"),
             ("restore-scales", "the unseated fork is recognized by its root LSN and exposes the inherited version",
-             "if state.head != Lsn(root_lsn.0) { return None; }", "if state.stream.version(state.head).ok() != Some(Version(root_lsn.0)) { return None; }"),
+             "Some(root_lsn) if state.head == Lsn(root_lsn.0) =>", "Some(root_lsn) if state.stream.version(state.head).ok() == Some(Version(root_lsn.0)) =>"),
             ("restore-scales", "the unseated fork's no-op comparison uses the logical head",
-             ".is_ok_and(|head| version >= head)", ".is_ok_and(|_| version.0 >= self.database.state().head.0)"),
+             ".is_ok_and(|head| version >= head)", ".is_ok_and(|_| version.0 >= state.head.0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -3713,7 +3713,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_terminal_restore_marker_agrees_with_heads(self):
         for law, original, replacement in (
             ("the writer resolves cut time through the surviving Home history",
-             "surviving_data_time(self.database.state().transactions.head(), &self.database.buffers, version).await",
+             "surviving_data_time(self.database.require_prefix()?.transactions.head(), &self.database.buffers, version).await",
              "Ok(None)"),
             ("a restore marker supplies its cap time before any older data batch",
              "partition_point(|link| link.marker > version)", "partition_point(|link| link.marker >= version)"),
@@ -3898,8 +3898,8 @@ class ControlPlaneShellTests(ShellCase):
              "log.observed_frame(observed, at).await?\n            .into_option_or_loss()?",
              "log.observed_frame(observed, at).await?.into_option()"),
             ("a forked head with no birth evidence refuses rather than reporting no birth",
-             "if at > self.database.state().head {\n            return Err(birth_evidence_missing());\n        }",
-             "if at > self.database.state().head {\n            return Ok(None);\n        }"),
+             "if at > self.database.require_prefix()?.head {\n            return Err(birth_evidence_missing());\n        }",
+             "if at > self.database.require_prefix()?.head {\n            return Ok(None);\n        }"),
             ("disposal never drops a forked genesis without a durable birth copy",
              "self.require_durable_birth(log, segment).await?;", ""),
             ("disposal never drops a forked genesis without a durable birth copy",

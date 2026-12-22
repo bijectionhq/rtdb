@@ -124,11 +124,11 @@ impl SeatLifecycle<'_> {
             self.database.flush_writer().cover_before_park(writer_epoch).await?;
             self.drop_rolled_for_park(writer_epoch).await?;
             self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
-            let end = self.database.state().head;
+            let end = self.database.require_prefix()?.head;
             // The register's own refusal would come once the head is Cold, where every later wake would meet it again.
             let admission = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
                 .admit_park(self.database.options.database, writer_epoch, end.0).await?;
-            let through = self.database.state().stream.version(end)?;
+            let through = self.database.require_prefix()?.stream.version(end)?;
             let chain = self.database.flush_read().chain_at(through).await?;
             let last_masking = self.database.flush_read().last_masking().await?.min(end);
             let history_floor = super::flush::history_floor_in_force(&seat.log).await?;
@@ -175,7 +175,7 @@ impl SeatLifecycle<'_> {
                 return Err(tail_moving());
             }
             let segment = seat.segment();
-            if !self.database.state().consumed().admits_end(segment.id, segment.genesis.base, end, &recovered) {
+            if !self.database.require_prefix()?.consumed().admits_end(segment.id, segment.genesis.base, end, &recovered) {
                 return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The park's fence names another history than its image holds"));
             }
             Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded, admission })

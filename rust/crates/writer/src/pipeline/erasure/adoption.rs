@@ -79,7 +79,7 @@ impl ErasureView<'_> {
             let options = &self.database.options;
             let database = DatabaseId::from_uuid(options.database);
             let store = options.domain_objects.as_ref();
-            let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
+            let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
             let mut retired_through = None;

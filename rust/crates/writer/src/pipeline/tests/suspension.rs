@@ -173,13 +173,13 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     use crate::{ReadTo, SegmentReading};
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
-    let drop_limit = writer.drop_limit();
+    let drop_limit = writer.drop_limit().unwrap();
     assert!(drop_limit.0 < fence);
     assert!(
         matches!(writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), Some(SegmentReading::Erasure { from, .. }) if from == fence),
         "pre-fence puts do not enter the suspension scan, and the claim's boundary cut commits nothing",
     );
-    assert_eq!(writer.drop_limit(), drop_limit, "the empty suspension scan leaves the ordinary drop limit in force");
+    assert_eq!(writer.drop_limit().unwrap(), drop_limit, "the empty suspension scan leaves the ordinary drop limit in force");
     let subject = || vec![EntityId::Binary(adapter_key(b"subject"))];
     let refused = writer.apply_transaction(&request(9, RowEffect::Erase {
         table: adapter_table().table_ref(), ids: subject(), permit_digest: None,
@@ -204,7 +204,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     assert_eq!(from, fence);
     assert!(end >= erased.basis.position());
     writer.seat_lifecycle().release_segments(end);
-    assert_eq!(writer.drop_limit().0, end, "segments ending at or below the read head may drop");
+    assert_eq!(writer.drop_limit().unwrap().0, end, "segments ending at or below the read head may drop");
     assert_eq!(writer.write_view().read_suspended(ReadTo::Rolled, None).await.unwrap(), None, "no rolled segment is unread");
 
     drop(writer);
@@ -237,7 +237,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
         }),
     ).await;
     assert_eq!(deciding.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), None, "nothing is read while the suspension is being decided");
-    assert_eq!(deciding.drop_limit().0, u64::MAX, "and nothing holds a drop");
+    assert_eq!(deciding.drop_limit().unwrap().0, u64::MAX, "and nothing holds a drop");
 }
 
 #[tokio::test]

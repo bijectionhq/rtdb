@@ -28,7 +28,7 @@ impl AcknowledgedEnd {
     /// this is the state's own cut and not the version of the last frame.
     pub(in crate::pipeline) fn of(database: &crate::pipeline::WriterCore) -> rtdb_value::error::Result<Self> {
         database.require_prefix()?;
-        Ok(Self { version: database.durable_transactions().cut().basis.position() })
+        Ok(Self { version: database.durable_transactions()?.cut().basis.position() })
     }
 }
 

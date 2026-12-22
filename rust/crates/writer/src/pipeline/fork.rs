@@ -294,13 +294,13 @@ impl Forks<'_> {
         let writer_epoch = self.database.authority()?;
         if at.is_none() {
             while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
-            if !self.database.state().transactions.head().live().last_writes().is_empty() {
+            if !self.database.require_prefix()?.transactions.head().live().last_writes().is_empty() {
                 return Err(Anomaly::from_code(crate::errors::RETAINED_ROOT, "Rows remain unflushed at the head"));
             }
             // A definition or control record since the newest root is in no root until one is cut through it.
             self.database.flush_writer().publish_catalog(writer_epoch).await?;
         }
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let (through, root) = state.root_history.newest_covered(at.map(|lsn| lsn.0)).ok_or_else(basis_retired)?;
         let registered = self.registered_root(RootLsn(through), root).await?;
         let publish = match state.newest_root().map(|entry| &entry.root_publish) {
@@ -322,7 +322,7 @@ impl Forks<'_> {
         let mut flush = self.database.flush_writer();
         let at = flush.publish_current_root(writer_epoch).await?;
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let publish = state.newest_root().filter(|record| record.at == at)
             .map(|record| record.root_publish.clone())
             .filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)))
@@ -343,14 +343,14 @@ impl Forks<'_> {
         Box::pin(async move {
             let (registered, cap) = self.local_fork_point(time).await?;
             let (at, root) = registered.identity();
-            let meta = &self.database.state().transactions.head().meta;
+            let meta = &self.database.require_prefix()?.transactions.head().meta;
             Ok(PinnedRoot { at: at.0, root, cap, depth: meta.fork_depth().saturating_add(1), window: meta.readable_window() })
         }).await
     }
 
     pub(super) async fn local_fork_point(&mut self, time: Timestamp) -> Result<(RegisteredRetainedRoot, Option<Timestamp>)> {
         self.database.refresh().await?;
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let frontier = state.stream.version(state.head)?;
         let (root, _) = self.local_retained_root_covering(frontier).await?;
         let ForkSelection { cap, .. } = self.fork_cut(root.clone(), ForkFrom::AsOf(time), Some(frontier)).await?;
@@ -363,7 +363,7 @@ impl Forks<'_> {
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
             let writer_epoch = self.database.settled_prefix()?.authority;
-            match self.database.state().transactions.head().settlement().await? {
+            match self.database.require_prefix()?.transactions.head().settlement().await? {
                 Settlement::Free => Ok(false),
                 Settlement::Waiting => Ok(true),
                 Settlement::Settled(settled) => {
@@ -383,14 +383,14 @@ impl Forks<'_> {
             if records.disposal_admitted(child.uuid()).await? {
                 return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
-            if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(&child.0) {
+            if let Some(pin) = self.database.require_prefix()?.transactions.head().meta.fork_pin(&child.0) {
                 if pin.at != RootLsn(at) {
                     return Err(fork_conflict());
                 }
                 let (at, root) = self.registered_root(pin.at, pin.root).await?.identity();
                 return Ok((at.0, root));
             }
-            let (through, root) = match self.database.state().root_history.newest_covered(Some(at)) {
+            let (through, root) = match self.database.require_prefix()?.root_history.newest_covered(Some(at)) {
                 Some((through, root)) if through == at => (through, root),
                 _ => return Err(basis_retired()),
             };
@@ -403,7 +403,7 @@ impl Forks<'_> {
             let (root_lsn, digest) = registered.identity();
             let pinned = rtdb_history::lineage::ForkPinned::new(child, root_lsn, digest);
             let section = rtdb_value::schema::Framed::encode(&pinned)?;
-            let meta = &self.database.state().transactions.head().meta;
+            let meta = &self.database.require_prefix()?.transactions.head().meta;
             meta.fold_control(&section, meta.head().basis.position())?;
             rtdb_lineage::lineage::open_edge(
                 self.database.store.as_ref(), registered.database(), child.uuid(), self.database.options.wall.now().as_micros(), Some((through, root)),
@@ -427,7 +427,7 @@ impl Forks<'_> {
         for (child, edge) in &edges {
             if edge.owner != EdgeOwner::LogPin { continue; }
             let Ok(child) = Uuid::parse_str(child) else { continue };
-            if self.database.state().transactions.head().meta.fork_pin(child.as_bytes()).is_some()
+            if self.database.require_prefix()?.transactions.head().meta.fork_pin(child.as_bytes()).is_some()
                 || rtdb_lineage::lineage::exists(store, child).await?
                 || rtdb_lineage::lineage_secrets::has_birth(store, child).await?
             {
@@ -442,7 +442,7 @@ impl Forks<'_> {
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
     /// A disposed child's tombstone is its disposal's to remove: that repeats until the tombstone is gone.
     pub(super) async fn release_forks(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let children: Vec<Uuid> = self.database.state().transactions.head().meta.fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
+        let children: Vec<Uuid> = self.database.require_prefix()?.transactions.head().meta.fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
         let mut released = false;
         for child in children {
             let store = self.database.store.as_ref();
@@ -469,13 +469,13 @@ impl<'a> ForkHistory<'a> {
     /// history floor: a fork earlier than it would claim history its files no longer hold.
     /// Reads the folded head and its batch times, with no flush and no hold.
     pub async fn restorable_range(&self) -> Result<RestorableRange> {
-        let head = self.database.state().transactions.head().clone();
+        let head = self.database.require_prefix()?.transactions.head().clone();
         Ok(rtdb_fold_persisted::persisted::history::restorable_range(&head, head.catalog().fold().read_floor()))
     }
 
     /// The floor a keeper witness permits a parked collector to publish.
     pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {
-        let head = self.database.state().transactions.head();
+        let head = self.database.require_prefix()?.transactions.head();
         self.project_floor(head.cut().system_time, head.meta.readable_window(), witnessed).await
     }
 
@@ -483,19 +483,19 @@ impl<'a> ForkHistory<'a> {
         &self, through: Timestamp, window: Duration, witnessed: Option<Timestamp>,
     ) -> Result<RestorableFloor> {
         let after = self.database.reaction_history_after().await?;
-        let snapshot = self.retention_snapshot();
+        let snapshot = self.retention_snapshot()?;
         let lane = snapshot.lane(after).await?;
         snapshot.project(through, window, witnessed, lane).await
     }
 
-    pub(super) fn retention_snapshot(&self) -> RetentionSnapshot {
-        let state = self.database.state();
-        RetentionSnapshot {
+    pub(super) fn retention_snapshot(&self) -> Result<RetentionSnapshot> {
+        let state = self.database.require_prefix()?;
+        Ok(RetentionSnapshot {
             head: state.transactions.head().clone(),
             buffers: Arc::clone(&self.database.buffers),
             stream: state.stream,
             end: state.head,
-        }
+        })
     }
 }
 
@@ -513,7 +513,7 @@ impl RetentionSnapshot {
     /// Later batches extend the same time index. Holds and restore links can
     /// change the selected version even when the frozen catalog is unchanged.
     pub(super) fn still_applies(&self, database: &WriterCore) -> bool {
-        let state = database.state();
+        let Ok(state) = database.require_prefix() else { return false };
         let current = &state.transactions.head().meta;
         let prior = &self.head.meta;
         state.stream == self.stream && state.head >= self.end
@@ -609,12 +609,12 @@ impl Forks<'_> {
             let valid_time = from.valid_time();
             let from = match (from, rolled) {
                 (ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)) => {
-                    ForkFrom::Position(self.database.state().stream.version(end)?.0)
+                    ForkFrom::Position(self.database.require_prefix()?.stream.version(end)?.0)
                 }
                 (from, _) => from,
             };
-            let depth = child_depth(&self.database.state().transactions.head().meta)?;
-            let state = self.database.state();
+            let depth = child_depth(&self.database.require_prefix()?.transactions.head().meta)?;
+            let state = self.database.require_prefix()?;
             let frontier = state.stream.version(state.head)?;
             let reaching = state.newest_root().map(|record| &record.root_publish)
                 .filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)));
@@ -623,7 +623,7 @@ impl Forks<'_> {
                 None => self.local_retained_root_covering(frontier).await?.0,
             };
             let (at, root) = registered.identity();
-            let parent_witnessed = self.database.state().transactions.head().meta.witnessed_lo();
+            let parent_witnessed = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
             let PinnedFork { owner, parent, owed, selection: ForkSelection { cap, exact, window, .. } } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let witnessed = self.database.keeper_time().await?;
             let birth_time = witnessed.upper();

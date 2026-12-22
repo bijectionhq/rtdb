@@ -27,7 +27,7 @@ impl WriterCore {
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         self.refresh().await?;
         let writer_epoch = self.authority()?;
-        let head = self.state().transactions.head().clone();
+        let head = self.require_prefix()?.transactions.head().clone();
         if requested > head.cut().basis.position() {
             return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
         }
@@ -56,18 +56,18 @@ impl WriterCore {
     /// Whether the last raise this head folded is not yet in force: the head annex's floor, or the newest root's
     /// `writer_history_floor`, still lies below the first batch at the raised time.
     pub(super) async fn floor_raise_pending(&self) -> Result<bool> {
-        let head = self.state().transactions.head().clone();
+        let head = self.require_prefix()?.transactions.head().clone();
         let Some(raised) = head.meta.raised_floor() else { return Ok(false) };
         let expected = first_surviving_version_at_or_after(&head, &self.buffers, raised.time).await?
             .unwrap_or(head.cut().basis.version()).0;
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
-        let recorded = self.state().newest_root().map(|root| root.root_publish.writer_history_floor);
+        let recorded = self.require_prefix()?.newest_root().map(|root| root.root_publish.writer_history_floor);
         Ok(in_force < expected || recorded.is_none_or(|recorded| recorded < expected))
     }
 
     /// Reads the lane hold from the keeper deadline root, including the parked reader's registered head.
     pub(super) async fn reaction_history_after(&self) -> Result<Option<Version>> {
-        if self.options.row_deadline_store.is_none() || self.state().transactions.head().meta.placed() {
+        if self.options.row_deadline_store.is_none() || self.require_prefix()?.transactions.head().meta.placed() {
             return Ok(None);
         }
         let log = self.db_log.seat().map(|seat| &seat.log).or_else(|| self.seat.fresh.as_ref().map(|fresh| fresh.log()));
@@ -84,7 +84,7 @@ impl WriterCore {
         use rtdb_log::deadline::RowDeadlineRoots;
         use rtdb_store::register::{Db, Pool};
 
-        let head = self.state().transactions.head();
+        let head = self.require_prefix()?.transactions.head();
         if head.meta.placed() { return Ok(None); }
         let Some(objects) = &self.options.row_deadline_store else { return Ok(None); };
         let Some(slots) = log.retained_deadline_slots(observed).await.map_err(rtdb_log::log_error)? else { return Ok(None); };

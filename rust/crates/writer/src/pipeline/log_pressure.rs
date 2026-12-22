@@ -195,7 +195,7 @@ impl super::WriterCore {
         let stand = self.db_log.seat()?.stand();
         Some(ReliefMark {
             step, segment: stand.segment.genesis.base, floor: stand.floor(),
-            root: self.state().newest_root().map(|root| root.at),
+            root: self.require_prefix().ok()?.newest_root().map(|root| root.at),
         })
     }
 

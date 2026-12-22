@@ -76,7 +76,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "append-witness", "recovery settles only the replayed interval and rechecks authority",
-            "seat.witnessed.settle_recovered(&confirmed, self.database.state().witnessed);", ("",),
+            "seat.witnessed.settle_recovered(&confirmed, self.database.require_prefix()?.witnessed);", ("",),
         )
         law = "only observation publishes the completed batch to the seat witness"
         for original, replacement in (
@@ -1383,7 +1383,7 @@ class LogShellTests(ShellCase):
         law = "a head fork that rolls uses the rolled end in application coordinates"
         for original, mutant in (
             ("ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)", "ForkFrom::Head, Some(end)"),
-            ("ForkFrom::Position(self.database.state().stream.version(end)?.0)", "ForkFrom::Head"),
+            ("ForkFrom::Position(self.database.require_prefix()?.stream.version(end)?.0)", "ForkFrom::Head"),
             ("let valid_time = from.valid_time();\n            let from = match", "let valid_time = None;\n            let from = match"),
         ):
             self.check_rejected_replacements("seat-roll", law, original, (mutant,))

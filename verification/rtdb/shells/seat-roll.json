@@ -89,7 +89,7 @@
         "rust/crates/writer/src/pipeline/fresh.rs"
       ],
       "require": {
-        "confirming a different hot cut waits for the roll to settle": "let owns = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if seat\\.writer\\.owns_segment\\(\\*segment\\) => true,\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) => seat\\.writer\\.settled\\(\\)\\.await\\.owns_segment\\(\\*segment\\),\\s*_ => false,\\s*\\};\\s*match confirm_step::confirm\\(Some\\(owns\\), owns\\.then\\(\\|\\| self\\.database\\.state\\(\\)\\.head\\.0\\), round_of\\(cut\\)\\)"
+        "confirming a different hot cut waits for the roll to settle": "let owns = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if seat\\.writer\\.owns_segment\\(\\*segment\\) => true,\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) => seat\\.writer\\.settled\\(\\)\\.await\\.owns_segment\\(\\*segment\\),\\s*_ => false,\\s*\\};\\s*let applied = if owns \\{ Some\\(self\\.database\\.require_prefix\\(\\)\\?\\.head\\.0\\) \\} else \\{ None \\};\\s*match confirm_step::confirm\\(Some\\(owns\\), applied, round_of\\(cut\\)\\)"
       }
     },
     {
@@ -121,7 +121,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Resumed\\(_\\)\\s*\\|\\s*super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(rtdb_log::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let valid_time = from\\.valid_time\\(\\);\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head \\| ForkFrom::Bitemporal \\{ system_time: None, position: None, \\.\\. \\}, Some\\(end\\)\\) => \\{\\s*ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.stream\\.version\\(end\\)\\?\\.0\\)\\s*\\}\\s*\\(from, _\\) => from,"
+        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Resumed\\(_\\)\\s*\\|\\s*super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(rtdb_log::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let valid_time = from\\.valid_time\\(\\);\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head \\| ForkFrom::Bitemporal \\{ system_time: None, position: None, \\.\\. \\}, Some\\(end\\)\\) => \\{\\s*ForkFrom::Position\\(self\\.database\\.require_prefix\\(\\)\\?\\.stream\\.version\\(end\\)\\?\\.0\\)\\s*\\}\\s*\\(from, _\\) => from,"
       }
     },
     {

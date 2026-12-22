@@ -50,7 +50,7 @@ impl Forks<'_> {
                 (after, Some(enrollment), Some(pin), pin.account)
             }
         };
-        let head = self.database.state().capture_basis(self.database.applied_head()?)?;
+        let head = self.database.require_prefix()?.capture_basis(self.database.applied_head()?)?;
         let newest = head.ordering_position().max(head.cut().basis.position());
         if original_at.is_some() && after.0 > newest {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -129,7 +129,7 @@ impl Forks<'_> {
             if time < range.from || (after.is_none() && time > range.through) {
                 return Err(basis_retired());
             }
-            let head = self.database.state().transactions.head();
+            let head = self.database.require_prefix()?.transactions.head();
             let cut = match after {
                 Some(position) => position,
                 None => retention_version_at(head, &self.database.buffers, time).await?.0,
@@ -138,7 +138,7 @@ impl Forks<'_> {
             let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
             if cut < floor.position { return Err(basis_retired()); }
             // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
-            let meta = &self.database.state().transactions.head().meta;
+            let meta = &self.database.require_prefix()?.transactions.head().meta;
             if meta.pin_closed(name, None) {
                 return Err(rtdb_history::history_pin::closed_refusal(name));
             }
@@ -197,7 +197,7 @@ impl Forks<'_> {
     /// before the refusal folded, so the key applied after all and its answer is unknown to the caller.
     pub async fn refuse_pin_request(&mut self, transaction_key: &[u8]) -> Result<bool> {
         Box::pin(async move {
-            let meta = self.database.state().transactions.head().meta.clone();
+            let meta = self.database.require_prefix()?.transactions.head().meta.clone();
             if !meta.arms_pins(transaction_key) {
                 return Ok(true);
             }
@@ -207,7 +207,7 @@ impl Forks<'_> {
                 request: rtdb_history::history_pin::settling_key(transaction_key),
             })?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-            Ok(!placed || self.database.state().transactions.head().meta.pin_request_refused(transaction_key, None))
+            Ok(!placed || self.database.require_prefix()?.transactions.head().meta.pin_request_refused(transaction_key, None))
         }).await
     }
 
@@ -261,7 +261,7 @@ impl ForkHistory<'_> {
     /// The system time of this database's batch at `basis`; refuses `basis-retired` for a basis of another
     /// database id or past the head.
     pub async fn basis_time(&self, basis: Basis) -> Result<Timestamp> {
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let head = state.capture_basis(state.transactions.head().clone())?;
         let newest = head.ordering_position().max(head.cut().basis.position());
         if basis.database_id() != self.database.database_id() || basis.position() > newest {

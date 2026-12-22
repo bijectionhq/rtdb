@@ -275,10 +275,10 @@ impl Authority {
         self.hold_gate = writer.hold_gate.clone();
         self.restore = view.database.applied_head()?.meta.restores().last().map_or(0, |mark| mark.at);
         self.next = next(writer.acknowledged)?;
-        self.stream = view.database.state().stream;
-        self.budget = view.log_budget();
-        self.wal_schemas = Arc::clone(view.database.state().wal_schemas());
-        self.wal_emitted = Arc::clone(view.database.state().wal_emitted());
+        self.stream = view.database.require_prefix()?.stream;
+        self.budget = view.log_budget()?;
+        self.wal_schemas = Arc::clone(view.database.require_prefix()?.wal_schemas());
+        self.wal_emitted = Arc::clone(view.database.require_prefix()?.wal_emitted());
         if self.owner_reactions.is_none() {
             self.reaction_head = Some(view.database.applied_head()?);
         }
@@ -886,7 +886,7 @@ impl Writes<'_> {
         if self.database.seat.phase.prefix().is_none() {
             Box::pin(self.database.catch_up(through)).await?;
         }
-        let stream = self.database.state().stream;
+        let stream = self.database.require_prefix()?.stream;
         let mut anchors = Vec::new();
         for Frame { write, .. } in &frames {
             anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.safe_lower().as_micros()))));
@@ -1019,7 +1019,7 @@ impl Writes<'_> {
             .ok_or_else(|| order_error("The acknowledged group's due pack evidence was not kept"))?;
         let confirmed = kept.confirmed(still_owned(self.database)?).ok_or_else(no_writer)?;
         let acknowledging = now();
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let publication = if reload {
             Publication::Reload(self.database.write_view().new_pipeline()?)
         } else if receipts.len() == group_size && witnessed_only {
@@ -1056,7 +1056,7 @@ impl Writes<'_> {
     fn acknowledge_publication(
         &mut self, confirmed: publish_order::Confirmed, group: &acknowledged::Settled, publication: Publication,
     ) -> Result<Published> {
-        let stream = self.database.state().stream;
+        let stream = self.database.require_prefix()?.stream;
         let runtime = self.database.options.monotonic.as_ref();
         // The seat's `Ack` step: the epoch is the one the occupant's credential names (`Phase::serving_epoch`).
         let serving = self.database.seat.phase.serving_epoch();

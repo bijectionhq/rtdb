@@ -128,7 +128,7 @@ impl super::WriterCore {
             drain.rebuild = Some(rebuild);
             self.seat.fence_open = FenceOpen::Pending;
         }
-        Ok(self.state().head)
+        Ok(self.require_prefix()?.head)
     }
 
     pub(super) async fn resume_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {
@@ -145,8 +145,8 @@ impl super::WriterCore {
         Ok(())
     }
 
-    pub(super) fn start_fence_open(&mut self) {
-        let head = &self.durable_transactions().head().meta;
+    pub(super) fn start_fence_open(&mut self) -> Result<()> {
+        let head = &self.durable_transactions()?.head().meta;
         self.seat.fence_open = if head.fence_floors().ledgers().all(|(_, _, tag)| tag.is_none()) {
             FenceOpen::Enrolled(head.fence_incarnation())
         } else if self.options.fence_registers.is_none() {
@@ -154,11 +154,12 @@ impl super::WriterCore {
         } else {
             FenceOpen::Pending
         };
+        Ok(())
     }
 
     fn fence_enrollment_basis(&self) -> Option<EnrollmentBasis> {
         let open = NonZeroU64::new(self.authority().ok()?.epoch.0)?;
-        let meta = &self.durable_transactions().head().meta;
+        let meta = &self.durable_transactions().ok()?.head().meta;
         let incarnation = meta.fence_incarnation();
         if self.seat.phase.parking() || self.fences_enrolled(incarnation) || self.options.fence_registers.is_none()
             || self.seat.fence_drains.values().any(|drain| drain.rebuild.is_some())
@@ -206,7 +207,7 @@ impl super::WriterCore {
             return Ok(());
         }
         let authority = self.authority()?;
-        let head = &self.durable_transactions().head().meta;
+        let head = &self.durable_transactions()?.head().meta;
         record.fold(head.fence_floors(), observed.basis.incarnation)?;
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         if let Some(admission) = head.admitted_schemas().lazy_admissions_for(&inventory, |family| family == FencesEnrolled::NAME)? {

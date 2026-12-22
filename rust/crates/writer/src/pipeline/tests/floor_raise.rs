@@ -76,7 +76,7 @@ async fn policy_retention_reprojects_a_pin_admitted_after_the_search_while_write
         assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), prior);
     }).await.unwrap();
     let reader = cell.reader(DATABASE).await;
-    assert!(reader.history_floor() <= first.system_time);
+    assert!(reader.history_floor().unwrap() <= first.system_time);
     assert_eq!(reader.head().meta.pin("held").unwrap().time, first.system_time);
 }
 
@@ -275,7 +275,7 @@ async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next
     assert_eq!((raised.requested, raised.raised_to, raised.clamp), (at.basis.position(), at.basis.position(), None));
     assert!((below.basis.position() + 1..=at.basis.position()).contains(&raised.floor.position),
         "the restorable floor rose to the raised batch");
-    assert_eq!(writer.history_floor(), at.system_time, "the catalog's read floor moved in the same act");
+    assert_eq!(writer.history_floor().unwrap(), at.system_time, "the catalog's read floor moved in the same act");
     assert!(refused_below_the_floor(&writer, below), "a read below the floor is refused CutRetired");
     rtdb_fold_persisted::read::read(&writer.head(), None, cut(at)).unwrap();
     let observed = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap();
@@ -284,7 +284,7 @@ async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next
         "the root the raise published records it");
 
     let follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.history_floor(), at.system_time, "replay folds the same floor");
+    assert_eq!(follower.history_floor().unwrap(), at.system_time, "replay folds the same floor");
     assert_eq!(follower.head().meta.raised_floor(), writer.head().meta.raised_floor());
     assert!(refused_below_the_floor(&follower, below));
     for seat in [&writer, &follower] {
@@ -296,7 +296,7 @@ async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next
     assert!(unopened.seat_status().floor_register().is_none(), "a database opened at no head has no floor to admit under");
     drop(writer);
     let next = cell.writer(DATABASE, 2).await;
-    assert_eq!(next.history_floor(), at.system_time, "the next writer opens from the root at the raised floor");
+    assert_eq!(next.history_floor().unwrap(), at.system_time, "the next writer opens from the root at the raised floor");
     assert!(refused_below_the_floor(&next, below));
 }
 
@@ -314,12 +314,12 @@ async fn a_raise_is_monotone_and_a_raise_at_or_below_the_floor_logs_nothing() {
         assert_eq!(again.floor, raised.floor, "the floor never falls");
     }
     assert_eq!(cell.committed(DATABASE).await, committed, "a raise at or below the floor appends nothing");
-    assert_eq!(writer.history_floor(), receipts[2].system_time);
+    assert_eq!(writer.history_floor().unwrap(), receipts[2].system_time);
     assert!(refused_below_the_floor(&writer, &receipts[1]));
 
     let higher = writer.raise_floor(receipts[3].basis.position()).await.unwrap();
     assert!(higher.floor.position > raised.floor.position);
-    assert_eq!(writer.history_floor(), receipts[3].system_time);
+    assert_eq!(writer.history_floor().unwrap(), receipts[3].system_time);
     let past_head = writer.head().cut().basis.position() + 1;
     assert_eq!(writer.raise_floor(past_head).await.unwrap_err().code.name, "rtdb.multi/floor-past-head");
 }

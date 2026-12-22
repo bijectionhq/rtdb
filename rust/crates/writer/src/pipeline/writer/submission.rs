@@ -3860,7 +3860,7 @@ mod tests {
         };
         database.writes().publish_staged(auth, accepted).await.unwrap();
 
-        let durable_cut = database.durable_transactions().cut();
+        let durable_cut = database.durable_transactions().unwrap().cut();
         assert!(durable_cut.basis.position() > fresh_work.prefetched.as_ref().unwrap().durable.cut().basis.position());
 
         let mut batch = vec![fresh_work, retry_work];

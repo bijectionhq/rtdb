@@ -94,19 +94,19 @@ impl WriterCore {
     }
 
     /// This member's strict ancestors from its birth record: the only issuers whose fence instances gate it (H.19 G2).
-    pub fn family_ancestors(&self) -> Vec<Uuid> {
-        self.durable_transactions().head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()
+    pub fn family_ancestors(&self) -> Result<Vec<Uuid>> {
+        Ok(self.durable_transactions()?.head().meta.ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect())
     }
 
     /// The gate of one of this member's streams, gated by its strict ancestors (H.19 G2, G8).
-    pub fn family_hold_gate(&self, stream: Uuid, epoch: u64, head: Lsn) -> Option<Arc<HoldGate>> {
-        let ancestors = self.family_ancestors();
-        descendant_hold_gate(
+    pub fn family_hold_gate(&self, stream: Uuid, epoch: u64, head: Lsn) -> Result<Option<Arc<HoldGate>>> {
+        let ancestors = self.family_ancestors()?;
+        Ok(descendant_hold_gate(
             Arc::clone(&self.store), self.options.domain.clone(), self.options.masking_marks.clone(),
             self.options.erase_ledger_bytes, self.family_lineage(), self.options.database, ancestors, stream, epoch, head,
             self.options.hold_lease, self.monotonic(),
-        )
+        ))
     }
 
     pub fn seated_hold_gate(&self) -> Option<Arc<HoldGate>> {
@@ -173,7 +173,7 @@ impl WriterCore {
             // H.19 G4: the same choice the stopped writer made, from the log. Its hold erase committed when it left the entry
             // it owes: the hold becomes the publication of that mark in one CAS, which `finish_owed_erasure` then drives (or
             // releases, its mark already published). Otherwise the instance is removed.
-            if let Some(position) = self.state().transactions.owed_notice().map(|owed| owed.at().0) {
+            if let Some(position) = self.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) {
                 fence.publish_hold(self.store.as_ref(), |phase| phase.is_hold(), position).await?;
             }
             self.close_family_hold(&fence).await?;
@@ -200,7 +200,7 @@ impl WriterCore {
                 state.has_adapter_receipt(reads, request)
             })
             .await?;
-        let head = self.durable_transactions().head();
+        let head = self.durable_transactions()?.head();
         self.prepare_hold(request, head, units, retry, self.authority()?)
             .await
             .map(Some)

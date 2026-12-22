@@ -29,7 +29,7 @@
         "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
-        "receipt and restore project a version through the writer's stream map": "fn cut_lsn\\(&self, version: Version\\) -> Result<Lsn> \\{\\s*let state = self\\.database\\.state\\(\\);\\s*state\\.stream\\.own_lsn\\(version\\)"
+        "receipt and restore project a version through the writer's stream map": "fn cut_lsn\\(&self, version: Version\\) -> Result<Lsn> \\{\\s*let state = self\\.database\\.require_prefix\\(\\)\\?;\\s*state\\.stream\\.own_lsn\\(version\\)"
       }
     }
   ]

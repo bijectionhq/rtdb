@@ -42,7 +42,7 @@ impl SeatLifecycle<'_> {
         let cut = probe.cut().await?;
         let end = self.confirm_cut(cut).await?;
         self.database.require_prefix()?;
-        Ok((end, CurrentReceipts::of_log(end.0, self.database.applied_prefix()).ok_or_else(rtdb_log::no_writer)?))
+        Ok((end, CurrentReceipts::of_log(end.0, self.database.applied_prefix()?).ok_or_else(rtdb_log::no_writer)?))
     }
 
     /// Certifies the round's exact position under the seat that the round confirmed.
@@ -77,7 +77,7 @@ impl SeatLifecycle<'_> {
 
     fn read_index_at(&mut self, held: AppendAuthority, target: Lsn) -> Result<ReadIndex> {
         self.database.require_authority(held)?;
-        let version = self.database.state().stream.version(target)?;
+        let version = self.database.require_prefix()?.stream.version(target)?;
         Ok(ReadIndex(Cut::new(self.database.database_id(), version.0)))
     }
 
@@ -92,7 +92,7 @@ impl SeatLifecycle<'_> {
         self.database.require_locally_clear()?;
         if self.database.authority().is_err() { return Ok(None) }
         let held = self.database.db_log.seat().is_some_and(|seat| seat.has_head_lease());
-        let Some(target) = confirm_step::leased(held, self.database.state().head.0) else { return Ok(None) };
+        let Some(target) = confirm_step::leased(held, self.database.require_prefix()?.head.0) else { return Ok(None) };
         self.settle_confirmed_read().await?;
         Ok(Some(Lsn(target)))
     }
@@ -113,7 +113,8 @@ impl SeatLifecycle<'_> {
                 (Some(seat), FreshCut::Hot { segment, .. }) => seat.writer.settled().await.owns_segment(*segment),
                 _ => false,
             };
-            match confirm_step::confirm(Some(owns), owns.then(|| self.database.state().head.0), round_of(cut)) {
+            let applied = if owns { Some(self.database.require_prefix()?.head.0) } else { None };
+            match confirm_step::confirm(Some(owns), applied, round_of(cut)) {
                 Confirm::Answer => {}
                 Confirm::Uncommitted | Confirm::CatchUp => {
                     return Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,

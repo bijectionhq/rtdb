@@ -62,9 +62,9 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "unseated fork restore admits versions through the folded inherited frontier": "let frontier = if let Some\\(inherited\\) = self\\.unwoken_version\\(\\) \\{\\s+inherited\\s+\\} else \\{\\s+head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.max\\(state\\.stream\\.version\\(state\\.head\\)\\?\\)\\s+\\};\\s+if target > frontier \\{",
-        "the unseated fork is recognized by its root LSN and exposes the inherited version": "let root_lsn = meta\\.birth_root_lsn\\(\\)\\?;\\s+if state\\.head != Lsn\\(root_lsn\\.0\\) \\{ return None; \\}\\s+meta\\.inherited_birth_version\\(\\)",
-        "the unseated fork's no-op comparison uses the logical head": "self\\.unwoken_version\\(\\)\\.map_or_else\\(\\|\\| state\\.stream\\.version\\(state\\.head\\), Ok\\)\\.is_ok_and\\(\\|head\\| version >= head\\)"
+        "unseated fork restore admits versions through the folded inherited frontier": "let frontier = if let Some\\(inherited\\) = self\\.unwoken_version\\(\\)\\? \\{\\s+inherited\\s+\\} else \\{\\s+head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.max\\(state\\.stream\\.version\\(state\\.head\\)\\?\\)\\s+\\};\\s+if target > frontier \\{",
+        "the unseated fork is recognized by its root LSN and exposes the inherited version": "match meta\\.birth_root_lsn\\(\\) \\{\\s+Some\\(root_lsn\\) if state\\.head == Lsn\\(root_lsn\\.0\\) => meta\\.inherited_birth_version\\(\\),\\s+_ => None,",
+        "the unseated fork's no-op comparison uses the logical head": "self\\.unwoken_version\\(\\)\\?\\.map_or_else\\(\\|\\| state\\.stream\\.version\\(state\\.head\\), Ok\\)\\.is_ok_and\\(\\|head\\| version >= head\\)"
       }
     },
     {
@@ -228,7 +228,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?if !unwritten \\{\\s+return Ok\\(None\\);\\s+\\}\\s+Ok\\(match cold \\{\\s+ColdRoot::Fork\\(fork\\) => \\{\\s+let \\(origin, catalog\\) = self\\.state\\(\\)\\.pending_fork\\(\\)\\.ok_or_else\\(.*?self\\.db_log\\.set_fork_birth\\(origin, staged\\);\\s+Some\\(rtdb_tx::log_entry::GenesisAppend::Forked \\{ catalog, opening \\}\\).*?self\\.database\\.prepare_birth_append\\(&cold, unwritten\\)\\.await\\?"
+        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?if !unwritten \\{\\s+return Ok\\(None\\);\\s+\\}\\s+Ok\\(match cold \\{\\s+ColdRoot::Fork\\(fork\\) => \\{\\s+let \\(origin, catalog\\) = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else\\(.*?self\\.db_log\\.set_fork_birth\\(origin, staged\\);\\s+Some\\(rtdb_tx::log_entry::GenesisAppend::Forked \\{ catalog, opening \\}\\).*?self\\.database\\.prepare_birth_append\\(&cold, unwritten\\)\\.await\\?"
       }
     }
   ]

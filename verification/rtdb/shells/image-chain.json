@@ -42,7 +42,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "require": {
-        "a writerless boundary compares its fence with the fold": "let checkpoint = Checkpoint::boundary\\([\\s\\S]*?if !self\\.state\\(\\)\\.consumed\\(\\)\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?put_root\\("
+        "a writerless boundary compares its fence with the fold": "let checkpoint = Checkpoint::boundary\\([\\s\\S]*?if !self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?put_root\\("
       }
     },
     {

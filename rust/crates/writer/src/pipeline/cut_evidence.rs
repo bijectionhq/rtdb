@@ -86,7 +86,7 @@ impl WriteView<'_> {
         use futures::StreamExt;
         use rtdb_log::segment_log::ScanError;
 
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let Some(at) = state.stream.lsn(version) else { return Ok(None) };
         let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
         if at > state.head || at < state.log_floor || at.0 <= inherited_through {
@@ -112,13 +112,13 @@ impl WriteView<'_> {
 
     /// Resolves the Home log position that the stream maps to the requested version.
     pub(super) fn cut_lsn(&self, version: Version) -> Result<Lsn> {
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         state.stream.own_lsn(version)
     }
 
     /// The evidence of the cut ending at the record `at`.
     async fn cut_evidence(&self, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedFrame>> {
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         if (at < state.log_floor || self.database.db_log.seat().is_none())
             && let Some(kept) = self.kept_cut(at).await?
         {
@@ -248,7 +248,7 @@ impl WriteView<'_> {
         if let Some(Ok(seals)) = &held && !seals.is_empty() { return held.unwrap(); }
         let options = &self.database.options;
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database, self.database.db_log.replication());
-        let kept = archive.seals_after(after, self.database.state().head, max).await?;
+        let kept = archive.seals_after(after, self.database.require_prefix()?.head, max).await?;
         match held {
             // A drop can publish the pack while the keepers' read is in flight. Any other refusal is the reader's to retry.
             Some(Err(error)) if kept.is_empty() => Err(error),
@@ -283,7 +283,7 @@ impl WriteView<'_> {
     }
 
     async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef, Option<Lsn>)>> {
-        if at > self.database.state().head {
+        if at > self.database.require_prefix()?.head {
             return Ok(None);
         }
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
@@ -299,13 +299,13 @@ impl WriteView<'_> {
 
     /// Whether `segment` starts at this log's first own position, where its birth is. A creator that stopped before its
     /// first append leaves an empty segment behind, so the birth can be on a segment that succeeds another.
-    fn birth_segment(&self, segment: &SegmentRef) -> bool {
-        let meta = &self.database.state().transactions.head().meta;
-        if let Some(edge) = meta.birth_edge() {
+    fn birth_segment(&self, segment: &SegmentRef) -> Result<bool> {
+        let meta = &self.database.require_prefix()?.transactions.head().meta;
+        Ok(if let Some(edge) = meta.birth_edge() {
             edge.through.0.checked_add(1) == Some(segment.genesis.base.0)
         } else {
             segment.genesis.base == Lsn(1)
-        }
+        })
     }
 
     /// Whether `segment` can hold the birth. Without a fold to name the birth's position, a segment that succeeds an
@@ -315,7 +315,7 @@ impl WriteView<'_> {
         match &segment.genesis.predecessor {
             Predecessor::Empty | Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } => true,
             Predecessor::Segment { base, end, .. } => {
-                if self.database.seat.phase.prefix().is_some() { self.birth_segment(segment) } else { end < base }
+                self.birth_segment(segment).unwrap_or(end < base)
             }
             _ => false,
         }
@@ -379,7 +379,7 @@ impl WriteView<'_> {
             return Err(invalid_evidence());
         }
         let bytes = seal_pack::encode(&segment.genesis, &seals, &[opening], log.verifier.replication())?;
-        let publication = self.database.flush_read().publications_under(epoch).publication();
+        let publication = self.database.flush_read().publications_under(epoch)?.publication();
         let birth_range = SegmentRange { first: at, last: at, segment: segment.id.0 };
         let pack = archive.keep(publication.store.as_ref(), birth_range, bytes).await?;
         publication.keys.publish().await?;
@@ -439,7 +439,7 @@ impl WriteView<'_> {
             seat: seat.clone(),
             segment: segment.clone(),
             through,
-            birth: self.birth_segment(&segment),
+            birth: self.birth_segment(&segment)?,
         })))
     }
 
@@ -453,7 +453,7 @@ impl WriteView<'_> {
     async fn keep_evidence(
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, closed: bool,
     ) -> Result<()> {
-        self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)).await
+        self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)?).await
     }
 
     /// Home's archive feed: its packs sealed under the publications `publications_under(epoch)` gives its flushes.

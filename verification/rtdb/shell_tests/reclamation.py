@@ -511,7 +511,7 @@ class ReclamationShellTests(ShellCase):
     def test_an_unsettled_staging_claim_reports_its_own_receipt_refusal(self):
         self.check_rejected_replacements(
             "purge-receipt", "an unsettled staging claim holds the family receipt (SHARD-v2 R53, R37)",
-            "return Err(Owed::StagingHeld { database: *database });", ("return Err(Owed::Rewrite { database: *database });",),
+            "Debt::StagingHeld => Owed::StagingHeld { database },", ("Debt::StagingHeld => Owed::Rewrite { database },",),
         )
         law = "an unsettled staging claim holds the receipt and is refused distinctly (SHARD-v2 R53, R37)"
         for original, mutant in (

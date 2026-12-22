@@ -72,7 +72,7 @@ impl WriterCore {
             return Err(ambiguous("The awake segment continues no sealed segment: its basis is its durable point"));
         };
         let (id, end) = (*id, *end);
-        if self.state().head != end {
+        if self.require_prefix()?.head != end {
             return Err(ambiguous("The reader did not reach exactly the sealed segment's end"));
         }
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
@@ -110,7 +110,7 @@ impl WriterCore {
             let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
             let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
                 .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
-            if !self.state().consumed().admits(&checkpoint) {
+            if !self.require_prefix()?.consumed().admits(&checkpoint) {
                 return Err(ambiguous("The carried fence names another history than the reader consumed"));
             }
 
@@ -180,7 +180,7 @@ impl WriterCore {
     /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` do not cover an erase
     /// committed at or below it: no ledger would ever name its versions to an erase job.
     pub(super) fn require_boundary_masked(&self, masked_under: &LedgerMark) -> Result<()> {
-        if let Some(owed) = self.state().transactions.owed_notice()
+        if let Some(owed) = self.require_prefix()?.transactions.owed_notice()
             && masked_under.newest(*self.options.database.as_bytes()).is_none_or(|marked| marked < owed.at().0)
         {
             return Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING,
@@ -204,7 +204,7 @@ impl WriterCore {
     /// Writes the state at the sealed `end` under the erases last read, every row and every version, into files and a
     /// catalog of this database's own, as the fork family's units seal them, under the hot segment's upload tag.
     async fn boundary_root(&self, log: &DatabaseLog, end: Lsn, epoch: u64, last_masking: Lsn) -> Result<RootRef> {
-        let state = self.state();
+        let state = self.require_prefix()?;
         let version = state.stream.version(end)?;
         let applied = self.erasure().masked(state.transactions.head());
         let meta = Arc::clone(&applied.meta);

@@ -300,7 +300,7 @@ impl Writes<'_> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let observed_at = decided_wall_us.unwrap_or_else(|| self.database.options.wall.now().as_micros());
         seat.writer.observe_wall_ahead(observed_at, wall_us);
-        let stream = self.database.state().stream;
+        let stream = self.database.require_prefix()?.stream;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         writer.pipeline.end_generation_and_withdraw_from(first.0);
         let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through()))?;
@@ -585,7 +585,7 @@ impl Writes<'_> {
             } else {
                 std::collections::BTreeSet::new()
             };
-            seat.witnessed.settle_recovered(&confirmed, self.database.state().witnessed);
+            seat.witnessed.settle_recovered(&confirmed, self.database.require_prefix()?.witnessed);
         }
         let stream = state.stream;
         self.database.resume_root_observations().await?;
@@ -609,7 +609,7 @@ impl WriteView<'_> {
     /// ([`cursor::Serving::captures`]): its durable state begins exactly at the prefix the serving check admitted, and
     /// later publications only move it forward.
     fn successor_pipeline(&self, serving: &cursor::Serving) -> Result<SpeculativeHead> {
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         if !serving.captures(state.head.0) {
             return Err(order_error("A successor's pipeline starts at the prefix of its serving head"));
         }

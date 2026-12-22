@@ -309,8 +309,8 @@ class SystemShellTests(ShellCase):
             ("decisions-refuse", "a native count is cleared before it counts",
              "visibility.clear(rows.meta().visibility(&range.table).is_some(), DecisionSupport::Open)?;", ""),
             ("decisions-refuse", "a SQL read recorded in an OCC claim uses decision visibility",
-             "let settings = basis.read_settings(principal.decision_visibility(database), Some(guard));",
-             "let settings = basis.read_settings(principal.reader_scope(database).for_decision(), Some(guard));"),
+             "let settings = basis.read_settings(principal.decision_visibility(database), guard);",
+             "let settings = basis.read_settings(principal.reader_scope(database).for_decision(), guard);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

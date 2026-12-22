@@ -5909,7 +5909,7 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let root = writer.state().newest_root().unwrap();
     assert!(root.root_publish.writer_history_floor <= protected);
     assert!(root.root_publish.reader_lease_floor <= protected_time);
-    assert!(writer.flush_read().compaction_horizon() <= protected_time);
+    assert!(writer.flush_read().compaction_horizon().unwrap() <= protected_time);
     let table = table.table_ref();
     let place = head.snapshot().lineage_keys().change_place(&table, ADAPTER_PLACE);
     assert_eq!(head.meta.index().keyed_row_addresses(&table, place, range, &key, std::ops::Bound::Unbounded, committed.basis.version())

@@ -53,7 +53,7 @@
         "rust/crates/writer/src/pipeline/writer/revocations.rs"
       ],
       "require": {
-        "new rows append as a trust-only batch in the current writer epoch": "if\\s+self\\.authority\\(\\)\\?\\.epoch\\s+!=\\s+epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(edit\\)\\s+=\\s+self\\.durable_transactions\\(\\)\\.head\\(\\)\\.meta\\.principal_revocations\\(\\)\\.delta\\(observed\\)\\?\\s+\\{\\s+self\\.writes\\(\\)\\.append_trust_only\\(epoch,\\s+\\&edit\\)\\.await\\?;\\s+\\}"
+        "new rows append as a trust-only batch in the current writer epoch": "if\\s+self\\.authority\\(\\)\\?\\.epoch\\s+!=\\s+epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(edit\\)\\s+=\\s+self\\.durable_transactions\\(\\)\\?\\.head\\(\\)\\.meta\\.principal_revocations\\(\\)\\.delta\\(observed\\)\\?\\s+\\{\\s+self\\.writes\\(\\)\\.append_trust_only\\(epoch,\\s+\\&edit\\)\\.await\\?;\\s+\\}"
       }
     }
   ]

@@ -241,7 +241,7 @@ async fn a_control_in_the_last_frame_replays_the_whole_transaction_group() {
     let epoch = writer.authority().unwrap();
     let receipts = writer.writes().commit_group(epoch, vec![first, last]).await.unwrap().receipts();
     assert_eq!(receipts.len(), 2);
-    assert_eq!(writer.history_window(), window);
+    assert_eq!(writer.history_window().unwrap(), window);
     let pipeline = &writer.seat.phase.serving().unwrap().pipeline;
     assert_eq!(pipeline.in_flight(), 0);
     assert_eq!(pipeline.meta().history_window(), window);
@@ -324,7 +324,7 @@ async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor(
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
-    let predecessor = writer.durable_transactions().cut();
+    let predecessor = writer.durable_transactions().unwrap().cut();
     let time = writer.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
@@ -347,7 +347,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
-    let predecessor = writer.durable_transactions().cut();
+    let predecessor = writer.durable_transactions().unwrap().cut();
     let time = writer.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
@@ -726,13 +726,13 @@ async fn a_fork_child_starts_from_the_parents_history_floor_at_the_pin() {
     parent.set_history_window(Duration::from_micros(1)).await.unwrap();
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
-    let floor = parent.history_floor();
+    let floor = parent.history_floor().unwrap();
     assert!(floor > Timestamp::MIN, "the narrowed window put the parent's floor just below its root");
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
 
     cell.child(DATABASE, at, root).await;
-    assert_eq!(cell.writer(CHILD, 1).await.history_floor(), floor);
-    assert_eq!(cell.reader(CHILD).await.history_floor(), floor, "a follower of the child opens at the same floor");
+    assert_eq!(cell.writer(CHILD, 1).await.history_floor().unwrap(), floor);
+    assert_eq!(cell.reader(CHILD).await.history_floor().unwrap(), floor, "a follower of the child opens at the same floor");
 }
 
 #[tokio::test]
@@ -744,18 +744,18 @@ async fn a_fork_child_born_with_a_narrower_window_than_its_parents_publishes_und
     parent.set_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW).await.unwrap();
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
-    let floor = parent.history_floor();
+    let floor = parent.history_floor().unwrap();
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
 
     cell.logs.bear_fork(CHILD, DATABASE, at, root, ForkCut::Head, day).await.unwrap();
     let mut child = cell.writer(CHILD, 1).await;
-    assert_eq!(child.history_window(), day, "the fork root's window, not the parent's folded 35 days");
-    assert_eq!(child.history_floor(), floor, "the child opens at the parent's floor at the pin");
+    assert_eq!(child.history_window().unwrap(), day, "the fork root's window, not the parent's folded 35 days");
+    assert_eq!(child.history_floor().unwrap(), floor, "the child opens at the parent's floor at the pin");
     child.apply_transaction(&put(2, 2, "child only")).await.unwrap();
     child.flush_writer().flush().await.unwrap().expect("live rows are due");
     let through = child.state().root_publishes.clone().unwrap().1.root_publish.t_through;
     let micros = |window: Duration| i64::try_from(window.as_micros()).unwrap();
-    assert_eq!(child.history_floor(), Timestamp(through.0 - micros(day)),
+    assert_eq!(child.history_floor().unwrap(), Timestamp(through.0 - micros(day)),
         "the child's first root trails by its birth window, with no window record of its own");
 }
 
@@ -765,13 +765,13 @@ async fn a_database_born_with_a_one_day_window_has_a_one_day_floor_from_its_firs
     let cell = Cell::new();
     cell.logs.create_windowed(DATABASE, day).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
-    assert_eq!(writer.history_window(), day, "the window is folded before the first record");
+    assert_eq!(writer.history_window().unwrap(), day, "the window is folded before the first record");
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let through = writer.state().root_publishes.clone().unwrap().1.root_publish.t_through;
-    assert_eq!(writer.history_floor(), Timestamp(through.0 - i64::try_from(day.as_micros()).unwrap()),
+    assert_eq!(writer.history_floor().unwrap(), Timestamp(through.0 - i64::try_from(day.as_micros()).unwrap()),
         "the first cut's floor trails by the birth window, not the 7-day default");
-    assert_eq!(cell.reader(DATABASE).await.history_floor(), writer.history_floor(), "a follower folds the same birth window");
+    assert_eq!(cell.reader(DATABASE).await.history_floor().unwrap(), writer.history_floor().unwrap(), "a follower folds the same birth window");
 }
 
 #[tokio::test]
@@ -1488,7 +1488,7 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
     assert_eq!(visible_docs_at(&writer, undone).await, 2, "before the restore a read at p returns S_p");
     let restored = writer.forks().restore_to(c).await.unwrap();
     assert_eq!(restored.cap, c);
-    assert_eq!(writer.fork_history().last_restored(), Some(restored.clone()), "the fold keeps the restore, so a repeat at the same time is done");
+    assert_eq!(writer.fork_history().last_restored().unwrap(), Some(restored.clone()), "the fold keeps the restore, so a repeat at the same time is done");
     assert_eq!(visible_docs(&writer).await, 1, "the write after the restore's time reads as never written");
     assert!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
     writer.apply_transaction(&put(3, 3, "after the restore")).await.unwrap();
@@ -1884,7 +1884,7 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     let log = cell.logs.observer(DATABASE);
     let held = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
     assert_eq!(held.time_micros, Some(time.0));
-    assert!(writer.history_floor() <= time, "the pin holds the floor at its time");
+    assert!(writer.history_floor().unwrap() <= time, "the pin holds the floor at its time");
     assert!(writer.state().compaction_horizon() <= time, "and the horizon");
     assert_eq!(writer.head().meta.pin("nightly").map(|pin| pin.time), Some(time));
     assert_eq!(writer.forks().pin_time("nightly", Timestamp(time.0 + 1), longest(Timestamp(time.0 + 1))).await.unwrap_err().code.name, "rtdb/pin-conflict");
@@ -1900,7 +1900,7 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     cell.at(4_000_000);
     writer.apply_transaction(&put(4, 4, "after the release")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    assert!(writer.history_floor() > time, "released, the floor rises with the window");
+    assert!(writer.history_floor().unwrap() > time, "released, the floor rises with the window");
     assert!(writer.state().compaction_horizon() > time, "and so does the horizon");
     assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code.name, "rtdb/basis-retired", "a pin below the floor is refused");
 }
@@ -2010,7 +2010,7 @@ async fn a_pinned_read_holds_the_history_floor_and_the_compaction_horizon_until_
     let follower = cell.reader(DATABASE).await;
     let newest = follower.state().newest_root().unwrap();
     assert!(newest.root_publish.reader_lease_floor <= first.system_time, "the flush's history floor honours the pin");
-    assert!(writer.flush_read().compaction_horizon() <= first.system_time, "no compaction drops what the pin reads");
+    assert!(writer.flush_read().compaction_horizon().unwrap() <= first.system_time, "no compaction drops what the pin reads");
     assert_eq!(held.cut().basis.position(), at.0, "the pinned state is the one the pin opened on");
     drop(follower);
 
@@ -2018,7 +2018,7 @@ async fn a_pinned_read_holds_the_history_floor_and_the_compaction_horizon_until_
     cell.at(6_000_000);
     writer.apply_transaction(&put(6, 6, "after the release")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    assert!(writer.flush_read().compaction_horizon() > first.system_time, "the floor rises once the pin drops");
+    assert!(writer.flush_read().compaction_horizon().unwrap() > first.system_time, "the floor rises once the pin drops");
 }
 
 #[tokio::test]
@@ -2069,7 +2069,7 @@ async fn an_expired_pin_releases_roots_while_a_live_pin_still_holds_the_floor() 
     let follower = cell.reader(DATABASE).await;
     let newest = follower.state().newest_root().unwrap();
     assert!(newest.root_publish.reader_lease_floor > first.system_time);
-    assert_eq!(follower.history_floor(), first.system_time);
+    assert_eq!(follower.history_floor().unwrap(), first.system_time);
     assert_eq!(follower.state().compaction_horizon(), first.system_time);
     drop(follower);
 
@@ -2423,7 +2423,7 @@ async fn publication_shares_the_applied_erase_obligation_and_preserves_control_c
     assert_eq!(current.committed_lsn, writer.state().head);
     assert!(current.committed_lsn > prior.committed_lsn);
     assert_eq!(current.head.applied_version(), writer.state().version_at(current.committed_lsn).unwrap());
-    assert_eq!(current.head.applied_version(), writer.durable_transactions().head().applied_version());
+    assert_eq!(current.head.applied_version(), writer.durable_transactions().unwrap().head().applied_version());
     assert_eq!(prior.head.applied_version(), visible.basis.version());
     assert!(current.ledgers_unchanged().await.unwrap());
     writer.apply_transaction(&erase(4, 2)).await.unwrap();
@@ -2529,9 +2529,9 @@ async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
     state.stream = FrameCoordinates::aligned(50);
 
     let history = reader.fork_history();
-    assert!(history.at_restore_head(Version(47)));
-    assert!(!history.at_restore_head(Version(7)));
-    assert!(!history.at_restore_head(Version(46)));
+    assert!(history.at_restore_head(Version(47)).unwrap());
+    assert!(!history.at_restore_head(Version(7)).unwrap());
+    assert!(!history.at_restore_head(Version(46)).unwrap());
 }
 
 #[tokio::test]
@@ -3861,7 +3861,7 @@ async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_write
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    assert_eq!(writer.history_floor(), Timestamp::MIN, "with no root, every version is live");
+    assert_eq!(writer.history_floor().unwrap(), Timestamp::MIN, "with no root, every version is live");
     let mut flushed_through = Vec::new();
     for key in [1, 2] {
         writer.apply_transaction(&put(key, i64::from(key), "flushed")).await.unwrap();
@@ -3871,8 +3871,8 @@ async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_write
     assert!(flushed_through[0] < flushed_through[1]);
     let window = i64::try_from(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
     let floor = Timestamp(flushed_through[1].0 - window);
-    assert_eq!(writer.history_floor(), floor);
-    assert_eq!(cell.reader(DATABASE).await.history_floor(), floor, "a follower reads the same floor");
+    assert_eq!(writer.history_floor().unwrap(), floor);
+    assert_eq!(cell.reader(DATABASE).await.history_floor().unwrap(), floor, "a follower reads the same floor");
 }
 
 /// Puts a row and flushes it, publishing a root through it.
@@ -3894,12 +3894,12 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     let error = writer.apply_transaction(&ttl(3, 3_000_000)).await.unwrap_err();
     assert_eq!((error.category(), error.code.name), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
         "under the default window no definition is below the floor");
-    let wide = writer.history_floor();
+    let wide = writer.history_floor().unwrap();
 
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
-    assert_eq!(writer.history_floor(), wide, "a window moves the floor only at the next root");
+    assert_eq!(writer.history_floor().unwrap(), wide, "a window moves the floor only at the next root");
     publish_root(&mut writer, 13).await;
-    let narrow = writer.history_floor();
+    let narrow = writer.history_floor().unwrap();
     assert!(narrow > wide, "narrowing the window raises the floor");
     let evicting = writer.apply_transaction(&ttl(4, 4_000_000)).await.unwrap();
     assert!(matches!(evicting.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{evicting:?}");
@@ -3908,10 +3908,10 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
 
     writer.set_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW).await.unwrap();
     publish_root(&mut writer, 14).await;
-    assert_eq!(writer.history_floor(), narrow, "widening the window does not lower the floor");
+    assert_eq!(writer.history_floor().unwrap(), narrow, "widening the window does not lower the floor");
 
     let follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.history_floor(), narrow);
+    assert_eq!(follower.history_floor().unwrap(), narrow);
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(),
         "a follower folds the same floor and the same definitions");
 }
@@ -3921,28 +3921,28 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut first = cell.writer(DATABASE, 1).await;
-    assert_eq!(first.history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
+    assert_eq!(first.history_window().unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
     let refused = first.set_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
     assert_eq!(refused.code.name, "rtdb.multi/history-window");
-    assert_eq!(first.history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
+    assert_eq!(first.history_window().unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
     let window = Duration::from_secs(60 * 60);
     first.set_history_window(window).await.unwrap();
-    assert_eq!(first.history_window(), window);
+    assert_eq!(first.history_window().unwrap(), window);
     let set_at = first.state().head;
     for key in [1, 2] {
         first.apply_transaction(&put(key, i64::from(key), "after")).await.unwrap();
         first.flush_writer().flush().await.unwrap().unwrap();
     }
     assert!(first.state().newest_root().is_some_and(|root| root.at > set_at), "a root covers the window's record");
-    assert_eq!(cell.reader(DATABASE).await.history_window(), window, "a follower reads the writer's window");
+    assert_eq!(cell.reader(DATABASE).await.history_window().unwrap(), window, "a follower reads the writer's window");
 
     let mut second = cell.writer(DATABASE, 2).await;
-    assert_eq!(second.history_window(), window, "the root carries the window across the failover");
+    assert_eq!(second.history_window().unwrap(), window, "the root carries the window across the failover");
     second.set_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
     follower.refresh().await.unwrap();
-    assert_eq!(follower.history_window(), rtdb_history::history_pin::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
+    assert_eq!(follower.history_window().unwrap(), rtdb_history::history_pin::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
 }
 
 #[tokio::test]
@@ -4742,13 +4742,13 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
             writer.flush_writer().flush().await.unwrap().expect("live rows are due");
         }
     }
-    let floor = writer.history_floor();
+    let floor = writer.history_floor().unwrap();
     let head = writer.head();
     assert_eq!(head.meta.definition_at(&table(), floor).and_then(|definition| definition.ttl_micros), Some(5_000_000),
         "a read at the floor resolves the definition in force there");
 
     let follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.history_floor(), floor);
+    assert_eq!(follower.history_floor().unwrap(), floor);
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(),
         "a follower opened from the newest root folds the same image and the same definitions");
 
@@ -4758,7 +4758,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     let error = writer.apply_transaction(&ttl(key + 2, 7_000_000)).await.unwrap_err();
     assert_eq!((error.category(), error.code.name), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
         "no clock moves the floor: only published roots do");
-    assert_eq!(writer.history_floor(), floor);
+    assert_eq!(writer.history_floor().unwrap(), floor);
 }
 
 #[tokio::test]
@@ -5627,7 +5627,7 @@ async fn a_bounded_key_replays_until_its_horizon_and_no_other_horizon_names_it()
     let mut admission = rtdb_catalog::Admission::read(&writer.options.memory).unwrap();
     let reads = snapshot.receipt_reads(&first, None, &writer.buffers, &mut admission).await.unwrap();
     assert!(!reads.contains(&rtdb_tx::transact::TransactState::receipt_read_key(&first.key, None)));
-    let expired = writer.durable_transactions().retry_receipt(&reads, &first, None).err().unwrap();
+    let expired = writer.durable_transactions().unwrap().retry_receipt(&reads, &first, None).err().unwrap();
     assert_eq!(expired.code, KEY_EXPIRED);
     let head = writer.db_log.head().await.unwrap();
     for retry in [&first, &different] {

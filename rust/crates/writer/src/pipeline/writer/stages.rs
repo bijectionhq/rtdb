@@ -59,16 +59,18 @@ impl Published {
 
     /// The answer of the one write a serial append carried: the only original receipt under `key` at `position`.
     pub(super) fn only(self, database: &WriterCore, key: &RetryIdentity, position: Lsn) -> Option<Answer> {
-        let (id, offset) = (database.database_id(), database.state().stream.offset);
+        let (id, offset) = (database.database_id(), database.require_prefix().ok()?.stream.offset);
         let receipt = reply::unique(self.receipts, id, offset, position.0, key)?;
         Answer::acknowledged(&self.released, receipt, id, offset)
     }
 
     /// A recovered prefix or reload may leave holes in the fresh answers.
     /// Validate the entire ordered projection before giving any caller credit.
-    /// A later receipt stays pending until its own physical position is visited.
-    pub(super) fn slots(self, database: &WriterCore) -> BurstAnswers {
-        let (id, offset) = (database.database_id(), database.state().stream.offset);
+    /// A later receipt stays pending until its own physical position is visited. Without a prefix no receipt can be
+    /// placed, so every caller misses.
+    pub(super) fn slots(mut self, database: &WriterCore) -> BurstAnswers {
+        let id = database.database_id();
+        let offset = database.require_prefix().map_or_else(|_| { self.receipts.clear(); 0 }, |state| state.stream.offset);
         let (first, end) = self.released.interval();
         BurstAnswers {
             slots: sparse::slots(VecDeque::from(self.receipts), first, end, id, offset),

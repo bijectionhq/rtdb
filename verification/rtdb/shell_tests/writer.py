@@ -798,7 +798,7 @@ class WriterShellTests(ShellCase):
             ("restore-scales", "fork genesis checks physical adjacency and the selected version of its authenticated fold",
              "|| meta.inherited_birth_version() != Some(fork.selected_version())", ""),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
-             "self.state().pending_fork().ok_or_else", "other.pending_fork().ok_or_else"),
+             "self.require_prefix()?.pending_fork().ok_or_else", "other.pending_fork().ok_or_else"),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
              "self.db_log.set_fork_birth(origin, staged);", "self.db_log.set_fork_birth(other, staged);"),
             ("registered-retained-roots", "an unprojected birth replays the exact parent catalog from its own retained reference",
@@ -1529,7 +1529,7 @@ class WriterShellTests(ShellCase):
             (commit, "let files = if absorbed.is_empty()", "let files = if true"),
             (commit, "pending.tip != cut.tip || ", ""),
             (commit, "!Arc::ptr_eq(&pending.meta, &cut.meta)", "false"),
-            (commit, "!Arc::ptr_eq(self.database.state().transactions.head().catalog(), &catalog)", "false"),
+            (commit, "!Arc::ptr_eq(self.database.require_prefix()?.transactions.head().catalog(), &catalog)", "false"),
             (commit, "self.database.erasure_reader.mark() != erase", "false"),
         ):
             self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
@@ -2645,7 +2645,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            "if self.database.state().epoch > writer_epoch.epoch {", ("if false {",),
+            "if self.database.require_prefix()?.epoch > writer_epoch.epoch {", ("if false {",),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
@@ -3483,7 +3483,7 @@ class WriterShellTests(ShellCase):
             ('read-reply-edep', 'R103 the typed refusal declares its dependency with presence',
              'repeated RegistryOwnerEvidence registry_owners = 135;', ('',)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
-             "edep_evidence,\n        audit,\n        epochs: None,\n        clock_bounds: None,\n        witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),\n        witnessed_hi_micros: None,\n    })", ("edep_evidence: None,\n        audit,\n        epochs: None,\n        clock_bounds: None,\n        witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),\n        witnessed_hi_micros: None,\n    })",)),
+             "edep_evidence,\n        audit,\n        epochs: None,\n        clock_bounds: None,\n        witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),\n        witnessed_hi_micros: None,\n        signed_cut: None,\n    })", ("edep_evidence: None,\n        audit,\n        epochs: None,\n        clock_bounds: None,\n        witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),\n        witnessed_hi_micros: None,\n        signed_cut: None,\n    })",)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
              'set_witness_edep(&mut wire, edep_evidence.as_ref());', ('',)),
             ('read-reply-edep', 'R103 status refusals preserve the serving peer and local maxima',
@@ -3563,7 +3563,7 @@ class WriterShellTests(ShellCase):
     def test_r87_owner_page_mark_mutants(self):
         for law, original, mutants in (
             ("the aligned writer resumes at or above the durable Mark floor",
-             "self.database.seat.witnessed.resume(self.database.state().witnessed);", ("",)),
+             "self.database.seat.witnessed.resume(self.database.require_prefix()?.witnessed);", ("",)),
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
 

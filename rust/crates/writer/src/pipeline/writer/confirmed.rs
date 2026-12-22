@@ -15,7 +15,7 @@ impl CommittedPrefix {
         let state = database.seat.phase.ready()?;
         if state.transactions.owed_notice().is_some() { return None; }
         let stand = database.db_log.seat()?.stand();
-        let head = state.capture_basis(database.durable_transactions().head().clone()).ok()?;
+        let head = state.capture_basis(database.durable_transactions().ok()?.head().clone()).ok()?;
         Some(Self { stand, through: state.head, head })
     }
 

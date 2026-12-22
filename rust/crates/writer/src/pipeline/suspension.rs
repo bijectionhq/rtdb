@@ -98,13 +98,13 @@ impl WriterCore {
     /// The end of the newest segment this writer may drop once a root covers it: under a decided suspension, the head
     /// through which its segments were read ([`WriteView::release_segments`]), and at least the end below its log's floor,
     /// which a park or an earlier reading already read before it dropped it; any end otherwise.
-    pub(super) fn drop_limit(&self) -> Lsn {
-        match self.seat.admission.suspension {
+    pub(super) fn drop_limit(&self) -> Result<Lsn> {
+        Ok(match self.seat.admission.suspension {
             WriterAdmission::Suspended { fence: Some(_), .. } => {
-                Lsn(self.seat.segments_read.max(self.state().log_floor.0.saturating_sub(1)))
+                Lsn(self.seat.segments_read.max(self.require_prefix()?.log_floor.0.saturating_sub(1)))
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => Lsn(u64::MAX),
-        }
+        })
     }
 }
 
@@ -122,7 +122,11 @@ impl WriteView<'_> {
     pub async fn read_suspended(&self, to: ReadTo, retry_from: Option<u64>) -> Result<Option<SegmentReading>> {
         let from = match self.database.seat.admission.suspension {
             WriterAdmission::Suspended { fence: Some(fence), .. } => {
-                retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)
+                let released = match retry_from {
+                    Some(at) => at,
+                    None => self.database.drop_limit()?.0,
+                };
+                released.max(fence.position)
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => return Ok(None),
         };
@@ -131,7 +135,7 @@ impl WriteView<'_> {
                 Some(unread) if unread.end > from => unread.end,
                 _ => return Ok(None),
             },
-            ReadTo::Head => self.database.state().stream.version(self.database.state().head)?.0.max(from),
+            ReadTo::Head => self.database.require_prefix()?.stream.version(self.database.require_prefix()?.head)?.0.max(from),
         };
         Ok(Some(match self.erasures_only_between(from, end).await {
             Ok(Some(through)) if through >= end => SegmentReading::Erasure { from, end },
@@ -157,7 +161,7 @@ impl WriteView<'_> {
     /// Under a decided suspension, the newest segment this writer rolled past whose records it has not read; `None` with
     /// none, or under no such suspension.
     pub fn unread_segment(&self) -> Option<UnreadSegment> {
-        let from = self.database.drop_limit().0;
+        let from = self.database.drop_limit().ok()?.0;
         let seat = self.database.db_log.seat()?;
         if seat.stand().tail.is_empty() { return None; }
         let end = seat.segment().genesis.base.0.saturating_sub(1);
@@ -166,7 +170,7 @@ impl WriteView<'_> {
 
     /// [`Self::erasures_only_between`] through the head.
     pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
-        let head = self.database.state().stream.version(self.database.state().head)?.0;
+        let head = self.database.require_prefix()?.stream.version(self.database.require_prefix()?.head)?.0;
         self.erasures_only_between(after, head).await
     }
 
@@ -174,7 +178,7 @@ impl WriteView<'_> {
     /// nothing but erasure; `None` where the log no longer holds one of them. Refuses [`FaultKind::NonEraseRecord`] at
     /// the first record that commits more, and raises its incident.
     pub async fn erasures_only_between(&self, after: u64, through: u64) -> Result<Option<u64>> {
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         // A version the stream holds no record at or below commits nothing here.
         let Some(through) = state.stream.lsn(Version(through)) else { return Ok(Some(after)) };
         let (head, floor) = (state.head.min(through), state.log_floor);
@@ -243,9 +247,9 @@ impl WriteView<'_> {
     /// The settled head's position and the digest of its frame, as a read at that cut reports it; `None` at position
     /// zero, and where the log no longer holds the frame, as at a head the writer opened at and never wrote past.
     pub async fn settled_frame(&self) -> Result<Option<(u64, [u8; 32])>> {
-        let head = self.database.state().head;
-        if head.0 == 0 || head < self.database.state().log_floor { return Ok(None); }
-        let position = self.database.state().stream.version(head)?.0;
+        let head = self.database.require_prefix()?.head;
+        if head.0 == 0 || head < self.database.require_prefix()?.log_floor { return Ok(None); }
+        let position = self.database.require_prefix()?.stream.version(head)?.0;
         Ok(Some((position, self.adapter_frame_digest(position).await?)))
     }
 }

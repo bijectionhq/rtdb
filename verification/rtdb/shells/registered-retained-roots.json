@@ -45,7 +45,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
       "require": {
-        "ordinary retirement requires the applied control beyond the opening": "(?s)fn covering\\(state: &Committed\\).*?let newest = state\\.newest_root\\(\\)\\.filter\\(\\|newest\\| newest\\.releases_log\\(\\)\\)\\?;\\s+let publish = &newest\\.root_publish;\\s+\\(state\\.contains_root_publish\\(publish\\) && state\\.root_history\\.covers\\(\\(publish\\.through\\.0, publish\\.root\\)\\)\\)\\s+\\.then\\(\\|\\| publish\\.clone\\(\\)\\).*?covering: SegmentScan::covering\\(self\\.database\\.state\\(\\)\\)",
+        "ordinary retirement requires the applied control beyond the opening": "(?s)fn covering\\(state: &Committed\\).*?let newest = state\\.newest_root\\(\\)\\.filter\\(\\|newest\\| newest\\.releases_log\\(\\)\\)\\?;\\s+let publish = &newest\\.root_publish;\\s+\\(state\\.contains_root_publish\\(publish\\) && state\\.root_history\\.covers\\(\\(publish\\.through\\.0, publish\\.root\\)\\)\\)\\s+\\.then\\(\\|\\| publish\\.clone\\(\\)\\).*?covering: SegmentScan::covering\\(self\\.database\\.require_prefix\\(\\)\\?\\)",
         "park registration derives the catalog from the installed head": "(?s)async\\s+fn\\s+register_parked_root\\(.*?let\\s+image\\s+=\\s+rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head\\(&head\\.value\\).*?let\\s+published\\s+=\\s+image\\.parked_publication\\(db\\)\\?;\\s+let\\s+checkpoint\\s+=\\s+image\\.basis\\.checkpoint\\(\\).*?\\.park_checkpoint\\(db,\\s+writer_epoch,\\s+published,\\s+checkpoint,\\s+admission,\\s+stored\\)\\.await",
         "the seated writer certifies a root free of inherited erases": "let root = RootRef \\{ history: basis\\.history\\.clone\\(\\), root_publish: publish, through: basis\\.through, last_masking, depth: basis\\.meta\\.fork_depth\\(\\), owed: Vec::new\\(\\) \\};\\s+let certificate = certify_root\\(seat, Some\\(self\\.tip\\), self\\.consumed, &root\\)\\.await\\?;",
         "the writer withholds before append and clears only for its covered winner": "(?s)async fn append_root\\(.*?let root = \\(stored\\.named\\(\\)\\.through\\.0, stored\\.named\\(\\)\\.root\\);.*?let root_published = self\\.database\\.writes\\(\\)\\.append_root_record\\(writer_epoch, publishable\\)\\.await\\?;\\s+if let Err\\(error\\) = self\\.database\\.erasure_work\\(\\)\\.cover_unrooted\\(\\)\\.await .*?if self\\.database\\.flush_cut\\.unrooted\\.is_none\\(\\) \\{\\s+let covered = rtdb_fold_persisted::sections::RootCovered \\{\\s+publication: root_published\\.0, through: root\\.0, root: root\\.1,\\s+\\};\\s+let sections = rtdb_history::Entry::single\\(&covered\\)\\?;\\s+self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch, vec!\\[sections\\]\\)\\.await\\?;\\s+\\}\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?if roots\\.overtaken_by\\(winner\\) \\{"
@@ -109,7 +109,7 @@
       ],
       "require": {
         "cold restore binds the checked head to a registered catalog before installation": "(?s)checked_head\\(log, &head\\.value\\)\\?;.*?let registered = RegisteredRetainedRoot::parked\\(self\\.database\\.store\\.as_ref\\(\\), log\\.database\\(\\), &image\\)\\.await\\?;\\s+Some\\(self\\.install_registered_root\\(registered, &image\\)\\.await\\?\\)",
-        "awake restore gets its capability from the flushed fork point": "let observed = self\\.database\\.state\\(\\)\\.stream\\.version\\(self\\.database\\.state\\(\\)\\.head\\)\\?;[\\s\\S]*?let \\(registered, _\\) = self\\.local_retained_root_covering\\(observed\\)\\.await\\?;[\\s\\S]*?Ok\\(Undo::Above\\(FlushedPoint \\{ head, registered, cap \\}\\)\\)"
+        "awake restore gets its capability from the flushed fork point": "let observed = self\\.database\\.require_prefix\\(\\)\\?\\.stream\\.version\\(self\\.database\\.require_prefix\\(\\)\\?\\.head\\)\\?;[\\s\\S]*?let \\(registered, _\\) = self\\.local_retained_root_covering\\(observed\\)\\.await\\?;[\\s\\S]*?Ok\\(Undo::Above\\(FlushedPoint \\{ head, registered, cap \\}\\)\\)"
       }
     },
     {
@@ -241,7 +241,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
       "require": {
-        "writer checkpoint and register share the requested floors and segment predecessors": "(?s)fn\\s+root_checkpoint\\(&self,\\s+through:\\s+Lsn\\).*?self\\.opened_roots\\(\\)\\?\\.checkpoint\\(through\\.0\\).*?fn\\s+opened_roots\\(&self\\)\\s+->\\s+Result<WriterRoots<'_>>\\s+\\{\\s+let\\s+state\\s+=\\s+self\\.database\\.state\\(\\);\\s+let\\s+replayed\\s+=\\s+state\\.replayed\\(\\)\\.ok_or_else\\(.*?WriterRoots::opened\\(&state\\.root_history,\\s+newest,\\s+replayed\\.head\\(\\),\\s+state\\.log_floor\\.0,\\s+stand\\.as_deref\\(\\)\\).*?fn\\s+register_roots\\(.*?let\\s+opened\\s+=\\s+self\\.opened_roots\\(\\)\\?;.*?opened\\.staging\\(registered\\(publish\\)\\)\\?.*?register_writer_roots\\(\\s+self\\.database\\.options\\.database,\\s+writer_epoch,\\s+&roots,"
+        "writer checkpoint and register share the requested floors and segment predecessors": "(?s)fn\\s+root_checkpoint\\(&self,\\s+through:\\s+Lsn\\).*?self\\.opened_roots\\(\\)\\?\\.checkpoint\\(through\\.0\\).*?fn\\s+opened_roots\\(&self\\)\\s+->\\s+Result<WriterRoots<'_>>\\s+\\{\\s+let\\s+state\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?;\\s+let\\s+replayed\\s+=\\s+state\\.replayed\\(\\)\\.ok_or_else\\(.*?WriterRoots::opened\\(&state\\.root_history,\\s+newest,\\s+replayed\\.head\\(\\),\\s+state\\.log_floor\\.0,\\s+stand\\.as_deref\\(\\)\\).*?fn\\s+register_roots\\(.*?let\\s+opened\\s+=\\s+self\\.opened_roots\\(\\)\\?;.*?opened\\.staging\\(registered\\(publish\\)\\)\\?.*?register_writer_roots\\(\\s+self\\.database\\.options\\.database,\\s+writer_epoch,\\s+&roots,"
       }
     },
     {
@@ -263,7 +263,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a resumed residual sweep stops at the end of its trim basis": "let\\s+drop_limit\\s+=\\s+self\\.basis\\.limit\\(database\\.drop_limit\\(\\)\\);"
+        "a resumed residual sweep stops at the end of its trim basis": "let\\s+drop_limit\\s+=\\s+self\\.basis\\.limit\\(database\\.drop_limit\\(\\)\\?\\);"
       }
     },
     {

@@ -45,7 +45,7 @@ impl RevocationPoll {
             self.read = None;
             self.due = clock.now() + POLL_INTERVAL;
             if let Ok(ref observed) = result
-                && !database.revocation_head().meta.principal_revocations().delta(observed)
+                && !database.revocation_head().and_then(|head| head.meta.principal_revocations().delta(observed))
                     .is_ok_and(|delta| delta.is_none())
             {
                 return (epoch, result);
@@ -55,8 +55,8 @@ impl RevocationPoll {
 }
 
 impl WriterCore {
-    fn revocation_head(&self) -> HeadState {
-        self.durable_transactions().head().clone()
+    fn revocation_head(&self) -> Result<HeadState> {
+        Ok(self.durable_transactions()?.head().clone())
     }
 
     pub(super) fn observe_principal_revocations(&self) -> BoxFuture<'static, Observation> {
@@ -82,7 +82,7 @@ impl WriterCore {
         if self.authority()?.epoch != epoch.epoch {
             return Err(no_writer());
         }
-        if let Some(edit) = self.durable_transactions().head().meta.principal_revocations().delta(observed)? {
+        if let Some(edit) = self.durable_transactions()?.head().meta.principal_revocations().delta(observed)? {
             self.writes().append_trust_only(epoch, &edit).await?;
         }
         Ok(())

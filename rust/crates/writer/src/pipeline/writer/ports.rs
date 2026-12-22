@@ -434,7 +434,7 @@ impl WriterControl {
             }
             Self::SetHistoryWindow { window, reply } => {
                 let result = async {
-                    if db.history_window() == window {
+                    if db.history_window()? == window {
                         return Ok(());
                     }
                     db.set_history_window(window).await
@@ -453,13 +453,13 @@ impl WriterControl {
             Self::RestorePoints(reply) => {
                 let result = async {
                     let range = db.fork_history().restorable_range().await?;
-                    Ok((db.history_floor(), db.history_window(), range))
+                    Ok((db.history_floor()?, db.history_window()?, range))
                 }
                 .await;
                 finish(db, status, reply, result);
             }
             Self::HistoryFloor(reply) => {
-                let result = Ok(db.history_floor());
+                let result = db.history_floor();
                 finish(db, status, reply, result);
             }
             Self::DueReport { disposition, reply } => {
@@ -586,7 +586,7 @@ impl WriterControl {
                 let result = async {
                     let history = db.fork_history();
                     history.exact_restore_cut(&log, to).await?;
-                    Ok(history.at_restore_head(Version(to.position)))
+                    history.at_restore_head(Version(to.position))
                 }
                 .await;
                 finish(db, status, reply, result);

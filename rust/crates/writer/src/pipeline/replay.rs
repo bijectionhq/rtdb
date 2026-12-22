@@ -23,8 +23,10 @@ impl<T> Recorded<T> {
 }
 
 impl WriterCore {
-    /// The prefix a lookup of the durable state reads now. The caller holds a recovered prefix.
-    pub(super) fn applied_prefix(&self) -> Prefix { self.prefix_at(self.state().head) }
+    /// The prefix a lookup of the durable state reads now. Without one, the lookup says nothing of what a key decided.
+    pub(super) fn applied_prefix(&self) -> Result<Prefix> {
+        self.require_prefix().map(|state| self.prefix_at(state.head)).map_err(Anomaly::with_prior_use_unknown)
+    }
 
     fn prefix_at(&self, head: Lsn) -> Prefix { Prefix::of(self.options.database.as_u128(), head.0) }
 
@@ -98,7 +100,8 @@ impl WriterCore {
             }
         };
         self.erasure_work().refresh_ledgers().await?;
-        if self.seat.phase.writer().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
+        let epoch = self.require_prefix()?.epoch;
+        if self.seat.phase.writer().is_some_and(|writer| epoch > writer.writer_epoch.epoch) {
             self.writes().withdraw_writer();
         }
         Ok(current)
@@ -150,7 +153,7 @@ impl WriterCore {
     /// The evidence a serving writer holds under its head lease, with no round.
     pub(super) fn leased_receipts(&self) -> Option<CurrentReceipts> {
         self.seat.phase.serving()?;
-        CurrentReceipts::of_owner(&self.db_log.seat()?.leased_head()?, true, None, self.applied_prefix())
+        CurrentReceipts::of_owner(&self.db_log.seat()?.leased_head()?, true, None, self.applied_prefix().ok()?)
     }
 
     /// A refusal of a write whose key was missed in the prefix `missed`. It says that the write was not applied, which is
@@ -179,7 +182,7 @@ impl WriterCore {
         if replayed && !AcknowledgedEnd::of(self)?.reaches(version) {
             return Err(rtdb_log::no_writer().with_prior_use_unknown());
         }
-        let judged = Recorded::at(self.applied_prefix(), receipt);
+        let judged = Recorded::at(self.applied_prefix()?, receipt);
         if replayed { Answer::recorded(judged, &current).map(Unsent::Current) } else { judged.answer(&current).map(Unsent::Waiting) }
     }
 

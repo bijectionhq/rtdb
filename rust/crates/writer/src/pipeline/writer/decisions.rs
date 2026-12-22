@@ -321,7 +321,7 @@ impl WriteView<'_> {
     }
 
     pub(super) fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64, throttle: Throttle) -> Result<Admission> {
-        let head = self.database.durable_transactions().head();
+        let head = self.database.durable_transactions()?.head();
         let max_l0 = tables.map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
         match throttle {
             Throttle::Always => self.database.write_state.unpublished.admit(bytes, max_l0),
@@ -363,7 +363,7 @@ impl Writes<'_> {
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
-        let stream = self.database.state().stream;
+        let stream = self.database.require_prefix()?.stream;
         let family_mask_read = self.database.family_hold_mask_read();
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
@@ -450,14 +450,18 @@ impl Writes<'_> {
         } else {
             Box::new(request.clone())
         };
-        let head = self.database.seat.phase.writer().map(|writer| writer.pipeline.meta())
-            .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
+        let head = match self.database.seat.phase.writer() {
+            Some(writer) => writer.pipeline.meta(),
+            None => self.database.durable_transactions()?.head().meta.as_ref(),
+        };
         if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
             write = Box::new(Box::pin(self.database.authorize_fence_writes(*write, head)).await?);
         }
         if write.fence_premises().is_some_and(|premises| !premises.claims.is_empty()) {
-            let head = self.database.seat.phase.writer().map(|writer| writer.pipeline.meta())
-                .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
+            let head = match self.database.seat.phase.writer() {
+                Some(writer) => writer.pipeline.meta(),
+                None => self.database.durable_transactions()?.head().meta.as_ref(),
+            };
             write = Box::new(self.database.with_local_fence_gate(*write, head)?);
         }
         if let Some((namespace, read_count)) = write.fence_read_count() {
@@ -498,7 +502,7 @@ impl Writes<'_> {
             return Err(no_writer());
         }
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
-        let stream = self.database.state().stream;
+        let stream = self.database.require_prefix()?.stream;
         let family_mask_read = self.database.family_hold_mask_read();
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
@@ -555,7 +559,7 @@ impl Writes<'_> {
         let now = match witnessed {
             Some(time) => time.lower(),
             None if request.window.not_before.is_some() || request.retry_horizon().is_some() => self.database.keeper_time().await?.lower(),
-            None => self.database.durable_transactions().cut().system_time,
+            None => self.database.durable_transactions()?.cut().system_time,
         };
         let mut validating = match self.database.seat.phase.serving() {
             Some(_) => None,
@@ -623,7 +627,8 @@ impl Writes<'_> {
             if input.preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
-                && input.needs_receipt_refresh(writer.pipeline.generation(), self.database.durable_transactions())
+                && self.database.durable_transactions()
+                    .is_ok_and(|durable| input.needs_receipt_refresh(writer.pipeline.generation(), durable))
             {
                 tracing::debug!(target: "rtdb::writer::commit", receipt_refreshes = 1u64);
                 clock.invalidate();
@@ -645,7 +650,7 @@ impl Writes<'_> {
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
                 let (mut admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref())?;
                 let writer_epoch = self.database.authority()?;
-                let stream = self.database.state().stream;
+                let stream = self.database.require_prefix()?.stream;
                 let member_clock = clock.acquire_for_member(
                     self.database, request, writer_epoch.epoch, stream, append_witness, prefetched.as_mut(),
                 ).await?;
@@ -757,8 +762,10 @@ impl Writes<'_> {
         let Ok(writer_epoch) = self.database.authority() else { return 0; };
         let Some(writer) = self.database.seat.phase.serving() else { return 0; };
         if writer.pipeline.meta().placed() { return 0; }
-        let stream = self.database.state().stream;
-        let durable_cut = self.database.durable_transactions().cut();
+        let Ok(state) = self.database.require_prefix() else { return 0; };
+        let stream = state.stream;
+        let Ok(durable) = self.database.durable_transactions() else { return 0; };
+        let durable_cut = durable.cut();
         let generation = writer.pipeline.generation();
 
         let Ok(member_clock) = clock.acquire_for_member(
@@ -1346,11 +1353,11 @@ impl WriterCore {
     /// A key a definite refusal fenced is never applied while the placements it freed would hold (`PinRefusalFence`),
     /// and a key a pin is armed on is ordered only within the arm's fence (`PinFenceSettlement`).
     fn require_unfenced(&self, request: &GuardedWrite) -> Result<()> {
-        if self.state().transactions.head().meta.pin_request_refused(request.key.as_bytes(), None) {
+        if self.require_prefix()?.transactions.head().meta.pin_request_refused(request.key.as_bytes(), None) {
             return Err(Anomaly::from_code(crate::errors::PIN_REQUEST_REFUSED,
                 "A definite refusal of this key settled the pins it armed; it is not run again under that key"));
         }
-        let armed = self.state().transactions.head().meta.arm_fence(request.key.as_bytes());
+        let armed = self.require_prefix()?.transactions.head().meta.arm_fence(request.key.as_bytes());
         require_within_arm_fence(armed, rtdb_tx::time_window::TimeWindow::of(request).before)
     }
 
@@ -1435,7 +1442,7 @@ impl WriterCore {
                 self.writes().recover_writer().await.map_err(interrupted)?;
                 // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
                 // mark before anything publishes it. One that did not land is removed below.
-                if let Some(position) = self.state().transactions.owed_notice().map(|owed| owed.at().0) {
+                if let Some(position) = self.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) {
                     fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, position).await
                         .map_err(interrupted)?;
                 }
@@ -1549,7 +1556,7 @@ impl WriterCore {
                 // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
                 // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
                 if let Some(fence) = hold
-                    && self.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == receipt.basis.position())
+                    && self.require_prefix()?.transactions.owed_notice().is_some_and(|owed| owed.at().0 == receipt.basis.position())
                 {
                     fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;
                 }
@@ -2019,7 +2026,7 @@ pub(super) mod tests {
         let claims = VerifiedClaims::default();
         let before = database.writes().prefetch_at_snapshot(&request, &claims).await.unwrap();
         let committed = database.apply_transaction(&request).await.unwrap();
-        assert_ne!(before.durable.cut(), database.durable_transactions().cut());
+        assert_ne!(before.durable.cut(), database.durable_transactions().unwrap().cut());
         database.seat.phase.begin_parking().unwrap();
         let planned = database.writes().decide_one(&request, TransactionOrder::Local, &claims, Some(before), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
         let Planned::Answer(unsent) = planned else { panic!("a durable retry cannot append") };

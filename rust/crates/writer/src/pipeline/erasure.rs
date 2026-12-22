@@ -86,7 +86,7 @@ impl ErasureWork<'_> {
     /// in place while the jobs run, so a run cut short covers nothing.
     pub async fn cover_unrooted(&mut self) -> Result<()> {
         let Some(mark) = self.database.flush_cut.unrooted.clone() else { return Ok(()) };
-        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
+        let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.database.chain_of(ancestors).await?;
         let mut failed = None;
@@ -240,7 +240,7 @@ impl ErasureWork<'_> {
             let unmarked = self.database.erasure().unmarked_erasure().await?;
             if unmarked.is_none() {
                 // Publication can stop after the mark but before refreshing this reader.
-                let Some(owed) = self.database.state().transactions.owed_notice() else { return Ok(()) };
+                let Some(owed) = self.database.require_prefix()?.transactions.owed_notice() else { return Ok(()) };
                 let issuer = *self.database.options.database.as_bytes();
                 if self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(issuer)) >= Some(owed.at().0) {
                     return Ok(());
@@ -265,7 +265,7 @@ impl ErasureWork<'_> {
     /// recovery: the entry is create-only, the publication instance is resumed by its mark, and the mark only rises.
     /// The newest notice is the only one that can be owed: every erase finishes the one before it first.
     pub(super) async fn finish_sealed_erasure(&mut self, hot: &HotTenure<'_>) -> Result<()> {
-        if self.database.state().transactions.owed_notice().is_none() { return Ok(()); }
+        if self.database.require_prefix()?.transactions.owed_notice().is_none() { return Ok(()); }
         if let Some(position) = self.database.erasure().unmarked_erasure().await? {
             let erasure = self.database.erasure();
             let ledger = erasure.ledger();
@@ -312,7 +312,7 @@ impl ErasureWork<'_> {
     /// Restarts this writer's reads over the files' successors: an erase pass punctured a file its view still names,
     /// which a reader whose view follows its successors from now on reads through the replacement.
     pub(super) async fn follow_successors(&mut self) -> Result<()> {
-        let head = self.database.catalogs.following(self.database.state().transactions.head().clone());
+        let head = self.database.catalogs.following(self.database.require_prefix()?.transactions.head().clone());
         let resident: Vec<_> = head.catalog().tables().filter(|table| head.catalog().is_resident(table)).cloned().collect();
         let followed = head.make_resident(&resident).await?;
         self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
@@ -339,7 +339,7 @@ impl ErasureView<'_> {
 
         let mut request = request.clone();
         request = self.admit_unit_bindings(request).await?;
-        let ancestors = self.database.state().transactions.head().meta.ancestors();
+        let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors();
         if ancestors.is_empty() || !request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) {
             return Ok(request);
         }
@@ -378,7 +378,7 @@ impl ErasureView<'_> {
     /// The position of the erase this database's fold still owes a masking mark, if any. Where the mark already covers
     /// it, releases the publications that mark landed instead.
     async fn unmarked_erasure(&self) -> Result<Option<u64>> {
-        let Some(position) = self.database.state().transactions.owed_notice().map(|owed| owed.at().0) else {
+        let Some(position) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else {
             return Ok(None);
         };
         if let Some(marks) = self.database.options.masking_marks.as_ref()
@@ -415,7 +415,7 @@ impl ErasureView<'_> {
     /// the database's fork family, and advances the database's masking mark to it; nothing where it owes none. A
     /// retry adopts the create-only winner and resumes publication.
     pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
-        if self.database.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == position) {
+        if self.database.require_prefix()?.transactions.owed_notice().is_some_and(|owed| owed.at().0 == position) {
             let ledger = self.database.erase_ledger();
             self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;
             self.publish_mask(&ledger, position).await?;
@@ -479,7 +479,7 @@ impl ErasureView<'_> {
     }
 
     fn owed_at(&self, position: u64) -> Result<&rtdb_catalog::OwedNotice> {
-        self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
+        self.database.require_prefix()?.transactions.owed_notice().filter(|owed| owed.at().0 == position)
             .ok_or_else(|| Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))
     }
 
@@ -490,10 +490,10 @@ impl ErasureView<'_> {
     ) -> Result<()> {
         let owed = self.owed_at(position)?;
         let database = self.database.options.database;
-        let publication = self.database.flush_read().publications_under(epoch).publication();
+        let publication = self.database.flush_read().publications_under(epoch)?.publication();
         rtdb_lineage::lineage_secrets::require_recovery_bucket(publication.store.as_ref(), database).await?;
         let Some(scope) = ledger.scope_to_seal(position).await? else { return Ok(()) };
-        let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
+        let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.require_prefix()?.transactions.head().meta.erase_by(position)) else {
             return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
         };
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
@@ -555,7 +555,7 @@ impl ErasureView<'_> {
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses
     /// where the fold holds none, as for an erase inherited through a fork.
     pub(super) fn erasure_deadline(&self, erase: Version) -> Result<Timestamp> {
-        let deadline = self.database.state().transactions.head().meta.erase_by(erase.0);
+        let deadline = self.database.require_prefix()?.transactions.head().meta.erase_by(erase.0);
         rtdb_reclaim::retirement_deadline(deadline).ok_or_else(|| rtdb_value::error::Anomaly::from_code(
             crate::errors::ERASURE_DEADLINE_UNKNOWN, format!("The erase at {} has no legal deadline", erase.0),
         ))
@@ -568,7 +568,7 @@ impl ErasureView<'_> {
         root_moved: bool,
         disposition: crate::due::Disposition,
     ) -> Result<(crate::due::ReportPosition, crate::due::DueSet)> {
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let through = Lsn(state.head.0);
         let writer_epoch = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
         let meta = &state.transactions.head().meta;

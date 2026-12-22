@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the aligned writer resumes at or above the durable Mark floor": "(?s)self\\.database\\.catch_up\\(through\\)\\.await\\?;.*?self\\.database\\.seat\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\);"
+        "the aligned writer resumes at or above the durable Mark floor": "(?s)self\\.database\\.catch_up\\(through\\)\\.await\\?;.*?self\\.database\\.seat\\.witnessed\\.resume\\(self\\.database\\.require_prefix\\(\\)\\?\\.witnessed\\);"
       }
     }
   ]

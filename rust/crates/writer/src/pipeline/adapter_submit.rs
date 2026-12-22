@@ -128,7 +128,7 @@ impl Writes<'_> {
 impl WriteView<'_> {
     /// The authenticated hiding digest of the frame at this cut.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
-        let state = self.database.state();
+        let state = self.database.require_prefix()?;
         let at = state.stream.lsn(rtdb_value::coord::Version(position)).ok_or_else(frame_unavailable)?;
         if at > state.head { return Err(frame_unavailable()); }
         let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position);
@@ -140,7 +140,7 @@ impl WriteView<'_> {
     pub async fn tip_seal(&self) -> Result<Option<WriterSeal>> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
         let genesis = seat.segment().genesis;
-        let head = self.database.state().head;
+        let head = self.database.require_prefix()?.head;
         if head < genesis.base {
             return Ok(Some(WriterSeal { genesis, seal: None }));
         }
@@ -153,7 +153,7 @@ impl WriteView<'_> {
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
         let at = self.cut_lsn(rtdb_value::coord::Version(position))?;
         let Some(seat) = self.database.db_log.seat() else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
-        if at > self.database.state().head {
+        if at > self.database.require_prefix()?.head {
             return Ok(None);
         }
         let stand = seat.stand();
@@ -210,7 +210,7 @@ impl WriteView<'_> {
     /// can select a frame, including after a checkpoint replaced the writer.
     pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
         if !opens_frame(receipt) { return Ok(None); }
-        let stored = self.current_tx_status(&receipt.key, None).await
+        let stored = self.current_tx_status(&receipt.key, None).await?
             .answer(&self.database.current_receipts().await?)?.map_err(Anomaly::with_prior_use_unknown)?;
         if !stored.same_recorded_decision(receipt) {
             return Err(super::missing_receipt());
@@ -248,7 +248,7 @@ impl WriteView<'_> {
             missing => {
                 // Below the floor a missing frame is a collected one, whichever way the lookup noticed.
                 rtdb_fold_persisted::read::require_retained_cut(
-                    self.database.state().transactions.head(),
+                    self.database.require_prefix()?.transactions.head(),
                     rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
                 ).map_err(Anomaly::with_prior_use_unknown)?;
                 missing.map_err(Anomaly::with_prior_use_unknown)?

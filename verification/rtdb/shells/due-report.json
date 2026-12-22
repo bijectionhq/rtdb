@@ -58,7 +58,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the serving report uses the seated writer epoch and folded physical head": "(?s)pub async fn due_report\\(.*?let state = self\\.database\\.state\\(\\);\\s*let through = Lsn\\(state\\.head\\.0\\);\\s*let writer_epoch = self\\.database\\.seat\\.phase\\.epoch\\(\\)\\.map_or\\(0, \\|a\\| a\\.epoch\\.0\\);.*?let set = crate::due::derive_from_reclaim\\(&evidence, &extra, disposition\\);\\s*Ok\\(\\(crate::due::ReportPosition::sealed\\(writer_epoch, through\\), set\\)\\)"
+        "the serving report uses the seated writer epoch and folded physical head": "(?s)pub async fn due_report\\(.*?let state = self\\.database\\.require_prefix\\(\\)\\?;\\s*let through = Lsn\\(state\\.head\\.0\\);\\s*let writer_epoch = self\\.database\\.seat\\.phase\\.epoch\\(\\)\\.map_or\\(0, \\|a\\| a\\.epoch\\.0\\);.*?let set = crate::due::derive_from_reclaim\\(&evidence, &extra, disposition\\);\\s*Ok\\(\\(crate::due::ReportPosition::sealed\\(writer_epoch, through\\), set\\)\\)"
       }
     },
     {

@@ -517,10 +517,11 @@ impl WriterCore {
     /// a job walks the files of registered roots. The mark is lost, so they are owed from the start of every ledger and
     /// run for the next root, which names the files. A publication the opened root already holds owes nothing here, so a
     /// failover between a root and the next publication runs no job.
-    fn owe_erases_over_replayed_files(&mut self) {
-        if self.state().holds_unrooted_publication() {
+    fn owe_erases_over_replayed_files(&mut self) -> Result<()> {
+        if self.require_prefix()?.holds_unrooted_publication() {
             self.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
         }
+        Ok(())
     }
 
     /// Rebuild the skipped prefix from checkpoint evidence. The suffix was
@@ -552,9 +553,10 @@ impl WriterCore {
     }
 
     pub(super) fn withheld_root(&self) -> Option<rtdb_reclaim_ledger::collection::RegisteredRoot> {
-        let newest = self.seat.phase.prefix()?.newest_root()?;
+        let state = self.seat.phase.prefix()?;
+        let newest = state.newest_root()?;
         let root = (newest.root_publish.through.0, newest.root_publish.root);
-        (!self.state().root_history.covers(root)).then_some(root)
+        (!state.root_history.covers(root)).then_some(root)
     }
 }
 
@@ -606,7 +608,7 @@ impl WriterCore {
         }
         Ok(match cold {
             ColdRoot::Fork(fork) => {
-                let (origin, catalog) = self.state().pending_fork().ok_or_else(||
+                let (origin, catalog) = self.require_prefix()?.pending_fork().ok_or_else(||
                     Anomaly::from_code(crate::errors::FORK_PARENT, "The registered fork cut is missing"))?;
                 let child = self.options.database;
                 let staged = fork.filtered_child(fork.parent, child).map(|image| image.sealed_filter.clone());
@@ -717,15 +719,15 @@ impl SeatLifecycle<'_> {
         database.install_committed(state, observed).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         if read_head == ReadHead::Recorded {
-            if database.db_log.seat().is_some() && database.state().head < through {
+            if database.db_log.seat().is_some() && database.require_prefix()?.head < through {
                 database.catch_up(through).await?;
             }
-            if database.state().head != through {
+            if database.require_prefix()?.head != through {
                 return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
             }
             database.erasure_work().refresh_ledgers_now().await?;
         } else if database.db_log.seat().is_some() {
-            if database.state().head != through {
+            if database.require_prefix()?.head != through {
                 database.catch_up(through).await?;
             }
             database.erasure_work().refresh_ledgers().await?;
@@ -813,7 +815,7 @@ impl SeatLifecycle<'_> {
         let epoch = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
         self.database.seat.admission.suspension =
             next.to_admission(rtdb_store::register::Db(self.database.options.database), epoch);
-        let through = self.database.state().head.0;
+        let through = self.database.require_prefix()?.head.0;
         Ok(super::Drained { through })
     }
 
@@ -1000,7 +1002,7 @@ impl SeatLifecycle<'_> {
         }
         if opening.is_none() && let ColdRoot::Root(root) = &cold {
             opening = Some(WriterOpening::Checkpoint {
-                through: self.database.state().head,
+                through: self.database.require_prefix()?.head,
                 digest: root.root_publish.root,
             });
         }
@@ -1017,15 +1019,15 @@ impl SeatLifecycle<'_> {
         } else {
             self.database.erasure_work().refresh_ledgers().await?;
         }
-        self.database.seat.witnessed.resume(self.database.state().witnessed);
-        if self.database.state().epoch > writer_epoch.epoch {
+        self.database.seat.witnessed.resume(self.database.require_prefix()?.witnessed);
+        if self.database.require_prefix()?.epoch > writer_epoch.epoch {
             return Err(rtdb_log::no_writer());
         }
-        self.database.owe_erases_over_replayed_files();
+        self.database.owe_erases_over_replayed_files()?;
         self.database.restore_root_history(&root)?;
         self.database.resume_root_observations().await?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
-        let unwritten = self.database.state().head == opened;
+        let unwritten = self.database.require_prefix()?.head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {
             // An empty birth has no inherited catalog to register before it opens.
             rtdb_fold_persisted::durable_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
@@ -1109,12 +1111,12 @@ impl SeatLifecycle<'_> {
             }
         }
         // The replay ran through the claimed head and nothing was appended since. Any other end refuses the open.
-        let serving = self.database.state().replayed()
+        let serving = self.database.require_prefix()?.replayed()
             .and_then(|replayed| claim.opens(start).serving(replayed))
             .ok_or_else(rtdb_log::no_writer)?;
         self.database.start_writer(writer_epoch, serving, first, birth_at).await?;
-        self.database.start_fence_open();
-        let state = self.database.state();
+        self.database.start_fence_open()?;
+        let state = self.database.require_prefix()?;
         let version = state.stream.version(state.head)?;
         self.database.open_automatic_expiry().await?;
         self.database.bound_reclaim.restart();
@@ -1427,6 +1429,10 @@ async fn a_database_without_a_recovered_prefix_answers_no_head_instead_of_an_emp
     refused(database.applied_head().err());
     refused(database.pin_read(rtdb_value::coord::Version(0)).err());
     refused(database.local_turns().err());
+    refused(database.history_floor().err());
+    refused(database.history_window().err());
+    refused(database.durable_transactions().err());
+    refused(database.fork_history().last_restored().err());
     refused(database.erasure_work().refresh_ledgers().await.err());
 }
 

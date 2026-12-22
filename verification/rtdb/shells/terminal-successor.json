@@ -160,7 +160,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "the writer resolves cut time through the surviving Home history": "pub async fn restore_cap_time\\(&self, version: Version\\) -> Result<Option<Timestamp>> \\{\\s*surviving_data_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\), &self\\.database\\.buffers, version\\)\\.await\\s*\\}",
+        "the writer resolves cut time through the surviving Home history": "pub async fn restore_cap_time\\(&self, version: Version\\) -> Result<Option<Timestamp>> \\{\\s*surviving_data_time\\(self\\.database\\.require_prefix\\(\\)\\?\\.transactions\\.head\\(\\), &self\\.database\\.buffers, version\\)\\.await\\s*\\}",
         "cold restore stages a head with the resolved marker time": "let\\s+cut\\s*=\\s*parked_restore_cut\\(at,\\s*\\&sealed_restore\\.opening,\\s*recorded\\.marker\\.frame_digest\\)\\?;\\s*let\\s+sealed\\s*=\\s*log\\.seal_parked_with_row_deadlines\\(hot\\.version,\\s*root\\.park\\(keeper_chain\\)\\?,\\s*cut,\\s*restored_deadlines\\)\\s*\\.await\\.map_err\\(write_anomaly\\)\\?;[\\s\\S]*?fn\\s+parked_restore_cut\\([^\\n]*\\{[\\s\\S]*?Ok\\(RecordedCut::parked\\(opening\\.fields\\.cap_time_micros,\\s*frame_digest\\)\\)",
         "exposing the restore checks its scope time against the staged cut": "let\\s+evidence\\s*=\\s*parked_restore_cut\\(head\\.value\\.recorded\\(\\),\\s*\\&last_restore\\.opening,\\s*recorded\\.marker\\.frame_digest\\)\\?;[\\s\\S]*?log\\.expose_restore\\(scope\\.retry_digest,\\s+head,\\s+evidence,\\s+Some\\(\\&last_restore\\)\\)\\.await\\?;",
         "a dependency stamp exposes its parked head without a rewind": "log\\.expose_restore\\(recorded\\.retry,\\s+head,\\s+recorded\\.cut\\(\\),\\s+None\\)\\.await\\?;"
