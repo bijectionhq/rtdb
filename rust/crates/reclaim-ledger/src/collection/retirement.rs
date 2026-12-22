@@ -252,6 +252,39 @@ pub fn settles_before_barrier<D: Copy>(
     !matches!(state, Settled(_)) && extent.base < barrier_base && extent.end < barrier_base && extent.end <= drop_limit
 }
 
+/// What one page of a live pre-barrier key sweep leaves its cursor.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum SweepStep {
+    /// Save the cursor at the page's next key. `saw_work` carries a dirty round to the end of the key space; `again`
+    /// says whether the pass sweeps another page now.
+    Save { saw_work: bool, again: bool },
+    /// One whole round of the key space found nothing to do and reconciliation is complete: settle the pre-barrier
+    /// drops and clear the cursor.
+    Settle,
+}
+
+/// The cursor decision after one page. `saved_saw_work` is the saved round's flag, `reconciled` whether the page's
+/// reconciliation completed, `more_keys` whether the page stopped before the end of the key space, `more_remaining`
+/// whether deletions were left for a later page, and `advanced` whether the page moved the cursor. Only a round that
+/// reached the end of the key space clean, with nothing left, settles; a dirty round reaching the end starts a clean
+/// one, and runs again at once only when it stalled with work left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Settle) == (!more_keys && !saved_saw_work && reconciled && !more_remaining),
+        out matches SweepStep::Save { saw_work, again } ==>
+            saw_work == (more_keys && (saved_saw_work || !reconciled))
+                && again == (more_keys || (!advanced && more_remaining)),
+))]
+pub fn sweep_step(saved_saw_work: bool, reconciled: bool, more_keys: bool, more_remaining: bool, advanced: bool) -> SweepStep {
+    let dirty = saved_saw_work || !reconciled;
+    if more_keys || dirty || more_remaining {
+        SweepStep::Save { saw_work: more_keys && dirty, again: more_keys || (!advanced && more_remaining) }
+    } else {
+        SweepStep::Settle
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == sound(row),
 ))]

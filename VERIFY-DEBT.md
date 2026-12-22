@@ -2175,3 +2175,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-writer`, including `every_status_reports_a_key_still_being_decided_as_pending`, and the `window-pending`, `multi-replay` and `anchored-receipts` shell gates with their mutants.
 - docs(verification): TRACE.md gains the RTDB trusted base (#rtdb-trusted-base), every flagship assumption with file:line and its discharge.
   Owes nothing to run; the Verus trust-site scan it cites is a source scan.
+- refactor(writer): the residual pre-barrier sweep's cursor decision is reclaim-ledger retirement.rs sweep_step (verified in reclaim_kernel).
+  Owes Verus reclaim_kernel (baseline + sweep_settles_dirty, sweep_carries_dirty_wrap), cargo -p rtdb-reclaim-ledger -p rtdb-writer.

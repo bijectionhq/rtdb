@@ -77,6 +77,7 @@
     "proof::retirement::valid_extent": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::well_formed": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::settles_before_barrier": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "proof::retirement::sweep_step": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::extent_matches": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::decide": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::laws::extent_refinement_is_observational": "verification/verus/reclaim_kernel/laws.rs",
@@ -125,6 +126,40 @@
     "proof::laws::gap_excludes_overflow": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
+    "sweep_settles_dirty": {
+      "defect": "Settle the pre-barrier drops after a round that saw work.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "    if more_keys || dirty || more_remaining {",
+          "replace": "    if more_keys || more_remaining {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "sweep_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sweep_carries_dirty_wrap": {
+      "defect": "Carry a dirty round past the end of the key space, so no clean round ever starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "saw_work: more_keys && dirty,",
+          "replace": "saw_work: dirty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "sweep_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "settle_reaching_barrier": {
       "defect": "Settle a pre-barrier drop whose extent reaches the barrier.",
       "mutate": [

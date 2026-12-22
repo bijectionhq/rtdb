@@ -788,7 +788,7 @@ pub struct CollectionRecords<'a> {
 mod frontier;
 mod retirement;
 mod staged_payload;
-pub use retirement::{SegmentExtent, SegmentRetirementState, settles_before_barrier};
+pub use retirement::{SegmentExtent, SegmentRetirementState, SweepStep, settles_before_barrier, sweep_step};
 #[cfg(test)]
 use retirement::SEGMENT_RETIREMENT_FORMAT;
 use retirement::{Edit as DropEdit, Live as LiveDrop, extent_matches};

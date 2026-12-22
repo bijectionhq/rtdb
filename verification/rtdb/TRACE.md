@@ -2403,6 +2403,7 @@ SQL truth has three values, with conjunction the minimum and disjunction the max
 `index_scan_exact` composes the range contract of `ordered_selection`'s `compared_range` with an order-preserving key: the rows an index range nominates are exactly the rows `WHERE column op bound` keeps.
 That the column's values share the bound's variant and that SQL compares them as the key orders them remain caller obligations of `rtdb-sql-indexes`.
 The module has not been built.
+
 ## RTDB trusted base
 
 <a id="rtdb-trusted-base"></a>

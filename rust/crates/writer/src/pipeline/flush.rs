@@ -310,7 +310,9 @@ pub async fn register_segment_for_collection(
 impl ResidualSweep {
     async fn advance(&mut self, database: &WriterCore) -> Result<bool> {
         use logkeeper_contract::SegmentId;
-        use rtdb_reclaim_ledger::collection::{COLLECTION_FORMAT, KeySweepCursor, KeySweepScope, settles_before_barrier};
+        use rtdb_reclaim_ledger::collection::{
+            COLLECTION_FORMAT, KeySweepCursor, KeySweepScope, SweepStep, settles_before_barrier, sweep_step,
+        };
         let records = CollectionRecords::new(database.store.as_ref());
         let seat = database.db_log.seat().ok_or_else(no_writer)?;
         let log = &seat.log;
@@ -374,17 +376,19 @@ impl ResidualSweep {
             Ok(page) => page,
         };
         records.recover_segment_leases(log).await?;
-        let dirty = saved.is_some_and(|entry| entry.saw_work) || !retired.reconciliation_complete;
-        if retired.next_after.is_some() || dirty || retired.more_remaining {
-            let at_end = retired.next_after.is_none();
+        let step = sweep_step(
+            saved.is_some_and(|entry| entry.saw_work), retired.reconciliation_complete, retired.next_after.is_some(),
+            retired.more_remaining, attempted != after,
+        );
+        if let SweepStep::Save { saw_work, again } = step {
             records.save_key_sweep_cursor(db, tag, KeySweepCursor {
                 format: COLLECTION_FORMAT, scope,
                 after: retired.next_after.map(|id| uuid::Uuid::from_u128(id.0)),
-                saw_work: !at_end && dirty,
+                saw_work,
             }).await?;
             // Keep incremental reachability verification alive. At a dirty wrap give
             // journal recovery a turn before starting another discovery round.
-            return Ok(!at_end || attempted == after && retired.more_remaining);
+            return Ok(again);
         }
         // Never reconstruct missing extents from key names. A subsequent
         // ordinary pass must establish the complete tile before dropping more.
