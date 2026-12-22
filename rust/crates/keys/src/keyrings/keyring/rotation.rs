@@ -1,5 +1,7 @@
 //! Successor and puncture decisions on a decoded keyring.
 
+use std::collections::BTreeSet;
+
 use keyhome::{Error, Result};
 
 use super::super::ggm::{Leaf, Subtree};
@@ -35,6 +37,12 @@ pub(super) fn add_successor(keyring: &mut Keyring, leaf: Leaf, successor: Succes
         .or_default()
         .insert(successor);
     Ok(())
+}
+
+/// Puts `next` in the place of every successor of `leaf`.
+pub(super) fn replace_successors(keyring: &mut Keyring, leaf: Leaf, next: &BTreeSet<Successor>) -> Result<()> {
+    keyring.successors.remove(&leaf);
+    next.iter().try_for_each(|successor| add_successor(keyring, leaf, successor.clone()))
 }
 
 pub(super) fn puncture(keyring: &mut Keyring, gone: Subtree) -> Result<()> {

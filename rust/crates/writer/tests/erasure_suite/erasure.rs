@@ -1582,6 +1582,109 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
 }
 
+/// [`erase`] of row `id` by itself, under a request key of its own.
+fn erase_alone(id: i64) -> GuardedWrite {
+    let mut write = erase(1, id);
+    write.key = rtdb_value::retry_identity::RetryIdentity::perpetual((u128::MAX - u128::try_from(id).unwrap()).to_be_bytes()).unwrap();
+    write
+}
+
+/// The metadata object of the only file that `db`'s root publishes for the table, as it published it.
+async fn published_metadata(db: &WriterHandle) -> Stored {
+    let catalog = db.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
+    let tries = catalog.tries(&table()).await.unwrap();
+    let [file] = tries.files() else { panic!("one file") };
+    stored(file.descriptor.metadata.as_ref().unwrap())
+}
+
+/// Erases each row of `ids` by an erase of its own, all in one file, and runs one pass over them.
+async fn erase_each(cell: &Cell, writer: &WriterHandle, database: Uuid, ids: std::ops::RangeInclusive<i64>) {
+    for id in ids { writer.transact(erase_alone(id)).await.unwrap(); }
+    writer.retained_root(None).await.unwrap();
+    let outcomes = Collector::over(&cell.erasure(), cell.keeper_time(database)).run_erasures(database).await.unwrap();
+    assert!(outcomes.values().all(|outcome| outcome.audit.as_ref().is_none_or(|audit| *audit == EraseAudit::default())), "{outcomes:?}");
+}
+
+/// How many successors the metadata object `file` was published with holds now, in any scope.
+async fn first_links(cell: &Cell, metadata: &Stored) -> usize {
+    cell.keyrings.primary_keyring(&metadata.key, metadata.seal).await.unwrap().successors(0).count()
+}
+
+/// No job rewrites the file here, so only the erases' own path keeps its chain of successors short. The 65th erase is the
+/// one that a reader refused before.
+#[tokio::test]
+async fn hundreds_of_erases_in_one_file_leave_it_readable_and_erasable_without_any_rewrite() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=400)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let metadata = published_metadata(&writer).await;
+    cell.at(2_000);
+    let mut erased = 0;
+    for through in [31, 32, 33, 63, 64, 65, 66, 96, 128, 160, 192, 224, 256, 288, 320] {
+        erase_each(&cell, &writer, DATABASE, erased + 1..=through).await;
+        erased = through;
+        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, u64::try_from(400 - erased).unwrap(), "after {erased} erases");
+        assert!(first_links(&cell, &metadata).await <= 2, "one link to the end and the first one");
+    }
+    let audits = ErasureAudit::over(&cell.erasure()).audit_erasures(DATABASE).await.unwrap();
+    assert!(audits.values().all(|audit| *audit == EraseAudit::default()), "every one of the {erased} erases holds: {audits:?}");
+}
+
+/// The child's chain takes a link from every erase of either database. Neither may end the other's view.
+#[tokio::test]
+async fn a_parent_and_its_fork_that_erase_in_turn_in_one_shared_file_both_keep_their_views() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put_many(1, 1..=200)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    for round in 1..=40_i64 {
+        erase_each(&cell, &parent, DATABASE, round..=round).await;
+        erase_each(&cell, &child, CHILD, 100 + round..=100 + round).await;
+    }
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 160, "the parent lost only its own rows");
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 120, "the child lost its own and the parent's");
+}
+
+#[tokio::test]
+async fn a_pass_that_crashes_before_or_after_its_fold_leaves_every_view_as_it_was_and_a_rerun_completes() {
+    for landed in [false, true] {
+        let (cell, crash, crashed) = crashing_cell().await;
+        cell.at(1_000);
+        cell.create(DATABASE).await;
+        let writer = cell.writer(DATABASE, 1).await;
+        writer.transact(put_many(1, 1..=100)).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        let metadata = published_metadata(&writer).await;
+        cell.at(2_000);
+        erase_each(&cell, &writer, DATABASE, 1..=32).await;
+        assert_eq!(first_links(&cell, &metadata).await, 1, "a chain of 32 links is not folded before the next erase");
+
+        writer.transact(erase_alone(33)).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        // The erase itself links from the end of the chain, so the first write to this keyring is the fold.
+        let ring = ring_name(&metadata);
+        *crash.lock().unwrap() = if landed { Crash::After(ring) } else { Crash::Before(ring) };
+        Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the pass stops at its fold");
+        assert_eq!(first_links(&cell, &metadata).await, if landed { 2 } else { 1 });
+        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 67, "every kept row still reads");
+
+        *crash.lock().unwrap() = Crash::Never;
+        crashed.store(false, Ordering::SeqCst);
+        erase_each(&cell, &writer, DATABASE, 34..=70).await;
+        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 30);
+        let audits = ErasureAudit::over(&cell.erasure()).audit_erasures(DATABASE).await.unwrap();
+        assert!(audits.values().all(|audit| *audit == EraseAudit::default()), "{audits:?}");
+    }
+}
+
 /// A recovery-region key-home bucket that refuses every write to one keyring while `refusing` is set, as a recovery
 /// region out of reach for that keyring's follow.
 struct RecoveryRefusing {

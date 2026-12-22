@@ -324,6 +324,21 @@ The pool signature covers both values.
 Receipts issued before retirement retain their existing canonical encoding.
 An operation that requires retired erase evidence receives the retryable `EraseRetired` conflict, which asks the caller to re-plan at a current basis.
 
+## Chains of successors
+
+Each erase that reaches a file adds one link to the chain from the file as published to the view its readers end at.
+A reader refuses more than 64 links as corrupt, so the erase job folds a chain of 32 links or more before it adds its own (`passes/erasure/fold.rs`).
+This needs no maintenance job, because a file of an older retained root or of a dropped table may never be rewritten.
+
+A fold changes only the keyring of the first leaf.
+For each scope that the erase covers, the leaf then names the last patch of that scope's readers.
+Readers take the nearest scope that they follow, so one link for each scope gives every reader, and every fork born later, the end it had.
+The first link that a fold replaces stays under a scope that nobody follows.
+Collection, audits and the search for the erases that condemned a file walk through it as before.
+
+The chain that a reader follows is short after a fold, but the whole history of a file still grows by one patch for each erase that reached it, until the file is rewritten or its last root goes.
+An audit walks that history and refuses more than 4,096 links.
+
 ## Rows written into new files
 
 Every path that writes rows into files of its own follows one rule, because no erase job has seen those files.

@@ -995,6 +995,10 @@ invariant ReplacedRegionIsOutstanding {
 -- A metadata overlay verifies and preserves the original exact IID blocks under its new seal, replaces the changed page digests and drops prior column sketches.
 -- A legacy overlay without exact membership cannot acquire a partial index from patched pages.
 -- Following a metadata successor exposes only derived files built for the resolved view.
+-- An erase adds one link to a file's chain of successors, and a reader refuses a chain of more than 64 links as corrupt.
+-- Before an erase adds a link to a chain of 32 links or more, it folds the chain: the first leaf names, for each scope the erase covers, the patch at which that scope's readers end already.
+-- A fold writes no page, punctures nothing, moves no reader's end and keeps the first link it replaces under a scope that nobody follows, so collection and audits still reach everything behind it.
+-- It replaces only the exact successors it was built from. A pass that stops before or after it leaves every view as it was.
 -- A sealed metadata replacement carries its authenticated successor key into the reader and builder's resolved view.
 -- A metadata replacement also carries the exact Arrow page overlay whose patched pages match its `PageDirectory` digests, and multi-ring swaps commit metadata-replacement rings before data-only rings while advancing the job's swap floor past each landed generation so consecutive erasures and partial multi-ring swaps never pair a patched directory with unpatched data pages.
 -- When following a file's successors under leased keyring reads observes a metadata or page successor, both the metadata chain and data page overlay are re-resolved fresh so a stale leased keyring cannot pair a patched directory with unpatched data pages or vice versa.

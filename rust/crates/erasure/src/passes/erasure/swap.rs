@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::{
     EraseOutcome, data_object, follows, sealed_object,
     audit::{ContentAudit, Read},
+    fold::{Followers, fold_file},
     patch::{FileView, Patcher, PublishedDependencies, WrittenPatch, published_dependencies},
     plan::{ErasePlan, Erased, Member, SegmentPages, SourceCuts, in_subtree},
 };
@@ -522,6 +523,7 @@ impl<'a> EraseSwap<'a> {
         let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?
             .ordering(&self.storage, issuer, erased.position, members, family)?;
         let tables = erased.tables(&plan, &reading).await?;
+        self.fold_chains(issuer, &due, members, &tables).await?;
         let routers = super::plan::retired_router_sections(subjects);
         let scope = plan.outside_reach(issuer, members, &subtree, &tables).await?;
         let mut prior_publishers = BTreeSet::<KeyringId>::new();
@@ -775,6 +777,32 @@ impl<'a> EraseSwap<'a> {
             self.try_settle_partial_swap(issuer, &attempt.uploads, &landed, &ambiguous).await?;
         }
         Ok(SwapAttempt::Done(outcome))
+    }
+
+    /// Folds each long successor chain of a file that a root of `due` names, so that this erase's own links fit.
+    async fn fold_chains(&self, issuer: Uuid, due: &[&Member], members: &[Member], tables: &[TableRef]) -> Result<()> {
+        let plan = ErasePlan::over(self.storage);
+        let mut files = BTreeMap::new();
+        for member in due {
+            let follows = follows(member.database, &member.chain);
+            for catalog in &plan.retained_catalogs(member).await? {
+                let originals = catalog.with_successors(Arc::new(NoSuccessors));
+                for table in tables {
+                    if catalog.table_catalog().entry(table).is_none() { continue; }
+                    for file in originals.erasure_tries(table).await?.files() {
+                        let Some((metadata, _, _)) = sealed_object(file.descriptor.metadata.as_ref())? else { continue };
+                        let (_, readers) = files.entry(metadata).or_insert_with(|| (Arc::clone(&file.descriptor), BTreeSet::new()));
+                        readers.insert(follows.clone());
+                    }
+                }
+            }
+        }
+        let mut followers = Followers::of(members);
+        for (file, readers) in files.into_values() {
+            let readers: Vec<_> = readers.into_iter().collect();
+            fold_file(self.storage, issuer, &file, &readers, &mut followers).await?;
+        }
+        Ok(())
     }
 
     /// The derived files each file view carries, by its data and metadata keys, across every member of `reading` whose

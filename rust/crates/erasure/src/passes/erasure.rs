@@ -14,6 +14,7 @@ mod answers;
 pub(crate) mod audit;
 mod content;
 mod deadline;
+mod fold;
 mod frame_bound;
 pub(crate) mod census_names;
 pub(crate) mod frames;
@@ -50,7 +51,8 @@ use super::collector::Collector;
 use crate::storage::ErasureStorage;
 use rtdb_erase_ledger::erase_ledger;
 
-/// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
+/// The most successors a read follows from one page. An erase adds one link, and folds a chain of half that length first
+/// ([`fold`]), so only a corrupt chain is longer.
 const SUCCESSOR_CHAIN: usize = 64;
 
 fn corrupt(error: impl std::fmt::Display) -> Anomaly {

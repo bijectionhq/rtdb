@@ -1,9 +1,9 @@
 //! Keyrings: one per publication, sealed under its lineage key in the key home.
 //!
 //! A keyring holds the publication's GGM cover, the successors that replace pages an erase rewrote, and the subtrees
-//! it punctured. Every change is a set addition, so writers merge by re-reading: [`Keyrings::update`] applies its
-//! change to the state it has just read, never to a copy held across a conflict, and a seed a concurrent puncture
-//! removed cannot come back.
+//! it punctured. Every change but one is a set addition, so writers merge by re-reading: [`Keyrings::update`] applies
+//! its change to the state it has just read, never to a copy held across a conflict, and a seed a concurrent puncture
+//! removed cannot come back. A fold replaces the successors of a leaf, and only the exact set it was built from.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -174,6 +174,11 @@ impl Keyring {
 
     pub fn add_successor(&mut self, leaf: Leaf, successor: Successor) -> Result<()> {
         rotation::add_successor(self, leaf, successor)
+    }
+
+    /// Puts `next` in the place of every successor of `leaf`. The caller compared the ones it replaces.
+    pub(super) fn replace_successors(&mut self, leaf: Leaf, next: &BTreeSet<Successor>) -> Result<()> {
+        rotation::replace_successors(self, leaf, next)
     }
 
     /// Records `name` as object `object`'s; refuses [`Error::Invalid`] where the ordinal already names another object.

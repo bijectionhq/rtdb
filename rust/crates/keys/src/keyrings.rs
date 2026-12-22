@@ -400,6 +400,40 @@ impl UnitKeyrings {
         Ok(committed)
     }
 
+    /// Applies `folds`, every one of them to an object of `ring`, in one compare-and-swap of that keyring. Each puts its
+    /// successors in the place of exactly the ones it was built from. Otherwise nothing is written and the fold refuses
+    /// [`Error::SuccessorMoved`]. One that already landed is kept, so a retry writes nothing new.
+    pub async fn fold(&self, ring: KeyringId, folds: &[LeafFold]) -> Result<KeyringCommit> {
+        let Some(first) = folds.first() else { return Ok(KeyringCommit::NoEdits) };
+        if let Some(stray) = folds.iter().find(|fold| fold.seal.ring() != ring) {
+            return Err(Error::ForeignKeyring { key: stray.object.to_string() });
+        }
+        let slot = self.leases.slot(ring);
+        let _guard = slot.lock().await;
+        slot.clear();
+        let mut moved = None;
+        let updated = self.keyrings.update(ring.lineage, &keyring_name(ring.keyring), Mutation::Maintenance, |keyring| {
+            for fold in folds {
+                let leaf = Leaf { object: u32::from(fold.seal.object), page: fold.page };
+                if keyring.successors(leaf).eq(fold.next.iter()) { continue; }
+                if !keyring.successors(leaf).eq(fold.over.iter()) {
+                    moved = Some((fold.object.clone(), fold.page));
+                    return Err(keyhome::Error::Conflict);
+                }
+                keyring.replace_successors(leaf, &fold.next)?;
+            }
+            Ok(())
+        }).await;
+        match (updated, moved) {
+            (Err(keyhome::Error::Conflict), Some((object, page))) => Err(Error::SuccessorMoved { key: object.to_string(), page }),
+            (Err(error), _) => Err(key_error(&first.object, error)),
+            (Ok(UpdateOutcome::SwapClosed { closed_through }), _) => {
+                Err(Error::SwapGenerationClosed { key: first.object.to_string(), closed_through })
+            }
+            (Ok(UpdateOutcome::Committed(committed)), _) => Ok(committed),
+        }
+    }
+
     /// The keyring `seal` names, read as `read` says.
     async fn keyring(&self, object: &ObjectKey, seal: UnitSeal, read: KeyringRead) -> Result<Arc<Keyring>> {
         match read {
@@ -661,6 +695,16 @@ pub struct PageSuccessor {
     pub page: u32,
     pub successor: Successor,
     pub over: BTreeSet<Successor>,
+}
+
+/// The successors of page `page` of `object` after a fold: `next` in the place of `over`, the ones it held.
+#[derive(Clone, Debug)]
+pub struct LeafFold {
+    pub object: ObjectKey,
+    pub seal: UnitSeal,
+    pub page: u32,
+    pub over: BTreeSet<Successor>,
+    pub next: BTreeSet<Successor>,
 }
 
 /// Non-empty set of page indices to puncture.
@@ -1670,6 +1714,35 @@ mod tests {
 
         primary.busy.store(false, Ordering::SeqCst);
         assert!(keyrings.fresh(&object, seal).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_fold_replaces_exactly_the_successors_it_was_built_from() {
+        let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
+        let object = ObjectKey::new("~objects/e/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        let ring = publication.ring().unwrap();
+        let named = |patch: &str, scope| Successor { patch: format!("data/test/patches/{patch}"), page: 0, scope, segment: 1 };
+        let (first, last, raced) = (named("first", [1; 16]), named("last", [1; 16]), named("raced", [2; 16]));
+        let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(0, &first)), Some(LeafPuncture::Whole));
+        keyrings.erase(ring, std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
+
+        let fold = LeafFold {
+            object: object.clone(), seal, page: 0, over: BTreeSet::from([first.clone()]), next: BTreeSet::from([last.clone()]),
+        };
+        assert_eq!(keyrings.fold(ring, &[fold.clone()]).await.unwrap(), KeyringCommit::InStep);
+        assert_eq!(recorded(&keyrings, &object, seal, 0).await, vec![last.clone()]);
+        assert_eq!(keyrings.fold(ring, &[fold.clone()]).await.unwrap(), KeyringCommit::InStep, "a retry of a landed fold is kept");
+        let (keyring, _) = keyrings.lease(&object, seal).await.unwrap();
+        assert!(keyring.is_punctured(Leaf { object: 0, page: 0 }), "a fold opens no punctured page again");
+
+        let over = PageSuccessor { page: 0, successor: raced.clone(), over: BTreeSet::from([last.clone()]) };
+        let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(over), None);
+        keyrings.erase(ring, std::num::NonZeroU64::MIN.saturating_add(1), &[edit]).await.unwrap();
+        assert!(matches!(keyrings.fold(ring, &[fold]).await, Err(Error::SuccessorMoved { page: 0, .. })));
+        assert_eq!(recorded(&keyrings, &object, seal, 0).await, vec![last, raced], "the refused fold wrote nothing");
     }
 
     #[tokio::test]
