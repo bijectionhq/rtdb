@@ -1597,6 +1597,7 @@ entity CensusFencedAppend {
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
 -- Recovery withdraws before catch-up if the fresh head falls below either the acknowledged head or the installed recovered end.
 -- Equality passes this lower bound even when the last publication lost its acknowledgement.
+-- The recovered writer serves only once its replayed prefix stands exactly at the fresh head, so a retry after a lost acknowledgement reads a state holding the original transaction and answers its original receipt.
 -- A surviving packet prefix replays every frame after the opening through the committed cut, excluding later appends even when the head has advanced.
 -- On every schedule fence evidence leaves the writer withdrawn until a new claim (RTDB.System.Multi.Schedule.fence_withdraws; Schedule.Control.fence_stranded, 5a7d4a81c4).
 -- Expiry cannot reset a fenced or unknown opening to serving, even when the expired packet itself was refused.

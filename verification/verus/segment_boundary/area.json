@@ -1,5 +1,5 @@
 {
-  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. The recovering writer replays through the head the loss check kept and installs its acknowledged end only from the token that also passed the serving check, so every position its predecessor acknowledged or settled lies at or below the successor's acknowledged end, which is the fresh head. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record.",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. The recovering writer replays through the head the loss check kept and installs its acknowledged end only from the token that also passed the serving check, so every position its predecessor acknowledged or settled lies at or below the successor's acknowledged end, which is the fresh head. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn).",
   "flags": [
     "--no-external-by-default"
   ],
@@ -124,7 +124,8 @@
     "proof::cursor::kept": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Kept::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
+    "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::laws::retry_after_succession": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "reject_last_id": {
@@ -1883,8 +1884,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if serves(writer_epoch, prefix_epoch, self.acknowledged, floor) {",
-          "replace": "if true {"
+          "find": "if prefix_head == self.head && serves(writer_epoch, prefix_epoch, self.acknowledged, floor) {",
+          "replace": "if prefix_head == self.head {"
         }
       ],
       "expect": [
@@ -1925,6 +1926,62 @@
         {
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "succession",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "succession_serving_before_catch_up": {
+      "defect": "A kept head serves a prefix the replay has not brought to that head, so a retry could read a state without a position the predecessor acknowledged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if prefix_head == self.head && serves(",
+          "replace": "if serves("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_serving_contract_without_catch_up": {
+      "defect": "The serving contract forgets that the replay reached the kept head, so a retry after succession is not shown to read the original transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "out.is_some() == (prefix_head == self.ends().1 && prefix_epoch <= writer_epoch",
+          "replace": "out.is_some() == (prefix_epoch <= writer_epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "retry_after_succession",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "succession_retry_reads_below_prefix": {
+      "defect": "The durable state a retry reads may lie below the successor's replayed prefix, so the read need not hold the original transaction.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "find": "        prefix_head <= durable,\n        read == durable,",
+          "replace": "        read == durable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "retry_after_succession",
           "category": "assertion failed"
         }
       ]

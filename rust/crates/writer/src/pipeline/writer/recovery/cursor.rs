@@ -98,15 +98,17 @@ impl Kept {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ends().1))]
     pub(super) fn head(&self) -> u64 { self.head }
 
-    /// Serves the replayed prefix written under `prefix_epoch` with its floor at `floor` only when the writer at
-    /// `writer_epoch` may serve it.
+    /// Serves the prefix replayed through `prefix_head`, written under `prefix_epoch` with its floor at `floor`, only
+    /// when the replay reached exactly the kept head and the writer at `writer_epoch` may serve it. Every receipt a
+    /// successor's retry reads then lies in a state that holds each position the fresh head keeps.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (prefix_epoch <= writer_epoch && floor <= self.ends().0 + 1),
+            out.is_some() == (prefix_head == self.ends().1 && prefix_epoch <= writer_epoch
+                && floor <= self.ends().0 + 1),
             out matches Some(serving) ==> serving.ends() == self.ends(),
     ))]
-    pub(super) fn serving(self, writer_epoch: u64, prefix_epoch: u64, floor: u64) -> Option<Serving> {
-        if serves(writer_epoch, prefix_epoch, self.acknowledged, floor) {
+    pub(super) fn serving(self, writer_epoch: u64, prefix_epoch: u64, prefix_head: u64, floor: u64) -> Option<Serving> {
+        if prefix_head == self.head && serves(writer_epoch, prefix_epoch, self.acknowledged, floor) {
             Some(Serving { acknowledged: self.acknowledged, head: self.head })
         } else {
             None

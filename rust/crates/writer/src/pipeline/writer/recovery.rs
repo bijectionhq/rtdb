@@ -528,7 +528,7 @@ impl Writes<'_> {
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
         let state = self.database.seat.phase.prefix().ok_or_else(no_writer)?;
-        let Some(serving) = kept.serving(writer_epoch.epoch.0, state.epoch.0, state.floor.0) else {
+        let Some(serving) = kept.serving(writer_epoch.epoch.0, state.epoch.0, state.head.0, state.floor.0) else {
             self.withdraw_writer();
             return Err(no_writer());
         };

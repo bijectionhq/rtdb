@@ -898,7 +898,7 @@ pub fn succession(
             assert(matches!(lost, None));
             let replay = kept.head();
             assert(replay == head);
-            match kept.serving(writer_epoch, prefix_epoch, floor) {
+            match kept.serving(writer_epoch, prefix_epoch, head, floor) {
                 Some(serving) => {
                     assert(serves);
                     let successor = serving.head();
@@ -909,6 +909,46 @@ pub fn succession(
             }
         }
         Err(protected) => assert(lost == Some(protected)),
+    }
+}
+
+// A retry after a lost acknowledgement, across writer succession. The predecessor's transaction at position `original`
+// is durable in the log, so the successor's fresh head covers it (the Logkeeper fresh-head premise `original <= head`;
+// for a position the predecessor acknowledged or settled the kept head gives it with no premise). The successor serves
+// only through the serving token, formed when its replayed prefix reached exactly the kept head, and its durable state
+// (`durable_transactions`: the pipeline captured from that prefix, advanced only by later installations) lies at or
+// above it. A retry lookup answers only from a read set at that durable state's own cut (`find_receipt_at` refuses
+// `READ_SET_CUT` otherwise, and `needs_receipt_refresh` refreshes a read prepared under another generation or cut), so
+// the read holds the original transaction. This is the readiness premise of Lean `Placement.original_turn`
+// (`Turn.ready`: the read is at the predecessor cut and no recorded transaction lies above it), whose answer is then
+// the original receipt identity.
+pub fn retry_after_succession(
+    acknowledged: u64, installed: Option<u64>, head: u64, writer_epoch: u64, prefix_epoch: u64, prefix_head: u64,
+    floor: u64, original: u64, durable: u64, read: u64,
+)
+    requires
+        prefix_head <= durable,
+        read == durable,
+{
+    match crate::cursor::kept(acknowledged, installed, head) {
+        Ok(kept) => match kept.serving(writer_epoch, prefix_epoch, prefix_head, floor) {
+            Some(serving) => {
+                let successor = serving.head();
+                assert(prefix_head == successor && successor == head);
+                let settled = match installed {
+                    Some(end) => original <= end,
+                    None => false,
+                };
+                if original <= acknowledged || settled {
+                    assert(original <= successor);
+                }
+                if original <= head {
+                    assert(original <= read);
+                }
+            }
+            None => assert(prefix_head != head || prefix_epoch > writer_epoch || acknowledged + 1 < floor),
+        },
+        Err(protected) => assert(head < protected),
     }
 }
 }

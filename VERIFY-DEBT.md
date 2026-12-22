@@ -1738,3 +1738,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   the rebase onto the `Kept` and `Serving` recovery tokens; `reclaim::resume` now goes through them and that version, with
   its `resume_unsettled` control, has not been checked. The `receipt_lifetime` controls were not run. The
   `restore-chain` laws match the source and reject their new mutants under a direct `re.search`; the shell gate was not run.
+
+- refactor(writer): serve a successor only at the prefix replayed to its kept head.
+  `Kept::serving` takes the replayed prefix's head and forms `Serving` only when it equals the kept head;
+  Verus `laws::retry_after_succession` shows a retry after a lost acknowledgement reads the original transaction.
+  Owes: cargo check/test -p rtdb-writer; Verus segment_boundary (baseline + succession_*); shell funded-clock-range and group-commit tests.
