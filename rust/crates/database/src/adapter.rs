@@ -119,6 +119,16 @@ impl DatabaseHandle {
         self.writes.reopen_adapter_frame(receipt).await
     }
 
+    /// The recorded answer of the submit `principal` sent under `retry_key`, with its frame. It states what was decided and
+    /// not that an erase in it was acknowledged in time.
+    pub async fn recorded_adapter_answer(
+        &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity,
+    ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
+        let receipt = self.writes.tx_status(&rtdb_typed::submit::receipt_key(principal, retry_key)).await?;
+        let frame = self.writes.reopen_adapter_frame(receipt.clone()).await?;
+        Ok((adapter_answer(receipt), frame))
+    }
+
     pub async fn adapter_tip_seal(&self) -> Result<Option<WriterSeal>> {
         self.writes.adapter_tip_seal().await
     }

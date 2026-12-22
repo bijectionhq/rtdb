@@ -159,6 +159,17 @@ impl<'a> ReplyVerifier<'a> {
         )
     }
 
+    /// Verifies that the request with digest `request` was applied and erased, in a reply that says its in-flight bound was
+    /// not certified. The decision is proved as for [`Self::applied`]. That the reply is late, and the bound it names, are
+    /// RTDB's word. The caller may settle its send as applied, and must not report the erase as acknowledged in time.
+    pub fn erased_late(
+        &self, late: &proto::ErasedLate, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
+    ) -> Result<Commitment> {
+        let applied = required(&late.applied)?;
+        if applied.erasures.is_empty() { return Err(Invalid::Malformed.anomaly()); }
+        self.applied(applied, principal, request, retry_key)
+    }
+
     /// Verifies that the request with digest `request`, which `principal` sent under `retry_key`, was recorded as refused,
     /// and returns the class of the refusal. The caller may then settle that send, and only that one, as not applied: a retry
     /// under the same key returns this decision, and another request under it has another digest.
@@ -243,7 +254,7 @@ impl<'a> ReplyVerifier<'a> {
                 if *applied != only_fences || applied.fences.is_empty() { return Err(malformed()); }
                 Ok(UnrecordedAnswer::RtdbSaysFencesStoodAt { position: position(&applied.cut)? })
             }
-            Wire::Decided(_) | Wire::AnswerErased(_) => Err(malformed()),
+            Wire::Decided(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),
         }
     }
 

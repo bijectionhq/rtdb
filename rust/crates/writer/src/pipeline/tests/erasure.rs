@@ -124,7 +124,13 @@ async fn an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_ackno
     assert_eq!(inside.basis, erased.basis);
 
     cell.at(by.0);
+    let incidents = cell.incidents.count(crate::incidents::ERASE_ACKNOWLEDGED_LATE_TOTAL);
     let late = writer.apply_transaction(&erase).await.unwrap_err();
+    assert_eq!(late.context.get("position").and_then(|value| value.as_u64()), Some(erased.basis.position()));
+    assert_eq!(late.context.get("acknowledge-by").and_then(|value| value.as_i64()), Some(by.0));
+    assert!(cell.incidents.count(crate::incidents::ERASE_ACKNOWLEDGED_LATE_TOTAL) > incidents, "the late reply raises its incident");
+    let recorded = writer.writes().tx_status(&erase.key).await.unwrap();
+    assert_eq!((recorded.basis, &recorded.adapter), (erased.basis, &erased.adapter), "its receipt still states the erase");
     assert_eq!(late.code, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE);
     assert_eq!(late.context.get("position").and_then(|position| position.as_u64()), Some(erased.basis.position()));
 }

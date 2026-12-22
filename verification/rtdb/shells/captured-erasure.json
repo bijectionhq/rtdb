@@ -371,7 +371,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the acknowledgement check judges the recorded entry on a fresh keeper round": "let now = time\\.witness_scope\\(\\)\\.await\\?;\\s*entry\\.inflight\\(\\)\\?\\.require_acknowledged\\(entry\\.t_e, now\\.upper\\(\\)\\)"
+        "the acknowledgement check judges the recorded entry on a fresh keeper round": "let now = time\\.witness_scope\\(\\)\\.await\\?;\\s*let inflight = entry\\.inflight\\(\\)\\?;\\s*inflight\\.require_acknowledged\\(entry\\.t_e, now\\.upper\\(\\)\\)"
       }
     },
     {

@@ -63,6 +63,12 @@ pub(crate) fn answer_erased(answer: &proto::AnswerErased, database: &[u8]) -> Re
     Ok(())
 }
 
+pub(crate) fn erased_late(late: &proto::ErasedLate, database: &[u8]) -> Result<(), Status> {
+    let erased = late.applied.as_ref().filter(|applied| !applied.erasures.is_empty())
+        .ok_or_else(|| internal("a late erase carries its applied decision and names its erasures"))?;
+    applied(erased, database)
+}
+
 pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), Status> {
     outcome_cut(Some(cut), database)?;
     if cut.position == 0 || cut.time_micros.is_none() {

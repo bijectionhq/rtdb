@@ -503,8 +503,19 @@ impl ErasureView<'_> {
         };
         let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
         let now = time.witness_scope().await?;
-        entry.inflight()?.require_acknowledged(entry.t_e, now.upper())
-            .map_err(|refused| refused.with_context("position", position.into()))
+        let inflight = entry.inflight()?;
+        inflight.require_acknowledged(entry.t_e, now.upper()).map_err(|refused| {
+            // An adapter submit answers this as an outcome and not as an error, so the incident is raised here.
+            self.database.options.incidents.record(rtdb_observe::Incident::new(
+                crate::incidents::ERASE_ACKNOWLEDGED_LATE_TOTAL, refused.code.name,
+                format!("The erase at {position} stands and is not acknowledged by its in-flight deadline"),
+            ).with_database(database.to_string()));
+            let refused = refused.with_context("position", position.into());
+            match inflight.acknowledge_by(entry.t_e) {
+                Some(by) => refused.with_context("acknowledge-by", by.0.into()),
+                None => refused,
+            }
+        })
     }
 
     /// The fold and the ledger notice both use the transaction's receipt version and system time.

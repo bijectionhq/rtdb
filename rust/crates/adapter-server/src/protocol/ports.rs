@@ -43,6 +43,8 @@ pub enum SubmitResult {
     Validated(proto::Validated),
     /// The key was decided at this cut and its answer is gone. Never evidence that nothing was applied.
     AnswerErased(proto::AnswerErased),
+    /// Applied, with an erase whose in-flight bound this reply comes too late to certify.
+    ErasedLate(proto::ErasedLate),
     Refused {
         recorded_at: Option<proto::Cut>,
         reason: proto::refusal::Reason,

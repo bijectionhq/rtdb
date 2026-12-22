@@ -391,6 +391,11 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let other_key = RetryIdentity::perpetual([8; 16]).unwrap();
     assert!(verifier.applied(&honest, &principal, &binding.request, &other_key).is_err(), "another retry key");
     assert!(check(&ReplyVerifier::new("other", database.0, &trust), &honest).is_err());
+    let late = |applied: Option<proto::Applied>| verifier.erased_late(
+        &proto::ErasedLate { applied, acknowledge_by_micros: Some(5) }, &principal, &binding.request, &retry,
+    );
+    assert_eq!(late(Some(honest.clone())).unwrap().committed().unwrap().version, 2, "a late erase proves the same decision");
+    assert!(late(None).is_err() && late(Some(proto::Applied { erasures: Vec::new(), ..honest.clone() })).is_err());
     let edits: [(&str, fn(&mut proto::Applied)); 9] = [
         ("arm", |applied| applied.took_alternative = true),
         ("digest", |applied| applied.batch_digest = Bytes::from_static(&[8; 32])),
@@ -569,6 +574,7 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
         assert_eq!(verifier.unrecorded(&reply(outcome)).unwrap(), expected);
     }
     let elsewhere = proto::Cut { database_id: Bytes::from_static(&[8; 16]), ..cut.clone() };
+    let late = fences.clone();
     for (part, outcome) in [
         ("a recorded refusal without its proof", Outcome::Refusal(proto::Refusal { recorded_cut: Some(cut.clone()), ..refusal(Effect::NotApplied, false) })),
         ("an unstated effect", Outcome::Refusal(refusal(Effect::Unspecified, false))),
@@ -576,6 +582,7 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
         ("an applied batch without its proof", Outcome::Applied(proto::Applied { batch_digest: Bytes::from_static(&[1; 32]), ..fences.clone() })),
         ("an applied reply that raised no fence", Outcome::Applied(proto::Applied { fences: Vec::new(), ..fences })),
         ("a validation in another database", Outcome::Validated(proto::Validated { cut: Some(elsewhere), ..validated })),
+        ("a late erase", Outcome::ErasedLate(proto::ErasedLate { applied: Some(late), acknowledge_by_micros: Some(1) })),
         ("an erased answer", Outcome::AnswerErased(proto::AnswerErased { cut: Some(cut), ..Default::default() })),
     ] {
         assert!(verifier.unrecorded(&reply(outcome)).is_err(), "{part}");

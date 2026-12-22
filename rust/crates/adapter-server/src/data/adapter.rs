@@ -1296,6 +1296,9 @@ impl WriteCall {
         let (receipt, exact) = match result {
             Ok(answer) => answer,
             Err(error) => {
+                if rtdb_database::errors::erase_acknowledged_late(&error) {
+                    return Ok(self.erased_late(writer.database, &principal, &retry_key, &error).await);
+                }
                 if error.prior_use_unknown() {
                     return Ok(indeterminate_submit(unsettled_write_reason(writer.database, &error)));
                 }
@@ -1315,6 +1318,30 @@ impl WriteCall {
         };
         self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;
         Ok(reply)
+    }
+
+    /// The answer to a submit whose erase the writer found applied and could not acknowledge in time (`late`): the recorded
+    /// decision under its own outcome. The writer compared the request with the receipt before it said so. While the
+    /// decision cannot be read back the submit stays unsettled, and a retry under the key asks again.
+    async fn erased_late(
+        &self, database: DatabaseId, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, late: &Anomaly,
+    ) -> SubmitResult {
+        use crate::protocol::status::indeterminate_submit;
+
+        let recorded = match self.attachment().recorded_adapter_answer(principal, retry_key, &self.cancellation).await {
+            Ok((receipt, exact)) => self.submit_receipt(database, &receipt, exact).await,
+            Err(error) => Err(unsettled_write_reason(database, &error)),
+        };
+        match recorded {
+            Ok(SubmitResult::Applied(applied)) => SubmitResult::ErasedLate(proto::ErasedLate {
+                applied: Some(applied),
+                acknowledge_by_micros: late.context.get("acknowledge-by").and_then(|value| value.as_i64()),
+            }),
+            // Another erase removed the answer since.
+            Ok(answer @ SubmitResult::AnswerErased(_)) => answer,
+            Ok(_) => indeterminate_submit(unsettled_write_reason(database, late)),
+            Err(reason) => indeterminate_submit(reason),
+        }
     }
 
     async fn add_conflict_reservation(

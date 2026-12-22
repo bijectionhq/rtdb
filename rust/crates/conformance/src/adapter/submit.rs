@@ -192,6 +192,7 @@ impl Adapter {
                 Outcome::AnswerErased(answer) => Decision::Refused(Refusal::RetryUnverifiable {
                     position: Version(answer.cut.ok_or("an erased answer lacks its position")?.position),
                 }),
+                Outcome::ErasedLate(_) => return Err("the erase was not acknowledged by its in-flight deadline".into()),
                 Outcome::Decided(_) => return Err("Decided is not a terminal reply".into()),
                 Outcome::Validated(_) => Decision::Validated,
                 Outcome::Refusal(refusal) => {

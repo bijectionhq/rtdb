@@ -116,6 +116,10 @@ impl SubmitSession {
                     data::answer_erased(&answer, &database)?;
                     Outcome::AnswerErased(answer)
                 }
+                Ok(SubmitResult::ErasedLate(late)) => {
+                    data::erased_late(&late, &database)?;
+                    Outcome::ErasedLate(late)
+                }
                 Ok(SubmitResult::FenceNoop(applied)) => {
                     data::fence_noop(&applied, &database)?;
                     Outcome::Applied(applied)

@@ -332,7 +332,13 @@ rule LedgerEntryCreateOnly {
 -- Disposal closes the mark of an ended database by one conditional write. A closed mark refuses every later raise and every open (rtdb.directory/masking-mark-closed), so an erase above it is never acknowledged.
 -- A closed mark is never deleted. A ledger with entries whose mark was lost gets no closed one, so its readers keep refusing it.
 -- It acknowledges only when a keeper round started after the entry, mark and ledger refresh places that instant strictly before the recorded in-flight deadline less EraseInflight::DELIVERY_MARGIN (fold-core EraseInflight::require_acknowledged, writer ErasureView::require_acknowledgeable).
--- Otherwise the erase stands and its acknowledgement, and every retry's, refuses rtdb/erase-acknowledged-late (an erasure incident): no receipt states an in-flight bound the check did not meet.
+-- Otherwise the erase stands, hidden, and its acknowledgement refuses rtdb/erase-acknowledged-late (an erasure incident, counted in rtdb_erase_acknowledged_late_total): no receipt states an in-flight bound the check did not meet.
+-- An adapter Submit answers that refusal as the outcome ErasedLate: the recorded Applied with its proof, and the instant before which the erase had to be acknowledged.
+-- ErasedLate is final for the caller: applied and hidden at that cut, not acknowledged in time. It is not Applied and not a refusal.
+-- A retry checks the bound again with a fresh keeper round. Once the bound has passed every retry is late, also of an erase whose first reply was in time, and it names the same decision at the same cut.
+-- Keeper upper bounds need not increase, so right at the bound a retry can still certify what an earlier reply could not. It then answers Applied, for the same decision.
+-- While the recorded decision cannot be read back the Submit is unsettled, MAY_HAVE_APPLIED, and a retry asks again. If another erase removed the answer it is AnswerErased.
+-- SQL, native and in-process callers receive the refusal itself.
 -- Any native Erase or ErasePlaced or typed Erase in either arm excludes burst admission before branch selection.
 -- Only the applied effect can create a notice, including when a mixed request has Write admission.
 -- A stopped writer recovers its notice from the committed fold even before entry creation.

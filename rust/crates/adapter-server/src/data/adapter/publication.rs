@@ -365,6 +365,9 @@ fn publish_reply(
             data::answer_erased(&answer, &database_id)?;
             submit_reply::Outcome::AnswerErased(answer)
         }
+        SubmitResult::ErasedLate(_) => return Err(crate::protocol::status::internal_status(
+            "A publication erases nothing", crate::protocol::RefusalEffect::MayHaveApplied,
+        )),
         SubmitResult::FenceNoop(_) => return Err(crate::protocol::status::internal_status(
             "Publications must settle their staged parts", crate::protocol::RefusalEffect::MayHaveApplied,
         )),

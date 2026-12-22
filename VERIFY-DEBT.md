@@ -2853,3 +2853,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `erase_notice` (controls `unproven_erase_passed`, `erase_told_to_every_reader`, `contract_dropped`), link `--area erase_notice` (3 controls), `lake build RTDB.Read.EraseNotice`, and the tests of `rtdb-typed-memory` (`a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row`), `rtdb-database` (`an_erase_that_leaves_no_label_ends_only_the_feed_of_a_reader_who_may_hold_the_row`) and `rtdb-host` (`an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other`).
 - verify(checkpoint): a published root carries the digest of the journal's fold through its cut. Nothing was compiled, proved or run.
   Owes Lean `RTDB.Recovery.CheckpointReadback` (`Reads.view_eq`, `published_of_reads`, `unbound_digest_misreads`).
+
+- feat(erasure, adapter)!: a Submit whose erase misses its acknowledgement bound answers `ErasedLate`, with the recorded decision and its proof, and counts `rtdb_erase_acknowledged_late_total`. Nothing was compiled or run.
+  Owes the generated `rtdb.data.v1` code for `ErasedLate` and `SubmitReply.erased_late`, the `rtdb-writer` test `an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_acknowledged`,
+  the `rtdb-adapter-server` tests of `seal_evidence`, and a build of `rtdb-adapter-api` and `rtdb-conformance`.
+  No test sends a late erase through a hosted Submit: that needs a hosted clock past the bound between the commit and the reply, and on the retry.

@@ -77,6 +77,11 @@ pub fn needs_cut_certificate(error: &Anomaly) -> bool {
     error.code == rtdb_history::errors::CERTIFICATE_REQUIRED
 }
 
+/// The erase stands and is hidden, but this reply comes too late to certify its in-flight bound.
+pub fn erase_acknowledged_late(error: &Anomaly) -> bool {
+    error.code == rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE
+}
+
 /// The requested cut's exact seal is temporarily unavailable.
 pub fn seal_unavailable(error: &Anomaly) -> bool {
     error.code == rtdb_writer::errors::SEAL_UNAVAILABLE

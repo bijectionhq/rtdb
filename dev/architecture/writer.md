@@ -459,6 +459,7 @@ The raise ends reads at that cut and not its retries: every frame reaches the se
 A pack holds signed headers and salted commitments, so it keeps no plaintext, key or guessable digest of what a purge erased.
 A retry within its horizon therefore returns its original evidence, a retry of an erased or undone answer gets `AnswerErased` at its position, and a later retry is refused `KeyExpired`.
 `AnswerErased` is an outcome of its own and not a refusal: the key is decided, its answer is gone for good, and nothing about it says that the request was not applied.
+A Submit whose erase misses its acknowledgement bound is answered `ErasedLate`: the recorded `Applied` with its proof, and the bound it missed (`HostedDatabase::recorded_adapter_answer`, `ReplyVerifier::erased_late`).
 `WriteView::erased_decision` adds the frame at that position when it can be read, because its header still signs that a typed decision was recorded there.
 The salt that tied the decision to the key went with the receipt, so `ReplyVerifier::erased` returns the position as RTDB's word (`rtdb_says_decided_at`) and the signed decision (`SomeDecision`) as separate facts.
 `WriteView::adapter_exact_seal` answers `rtdb.adapter/cut-retired` only to a call that outlived the horizon of a receipt it had already read; Submit and Publish report it as `CutRetired` at the decision's cut with `MAY_HAVE_APPLIED`.

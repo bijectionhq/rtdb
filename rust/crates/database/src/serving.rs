@@ -2026,6 +2026,14 @@ impl HostedDatabase {
         }).await
     }
 
+    pub async fn recorded_adapter_answer(
+        &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken,
+    ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key)).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     pub async fn reopen_adapter_frame(
         &self, receipt: Receipt, cancellation: &CancellationToken,
     ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {

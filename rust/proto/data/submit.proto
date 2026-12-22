@@ -667,6 +667,21 @@ message AnswerErased {
   CommitEvidence commit = 4;
 }
 
+// The request was applied at applied.cut and its erase stands: no read at or
+// after that cut returns the erased rows. The reply comes too late to certify
+// that every answer captured before the erase was visible is released by the
+// erase's in-flight deadline. It is final. Do not retry it to obtain Applied:
+// a retry under the same key answers the same decision, and answers it late.
+// Purge has its own deadline, which erase_status reports.
+message ErasedLate {
+  // The recorded decision, complete and with its proof.
+  // rtdb_adapter_api::evidence::reply::ReplyVerifier::erased_late checks it.
+  Applied applied = 1;
+  // The instant before which the erase had to be acknowledged. RTDB's word.
+  // Absent when that instant lies outside the representable range.
+  optional sint64 acknowledge_by_micros = 2;
+}
+
 message SubmitReply {
   bytes database_id = 100;
   oneof outcome {
@@ -675,6 +690,8 @@ message SubmitReply {
     Refusal refusal = 3;
     Decided decided = 5;
     AnswerErased answer_erased = 7;
+    // Only a Submit whose selected arm erases. A Publish erases nothing.
+    ErasedLate erased_late = 8;
   }
   // On a conditional refusal, the list addressed by mutation_index:
   // BoundedAddGroup.adds, SubmitRequest.mutations, or Alternative.on_false.
