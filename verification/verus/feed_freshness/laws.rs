@@ -106,9 +106,9 @@ pub fn an_unread_head_proves_nothing(sweeps: &mut HeadSweeps, at_us: i64, pages:
 pub proof fn a_claim_needs_both(proved: Option<(i64, u64)>, owner: Option<i64>)
     requires claimed(proved, owner) is Some,
     ensures
-        proved is Some && claimed(proved, owner)->0.0 <= proved->0.0,
-        proved is Some && claimed(proved, owner)->0.1 == proved->0.1,
-        owner is Some && claimed(proved, owner)->0.0 <= owner->0,
+        proved is Some && claimed(proved, owner)->Some_0.0 <= proved->Some_0.0,
+        proved is Some && claimed(proved, owner)->Some_0.1 == proved->Some_0.1,
+        owner is Some && claimed(proved, owner)->Some_0.0 <= owner->0,
 {
 }
 

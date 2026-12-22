@@ -231,7 +231,7 @@ impl HeadSweeps {
         ensures
             final(self).running() is None,
             final(self).proved() == (match old(self).running() {
-                Some((at, pages, left)) => if left == 0 && (old(self).proved() is Some ==> old(self).proved()->0.0 < at) {
+                Some((at, pages, left)) => if left == 0 && (old(self).proved() is Some ==> old(self).proved()->Some_0.0 < at) {
                     Some((at, pages))
                 } else {
                     old(self).proved()
