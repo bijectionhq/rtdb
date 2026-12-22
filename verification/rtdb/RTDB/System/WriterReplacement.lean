@@ -29,7 +29,7 @@ seat commits nothing past its fixed end, gathers no fresh quorum and never insta
 | `ChainInjective`, `keyInj` | Cryptography | The chain hash and the writer keys do not collide. |
 | `LogkeeperOwes` | Logkeeper | What its calls were given and what they computed. |
 | `DeploymentOwes` | Deployment | A linearizable head register and key home, and disks that keep what they synced. |
-| `RtdbOwes.images` | Recovery | Each checkpoint that RTDB presents carries the digest of its log, and its image holds that log. |
+| `RtdbOwes.images` | RTDB, `PresentedImage` | The image of each checkpoint that RTDB presents folds to the digest it carries. `PresentedImage.owes_of_folds` derives this from what the fold compared (`ImageChain.Consumed`). |
 | `Available` | Operator | A quorum of the old segment's members never lost its store. |
 | `SeatOwnership.Reads`, twice | Ownership | Each confirming observation is an authentic read of the register. The comparison itself is no premise: `replaced_writer_is_refused` takes the verdict of `Named::read` (link area `seat_ownership`), whose expected epoch comes only from a `HeldTenure`. |
 | `ends` of `contract_of_run` | Logkeeper | A seal with a held batch ends exactly at that batch. `LogCalls.contract_of_calls` takes it from `Chosen.ends_held`. |
@@ -88,7 +88,8 @@ structure DeploymentOwes (H : ChainHash D R) (d0 : D) (w : Setting Nat W R D X)
 /-- What RTDB owes for each checkpoint that it presents to Logkeeper. -/
 structure RtdbOwes (H : ChainHash D R) (d0 : D) (calls : Calls Nat W R D X) : Prop where
   /-- The root's digest is the digest of one log through its cut, and the image holds that log's records.
-  `FrameChain` (`tx/src/replay/chain.rs`) links the digests. The recovery lane supplies the image. -/
+  `FrameChain` (`tx/src/replay/chain.rs`) links the digests. `PresentedImage.owes_of_folds` gives
+  this from what the fold compared (`ImageChain.Consumed`). -/
   images : ∀ c, calls.presented c → ∃ log : Nat → R,
     Compose.ReplacedWriter.Roots H d0 log c.through c.chain ∧ Agree c.root log c.through
 

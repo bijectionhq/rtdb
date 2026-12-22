@@ -36,7 +36,7 @@ lives. If the key was retired meanwhile, it drops the records (`EmptyAsked`).
 | --- | --- | --- |
 | `Performed.hands` | RTDB | The table above. That no other principal writes the head bucket, the key home or a keeper is the deployment's (X-27). |
 | `Performed.events` | Logkeeper | Each operation makes only events that `Act` describes. Logkeeper's CONTRACT 9.5 lists them for each operation, read from its code. |
-| `Backed` | As `NativeMoves` says: Logkeeper, the register and key home, cryptography, and the recovery lane for `images` | |
+| `Backed` | As `NativeMoves` says: Logkeeper, the register and key home, cryptography, and `PresentedImage.Folded.folds` for `images` | |
 | `recovered` of `contract_of_calls` | Logkeeper | Verus `held_recovery`: each row of the certificate stands at the held batch. |
 
 ## What this does not cover

@@ -155,6 +155,7 @@ import RTDB.Erase
 import RTDB.Log.Port
 import RTDB.Log.Logkeeper
 import RTDB.Log.RecordedPrefix
+import RTDB.Log.WrittenPrefix
 import RTDB.Log.FrameCommitment
 import RTDB.Log.FrameAddress
 import RTDB.Log.StreamBasis
