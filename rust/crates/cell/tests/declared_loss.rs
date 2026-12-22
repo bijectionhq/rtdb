@@ -55,11 +55,17 @@ struct QuietHeads {
     orders: parking_lot::Mutex<std::collections::BTreeMap<Db, rtdb_cell::lifecycle::acts::LossOrder>>,
     /// Whether the evidence fails to show the hot segment lost.
     unproven: std::sync::atomic::AtomicBool,
+    /// The births so far, and the lost database whose End the second birth waits for and then finds.
+    births: std::sync::atomic::AtomicUsize,
+    overtaken: parking_lot::Mutex<Option<Db>>,
 }
 
 impl QuietHeads {
     fn new(monotonic: Arc<dyn Monotonic>) -> Self {
-        Self { monotonic, standings: Default::default(), orders: Default::default(), unproven: Default::default() }
+        Self {
+            monotonic, standings: Default::default(), orders: Default::default(), unproven: Default::default(),
+            births: Default::default(), overtaken: Default::default(),
+        }
     }
 
     fn insert_hot(&self, db: Db) {
@@ -119,6 +125,14 @@ impl HeadAuthority for QuietHeads {
         Ok(SealOutcome::Sealed { version: entry.0, lsn: entry.1, writer_epoch: 1 })
     }
     async fn birth(&self, db: Db, _: BirthPlan, _: rtdb_history::lineage::BirthTerms, _: rtdb_cell::lifecycle::acts::BirthAdmission) -> Result<Born> {
+        let second = self.births.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1;
+        let overtaken = *self.overtaken.lock();
+        if let Some(lost) = overtaken.filter(|_| second) {
+            while matches!(self.read_standing(lost).await?.2, Standing::Live { .. }) {
+                self.monotonic.sleep(Duration::from_millis(1)).await;
+            }
+            return Err(Anomaly::gone("The lost database has ended"));
+        }
         self.standings.lock().insert(db, (1, 10, Standing::default()));
         Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
@@ -290,6 +304,28 @@ fn two_calls_for_one_recorded_loss_answer_one_outcome() {
             assert_eq!(heads.read_standing(db).await.unwrap().0, HOT_VERSION + 1, "one seal landed");
             assert!(matches!(heads.read_standing(successor).await.unwrap().2, Standing::Live { .. }));
             assert_eq!(call().await.unwrap(), outcome);
+        })
+    });
+}
+
+/// The slower call reaches the successor's birth after the faster one sealed the loss, and the birth finds the lost database
+/// ended. It answers the same loss.
+#[test]
+fn a_call_whose_birth_finds_the_loss_sealed_answers_it() {
+    deterministic(|effects| {
+        Box::pin(async move {
+            let (heads, acts, records) = harness(&effects);
+            let (db, successor) = (Db(Uuid::from_u128(17)), Db(Uuid::from_u128(18)));
+            let name = DatabaseName::parse("overtaken").unwrap();
+            publish_source(&heads, &acts, &records, db, &name).await;
+            *heads.overtaken.lock() = Some(db);
+            let call = || acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), None);
+            let (first, second) = tokio::join!(call(), call());
+            let outcome = first.unwrap();
+            assert_eq!(second.unwrap(), outcome);
+            assert_eq!(heads.births.load(std::sync::atomic::Ordering::SeqCst), 2);
+            assert_eq!(heads.read_standing(db).await.unwrap().0, HOT_VERSION + 1, "one seal landed");
+            assert!(matches!(heads.read_standing(successor).await.unwrap().2, Standing::Live { .. }));
         })
     });
 }

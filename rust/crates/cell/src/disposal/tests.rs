@@ -255,7 +255,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 let records = registers.control_records();
                 for location in [&former, &pool] {
                     assert!(matches!(records.fork_disposition(location, db).await.unwrap().unwrap().value, ForkDisposition::Ended { .. }));
-                    records.forget_ended_attach(&cell, location, db).await.unwrap();
+                    for now in [0, rtdb_cell_records::records::ENDED_ATTACH_KEPT_MILLIS] {
+                        records.forget_ended_attach(&cell, location, db, now).await.unwrap();
+                    }
                 }
                 assert!(!has_family(&keys(&store).await, family, &db_str), "the recovery left {family:?}");
             }

@@ -18,9 +18,6 @@ use pressure::{JournalWindow, PoolPressure};
 const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
 /// How long a stopped attach may fail before an operator hears of it, and again after each such time.
 const ATTACH_UNFINISHED_AFTER_MILLIS: i64 = 60 * 60 * 1000;
-/// How long the record of an ended attach stands. It is far longer than an act runs, and no call holds an attach between a
-/// reservation and the read that follows it for more than one act.
-const ENDED_ATTACH_KEPT_MILLIS: i64 = 60 * 60 * 1000;
 /// The lifecycle Moves that one control process finishes at a time, and the attaches of one pool.
 const RECOVERED_MOVES: usize = 8;
 
@@ -57,8 +54,6 @@ struct AttachScan {
     waiting: Waiting<ForkPublication>,
     /// When each stopped attach first failed, or was last reported to an operator.
     failing: BTreeMap<Db, i64>,
-    /// When this process first saw each attach that is over and still has its record.
-    ended: BTreeMap<Db, i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,8 +139,9 @@ impl ControlPlane {
     /// Finishes the fork attaches whose control process or client stopped. A claimed attach can neither expire nor be discarded,
     /// and a head that it moved takes no End until the source is marked, so without this one stopped client would keep the
     /// fork's rows and every erase that reaches them. Every control process does this, and the steps are safe side by side.
-    /// A pool with no live member can finish none, because its node has to let go of the head and take the mark, and such an
-    /// attach reaches an operator. Each pool is scanned at its own pace, so none waits for the attaches of another.
+    /// Every pool that ever had a node is visited, also one that lost its last: the summary of its membership is never deleted.
+    /// Such a pool can finish no attach, because its node has to let go of the head and take the mark, and the attach reaches
+    /// an operator. The ended ones are forgotten there as anywhere. Each pool is scanned at its own pace, so none waits for the attaches of another.
     async fn recover_attaches(&self) {
         let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
         recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -182,10 +178,8 @@ impl ControlPlane {
         scan.after = page.next;
         for child in page.ended {
             let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-            if now.saturating_sub(*scan.ended.entry(child).or_insert(now)) < ENDED_ATTACH_KEPT_MILLIS { continue; }
-            match self.desk.records().forget_ended_attach(self.desk.cell(), pool, child).await {
-                Ok(()) => { scan.ended.remove(&child); }
-                Err(error) => tracing::warn!(database = %child, code = %error.code, "Could not forget an ended fork attach yet"),
+            if let Err(error) = self.desk.records().forget_ended_attach(self.desk.cell(), pool, child, now).await {
+                tracing::warn!(database = %child, code = %error.code, "Could not forget an ended fork attach yet");
             }
         }
         let mut finished = stream::iter(stopped).map(|(child, _)| async move {

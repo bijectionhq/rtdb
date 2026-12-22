@@ -376,7 +376,7 @@ async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
     }
     assert!(records.birth_pool(&cell, child).await.unwrap().is_none());
     let ended = records.fork_disposition(&reservation, child).await.unwrap().unwrap();
-    assert!(matches!(&ended.value, ForkDisposition::Ended { binding } if Some(binding) == claim.binding()));
+    assert!(matches!(&ended.value, ForkDisposition::Ended { binding, seen_at_millis: None } if Some(binding) == claim.binding()));
     let revived = ForkDisposition::Attaching { binding: claim.binding().unwrap().clone() };
     assert_eq!(records.put_fork_disposition(&reservation, child, Some(&ended), &revived).await.unwrap_err().code, crate::errors::STANDING_STEP);
 
@@ -386,8 +386,16 @@ async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
     let page = records.open_attaches_page(&reservation, None).await.unwrap();
     assert_eq!((page.attaching, page.ended), (Vec::new(), vec![child]));
     assert_eq!(records.retire_route_pool(&cell, &reservation).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    // The hour counts from the time in the record, whichever control process asks.
+    let kept = crate::records::ENDED_ATTACH_KEPT_MILLIS;
+    for now in [5, 6, 4 + kept] {
+        records.forget_ended_attach(&cell, &reservation, child, now).await.unwrap();
+        let held = records.fork_disposition(&reservation, child).await.unwrap().unwrap().value;
+        assert!(matches!(&held, ForkDisposition::Ended { binding, seen_at_millis: Some(5) } if Some(binding) == claim.binding()));
+        assert!(records.birth_pool(&cell, child).await.unwrap().is_some());
+    }
     for _ in 0..2 {
-        records.forget_ended_attach(&cell, &reservation, child).await.unwrap();
+        records.forget_ended_attach(&cell, &reservation, child, 5 + kept).await.unwrap();
     }
     assert!(records.fork_disposition(&reservation, child).await.unwrap().is_none());
     records.reserve_create_name(&cell, &pool, "fork", db(2)).await.unwrap();
@@ -416,10 +424,10 @@ async fn a_pool_does_not_retire_over_an_armed_timer() {
     let armed = records.due_items().cas(&timer, None, &DueItemState::Pending { due_at_micros: 1 }).await.unwrap().applied().unwrap();
     let subject = fork.to_string();
     let queued = ControlFamily::DueTimeIndex.key(pool.as_str(), &["0000", "00000000000000000009", "fork", &subject, "a"]).unwrap();
-    assert_eq!(records.pool_still_needed(&cell, &pool).await.unwrap(), Some(format!("a timer of {fork} is armed in it")));
+    assert_eq!(records.pool_still_needed(&cell, &pool).await.unwrap(), Some(format!("a timer of {fork} is armed in it, and only a node of this pool fires it")));
     records.store().cas(queued.as_str(), None, Vec::new()).await.unwrap().applied().unwrap();
     assert_eq!(records.pool_still_needed(&cell, &pool).await.unwrap(),
-        Some(format!("the timer fork of {fork} is armed in it and fires next at 9 (milliseconds of the epoch)")));
+        Some(format!("the timer fork of {fork} is armed in it and fires next at 9 (milliseconds of the epoch). Only a node of this pool fires it")));
     records.drain_route_pool(&cell, &pool).await.unwrap();
     assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
     records.due_items().delete_tagged(&timer, &armed).await.unwrap();
@@ -449,7 +457,9 @@ async fn a_draining_pool_ends_a_claim_and_keeps_an_attach_that_goes_on() {
     assert_eq!(records.reserve_prepared_pool(&cell, &pool, going).await.unwrap(), pool);
     assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
     records.end_fork_attach(&cell, &pool, going).await.unwrap();
-    records.forget_ended_attach(&cell, &pool, going).await.unwrap();
+    for now in [0, crate::records::ENDED_ATTACH_KEPT_MILLIS] {
+        records.forget_ended_attach(&cell, &pool, going, now).await.unwrap();
+    }
     records.retire_route_pool(&cell, &pool).await.unwrap();
     assert_eq!(records.reserve_prepared_pool(&cell, &pool, going).await.unwrap_err().code, crate::errors::POOL_CLOSED);
 }
@@ -491,7 +501,9 @@ async fn a_declared_loss_ends_the_attach_of_the_lost_fork() {
 
         // The recovery had read the open attach before the loss.
         records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
-        records.forget_ended_attach(&cell, &reservation, child).await.unwrap();
+        for now in [0, crate::records::ENDED_ATTACH_KEPT_MILLIS] {
+            records.forget_ended_attach(&cell, &reservation, child, now).await.unwrap();
+        }
         assert!(records.birth_pool(&cell, child).await.unwrap().is_none());
         assert_eq!(records.read_named_route(&cell, "fork").await.unwrap().unwrap().value.database, successor);
     }

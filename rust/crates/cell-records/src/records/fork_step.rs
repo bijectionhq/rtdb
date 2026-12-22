@@ -36,6 +36,7 @@ pub open spec fn step(prior: Option<Phase>, next: Phase, keeps: bool) -> bool {
         Some(Phase::Claimed) => next is Expired || ((next is Attaching || next is Ended) && keeps),
         Some(Phase::Attaching) => (next is Attached || next is Ended) && keeps,
         Some(Phase::Attached) => next is Ended && keeps,
+        Some(Phase::Ended) => next is Ended && keeps,
         Some(Phase::Discarding) => next is Discarded && keeps,
         Some(_) => false,
     }
@@ -57,10 +58,11 @@ pub proof fn an_attach_that_goes_on_is_published_or_ended(next: Phase, keeps: bo
     ensures next is Attached || next is Ended,
 {}
 
-/// No disposition follows an ended attach. So whoever reserved something for it and then reads `Ended` or nothing gives the
+/// Only the end itself follows an ended attach, with the time at which the recovery saw it. So whoever reserved something for it and then reads `Ended` or nothing gives the
 /// reservation back, and nobody who reads later takes the attach up again.
 pub proof fn an_ended_attach_stays_ended(next: Phase, keeps: bool)
-    ensures !step(Some(Phase::Ended), next, keeps),
+    requires step(Some(Phase::Ended), next, keeps),
+    ensures next is Ended, keeps,
 {}
 
 }
@@ -72,7 +74,7 @@ pub const fn may_follow(prior: Option<Phase>, next: Phase, keeps: bool) -> bool 
         (Some(Phase::Claimed), Phase::Expired) => true,
         (Some(Phase::Claimed), Phase::Attaching) => keeps,
         (Some(Phase::Attaching), Phase::Attached) => keeps,
-        (Some(Phase::Claimed | Phase::Attaching | Phase::Attached), Phase::Ended) => keeps,
+        (Some(Phase::Claimed | Phase::Attaching | Phase::Attached | Phase::Ended), Phase::Ended) => keeps,
         (Some(Phase::Discarding), Phase::Discarded) => keeps,
         _ => false,
     }

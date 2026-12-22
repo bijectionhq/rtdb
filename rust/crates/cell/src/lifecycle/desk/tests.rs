@@ -131,7 +131,9 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     assert_eq!((route.pool, route.generation), (destination, RouteGeneration::FIRST));
 
     records.end_fork_attach(&cell, &source, child).await.unwrap();
-    records.forget_ended_attach(&cell, &source, child).await.unwrap();
+    for now in [0, rtdb_cell_records::records::ENDED_ATTACH_KEPT_MILLIS] {
+        records.forget_ended_attach(&cell, &source, child, now).await.unwrap();
+    }
     crate::lifecycle::seed_receipt_watermark(&records, &source, retry.issued_at_millis).await.unwrap();
     let attach = ReceiptKey { issued_at_millis: 1_003, key: "recover-attach".into(), ..retry };
     assert_indeterminate_expiry(&desk.admit(&caller, &attach, 1_003, request).await.unwrap_err());

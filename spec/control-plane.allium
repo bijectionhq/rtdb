@@ -2101,7 +2101,7 @@ rule AttachPublishesAReservedFork {
     -- A fork whose parent opens no fork edge any more fences the child's head slot before it answers so, unless the child's birth image stands, which a retry adopts, or the id is planned for another birth.
     -- An attempt that still runs competes for the same slot. If it won, the child is born and the reply is the refusal of the one attempt.
     -- Until then the reply says only what refused that attempt, and the same request may still succeed. A dropped parent opens edges until its disposal closes it.
-    -- Fork disposition format 9 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
+    -- Fork disposition format 10 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
     -- Expired bars publication while the expiry owner retires an unborn slot or drops an installed head.
     -- Discarding and Discarded retain the exact order and target, including the filter and birth feed key.
     -- A staging or expiry due observing Discarding resumes the same discard under the child turn.
@@ -2122,7 +2122,7 @@ rule AttachPublishesAReservedFork {
     -- No timer is excepted. A disposal that waits for a legal hold or for a living fork holds the pool as long.
     -- An Attaching fork may reserve its own preparation pool while that drains, and not once it retired.
     -- The disposal of the fork, and a declared loss of a fork whose attach is Attaching, write Ended over the attach and give its reservations up after that. Whoever reserved for the attach reads it again and gives the reservation back unless the attach is open.
-    -- An hour after a control process first sees Ended, it gives the reservations up once more and deletes the record. A process that stops for longer than that between its read and its reservation, and then stops for good, can still leave one.
+    -- The first control process that sees Ended writes the time into the record. An hour after that time any of them gives the reservations up once more and deletes the record. A process that stops for longer than that between its read and its reservation, and then stops for good, can still leave one.
     -- An attach that fails for an hour raises an incident with the code of the last error, and one each hour after it. That is the end for a preparation pool without a live node: its node lets go of the head and takes the mark, and no other pool's node may write its registers.
     -- A named fork records the effective tenant access of its parent as its birth access.
     -- Preparation commits the child's signed Forked record under its reserved immutable feed key before answering.

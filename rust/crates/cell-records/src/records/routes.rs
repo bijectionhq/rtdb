@@ -752,9 +752,9 @@ impl ControlRecords {
             let parts: Vec<_> = key.split('/').collect();
             let [_, at, kind, id, _] = parts.as_slice() else { return None };
             let at: i64 = at.parse().ok()?;
-            Some(format!("the timer {kind} of {id} is armed in it and fires next at {at} (milliseconds of the epoch)"))
+            Some(format!("the timer {kind} of {id} is armed in it and fires next at {at} (milliseconds of the epoch). Only a node of this pool fires it"))
         });
-        Ok(Some(named.unwrap_or_else(|| format!("a timer of {} is armed in it", first.rsplit('/').next().unwrap_or(&first)))))
+        Ok(Some(named.unwrap_or_else(|| format!("a timer of {} is armed in it, and only a node of this pool fires it", first.rsplit('/').next().unwrap_or(&first)))))
     }
 
     async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<Option<RouteSlot>> {

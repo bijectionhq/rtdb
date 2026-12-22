@@ -615,7 +615,7 @@ A withdrawn claim leaves no finished receipt, so the same reservation can ask ag
 An attach that holds its name goes on in a draining pool, which does not retire before it ends.
 The fork's disposal, and a loss declared before the attach ended, first write `Ended` over it and then give up its pool and name (`end_fork_attach`).
 Every process reads the attach again after it reserved something for it, and gives that back if the attach is over.
-The recovery deletes the `Ended` record after an hour and gives up once more what a process that stopped in between had reserved. Until then the record, which holds the fork's name and audience, outlives the fork, and the pool does not retire.
+The recovery writes into the `Ended` record when it first saw it. An hour after that time it deletes the record and gives up once more what a process that stopped in between had reserved. Until then the record, which holds the fork's name and audience, outlives the fork, and the pool does not retire.
 No move is reserved for a fork whose attach is open (`require_no_open_attach`), because its head selects the attach's own move until the source is marked.
 An attach that fails for an hour is an incident in the control process's log, and an operator has to bring a node to a preparation pool that has none.
 A failed move releases its admission only after the source refuses it.

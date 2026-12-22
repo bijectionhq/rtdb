@@ -6,7 +6,7 @@
       ],
       "require": {
         "an attach asks whether its pool drains only after its claim stands": "pub async fn name_attach\\([\\s\\S]*?if let Err\\(closed\\) = self\\.require_open_route_pool\\(cell, pool\\)\\.await \\{\\s+return self\\.withdraw_claim\\(pool, db, claimed, closed\\)\\.await;\\s+\\}[\\s\\S]*?ForkDisposition::Attaching \\{ binding: binding\\.clone\\(\\) \\}\\)\\.await",
-        "the end of a fork is written before its reservations are given up": "pub async fn end_fork_attach\\([^{]*\\{\\s+if let Some\\(binding\\) = self\\.record_attach_end\\(pool, db, \\|_\\| true\\)\\.await\\? \\{\\s+self\\.release_fork_placement\\(cell, db, binding\\.name\\.as_deref\\(\\)\\)\\.await\\?;[\\s\\S]*?pub async fn forget_ended_attach\\([\\s\\S]*?self\\.release_fork_placement\\(cell, db, binding\\.name\\.as_deref\\(\\)\\)\\.await\\?;\\s+self\\.fork_dispositions\\(\\)\\.delete_tagged\\("
+        "the end of a fork is written before its reservations are given up": "pub async fn end_fork_attach\\([^{]*\\{\\s+if let Some\\(binding\\) = self\\.record_attach_end\\(pool, db, \\|_\\| true\\)\\.await\\? \\{\\s+self\\.release_fork_placement\\(cell, db, binding\\.name\\.as_deref\\(\\)\\)\\.await\\?;[\\s\\S]*?pub async fn forget_ended_attach\\([\\s\\S]*?let Some\\(seen\\) = seen_at_millis else \\{[\\s\\S]*?seen_at_millis: Some\\(now_millis\\) \\};[\\s\\S]*?return Ok\\(\\(\\)\\);\\s+\\};\\s+if now_millis\\.saturating_sub\\(\\*seen\\) < ENDED_ATTACH_KEPT_MILLIS \\{ return Ok\\(\\(\\)\\); \\}\\s+self\\.release_fork_placement\\(cell, db, binding\\.name\\.as_deref\\(\\)\\)\\.await\\?;\\s+self\\.fork_dispositions\\(\\)\\.delete_tagged\\("
       }
     },
     {

@@ -1527,6 +1527,8 @@ class ControlPlaneShellTests(ShellCase):
             ("the end of a fork is written before its reservations are given up",
              "if let Some(binding) = self.record_attach_end(pool, db, |_| true).await? {",
              ("if let Some(binding) = self.fork_disposition(pool, db).await?.and_then(|attach| attach.value.binding().cloned()) {",)),
+            ("the end of a fork is written before its reservations are given up",
+             "if now_millis.saturating_sub(*seen) < ENDED_ATTACH_KEPT_MILLIS { return Ok(()); }", ("",)),
             ("a fork is prepared only in a pool that does not drain once its timer stands",
              "        self.records.require_open_route_pool(&self.cell, &self.pool).await?;\n", ("",)),
             ("the attach of a lost fork ends before its slot is vacated",
