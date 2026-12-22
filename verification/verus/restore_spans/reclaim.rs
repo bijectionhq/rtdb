@@ -361,7 +361,7 @@ fn resume(world: World, installed: bool) -> (out: World)
     let Ok(kept) = kept else { return world; };
     let folded = recover(&world);
     let settled = settle(world, &folded);
-    let serving = kept.serving(settled.epoch, settled.prefix_epoch, settled.floor + 1);
+    let serving = kept.serving(settled.epoch, settled.prefix_epoch, settled.end, settled.floor + 1);
     assert(serving is Some);
     let Some(serving) = serving else { return settled; };
     let next = cursor::after(serving.head(), serving.head(), serving.head());
