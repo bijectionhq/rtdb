@@ -3403,3 +3403,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test writes a damaged birth into a head and reads the feed.
 - fix(adapter): `ServingScope` answers `Unauthorized` only after a refusal. A register that could not be read refused the caller for good, although nothing had judged its capability.
   Owes the build and tests of `rtdb-adapter-server` (new: `only_a_refusal_says_that_a_pool_does_not_admit_the_caller`). No test fails the register read of a served call.
+- fix(cell): the receipt of a discarded fork records the fence as its type. It recorded raw bytes for an unborn child and JSON for a born one, and the reply took bytes that did not parse for the proof of an unborn child.
+  Owes the build and tests of `rtdb-cell-records`, `rtdb-cell`, `rtdb-host` and `rtdb-adapter-server`. Receipts written before this change do not decode.

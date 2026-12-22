@@ -628,27 +628,26 @@ impl LifecycleApi {
         order: ForkDiscard,
     ) -> Result<Reply<Done>> {
         use proto::{discarded_fork_head::Birth, fork_discarded::Fence};
-        let LifecycleOutcome::ForkDiscarded { child, pool, fence_bytes } = outcome else {
+        let LifecycleOutcome::ForkDiscarded { child, pool, fence } = outcome else {
             return Ok(Err(unavailable()));
         };
-        let fence = match serde_json::from_slice::<ForkDiscardFence>(fence_bytes) {
-            Ok(ForkDiscardFence::Born { head_version, position, unreadable_by_micros, birth }) => {
+        let fence = match fence {
+            ForkDiscardFence::Born { head_version, position, unreadable_by_micros, birth } => {
                 let birth = match birth {
                     DiscardedBirth::Sealed(bytes) => {
-                        let birth = SealedBirth::decode_with_replication(&bytes, self.replication)?;
+                        let birth = SealedBirth::decode_with_replication(bytes, self.replication)?;
                         Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth)?)
                     }
                     DiscardedBirth::EndedBeforeSeal => Birth::EndedBeforeBirthSeal(Empty {}),
                 };
                 Fence::Ended(proto::DiscardedForkHead {
-                    head_version,
-                    position,
-                    unreadable_by_micros,
+                    head_version: *head_version,
+                    position: *position,
+                    unreadable_by_micros: *unreadable_by_micros,
                     birth: Some(birth),
                 })
             }
-            Ok(ForkDiscardFence::Unborn(bytes)) => Fence::RetiredUnborn(Bytes::copy_from_slice(&bytes)),
-            Err(_) => Fence::RetiredUnborn(Bytes::copy_from_slice(fence_bytes)),
+            ForkDiscardFence::Unborn(bytes) => Fence::RetiredUnborn(Bytes::copy_from_slice(bytes)),
         };
         Ok(Ok(Done::ForkDiscarded(proto::ForkDiscarded {
             database_id: wire(*child),

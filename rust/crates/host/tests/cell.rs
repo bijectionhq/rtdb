@@ -3189,12 +3189,11 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
 
     let order = ForkDiscard { reservation: [3; 32], decision: [4; 32] };
     for _ in 0..2 {
-        let LifecycleOutcome::ForkDiscarded { fence_bytes, .. } =
+        let LifecycleOutcome::ForkDiscarded { fence, .. } =
             node.acts().discard_fork(child, order, target.clone()).await.unwrap()
         else {
             panic!("expected the discard outcome");
         };
-        let fence: ForkDiscardFence = serde_json::from_slice(&fence_bytes).unwrap();
         assert!(matches!(
             fence,
             ForkDiscardFence::Born { position, birth: DiscardedBirth::EndedBeforeSeal, .. } if position == born.lsn

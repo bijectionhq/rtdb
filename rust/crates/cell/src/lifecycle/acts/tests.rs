@@ -9,7 +9,7 @@ use super::*;
 use super::suspension::resume_unsettled;
 use rtdb_cell_due::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
-use rtdb_cell_records::records::{ControlFamily, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
+use rtdb_cell_records::records::{ControlFamily, ForkDiscard, ForkDiscardFence, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell_records::standing::Quarantine;
@@ -1443,7 +1443,7 @@ async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
     assert!(trace.retired.lock().is_empty());
     assert!(acts.expire_fork(child).await.unwrap());
     let discarded = acts.act(LifecycleAct::DiscardFork { child, order, target: target.clone() }).await.unwrap();
-    assert_eq!(discarded, LifecycleOutcome::ForkDiscarded { child, pool: Pool::new("p1"), fence_bytes: b"fence".to_vec() });
+    assert_eq!(discarded, LifecycleOutcome::ForkDiscarded { child, pool: Pool::new("p1"), fence: ForkDiscardFence::Unborn(b"fence".to_vec()) });
     assert_eq!(acts.act(LifecycleAct::DiscardFork { child, order, target }).await.unwrap(), discarded);
     assert_eq!(*trace.retired.lock(), vec![child], "a retry answers the recorded fence");
     assert!(matches!(

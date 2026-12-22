@@ -23,14 +23,6 @@ use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
 use super::verbs::{ended, quarantined_during};
 
-fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {
-    match fence {
-        ForkDiscardFence::Unborn(bytes) => Ok(bytes.clone()),
-        born @ ForkDiscardFence::Born { .. } => serde_json::to_vec(born)
-            .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_RECEIPT, error.to_string())),
-    }
-}
-
 pub(super) fn birth_conflict(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
@@ -445,7 +437,7 @@ impl LifecycleActs {
                 return Ok(LifecycleOutcome::ForkDiscarded {
                     child,
                     pool: self.pool.clone(),
-                    fence_bytes: discard_fence_bytes(fence)?,
+                    fence: fence.clone(),
                 });
             }
             Some(ForkDisposition::Discarding { order: recorded, target: original })
@@ -535,7 +527,7 @@ impl LifecycleActs {
         Ok(LifecycleOutcome::ForkDiscarded {
             child,
             pool: self.pool.clone(),
-            fence_bytes: discard_fence_bytes(&fence)?,
+            fence,
         })
     }
 }

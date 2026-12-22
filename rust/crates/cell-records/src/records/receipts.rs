@@ -38,7 +38,7 @@ pub enum LifecycleOutcome {
     ForkDiscarded {
         child: Db,
         pool: Pool,
-        fence_bytes: Vec<u8>,
+        fence: ForkDiscardFence,
     },
     Dropped {
         database: Db,

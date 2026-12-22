@@ -1121,10 +1121,9 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         )
         .await
         .unwrap();
-    let LifecycleOutcome::ForkDiscarded { fence_bytes, .. } = discarded else {
+    let LifecycleOutcome::ForkDiscarded { fence, .. } = discarded else {
         panic!("expected ForkDiscarded");
     };
-    let fence: ForkDiscardFence = serde_json::from_slice(&fence_bytes).unwrap();
     assert!(matches!(fence, ForkDiscardFence::Born { position: 20, .. }));
     assert!(matches!(
         records.fork_disposition(&Pool::new("p1"), child).await.unwrap().unwrap().value,
