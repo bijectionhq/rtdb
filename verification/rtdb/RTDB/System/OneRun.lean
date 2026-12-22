@@ -38,7 +38,7 @@ nothing.
 | Premise | Owner | What supplies it |
 | --- | --- | --- |
 | `Performed.hands` | RTDB, log | Each event comes from one of the calls of `LogCalls.Call`. The source rule `log-calls` binds the list. |
-| `Performed.events`, `Held.messages`, `answers`, `code`, and `Folded`, `Given`, `Computed` of `Holds.replaced` | Logkeeper | What its operations do, what a signature says, and what its code computed. One holder of a segment's key is among them. |
+| `Performed.events`, `Held.messages`, `answers`, `code`, and `Folded`, `Given`, `Computed` of `Holds.replaced` | Logkeeper | What its operations do, what a signature says, and what its code computed. One holder of a segment's key is among them. PUBLISHED, which is `worker` and `appliedFirst` of `Computed`, follows from `ReadCalls.published_fields` for a member whose commit worker made only its own moves. |
 | `Held.homes`, `store`, `Storage` | Deployment | A linearizable register and key home, disks that keep what they synced, and no other principal that writes them. |
 | `Held.hash`, `keyInj` | Cryptography | No collision among the inputs that this execution hashed, and one key for each writer. |
 | `InOrder.known`, `early` | RTDB, log and recovery | A call takes its checkpoint as an argument. The source rule `checkpoint-made` binds each place that takes one: a park and a restore cut the root and compare the recovered end and chain with their fold first, a roll takes only the newest published root of its segment, and a declared loss takes the durable point of the store. Its Logkeeper part says that a checkpoint is fetched from the store before a fence, a drop or an `End`. A drop's basis is bound by `restorable-floor`. A rule matches text. That the text means `shown` is a reading. |
@@ -51,7 +51,7 @@ nothing.
 | `judges` | RTDB, transactions | Each decision was staged right after a lookup that found nothing. Verus `decided_once` for the lookup. That staging follows it is a type: a decision that appends takes a `Vacant`, which only a lookup of its own view makes, and `prepare` compares it with the slot of the record. The source rule `decision-lookup` binds how `Vacant` is made and the two moves of a decision to a later position. That the lookup's answer is the one the model names is read from the code. Inherited records are the parent's. |
 | `Acknowledged` | Logkeeper | `CallReceipts.commit_of_call` takes it from one `VerifiedAppend`. |
 | `rises` of `Holds.lapsed` | RTDB, transactions | No record lowers the bound of a head: `HeadWitness::witness` keeps the larger one. `OneDecision.take_rises` has it for the head of `OpenedHead`. |
-| The premises of `Holds.recovered` | RTDB, recovery | As `RecoveredState` says of `Stored`, `Base`, `FromLog`, `hot`, `unused` and `ends`. Its `Rooted` is derived here: a root is a checkpoint that a fold of this run made, and `image.state` is what its files decode to. |
+| The premises of `Holds.recovered` | RTDB, recovery | `DurableWrites.recovered_from_writes` takes the writes of the disk at their own instants in the place of `Stored`. As `RecoveredState` says of `Base`, `FromLog`, `hot`, `unused` and `ends`. Its `Rooted` is derived here: a root is a checkpoint that a fold of this run made, and `image.state` is what its files decode to. |
 
 `Holds.lapsed` has no premise about the retry floor of a root. The state that `Holds.recovered` gives is the exact fold,
 and the bound is a part of it. A root that keeps a lower floor than its merges reclaimed under opens nowhere, and

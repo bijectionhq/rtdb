@@ -1,3 +1,4 @@
+import Logkeeper.ReadCalls
 import RTDB.System.CommitStep
 import RTDB.System.Compose.CrashRecovery
 import RTDB.System.PresentedImage
@@ -40,15 +41,15 @@ The state is whatever the fold gives. Nothing here depends on what a snapshot li
 | Premise | Owner | What supplies it |
 | --- | --- | --- |
 | `Built`, `ChainInjective` | As `LogCalls` says | `one_ideal_run` gives `Built` from `Performed` and `Backed`. |
-| `FromLog.page`, field `real` | Logkeeper | `Authentic` is what a recovery read gives. At the present pin `from_page` takes it from `page_served`, with HASHED-PAGE, OWN-CHAIN, OPENING and the checked bound as premises. Logkeeper's `ReadCalls.page_read` (602bbd04) has the same conclusion and derives OWN-CHAIN and OPENING. |
-| `FromLog.sealed` | Logkeeper | `Outcome.read` of `from_source`, for a parked segment: HASHED-IMAGE, IMAGES, PUBLISHED. `ReadCalls.published_fields` derives PUBLISHED. |
+| `FromLog`, field `real` | Logkeeper | `from_page`, from `ReadCalls.page_read`: a page that a read took and checked. It rests on `Performs` and `Backed`, which `OneRun` has for the run, on HASHED-PAGE and the checked bound of `PageTaken`, on `Cipher.authentic` (what opens under a segment key was sealed by its holder) and on `lines` (one holder signs one line of batches). OWN-CHAIN and OPENING are derived. |
+| `FromLog` is the only way | RTDB, recovery | Read from the source: a replay takes each record from `SegmentLog::page`, which calls `SegmentReads::read`. A wake of a parked database has no tail to replay. `read_sealed`, which reads a parked segment under its checkpoint, serves only the feed archive and one probe, so PUBLISHED is no premise here. |
 | `Certified` | Logkeeper | The checkpoint's evidence, a signature of the writer or a recorded fence. `Certified.of_verified` takes it from a verified checkpoint. |
 | `hashed` of `Certified.named` | Logkeeper | The writer hashed its log as it signed it. |
 | `Made.fold`, field `consumed` | RTDB, recovery | `ImageChain.Consumed.packet` and `Consumed.acknowledged`, from `ConsumedTo`. The comparison is in `certify_root`, `writerless_boundary` and `park_cold`. |
 | `Made.fold`, field `walked` | RTDB, recovery | A page verifies the chain of its records before it returns them, and the writer hashed its own packets. |
 | `Made.fold`, field `kept` | None | It names the records below the cut. `root` is a ghost of the model. |
 | `Made.born` | RTDB, forks | The image of an empty database is `init` at position 0. A fork child, a loss successor and an import start from the image that their birth stored, at `origin`. For a filtered fork `init` is the filtered image, so nothing here says what the filter left out. |
-| `Stored` | RTDB, recovery | `CrashRecovery.Step`: `RootRegister::edited`, `reclaim::removal_step`, `TrimCut`. A root is put with a checkpoint that some fold made, at or below an acknowledged position (`reached`). |
+| `Stored` | RTDB, recovery | `DurableWrites.Writes.stored`, from what each write checked at its own instant. `CrashRecovery.Step`: `RootRegister::edited`, `reclaim::removal_step`, `TrimCut`. A root is put with a checkpoint that some fold made, at or below an acknowledged position (`reached`). |
 | `Base` | RTDB, recovery | `newest_replay_base` ranks the listed roots that the register supplies. |
 | `image.state` is what the files of the root decode to | RTDB, recovery | `Read.DatedFile`, `Read.FileReach` and Verus `compaction_step` (`fate_step`): a merge gives each read the answer that the files before it gave. |
 | `hot`, `unused`, `ends` | RTDB, commit path and recovery | A writer replays before it appends, up to the end that the seal recorded, which is where its own segment starts. |
@@ -67,9 +68,9 @@ namespace RTDB.System.RecoveredState
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.NativeRun (Built Ledger)
-open _root_.Logkeeper.NativeMoves (verified_later)
-open _root_.Logkeeper.ReplacedWriter (Authentic Calls Grounds ImageFolds PageCode PageRead PageTaken
-  inRun page_served)
+open _root_.Logkeeper.NativeMoves (Backed Performs runCalls verified_later)
+open _root_.Logkeeper.ReadCalls (Cipher Signs page_read plainOf)
+open _root_.Logkeeper.ReplacedWriter (Authentic CallsAt ImageFolds PageRead PageTaken inRun)
 open RTDB.Log.Logkeeper (journalCovered)
 open Compose.CrashRecovery (Image Disk Base Reach reach_inv crash_anywhere)
 open Compose.ImageChain (chain Consumed)
@@ -367,21 +368,17 @@ theorem Stored.reach (hash : ChainInjective H) {s : Sys Nat W R X} {origin : Nat
 
 /-! ## The recovery -/
 
-/-- How the recovering writer got the record `r` at position `at_`. `m` is an instant at or after the read. The page
-type names the digests `D` and the opened records `P`. -/
+/-- How the recovering writer got the record `r` at position `at_`: from a verified page. `m` is an instant at or
+after the read. The page type names the digests `D` and the opened records `P`. -/
 inductive FromLog (D P : Type) (state : Nat → Sys Nat W R X) (m at_ : Nat) (r : R) : Prop
-  /-- From a verified page. -/
   | page (i : Nat) (order : i ≤ m) (p : PageRead D R P) (row : Nat) (plain : Nat → Nat → P)
       (real : Authentic plain (state i) (state m) p row) (place : p.first.1 + row = at_)
       (same : (p.rows.get row).2 = r) (kept : ∀ L, (state m).lost p.S = some L → at_ ≤ L.through)
-  /-- From the sealed pages of a parked segment. -/
-  | sealed (held : history (state m) at_ = r)
 
 /-- The record is the history's. -/
 theorem FromLog.held {P : Type} {state : Nat → Sys Nat W R X} {m at_ : Nat} {r : R}
     (got : FromLog D P state m at_ r) : history (state m) at_ = r := by
   cases got with
-  | sealed held => exact held
   | page i order p row plain real place same kept =>
     have here := real.history (by
       intro L lost
@@ -390,16 +387,19 @@ theorem FromLog.held {P : Type} {state : Nat → Sys Nat W R X} {m at_ : Nat} {r
     rw [place] at here
     exact here.trans same
 
-/-- A page that a reader took and checked gives each of its rows this way. -/
-theorem from_page {x : Calls Nat W R D X} (ground : Grounds H d0 x) {policy : _root_.Logkeeper.QuorumMeet.Policy}
-    {P E : Type} {opens : Nat → Nat → R → P → Prop} {plain : Nat → Nat → P} (code : PageCode H d0 x opens plain)
-    {t : Execution W R X} {G : Nat → Ledger Nat R X} {i m : Nat} (b : Built H d0 t m G) (order : i ≤ m)
-    {p : PageRead D R P} (taken : PageTaken E policy H d0 x opens (inRun t G i) p) {row : Nat}
+/-- **A page that a reader took and checked gives each of its rows this way**, in the run that the calls make. What
+the writer signed and sealed is derived from its appends. -/
+theorem from_page {t : Execution W R X} {c : CallsAt Nat Nat W R D X} {policy : _root_.Logkeeper.QuorumMeet.Policy}
+    {G : Nat → Ledger Nat R X} {P E : Type} {opens : Nat → Nat → R → P → Prop} {content : Nat → Nat → P} {i m : Nat}
+    (performs : Performs policy H d0 t c) (back : Backed H d0 t c) (b : Built H d0 t m G) (inside : m ≤ t.length)
+    (cipher : Cipher t c m opens content)
+    (lines : ∀ j S batch, c.signsBatch j S batch → Signs H d0 (t.state j) S batch) (order : i ≤ m)
+    {p : PageRead D R P} (taken : PageTaken E policy H d0 (runCalls t G m c) opens (inRun t G i) p) {row : Nat}
     (within : row < p.rows.len)
     (kept : ∀ L, (inRun t G m).lost p.S = some L → p.first.1 + row ≤ L.through) :
     FromLog D P (inRun t G) m (p.first.1 + row) (p.rows.get row).2 :=
-  .page i order p row plain
-    (page_served ground code (b.reachable order) (b.between order (Nat.le_refl m)) taken within) rfl rfl kept
+  .page i order p row (plainOf t c m content)
+    (page_read performs back b inside cipher lines order (Nat.le_refl m) taken within).1 rfl rfl kept
 
 /-- What a recovery leaves. `s` is the state in which it ends. -/
 structure Recovered (s : Sys Nat W R X) (origin : Nat) (image : Image S K) (step : S → R → S) (init : S)
@@ -500,6 +500,7 @@ end Control
 #print axioms folded
 #print axioms Certified.named
 #print axioms Stored.reach
+#print axioms from_page
 #print axioms recovered_state
 #print axioms Control.a_short_replay_loses_a_write
 

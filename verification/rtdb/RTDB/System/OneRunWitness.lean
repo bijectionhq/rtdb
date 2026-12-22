@@ -1,4 +1,5 @@
 import Logkeeper.Ideal.Example
+import RTDB.System.DurableWrites
 import RTDB.System.LostReply
 import RTDB.System.OneRun
 
@@ -1186,6 +1187,35 @@ theorem stored : Stored (inRun run G run.length) 0 image step [] false root disk
     .append (d := trimmed) (r := 8) e (history_is 2) (covered (by decide))
   exact .append (d := two) (r := 9) f (history_is 3) (covered (by decide))
 
+/-- The same writes, each with what its own code had checked at that instant. The 9 was admitted and its reply was
+lost, so it is durable too. -/
+theorem writes : DurableWrites.Writes H 0 run calls step 0 [] image false run.length disk := by
+  have a : DurableWrites.Writes H 0 run calls step 0 [] image false 8 one :=
+    .append (d := birth Nat false) (r := 7) (S := 1) (.later .born (Nat.zero_le 8)) ⟨8, Nat.le_refl 8, rfl⟩
+      (show Committed (state 8) 1 1 from
+        ⟨g1, rfl, answerers (votes 1), by unfold Quorum; decide, by decide⟩) (congrFun ((calm 8).log 1) 1)
+  have b : DurableWrites.Writes H 0 run calls step 0 [] image false 24 staged := by
+    refine .other (.later a (by decide)) (.edit (fun x => x = true) (fun x => x = false) ?_ ?_ ?_) rfl
+      fun _ there => there
+    · exact fun _ _ first second _ => Eq.trans first (Eq.symm second)
+    · exact fun r named => ⟨r, named, Nat.le_refl _⟩
+    · exact ⟨false, rfl, cut_birth, .inl rfl⟩
+  have c : DurableWrites.Writes H 0 run calls step 0 [] image false 24 put :=
+    .put (d := staged) (r := true) (p := ck) b rfl rfl (grown (Nat.le_refl 24)) (Nat.le_refl 1)
+  have d : DurableWrites.Writes H 0 run calls step 0 [] image false 24 published := by
+    refine .other c (.edit (fun _ => False) (fun x => x = true) ?_ ?_ ?_) rfl fun _ there => there
+    · exact fun _ _ first second _ => Eq.trans first (Eq.symm second)
+    · exact fun r _ => ⟨true, rfl, cut_low r⟩
+    · exact ⟨true, rfl, fun x _ => cut_low x, .inr ⟨rfl, .inr rfl⟩⟩
+  have e : DurableWrites.Writes H 0 run calls step 0 [] image false 24 trimmed :=
+    .other d (.trim 1 true rfl (Nat.le_refl 1)) rfl fun _ there => there
+  have f : DurableWrites.Writes H 0 run calls step 0 [] image false 24 two :=
+    .append (d := trimmed) (r := 8) (S := 2) e ⟨23, by decide, rfl⟩
+      (show Committed (state 24) 2 2 from
+        ⟨g2, rfl, answerers (votes 2), by unfold Quorum; decide, by decide⟩) (congrFun ((calm 24).log 2) 2)
+  exact .append (d := two) (r := 9) (S := 2) (.later f (by decide)) ⟨23, by decide, rfl⟩ three_admitted
+    (congrFun ((calm 41).log 2) 3)
+
 theorem base : Base image disk true :=
   ⟨.inr rfl, .inr (.inl rfl), fun x _ _ => cut_low x⟩
 
@@ -1361,6 +1391,7 @@ theorem what_happened :
 
 #print axioms in_order
 #print axioms one_run_holds
+#print axioms writes
 #print axioms every_promise_applies
 #print axioms lost_reply_settles
 
