@@ -76,6 +76,8 @@ pub enum Judged {
     /// Every listed row stands at its database's current head: its deadline slot is there, which an erase of that database
     /// cancels in its own commit, and where the database inherits erases, the row itself under the family mask in force.
     StandingRows,
+    /// The statement's own delivery guard judged every erase that followed its capture when it granted the custody.
+    StatementGuard,
 }
 
 /// A value whose closure check has passed, with the custody that check left, or a value no erase can reach.
@@ -141,6 +143,17 @@ impl<T> Cleared<T> {
 }
 
 impl Cleared<()> {
+    /// The checks of both values, for a reply that holds both.
+    pub fn and(mut self, other: Self) -> Self {
+        self.grants.extend(other.grants);
+        self
+    }
+
+    /// The earliest transport deadline of the custody the check left.
+    pub fn transport_deadline(&self) -> Option<super::DeliveryCutoff> {
+        self.grants.iter().filter_map(DeliveryGrant::transport_deadline).reduce(|earliest, next| earliest.earlier(&next))
+    }
+
     /// The reply built from the value this check covered.
     pub fn over<U>(self, reply: U) -> Cleared<U> {
         Cleared { value: reply, grants: self.grants }

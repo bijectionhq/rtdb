@@ -48,7 +48,7 @@ pub async fn evaluate_projection(
     let cancellation = tokio_util::sync::CancellationToken::new();
     let memory = MemoryBudget::new(64 << 20);
     let context = QueryContext::hosted(catalog, QueryHost::of_effects(effects), Observation::unobserved(),
-        ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted), Arc::clone(&memory), QueryOptions::default(),
+        ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), Arc::clone(&memory), QueryOptions::default(),
         &cancellation, &cancellation)?;
     let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let data_type = cursor.runtime_schema().fields()[0].data_type.clone();

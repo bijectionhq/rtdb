@@ -153,7 +153,7 @@ impl Node {
         let (held, authority) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
         if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }
         let snapshot = crate::admitted_snapshot(read, held.storage())?;
-        let settings = ReadSettings::at(current_time, self.default_timezone(), authority.reader_scope().clone());
+        let settings = ReadSettings::at(current_time, self.default_timezone(), authority.reader_scope().clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Transport));
         self.build_query_admission(database, &held, snapshot, settings, None, None, cancellation).map(crate::StatementAdmission::over)
     }
 
@@ -213,10 +213,10 @@ impl Node {
                 _ => None,
             };
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
-                let settings = basis.read_settings(principal.decision_visibility(database), Some(guard));
+                let settings = basis.read_settings(principal.decision_visibility(database), guard);
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             } else {
-                let settings = basis.read_settings(authority.reader_scope().clone(), Some(guard));
+                let settings = basis.read_settings(authority.reader_scope().clone(), guard);
                 let settings = ReadSettings { snapshot_token, ..settings };
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             }

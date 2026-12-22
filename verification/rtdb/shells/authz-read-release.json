@@ -150,7 +150,7 @@
         "rust/crates/adapter-server/src/protocol/release.rs"
       ],
       "require": {
-        "a unary answer leaves only by spending its release": "let UnaryAnswer \\{ reply, release, grants \\} = answer;\\s*let Some\\(release\\) = release else \\{ return Ok\\(reply\\) \\};[\\s\\S]*?grants\\.iter\\(\\)\\.try_for_each\\(DeliveryGrant::check\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?ReleasedFrames::release\\(vec!\\[reply\\], release, monotonic, wall\\)\\.map_err\\(refused\\)\\?\\s*\\.next_frame\\(\\)"
+        "a unary answer leaves only by spending its release": "let UnaryAnswer \\{ reply, released \\} = answer;\\s*let Some\\(\\(release, closure\\)\\) = released else \\{ return Ok\\(reply\\) \\};[\\s\\S]*?ReleasedFrames::cleared\\(closure\\.over\\(vec!\\[reply\\]\\), release, monotonic, wall\\)\\.map_err\\(refused\\)\\?\\s*\\.next_frame\\(\\)"
       }
     },
     {
@@ -278,7 +278,7 @@
         "rust/crates/adapter-server/src/protocol/release.rs"
       ],
       "require": {
-        "encoding and batching preserve every successful unary release": "UnaryAnswer \\{ reply: encode\\(self\\.reply\\), release: self\\.release, grants: self\\.grants \\}[\\s\\S]*?let mut replies = Vec::with_capacity\\(entries\\.len\\(\\)\\);\\s*let mut grants = Vec::new\\(\\);\\s*let release = entries\\.into_iter\\(\\)\\.filter_map\\(\\|entry\\| \\{\\s*replies\\.push\\(entry\\.reply\\);\\s*grants\\.extend\\(entry\\.grants\\);\\s*entry\\.release\\s*\\}\\)\\.reduce\\(AnswerRelease::and\\);\\s*UnaryAnswer \\{ reply: replies, release, grants \\}"
+        "encoding and batching preserve every successful unary release": "UnaryAnswer \\{ reply: encode\\(self\\.reply\\), released: self\\.released \\}[\\s\\S]*?let mut replies = Vec::with_capacity\\(entries\\.len\\(\\)\\);\\s*let released = entries\\.into_iter\\(\\)\\.filter_map\\(\\|entry\\| \\{\\s*replies\\.push\\(entry\\.reply\\);\\s*entry\\.released\\s*\\}\\)\\.reduce\\(\\|\\(release, closure\\), \\(next, checked\\)\\| \\(release\\.and\\(next\\), closure\\.and\\(checked\\)\\)\\);\\s*UnaryAnswer \\{ reply: replies, released \\}"
       }
     },
     {
@@ -557,7 +557,7 @@
         "rust/crates/session/src/node_runtime.rs"
       ],
       "require": {
-        "an analytical statement is opened with its delivery guard": "delivery: Arc<crate::serving::ViewedQueryDelivery>,[\\s\\S]+?read_settings\\.delivery_guard = Some\\(delivery\\);"
+        "an analytical statement is opened with its delivery guard": "delivery: Arc<crate::serving::ViewedQueryDelivery>,[\\s\\S]+?DeliveryGuard::Judged\\(delivery\\),"
       }
     },
     {
@@ -582,7 +582,7 @@
         "rust/crates/adapter-server/src/protocol/release.rs"
       ],
       "require": {
-        "a unary answer announces a cutoff within its custody and its release": "filter_map\\(DeliveryGrant::transport_deadline\\)\\s*\\.fold\\(DeliveryCutoff::answer_window\\(monotonic, wall\\), \\|window, custody\\| window\\.earlier\\(&custody\\)\\);\\s*match &self\\.release \\{\\s*Some\\(release\\) => window\\.bounded_by\\(release\\),"
+        "a unary answer announces a cutoff within its custody and its release": "let window = DeliveryCutoff::answer_window\\(monotonic, wall\\);\\s*let Some\\(\\(release, closure\\)\\) = &self\\.released else \\{ return Some\\(window\\) \\};\\s*let custody = closure\\.transport_deadline\\(\\)\\.map_or_else\\(\\|\\| window\\.clone\\(\\), \\|custody\\| window\\.earlier\\(&custody\\)\\);\\s*custody\\.bounded_by\\(release\\)"
       }
     },
     {
@@ -599,6 +599,47 @@
       ],
       "require": {
         "the applied frontier carries no row and no catalog": "pub struct AppliedFrontier \\{\\s*pub cut: Cut,\\s*(?:///[^\\n]*\\s*)?pub version: Version,\\s*pub inherited_birth_version: Option<Version>,\\s*pub birth_root_lsn: Option<Lsn>,\\s*pub fence_floors: FenceRegister,\\s*pub holds_full_history: bool,\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/delivery.rs"
+      ],
+      "require": {
+        "a grant reaches a transport only with the evidence that its answer was checked": "pub fn cleared\\(self, _closure: cleared::Cleared<\\(\\)>\\) -> DeliveryGrant \\{ DeliveryGrant\\(self\\.0\\) \\}",
+        "a typed answer grants its custody only after its tracked checks passed": "pub async fn grant\\(&self\\) -> Result<DeliveryGrant> \\{\\s*Ok\\(UnjudgedGrant::new\\(self\\.0\\.grant\\(\\)\\.await\\?\\)\\.cleared\\(cleared::Cleared::checked\\(\\(\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/statement_read.rs"
+      ],
+      "require": {
+        "a statement grants its own custody only when its guard judged it": "DeliveryGuard::Judged\\(_\\) => Ok\\(custody\\.cleared\\(Cleared::judged\\(\\(\\), Judged::StatementGuard\\)\\)\\),\\s*DeliveryGuard::Unguarded\\(why\\) => Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "a transport judges its page before it takes the evidence for one delivery": "pub async fn clear_erased_since\\([^\\n]*\\{\\s*self\\.check_erased_since\\(basis, cancellation\\)\\.await\\?;\\s*Ok\\(crate::delivery::cleared::Cleared::checked\\(\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/native-api/src/grpc/query.rs"
+      ],
+      "require": {
+        "an rtdb.v1 page is judged beside its release on both of its targets": "let closure = database\\.serving\\(\\)\\.placed\\(\\)\\.clear_erased_since\\(inflight, &call\\.cancellation\\)\\.await[\\s\\S]*?let closure = replica\\.read\\.clear_erased_since\\(inflight, &call\\.cancellation\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/delivery/egress/stream.rs"
+      ],
+      "require": {
+        "a batch of frames enters a stream only as a cleared value": "impl<T> ReleasedFrames<T> \\{(?:(?!\\bpub fn )[\\s\\S])*pub fn cleared\\(\\s*frames: Cleared<Vec<T>>, release: AnswerRelease,(?:(?!\\bpub fn )[\\s\\S])*custody\\.iter\\(\\)\\.try_for_each\\(DeliveryGrant::check\\)\\?;(?:(?!\\bpub fn )[\\s\\S])*pub fn cutoff\\(&self\\)"
       }
     }
   ]

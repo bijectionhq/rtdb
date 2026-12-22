@@ -26,21 +26,14 @@ pub struct ReleasedFrames<T> {
 }
 
 impl<T> ReleasedFrames<T> {
-    /// [`Self::release`] for frames whose erasure closure was rechecked after their read, or that no erase can reach.
+    /// Consumes `release` for frames whose erasure closure was rechecked after their read, or that no erase can reach. They
+    /// may enter their stream until the release's earliest window, and at most one answer window from now, lapses.
     pub fn cleared(
         frames: Cleared<Vec<T>>, release: AnswerRelease, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
     ) -> Result<Self> {
         let (frames, custody) = frames.into_parts();
         custody.iter().try_for_each(DeliveryGrant::check)?;
         custody.iter().for_each(DeliveryGrant::observe_answer);
-        Ok(Self { custody, ..Self::release(frames, release, monotonic, wall)? })
-    }
-
-    /// Consumes `release` for `frames`: they may enter their stream until the release's earliest window, and at most
-    /// one answer window from now, lapses.
-    pub fn release(
-        frames: Vec<T>, release: AnswerRelease, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
-    ) -> Result<Self> {
         let window = DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
         let cutoff = release.into_bounds().into_iter().try_fold(window, |earliest, bound| {
             if !bound.applies_to(&monotonic) {
@@ -50,7 +43,7 @@ impl<T> ReleasedFrames<T> {
                 .ok_or_else(unbounded)?;
             Ok::<_, Anomaly>(earliest.earlier(&cutoff))
         })?;
-        Ok(Self::under(frames, cutoff))
+        Ok(Self { custody, ..Self::under(frames, cutoff) })
     }
 
     fn under(frames: Vec<T>, cutoff: DeliveryCutoff) -> Self {
@@ -92,13 +85,14 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::delivery::cleared::NoErasable;
 
     #[test]
     fn a_configured_release_still_ends_within_one_answer_window() {
         let monotonic = rtdb_effects::system::monotonic();
         let wall = rtdb_effects::system::wall();
-        let mut frames = ReleasedFrames::release(
-            vec![1, 2], AnswerRelease::for_configured_read(), Arc::clone(&monotonic), Arc::clone(&wall),
+        let mut frames = ReleasedFrames::cleared(
+            Cleared::unerasable(vec![1, 2], NoErasable::OwnerCounters), AnswerRelease::for_configured_read(), Arc::clone(&monotonic), Arc::clone(&wall),
         ).unwrap();
         let window = DeliveryCutoff::answer_window(monotonic, wall);
         assert!(window.covers(&frames.cutoff));

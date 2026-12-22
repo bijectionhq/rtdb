@@ -642,6 +642,12 @@ impl HostedDatabase {
         cancellation.run_until_cancelled(self.handle.check_erased_since(basis)).await.ok_or_else(interrupted)?
     }
 
+    /// [`Self::check_erased_since`], with the evidence a transport takes for one delivery.
+    pub async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<crate::delivery::cleared::Cleared<()>> {
+        self.check_erased_since(basis, cancellation).await?;
+        Ok(crate::delivery::cleared::Cleared::checked(()))
+    }
+
     pub async fn release_read(
         &self, _generation: Option<u64>, cancellation: &CancellationToken,
     ) -> Result<Option<crate::delivery::ReleaseHold>> {

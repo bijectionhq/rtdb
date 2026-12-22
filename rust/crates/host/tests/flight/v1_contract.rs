@@ -237,8 +237,8 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             self.inner.check_read_delivery(generation, cancel).await
         }
 
-        async fn check_erased_since(&self, basis: &InflightBasis, cancel: &CancellationToken) -> Result<()> {
-            self.inner.check_erased_since(basis, cancel).await
+        async fn clear_erased_since(&self, basis: &InflightBasis, cancel: &CancellationToken) -> Result<rtdb_database::delivery::cleared::Cleared<()>> {
+            self.inner.clear_erased_since(basis, cancel).await
         }
     }
 
@@ -625,10 +625,10 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             )
         }
 
-        async fn check_erased_since(
+        async fn clear_erased_since(
             &self, basis: &rtdb_database::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
-        ) -> Result<()> {
-            self.inner.placed().check_erased_since(basis, cancellation).await
+        ) -> Result<rtdb_database::delivery::cleared::Cleared<()>> {
+            self.inner.placed().clear_erased_since(basis, cancellation).await
         }
 
         async fn admit_sql(

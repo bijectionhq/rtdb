@@ -5282,7 +5282,7 @@ class TransactionShellTests(ShellCase):
             ("each frame of a label scoped change page is judged against the erases that followed its read",
              "Arc::clone(ports.node.catalog()), database, inflight,", "Arc::clone(ports.node.catalog()), database, later,"),
             ("a read with no partition keeps the delivery guard it was opened with",
-             "delivery_guard: Some(delivery_guard), ..", ".."),
+             "DeliveryGuard::Judged(delivery_guard)", "DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))
 

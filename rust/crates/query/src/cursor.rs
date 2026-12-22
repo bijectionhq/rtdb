@@ -1162,7 +1162,7 @@ mod tests {
                 empty_catalog()?,
                 crate::QueryHost::detached(),
                 crate::Observation::unobserved(),
-                crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted),
+                crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
                 Arc::clone(&memory),
                 crate::QueryOptions::default(),
                 &request,

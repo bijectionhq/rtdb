@@ -34,7 +34,7 @@ mod query_cpu;
 
 pub use side_indexes::SideIndexes;
 pub use scan_admission::{LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, ScanAdmissionBudget, TrafficLane};
-pub use context::{CatalogSnapshot, DatabaseSnapshot, MaterializedDelivery, MemoryDatabase, Observation, QueryAdmission, QueryBinding, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
+pub use context::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, MaterializedDelivery, MemoryDatabase, Observation, QueryAdmission, QueryBinding, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings, Unguarded};
 pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;

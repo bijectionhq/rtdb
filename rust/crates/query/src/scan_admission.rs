@@ -267,7 +267,7 @@ mod tests {
             let settings = ReadSettings {
                 traffic_lane: lane,
                 deadline,
-                ..ReadSettings::at(Timestamp(1_000), "UTC", ReaderScope::Unrestricted)
+                ..ReadSettings::at(Timestamp(1_000), "UTC", ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal))
             };
             let context = QueryContext::hosted(
                 catalog.clone(),

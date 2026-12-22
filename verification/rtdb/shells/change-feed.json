@@ -5,7 +5,7 @@
         "rust/crates/session/src/statement_read.rs"
       ],
       "require": {
-        "a read with no partition keeps the delivery guard it was opened with": "(?s)pub fn without_partitions\\((?:(?!\\n    \\}).)*?ReadSettings \\{ delivery_guard: Some\\(delivery_guard\\), \\.\\.ReadSettings::at\\(clock, \"UTC\", reader_scope\\) \\};\\s*detached_admission\\(database, snapshot, memory, settings,"
+        "a read with no partition keeps the delivery guard it was opened with": "(?s)pub fn without_partitions\\((?:(?!\\n    \\}).)*?ReadSettings::at\\(clock, \"UTC\", reader_scope, DeliveryGuard::Judged\\(delivery_guard\\)\\);\\s*detached_admission\\(database, snapshot, memory, settings,"
       }
     },
     {

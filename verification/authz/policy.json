@@ -210,7 +210,7 @@
           "effect": "release",
           "spends": "rtdb_trust::release::AnswerRelease"
         },
-        "rtdb_database::delivery::egress::stream::ReleasedFrames::<T>::release": {
+        "rtdb_database::delivery::egress::stream::ReleasedFrames::<T>::cleared": {
           "effect": "release",
           "spends": "rtdb_trust::release::AnswerRelease"
         },

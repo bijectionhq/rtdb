@@ -1143,6 +1143,7 @@
    "rtdb.multi/timer",
    "rtdb.multi/transaction-attachment",
    "rtdb.multi/unauthorized",
+   "rtdb.multi/unguarded-delivery",
    "rtdb.multi/unknown-database",
    "rtdb.multi/unknown-name",
    "rtdb.multi/wake-answer",

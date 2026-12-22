@@ -909,8 +909,8 @@ class TrustShellTests(ShellCase):
              "UnaryAnswer::cleared(closure.over(entry(outcome)), release)",
              "UnaryAnswer::refused(entry(outcome))"),
             ("encoding and batching preserve every successful unary release",
-             "release: self.release, grants",
-             "release: None, grants"),
+             "released: self.released",
+             "released: None"),
             ("encoding and batching preserve every successful unary release",
              ".reduce(AnswerRelease::and)",
              ".next()"),
@@ -1115,7 +1115,7 @@ class TrustShellTests(ShellCase):
             ('a statement over a cut view judges every delivery against the erases that followed its capture',
              'self.source.check_erased_since(&self.inflight).await', 'Ok(())'),
             ('an analytical statement is opened with its delivery guard',
-             'read_settings.delivery_guard = Some(delivery);', ''),
+             'DeliveryGuard::Judged(delivery),', 'DeliveryGuard::Unguarded(Unguarded::Transport),'),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
@@ -1140,6 +1140,23 @@ class TrustShellTests(ShellCase):
              '    #[cfg(any(test, feature = "test-support"))]\n    pub async fn applied_head(', '    pub async fn applied_head('),
             ('the applied frontier carries no row and no catalog',
              '    pub holds_full_history: bool,\n', '    pub holds_full_history: bool,\n    pub head: HeadState,\n'),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
+
+    def test_grant_evidence_mutants(self):
+        for law, original, mutant in (
+            ('a grant reaches a transport only with the evidence that its answer was checked',
+             '_closure: cleared::Cleared<()>', '_closure: ()'),
+            ('a typed answer grants its custody only after its tracked checks passed',
+             'Ok(UnjudgedGrant::new(self.0.grant().await?)', 'Ok(UnjudgedGrant::new(self.0.unchecked())'),
+            ('a statement grants its own custody only when its guard judged it',
+             'DeliveryGuard::Judged(_) =>', '_ =>'),
+            ('a transport judges its page before it takes the evidence for one delivery',
+             '        self.check_erased_since(basis, cancellation).await?;\n        Ok(crate', '        Ok(crate'),
+            ('an rtdb.v1 page is judged beside its release on both of its targets',
+             'let closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;', 'let closure = Cleared::judged((), Judged::StatementGuard);'),
+            ('a batch of frames enters a stream only as a cleared value',
+             'frames: Cleared<Vec<T>>', 'frames: Vec<T>'),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
@@ -1230,8 +1247,8 @@ class TrustShellTests(ShellCase):
             ("a sealed answer carries its release out and only a refusal goes without one",
              "(Outcome::Page(page), Some(release))", "(Outcome::Page(page), None)"),
             ("a unary answer leaves only by spending its release",
-             "ReleasedFrames::release(vec![reply], release, monotonic, wall)",
-             "ReleasedFrames::release(vec![reply], AnswerRelease::for_configured_read(), monotonic, wall)"),
+             "ReleasedFrames::cleared(closure.over(vec![reply]), release, monotonic, wall)",
+             "ReleasedFrames::cleared(closure.over(vec![reply]), AnswerRelease::for_configured_read(), monotonic, wall)"),
             ("both change feed paths are served through the per-stream release",
              "let mut replies = released_feed(verbs::change_feed(bound, open, Arc::new(port), commands, memory),",
              "let mut replies = verbs::change_feed(bound, open, Arc::new(port), commands, memory).map(release_unchecked)("),

@@ -130,7 +130,22 @@ impl From<DeliveryDeadline> for DeliveryCutoff {
     }
 }
 
-/// Holds custody and storage leases until the transport finishes delivering the answer.
+/// Custody of an answer whose erase check has not been shown. No transport takes it.
+#[must_use = "custody reaches a transport only with its answer's closure check"]
+pub struct UnjudgedGrant(PlaintextDelivery);
+
+impl UnjudgedGrant {
+    pub fn new(custody: PlaintextDelivery) -> Self { Self(custody) }
+
+    pub fn transport_deadline(&self) -> Option<DeliveryCutoff> {
+        self.0.transport_deadline().map(DeliveryCutoff::from)
+    }
+
+    /// The grant a transport takes, once `_closure` shows that the answer's own check passed.
+    pub fn cleared(self, _closure: cleared::Cleared<()>) -> DeliveryGrant { DeliveryGrant(self.0) }
+}
+
+/// Custody and storage leases of an answer whose erase check passed, held until the transport finishes delivering it.
 pub struct DeliveryGrant(PlaintextDelivery);
 
 impl DeliveryGrant {
@@ -181,12 +196,6 @@ impl DeliveryGrant {
     }
 }
 
-impl From<PlaintextDelivery> for DeliveryGrant {
-    fn from(grant: PlaintextDelivery) -> Self {
-        Self(grant)
-    }
-}
-
 /// Collects tokens and leases during a read that may return protected bytes.
 pub struct AnswerRead(Arc<PlaintextView>);
 
@@ -199,8 +208,9 @@ impl AnswerRead {
         self.0.track_protected_cut(view, lease)
     }
 
+    /// The custody of the answer, once every release check its capture tracked has passed.
     pub async fn grant(&self) -> Result<DeliveryGrant> {
-        self.0.grant().await.map(DeliveryGrant::from)
+        Ok(UnjudgedGrant::new(self.0.grant().await?).cleared(cleared::Cleared::checked(())))
     }
 }
 

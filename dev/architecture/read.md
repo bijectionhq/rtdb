@@ -1389,7 +1389,7 @@ This section records how release is gated, the endgame in which every release sp
   - HTTP/2, a bounded answer: `StreamEgress::admit(grant, release, relay)`, which admits the grant to its own call's stream under the earliest of the relayed cutoff and every window of the release.
   - `StreamEgress::admit_relay(release, cutoff)` spends a bounded release when custody remains upstream.
     The announced cutoff can only shorten the release's windows.
-  - HTTP/2, a long-lived stream: `ReleasedFrames::release(frames, release, monotonic, wall)`, which lets one batch of the stream's frames into it until the earliest window of the release, or one answer window, lapses (see Per-stream release).
+  - HTTP/2, a long-lived stream: `ReleasedFrames::cleared(frames, release, monotonic, wall)`, which lets one batch of the stream's frames into it until the earliest window of the release, or one answer window, lapses (see Per-stream release).
     A unary answer is a single-frame batch.
     `UnaryAnswer` carries the reply with the release its read minted, and the Data and Cell services share `protocol::release::released_reply` to spend it before returning the reply.
 - Every page consumes a release minted for it after its authority advanced:
@@ -1443,10 +1443,11 @@ This section records how release is gated, the endgame in which every release sp
   The views are opened one after another, so a page holds at most one permit of the node's bound of cut views.
   A database that cannot be judged now (no open head in the pool, no birth record, or a member that is quarantined, moving or changing its suspension) has none of its deadlines listed, and a pool feed page names it among the databases it clipped.
   A logical census confirms the recorded masks its totals were computed under as its last step (`Cleared::under_recorded_masks`) and refuses `rtdb.census/masks-changed` otherwise.
-  The live typed and SQL reads still check the closure beside their release (`StreamEgress::admit`, `DeliveryGrant::deliver`), so their list is still kept by hand.
+  The live typed and SQL reads need the same evidence: `StreamEgress::admit` and `DeliveryGrant::deliver` take a `DeliveryGrant`, and custody (`UnjudgedGrant`) becomes one only by consuming a `Cleared`.
   Every grant of a streamed answer comes from one of two owners: `AnswerRead::grant`, which rechecks the family closure of a typed read, or `QueryDelivery::grant`, which asks the statement's `QueryDeliveryGuard`.
   Flight SQL statements on an attached database, both `rtdb.v1` change feeds and pgwire are opened with `HeldQueryDelivery` as that guard.
-  An `rtdb.v1` query is opened with no guard, and `check_target_delivery` judges each of its frames beside the release instead.
+  `ReadSettings::at` requires the guard, so a statement opened without one says why (`Unguarded`), and its own grant refuses `rtdb.multi/unguarded-delivery`.
+  An `rtdb.v1` query is opened with `Unguarded::Transport`: `check_target_delivery` judges each of its frames beside the release and returns the evidence its grant consumes.
   A Flight statement on an analytical reader node is opened with `ViewedQueryDelivery` as that guard.
   Its cut view never advances, so the statement keeps the view until its last batch and judges each frame against the erase ledgers of its chain (`DatabaseHandle::check_erased_since`), at the same cost per frame as an attached statement.
 - `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
@@ -1536,12 +1537,12 @@ A socket-level fence wrote nothing after the earliest cutoff of any stream, but 
 
 The release-path checker (`verification/authz`) knows `AnswerRelease` as an authority type that carries the `release` effect.
 The checker admits `RelaySession::answer` as the sole constructor of `RelayPeer` and `AnswerRelease::relayed` as its by-value consumer.
-`DeliveryGrant::deliver`, `StreamEgress::admit`, `StreamEgress::admit_relay` and `ReleasedFrames::release` are release effects that spend it: each is mediated on its own when its compiled signature takes the type by value.
+`DeliveryGrant::deliver`, `StreamEgress::admit`, `StreamEgress::admit_relay` and `ReleasedFrames::cleared` are release effects that spend it: each is mediated on its own when its compiled signature takes the type by value.
 The type is constructed only by its reviewed constructors, and only where `release` is already admitted, which is inside the reviewed consumers above.
 For heads it admits `authorize_directory_page` and `Principal::fence_enrollment_read` as permit constructors and their by-value `into_answer_release` consumers for release alone.
-The same `ReleasedFrames::release` boundary spends unary answers and each watch batch.
+The same `ReleasedFrames::cleared` boundary spends unary answers and each watch batch.
 For footprints the checker admits `authorize_footprint` and `Principal::configured_footprint` as permit constructors and reviews the two by-value `into_answer_release` consumers for the release effect alone.
-The same `ReleasedFrames::release` boundary spends both unary footprint and change feed floor releases.
+The same `ReleasedFrames::cleared` boundary spends both unary footprint and change feed floor releases.
 `DeliveryIo` socket writes and the frames an `EgressBody` hands on are not modelled as release effects, because no handler reaches them: the connection task writes after a queued handoff, and the body only gates what its call admitted.
 
 The checker reviews `HostLifecycleRead` as an `internal` authority with a host-only constructor.

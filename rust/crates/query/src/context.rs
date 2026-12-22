@@ -98,18 +98,19 @@ pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
     pub scan_iid_range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>,
     pub snapshot_token: Option<Arc<str>>,
     pub reader_scope: V,
-    pub delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
+    pub delivery_guard: DeliveryGuard,
     pub traffic_lane: rtdb_budget::traffic_lane::TrafficLane,
     pub deadline: Option<logkeeper_contract::effects::Tick>,
 }
 
 impl<V> ReadSettings<V> {
-    /// Reads at the observed instant under the caller's supplied scope, with no cap, token or delivery guard.
-    pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, reader_scope: V) -> Self {
+    /// Reads at the observed instant under the caller's supplied scope, with no cap or token. `delivery_guard`
+    /// judges each delivery of the answer.
+    pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, reader_scope: V, delivery_guard: DeliveryGuard) -> Self {
         Self {
             clock: clock.into(), pinned: false, timezone: timezone.into(), system_time_cap: None,
             default_valid_time: None, default_valid_time_range: None, scan_iid_range: None, snapshot_token: None,
-            reader_scope, delivery_guard: None,
+            reader_scope, delivery_guard,
             traffic_lane: rtdb_budget::traffic_lane::TrafficLane::Interactive,
             deadline: None,
         }
@@ -212,10 +213,29 @@ pub trait QueryDeliveryGuard: Send + Sync {
     }
 }
 
+/// What judges a statement's answer against the erases that followed its read, before each delivery.
+#[derive(Clone)]
+pub enum DeliveryGuard {
+    Judged(Arc<dyn QueryDeliveryGuard>),
+    /// The statement's own grants judge no erase, because its answer leaves another way.
+    Unguarded(Unguarded),
+}
+
+/// Why a statement carries no delivery guard of its own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Unguarded {
+    /// The transport that opened the statement judges each page itself before it hands the page on.
+    Transport,
+    /// The rows return to the statement that sent the fragment, and that statement carries the guard.
+    Fragment,
+    /// The rows decide a commit or are evaluated in place, and reach no reader.
+    Internal,
+}
+
 #[derive(Clone)]
 struct QueryDelivery {
     plaintext: Arc<PlaintextView>,
-    guard: Option<Arc<dyn QueryDeliveryGuard>>,
+    guard: DeliveryGuard,
 }
 
 impl QueryDelivery {
@@ -226,7 +246,7 @@ impl QueryDelivery {
         check_cancellation(cancellation, owner)?;
         let mut grant = owner.run_until_cancelled(cancellation.run_until_cancelled(self.plaintext.grant()))
             .await.flatten().ok_or_else(cancelled)??;
-        if let Some(guard) = &self.guard
+        if let DeliveryGuard::Judged(guard) = &self.guard
             && let Some(permit) = owner.run_until_cancelled(guard.release_hold(cancellation))
                 .await.ok_or_else(cancelled)??
         {
@@ -248,6 +268,9 @@ pub struct MaterializedDelivery {
 }
 
 impl MaterializedDelivery {
+    /// What judges the grants of this result.
+    pub fn guard(&self) -> &DeliveryGuard { &self.delivery.guard }
+
     pub async fn grant(&self) -> Result<PlaintextDelivery> {
         if let Some(cutoff) = &self.cutoff { cutoff.check()?; }
         let grant = self.delivery.grant(&self.cancellation, &self.owner_cancellation, self.cutoff.as_deref()).await?;
@@ -277,7 +300,7 @@ impl QueryContext {
         current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>,
         reader_scope: impl Into<rtdb_value::labels::ReadVisibility>, options: QueryOptions, parent_cancellation: &CancellationToken,
     ) -> Result<Arc<Self>> {
-        Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone, reader_scope), memory, options, parent_cancellation, parent_cancellation)
+        Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone, reader_scope, DeliveryGuard::Unguarded(Unguarded::Internal)), memory, options, parent_cancellation, parent_cancellation)
     }
     /// A statement executing with `host`'s ports, observed through `observation`, reading under `settings`. Both
     /// cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged. The query holds a child
@@ -467,6 +490,9 @@ impl QueryContext {
     pub fn read_context_source(&self) -> rtdb_unit_store::ReadContextSource {
         rtdb_unit_store::ReadContextSource::dynamic(self.read_ctx.clone())
     }
+
+    /// What judges the grants of this statement.
+    pub fn delivery_guard(&self) -> &DeliveryGuard { &self.delivery.guard }
 
     pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
         let view = self.catalog.held_view().await?;
@@ -864,7 +890,7 @@ async fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
+        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Internal)), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create(&context.memory).await?;
         writer.write_frame(b"first".to_vec()).await?;

@@ -7,7 +7,7 @@ use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, AttachmentPort, 
 use rtdb_database::attached::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetrics;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings, Unguarded};
 use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles, read_selector::ReadSelector};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, labels::ReaderScope, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -295,7 +295,7 @@ impl Node {
     ) -> Result<StatementAdmission> {
         let snapshot = crate::admitted_snapshot(read, storage)?;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
-        let settings = ReadSettings::at(clock, "UTC", reader_scope);
+        let settings = ReadSettings::at(clock, "UTC", reader_scope, DeliveryGuard::Unguarded(Unguarded::Transport));
         QueryAdmission::new(
             catalog, self.query_host(), self.wire_observation(cpu), settings, memory,
             Default::default(), cancellation, self.run.query_owner(),
@@ -322,8 +322,8 @@ impl Node {
             settings.current_time,
             settings.timezone,
             reader.reader_scope().clone(),
+            DeliveryGuard::Judged(delivery),
         );
-        read_settings.delivery_guard = Some(delivery);
         read_settings.system_time_cap = settings.snapshot_time;
         read_settings.default_valid_time = settings.default_valid_time;
         read_settings.default_valid_time_range = settings.default_valid_time_range;
@@ -414,7 +414,7 @@ impl Node {
         let mut host = self.query_host();
         host.side_indexes = Arc::new(host.side_indexes.without_acceleration());
         // A fragment is part of a statement its origin node observes.
-        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), ReaderScope::Unrestricted), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Fragment)), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 

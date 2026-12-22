@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::{read_progress::InflightBasis, read_tokens::ReadTokens};
+use rtdb_database::{delivery::cleared::Cleared, read_progress::InflightBasis, read_tokens::ReadTokens};
 use rtdb_database::read_files::DatabaseFiles;
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_session::{AdmittedQuery, serving::Attachment};
@@ -27,7 +27,7 @@ pub trait ExactReplicaRead: Send + Sync {
         &self, generation: Option<u64>, cancellation: &CancellationToken,
     ) -> Result<()>;
 
-    async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()>;
+    async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<Cleared<()>>;
 }
 
 #[async_trait::async_trait]
@@ -50,8 +50,8 @@ impl ExactReplicaRead for Attachment {
         self.placed().check_read_delivery(generation, cancellation).await
     }
 
-    async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
-        self.placed().check_erased_since(basis, cancellation).await
+    async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<Cleared<()>> {
+        self.placed().clear_erased_since(basis, cancellation).await
     }
 }
 

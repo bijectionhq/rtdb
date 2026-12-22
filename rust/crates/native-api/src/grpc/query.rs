@@ -8,7 +8,7 @@ use arrow_buffer::Buffer;
 use prost::Message;
 use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::{held_read::HeldRead, read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
+use rtdb_database::{delivery::cleared::Cleared, held_read::HeldRead, read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
@@ -115,21 +115,21 @@ impl NativeService {
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
         };
         let schema = wire::OwnedSchema::of_fields(cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &memory).map_err(status::map_status)?;
-        let initial = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+        let initial = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
         let witnessed = match &target {
             QueryTarget::Catalog(database) => Some(database.serving().placed().as_ref()),
             QueryTarget::ExactReplica(_) => None,
         };
         let (headers, cutoff) = call
-            .delivery_headers(&initial, true, witnessed)
+            .delivery_headers(initial.transport_deadline(), true, witnessed)
             .await
             .map_err(status::map_status)?;
         let service = self.clone();
         let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
             let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            let release = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
-            call.handoff(initial, release, cutoff.clone()).map_err(status::map_status)?;
+            let (release, closure) = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
+            call.handoff(initial.cleared(closure), release, cutoff.clone()).map_err(status::map_status)?;
             yield schema_frame;
             let mut skip = page.offset;
             let mut remaining = limit;
@@ -156,7 +156,7 @@ impl NativeService {
                 let encoded = match first.take() {
                     Some(batch) => {
                         let encoded = batch.as_ref().map(encode).transpose()?;
-                        cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+                        drop(cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?);
                         encoded
                     }
                     None => cursor.encode_next_batch(encode).await.map_err(|lost| rtdb_wire::grpc::anomaly(after_delivery(lost)))?.transpose()?,
@@ -164,9 +164,9 @@ impl NativeService {
                 let Some((data, more)) = encoded else { break; };
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
-                    let grant = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                    let release = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
-                    call.handoff(grant, release, cutoff.clone()).map_err(status::map_status)?;
+                    let grant = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+                    let (release, closure) = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
+                    call.handoff(grant.cleared(closure), release, cutoff.clone()).map_err(status::map_status)?;
                     yield item;
                 }
                 if more {
@@ -178,9 +178,9 @@ impl NativeService {
             }
             if skip != 0 { Err(cursor_expired())?; }
             if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
-            let grant = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-            let release = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
-            call.handoff(grant, release, cutoff).map_err(status::map_status)?;
+            let grant = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+            let (release, closure) = service.check_target_delivery(&call, &target, page.basis, key_generation, &inflight).await?;
+            call.handoff(grant.cleared(closure), release, cutoff).map_err(status::map_status)?;
             yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(trailer_msg)) };
         });
         let mut response = Response::new(stream);
@@ -228,7 +228,8 @@ impl NativeService {
         }
     }
 
-    /// The release of one page of `target`'s answer, once its read is still deliverable to the caller.
+    /// The release and the closure check of one page of `target`'s answer, once its read is still deliverable to the
+    /// caller.
     async fn check_target_delivery(
         &self,
         call: &NativeCall,
@@ -236,20 +237,21 @@ impl NativeService {
         basis: Basis,
         generation: Option<u64>,
         inflight: &InflightBasis,
-    ) -> Result<AnswerRelease, Status> {
+    ) -> Result<(AnswerRelease, Cleared<()>), Status> {
         match target {
             QueryTarget::Catalog(database) => {
                 let release = self.check_query_delivery(call, database, basis, generation).await?;
-                database.serving().placed().check_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+                let closure = database.serving().placed().clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 self.check_attachment(call, database)?;
-                Ok(release)
+                Ok((release, closure))
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
                 replica.read.check_read_delivery(generation, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
-                replica.read.check_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+                let closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 self.check_target_attachment(call, target)?;
-                self.admit_exact_replica(call, replica)?.into_answer_release().map_err(rtdb_wire::grpc::anomaly)
+                let release = self.admit_exact_replica(call, replica)?.into_answer_release().map_err(rtdb_wire::grpc::anomaly)?;
+                Ok((release, closure))
             }
         }
     }

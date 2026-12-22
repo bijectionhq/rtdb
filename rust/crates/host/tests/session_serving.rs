@@ -193,7 +193,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
     reader.placed().check_retained_delivery(&cancellation).await.unwrap();
     let context = |snapshot: DatabaseSnapshot| {
         let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
-        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted) };
+        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)) };
         QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation).unwrap()
     };
     let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
@@ -678,10 +678,10 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
         )),
     ])).unwrap();
     let cancellation = CancellationToken::new();
-    let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), ReadSettings {
-        delivery_guard: Some(Arc::new(WriterRelease(Arc::clone(&database)))),
-        ..ReadSettings::at(first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted)
-    }, Arc::clone(&cell.memory), QueryOptions::default(), &cancellation, &cancellation).unwrap();
+    let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), ReadSettings::at(
+        first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted,
+        rtdb_query::DeliveryGuard::Judged(Arc::new(WriterRelease(Arc::clone(&database)))),
+    ), Arc::clone(&cell.memory), QueryOptions::default(), &cancellation, &cancellation).unwrap();
     clock.advance_to(2_000_000);
     let second = database.transact(write(2, "after", None).into()).await.unwrap();
     let request = Changes {

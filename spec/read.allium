@@ -326,6 +326,7 @@ use "./history.allium" as history
 -- A later ordinary correction leaves the held row prefix unchanged.
 -- A fixed view or lagging replica supplies rows only, and the writer refreshes the erase suffix independently at release.
 -- A ready timeout wins the final scan poll and completion rechecks every source cutoff and both cancellations before returning even an empty materialization.
+-- A statement names the guard that judges its deliveries when it is opened, and one opened without a guard grants no delivery itself.
 -- Interrupted work drops its source guard and produces no new result or delivery grant.
 -- A lazy grant retains its own view and a materialized grant keeps the original cutoff after source release.
 -- Earlier pages already handed off remain delivered.

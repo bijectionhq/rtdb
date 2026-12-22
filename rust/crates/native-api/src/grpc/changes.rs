@@ -104,7 +104,7 @@ impl NativeService {
             self.check_attachment(&call, &database)?;
             let initial = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
             let (headers, cutoff) = call
-                .delivery_headers(&initial, true, Some(database.serving().placed().as_ref()))
+                .delivery_headers(initial.transport_deadline(), true, Some(database.serving().placed().as_ref()))
                 .await
                 .map_err(status::map_status)?;
             Ok((page, images, delivery, headers, cutoff))

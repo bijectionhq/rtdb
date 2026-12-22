@@ -105,7 +105,7 @@ Its constructor inventory admits only `authorize`, `authorize_member_page`, `aut
 Its one authority type is `AnswerRelease`, constructed by `AnswerRelease::bounded` and `AnswerRelease::for_configured_read` inside those consumers.
 The adapter enables Trust's `relay` feature so `AnswerRelease::relayed` can consume a move-only proof from the serving connection in the requested data pool.
 The release cannot outlive the peer deadline, either handshake clock or one local answer window.
-The four spend boundaries are `DeliveryGrant::deliver` for pgwire, `StreamEgress::admit` for local grants, `StreamEgress::admit_relay` for a bounded remote answer and `ReleasedFrames::release` for unary replies and stream batches including each relayed Changes frame.
+The four spend boundaries are `DeliveryGrant::deliver` for pgwire, `StreamEgress::admit` for local grants, `StreamEgress::admit_relay` for a bounded remote answer and `ReleasedFrames::cleared` for unary replies and stream batches including each relayed Changes frame.
 Directory permits recheck feed intervals, disclosed deadline births, the destination route or the whole journal at current roots.
 Enrollment permits bind the revalidated actor to its own lineage after observing database disposal.
 A capability actor consumes a fresh observation through `AnswerRelease::for_fence_enrollments`, and only a configured actor takes the configured release.

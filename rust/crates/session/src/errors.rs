@@ -14,6 +14,10 @@ pub const SESSION_OUTCOME: Code = Code::new(
     "rtdb.multi/session-outcome",
     Kind::Fault(FaultKind::Internal),
 );
+pub const UNGUARDED_DELIVERY: Code = Code::new(
+    "rtdb.multi/unguarded-delivery",
+    Kind::Fault(FaultKind::Internal),
+);
 pub const TRANSACTION_ATTACHMENT: Code = Code::new(
     "rtdb.multi/transaction-attachment",
     Kind::Unavailable(UnavailableKind::Unavailable),

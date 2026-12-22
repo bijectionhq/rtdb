@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, cleared::{Cleared, NoErasable}, egress::stream::ReleasedFrames};
+use rtdb_database::delivery::{DeliveryCutoff, cleared::{Cleared, NoErasable}, egress::stream::ReleasedFrames};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use tonic::Status;
 
@@ -14,21 +14,21 @@ use super::{RefusalEffect, status::{internal_status, status_from_anomaly}};
 /// Only the serving transport takes the reply by value, and only by spending its release.
 pub struct UnaryAnswer<T> {
     reply: T,
-    release: Option<AnswerRelease>,
-    grants: Vec<DeliveryGrant>,
+    /// The release and the closure check of the answer. A refusal has neither.
+    released: Option<(AnswerRelease, Cleared<()>)>,
 }
 
 impl<T> UnaryAnswer<T> {
     /// An answer whose erasure closure was rechecked after its read, or that no erase can reach. The transport checks
     /// the custody the check left when it takes the reply.
     pub(crate) fn cleared(answer: Cleared<T>, release: AnswerRelease) -> Self {
-        let (reply, grants) = answer.into_parts();
-        Self { reply, release: Some(release), grants }
+        let (reply, closure) = answer.split();
+        Self { reply, released: Some((release, closure)) }
     }
 
     /// A reply that carries no answer: a refusal.
     pub(crate) fn refused(reply: T) -> Self {
-        Self { reply, release: None, grants: Vec::new() }
+        Self { reply, released: None }
     }
 
     /// Render a port outcome without separating the successful reply from its release and its closure check.
@@ -52,30 +52,26 @@ impl<T> UnaryAnswer<T> {
     }
 
     pub(crate) fn map<U>(self, encode: impl FnOnce(T) -> U) -> UnaryAnswer<U> {
-        UnaryAnswer { reply: encode(self.reply), release: self.release, grants: self.grants }
+        UnaryAnswer { reply: encode(self.reply), released: self.released }
     }
 
     /// Keep every successful entry's window, even in a batch that also carries refusals.
     pub(crate) fn batch(entries: Vec<Self>) -> UnaryAnswer<Vec<T>> {
         let mut replies = Vec::with_capacity(entries.len());
-        let mut grants = Vec::new();
-        let release = entries.into_iter().filter_map(|entry| {
+        let released = entries.into_iter().filter_map(|entry| {
             replies.push(entry.reply);
-            grants.extend(entry.grants);
-            entry.release
-        }).reduce(AnswerRelease::and);
-        UnaryAnswer { reply: replies, release, grants }
+            entry.released
+        }).reduce(|(release, closure), (next, checked)| (release.and(next), closure.and(checked)));
+        UnaryAnswer { reply: replies, released }
     }
 
     /// The cutoff a routed reply announces to its next hop: one answer window, no later than the custody it holds or
     /// the release its read minted.
     pub(crate) fn relay_cutoff(&self, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Option<DeliveryCutoff> {
-        let window = self.grants.iter().filter_map(DeliveryGrant::transport_deadline)
-            .fold(DeliveryCutoff::answer_window(monotonic, wall), |window, custody| window.earlier(&custody));
-        match &self.release {
-            Some(release) => window.bounded_by(release),
-            None => Some(window),
-        }
+        let window = DeliveryCutoff::answer_window(monotonic, wall);
+        let Some((release, closure)) = &self.released else { return Some(window) };
+        let custody = closure.transport_deadline().map_or_else(|| window.clone(), |custody| window.earlier(&custody));
+        custody.bounded_by(release)
     }
 
     pub fn reply(&self) -> &T {
@@ -84,25 +80,23 @@ impl<T> UnaryAnswer<T> {
 
     #[cfg(test)]
     pub(crate) fn into_parts(self) -> (T, Option<AnswerRelease>) {
-        (self.reply, self.release)
+        (self.reply, self.released.map(|(release, _)| release))
     }
 }
 
 impl<T: std::fmt::Debug> std::fmt::Debug for UnaryAnswer<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UnaryAnswer").field("reply", &self.reply).field("released", &self.release.is_some()).finish()
+        f.debug_struct("UnaryAnswer").field("reply", &self.reply).field("released", &self.released.is_some()).finish()
     }
 }
 
 /// A unary reply as its response carries it: an answer only by spending the release its read minted, which lets it in
 /// while its window lasts; a reply that carries no answer as it is.
 pub(crate) fn released_reply<T>(answer: UnaryAnswer<T>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Result<T, Status> {
-    let UnaryAnswer { reply, release, grants } = answer;
-    let Some(release) = release else { return Ok(reply) };
+    let UnaryAnswer { reply, released } = answer;
+    let Some((release, closure)) = released else { return Ok(reply) };
     let refused = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-    grants.iter().try_for_each(DeliveryGrant::check).map_err(refused)?;
-    grants.iter().for_each(DeliveryGrant::observe_answer);
-    ReleasedFrames::release(vec![reply], release, monotonic, wall).map_err(refused)?
+    ReleasedFrames::cleared(closure.over(vec![reply]), release, monotonic, wall).map_err(refused)?
         .next_frame()
         .ok_or_else(|| internal_status("A released reply was lost before it entered its stream", RefusalEffect::NotApplied))?
         .map_err(refused)

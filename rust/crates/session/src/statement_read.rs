@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, Schema as ArrowSchema};
 use rtdb_budget::allocation::{checked_add as add, checked_mul as mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::read_files::DatabaseFiles;
-use rtdb_database::delivery::DeliveryGrant;
+use rtdb_database::delivery::{DeliveryGrant, UnjudgedGrant, cleared::{Cleared, Judged}};
 use rtdb_columnar::{
     ArrowCell, FundedBatch,
     arguments::{
@@ -20,7 +20,7 @@ use rtdb_columnar::{
 use rtdb_value::claim::ClaimFootprint;
 pub use rtdb_plan::Schema;
 use rtdb_plan::{Binder, QualifiedTable, TableBinding};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, open_source};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, open_source};
 use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{coord::Cut, error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -38,7 +38,7 @@ impl StatementRead {
 
     pub fn delivery_grant(&self) -> impl Future<Output = Result<DeliveryGrant>> + Send + use<> {
         let context = Arc::clone(&self.0);
-        async move { context.delivery_grant().await.map(DeliveryGrant::from) }
+        async move { guarded(context.delivery_guard(), UnjudgedGrant::new(context.delivery_grant().await?)) }
     }
 
     pub(crate) async fn materialize<T>(
@@ -49,12 +49,22 @@ impl StatementRead {
     }
 }
 
+/// The grant of a statement whose own guard made it. A statement opened without a guard delivers only through the
+/// transport that judges it ([`ResultCursor::custody_grant`]).
+fn guarded(guard: &DeliveryGuard, custody: UnjudgedGrant) -> Result<DeliveryGrant> {
+    match guard {
+        DeliveryGuard::Judged(_) => Ok(custody.cleared(Cleared::judged((), Judged::StatementGuard))),
+        DeliveryGuard::Unguarded(why) => Err(Anomaly::from_code(crate::errors::UNGUARDED_DELIVERY,
+            format!("The statement carries no delivery guard: {why:?}"))),
+    }
+}
+
 /// Checked egress for a fully materialized result.
 pub struct MaterializedDelivery(rtdb_query::MaterializedDelivery);
 
 impl MaterializedDelivery {
     pub async fn grant(&self) -> Result<DeliveryGrant> {
-        self.0.grant().await.map(DeliveryGrant::from)
+        guarded(self.0.guard(), UnjudgedGrant::new(self.0.grant().await?))
     }
 }
 
@@ -384,7 +394,7 @@ impl StatementRead {
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
-        let settings = ReadSettings { delivery_guard: Some(delivery_guard), ..ReadSettings::at(clock, "UTC", reader_scope) };
+        let settings = ReadSettings::at(clock, "UTC", reader_scope, DeliveryGuard::Judged(delivery_guard));
         detached_admission(database, snapshot, memory, settings, observation, cancellation)?
             .open(Default::default()).map(Self::new)
     }
@@ -944,8 +954,13 @@ impl ResultCursor {
     }
 
     pub fn delivery_grant(&self) -> impl Future<Output = Result<DeliveryGrant>> + Send + use<> {
+        self.statement_read().delivery_grant()
+    }
+
+    /// The custody of the next delivery of a statement its transport judges itself (`Unguarded::Transport`).
+    pub fn custody_grant(&self) -> impl Future<Output = Result<UnjudgedGrant>> + Send + use<> {
         let grant = self.0.delivery_grant();
-        async move { grant.await.map(DeliveryGrant::from) }
+        async move { grant.await.map(UnjudgedGrant::new) }
     }
 
     pub fn record_consumer_error(&self) {

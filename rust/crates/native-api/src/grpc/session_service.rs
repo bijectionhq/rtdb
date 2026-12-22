@@ -120,19 +120,19 @@ impl NativeCall {
         wire::retain(bytes, self.request_reservation())
     }
 
-    /// The response headers of an answer whose first frame `grant` delivers, and the routed cutoff every frame of it
-    /// is fenced by when a gateway routes the call's answers.
+    /// The response headers of an answer whose first frame's custody ends at `custody`, and the routed cutoff every
+    /// frame of it is fenced by when a gateway routes the call's answers.
     /// A routed answer carries the keeper witness of a fresh round of `database`, the database it reads, with the
     /// cutoff's window capped from its floor (Lean `Logkeeper.WitnessedTime.Relay`); an answer with no database here
     /// to witness it (an exact replica's) is refused when routed.
     pub async fn delivery_headers(
         &self,
-        grant: &DeliveryGrant,
+        custody: Option<DeliveryCutoff>,
         streaming: bool,
         database: Option<&rtdb_database::serving::HostedDatabase>,
     ) -> Result<(MetadataMap, Option<DeliveryCutoff>), Status> {
         let cutoff = if self.admitted.routed_delivery() {
-            routed_answer_cutoff(grant.transport_deadline(), streaming, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
+            routed_answer_cutoff(custody, streaming, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
         } else {
             None
         };

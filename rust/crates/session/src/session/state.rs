@@ -31,10 +31,10 @@ pub struct QueryBasis<C> {
 
 impl<C> QueryBasis<C> {
     /// What a statement reads under: its observed clock, time zone, `SNAPSHOT_TIME` cap and admitted scope.
-    pub fn read_settings<V>(&self, reader_scope: V, delivery_guard: Option<Arc<dyn rtdb_query::QueryDeliveryGuard>>) -> rtdb_query::ReadSettings<V> {
+    pub fn read_settings<V>(&self, reader_scope: V, delivery_guard: Arc<dyn rtdb_query::QueryDeliveryGuard>) -> rtdb_query::ReadSettings<V> {
         rtdb_query::ReadSettings {
-            system_time_cap: self.snapshot_time, delivery_guard,
-            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone(), reader_scope)
+            system_time_cap: self.snapshot_time,
+            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone(), reader_scope, rtdb_query::DeliveryGuard::Judged(delivery_guard))
         }
     }
 
