@@ -44,6 +44,19 @@ theorem an_ended_version_writes_no_more {Version : Type} (version : Version) (ed
   | nil => rfl
   | cons edit rest ih => simpa [derived] using ih
 
+/-- An edit takes from a version the instants it covers, and no other. -/
+def Takes (before after covers : Int → Bool) : Prop := ∀ instant, after instant = (before instant && !covers instant)
+
+/-- One step of `derived`: at an instant the version held and no longer holds, the slices retracted less the slices
+asserted are one minus, and at every other instant they add nothing. -/
+theorem a_step_is_derived {Version : Type} (version : Version) (before after covers : Int → Bool)
+    (takes : Takes before after covers) (written : Nat) (rest : List Edit) (instant : Int) :
+    derived version (before instant) (⟨written, covers instant⟩ :: rest)
+      = (if before instant && !after instant then [⟨version, written, false⟩] else [])
+        ++ derived version (after instant) rest := by
+  rw [takes instant]
+  cases before instant <;> cases covers instant <;> simp [derived, an_ended_version_writes_no_more]
+
 theorem a_version_is_retracted_once {Version : Type} (version : Version) (edits : List Edit) :
     derived version true edits = (match ended edits with
       | none => []

@@ -21,6 +21,18 @@ pub open spec fn block_sum(value: spec_fn(int) -> int, first: int, past: int, fr
     }
 }
 
+/// What an entry adds to a count at the cut.
+pub open spec fn weight(cut: u64, written: u64, asserts: bool) -> int {
+    if written <= cut { if asserts { 1 } else { -1 } } else { 0 }
+}
+
+/// What the entries add to a count at the cut. Link area `section_blocks` reads this in Lean.
+pub open spec fn total(cut: u64, entries: Seq<(u64, bool)>) -> int
+    decreases entries.len(),
+{
+    if entries.len() == 0 { 0 } else { weight(cut, entries[0].0, entries[0].1) + total(cut, entries.drop_first()) }
+}
+
 proof fn sums_join(value: spec_fn(int) -> int, lo: int, mid: int, hi: int)
     requires lo <= mid <= hi,
     ensures sum(value, lo, mid) + sum(value, mid, hi) == sum(value, lo, hi),
@@ -55,6 +67,70 @@ pub(crate) proof fn the_blocks_add_up_to_the_range(value: spec_fn(int) -> int, f
     let to = block_of(past - 1) + 1;
     blocks_so_far(value, first, past, to);
     assert(clip_past(to - 1, past) == past);
+}
+
+proof fn range_so_far(value: spec_fn(int) -> int, cut: u64, section: Seq<(u64, bool)>, lo: int, past: int)
+    requires
+        0 <= lo <= past <= section.len(),
+        forall|i: int| 0 <= i < section.len() ==> #[trigger] value(i) == weight(cut, section[i].0, section[i].1),
+    ensures sum(value, lo, past) == total(cut, section.subrange(lo, past)),
+    decreases past - lo,
+{
+    let range = section.subrange(lo, past);
+    if lo < past {
+        range_so_far(value, cut, section, lo + 1, past);
+        sums_join(value, lo, lo + 1, past);
+        assert(sum(value, lo, lo) == 0);
+        assert(sum(value, lo, lo + 1) == value(lo));
+        assert(range[0] == section[lo]);
+        assert(range.drop_first() =~= section.subrange(lo + 1, past));
+    } else {
+        assert(range.len() == 0);
+    }
+}
+
+// LAW SECTION-BLOCKS-5. A count taken block by block is the signed total of the entries of its range.
+pub(crate) proof fn a_count_adds_the_signs_of_its_range(
+    value: spec_fn(int) -> int, cut: u64, section: Seq<(u64, bool)>, first: int, past: int,
+)
+    requires
+        0 <= first < past <= section.len(),
+        forall|i: int| 0 <= i < section.len() ==> #[trigger] value(i) == weight(cut, section[i].0, section[i].1),
+    ensures
+        block_sum(value, first, past, block_of(first), block_of(past - 1) + 1) == total(cut, section.subrange(first, past)),
+{
+    the_blocks_add_up_to_the_range(value, first, past);
+    range_so_far(value, cut, section, first, past);
+}
+
+// LAW SECTION-BLOCKS-6. A kept sum knows no cut: it adds every sign of its entries. Over the entries that stand at the cut
+// (SECTION-BLOCKS-3) that is the total of the whole block there.
+pub(crate) proof fn what_stands_adds_up(cut: u64, entries: Seq<(u64, bool)>, taken: int)
+    requires
+        0 <= taken <= entries.len(),
+        forall|i: int| 0 <= i < entries.len() ==> ((#[trigger] entries[i]).0 <= cut) == (i < taken),
+    ensures total(u64::MAX, entries.subrange(0, taken)) == total(cut, entries),
+    decreases entries.len(),
+{
+    let kept = entries.subrange(0, taken);
+    if entries.len() == 0 {
+        assert(kept.len() == 0);
+    } else {
+        let rest = entries.drop_first();
+        let left: int = if taken > 0 { taken - 1 } else { 0 };
+        assert((entries[0].0 <= cut) == (0 < taken));
+        assert forall|i: int| 0 <= i < rest.len() implies ((#[trigger] rest[i]).0 <= cut) == (i < left) by {
+            assert(rest[i] == entries[i + 1]);
+        }
+        what_stands_adds_up(cut, rest, left);
+        if taken > 0 {
+            assert(kept[0] == entries[0]);
+            assert(kept.drop_first() =~= rest.subrange(0, left));
+        } else {
+            assert(kept.len() == 0);
+            assert(rest.subrange(0, left).len() == 0);
+        }
+    }
 }
 
 // LAW SECTION-BLOCKS-2. A block may be skipped by its bounds. Where they show nothing, no slice inside them that expires

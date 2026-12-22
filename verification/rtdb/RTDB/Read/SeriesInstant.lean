@@ -335,6 +335,15 @@ def predecessor (present : Int → Prop) (t x : Int) : Prop :=
 def horizon (present : Int → Prop) (t x : Int) : Prop :=
   present x ∧ t < x ∧ ∀ y, present y → t < y → x ≤ y
 
+/-- The start a step of a walk takes from a window of instants, both ends included. Going back it is the predecessor of
+the last instant, and going forward the horizon of the instant before the first. None is taken where the window holds none. -/
+def nearestIn (present : Int → Prop) : Option (Int × Int) → Bool → Option Int → Prop
+  | none, _, none => True
+  | none, _, some _ => False
+  | some (lo, hi), _, none => ∀ i, present i → ¬ (lo ≤ i ∧ i ≤ hi)
+  | some (lo, hi), true, some x => predecessor (fun i => lo ≤ i ∧ present i) hi x
+  | some (lo, hi), false, some x => horizon (fun i => i ≤ hi ∧ present i) (lo - 1) x
+
 /-- A new visible start wins precisely when no strictly closer start blocks it.
 Equality counts because replacing a start changes its origin. -/
 theorem insertion_predecessor (p : Int → Prop) (t x : Int) :

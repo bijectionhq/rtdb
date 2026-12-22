@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_covered_instant_is_kept",
+    "file": "verification/verus/ended_slices/laws.rs",
+    "find": "(before(at) && !covers(at))",
+    "replace": "(before(at) || !covers(at))",
+    "theorem": "link_takes"
+  }
+]

@@ -2303,6 +2303,8 @@ A count or a total adds the signs of the index entries in its ranges at the cut,
 | `section_blocks` `a_kept_sum_holds_what_stands_at_the_cut` | The sum a block answers a cut with is over the entries at or below the cut. | `blocks::prefixes`, `blocks::standing` in `CutSummary` |
 | `section_blocks` `a_block_bounds_its_entries` | The bounds of a block hold every entry it took. | `blocks::Reach` in `EntryBlock::new` |
 | `ended_slices` `an_edit_takes_exactly_what_it_covers` | The slices an edit retracts, less the ones it asserts, are the instants the version held that the edit covers. | `ended::ended` in `derive_event`, for a write, a replay and a repair |
+| `section_blocks` `a_count_adds_the_signs_of_its_range` | A count taken block by block is the signed total of its range. Link area `section_blocks` makes that `SignedCount.total`, and so the number of standing versions. | `Section::summarize` |
+| `section_blocks` `what_stands_adds_up` | The kept sum over the entries that stand at the cut is the total of the block there. | `CutSummary` |
 | `Read.PairedEntries.every_write_keeps_the_pair` | A version's put and the later edits of its row write one assertion, and one retraction where it ended. | `derive_event` |
 | `Read.PairedEntries.a_merge_keeps_every_count` | A merge may drop only versions of which it owns both entries. | `keep_rows_held_outside`, `write_indexed_pages` |
 

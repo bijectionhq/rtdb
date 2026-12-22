@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_retraction_adds_one",
+    "file": "verification/verus/section_blocks/laws.rs",
+    "find": "if asserts { 1 } else { -1 }",
+    "replace": "if asserts { 1 } else { 1 }",
+    "theorem": "link_weight"
+  },
+  {
+    "name": "the_first_entry_counts_twice",
+    "file": "verification/verus/section_blocks/laws.rs",
+    "find": "total(cut, entries.drop_first()) }\n}",
+    "replace": "weight(cut, entries[0].0, entries[0].1) + total(cut, entries.drop_first()) }\n}",
+    "theorem": "link_total"
+  }
+]

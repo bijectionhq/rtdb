@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the_farthest_start_is_taken",
+    "file": "verification/verus/series_walk/laws.rs",
+    "find": "other != at ==> leads(reverse, at, other),",
+    "replace": "other != at ==> leads(reverse, other, at),",
+    "theorem": "link_nearest"
+  }
+]

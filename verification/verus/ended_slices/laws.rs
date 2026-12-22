@@ -8,6 +8,11 @@ verus! {
 
 pub open spec fn covered(lo: i64, hi: i64, at: int) -> bool { lo <= at < hi }
 
+/// The edit takes from the version the instants it covers, and no other. Link area `ended_slices` reads this in Lean.
+pub open spec fn takes(before: spec_fn(int) -> bool, after: spec_fn(int) -> bool, covers: spec_fn(int) -> bool) -> bool {
+    forall|at: int| #[trigger] after(at) == (before(at) && !covers(at))
+}
+
 /// The slices before the ended ones lie before the edit, and the slices after them lie after it.
 proof fn beside(slices: Seq<(i64, i64)>, part: Ended, lo: i64, hi: i64)
     requires
@@ -100,6 +105,11 @@ fn an_edit_takes_exactly_what_it_covers(slices: &[(i64, i64)], lo: i64, hi: i64)
                 && forall|at: int| #[trigger] held(after(slices@, part), at) == (held(slices@, at) && !covered(lo, hi, at)),
             None => forall|at: int| #[trigger] covered(lo, hi, at) ==> !held(slices@, at),
         },
+        takes(
+            |at: int| held(slices@, at),
+            |at: int| held(match out { Some(part) => after(slices@, part), None => slices@ }, at),
+            |at: int| covered(lo, hi, at),
+        ),
 {
     let out = ended(slices, lo, hi);
     proof {

@@ -721,5 +721,30 @@
         "PlaintextPlace"
       ]
     }
+  },
+  "section_blocks": {
+    "verification/verus/section_blocks/laws.rs": {
+      "weight": "RTDB.Read.SignedCount.weight",
+      "total": "RTDB.Read.SignedCount.total"
+    }
+  },
+  "ended_slices": {
+    "verification/verus/ended_slices/laws.rs": {
+      "takes": "RTDB.Read.PairedEntries.Takes"
+    }
+  },
+  "series_walk": {
+    "rust/crates/typed/src/read/series/step.rs": {
+      "within": null,
+      "leads": null
+    },
+    "verification/verus/series_walk/laws.rs": {
+      "nearest": "RTDB.Read.SeriesInstant.nearestIn"
+    },
+    "types": {
+      "verification/verus/series_walk/laws.rs": [
+        "Window"
+      ]
+    }
   }
 }
