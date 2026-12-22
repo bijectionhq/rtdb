@@ -3199,7 +3199,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The choice of required positions, authority for the installation and log delivery still require composition.
 - `segment_collection::boundary_retry` stages the proposed identity, promotes its sealed image, retries after a lost reply and checks a reader's object.
   A competing covered catalog keeps its original image constraint and the losing upload remains pending.
-  The proof starts with a structurally valid register and an admitted seal. Its retry sees the same installed register. Envelope decoding, CAS delivery and intervening edits require further refinement.
+  The proof checks arbitrary decoded entries using the production validator. The staged and promoted registers also pass.
+  The two validation sets hold exactly eight bytes per covered position and forty per pending identity on valid input, excluding tree allocation overhead.
+  The offered seal is admitted and the retry sees the same installed register. Envelope decoding, CAS delivery and intervening edits require further refinement.
 - mutation-controls (to register, not run): return `some` for a pending root in `of` (fails `a_drop_rests_on_the_published_root_not_a_newer_unpublished_one`); match by catalog digest instead of the publication in `of` (an overtaken twin answers, same test); hand over `newest_checkpoint` in `roll` (fails `a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment`); drop before the register promotes the root (coverage is `none` and the segment stays, `an_idle_self_roll_publishes_its_empty_boundary_root_and_retires_the_old_segment_at_once`).
 - maps-to: `spec/reclamation.allium` `SegmentRetirement.DropRestsOnAPublishedRoot`; Logkeeper CONTRACT §4 "Certified is not published".
 - [Seat roll](verification/rtdb/shells/seat-roll.json) guards the `PublishedCheckpoint::newest_in` call.

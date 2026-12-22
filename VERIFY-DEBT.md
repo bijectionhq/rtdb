@@ -1520,3 +1520,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   unexecuted. The proof takes the staged projection, full receipt equality
   and rebase result as inputs. Installing the successor, conflict bookkeeping
   and updating the remaining witness metadata need separate caller proofs.
+- `refactor(recovery): verify register validation with one key per entry`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger register_validation_keeps_every_pending_catalog_byte_and_the_physical_position`
+  and `cargo test --locked -p rtdb-reclaim-ledger a_malformed_inventory_cannot_nominate_a_winner_or_supply_a_cas_predecessor`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  The Verus composition checks arbitrary decoded entries and both edits. The borrowed wire encoder, decoder and successful persistence remain external. The key byte count excludes tree overhead.

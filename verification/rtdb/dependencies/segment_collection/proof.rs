@@ -80,6 +80,9 @@ mod register;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/boundary.rs"]
 mod boundary;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/validation.rs"]
+mod validation;
+
 #[path = "../../../../rust/crates/fold-persisted/src/durable_roots/retained/selection.rs"]
 mod selection;
 
@@ -151,7 +154,7 @@ fn publication_restart(
     publication::refers_to(&restored, wanted)
 }
 
-/// Stage an identity, promote its verified seal and lose the reply. A
+/// Validate a decoded register, stage an identity, promote its seal and lose the reply. A
 /// retry on the same installed register must select the very same root
 /// without changing any hold or publication. A racing incumbent retains
 /// its own object constraint, even if its catalog equals the upload.
@@ -159,10 +162,10 @@ fn boundary_retry(
     register: &mut register::RootRegister, epoch: u64,
     root: RegisteredRoot, offered: [u8; 32], candidate: [u8; 32],
 ) -> (out: Option<(RegisteredRoot, bool)>)
-    requires old(register).consistent(),
     ensures
-        final(register).consistent(),
-        out.is_some() == (old(register).epoch <= epoch && !old(register).newer(root.0)),
+        final(register).consistent() == old(register).consistent(),
+        out.is_some() == (old(register).consistent() && old(register).epoch <= epoch
+            && !old(register).newer(root.0)),
         out.is_none() ==> *final(register) == *old(register),
         out.is_some() ==> final(register).epoch == epoch,
         out matches Some((winner, _)) ==> winner == old(register).answer(root),
@@ -173,10 +176,14 @@ fn boundary_retry(
             None => candidate == offered,
         },
 {
+    let mut payload = Ghost(0nat);
+    if !register.valid_entries(&mut payload) { return None; }
     if !register.permits(epoch) { return None; }
     let staged = register.stage(epoch, root)?;
     let ghost protected = *register;
     proof { old(register).stage_consistent(&protected, epoch, root); }
+    let staged_valid = register.valid_entries(&mut payload);
+    assert(staged_valid);
     let record = CoveredRoot { root, evidence: Coverage::Seal { object: offered } };
     let installed = register.boundary(epoch, record, true).unwrap();
     let ghost landed = *register;
@@ -185,6 +192,8 @@ fn boundary_retry(
         protected.may_retry(&landed, epoch, record);
         assert(installed == staged);
     }
+    let installed_valid = register.valid_entries(&mut payload);
+    assert(installed_valid);
     let reply = register.boundary(epoch, record, true).unwrap();
     proof {
         landed.promotion_consistent(register, epoch, record);

@@ -104,7 +104,7 @@ impl RootRegister {
 
     // These are the three independent uniqueness tests in the register
     // envelope, together with the structural rule for each observation.
-    pub(super) closed spec fn consistent(self) -> bool {
+    pub(super) open spec fn consistent(self) -> bool {
         &&& forall|i: int| 0 <= i < self.covered@.len() ==> #[trigger] self.covered@[i].well_formed()
         &&& forall|i: int, j: int| 0 <= i < j < self.covered@.len() ==>
             #[trigger] self.covered@[i].root.0 != #[trigger] self.covered@[j].root.0

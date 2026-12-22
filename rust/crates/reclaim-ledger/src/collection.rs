@@ -52,6 +52,7 @@ pub const COLLECTION_FORMAT: u8 = 1;
 
 mod boundary;
 mod register;
+mod validation;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
 pub(crate) use register::{Coverage, CoveredRoot};
 
@@ -333,10 +334,10 @@ const ROOT_DISCIPLINE: WriteDiscipline = WriteDiscipline::CasThenDelete;
 /// never recurs while the register exists.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RootRegisterEnvelope {
+struct RootRegisterEnvelope<R> {
     format: u8,
     write: WriteId,
-    register: RootRegister,
+    register: R,
 }
 
 /// One successful read of the root register: the decoded value, the provider tag a replace expects and the write
@@ -443,11 +444,7 @@ impl RootRegister {
     }
 
     fn validate(&self) -> Result<()> {
-        let mut positions = BTreeSet::new();
-        let mut identities = BTreeSet::new();
-        if self.covered.iter().any(|record| !record.valid() || !positions.insert(record.root.0)
-            || !identities.insert(record.root)) || self.pending.iter().any(|root| !identities.insert(*root))
-        {
+        if !self.valid_entries() {
             return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "Invalid positioned root checkpoint"));
         }
         Ok(())
@@ -458,7 +455,7 @@ impl RootRegister {
         let bytes = serde_json::to_vec(&RootRegisterEnvelope {
             format: ROOT_FORMAT,
             write,
-            register: self.clone(),
+            register: self,
         })
         .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "Failed to encode root register"))?;
         Ok(Bytes::from(bytes))
@@ -478,7 +475,7 @@ impl RootRegister {
                 format!("Root register format {} is not known to this node", header.format),
             ));
         }
-        let envelope: RootRegisterEnvelope = serde_json::from_slice(bytes)
+        let envelope: RootRegisterEnvelope<Self> = serde_json::from_slice(bytes)
             .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
         envelope.register.validate()?;
         Ok((envelope.register, envelope.write))
@@ -3645,6 +3642,31 @@ mod tests {
             assert_eq!(records.observe_boundary(db, 3, test_seal(b), true).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
             assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
         }
+    }
+
+    #[test]
+    fn register_validation_keeps_every_pending_catalog_byte_and_the_physical_position() {
+        let root = (u64::MAX, [0; 32]);
+        let mut register = RootRegister {
+            covered: vec![test_seal(root)],
+            pending: vec![(0, root.1)],
+            ..RootRegister::default()
+        };
+        for i in 0..32 {
+            let mut other = root;
+            other.1[i] = 1;
+            register.pending.push(other);
+        }
+        let write = WriteId::fresh();
+        let encoded = register.encode(write).unwrap();
+        let owned = RootRegisterEnvelope { format: ROOT_FORMAT, write, register: register.clone() };
+        assert_eq!(encoded.as_ref(), serde_json::to_vec(&owned).unwrap().as_slice());
+        assert_eq!(RootRegister::decode(&encoded).unwrap(), (register.clone(), write));
+        register.pending.push(root);
+        assert!(register.encode(write).is_err());
+        let first = register.pending[0];
+        *register.pending.last_mut().unwrap() = first;
+        assert!(register.encode(write).is_err());
     }
 
     #[tokio::test]

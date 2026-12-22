@@ -726,6 +726,8 @@ rule CollectUnreachableObjects {
     -- The initial write and every join exclude added keys from retired candidates.
     -- A repeated contribution leaves the tagged revision unchanged.
     -- Staging protects that exact identity and coverage promotes it once, retaining competing pending identities while their boundary is required.
+    -- Check unique covered positions, distinct pending identities and exclusion of every pending identity from coverage.
+    -- At a valid register the temporary indexes hold one eight-byte position per covered root and one forty-byte identity per pending root, excluding tree overhead.
     -- A delayed same-epoch projection cannot demote a retained winner.
     -- The delta identifies work, and cannot grant reachability, authorize claim release or declare a catalog published.
     -- Only a covered catalog walk can transfer writer claims on its units even when the candidate delta has already drained.
