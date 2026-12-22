@@ -82,7 +82,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the gate's refusal is a frameless entry with no metadata and no effect": "(?s)receipt, metadata: Metadata::default\\(\\), effects: Vec::new\\(\\),.*?adapter_frame: None, write_admission: None,\\s*receipt_elsewhere: false, reaction_retirements: firing\\.retirements\\.clone\\(\\)"
+        "the gate's refusal is a frameless entry with no metadata and no effect": "(?s)receipt, metadata: Metadata::default\\(\\), effects: Vec::new\\(\\),.*?adapter_frame: None, write_admission: None,\\s*reaction_retirements: firing\\.retirements\\.clone\\(\\)"
       },
       "forbid": {}
     },

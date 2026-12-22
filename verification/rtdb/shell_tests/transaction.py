@@ -2010,14 +2010,21 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_receipt_handoff_flag_is_not_stored(self):
+    def test_resolve_and_replay_always_stage_the_receipt(self):
         shell = "receipt-handoff"
         for law, original, replacement in (
-            ("the receipt flag is not encoded, so every record a log holds decodes it clear",
-             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: false,",
-             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: message.metadata.is_some(),"),
-            ("publish stages the receipt row only where the receipt is not elsewhere",
-             "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
+            ("replay restores the canonical request and submitted frame from the record",
+             "adapter_frame: message.adapter_frame,", "adapter_frame: None,"),
+            ("record installation derives the mandatory row from the retained receipt and units",
+             "stage(&self.head, cut, tx.census_moment, record, row, floor,",
+             "stage(&self.head, cut, tx.census_moment, record, None, floor,"),
+            ("resolution passes its bound receipt row to the same staging path",
+             "let staged = stage(head, cut, tx.census_moment, record, row, floor,",
+             "let staged = stage(head, cut, tx.census_moment, record, None, floor,"),
+            ("staging appends the mandatory receipt before finalizing the buffer",
+             "receipt.append(cut, &mut buffer)?;", ""),
+            ("staging appends the mandatory receipt before finalizing the buffer",
+             "receipt.append(cut, &mut buffer)?;", "if false { receipt.append(cut, &mut buffer)?; }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -2025,9 +2032,10 @@ class TransactionShellTests(ShellCase):
             "  optional bytes adapter_frame = 9;\n",
             ("  optional bytes adapter_frame = 9;\n  optional bool receipt_elsewhere = 10;\n",))
         self.check_forbidden_replacements(
-            shell, "a constructor that sets the receipt flag",
-            "request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: false,",
-            ("request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: true,",))
+            shell, "a transaction filter can suppress the receipt or carried row deadlines",
+            "pub struct ResolvedTransact {",
+            ("pub struct ResolvedTransact { receipt_elsewhere: bool,",
+             "pub struct ResolvedTransact { foreign_deadlines: BTreeSet<RowAddress>,"))
 
     def test_replay_bounds_rooted_versions_and_derives_row_cells(self):
         shell = "adopted-replay"
@@ -3175,8 +3183,8 @@ class TransactionShellTests(ShellCase):
              "if rtdb_typed::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
             ("a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)",
              "Ok(match locality_value(table, class, id, document)? {", ("Ok(match None::<EntityId> {",)),
-            ("staging a share skips the deadlines of rows another shard owns (SHARD-v2 R12, §4)",
-             "if foreign_deadlines.contains(&row) {\n                continue;\n            }", ("",)),
+            ("staging applies every row deadline carried by the frame",
+             "for edit in row_deadlines {", ("for edit in row_deadlines { continue;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

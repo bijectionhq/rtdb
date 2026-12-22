@@ -424,8 +424,6 @@ impl PreparedAppend {
             || !tx.dated_units.is_empty()
             || tx.reaction_retirements.is_some()
             || tx.receipt_namespace.is_some()
-            || tx.receipt_elsewhere
-            || !tx.foreign_deadlines.is_empty()
             || tx.kept_owner.is_some()
             || other_sections != MetadataSections::default()
             || write.registers_tables(head.snapshot().table_catalog())
@@ -2076,15 +2074,14 @@ impl TransactState {
         let effects = &tx.effects;
         let cut = receipt.timed_cut();
         let stored = StoredReceipt::of(receipt.clone(), tx)?;
-        // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
-        let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_units())?) };
+        let row = stored.row(tx.receipt_units())?;
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions and hold address.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
         let record = RecordBody {
             metadata: &tx.metadata, effects, typed_puts: None, text_erase: tx.text_erase(),
             write_admission: tx.write_admission.as_ref(),
-            text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
+            text_writes: RecordTextWrites::Carried(tx.text_writes()), kept_owner: tx.kept_owner(),
             row_addresses: RecordRowAddresses::Replay(tx.appended.as_ref().and_then(|sections| sections.row_addresses.as_ref())),
             erase_by: receipt.erasure, settles: receipt,
         };
@@ -2334,13 +2331,13 @@ pub(crate) fn prepare(
             let record = RecordBody {
                 metadata: &tx.metadata, effects: &tx.effects, typed_puts: Some(&typed_puts), text_erase: None,
                 write_admission: tx.write_admission.as_ref(),
-                text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
+                text_writes: RecordTextWrites::Author, kept_owner: tx.kept_owner(),
                 row_addresses: RecordRowAddresses::Author(receipt_keys.as_ref()), erase_by: tx.receipt.erasure,
                 settles: &tx.receipt,
             };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.
-            let staged = stage(head, cut, tx.census_moment, record, Some(row), floor, memory, tx.adapter_frame.as_deref(), &reads);
+            let staged = stage(head, cut, tx.census_moment, record, row, floor, memory, tx.adapter_frame.as_deref(), &reads);
             let misses = reads.misses();
             if !misses.is_empty() {
                 return Ok(Resolved::NeedReads(misses));

@@ -61,7 +61,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "staging a share skips the deadlines of rows another shard owns (SHARD-v2 R12, §4)": "if\\s*foreign_deadlines\\.contains\\(\\&row\\)\\s*\\{\\s*continue;\\s*\\}"
+        "staging applies every row deadline carried by the frame": "for edit in row_deadlines \\{\\s*let row = RowAddress \\{ table: edit\\.address\\.key\\.table\\.clone\\(\\), row_key: edit\\.address\\.key\\.bytes\\.to_vec\\(\\) \\};\\s*match edit\\.armed \\{\\s*Some\\(armed\\) => buffer\\.put_byte_key\\(table\\.clone\\(\\), row_deadline_armed_cells\\(&row, &edit\\.address\\.role, armed\\)\\?, valid\\)\\?,\\s*None => buffer\\.delete\\(table\\.clone\\(\\), &row_deadline_slot_id\\(&row, &edit\\.address\\.role\\), valid\\)\\?,"
       }
     },
     {

@@ -562,9 +562,6 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
-    /// The rows whose armed deadlines its submit frame carries, which this staging does not arm: the rows of a cross-shard
-    /// share that another shard owns (SHARD-v2 R12).
-    pub(crate) foreign_deadlines: &'a BTreeSet<RowAddress>,
     /// The shard this staging applies for (SHARD-v2 R44, R51): it settles the kept events whose row cell it owns, an event
     /// another shard owns being that owner's, and its own corrections once per decision.
     pub(crate) kept_owner: u32,
@@ -657,7 +654,7 @@ pub(super) fn admits_text_erase(head: &DbHead) -> bool {
 /// a record is folded into, the writer's own candidates included, settles them alike.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
-    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>, floor: Timestamp,
+    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow, floor: Timestamp,
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let staged = stage_unsettled(base, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories)?;
@@ -676,7 +673,7 @@ fn settled_pins(meta: Arc<DbHead>, receipt: &crate::model::Receipt) -> Arc<DbHea
 
 #[allow(clippy::too_many_arguments)]
 fn stage_unsettled(
-    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>, floor: Timestamp,
+    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow, floor: Timestamp,
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let catalog = base.snapshot().table_catalog();
@@ -701,10 +698,10 @@ fn stage_unsettled(
 
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by, settles: _ } = record;
+    let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, kept_owner, erase_by, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -929,16 +926,13 @@ fn stage_over(
         }
         for edit in row_deadlines {
             let row = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
-            if foreign_deadlines.contains(&row) {
-                continue;
-            }
             match edit.armed {
                 Some(armed) => buffer.put_byte_key(table.clone(), row_deadline_armed_cells(&row, &edit.address.role, armed)?, valid)?,
                 None => buffer.delete(table.clone(), &row_deadline_slot_id(&row, &edit.address.role), valid)?,
             }
         }
     }
-    if let Some(row) = receipt { row.append(cut, &mut buffer)?; }
+    receipt.append(cut, &mut buffer)?;
     let renewed = renewed_tables(before, metadata);
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
     let keys = base.snapshot().lineage_keys();

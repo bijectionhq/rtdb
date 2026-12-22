@@ -318,6 +318,7 @@ pub struct ResolvedTransact {
     /// ([`ResolvedTransact::bind_receipt_units`]). Its record carries them, so every replica writes
     /// the same receipt row, whose `_units` attachment the family mask redacts once an erase closes any of them.
     receipt_units: BTreeSet<Vec<u8>>,
+    /// The Control-signed authority used at the original issuer decision.
     write_admission: Option<rtdb_format::event::EventAdmission>,
     /// The firing gate's keyed source retirements, carried only by the frameless refused entry of the firing it
     /// refused with `ReactionSourcesRetired`.
@@ -328,14 +329,6 @@ pub struct ResolvedTransact {
     request: Option<CanonicalRequest>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     adapter_frame: Option<Vec<u8>>,
-    /// The Control-signed authority used at the original issuer decision.
-    /// Whether its receipt row lies at a place the applying shard does not own, so applying it writes no receipt row
-    /// (SHARD-v1 §9 step 2): set only by [`ResolvedTransact::retaining_places`]; false in every record a log holds.
-    receipt_elsewhere: bool,
-    /// The rows whose armed deadlines in its submit frame lie at a place the applying shard does not own, which applying
-    /// it must not arm (SHARD-v2 R12, §4): a cross-shard share carries the whole frame, so each participant arms only
-    /// the deadlines of its own rows. Set by the share fold; empty in every record a log holds.
-    foreign_deadlines: BTreeSet<rtdb_history::row_deadline::RowAddress>,
     /// The shard applying it, whose partial settles the kept events it carries (SHARD-v2 R44): an event is settled only by
     /// the shard it names as the owner of its row's cell. `None` is home, or an unplaced database's writer. Set only by
     /// [`ResolvedTransact::with_kept_owner`] where a shard folds a share or a global; absent from every record a log holds.
@@ -359,7 +352,7 @@ impl ResolvedTransact {
             || receipt.adapter.is_some() || receipt.reservation_guard.is_some() || receipt.extension.is_some()
             || !receipt.cancelled_deadlines.is_empty()
             || !self.metadata.is_empty() || !self.dated_units.is_empty() || self.reaction_retirements.is_some()
-            || self.adapter_frame.is_some() || self.receipt_elsewhere || !self.foreign_deadlines.is_empty()
+            || self.adapter_frame.is_some()
             || self.kept_owner.is_some() || self.appended.is_some()
         {
             return None;
@@ -545,9 +538,6 @@ impl ResolvedTransact {
         }).collect()
     }
 
-
-    /// Whether applying it writes no receipt row, its anchor place lying outside the shard that applies it.
-    pub fn receipt_elsewhere(&self) -> bool { self.receipt_elsewhere }
 
     /// This record applied by shard `owner`, which settles only the kept events whose row's cell it owns (SHARD-v2 R44).
     pub fn with_kept_owner(mut self, owner: u32) -> Self {

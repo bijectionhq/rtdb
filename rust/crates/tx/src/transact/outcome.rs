@@ -92,7 +92,7 @@ impl TransactionRecord {
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
             request: Some(request),
             adapter_frame: message.adapter_frame,
-            receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
+            kept_owner: None,
             appended: None,
         };
         tx.validate_admission()?;
@@ -804,7 +804,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(),
             },
             metadata, effects, receipt_units: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
-            request: Some(request), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+            request: Some(request), adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, appended: None,
         }
     }
 

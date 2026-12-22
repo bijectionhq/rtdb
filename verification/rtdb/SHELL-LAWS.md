@@ -1,5 +1,12 @@
 # Shell Law Audit (`ec352c5cfc` and `d3b8d044b9`)
 
+## Receipt rows after removal of placed handoff
+
+The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.
+`receipt-handoff` now requires both resolution and replay to stage a receipt with its units. The writer takes a mandatory row and appends it before finalizing the buffer.
+The controls suppress the row in either caller or in the writer, omit the submitted frame or restore an obsolete filter.
+`typed-place` checks application of every carried row deadline. The mutation skips an edit.
+
 ## Ordered keeper groups
 
 | Prior law | Disposition | Binding and mutation controls |
@@ -5550,7 +5557,7 @@ No shared descriptor source changed in S3E.
 | `restore-scales` · unchanged restore and optional kept fork use the recorded frontier | MOVED CONTROL | `cell/src/lifecycle/acts/verbs.rs` checks the same frontier alongside the custody EDep condition and passes that frontier through the fork port. Both version substitutions remain covered. |
 | `restore-scales` · R60 shard rewind cut, replay, serving branch and receipt | GONE WITH MECHANISM | S3E/P7 retired the in-place rewind of separately seated owners. Its four placed laws no longer have source. The Home restore controls remain. |
 | `adopted-replay` · placed `Adopted` fold, root composition, and selection of the mover's cells and effects | GONE WITH MECHANISM | S3E/P7 removed the placed handoff tail, root-of-roots merge and `retaining_places` fold path. The rooted frontier and typed row-cell controls still bind live code and were retained. |
-| `receipt-handoff` · retaining_places marks the receipt elsewhere | GONE WITH MECHANISM | The removed `retaining_places` filter no longer sets this flag. The live guards on receipt serialization and publication still have controls. |
+| `receipt-handoff` · retaining_places marks the receipt elsewhere | GONE WITH MECHANISM | The filter and its state are gone. The controls require receipt staging on both paths and exclude any restoration of the flag. |
 | `cut-coordinate-ports` · restore forwards its typed cut into birth evidence | MOVED CONTROL | `tx/src/restore_proof.rs` passes the typed version together with frame facts. The mutant still passes its raw number. |
 | `frame-overhead` · no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX | MOVED CONTROL | `log/src/segment_log/commitment.rs` selects genesis by `is_genesis` and uses the ordinary continuing bound after the idle-witness case. Both cap substitution mutants still apply. |
 | `frame-commitment` · puncture names the unit at the frame's address | MOVED CONTROL | `writer/src/record_protection.rs` also propagates an unsupported record-extension refusal. The mutants still trust the clear digest or bypass the decoded restore-kind check. |
