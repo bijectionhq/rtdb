@@ -3175,3 +3175,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   and the tests of `rtdb-erase-ledger`, `rtdb-catalog`, `rtdb-tx`, `rtdb-erasure`, `rtdb-cell` and `rtdb-writer` (new: `a_status_reports_an_erase_only_once_its_mark_is_raised`, `a_mark_waits_for_the_erase_before_it`, and those of `masking_mark/decision.rs`).
 - proof(query): the block sums of a section, the slices an edit ends and the walk of a series are linked to their Lean models. Nothing was elaborated or proved.
   Owes Verus `section_blocks` (new laws 5 and 6) and `ended_slices` (law 1 now also concludes `takes`), the Lean build of `RTDB.Read.PairedEntries` and `RTDB.Read.SeriesInstant`, and the link areas `section_blocks`, `ended_slices` and `series_walk` with their controls.
+- fix(tx): a refused log entry leaves the root history as it was. `fold_entry` edits it last, after the comparison of the head with its decisions. Nothing was compiled or run.
+  Owes the replay tests of `rtdb-tx`.

@@ -2312,16 +2312,12 @@ impl Committed {
             Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
             Record::Beacon => {}
         }
-        // Advance the observation fold only after every fallible image/admission
-        // step. Even records already incorporated in an opened image count here.
+        // Even records already incorporated in an opened image count as observations.
         if publication.is_some() || coverage.is_some() {
             if !matches!(entry.record, Record::Beacon) || entry.sections.sections().len() != 1 {
                 return Err(invalid("Root observations require a standalone control frame"));
             }
-            if let Some(root) = publication {
-                self.root_history.publish(lsn.0, root)?;
-            } else if let Some(record) = coverage {
-                self.root_history.cover(lsn.0, record.publication, (record.through, record.root))?;
+            if let (None, Some(record)) = (&publication, &coverage) {
                 standing = standing.covering(record.through);
             }
         }
@@ -2340,6 +2336,13 @@ impl Committed {
             self.since_root.metadata = Some(frame_version);
         }
         let shown = self.shown(standing)?;
+        // The root history is outside the candidate's rollback. Its edit is the last step that can refuse the entry, and it
+        // changes nothing when it does.
+        if let Some(root) = publication {
+            self.root_history.publish(lsn.0, root)?;
+        } else if let Some(record) = coverage {
+            self.root_history.cover(lsn.0, record.publication, (record.through, record.root))?;
+        }
         self.retain(entry.record, entry.sections);
         self.reach(shown);
         Ok(receipt)
