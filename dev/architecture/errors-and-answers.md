@@ -2,7 +2,7 @@
 
 A question about durable state has the answers yes and no, and sometimes nobody could tell.
 This page lists each place on the deletion, puncture, close and reply paths where an error becomes an answer, and says why that is right.
-It was made on 2026-12-22 by reading the source.
+It was made on 2026-12-22 by reading the source, and covers the source up to 7e971090af.
 No tool keeps the table complete.
 
 ## The rule
@@ -93,6 +93,8 @@ A row can name several functions that ask one question.
 | `unit-store/src/unit_name.rs` | `is_unit` | `.is_ok_and` | Is this key a sealed unit? | safe | An unknown key is none. The unit paths then refuse it. |
 | `unit-store/src/retirement.rs` | `read` | `restore(..)` is `None` | Is this name retired? | safe | `ConflictingObject`, an error. |
 | `unit-store/src/unit_store.rs`, `plaintext_cache.rs`, `page_view.rs`, `cache.rs` | scan window, `spill`, page bounds | `.ok()`, `let Ok` | Is there a cached or a wider read? | safe | The direct read follows. |
+| `erase-ledger/src/erase_ledger.rs` | `MaskingMarks::standing` | absent mark as `Lost` | Did the ended database ever erase? | safe | An absent mark is open only if a listing after it, and a second read, show no entry. |
+| `erase-ledger/src/erase_ledger.rs` | `active_erases` | two codes as `short` | Does the ledger hold every entry that its mark covers? | safe | `short` is its own answer. A listing error is returned. |
 
 ### Writer: append, close, checkpoint and restore
 
@@ -137,6 +139,7 @@ A row can name several functions that ask one question.
 | `writer/src/due.rs` | `decode_invitation` | `try_into().ok()` | Does the invitation name a claim? | safe | `after_erase_payload` refuses with `extension_required`. |
 | `writer/src/pipeline/backup.rs` | `refuse_pin_request` | `Ok(true)` before the writer is confirmed | Is the refusal final for the pins of this request? | safe | It may answer yes from a writer that was deposed. `settled_effect` treats that yes like a writer it cannot reach: the request was not applied, and a pin that is armed elsewhere stays until its own time. |
 | `writer/src/pipeline.rs` | the other setters | "already set" without a write | Does the register already hold this value? | fixed | `HoldFeed` and `SetHistoryWindow` confirm the writer first (8d0551d79a). The history window, census edit, raised floor, released pin, pinned feed and restore did so before. |
+| `writer/src/pipeline/seat.rs` | the preload of the own ledgers | `MASKING_MARK_MISSING => Ok(false)` | Are the own ledgers loaded? | safe | Not loaded. The writer puts the mark back after its prefix is installed, and every reader refuses until then. |
 
 ### Cell: birth, drop, move, park and recovery
 
@@ -176,6 +179,14 @@ A row can name several functions that ask one question.
 | `cell/src/control/fence_recovery.rs` | `observed_homes`, `ask_writer` | `Err(NotFound or RetiredUnborn) => None` | Is this database a home of the fence? | cannot fail | The register was read and holds no head. Any other refusal ends the recovery. |
 | `cell/src/head_access.rs` | the fence enrolment list | `Err(NotFound) => false` | Was the database disposed of? | safe | Not disposed, so its enrolment stays. |
 | `cell/src/head_access.rs`, `head_access/row_deadlines.rs` | `read_feed_head`, `moved_from`, `row_deadline_read` | `Err(NotFound) => Ok(None)` | Does this pool hold the database? | cannot fail | The register was read and holds no head. |
+| `cell/src/lifecycle/acts/birth.rs` | `refused_fork` | `Ok(false) or Err(_) => refused` | Can no fork exist under this id any more? | safe | The first refusal stands. "Spent" is said only after the id is read as spent or its head slot is fenced. |
+| `cell/src/lifecycle/pool_heads.rs` | `birth_slot`, `selected_move` | `Err(NotFound) => Free`, `None` | What does the head slot hold? | cannot fail | The register was read and is empty. A fenced slot has its own answer. |
+| `cell/src/head_access.rs` | `served` | `Err(NotFound) => Absent` | Does the database serve here? | cannot fail | The register was read and is empty. The caller answers `Gone`. |
+| `cell/src/lifecycle/node_heads.rs`, `acts/terminal.rs`, `acts/restoration.rs`, `desk/operations.rs` | `basis_view`, `loss_standing`, `settle_hidden_restore`, `move_named` | `REFUSED_BUSY` as a branch | Does a pending restore hide the head? | safe | The restore is settled, or its basis is read. The act then reads the head again, and other errors propagate or are met there. |
+| `cell/src/lifecycle/desk/admission.rs` | `freeze_for_drop` | `Suspended` as the fence | Is the database frozen already? | safe | Only a refusal that carries the epoch and the fence counts. The Drop compares both with the head again. |
+| `cell/src/lifecycle/desk/operations.rs` | `execute_selected_route_move` | five refusals as a question | Must this move stay refused? | safe | The source judges its standing under the turn and records the refusal first. Otherwise the first error is returned. |
+| `cell/src/agent/key_watch.rs` | `look_at_key` | `.is_ok()`, `Err(_)` | Can this node, or its successor, read the segment key? | safe | The seat is given up only when the successor proved that it can. |
+| `cell/src/lifecycle/region_recovery/enrollment.rs` | `check` | `Err(_) => Unreachable` | Does this cell still have the writer generation? | safe | The write is refused, and its outcome is not claimed. |
 
 ### Cell records and timers
 
@@ -197,6 +208,7 @@ A row can name several functions that ask one question.
 | `cell-due/src/due_runner/firing.rs` | `fire_marker` | `.ok()` | Which fork does the marker name? | safe | A malformed marker is an error. The marker stays. |
 | `cell-due/src/due_runner/row_deadlines.rs` | `reconcile_timers` | `from_str(..).ok()` | May this timer be cleared? | safe | An unreadable timer stays. |
 | `cell-due/src/due_runner/row_deadlines.rs` | `clear_ended_copies` | `Err(NotFound or RetiredUnborn) => None` | Is there a head? | safe | Copies are forgotten without a head only after a full purge. Otherwise the answer is `Stored` and the erase waits. |
+| `cell-records/src/records/routes.rs` | `recover_moves_page` | error as `None` | Is this move unfinished? | safe | The move stays in its slot, and the next pass reads it again. |
 
 ### Maintenance
 
@@ -251,7 +263,7 @@ A row can name several functions that ask one question.
 
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
-| `erasure/src/passes/collection.rs`, `collection/disposal_evidence.rs` | `witnessed_lower`, `observation`, `later_holds`, `unborn_fork`, `accounting` | `.ok()`, `Err(_)` | Is there a hold, a fork or a witnessed time? | safe | Without a time nothing retires. An unknown founder is a possible hold, an unreadable name an unborn fork, and an unread range waits. |
+| `erasure/src/passes/collection.rs`, `collection/disposal_evidence.rs` | `witnessed_lower`, `observation`, `later_holds`, `accounting` | `.ok()`, `Err(_)` | Is there a hold, a fork or a witnessed time? | safe | Without a time nothing retires. An unknown founder is a possible hold, an unreadable name an unborn fork, and an unread range waits. |
 | `erasure/src/passes/collector.rs` | `retained_disposal_until`, `hold_evidence` | `matches!(.., Ok(true))`, `.ok()` | Has the retention hold ended? | safe | Unread evidence keeps it. |
 | `erasure/src/passes/collection.rs` | `WithdrawnRoots::hold`, `withdrawn_roots`, `erase_reader`, the orphan pass | `Err(_) => true`, first error | Does a root or an erase still need this file? | safe | The file stays. Only a missing object with a settled retirement drops a root. |
 | `erasure/src/passes/collection.rs` | `sweep_retired_catalog_pages`, `covered_by_birth`, `collect_confirmed` | `Err(_)`, `if let Ok` | May these pages go? | safe | Nothing is deleted. The loss witness has "not lost" as its only error. |
@@ -264,6 +276,7 @@ A row can name several functions that ask one question.
 | `erasure/src/passes/erasure/swap.rs` | `highest`, `discard`, the deadline judgement | `let Ok(..) else continue`, `.ok()` | Which ring is closed, and in time? | safe | Each swap checks its own ring. A deadline without a time is `Unjudged`. |
 | `erasure/src/passes/owed_erase.rs`, `erasure/frames.rs` | `admit_close`, `review_frames` | `.err()`, warning | Was the evidence published? | safe | The close needs other evidence or waits. |
 | `erasure/src/passes/collection.rs`, `progress.rs` | `close_swaps`, `settle_keyrings` | first error | Did every ring close? | safe | Every ring is tried, then the first error is returned. |
+| `erasure/src/passes/owed_erase.rs`, `collection/disposal_evidence.rs` | `record_lost_erases`, `known`, the relatives | unknown readers as a wait | Are all readers of this database known? | safe | `Open`, `UnderWay` and `Abroad` are answers of their own, and each keeps the database. |
 
 ### Reclamation records: `reclaim`, `reclaim-ledger`, `lineage`
 
@@ -275,3 +288,5 @@ A row can name several functions that ask one question.
 | `reclaim-ledger/src/collection.rs` | `finish_segment_drops` | first error | Did every journalled drop settle? | safe | Every entry is tried, then the first error is returned. |
 | `reclaim-ledger/src/root_history/coverage.rs`, `collection/boundary.rs` | the ordered lookups | `Err(position)` | Where does it belong? | cannot fail | The error is the insert position. |
 | `lineage/src/lineage_secrets.rs` | `decode` | `.ok()?` | What does the birth record say? | safe | Its one caller refuses a malformed record. |
+| `lineage/src/lineage.rs` | `forks_of_closed` | `let Ok else UnderWay` | Is every fork of a closed database named? | safe | An unreadable name counts as a fork under way, so nothing is deleted. |
+| `reclaim/src/removal.rs` | `decide_swap_discard`, `decide_retired_erase`, `Superseded::unneeded` | `.ok()` | Is this object needed? | safe | `None` keeps the object. |
