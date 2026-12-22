@@ -32,7 +32,8 @@ impl Collector {
     /// A joined database that is proven is recorded so, and holds up no pass.
     ///
     /// The last read comes after every retained root was walked. A fork born later starts from a root its parent has
-    /// held since that walk, which the walk patched, or from a root published after it under the mark
+    /// held since that walk, which the walk patched, or from a root published after it under the mark, and an owed root says
+    /// where that ends
     /// (Lean `RTDB.Erase.ForkScope.late_birth_is_patched`). A joined database recorded no answer that needs retiring:
     /// it was born under the mark, so each of its answers opened a mask that held the erase.
     ///
@@ -41,7 +42,7 @@ impl Collector {
     /// go. Losing one only ends a read lease.
     pub(super) async fn close_scope(
         &self, progress: &EraseProgressRecords<'_>, scope: &[Uuid], members: &[Member], source_cuts: &SourceCuts, erased: &Erased<'_>,
-        walks: &mut BTreeMap<Uuid, Walk>,
+        walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
     ) -> Result<Option<ScopeClosed>> {
         let store = self.storage.store();
         let imaged: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
@@ -69,7 +70,7 @@ impl Collector {
                     ))
                 }).await?;
         }
-        let joins = Joins::since(&self.storage, erased.issuer, scope, walks).await?;
+        let joins = Joins::since(&self.storage, erased.issuer, erased.position, scope).await?;
         self.record_joins(progress, erased, &joins, walks).await?;
         Ok(joins.unproven.is_empty().then_some(ScopeClosed(())))
     }

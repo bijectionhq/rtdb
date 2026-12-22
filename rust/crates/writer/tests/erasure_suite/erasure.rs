@@ -1520,7 +1520,7 @@ async fn a_fork_born_during_a_pass_on_a_root_past_the_erase_does_not_delay_it() 
     assert!(!outcome.reached.contains(&CHILD), "the pass read its scope before the birth: {outcome:?}");
     let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
     assert!(evidence.covered.contains_key(&DATABASE), "the pass settled");
-    assert_eq!(evidence.walks.get(&CHILD), Some(&rtdb_erasure::progress::Walk::default()), "the fork's own forks need no walk either");
+    assert_eq!(evidence.walks.get(&CHILD), Some(&[rtdb_erasure::progress::Walk::default()].into()), "the fork's own forks need no walk either");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
 }
 

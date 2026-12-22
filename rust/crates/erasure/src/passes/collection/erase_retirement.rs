@@ -106,8 +106,7 @@ impl Reclamation<'_> {
                 }
             }
             // A fork that joined meanwhile is covered where it was born on a root the erase's passes proved.
-            let walks = crate::progress::EraseProgressRecords::new(store, domain).evidence(issuer, position).await?.walks;
-            if !crate::passes::erasure::walks::Joins::since(self.storage, issuer, &scope, &walks).await?.unproven.is_empty() {
+            if !crate::passes::erasure::walks::Joins::since(self.storage, issuer, position, &scope).await?.unproven.is_empty() {
                 result.pending += 1;
                 break;
             }

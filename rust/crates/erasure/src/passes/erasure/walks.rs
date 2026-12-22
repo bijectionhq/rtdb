@@ -6,17 +6,23 @@
 //! A fork the proof does not reach makes the next pass walk it. Forks are judged when a pass starts and when it closes, so
 //! the parent of such a fork was itself one a pass earlier: each further repeat needs a chain of forks one longer
 //! (Lean `RTDB.Erase.ForkScope.repeats_need_a_deeper_fork`).
+//!
+//! A walk proves the later roots by their masks, so it stops at a root that was published over files of older masks. The
+//! writer records such a root ([`ErasureStorage::owe_root`]), and the next pass walks the database again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, root_ref}, durable_roots::{self, ColdRoot}, history::StagingPageReader};
+use rtdb_erase_ledger::erase_ledger;
 use rtdb_lineage::lineage::{self, Birth};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Lsn, error::Result, unit_digest::UnitDigest};
 use uuid::Uuid;
 
-use super::{images, joins::{ListedRoot, OpenedRoot, collect, starts_clean}, plan::{ErasePlan, Erased, Member}};
-use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collector::Collector}, progress::{EraseProgress, EraseProgressRecords, Walk}};
+use super::{images, joins::{ListedRoot, OpenedRoot, OwedRoot, collect, starts_clean, tells_later}, plan::{ErasePlan, Erased, Member}};
+use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collector::Collector}, progress::{EraseEvidence, EraseProgress, EraseProgressRecords, Walk}};
+
+type Roots = BTreeSet<(u64, [u8; 32])>;
 
 /// The published root a database was born on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,10 +54,14 @@ impl Source {
         })
     }
 
-    fn clean(&self, walks: &BTreeMap<Uuid, Walk>) -> bool {
-        let walk = walks.get(&self.owner);
-        let held = self.digest.zip(walk).is_some_and(|(digest, walk)| walk.held.contains(&(self.at, digest)));
-        starts_clean(walk.is_some(), walk.and_then(|walk| walk.newest), held, self.at)
+    /// Whether one of the walks of the owner proves this root. `owed` holds the owed roots of each database.
+    fn clean(&self, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>) -> bool {
+        walks.get(&self.owner).into_iter().flatten().any(|walk| {
+            let held = self.digest.is_some_and(|digest| walk.held.contains(&(self.at, digest)));
+            let owed: Vec<_> = owed.get(&self.owner).into_iter().flatten()
+                .map(|root| OwedRoot { at: root.0, known: walk.knew.contains(root) }).collect();
+            starts_clean(held || tells_later(&owed, self.at), walk.newest, held, self.at)
+        })
     }
 }
 
@@ -66,41 +76,51 @@ pub(in crate::passes) struct Joins {
 
 impl Joins {
     /// Reads the scope again and judges every database that joined it. One that left it settled its disposal.
-    pub(in crate::passes) async fn since(
-        storage: &ErasureStorage, issuer: Uuid, scope: &[Uuid], walks: &BTreeMap<Uuid, Walk>,
-    ) -> Result<Self> {
+    /// The records are read after the scope: a birth names a published root, and an owed root is recorded before it is
+    /// published. The caller has published the records of its own walks.
+    pub(in crate::passes) async fn since(storage: &ErasureStorage, issuer: Uuid, position: u64, scope: &[Uuid]) -> Result<Self> {
         let read: BTreeSet<Uuid> = scope.iter().copied().collect();
         let now = ErasePlan::over(storage).scope(issuer).await?;
-        Self::of(storage.store().as_ref(), now.into_iter().filter(|database| !read.contains(database)), walks).await
+        let joined: Vec<Uuid> = now.into_iter().filter(|database| !read.contains(database)).collect();
+        if joined.is_empty() { return Ok(Self::default()); }
+        let store = storage.store().as_ref();
+        let evidence = EraseProgressRecords::new(store, storage.domain_name()).evidence(issuer, position).await?;
+        Self::of(store, joined.into_iter(), &evidence.walks, &evidence.owed_roots).await
     }
 
-    /// Judges the databases of `scope` that no pass has proved anything of.
-    pub(super) async fn unwalked(store: &UnitStore, scope: &[Uuid], walks: &BTreeMap<Uuid, Walk>) -> Result<Self> {
+    /// Judges the databases of `scope` that no pass has proved anything of. `evidence` was read after `scope`.
+    pub(super) async fn unwalked(store: &UnitStore, scope: &[Uuid], evidence: &EraseEvidence) -> Result<Self> {
+        let walks = &evidence.walks;
         // Before the first walk nothing is proven, so no birth needs reading.
         if walks.is_empty() { return Ok(Self::default()); }
-        Self::of(store, scope.iter().copied().filter(|database| !walks.contains_key(database)), walks).await
+        let unwalked = scope.iter().copied().filter(|database| !walks.contains_key(database));
+        Self::of(store, unwalked, walks, &evidence.owed_roots).await
     }
 
-    async fn of(store: &UnitStore, databases: impl Iterator<Item = Uuid>, walks: &BTreeMap<Uuid, Walk>) -> Result<Self> {
+    async fn of(
+        store: &UnitStore, databases: impl Iterator<Item = Uuid>, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>,
+    ) -> Result<Self> {
         let mut joined = BTreeMap::new();
         for database in databases {
             joined.insert(database, Source::of(store, database).await?);
         }
-        Ok(Self::judge(joined, walks))
+        Ok(Self::judge(joined, walks, owed))
     }
 
-    /// A database born clean proves its own roots, so its forks are judged after it.
-    fn judge(mut joined: BTreeMap<Uuid, Option<Source>>, walks: &BTreeMap<Uuid, Walk>) -> Self {
+    /// A database born clean proves its own roots up to one it owes, so its forks are judged after it.
+    fn judge(
+        mut joined: BTreeMap<Uuid, Option<Source>>, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>,
+    ) -> Self {
         let mut walks = walks.clone();
         let mut clean = BTreeSet::new();
         loop {
             let proven: Vec<Uuid> = joined.iter()
-                .filter(|(_, source)| source.is_some_and(|source| source.clean(&walks)))
+                .filter(|(_, source)| source.is_some_and(|source| source.clean(&walks, owed)))
                 .map(|(database, _)| *database).collect();
             if proven.is_empty() { break; }
             for database in proven {
                 joined.remove(&database);
-                walks.insert(database, Walk::default());
+                walks.insert(database, BTreeSet::from([Walk::default()]));
                 clean.insert(database);
             }
         }
@@ -108,29 +128,65 @@ impl Joins {
     }
 }
 
+impl ErasureStorage {
+    /// Records that the root `root` of `database` can name files written under masks that lack the erases of `issuer` past
+    /// `masked`. The writer calls it for a root whose jobs it could only arm, before it publishes the root. On an error
+    /// the root must stay unpublished: no pass, receipt or birth would know of the debt.
+    ///
+    /// An erase with a published receipt is left out, since no pass runs for it any more. Its receipt found every upload of
+    /// `database` that can lack its mask settled, so no later root names one.
+    pub async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()> {
+        let mut facts = Vec::new();
+        for position in erase_ledger::listed(self.store().as_ref(), self.domain_name(), issuer).await? {
+            if masked.is_some_and(|through| position <= through) { continue; }
+            if let Some(archive) = self.purge_archive() && archive.read(issuer, position).await?.is_some() { continue; }
+            facts.push((position, EraseProgress::RootOwed { db: *database.as_bytes(), at: root.0, root: root.1 }));
+        }
+        self.record_progress(issuer, &facts).await
+    }
+}
+
 impl Collector {
-    /// Proves and records the roots of each database in `reached` that `walks` does not hold yet. Call it once the walk's
-    /// audit passed: a root listed now was retained through the walk or is newer than the one the walk opened.
-    pub(super) async fn record_walks(
+    /// Records the pending and owed roots of each database in `reached` as judged. `evidence` was read before the pass, and
+    /// its audit passed: it read the files of every root kept since. A root of `evidence` that is kept no more has left its
+    /// files to those, or to nothing.
+    pub(super) async fn record_judged(
         &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>,
-        walks: &mut BTreeMap<Uuid, Walk>,
+        evidence: &EraseEvidence,
     ) -> Result<()> {
         for member in members.iter().filter(|member| reached.contains(&member.database)) {
-            if walks.contains_key(&member.database) { continue; }
+            let roots: Roots = member.pending.iter().copied().chain(evidence.owed_of(member.database)).collect();
+            if super::joins::all_judged(&evidence.judged(member.database, &roots)) { continue; }
+            progress.write(erased.issuer, erased.position, &EraseProgress::RootsJudged { db: *member.database.as_bytes(), roots }).await?;
+        }
+        Ok(())
+    }
+
+    /// Proves and records the roots of each database in `reached` that `walks` does not hold yet, or that owes a root no
+    /// walk of it knew. Call it once the walk's audit passed: a root listed now was retained through the walk or is newer
+    /// than the one the walk opened. `evidence` was read before the walk.
+    pub(super) async fn record_walks(
+        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>,
+        evidence: &EraseEvidence, walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
+    ) -> Result<()> {
+        for member in members.iter().filter(|member| reached.contains(&member.database)) {
+            let owed = evidence.owed_of(member.database);
+            if walks.get(&member.database).is_some_and(|walks| walks.iter().any(|walk| owed.is_subset(&walk.knew))) { continue; }
             let Some(walk) = self.walk(erased, member).await? else { continue };
+            let walk = Walk { knew: owed, ..walk };
             self.record_walk(progress, erased, member.database, &walk).await?;
-            walks.insert(member.database, walk);
+            walks.entry(member.database).or_default().insert(walk);
         }
         Ok(())
     }
 
     /// Records each database of `joins` that was born clean as proven, for this pass and every later one.
     pub(super) async fn record_joins(
-        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, joins: &Joins, walks: &mut BTreeMap<Uuid, Walk>,
+        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, joins: &Joins, walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
     ) -> Result<()> {
         for &database in &joins.clean {
             self.record_walk(progress, erased, database, &Walk::default()).await?;
-            walks.insert(database, Walk::default());
+            walks.entry(database).or_default().insert(Walk::default());
         }
         Ok(())
     }
@@ -139,7 +195,7 @@ impl Collector {
         &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, database: Uuid, walk: &Walk,
     ) -> Result<()> {
         progress.write(erased.issuer, erased.position, &EraseProgress::Walked {
-            db: *database.as_bytes(), newest: walk.newest, held: walk.held.clone(),
+            db: *database.as_bytes(), newest: walk.newest, held: walk.held.clone(), knew: walk.knew.clone(),
         }).await
     }
 
@@ -198,28 +254,52 @@ mod tests {
 
     fn born(owner: Uuid, at: u64, digest: u8) -> Option<Source> { Some(Source { owner, at, digest: Some([digest; 32]) }) }
 
-    fn walked() -> BTreeMap<Uuid, Walk> {
-        BTreeMap::from([(PARENT, Walk { newest: Some(9), held: BTreeSet::from([(9, [9; 32]), (4, [4; 32])]) })])
+    fn walked() -> BTreeMap<Uuid, BTreeSet<Walk>> {
+        let walk = Walk { newest: Some(9), held: BTreeSet::from([(9, [9; 32]), (4, [4; 32])]), knew: BTreeSet::new() };
+        BTreeMap::from([(PARENT, BTreeSet::from([walk]))])
+    }
+
+    fn judge(joined: BTreeMap<Uuid, Option<Source>>) -> Joins { Joins::judge(joined, &walked(), &BTreeMap::new()) }
+
+    /// A job was only armed for root 11, whose files were written before the erase. Each root from there on names them.
+    #[test]
+    fn a_fork_of_a_root_above_an_owed_one_waits_for_a_walk_that_knew_it() {
+        let owed = BTreeMap::from([(PARENT, BTreeSet::from([(11, [1; 32])]))]);
+        for (at, digest, clean) in [(9, 9, true), (4, 4, true), (10, 2, true), (11, 1, false), (12, 3, false)] {
+            let joined = BTreeMap::from([(CHILD, born(PARENT, at, digest))]);
+            assert_eq!(Joins::judge(joined, &walked(), &owed).clean.contains(&CHILD), clean, "a fork at {at}");
+        }
+        let mut walks = walked();
+        walks.get_mut(&PARENT).unwrap().insert(Walk {
+            newest: Some(12), held: BTreeSet::from([(12, [3; 32])]), knew: owed[&PARENT].clone(),
+        });
+        for (at, digest, clean) in [(12, 3, true), (13, 5, true), (11, 1, false)] {
+            let joined = BTreeMap::from([(CHILD, born(PARENT, at, digest))]);
+            assert_eq!(Joins::judge(joined, &walks, &owed).clean.contains(&CHILD), clean, "a fork at {at} after the second walk");
+        }
+        let own = BTreeMap::from([(CHILD, BTreeSet::from([(2, [7; 32])]))]);
+        let joined = BTreeMap::from([(CHILD, born(PARENT, 9, 9)), (GRANDCHILD, born(CHILD, 2, 7))]);
+        assert_eq!(Joins::judge(joined, &walked(), &own).unproven, BTreeSet::from([GRANDCHILD]), "a clean birth does not prove what its writer owes");
     }
 
     #[test]
     fn a_fork_of_a_proven_root_joins_with_every_fork_below_it() {
         for (at, digest) in [(9, 9), (4, 4), (12, 1)] {
             let joined = BTreeMap::from([(CHILD, born(PARENT, at, digest)), (GRANDCHILD, born(CHILD, 1, 7))]);
-            assert_eq!(Joins::judge(joined, &walked()), Joins { clean: BTreeSet::from([CHILD, GRANDCHILD]), unproven: BTreeSet::new() });
+            assert_eq!(judge(joined), Joins { clean: BTreeSet::from([CHILD, GRANDCHILD]), unproven: BTreeSet::new() });
         }
     }
 
     #[test]
     fn a_fork_of_a_root_released_before_the_walk_waits_with_every_fork_below_it() {
         let joined = BTreeMap::from([(CHILD, born(PARENT, 6, 6)), (GRANDCHILD, born(CHILD, 11, 7))]);
-        assert_eq!(Joins::judge(joined, &walked()), Joins { clean: BTreeSet::new(), unproven: BTreeSet::from([CHILD, GRANDCHILD]) });
+        assert_eq!(judge(joined), Joins { clean: BTreeSet::new(), unproven: BTreeSet::from([CHILD, GRANDCHILD]) });
     }
 
     #[test]
     fn a_birth_without_a_readable_source_is_never_proven() {
-        assert_eq!(Joins::judge(BTreeMap::from([(CHILD, None)]), &walked()).unproven, BTreeSet::from([CHILD]));
+        assert_eq!(judge(BTreeMap::from([(CHILD, None)])).unproven, BTreeSet::from([CHILD]));
         let unread = Some(Source { owner: PARENT, at: 9, digest: None });
-        assert_eq!(Joins::judge(BTreeMap::from([(CHILD, unread)]), &walked()).unproven, BTreeSet::from([CHILD]));
+        assert_eq!(judge(BTreeMap::from([(CHILD, unread)])).unproven, BTreeSet::from([CHILD]));
     }
 }

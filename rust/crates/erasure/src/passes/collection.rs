@@ -1221,6 +1221,12 @@ pub(super) async fn read_cut(store: &UnitStore, member: Uuid) -> Result<RootSet>
     Ok(retained_cut(member, checkpoint.as_ref()))
 }
 
+/// The roots that the register of `member` protects and has not published. A pin of a superseded root is none of them.
+pub(super) async fn pending_roots(store: &UnitStore, member: Uuid) -> Result<BTreeSet<RegisteredRoot>> {
+    let register = CollectionRecords::new(store).read_root_register(member).await?;
+    Ok(register.map(|register| register.pending().iter().copied().collect()).unwrap_or_default())
+}
+
 /// Reconcile the object directory with permanent admission names, including
 /// losing copies. Only a registered image can supply recovery evidence.
 /// A seal binds the original bytes, including outstanding erases, even

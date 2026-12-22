@@ -788,7 +788,9 @@ invariant ReplacedRegionIsOutstanding {
 -- A home whose database has no image, such as a lost predecessor whose roots are released, retires every answer until its disposal settles, since no image orders its versions against the erase.
 -- An answer admitted after the walk's fence opened a fresh mask that already holds the erase, so it records nothing the erase closes.
 -- The pass reads its scope again after that walk. A database that joined it meanwhile was not walked, so the pass settles only where that database starts clean:
--- its birth root's owner was walked, and that root is one the walk held, or the owner had published none, or it is newer than the newest the walk saw.
+-- its birth root's owner was walked, and that root is one the walk held, or the owner had published none, or it is newer than the newest the walk saw and no root at or below it is owed unknown to that walk.
+-- A root is owed when it names files written under masks that can lack the erase and no audit has judged it: while it is pending, and after its publication with the job only armed, which the writer records first (`RootOwed`).
+-- A pass is due for every database with such a root, whatever it covered, and no receipt goes out before each is judged by name or its database is disposed.
 -- A joined database proven so counts as walked for the forks taken of it. Any other join leaves the erase owed, and the next pass walks it.
 -- Each walk is recorded once its audit passed, so a later pass and the ledger's retirement judge a late join by the same evidence.
 -- A repeat therefore needs an unproven fork one level deeper than the last, and the lineage bound limits the repeats. A family that only forks its live roots delays nothing.

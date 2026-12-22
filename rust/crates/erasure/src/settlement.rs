@@ -299,6 +299,8 @@ impl<'a> ErasureRecords<'a> {
         };
         if entry.recovery_bucket.as_deref() != self.store.recovery_bucket()
             || !evidence.covered.contains_key(&self.issuer) || !evidence.recovery_settled()
+            // A receipt is final, so it waits for an audit of every root that was published over files of older masks.
+            || evidence.owes_a_root()
         {
             return Ok(Settlement::Pending);
         }

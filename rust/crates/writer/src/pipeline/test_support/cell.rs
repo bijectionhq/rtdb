@@ -456,6 +456,12 @@ impl DomainReclaim for DomainCollection {
         self.reach.run_erasures(&erasure_storage(floor, self.registers.clone(), self.objects.clone()), time, issuer).await
     }
 
+    async fn owe_root(
+        &self, floor: &crate::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
+    ) -> Result<()> {
+        erasure_storage(floor, self.registers.clone(), self.objects.clone()).owe_root(issuer, database, root, masked).await
+    }
+
     async fn dispose_ended(
         &self, floor: &crate::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
@@ -501,6 +507,12 @@ impl DomainReclaim for FixtureCollection {
 
     async fn run_erasures(&self, _: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
+    }
+
+    async fn owe_root(
+        &self, _: &crate::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
+    ) -> Result<()> {
+        self.0.owe_root(issuer, database, root, masked).await
     }
 
     async fn dispose_ended(

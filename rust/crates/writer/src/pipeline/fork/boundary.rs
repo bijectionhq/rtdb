@@ -127,7 +127,7 @@ impl WriterCore {
             if !self.flush_read().has_upload_lease_margin(upload_expires).await?
                 || !self.erasure_work().masking_current(&masked_under).await? { continue; }
             put_root(store.as_ref(), database, epoch.epoch.0, &root, checkpoint.clone()).await?;
-            self.cover_boundary().await?;
+            self.cover_boundary(registered).await?;
             records.cover_boundary(database, epoch, registered, &checkpoint).await?
                 .ok_or_else(|| ambiguous("The staged boundary was retired or overtaken before promotion"))?;
             return self.published_boundary(log, hot).await?
@@ -198,9 +198,9 @@ impl WriterCore {
     /// Runs the lineage chain's erase jobs over this database, whose newest root is the boundary root just written, from
     /// the start of every ledger: an earlier attempt still registered pending holds versions masked under an older
     /// mark. An issuer whose job fails is armed as a due item instead; the root is not published where neither lands.
-    async fn cover_boundary(&mut self) -> Result<()> {
+    async fn cover_boundary(&mut self, root: (u64, [u8; 32])) -> Result<()> {
         self.erasure_work().masked_under(&LedgerMark::empty());
-        let Err(error) = self.erasure_work().cover_unrooted().await else { return Ok(()) };
+        let Err(error) = self.erasure_work().cover_unrooted(root).await else { return Ok(()) };
         if self.flush_cut.unrooted.is_some() { return Err(error); }
         tracing::error!(code = %error.code, database = %self.options.database,
             "An erase job failed over a recovered boundary root; it is due again");

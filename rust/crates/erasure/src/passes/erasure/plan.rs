@@ -27,7 +27,7 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use super::{ErasureIncident, PrimarySuccessors, content::FileContent, data_key};
-use crate::ErasureStorage;
+use crate::{ErasureStorage, progress::EraseEvidence};
 use super::super::collection;
 
 /// One database the erase job may reach, with the newest root it can still read and its lineage chain nearest first.
@@ -43,6 +43,8 @@ pub(super) struct Member {
     pub(super) published: bool,
     /// Whether that root still owes erases its family resolved before it was born.
     pub(super) owing: bool,
+    /// The roots its register protects and has not published. A writer runs a job for such a root before it publishes it.
+    pub(super) pending: BTreeSet<(u64, [u8; 32])>,
     /// Every database whose erase reaches this one: the fold's ancestors, each preceded by the lost database ids whose
     /// declared successor it, or this database, is.
     pub(super) chain: Vec<Uuid>,
@@ -56,6 +58,31 @@ impl Member {
     /// The declared losses that its chain crosses. Its own predecessors through losses are among them.
     pub(super) async fn losses(&self, store: &UnitStore) -> Result<lineage::LossLinks> {
         lineage::links_of(store, self.database, &self.descent).await
+    }
+}
+
+/// What earlier passes of one erase finished, read before the pass opened anything.
+pub(super) struct PassCoverage {
+    covered: BTreeMap<Uuid, u64>,
+    evidence: EraseEvidence,
+}
+
+impl PassCoverage {
+    /// Nothing counts before an audit passed under the erase's committed mask.
+    pub(super) fn of(evidence: &EraseEvidence, audited_mask: bool) -> Self {
+        let mut kept = EraseEvidence { owed_roots: evidence.owed_roots.clone(), ..EraseEvidence::default() };
+        if audited_mask { kept.judged_roots.clone_from(&evidence.judged_roots); }
+        Self { covered: if audited_mask { evidence.covered.clone() } else { BTreeMap::new() }, evidence: kept }
+    }
+
+    /// Whether the pass has to rewrite and audit `member`: a root of it was published since, or is pending or owed and was
+    /// never judged. Without the second half a job that the writer runs for its pending root finds the older root covered
+    /// and ends well without a look at the new files.
+    pub(super) fn due(&self, member: &Member) -> bool {
+        let mut roots = member.pending.clone();
+        roots.extend(self.evidence.owed_of(member.database));
+        let judged = self.evidence.judged(member.database, &roots);
+        super::joins::pass_due(self.covered.get(&member.database).copied(), member.through.0, &judged)
     }
 }
 
@@ -619,7 +646,8 @@ impl<'a> ErasePlan<'a> {
         let chain = lineage::chain_of(store.as_ref(), database, descent.clone()).await?.split_off(1);
         let successors = PrimarySuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
-        Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, published, owing, chain, descent }))
+        let pending = collection::pending_roots(store, database).await?;
+        Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, published, owing, pending, chain, descent }))
     }
 
     /// Disposal releases the issuer's private catalog even while its Cold receipt remains.

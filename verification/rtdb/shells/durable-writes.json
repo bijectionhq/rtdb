@@ -269,7 +269,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "require": {
-        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?Checkpoint::boundary\\(hot, &sealed, digest, last_masking, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?if !self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), database, epoch\\.epoch\\.0, &root, checkpoint\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.cover_boundary\\(\\)\\.await\\?;"
+        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?Checkpoint::boundary\\(hot, &sealed, digest, last_masking, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?if !self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), database, epoch\\.epoch\\.0, &root, checkpoint\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.cover_boundary\\(registered\\)\\.await\\?;"
       }
     }
   ]

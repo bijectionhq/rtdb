@@ -88,12 +88,21 @@ pub enum EraseProgress {
     /// walked its roots with a clean audit once its history had resolved the erase, or it was born on such a root.
     /// `newest` is the position of its newest root at that walk, absent where it had published none. A fork of `db` that
     /// a pass did not walk is judged by this alone.
+    /// `knew` names the owed roots recorded before the walk. A root above one it did not know is not proven by position.
     Walked {
         db: [u8; 16],
         newest: Option<u64>,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         held: BTreeSet<(u64, [u8; 32])>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        knew: BTreeSet<(u64, [u8; 32])>,
     },
+    /// The root of `db` at `at` can name files written under masks that lack the erase, and no job judged them yet. Its
+    /// writer records it before it publishes the root with the job only armed. Until a [`Self::RootsJudged`] names the
+    /// root, every pass is due for `db` and the erase has no receipt.
+    RootOwed { db: [u8; 16], at: u64, root: [u8; 32] },
+    /// An audit passed over the files that these roots of `db` name, each pending or owed when its pass began.
+    RootsJudged { db: [u8; 16], roots: BTreeSet<(u64, [u8; 32])> },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
     AuditFailed { family_mask_digest: [u8; 32] },
@@ -155,8 +164,12 @@ pub struct EraseEvidence {
     pub retired_images: BTreeMap<([u8; 16], [u8; 32]), i64>,
     /// When each of those retirements was judged, by the upper bound of the witness that recorded its `lower`.
     pub retired_images_at: BTreeMap<([u8; 16], [u8; 32]), i64>,
-    /// What a pass proved of the roots each database had published and will publish.
-    pub walks: BTreeMap<Uuid, Walk>,
+    /// What each walk proved of the roots each database had published and will publish. Each stands alone.
+    pub walks: BTreeMap<Uuid, BTreeSet<Walk>>,
+    /// The roots each database published over files that can lack the erase's mask.
+    pub owed_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
+    /// The pending and owed roots of each database that an audit passed over.
+    pub judged_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
     /// Whether any audit of the erase failed, whatever a later one found.
     pub audit_failed: bool,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
@@ -164,18 +177,12 @@ pub struct EraseEvidence {
 }
 
 /// The roots of one database proved to hold nothing an erase covers ([`EraseProgress::Walked`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Walk {
     pub newest: Option<u64>,
     pub held: BTreeSet<(u64, [u8; 32])>,
-}
-
-impl Walk {
-    /// Joins two proofs about one database. Each stands alone, so the join proves what either does.
-    fn join(&mut self, other: Self) {
-        self.newest = self.newest.zip(other.newest).map(|(left, right)| left.min(right));
-        self.held.extend(other.held);
-    }
+    /// The owed roots recorded before the walk.
+    pub knew: BTreeSet<(u64, [u8; 32])>,
 }
 
 /// The entire set is published as one sealed value. A rebuild never extends an earlier attempt.
@@ -222,6 +229,26 @@ pub(crate) fn prioritize_review<T>(items: &mut [T], turn: u64) {
 }
 
 impl EraseEvidence {
+    /// The owed roots of `database`.
+    pub(crate) fn owed_of(&self, database: Uuid) -> BTreeSet<(u64, [u8; 32])> {
+        self.owed_roots.get(&database).cloned().unwrap_or_default()
+    }
+
+    /// Of each root of `roots`, whether an audit passed over the files that `database` reads through it.
+    pub(crate) fn judged(&self, database: Uuid, roots: &BTreeSet<(u64, [u8; 32])>) -> Vec<bool> {
+        let judged = self.judged_roots.get(&database);
+        roots.iter().map(|root| judged.is_some_and(|judged| judged.contains(root))).collect()
+    }
+
+    /// Whether a database published a root over files that can lack the erase's mask, which no audit passed over since. A
+    /// settled disposal ends its roots.
+    pub fn owes_a_root(&self) -> bool {
+        self.owed_roots.iter().any(|(database, roots)| {
+            !self.disposed.contains_key(database.as_bytes())
+                && !crate::passes::erasure::joins::all_judged(&self.judged(*database, roots))
+        })
+    }
+
     /// Whether `database`'s frames at or before the erase are destroyed: by recorded covered drops, or by its settled disposal.
     pub fn frames_destroyed(&self, database: Uuid) -> bool {
         self.destroyed_frames.contains_key(database.as_bytes()) || self.disposed.contains_key(database.as_bytes())
@@ -619,12 +646,14 @@ impl<'a> EraseProgressRecords<'a> {
                     out.retired_images.entry((db, keyrings)).and_modify(|old| *old = (*old).max(lower)).or_insert(lower);
                     out.retired_images_at.entry((db, keyrings)).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
                 }
-                EraseProgress::Walked { db, newest, held } => {
-                    let walk = Walk { newest, held };
-                    match out.walks.entry(Uuid::from_bytes(db)) {
-                        std::collections::btree_map::Entry::Vacant(entry) => { entry.insert(walk); }
-                        std::collections::btree_map::Entry::Occupied(mut entry) => entry.get_mut().join(walk),
-                    }
+                EraseProgress::Walked { db, newest, held, knew } => {
+                    out.walks.entry(Uuid::from_bytes(db)).or_default().insert(Walk { newest, held, knew });
+                }
+                EraseProgress::RootOwed { db, at, root } => {
+                    out.owed_roots.entry(Uuid::from_bytes(db)).or_default().insert((at, root));
+                }
+                EraseProgress::RootsJudged { db, roots } => {
+                    out.judged_roots.entry(Uuid::from_bytes(db)).or_default().extend(roots);
                 }
                 EraseProgress::AuditFailed { .. } => out.audit_failed = true,
             }
@@ -667,6 +696,8 @@ impl<'a> EraseProgressRecords<'a> {
                 | EraseProgress::FramesHeld { .. }
                 | EraseProgress::ImagesRetired { .. }
                 | EraseProgress::Walked { .. }
+                | EraseProgress::RootOwed { .. }
+                | EraseProgress::RootsJudged { .. }
                 | EraseProgress::AuditFailed { .. }
                 | EraseProgress::Disposed { .. } => {}
             }
@@ -1037,15 +1068,42 @@ mod tests {
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
         for (newest, held) in [(Some(9), (5, [5; 32])), (Some(7), (6, [6; 32]))] {
-            writer.write(issuer, 7, &EraseProgress::Walked { db: *issuer.as_bytes(), newest, held: BTreeSet::from([held]) }).await.unwrap();
+            writer.write(issuer, 7, &EraseProgress::Walked { db: *issuer.as_bytes(), newest, held: BTreeSet::from([held]), knew: BTreeSet::new() }).await.unwrap();
         }
-        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: Some(4), held: BTreeSet::new() }).await.unwrap();
-        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: None, held: BTreeSet::new() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: Some(4), held: BTreeSet::new(), knew: BTreeSet::new() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: None, held: BTreeSet::new(), knew: BTreeSet::new() }).await.unwrap();
         keys.publish().await.unwrap();
 
         let walks = EraseProgressRecords::new(units.as_ref(), "test").evidence(issuer, 7).await.unwrap().walks;
-        assert_eq!(walks[&issuer], Walk { newest: Some(7), held: BTreeSet::from([(5, [5; 32]), (6, [6; 32])]) });
-        assert_eq!(walks[&child], Walk::default(), "a database that had published nothing has no bound");
+        let walk = |newest, held: (u64, [u8; 32])| Walk { newest: Some(newest), held: BTreeSet::from([held]), knew: BTreeSet::new() };
+        assert_eq!(walks[&issuer], BTreeSet::from([walk(9, (5, [5; 32])), walk(7, (6, [6; 32]))]));
+        assert!(walks[&child].contains(&Walk::default()), "a database that had published nothing has no bound");
+    }
+
+    #[tokio::test]
+    async fn an_owed_root_holds_the_receipt_until_an_audit_names_it_or_its_database_is_gone() {
+        let (_raw, units) = sealed_store().await;
+        let (issuer, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let reader = EraseProgressRecords::new(units.as_ref(), "test");
+        let judged = |at| EraseProgress::RootsJudged { db: *issuer.as_bytes(), roots: BTreeSet::from([(at, [9; 32])]) };
+        writer.write(issuer, 7, &EraseProgress::Covered { db: *issuer.as_bytes(), through: 9 }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert!(!reader.evidence(issuer, 7).await.unwrap().owes_a_root());
+
+        writer.write(issuer, 7, &EraseProgress::RootOwed { db: *issuer.as_bytes(), at: 9, root: [9; 32] }).await.unwrap();
+        writer.write(issuer, 7, &judged(8)).await.unwrap();
+        keys.publish().await.unwrap();
+        assert!(reader.evidence(issuer, 7).await.unwrap().owes_a_root(), "coverage through its position does not judge a root");
+
+        writer.write(issuer, 7, &judged(9)).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::RootOwed { db: *child.as_bytes(), at: 3, root: [3; 32] }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert!(reader.evidence(issuer, 7).await.unwrap().owes_a_root(), "a root of another database");
+        writer.write(issuer, 7, &EraseProgress::Disposed { db: *child.as_bytes(), end: 5 }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert!(!reader.evidence(issuer, 7).await.unwrap().owes_a_root());
     }
 
     #[tokio::test]

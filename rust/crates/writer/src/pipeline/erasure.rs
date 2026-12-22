@@ -83,10 +83,14 @@ impl ErasureWork<'_> {
     /// the register until a later root's run ([`FlushWriter::append_root`](super::flush::FlushWriter)). The mark stays
     /// in place while the jobs run, so a run cut short covers nothing.
     ///
+    /// `root` is still pending here, and a run judges it as such. A root whose job is only armed is told to the erases it
+    /// owes first ([`WriterReclaim::owe_root`](crate::reclaim::WriterReclaim::owe_root)): once it is published nothing else
+    /// says that its files can hold their rows, and an erase could end before the armed job ran.
+    ///
     /// Sketch pages after a drop hold no erased value, so their jobs only have to pass once more, and a due item is enough:
     /// commits wait while a job runs here. Where one cannot be armed, neither the log shrinks nor the database parks until
     /// the jobs ran, so this writer runs them, as a successor does.
-    pub async fn cover_unrooted(&mut self) -> Result<()> {
+    pub async fn cover_unrooted(&mut self, root: (u64, [u8; 32])) -> Result<()> {
         if self.database.flush_cut.sketches_dropped {
             if !self.arm_chain().await? { self.masked_under(&rtdb_fold_core::erasure::LedgerMark::empty()); }
             self.database.flush_cut.sketches_dropped = false;
@@ -106,12 +110,24 @@ impl ErasureWork<'_> {
                 Ok::<_, Anomaly>(())
             }.await;
             if let Err(error) = ran {
-                armed &= self.database.erasure().arm_erasure(issuer).await;
+                let told = self.owe_root(issuer, root, mark.newest(*issuer.as_bytes())).await;
+                armed &= self.database.erasure().arm_erasure(issuer).await && told;
                 failed.get_or_insert(error);
             }
         }
         if armed { self.database.flush_cut.unrooted = None; }
         failed.map_or(Ok(()), Err)
+    }
+
+    /// Tells the erases of `issuer` past `masked` that `root` owes them a job, and answers whether each one is told.
+    async fn owe_root(&self, issuer: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> bool {
+        let database = self.database.options.database;
+        let told = self.database.options.reclaim.owe_root(issuer, database, root, masked).await;
+        if let Err(error) = &told {
+            tracing::warn!(%database, %issuer, code = %error.code,
+                "A root could not be recorded as owing an erase job, so it stays unpublished until the job ran for it");
+        }
+        told.is_ok()
     }
 
     /// Arms each erase job of the lineage chain, and answers whether every one is armed.

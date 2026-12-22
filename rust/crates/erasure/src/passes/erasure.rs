@@ -20,7 +20,7 @@ pub(crate) mod census_names;
 pub(crate) mod frames;
 pub(crate) mod holders;
 pub(crate) mod images;
-mod joins;
+pub(crate) mod joins;
 pub(crate) mod patch;
 pub(crate) mod plan;
 mod retained;
@@ -1071,15 +1071,15 @@ impl Collector {
             let mut prior = progress.evidence(issuer, position).await?;
             let family_mask_digest = erase_ledger::family_mask_digest(issuer, closed_units, &subjects);
             let audited_mask = prior.audited_masks.contains(&family_mask_digest);
-            let covered = if audited_mask { prior.covered.clone() } else { BTreeMap::new() };
+            let covered = plan::PassCoverage::of(&prior, audited_mask);
             let clean = std::mem::take(&mut prior.audited);
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units };
             let facts = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
             // A fork that joined between two passes is judged before this one walks it, so its own forks need no walk.
+            let joins = walks::Joins::unwalked(self.storage.store().as_ref(), &scope, &prior).await?;
             let mut walks = std::mem::take(&mut prior.walks);
-            let joins = walks::Joins::unwalked(self.storage.store().as_ref(), &scope, &walks).await?;
             self.record_joins(&facts, &erased, &joins, &mut walks).await?;
             let pass = rtdb_effects::entropy::random_uuid_bytes();
             let intent = swap::PunctureIntent { pass, marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
@@ -1087,6 +1087,8 @@ impl Collector {
             // A prior family claim keeps its members in scope through exact disposal, even if their roots have disappeared.
             let mut earlier = prior.claimed_members();
             earlier.extend(entry.scope.iter().copied().filter(|db| db != issuer.as_bytes()));
+            // So does one that owes a root: if it is gone, its disposal pays the debt.
+            earlier.extend(prior.owed_roots.keys().filter(|db| **db != issuer).map(|db| db.into_bytes()));
             // Loss predecessors without images owe their separate log review, not a fictional rewrite.
             earlier.extend(scope.iter().filter(|db| !family.contains(*db)).map(|db| db.into_bytes()));
             let has_claim = !earlier.is_empty() || members.iter().any(|member| member.database != issuer);
@@ -1202,7 +1204,10 @@ impl Collector {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASURE_INCIDENT.name);
             } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 // Proved for every later root of each database, so it is kept even where this pass settles nothing.
-                self.record_walks(&facts, &erased, &members, &outcome.reached, &mut walks).await?;
+                self.record_judged(&facts, &erased, &members, &outcome.reached, &prior).await?;
+                self.record_walks(&facts, &erased, &members, &outcome.reached, &prior, &mut walks).await?;
+                // The last read of the scope judges births by these records.
+                marks.publish().await?;
                 if let Some(retired) = self.settled_family_disposals(&window_retired).await? {
                     if let Some(closed) = self.close_scope(&facts, &scope, &members, &source_cuts, &erased, &mut walks).await? {
                         // The purge receipt dates each settled surface from this record.

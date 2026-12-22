@@ -45,6 +45,23 @@ fn a_collected_walk_proves_clean_births(
     }
 }
 
+/// A pass that is not due leaves no root of the database unjudged, and its newest published root is covered.
+fn a_pass_that_is_not_due_judged_every_root(covered: Option<u64>, through: u64, judged: &[bool], Ghost(i): Ghost<int>)
+    requires 0 <= i < judged@.len(),
+{
+    if !production::pass_due(covered, through, judged) {
+        assert(judged@[i]);
+        assert(covered matches Some(covered) && covered >= through);
+    }
+}
+
+/// `first` is the owed root whose files a later root at `at` still names (`RTDB.Erase.PendingRoot`, field `told`).
+fn a_walk_that_tells_knew_the_first_owed_root(owed: &[production::OwedRoot], at: u64, Ghost(first): Ghost<int>)
+    requires 0 <= first < owed@.len(), owed@[first].at <= at,
+{
+    if production::tells_later(owed, at) { assert(owed@[first].known); }
+}
+
 fn an_unwalked_owner_proves_nothing(newest: Option<u64>, held: bool, at: u64) {
     let accepted = production::starts_clean(false, newest, held, at);
     assert(!accepted);

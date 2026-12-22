@@ -5615,6 +5615,10 @@ impl crate::reclaim::WriterReclaim for RefusedJobs {
         Err(Anomaly::from_code(crate::errors::PARKING, "the erase jobs are unavailable"))
     }
 
+    async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()> {
+        self.0.owe_root(issuer, database, root, masked).await
+    }
+
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { self.0.erasure_behind(database) }
 
     async fn dispose_ended(
@@ -5673,11 +5677,12 @@ async fn a_root_whose_erase_jobs_neither_ran_nor_were_armed_is_not_registered_as
 
 /// F02-1: a writer publishes a flush's files, an erase's job runs, and the writer dies before any root names the files.
 /// The job passed them over, so the successor owes it to its first root: while no job can run that root stays withheld,
-/// and once one does no file opens on the erased row. The control dies after its root named the same files: the job
-/// reached them, and the successor's root owes nothing.
+/// and once one does no file opens on the erased row. Where a job can be armed the root is published, and the erase owes
+/// it until the armed job judged its files. The control dies after its root named the same files: the job reached them,
+/// and the successor's root owes nothing.
 #[tokio::test]
 async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_and_never_rooted() {
-    for rooted in [false, true] {
+    for (rooted, armable) in [(false, false), (false, true), (true, false)] {
         let cell = Cell::new();
         let log = Mem::new();
         let (handle, cold) = born(&cell, &log).await;
@@ -5712,12 +5717,21 @@ async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_an
         let mut second = writer_database(&cell).await;
         let jobs = Arc::clone(&second.options.reclaim);
         second.options.reclaim = Arc::new(RefusedJobs(Arc::clone(&jobs)));
-        second.options.due_reporter = None;
+        second.options.due_reporter = if armable { Some(Arc::new(super::DueItems::default())) } else { None };
         second.seat_lifecycle().open_writer(won).await.unwrap();
         second.flush_writer().flush().await.unwrap();
-        assert_eq!(second.withheld_root().is_none(), rooted, "a root over files a job may have missed is not published");
+        assert_eq!(second.withheld_root().is_none(), rooted || armable, "a root over files a job may have missed is not published");
+        let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+        let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), "test");
+        assert_eq!(progress.evidence(DATABASE, position).await.unwrap().owes_a_root(), armable, "an armed job is owed by name");
 
         second.options.reclaim = jobs;
+        if armable {
+            // What the due item runs. An earlier pass covered the erase through the root before this one.
+            let time = second.keeper_time_source().unwrap();
+            second.options.reclaim.run_erasures(&time, DATABASE).await.unwrap();
+            assert!(!progress.evidence(DATABASE, position).await.unwrap().owes_a_root(), "its audit judged the root");
+        }
         second.erasure_work().reclaim_keys().await.unwrap();
         assert!(second.withheld_root().is_none());
         assert_eq!(still_holding_subject(&cell, &holding).await, Vec::<String>::new());

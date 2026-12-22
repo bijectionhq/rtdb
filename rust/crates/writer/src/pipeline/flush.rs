@@ -1553,7 +1553,7 @@ impl FlushWriter<'_> {
         if !self.root_erasure_current(planned).await? { return Ok(None); }
         let root = (stored.named().through.0, stored.named().root);
         let Some(root_published) = self.database.writes().append_root_record(writer_epoch, stored).await? else { return Ok(None) };
-        if let Err(error) = self.database.erasure_work().cover_unrooted().await {
+        if let Err(error) = self.database.erasure_work().cover_unrooted(root).await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
         }

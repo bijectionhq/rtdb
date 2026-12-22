@@ -73,6 +73,35 @@ pub(crate) async fn lost_databases(store: &UnitStore, issuer: Uuid, members: imp
     Ok(rtdb_lineage::lineage::recorded_links(store, seeds).await?.into_iter().map(|(lost, _)| lost).collect())
 }
 
+impl ErasureStorage {
+    /// Writes progress facts about erases of `issuer`, each with its position, under the issuer's publication keyring.
+    pub(super) async fn record_progress(&self, issuer: Uuid, facts: &[(u64, EraseProgress)]) -> Result<()> {
+        if facts.is_empty() { return Ok(()); }
+        let plan = ErasePlan::over(self);
+        let lineage = match plan.member(issuer).await? {
+            Some(own) => self.open_head(&own.catalog)?.map(|meta| meta.lineage_id()),
+            None => None,
+        };
+        let lineage = match lineage {
+            Some(lineage) => lineage,
+            None => {
+                // A dropped issuer whose own roots have already been swept keeps its lineage secret until Gone.
+                let founder = rtdb_lineage::lineage_secrets::lineage_of(self.store().as_ref(), issuer).await
+                    .map_err(|_| Anomaly::from_code(crate::errors::ERASE_PROGRESS,
+                        "The issuer has no root or lineage to record a member's destruction under"))?;
+                rtdb_keys::names::LineageId(*founder.as_bytes())
+            }
+        };
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.units().keys()), lineage));
+        let marking = self.units().sealing(Arc::clone(&marks),
+            rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.store()), issuer, 0));
+        let records = EraseProgressRecords::new(marking.as_ref(), self.domain_name());
+        for (position, fact) in facts { records.write(issuer, *position, fact).await?; }
+        marks.publish().await?;
+        Ok(())
+    }
+}
+
 impl Collector {
     /// Whether a region that the issuer's family was imported from still holds what the erase at `position` covers. A
     /// receipt waits for that alone once this storage domain owes nothing, so somebody has to look near the deadline. The
@@ -270,28 +299,7 @@ impl Collector {
 
     /// Writes one progress fact about the erase at `position` under the issuer's publication keyring.
     pub(super) async fn record(&self, issuer: Uuid, position: u64, fact: &EraseProgress) -> Result<()> {
-        let plan = ErasePlan::over(&self.storage);
-        let lineage = match plan.member(issuer).await? {
-            Some(own) => self.storage.open_head(&own.catalog)?.map(|meta| meta.lineage_id()),
-            None => None,
-        };
-        let lineage = match lineage {
-            Some(lineage) => lineage,
-            None => {
-                // A dropped issuer whose own roots have already been swept keeps its lineage secret until Gone.
-                let founder = rtdb_lineage::lineage_secrets::lineage_of(self.storage.store().as_ref(), issuer).await
-                    .map_err(|_| Anomaly::from_code(crate::errors::ERASE_PROGRESS,
-                        "The issuer has no root or lineage to record a member's destruction under"))?;
-                rtdb_keys::names::LineageId(*founder.as_bytes())
-            }
-        };
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
-        let marking = self.storage.units().sealing(Arc::clone(&marks),
-            rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, 0));
-        EraseProgressRecords::new(marking.as_ref(), self.storage.domain_name())
-            .write(issuer, position, fact).await?;
-        marks.publish().await?;
-        Ok(())
+        self.storage.record_progress(issuer, &[(position, fact.clone())]).await
     }
 
     /// Raises the incident of frames still held within the deadline margin, and answers the error the review fails with.

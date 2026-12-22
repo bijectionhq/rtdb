@@ -376,8 +376,22 @@ Every path that writes rows into files of its own follows one rule, because no e
 
 The mark a writer's published files were masked under is kept in memory until a root names them, so it is lost when the writer stops first.
 A job that ran in between passed those files over.
-A later run of the job would reach them once a root names them, but nothing guarantees that run in time.
 The next writer sees such a publication when it replays the log, and runs every erase of the chain over the root that names it.
+
+The position of a root and the history it reflects say nothing about the masks its files were written under, so three questions ask one fact, whether an audit judged that root:
+
+| Who asks | Where | What it does with a root that is pending or owed and not judged |
+| --- | --- | --- |
+| The erase pass | `PassCoverage::due`, verified `joins::pass_due` | Rewrites and audits the database again, although it covered its newest published root |
+| The purge receipt | `EraseEvidence::owes_a_root` and `images_through` | Waits. A receipt is final, so a later audit could not take it back |
+| A fork that joined the scope | `walks::Joins`, verified `joins::tells_later` | Does not take a birth root at or above it as clean by its position |
+
+A root is pending in the register from before its append until its `RootCovered`.
+The writer runs the jobs in between, so they judge it. Where it can only arm a job, it first records the root in the erase's progress (`EraseProgress::RootOwed`), and only then may the root be covered.
+If that record cannot be written, the root stays withheld as it does when no job can be armed: the log is not trimmed and the database does not park until a job ran.
+A pass that passed its audit names the roots it judged (`RootsJudged`), and the settled disposal of the database ends its debt.
+An erase that already has its receipt is not told, because that receipt found every upload that could lack its mask settled.
+The law is `RTDB.Erase.PendingRoot`, with a control for each question and for each way in which the files arrive.
 A publication the opened root already holds owes nothing, so most failovers run no job for this.
 
 The writerless boundary root does not wait for a family erase to be resolved, because it has no writer to resolve it.

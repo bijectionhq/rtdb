@@ -1,92 +1,92 @@
 {
   "checks": [
-    {
-      "paths": ["rust/crates/lineage/src/lineage_secrets.rs"],
-      "require": {
-        "first family commission precedes the birth and descendants reopen it": "(?s)fn write_family[(].*?recovery_record[(]birth[.]founder[(][)][)][?][.]write[(]store, recovery_binding[(]store[)][?][)][.]await[?];.*?require_family_medium[(]store, birth[.]founder[(][)][)][.]await[?];.*?record[(]database[)][?][.]write"
-      }
-    },
-    {
-      "paths": ["rust/crates/writer/src/pipeline/erasure.rs"],
-      "require": {
-        "seal the historical closure under the commissioned medium": "(?s)fn write_ledger_entry[(].*?require_recovery_bucket[(]publication[.]store[.]as_ref[(][)], database[)][.]await[?];.*?let Some[(]scope[)] = ledger[.]scope_to_seal[(]position[)][.]await[?] else [{]\\s*let rows = [^;]*;\\s*return ledger[.]put_lost_pages_back[(]publication[.]store[.]as_ref[(][)], position, rows[)][.]await;\\s*[}];.*?ledger[.]write_with_kept_totals"
-      }
-    },
-    {
-      "paths": ["rust/crates/erase-ledger/src/erase_ledger.rs"],
-      "require": {
-        "the exact winner skips only proposal discovery": "(?s)fn scope_to_seal[(].*?if written_entry[(]&self[.]store, &self[.]domain, self[.]database, position[)][.]await[?][.]is_some[(][)]\\s*[|][|] self[.]store[.]restore_from_recovery[(]&entry_key[(]&self[.]domain, self[.]database, position[)][?][)][.]await[?]\\s*[{]\\s*return Ok[(]None[)];\\s*[}]\\s*let descendants = rtdb_lineage::lineage::descendants[(]&self[.]store, self[.]database[)][.]await[?];.*?std::iter::once[(]self[.]database[)][.]chain[(]descendants[)][.]collect",
-        "unit descendants need more than a watermark": "(?s)fn discharged_by[(].*?self[.]scope[.]iter[(][)][.]all.*?settlement[.]members[.]get.*?CoveredThrough.*?!family [|][|] [*]db == issuer",
-        "the create-only entry freezes the sealing mount": "recovery_bucket: sealing[.]recovery_bucket[(][)][.]map[(]str::to_owned[)]",
-        "a positive sweep still requires its sibling after base loss": "(?s)fn puncture_logged[(].*?ObjectRead::Fresh.*?&& swept == 0.*?present[(]store, ObjectKey::new[(]format![(].*?database[.]simple"
-      }
-    },
-    {
-      "paths": ["rust/crates/erase-ledger/src/purge_archive.rs"],
-      "require": {
-        "the archive must preserve the standing erase time and ordinals": "(?s)fn covers[(].*?crate::operations::same[(]self[.]erased[.]system_time, &self[.]erase_ordinals, entry[.]t_e, &entry[.]erase_ordinals[)]\\s*&& self[.]erase_by == entry[.]erase_by",
-        "entry scope must have discharges and required history": "(?s)fn covers[(].*?self[.]recovery_bucket == entry[.]recovery_bucket.*?entry[.]discharged_by",
-        "archive reopening checks both optional line and exact mount": "(?s)self[.]recovery_bucket[.]is_some[(][)] != self[.]evidence[.]surfaces.*?StoreSurface::Replica.*?if self[.]recovery_bucket != receipt[.]recovery_bucket",
-        "archive expansion preserves overlap for validation": "(?s)fn reopen[(].*?evidence[.]databases[.]is_sorted[(][)].*?settlement[.]members[.]contains_key[(]&database[)].*?reviews[.]resize.*?settlement[.]members[.]keys[(][)][.]rev[(][)].*?reviews\\[extras - 1\\] > member.*?reviews\\[end\\] = member;.*?reviews[.]copy_within.*?reviews\\[0\\] = database;.*?self[.]check[(]&receipt, issuer, position[)]",
-        "publication validates the prepared winner before CAS": "(?s)Receipt::Prepared[(]receipt[)] => .*?self[.]check_live[(]&receipt, issuer, position, entry[)][?];.*?if cas[(]"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erasure/src/receipt.rs"
-      ],
-      "require": {
-        "a receipt is attributed the erase's own position and each later one whose erase closes every unit it closes (SHARD-v2 R53)": "let attributed: Vec<\\(u64, &EraseEvidence\\)> = positions\\.range\\(erase\\.\\.\\)\\s*\\.filter\\(\\|\\(at, later\\)\\| \\*\\*at == erase \\|\\| \\(!own\\.units\\.is_empty\\(\\) && own\\.units\\.is_subset\\(later\\.units\\)\\)\\)",
-        "a disposal must contribute the source position before regional settlement": "let\\s+disposed\\s+=\\s+\\|database:\\s+&\\[u8;\\s+16\\]\\|\\s+attributed\\.iter\\(\\)\\.find_map\\(\\|\\(at,\\s+evidence\\)\\|\\s+\\{\\s+evidence\\.disposed\\.get\\(database\\)\\.map\\(\\|&end\\|\\s+Discharge::Disposed\\s+\\{\\s+at:\\s+\\*at,\\s+end\\s+\\}\\)\\s+\\}\\);[\\s\\S]*?receipt\\.positions\\.insert\\(discharge\\.at\\(\\)\\);[\\s\\S]*?window::shredded\\(&keys\\)",
-        "every retired database of the window is discharged only by its recorded disposal (SHARD-v2 R53)": "let\\s+databases:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+bool\\)>\\s+=\\s+retired\\.iter\\(\\)\\.map\\(\\|database\\|\\s+\\(\\*database,\\s+true\\)\\)[\\s\\S]*?let\\s+members:\\s+Vec<Member>\\s+=\\s+databases\\.iter\\(\\)\\.map\\(\\|\\(database,\\s+retired\\)\\|\\s+Member\\s+\\{\\s+retired:\\s+\\*retired,\\s+claimed:\\s+claimed\\(database\\)\\.is_some\\(\\),\\s+disposed:\\s+disposed\\(database\\)\\.is_some\\(\\),\\s+staged:\\s+staged\\(database\\),\\s+\\}\\)\\.collect\\(\\);[\\s\\S]*?let\\s+ways\\s+=\\s+window::discharge\\(&members\\)[\\s\\S]*?Way::Disposed\\s+=>\\s+disposed\\(database\\)",
-        "every holding or clear database of the window is discharged by a completed attributed claim naming it, or by its disposal (SHARD-v2 R53)": "let\\s+claimed\\s+=\\s+\\|database:\\s+&\\[u8;\\s+16\\]\\|\\s+attributed\\.iter\\(\\)\\.find_map\\(\\|\\(at,\\s+evidence\\)\\|\\s+completed_claim\\(\\*at,\\s+evidence,\\s+database\\)\\);[\\s\\S]*?\\.chain\\(named\\.iter\\(\\)\\.map\\(\\|database\\|\\s+\\(\\*database,\\s+false\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?let\\s+members:\\s+Vec<Member>\\s+=\\s+databases\\.iter\\(\\)\\.map\\(\\|\\(database,\\s+retired\\)\\|\\s+Member\\s+\\{\\s+retired:\\s+\\*retired,\\s+claimed:\\s+claimed\\(database\\)\\.is_some\\(\\),\\s+disposed:\\s+disposed\\(database\\)\\.is_some\\(\\),\\s+staged:\\s+staged\\(database\\),\\s+\\}\\)\\.collect\\(\\);[\\s\\S]*?let\\s+ways\\s+=\\s+window::discharge\\(&members\\)[\\s\\S]*?Way::Claimed\\s+=>\\s+claimed\\(database\\)[\\s\\S]*?let\\s+completed\\s+=\\s+\\|pass:\\s+&&\\[u8;\\s+16\\]\\|\\s+evidence\\.swept_by_pass\\.get\\(\\*pass\\)\\.is_some_and\\(\\|work\\|\\s+!work\\.lost\\)[\\s\\S]*?let\\s+rewritten\\s+=\\s+evidence\\.rewrite_claims\\.iter\\(\\)\\.filter\\(\\|\\(pass,\\s+_\\)\\|\\s+completed\\(pass\\)\\)[\\s\\S]*?evidence\\.rewrite_clear\\.iter\\(\\)\\.filter\\(\\|\\(pass,\\s+_\\)\\|\\s+completed\\(pass\\)\\)",
-        "the window is every database a claim at the erase names, a retired one being retired (SHARD-v2 R53)": "let named: BTreeSet<\\[u8; 16\\]> = window\\.rewrite_claims\\.values\\(\\)\\.chain\\(window\\.rewrite_clear\\.values\\(\\)\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|database\\| !retired\\.contains\\(\\*database\\)\\)\\.copied\\(\\)\\.collect\\(\\);",
-        "the keys of the erase and of every position whose rewrite discharged it are shredded in both regions (SHARD-v2 R53)": "receipt\\.positions\\.insert\\(discharge\\.at\\(\\)\\);[\\s\\S]*?let\\s+keys:\\s+Vec<\\(u64,\\s+bool\\)>\\s+=\\s+receipt\\.positions\\.iter\\(\\)\\.map\\(\\|at\\|\\s+\\(\\*at,\\s+positions\\[at\\]\\.evidence\\.recovery_settled\\(\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?window::shredded\\(&keys\\)\\.map_err\\(\\|position\\|\\s+Owed::Shredding\\s+\\{\\s+position\\s+\\}\\)\\?;",
-        "a rewrite is attributed once per covered erase (SHARD-v2 R53)": "receipt\\.passes\\s+=\\s+window\\.swept_by_pass\\.keys\\(\\)\\.map\\(\\|pass\\|\\s+\\(erase,\\s+\\*pass\\)\\)\\.collect\\(\\);[\\s\\S]*?if\\s+let\\s+Discharge::Rewritten\\s+\\{\\s+at,\\s+pass\\s+\\}\\s+\\|\\s+Discharge::Clear\\s+\\{\\s+at,\\s+pass\\s+\\}\\s+=\\s+discharge\\s+\\{\\s+receipt\\.passes\\.insert\\(\\(at,\\s+pass\\)\\);[\\s\\S]*?receipt\\.work\\s+=\\s+receipt\\.passes\\.iter\\(\\)\\s+\\.filter_map\\(\\|\\(at,\\s+pass\\)\\|\\s+positions\\[at\\]\\.evidence\\.swept_by_pass\\.get\\(pass\\)\\.copied\\(\\)\\)\\s+\\.fold\\(RewriteWork::default\\(\\),\\s+RewriteWork::add\\);",
-        "a claim that found a database's staging holding the erase's units never discharges it (SHARD-v2 R53, R37)": "let completed = \\|pass: &&\\[u8; 16\\]\\| evidence\\.swept_by_pass\\.get\\(\\*pass\\)\\.is_some_and\\(\\|work\\| !work\\.lost\\)\\s*&& evidence\\.rewrite_staged\\.get\\(\\*pass\\)\\.is_none_or\\(\\|staged\\| !staged\\.contains\\(database\\)\\);",
-        "an unsettled staging claim holds the family receipt (SHARD-v2 R53, R37)": "let\\s+staged\\s+=\\s+\\|database:\\s+&\\[u8;\\s+16\\]\\|\\s+attributed\\.iter\\(\\)\\s+\\.any\\(\\|\\(_,\\s+evidence\\)\\|\\s+evidence\\.rewrite_staged\\.values\\(\\)\\.any\\(\\|staged\\|\\s+staged\\.contains\\(database\\)\\)\\);[\\s\\S]*?let\\s+members:\\s+Vec<Member>\\s+=\\s+databases\\.iter\\(\\)\\.map\\(\\|\\(database,\\s+retired\\)\\|\\s+Member\\s+\\{\\s+retired:\\s+\\*retired,\\s+claimed:\\s+claimed\\(database\\)\\.is_some\\(\\),\\s+disposed:\\s+disposed\\(database\\)\\.is_some\\(\\),\\s+staged:\\s+staged\\(database\\),\\s+\\}\\)\\.collect\\(\\);[\\s\\S]*?Debt::StagingHeld\\s+=>\\s+Owed::StagingHeld\\s+\\{\\s+database\\s+\\},"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erasure/src/settlement.rs"
-      ],
-      "require": {
-        "an originating erase by unit settles only through its family window's receipt (SHARD-v2 R53)": "pub async fn purge_landed\\([\\s\\S]*?match self\\.state\\(erased, &committed, None, \\|_\\| 0\\)\\.await[\\s\\S]*?Ok\\(state\\) => Ok\\(matches!\\(state, ErasureState::Purged[\\s\\S]*?match\\s+self\\.settlement\\(position,\\s*entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,[\\s\\S]*?let receipt = if !units\\.is_empty\\(\\) && entry\\.resolves\\.is_empty\\(\\) \\{\\s*match self\\.family_receipt\\(position, entry, &evidence\\)\\.await\\? \\{\\s*Ok\\(receipt\\) => Some\\(receipt\\),\\s*Err\\(Owed::StagingHeld \\{ \\.\\. \\}\\) => return Ok\\(Settlement::StagingHeld\\),\\s*Err\\(Owed::Unread \\| Owed::Rewrite \\{ \\.\\. \\} \\| Owed::Disposal \\{ \\.\\. \\} \\| Owed::Shredding \\{ \\.\\. \\}\\) => return Ok\\(Settlement::Pending\\),\\s*\\}",
-        "the receipt reads every later committed position that closes the erase's units, with its progress records (SHARD-v2 R53)": "for later in listed\\.into_iter\\(\\)\\.filter\\(\\|later\\| \\*later > position\\) \\{[\\s\\S]*?if !units\\.is_subset\\(&closes\\) \\{ continue; \\}\\s*let progress = EraseProgressRecords::new\\(self\\.store, self\\.domain\\)\\.evidence\\(self\\.issuer, later\\)\\.await\\?;\\s*read\\.insert\\(later, \\(closes, progress, committed[.]entry[.]recovery_bucket[.]as_deref[(][)] == self[.]store[.]recovery_bucket[(][)]\\)\\);[\\s\\S]*?match settle\\(position, &positions\\)[\\s\\S]*?positions\\[&discharge\\.at\\(\\)\\]\\.evidence\\.covered\\.contains_key[\\s\\S]*?read\\.remove\\(&at\\)",
-        "an unsettled staging claim holds the receipt and is refused distinctly (SHARD-v2 R53, R37)": "Settlement::StagingHeld => return Err\\(Anomaly::from_code\\(crate::errors::ERASE_STAGING_HELD,[\\s\\S]*?Err\\(Owed::StagingHeld \\{ \\.\\. \\}\\) => return Ok\\(Settlement::StagingHeld\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erasure/src/receipt.rs",
-        "rust/crates/erasure/src/settlement.rs",
-        "rust/crates/database/src/adapter.rs"
-      ],
-      "forbid": {
-        "a receipt never reads a wake or a peer reply (SHARD-v2 R53)": "\\b(?:DueMarker|DueKind|DuePurpose|ResolveFamily|resolve_family\\w*|family_resolutions|PoolWork|peer::|Answer::)\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/**/*.rs",
-        "rust/crates/cell-records/src/**/*.rs",
-        "rust/crates/cell-membership/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs",
-        "rust/crates/writer/src/**/*.rs"
-      ],
-      "forbid": {
-        "the family wake due, its DueKind and its reserved decode shims are deleted outright (a hard cutover, no reader of pre-cutover state), and the peer ResolveFamily: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)": "\\b(?:arm_family_resolution|resolve_family_member|resolve_family_in_pool|resolve_family_here|DuePurpose::ResolveFamily|DueKey::ResolveFamily|Request::ResolveFamily)\\b|\\bfamily_resolution\\(|\\bResolveFamily \\{ member:|\\bResolveFamily\\b|\\bRetiredPurpose\\b|\\blive_entries\\b|\\bReportedPurpose\\b|\\bfamily_erase_position\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-api/src/evidence/purge.rs"
-      ],
-      "require": {
-        "the signed receipt binds every durable settlement position (SHARD-v2 R53)": "if let Some\\(settlement\\) = &receipt\\.durable_settlement \\{\\s*hash\\.update\\(b\"durable-settlement\\\\0\"\\);\\s*hash\\.update\\(\\(settlement\\.members\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for member in &settlement\\.members \\{\\s*put_bytes\\(&mut hash, &member\\.database_id\\);\\s*hash\\.update\\(member\\.erase_position\\.to_be_bytes\\(\\)\\);\\s*match &member\\.discharge \\{\\s*None => hash\\.update\\(\\[0\\]\\),\\s*Some\\(Discharge::RewrittenAt\\(at\\)\\) => \\{\\s*hash\\.update\\(\\[3\\]\\);\\s*hash\\.update\\(at\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::ClearAt\\(at\\)\\) => \\{\\s*hash\\.update\\(\\[4\\]\\);\\s*hash\\.update\\(at\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::Disposed\\(disposal\\)\\) => \\{\\s*hash\\.update\\(\\[5\\]\\);\\s*hash\\.update\\(disposal\\.at\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(disposal\\.end\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::CoveredThrough\\(through\\)\\) => \\{\\s*hash\\.update\\(\\[6\\]\\);\\s*hash\\.update\\(through\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*\\}\\s*hash\\.update\\(\\(settlement\\.key_shredded_positions\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for position in &settlement\\.key_shredded_positions \\{\\s*hash\\.update\\(position\\.to_be_bytes\\(\\)\\);"
-      }
-    },
+  {
+    "paths": ["rust/crates/lineage/src/lineage_secrets.rs"],
+    "require": {
+      "first family commission precedes the birth and descendants reopen it": "(?s)fn write_family[(].*?recovery_record[(]birth[.]founder[(][)][)][?][.]write[(]store, recovery_binding[(]store[)][?][)][.]await[?];.*?require_family_medium[(]store, birth[.]founder[(][)][)][.]await[?];.*?record[(]database[)][?][.]write"
+    }
+  },
+  {
+    "paths": ["rust/crates/writer/src/pipeline/erasure.rs"],
+    "require": {
+      "seal the historical closure under the commissioned medium": "(?s)fn write_ledger_entry[(].*?require_recovery_bucket[(]publication[.]store[.]as_ref[(][)], database[)][.]await[?];.*?let Some[(]scope[)] = ledger[.]scope_to_seal[(]position[)][.]await[?] else [{]\\s*let rows = [^;]*;\\s*return ledger[.]put_lost_pages_back[(]publication[.]store[.]as_ref[(][)], position, rows[)][.]await;\\s*[}];.*?ledger[.]write_with_kept_totals"
+    }
+  },
+  {
+    "paths": ["rust/crates/erase-ledger/src/erase_ledger.rs"],
+    "require": {
+      "the exact winner skips only proposal discovery": "(?s)fn scope_to_seal[(].*?if written_entry[(]&self[.]store, &self[.]domain, self[.]database, position[)][.]await[?][.]is_some[(][)]\\s*[|][|] self[.]store[.]restore_from_recovery[(]&entry_key[(]&self[.]domain, self[.]database, position[)][?][)][.]await[?]\\s*[{]\\s*return Ok[(]None[)];\\s*[}]\\s*let descendants = rtdb_lineage::lineage::descendants[(]&self[.]store, self[.]database[)][.]await[?];.*?std::iter::once[(]self[.]database[)][.]chain[(]descendants[)][.]collect",
+      "unit descendants need more than a watermark": "(?s)fn discharged_by[(].*?self[.]scope[.]iter[(][)][.]all.*?settlement[.]members[.]get.*?CoveredThrough.*?!family [|][|] [*]db == issuer",
+      "the create-only entry freezes the sealing mount": "recovery_bucket: sealing[.]recovery_bucket[(][)][.]map[(]str::to_owned[)]",
+      "a positive sweep still requires its sibling after base loss": "(?s)fn puncture_logged[(].*?ObjectRead::Fresh.*?&& swept == 0.*?present[(]store, ObjectKey::new[(]format![(].*?database[.]simple"
+    }
+  },
+  {
+    "paths": ["rust/crates/erase-ledger/src/purge_archive.rs"],
+    "require": {
+      "the archive must preserve the standing erase time and ordinals": "(?s)fn covers[(].*?crate::operations::same[(]self[.]erased[.]system_time, &self[.]erase_ordinals, entry[.]t_e, &entry[.]erase_ordinals[)]\\s*&& self[.]erase_by == entry[.]erase_by",
+      "entry scope must have discharges and required history": "(?s)fn covers[(].*?self[.]recovery_bucket == entry[.]recovery_bucket.*?entry[.]discharged_by",
+      "archive reopening checks both optional line and exact mount": "(?s)self[.]recovery_bucket[.]is_some[(][)] != self[.]evidence[.]surfaces.*?StoreSurface::Replica.*?if self[.]recovery_bucket != receipt[.]recovery_bucket",
+      "archive expansion preserves overlap for validation": "(?s)fn reopen[(].*?evidence[.]databases[.]is_sorted[(][)].*?settlement[.]members[.]contains_key[(]&database[)].*?reviews[.]resize.*?settlement[.]members[.]keys[(][)][.]rev[(][)].*?reviews\\[extras - 1\\] > member.*?reviews\\[end\\] = member;.*?reviews[.]copy_within.*?reviews\\[0\\] = database;.*?self[.]check[(]&receipt, issuer, position[)]",
+      "publication validates the prepared winner before CAS": "(?s)Receipt::Prepared[(]receipt[)] => .*?self[.]check_live[(]&receipt, issuer, position, entry[)][?];.*?if cas[(]"
+    }
+  },
+  {
+    "paths": [
+      "rust/crates/erasure/src/receipt.rs"
+    ],
+    "require": {
+      "a receipt is attributed the erase's own position and each later one whose erase closes every unit it closes (SHARD-v2 R53)": "let attributed: Vec<\\(u64, &EraseEvidence\\)> = positions\\.range\\(erase\\.\\.\\)\\s*\\.filter\\(\\|\\(at, later\\)\\| \\*\\*at == erase \\|\\| \\(!own\\.units\\.is_empty\\(\\) && own\\.units\\.is_subset\\(later\\.units\\)\\)\\)",
+      "a disposal must contribute the source position before regional settlement": "let\\s+disposed\\s+=\\s+\\|database:\\s+&\\[u8;\\s+16\\]\\|\\s+attributed\\.iter\\(\\)\\.find_map\\(\\|\\(at,\\s+evidence\\)\\|\\s+\\{\\s+evidence\\.disposed\\.get\\(database\\)\\.map\\(\\|&end\\|\\s+Discharge::Disposed\\s+\\{\\s+at:\\s+\\*at,\\s+end\\s+\\}\\)\\s+\\}\\);[\\s\\S]*?receipt\\.positions\\.insert\\(discharge\\.at\\(\\)\\);[\\s\\S]*?window::shredded\\(&keys\\)",
+      "every retired database of the window is discharged only by its recorded disposal (SHARD-v2 R53)": "let\\s+databases:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+bool\\)>\\s+=\\s+retired\\.iter\\(\\)\\.map\\(\\|database\\|\\s+\\(\\*database,\\s+true\\)\\)[\\s\\S]*?let\\s+members:\\s+Vec<Member>\\s+=\\s+databases\\.iter\\(\\)\\.map\\(\\|\\(database,\\s+retired\\)\\|\\s+Member\\s+\\{\\s+retired:\\s+\\*retired,\\s+claimed:\\s+claimed\\(database\\)\\.is_some\\(\\),\\s+disposed:\\s+disposed\\(database\\)\\.is_some\\(\\),\\s+staged:\\s+staged\\(database\\),\\s+\\}\\)\\.collect\\(\\);[\\s\\S]*?let\\s+ways\\s+=\\s+window::discharge\\(&members\\)[\\s\\S]*?Way::Disposed\\s+=>\\s+disposed\\(database\\)",
+      "every holding or clear database of the window is discharged by a completed attributed claim naming it, or by its disposal (SHARD-v2 R53)": "let\\s+claimed\\s+=\\s+\\|database:\\s+&\\[u8;\\s+16\\]\\|\\s+attributed\\.iter\\(\\)\\.find_map\\(\\|\\(at,\\s+evidence\\)\\|\\s+completed_claim\\(\\*at,\\s+evidence,\\s+database\\)\\);[\\s\\S]*?\\.chain\\(named\\.iter\\(\\)\\.map\\(\\|database\\|\\s+\\(\\*database,\\s+false\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?let\\s+members:\\s+Vec<Member>\\s+=\\s+databases\\.iter\\(\\)\\.map\\(\\|\\(database,\\s+retired\\)\\|\\s+Member\\s+\\{\\s+retired:\\s+\\*retired,\\s+claimed:\\s+claimed\\(database\\)\\.is_some\\(\\),\\s+disposed:\\s+disposed\\(database\\)\\.is_some\\(\\),\\s+staged:\\s+staged\\(database\\),\\s+\\}\\)\\.collect\\(\\);[\\s\\S]*?let\\s+ways\\s+=\\s+window::discharge\\(&members\\)[\\s\\S]*?Way::Claimed\\s+=>\\s+claimed\\(database\\)[\\s\\S]*?let\\s+completed\\s+=\\s+\\|pass:\\s+&&\\[u8;\\s+16\\]\\|\\s+evidence\\.swept_by_pass\\.get\\(\\*pass\\)\\.is_some_and\\(\\|work\\|\\s+!work\\.lost\\)[\\s\\S]*?let\\s+rewritten\\s+=\\s+evidence\\.rewrite_claims\\.iter\\(\\)\\.filter\\(\\|\\(pass,\\s+_\\)\\|\\s+completed\\(pass\\)\\)[\\s\\S]*?evidence\\.rewrite_clear\\.iter\\(\\)\\.filter\\(\\|\\(pass,\\s+_\\)\\|\\s+completed\\(pass\\)\\)",
+      "the window is every database a claim at the erase names, a retired one being retired (SHARD-v2 R53)": "let named: BTreeSet<\\[u8; 16\\]> = window\\.rewrite_claims\\.values\\(\\)\\.chain\\(window\\.rewrite_clear\\.values\\(\\)\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|database\\| !retired\\.contains\\(\\*database\\)\\)\\.copied\\(\\)\\.collect\\(\\);",
+      "the keys of the erase and of every position whose rewrite discharged it are shredded in both regions (SHARD-v2 R53)": "receipt\\.positions\\.insert\\(discharge\\.at\\(\\)\\);[\\s\\S]*?let\\s+keys:\\s+Vec<\\(u64,\\s+bool\\)>\\s+=\\s+receipt\\.positions\\.iter\\(\\)\\.map\\(\\|at\\|\\s+\\(\\*at,\\s+positions\\[at\\]\\.evidence\\.recovery_settled\\(\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?window::shredded\\(&keys\\)\\.map_err\\(\\|position\\|\\s+Owed::Shredding\\s+\\{\\s+position\\s+\\}\\)\\?;",
+      "a rewrite is attributed once per covered erase (SHARD-v2 R53)": "receipt\\.passes\\s+=\\s+window\\.swept_by_pass\\.keys\\(\\)\\.map\\(\\|pass\\|\\s+\\(erase,\\s+\\*pass\\)\\)\\.collect\\(\\);[\\s\\S]*?if\\s+let\\s+Discharge::Rewritten\\s+\\{\\s+at,\\s+pass\\s+\\}\\s+\\|\\s+Discharge::Clear\\s+\\{\\s+at,\\s+pass\\s+\\}\\s+=\\s+discharge\\s+\\{\\s+receipt\\.passes\\.insert\\(\\(at,\\s+pass\\)\\);[\\s\\S]*?receipt\\.work\\s+=\\s+receipt\\.passes\\.iter\\(\\)\\s+\\.filter_map\\(\\|\\(at,\\s+pass\\)\\|\\s+positions\\[at\\]\\.evidence\\.swept_by_pass\\.get\\(pass\\)\\.copied\\(\\)\\)\\s+\\.fold\\(RewriteWork::default\\(\\),\\s+RewriteWork::add\\);",
+      "a claim that found a database's staging holding the erase's units never discharges it (SHARD-v2 R53, R37)": "let completed = \\|pass: &&\\[u8; 16\\]\\| evidence\\.swept_by_pass\\.get\\(\\*pass\\)\\.is_some_and\\(\\|work\\| !work\\.lost\\)\\s*&& evidence\\.rewrite_staged\\.get\\(\\*pass\\)\\.is_none_or\\(\\|staged\\| !staged\\.contains\\(database\\)\\);",
+      "an unsettled staging claim holds the family receipt (SHARD-v2 R53, R37)": "let\\s+staged\\s+=\\s+\\|database:\\s+&\\[u8;\\s+16\\]\\|\\s+attributed\\.iter\\(\\)\\s+\\.any\\(\\|\\(_,\\s+evidence\\)\\|\\s+evidence\\.rewrite_staged\\.values\\(\\)\\.any\\(\\|staged\\|\\s+staged\\.contains\\(database\\)\\)\\);[\\s\\S]*?let\\s+members:\\s+Vec<Member>\\s+=\\s+databases\\.iter\\(\\)\\.map\\(\\|\\(database,\\s+retired\\)\\|\\s+Member\\s+\\{\\s+retired:\\s+\\*retired,\\s+claimed:\\s+claimed\\(database\\)\\.is_some\\(\\),\\s+disposed:\\s+disposed\\(database\\)\\.is_some\\(\\),\\s+staged:\\s+staged\\(database\\),\\s+\\}\\)\\.collect\\(\\);[\\s\\S]*?Debt::StagingHeld\\s+=>\\s+Owed::StagingHeld\\s+\\{\\s+database\\s+\\},"
+    }
+  },
+  {
+    "paths": [
+      "rust/crates/erasure/src/settlement.rs"
+    ],
+    "require": {
+      "an originating erase by unit settles only through its family window's receipt (SHARD-v2 R53)": "pub async fn purge_landed\\([\\s\\S]*?match self\\.state\\(erased, &committed, None, \\|_\\| 0\\)\\.await[\\s\\S]*?Ok\\(state\\) => Ok\\(matches!\\(state, ErasureState::Purged[\\s\\S]*?match\\s+self\\.settlement\\(position,\\s*entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,[\\s\\S]*?let receipt = if !units\\.is_empty\\(\\) && entry\\.resolves\\.is_empty\\(\\) \\{\\s*match self\\.family_receipt\\(position, entry, &evidence\\)\\.await\\? \\{\\s*Ok\\(receipt\\) => Some\\(receipt\\),\\s*Err\\(Owed::StagingHeld \\{ \\.\\. \\}\\) => return Ok\\(Settlement::StagingHeld\\),\\s*Err\\(Owed::Unread \\| Owed::Rewrite \\{ \\.\\. \\} \\| Owed::Disposal \\{ \\.\\. \\} \\| Owed::Shredding \\{ \\.\\. \\}\\) => return Ok\\(Settlement::Pending\\),\\s*\\}",
+      "the receipt reads every later committed position that closes the erase's units, with its progress records (SHARD-v2 R53)": "for later in listed\\.into_iter\\(\\)\\.filter\\(\\|later\\| \\*later > position\\) \\{[\\s\\S]*?if !units\\.is_subset\\(&closes\\) \\{ continue; \\}\\s*let progress = EraseProgressRecords::new\\(self\\.store, self\\.domain\\)\\.evidence\\(self\\.issuer, later\\)\\.await\\?;\\s*read\\.insert\\(later, \\(closes, progress, committed[.]entry[.]recovery_bucket[.]as_deref[(][)] == self[.]store[.]recovery_bucket[(][)]\\)\\);[\\s\\S]*?match settle\\(position, &positions\\)[\\s\\S]*?positions\\[&discharge\\.at\\(\\)\\]\\.evidence\\.covered\\.contains_key[\\s\\S]*?read\\.remove\\(&at\\)",
+      "an unsettled staging claim holds the receipt and is refused distinctly (SHARD-v2 R53, R37)": "Settlement::StagingHeld => return Err\\(Anomaly::from_code\\(crate::errors::ERASE_STAGING_HELD,[\\s\\S]*?Err\\(Owed::StagingHeld \\{ \\.\\. \\}\\) => return Ok\\(Settlement::StagingHeld\\),"
+    }
+  },
+  {
+    "paths": [
+      "rust/crates/erasure/src/receipt.rs",
+      "rust/crates/erasure/src/settlement.rs",
+      "rust/crates/database/src/adapter.rs"
+    ],
+    "forbid": {
+      "a receipt never reads a wake or a peer reply (SHARD-v2 R53)": "\\b(?:DueMarker|DueKind|DuePurpose|ResolveFamily|resolve_family\\w*|family_resolutions|PoolWork|peer::|Answer::)\\b"
+    }
+  },
+  {
+    "paths": [
+      "rust/crates/cell/src/**/*.rs",
+      "rust/crates/cell-records/src/**/*.rs",
+      "rust/crates/cell-membership/src/**/*.rs",
+      "rust/crates/cell-due/src/**/*.rs",
+      "rust/crates/writer/src/**/*.rs"
+    ],
+    "forbid": {
+      "the family wake due, its DueKind and its reserved decode shims are deleted outright (a hard cutover, no reader of pre-cutover state), and the peer ResolveFamily: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)": "\\b(?:arm_family_resolution|resolve_family_member|resolve_family_in_pool|resolve_family_here|DuePurpose::ResolveFamily|DueKey::ResolveFamily|Request::ResolveFamily)\\b|\\bfamily_resolution\\(|\\bResolveFamily \\{ member:|\\bResolveFamily\\b|\\bRetiredPurpose\\b|\\blive_entries\\b|\\bReportedPurpose\\b|\\bfamily_erase_position\\b"
+    }
+  },
+  {
+    "paths": [
+      "rust/crates/adapter-api/src/evidence/purge.rs"
+    ],
+    "require": {
+      "the signed receipt binds every durable settlement position (SHARD-v2 R53)": "if let Some\\(settlement\\) = &receipt\\.durable_settlement \\{\\s*hash\\.update\\(b\"durable-settlement\\\\0\"\\);\\s*hash\\.update\\(\\(settlement\\.members\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for member in &settlement\\.members \\{\\s*put_bytes\\(&mut hash, &member\\.database_id\\);\\s*hash\\.update\\(member\\.erase_position\\.to_be_bytes\\(\\)\\);\\s*match &member\\.discharge \\{\\s*None => hash\\.update\\(\\[0\\]\\),\\s*Some\\(Discharge::RewrittenAt\\(at\\)\\) => \\{\\s*hash\\.update\\(\\[3\\]\\);\\s*hash\\.update\\(at\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::ClearAt\\(at\\)\\) => \\{\\s*hash\\.update\\(\\[4\\]\\);\\s*hash\\.update\\(at\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::Disposed\\(disposal\\)\\) => \\{\\s*hash\\.update\\(\\[5\\]\\);\\s*hash\\.update\\(disposal\\.at\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(disposal\\.end\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Some\\(Discharge::CoveredThrough\\(through\\)\\) => \\{\\s*hash\\.update\\(\\[6\\]\\);\\s*hash\\.update\\(through\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*\\}\\s*hash\\.update\\(\\(settlement\\.key_shredded_positions\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for position in &settlement\\.key_shredded_positions \\{\\s*hash\\.update\\(position\\.to_be_bytes\\(\\)\\);"
+    }
+  },
   {
     "paths": [
       "rust/crates/erasure/src/settlement.rs"
@@ -95,12 +95,30 @@
       "a hosted receipt binds the audited mask from the committed ledger to its settled surfaces": "family_mask_digest: Some\\(family_mask_digest\\),[\\s\\S]*?let family_mask_digest = erase_ledger::family_mask_digest\\(self\\.issuer, units, \\&subjects\\);\\s*if !evidence\\.audited_masks\\.contains\\(\\&family_mask_digest\\) \\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}[\\s\\S]*?Ok\\(Settlement::Purged\\(Settled \\{ routers, kept_totals, purge, settlement, family_mask_digest \\}\\)\\)"
     }
   },
+    {
+      "paths": ["rust/crates/erasure/src/passes/erasure/plan.rs"],
+      "require": {
+        "a pass is due for a pending or owed root that no audit judged": "(?s)pub\\(super\\) fn due\\(&self, member: &Member\\) -> bool \\{\\s*let mut roots = member\\.pending\\.clone\\(\\);\\s*roots\\.extend\\(self\\.evidence\\.owed_of\\(member\\.database\\)\\);\\s*let judged = self\\.evidence\\.judged\\(member\\.database, &roots\\);\\s*super::joins::pass_due\\(self\\.covered\\.get\\(&member\\.database\\)\\.copied\\(\\), member\\.through\\.0, &judged\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/erasure/images.rs"],
+      "require": {
+        "a retained image holds the erase until each pending and owed root is judged": "let mut unread = pending_roots\\(store\\.as_ref\\(\\), member\\)\\.await\\?;\\s*let evidence = [^;]+\\.evidence\\(issuer, position\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*unread\\.extend\\(evidence\\.owed_of\\(member\\)\\);\\s*if !super::joins::all_judged\\(&evidence\\.judged\\(member, &unread\\)\\) \\{ return Ok\\(Err\\(ImagesHeld::Root\\)\\); \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/settlement.rs"],
+      "require": {
+        "a receipt waits for every owed root": "(?s)!evidence\\.covered\\.contains_key\\(&self\\.issuer\\) \\|\\| !evidence\\.recovery_settled\\(\\)\\s*(?://[^\\n]*\\s*)*\\|\\| evidence\\.owes_a_root\\(\\)\\s*\\{\\s*return Ok\\(Settlement::Pending\\);"
+      }
+    },
   {
     "paths": [
       "rust/crates/erasure/src/passes/erasure.rs"
     ],
     "require": {
-      "coverage under an earlier attachment rule cannot certify the current mask": "let audited_mask = prior\\.audited_masks\\.contains\\(\\&family_mask_digest\\);\\s*let covered = if audited_mask \\{ prior\\.covered\\.clone\\(\\) \\} else \\{ BTreeMap::new\\(\\) \\};[\\s\\S]*?let attested = audited_mask \\|\\| outcome\\.audit\\.as_ref\\(\\)\\.is_some_and\\(EraseAudit::passed\\);[\\s\\S]*?closed\\.settled\\(at_micros, attested\\.then_some\\(family_mask_digest\\)\\)"
+      "coverage under an earlier attachment rule cannot certify the current mask": "let audited_mask = prior\\.audited_masks\\.contains\\(\\&family_mask_digest\\);\\s*let covered = plan::PassCoverage::of\\(&prior, audited_mask\\);[\\s\\S]*?let attested = audited_mask \\|\\| outcome\\.audit\\.as_ref\\(\\)\\.is_some_and\\(EraseAudit::passed\\);[\\s\\S]*?closed\\.settled\\(at_micros, attested\\.then_some\\(family_mask_digest\\)\\)"
     }
   },
   {

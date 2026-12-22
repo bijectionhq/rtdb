@@ -44,6 +44,11 @@ pub trait WriterReclaim: Send + Sync {
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
     async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
 
+    /// Records, for each erase of `issuer` past `masked` that has no receipt, that `database` is about to publish `root` over
+    /// files written under masks that can lack it, with the erase's job only armed. Until an audit judged the root, each
+    /// pass is due for the database, and no receipt or clean birth passes it. The root stays unpublished on an error.
+    async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()>;
+
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11), which its writer's admission reads and its
     /// removal job writes: the database's own, so a throttle never reaches another database.
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind>;
@@ -72,6 +77,11 @@ pub trait DomainReclaim: SuccessorSource {
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
     async fn run_erasures(&self, floor: &crate::parked_floor::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
+
+    /// [`WriterReclaim::owe_root`].
+    async fn owe_root(
+        &self, floor: &crate::parked_floor::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
+    ) -> Result<()>;
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11). A domain that runs no removal job keeps no
     /// standing, so every database of it is on track and none is throttled.

@@ -64,6 +64,8 @@ impl rtdb_writer::reclaim::DomainReclaim for NoCollection {
     ) -> Result<()> { Ok(()) }
 
     async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+
+    async fn owe_root(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
 }
 
 /// The comparison engine is supplied by the test assembly that owns both serving implementations.

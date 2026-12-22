@@ -4,14 +4,84 @@
 //! answers for two kinds of root: those it saw retained and resolved, and every root published after the newest one it
 //! walked, since the history had resolved the erase by then. Any other root may have been released before the walk with
 //! its rows still in it.
+//!
+//! "Every root published after" holds of the roots whose files were written under the erase's mask. A cut or a job can
+//! write files under older masks and publish them after the erase was acknowledged, also after a pass was done with it.
+//! Such a root is owed: while it is pending the register says so, and the writer records it before it publishes the root
+//! with its jobs only armed ([`crate::progress::EraseProgress::RootOwed`]). The pass, the receipt and the birth all ask
+//! the same fact here: was that root judged ([`all_judged`], Lean `RTDB.Erase.PendingRoot`).
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Whether an audit judged each of the roots that hold a decision: a pass found nothing the erase covers in the files that
+/// they name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forall|i: int| 0 <= i < judged@.len() ==> #[trigger] judged@[i]),
+))]
+pub(crate) fn all_judged(judged: &[bool]) -> bool {
+    let mut read = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            read <= judged@.len(),
+            forall|i: int| 0 <= i < read ==> #[trigger] judged@[i],
+        decreases judged@.len() - read,
+    ))]
+    while read < judged.len() {
+        if !judged[read] { return false; }
+        read += 1;
+    }
+    true
+}
+
+/// Whether a pass has to look at a database again. `covered` is the newest root through which a pass covered it, `through`
+/// the position of its newest covered root now, and `judged` tells of each root that is pending or owed whether an audit
+/// judged it. The caller relies on `false` meaning that no root of the database can hold what the erase covers: the
+/// position of the newest covered root says nothing of a pending root above it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((match covered { None => true, Some(covered) => covered < through })
+        || exists|i: int| 0 <= i < judged@.len() && !#[trigger] judged@[i]),
+))]
+pub(super) fn pass_due(covered: Option<u64>, through: u64, judged: &[bool]) -> bool {
+    let later = match covered { None => true, Some(covered) => covered < through };
+    later || !all_judged(judged)
+}
+
+/// An owed root, and whether it was recorded before the walk that is asked began, so that the walk read its files.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy)]
+pub(super) struct OwedRoot {
+    pub(super) at: u64,
+    pub(super) known: bool,
+}
+
+/// Whether a walk tells of the roots its database published later, up to one at `at`: it knew each owed root up to there.
+/// A later root names the files of the roots before it, so one owed root that the walk did not know can put its rows in
+/// each root above it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forall|i: int| 0 <= i < owed@.len() && (#[trigger] owed@[i]).at <= at ==> owed@[i].known),
+))]
+pub(super) fn tells_later(owed: &[OwedRoot], at: u64) -> bool {
+    let mut read = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            read <= owed@.len(),
+            forall|i: int| 0 <= i < read && (#[trigger] owed@[i]).at <= at ==> owed@[i].known,
+        decreases owed@.len() - read,
+    ))]
+    while read < owed.len() {
+        let root = owed[read];
+        if root.at <= at && !root.known { return false; }
+        read += 1;
+    }
+    true
+}
+
 /// Whether a birth root at position `at` holds nothing the erase covers. `walked` tells that a pass proved something of
-/// the root's owner, `newest` is the position of the owner's newest root at that walk, absent where it had published
-/// none, and `held` tells that this very root was among those the walk proved.
+/// the root's owner that reaches this root (by name, or [`tells_later`]), `newest` is the position of the owner's newest
+/// root at that walk, absent where it had published none, and `held` tells that this very root was among those the walk
+/// proved.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (walked && (held || match newest { None => true, Some(newest) => newest < at })),
 ))]
@@ -109,7 +179,7 @@ impl ListedRoot {
 
 /// What a walk that opened `opened` and listed `listed` proves, or `None` while the opened image has not resolved the
 /// erase. It names every listed root whose image has resolved it and no other root, and as newest only the root it opened:
-/// a root published after that one was written with the erase resolved.
+/// a root published after that one was written with the erase resolved, or over an owed root, which [`tells_later`] asks for.
 /// A database that has published none is proven whole, since every root of its own is still to come.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -151,7 +221,9 @@ pub(super) fn collect(opened: &OpenedRoot, listed: &[ListedRoot]) -> Option<Coll
 
 #[cfg(not(verus_keep_ghost))]
 impl From<Collected> for crate::progress::Walk {
-    fn from(walk: Collected) -> Self { Self { newest: walk.newest, held: walk.held.into_iter().collect() } }
+    fn from(walk: Collected) -> Self {
+        Self { newest: walk.newest, held: walk.held.into_iter().collect(), knew: std::collections::BTreeSet::new() }
+    }
 }
 
 #[cfg(test)]
@@ -171,10 +243,28 @@ mod tests {
             ListedRoot { at: 10, digest: [10; 32], ..good },
         ];
         let walk = Walk::from(collect(&opened, &listed).unwrap());
-        assert_eq!(walk, Walk { newest: Some(9), held: [(9, [9; 32]), (4, [4; 32])].into() });
+        assert_eq!(walk, Walk { newest: Some(9), held: [(9, [9; 32]), (4, [4; 32])].into(), knew: [].into() });
         assert!(collect(&OpenedRoot { resolved: false, ..opened }, &listed).is_none(), "its history can still publish a covered root");
         let unpublished = Walk::from(collect(&OpenedRoot { published: false, ..opened }, &listed).unwrap());
         assert_eq!(unpublished, Walk::default(), "every root of its own is still to come");
+    }
+
+    #[test]
+    fn a_pass_is_due_for_a_later_root_and_for_each_root_that_no_audit_judged() {
+        assert!(pass_due(None, 9, &[]));
+        assert!(pass_due(Some(8), 9, &[]));
+        assert!(!pass_due(Some(9), 9, &[]));
+        assert!(pass_due(Some(9), 9, &[true, false]), "a pending root above the newest covered one was never judged");
+        assert!(!pass_due(Some(9), 9, &[true, true]));
+    }
+
+    #[test]
+    fn a_walk_tells_of_later_roots_up_to_the_first_owed_one_it_did_not_know() {
+        let owed = [OwedRoot { at: 9, known: true }, OwedRoot { at: 12, known: false }];
+        assert!(tells_later(&[], 20));
+        assert!(tells_later(&owed, 11));
+        assert!(!tells_later(&owed, 12));
+        assert!(!tells_later(&owed, 20), "a later root names the files of the owed one");
     }
 
     #[test]

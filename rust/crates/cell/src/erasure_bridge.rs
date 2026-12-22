@@ -214,6 +214,12 @@ impl DomainReclaim for DomainCollection {
         self.erase_collector(floor, time).run_erasures(issuer).await.map(drop)
     }
 
+    async fn owe_root(
+        &self, floor: &ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
+    ) -> Result<()> {
+        self.erasure_for(floor).owe_root(issuer, database, root, masked).await
+    }
+
 
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
         self.reach.behind().of(database)
@@ -299,6 +305,10 @@ impl DomainReclaim for ReadOnlyReclaim {
 
     async fn run_erasures(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
+    }
+
+    async fn owe_root(&self, _: &ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
     }
 }
 

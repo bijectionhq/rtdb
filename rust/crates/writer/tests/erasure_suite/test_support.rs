@@ -110,6 +110,12 @@ impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
         let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
         self.reach.run_erasures(&erasure, time, issuer).await
     }
+
+    async fn owe_root(
+        &self, floor: &ParkedFloor, issuer: uuid::Uuid, database: uuid::Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
+    ) -> rtdb_value::error::Result<()> {
+        erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES).owe_root(issuer, database, root, masked).await
+    }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {

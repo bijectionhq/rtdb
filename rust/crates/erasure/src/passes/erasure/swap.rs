@@ -19,7 +19,7 @@ use super::{
     audit::{ContentAudit, Read},
     fold::{Followers, fold_file},
     patch::{FileView, Patcher, PublishedDependencies, WrittenPatch, published_dependencies},
-    plan::{ErasePlan, Erased, Member, SegmentPages, SourceCuts, in_subtree},
+    plan::{ErasePlan, Erased, Member, PassCoverage, SegmentPages, SourceCuts, in_subtree},
 };
 use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
@@ -302,7 +302,7 @@ impl<'a> EraseSwap<'a> {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn rebuild(
-        &mut self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        &mut self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &PassCoverage,
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>,
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
@@ -500,13 +500,13 @@ impl<'a> EraseSwap<'a> {
     }
 
     /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`
-    /// whose newest root `covered` does not already reach.
+    /// that `covered` finds due. The pending roots of a due member are rewritten with the others it retains.
     ///
     /// Each data view's exact lookup is reused across members, and each physical page leaf is re-encoded once.
     /// The metadata and sections of each view still need their own reach test even if another root shares its data.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
-        &mut self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        &mut self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &PassCoverage,
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt,
     ) -> Result<SwapAttempt> {
         let plan = ErasePlan::over(&self.storage);
@@ -515,7 +515,7 @@ impl<'a> EraseSwap<'a> {
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let due: Vec<&Member> = members.iter()
             .filter(|member| subtree.contains(&member.database))
-            .filter(|member| covered.get(&member.database).is_none_or(|through| rtdb_value::coord::Lsn(*through) < member.through))
+            .filter(|member| covered.due(member))
             .collect();
         let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
         if due.is_empty() { return Ok(SwapAttempt::Done(outcome)); }

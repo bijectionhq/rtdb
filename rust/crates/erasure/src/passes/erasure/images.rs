@@ -15,7 +15,7 @@ use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::{Basis, Lsn};
 
-use super::super::collection::{Covered, covered_root, current_roots_unbounded, db_root, reach_catalogs_in};
+use super::super::collection::{Covered, covered_root, current_roots_unbounded, db_root, pending_roots, reach_catalogs_in};
 use super::{frames::Standing, holders::RootHolder, retained::{Retained, Root}, *};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
@@ -381,7 +381,14 @@ impl Collector {
         for key in &superseded { record(1, key); }
         let mut unproven = BTreeMap::new();
         // Read after the claims: a later erase's upload is claimed only once the failure before it is recorded.
-        let audit_failed = EraseProgressRecords::new(store.as_ref(), self.storage.domain_name()).evidence(issuer, position).await?.audit_failed;
+        let mut unread = pending_roots(store.as_ref(), member).await?;
+        let evidence = EraseProgressRecords::new(store.as_ref(), self.storage.domain_name()).evidence(issuer, position).await?;
+        // The roots above reflect the erase by their history. That says nothing of files written under older masks: a claim
+        // of one is passed below because the root reaches it. So a pending root and an owed one hold the erase until an audit
+        // read their files. The records are read after the register, and a root is owed before it is published.
+        unread.extend(evidence.owed_of(member));
+        if !super::joins::all_judged(&evidence.judged(member, &unread)) { return Ok(Err(ImagesHeld::Root)); }
+        let audit_failed = evidence.audit_failed;
         for (key, claims) in &claims {
             if holds_rows(key)? && !clean(claims, reflected_at, issuer, position, audit_failed) {
                 unproven.insert(key.clone(), ImagesHeld::Upload);

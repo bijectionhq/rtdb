@@ -236,6 +236,7 @@ impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
         _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> { Ok(()) }
     async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+    async fn owe_root(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {

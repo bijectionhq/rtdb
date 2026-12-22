@@ -633,6 +633,10 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.run_erasures(&self.parked_floor(), time, issuer).await
     }
 
+    async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()> {
+        self.reclaim.owe_root(&self.parked_floor(), issuer, database, root, masked).await
+    }
+
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
         self.reclaim.erasure_behind(database)
     }
@@ -721,6 +725,10 @@ mod tests {
         }
 
         async fn run_erasures(&self, _: &ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
+            unreachable!()
+        }
+
+        async fn owe_root(&self, _: &ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
             unreachable!()
         }
     }

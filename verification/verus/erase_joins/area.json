@@ -1,5 +1,5 @@
 {
-  "summary": "What a walk of a database records of its roots, exactly those listed that resolved the erase, and whether a database that joined the erase's scope was born clean: only on a root its owner's walk proved, or on one past the newest root of that walk.",
+  "summary": "What a walk of a database records of its roots, exactly those listed that resolved the erase, and whether a database that joined the erase's scope was born clean: only on a root its owner's walk proved, or on one past the newest root of that walk with no owed root below that the walk did not know. A pass is due for each pending or owed root that no audit judged.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -8,6 +8,11 @@
   ],
   "required_functions": {
     "proof::production::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::tells_later": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::a_pass_that_is_not_due_judged_every_root": "verification/verus/erase_joins/proof.rs",
+    "proof::a_walk_that_tells_knew_the_first_owed_root": "verification/verus/erase_joins/proof.rs",
     "proof::production::collect": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::production::ListedRoot::is_readable": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::a_collected_walk_proves_clean_births": "verification/verus/erase_joins/proof.rs",
@@ -15,6 +20,54 @@
     "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
   },
   "controls": {
+    "skip_an_unjudged_pending_root": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "    later || !all_judged(judged)\n",
+          "replace": "    later\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "pass_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pass_over_an_unjudged_root": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "        if !judged[read] { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "all_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "trust_a_position_above_an_owed_root": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "        if root.at <= at && !root.known { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "tells_later",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "name_an_unresolved_root": {
       "mutate": [
         {

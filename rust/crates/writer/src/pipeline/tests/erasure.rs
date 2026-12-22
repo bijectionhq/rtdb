@@ -70,9 +70,14 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     }
     child.flush_cut.unrooted = Some(rtdb_fold_core::erasure::LedgerMark::empty());
 
-    assert!(child.erasure_work().cover_unrooted().await.is_err(), "the parent's erase job cannot read its ledger");
+    let root = (child.state().head.0, [7; 32]);
+    assert!(child.erasure_work().cover_unrooted(root).await.is_err(), "the parent's erase job cannot read its ledger");
     assert!(due.has(DATABASE, &crate::due::DueKey::Erase), "the parent's erase job is due again");
     assert!(child.flush_cut.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    assert_eq!(evidence.owed_roots.get(&CHILD), Some(&[root].into()), "the erase knows the root before it is published");
+    assert!(evidence.owes_a_root(), "and has no receipt until an audit judged it");
 }
 
 /// The writer drops the sketches of an ancestor's erase and cuts no root after it. Its next root owes the chain's erase
@@ -108,7 +113,8 @@ async fn the_jobs_of_a_sketch_drop_are_armed_and_run_here_only_when_they_cannot_
         for entry in cell.store.list(Some(&ledger)).await.unwrap() {
             cell.plant(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await;
         }
-        assert_eq!(child.erasure_work().cover_unrooted().await.is_ok(), armable, "an armed job does not run here");
+        let root = (child.state().head.0, [7; 32]);
+        assert_eq!(child.erasure_work().cover_unrooted(root).await.is_ok(), armable, "an armed job does not run here");
         assert_eq!(due.has(DATABASE, &crate::due::DueKey::Erase), armable);
         assert!(!child.flush_cut.sketches_dropped);
         assert_eq!(child.flush_cut.unrooted.is_none(), armable);
