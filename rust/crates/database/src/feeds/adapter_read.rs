@@ -194,15 +194,6 @@ impl AdapterRows {
         read_typed_columnar_with_zone_map_stats(head, storage, queries, at, scope, record_answers, work).await
     }
 
-    #[cfg(test)]
-    pub(crate) fn instant_series_zone_map_query(
-        scope: &ReaderScope,
-        valid: rtdb_typed::filter::ValidSelect,
-        closed_units: Vec<[u8; 32]>,
-    ) -> rtdb_format::zone_map::ZoneMapQuery {
-        build_instant_series_zone_map_query(scope, valid, closed_units)
-    }
-
     /// Answers `queries` with explicit [`TypedReadOptions`] and returns exact [`IndexCoverageStats`].
     pub async fn read_typed_with_index_stats(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
@@ -1232,19 +1223,9 @@ pub(crate) fn build_zone_map_query(
     }
 
     if defined.def.valid_time() {
-        let valid_range = match predicate.valid {
-            ValidSelect::All => None,
-        ValidSelect::Present(from) => ValidTimeRange::half_open(from, i64::MAX),
-            ValidSelect::At(instant) => (instant < i64::MAX).then(|| ValidTimeRange::point(instant)),
-            ValidSelect::Overlaps(interval) => {
-                if interval.from == i64::MIN && interval.to.is_none() {
-                    None
-                } else {
-                    ValidTimeRange::half_open(interval.from, interval.to.unwrap_or(i64::MAX))
-                }
-            }
-        };
-        if let Some(range) = valid_range {
+        // The predicate check refused a window that starts at the greatest instant, so every other window is a range.
+        let window = predicate.valid.section_window();
+        if predicate.valid != ValidSelect::All && let Some(range) = ValidTimeRange::half_open(window.from, window.to) {
             query = query.with_valid_range(range);
         }
     }
@@ -1256,51 +1237,6 @@ pub(crate) fn build_zone_map_query(
 
     query
 }
-
-/// Constructs a [`rtdb_format::zone_map::ZoneMapQuery`] for `valid: "instant"` time-series reads
-/// from the reader's clearance scope, valid-time selector, and active closed erasure units.
-#[cfg(test)]
-pub(crate) fn build_instant_series_zone_map_query(
-    scope: &ReaderScope,
-    valid: rtdb_typed::filter::ValidSelect,
-    closed_units: Vec<[u8; 32]>,
-) -> rtdb_format::zone_map::ZoneMapQuery {
-    use rtdb_format::zone_map::{LabelDomain, ValidTimeRange, ZoneMapQuery};
-    use rtdb_typed::filter::ValidSelect;
-
-    let mut query = ZoneMapQuery::unrestricted();
-    match scope {
-        ReaderScope::Scoped { labels } => {
-            query = query.with_labels(LabelDomain::Any, labels.read.iter().cloned());
-        }
-        ReaderScope::PublicOnly => {
-            query = query.with_labels(LabelDomain::Any, std::iter::empty());
-        }
-        ReaderScope::Unrestricted => {}
-    }
-    let valid_range = match valid {
-        ValidSelect::All => None,
-        ValidSelect::Present(from) => ValidTimeRange::half_open(from, i64::MAX),
-        ValidSelect::At(instant) => (instant < i64::MAX).then(|| ValidTimeRange::point(instant)),
-        ValidSelect::Overlaps(interval) => {
-            if interval.from == i64::MIN && interval.to.is_none() {
-                None
-            } else {
-                ValidTimeRange::half_open(interval.from, interval.to.unwrap_or(i64::MAX))
-            }
-        }
-    };
-    if let Some(range) = valid_range {
-        query = query.with_valid_range(range);
-    }
-    if !closed_units.is_empty() {
-        query = query.with_closed_units(closed_units);
-    }
-    query
-}
-
-
-
 
 /// The typed definitions `head` holds at `cut`, which a registry's rows are read under while a witness's membership is
 /// discovered ([`ScopedRegistry`]).
@@ -3526,7 +3462,6 @@ fn plan_typed_covering_query(
     };
     use rtdb_index::encoding::ColumnFidelity;
     use rtdb_typed::{
-        filter::ValidSelect,
         index_projection::{projection as typed_projection, section_key as typed_section_key},
         model::{ColumnType, IndexKind, PLACE, WRITTEN_COLUMN},
         query::{Projection, Shape},
@@ -3560,7 +3495,6 @@ fn plan_typed_covering_query(
         return None;
     }
     let has_fork_ancestry = !head.fold().meta.ancestors().is_empty() || !head.fold().meta.fork_caps().is_empty();
-    let has_unresolved_bitemporal = defined.def.valid_time() && matches!(query.predicate.valid, ValidSelect::At(i64::MAX));
 
     // Resolve candidate ordered index, ranges/window, and shape.
     let (index_name, index_columns, window, predicate_in_ranges, ordered_page, use_primary_resume, shape) =
@@ -3742,7 +3676,6 @@ fn plan_typed_covering_query(
         residual_predicate_columns,
         require_audit_proof,
         has_unindexed_live_tail_or_overlay: false,
-        has_unresolved_bitemporal_overlap: has_unresolved_bitemporal,
         requires_unindexed_visibility,
         requires_unindexed_erasure_units,
         requires_base_origin_metadata,

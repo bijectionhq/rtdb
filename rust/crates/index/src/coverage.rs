@@ -291,8 +291,6 @@ pub struct CoverageRequest {
     pub require_audit_proof: bool,
     /// `true` iff unindexed live-tail mutations or staged overlays could shadow index entries.
     pub has_unindexed_live_tail_or_overlay: bool,
-    /// `true` iff unresolved bitemporal overlaps or multi-cut ranges require base-table temporal resolution.
-    pub has_unresolved_bitemporal_overlap: bool,
     /// `true` iff row/label visibility checks depend on a column absent from (or unpinned in) the index.
     pub requires_unindexed_visibility: bool,
     /// `true` iff the caller requires `_units` values or base-row unit attachments not present in the index.
@@ -347,7 +345,6 @@ pub fn plan_index_coverage(
         || !temporal_exact
         || request.require_audit_proof
         || request.has_unindexed_live_tail_or_overlay
-        || request.has_unresolved_bitemporal_overlap
         || request.requires_unindexed_visibility
         || request.requires_unindexed_erasure_units
         || !residual_columns.is_empty()
@@ -735,7 +732,6 @@ mod tests {
             residual_predicate_columns: BTreeSet::new(),
             require_audit_proof: false,
             has_unindexed_live_tail_or_overlay: false,
-            has_unresolved_bitemporal_overlap: false,
             requires_unindexed_visibility: false,
             requires_unindexed_erasure_units: false,
             requires_base_origin_metadata: false,
@@ -823,17 +819,12 @@ mod tests {
         overlay.has_unindexed_live_tail_or_overlay = true;
         assert!(!plan_index_coverage(&index, &overlay).is_index_only());
 
-        // 5. Unresolved bitemporal overlap
-        let mut bitemp = base_request(CoverageQueryShape::Count);
-        bitemp.has_unresolved_bitemporal_overlap = true;
-        assert!(!plan_index_coverage(&index, &bitemp).is_index_only());
-
-        // 6. Unindexed visibility label column
+        // 5. Unindexed visibility label column
         let mut vis = base_request(CoverageQueryShape::Exists);
         vis.requires_unindexed_visibility = true;
         assert!(!plan_index_coverage(&index, &vis).is_index_only());
 
-        // 7. Unindexed erasure units or `_units` column requested
+        // 6. Unindexed erasure units or `_units` column requested
         let mut units_req = base_request(CoverageQueryShape::Count);
         units_req.requires_unindexed_erasure_units = true;
         assert!(!plan_index_coverage(&index, &units_req).is_index_only());

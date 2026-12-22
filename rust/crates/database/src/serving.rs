@@ -2821,9 +2821,8 @@ mod columnar_submit_tests {
             },
         };
         use rtdb_format::timeseries::{TimeSeriesBlock, TimeSeriesColumn, TimeSeriesValue};
-        use rtdb_typed::{filter::ValidSelect, model::ValidTime};
+        use rtdb_format::zone_map::{LabelDomain, ValidTimeRange, ZoneMapQuery};
         use rtdb_unit_store::cache::BufferPool;
-        use rtdb_value::labels::LabelScope;
 
         let storage = DatabaseFiles::from(Arc::new(BufferPool::new(
             rtdb_unit_store::memory::writer(),
@@ -2915,16 +2914,8 @@ mod columnar_submit_tests {
 
         let all_ts: Vec<i64> = reference.keys().copied().collect();
 
-        // Scoped read constructs ZoneMapQuery via AdapterRows::instant_series_zone_map_query and skips 3/4 blocks.
-        let scope_t1 = ReaderScope::scoped(LabelScope {
-            read: BTreeSet::from([b"tier-1".to_vec()]),
-            write: BTreeSet::new(),
-        });
-        let zm_q = crate::feeds::AdapterRows::instant_series_zone_map_query(
-            &scope_t1,
-            ValidSelect::All,
-            Vec::new(),
-        );
+        // A read cleared for one label skips the three blocks that do not hold it.
+        let zm_q = ZoneMapQuery::unrestricted().with_labels(LabelDomain::Any, [b"tier-1".to_vec()]);
         let mut stats = ZoneMapPruningStats::default();
         let t1_rows = catalog
             .range_scan(storage.engine_files(), &memory, &key, all_ts[0], *all_ts.last().unwrap(), Version(5), &zm_q, Some(&mut stats))
@@ -2935,12 +2926,8 @@ mod columnar_submit_tests {
         assert_eq!(stats.pages_decoded, 1);
 
         // Valid-time window query prunes non-overlapping blocks.
-        let valid_win = ValidSelect::Overlaps(ValidTime::new(all_ts[2_100], Some(all_ts[2_250])).unwrap());
-        let win_q = crate::feeds::AdapterRows::instant_series_zone_map_query(
-            &ReaderScope::Unrestricted,
-            valid_win,
-            Vec::new(),
-        );
+        let win_q = ZoneMapQuery::unrestricted()
+            .with_valid_range(ValidTimeRange::half_open(all_ts[2_100], all_ts[2_250]).unwrap());
         let mut win_stats = ZoneMapPruningStats::default();
         let win_batches = catalog
             .range_scan_record_batches(
@@ -2989,11 +2976,7 @@ mod columnar_submit_tests {
         let reloaded = InstantSeriesCatalog::from_manifest(recovered_head.instant_series().clone());
         assert_eq!(InstantSeriesManifest::replay(&delta_log).unwrap(), reloaded.snapshot_manifest());
 
-        let all_q = crate::feeds::AdapterRows::instant_series_zone_map_query(
-            &ReaderScope::Unrestricted,
-            ValidSelect::All,
-            Vec::new(),
-        );
+        let all_q = ZoneMapQuery::unrestricted();
         // Historical read on the reloaded catalog at Version(5) still sees pre-retraction points.
         let got_v5 = reloaded
             .range_scan(storage.engine_files(), &memory, &key, all_ts[0], *all_ts.last().unwrap(), Version(5), &all_q, None)
