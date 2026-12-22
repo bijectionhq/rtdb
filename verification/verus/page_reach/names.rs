@@ -20,6 +20,7 @@ fn staged(cursor: &mut u64, count: u64, slot: u64) -> (out: (bool, Option<u64>))
     let mut selected = None;
     while i < count
         invariant
+            *cursor == *old(cursor),
             i <= count, next <= 0x4000_0000_0000_0000u64,
             next as int == *old(cursor) as int + i as int,
             selected.is_some() == (slot < i),
