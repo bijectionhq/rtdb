@@ -3520,8 +3520,9 @@ class TransactionShellTests(ShellCase):
             ("the alternative's ordered frame records its fit audit and rejects primary fit denials (R59)",
              'fit_denials: fit_denials.iter().map(typed::bound_group).collect(),', ('fit_denials: Vec::new(),',)),
             ('replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)',
-             'if fit_denials.is_empty() || !in_request_order.eq(fit_denials)',
-             ('if !in_request_order.eq(fit_denials)', 'if fit_denials.is_empty()')),
+             'if !fit.admits_denials(fit_denials)', ('if fit_denials.is_empty()', 'if false')),
+            ('replay compares each decoded denial with an occurrence in the admitted request',
+             'fit::admits_denials(&self.0, denials)', ('fit::admits_denials(denials, denials)',)),
         ):
             self.check_rejected_replacements("bound-fit-condition", law, original, mutants)
 

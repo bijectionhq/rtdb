@@ -2,7 +2,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, pervasive::{cloned, obeys_clone_eq}};
+use vstd::{prelude::*, std_specs::cmp::PartialEqSpec, pervasive::{cloned, obeys_clone_eq}};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -165,4 +165,93 @@ pub(crate) fn project<T: Clone, U>(items: &[T], failed: &[(usize, U)]) -> Option
         assert(projects(items@, failed@, selected@));
     }
     Some(selected)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub open spec fn occurrences<T: PartialEq>(groups: Seq<T>, selected: Seq<T>, at: Seq<int>) -> bool {
+        &&& at.len() == selected.len()
+        &&& forall|j: int| 0 <= j < at.len() ==> 0 <= #[trigger] at[j] < groups.len()
+            && groups[at[j]].eq_spec(&selected[j])
+        &&& forall|j: int, k: int| 0 <= j < k < at.len() ==> #[trigger] at[j] < #[trigger] at[k]
+    }
+
+    pub open spec fn admitted<T: PartialEq>(groups: Seq<T>, selected: Seq<T>) -> bool {
+        selected.len() > 0 && exists|at: Seq<int>| #[trigger] occurrences(groups, selected, at)
+    }
+
+    /// The first prefix with a complete occurrence map, or all groups on
+    /// exhaustion. An empty denial list is refused without a comparison.
+    pub open spec fn compared<T: PartialEq>(groups: Seq<T>, selected: Seq<T>, count: int) -> bool {
+        if selected.len() == 0 { count == 0 }
+        else if admitted(groups, selected) {
+            &&& exists|at: Seq<int>| #[trigger] occurrences(groups, selected, at)
+                && count == at[selected.len() - 1] + 1
+            &&& forall|at: Seq<int>| #[trigger] occurrences(groups, selected, at)
+                ==> count <= at[selected.len() - 1] + 1
+        } else { count == groups.len() }
+    }
+}
+
+/// Check an alternative's fit receipt against the submitted groups.
+/// Each denial consumes its own occurrence. No allocation or key encoding is needed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires T::obeys_eq_spec(),
+    ensures out == admitted(groups@, denials@),
+        exists|count: int| 0 <= count <= groups.len() && #[trigger] compared(groups@, denials@, count),
+))]
+pub fn admits_denials<T: PartialEq>(groups: &[T], denials: &[T]) -> bool {
+    if denials.is_empty() {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(compared(groups@, denials@, 0)); }
+        return false;
+    }
+    let mut i = 0;
+    let mut j = 0;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mut at = Seq::<int>::empty(); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            T::obeys_eq_spec(), i <= groups.len(), 0 < denials.len(), j <= denials.len(),
+            occurrences(groups@.take(i as int), denials@.take(j as int), at),
+            j == denials.len() ==> i == at[j - 1] + 1,
+            forall|other: Seq<int>| #[trigger] occurrences(groups@, denials@, other)
+                && j == denials.len() ==> i <= other[j - 1] + 1,
+            forall|other: Seq<int>| #[trigger] occurrences(groups@, denials@, other)
+                && j < denials.len() ==> i <= other[j as int],
+        decreases groups.len() - i,
+    ))]
+    while i < groups.len() && j < denials.len() {
+        let same = groups[i] == denials[j];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = if same { j + 1 } else { j as int };
+            // Every complete match must still find its next item at or
+            // beyond the unread suffix, even when equal groups repeat.
+            assert forall|other: Seq<int>| #[trigger] occurrences(groups@, denials@, other)
+                && next < denials.len() implies i < other[next] by {
+                assert(i <= other[j as int]);
+                if same { assert(other[j as int] < other[next]); }
+                else if i == other[next] { assert(groups@[i as int].eq_spec(&denials@[next])); }
+            }
+        }
+        if same {
+            #[cfg(verus_keep_ghost)]
+            proof! { at = at.push(i as int); }
+            j += 1;
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if j == denials.len() {
+            assert(occurrences(groups@, denials@, at));
+        } else if admitted(groups@, denials@) {
+            let other = choose|p: Seq<int>| occurrences(groups@, denials@, p);
+            assert(i <= other[j as int] < groups.len());
+        }
+        // i increments once for each equality call.
+        assert(compared(groups@, denials@, i as int));
+    }
+    j == denials.len()
 }

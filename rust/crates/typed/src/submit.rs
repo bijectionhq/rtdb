@@ -3,6 +3,7 @@
 
 pub mod columnar;
 mod fit;
+pub use fit::admits_denials;
 pub mod global_changes;
 pub mod reaction;
 
@@ -753,6 +754,11 @@ impl AdmittedBoundFit {
 
     pub(crate) fn denials<T>(&self, failed: &[(usize, T)]) -> Option<Vec<BoundGroup>> {
         fit::project(&self.0, failed)
+    }
+
+    /// The decoded false arm must name a nonempty subsequence of this request.
+    pub fn admits_denials(&self, denials: &[BoundGroup]) -> bool {
+        fit::admits_denials(&self.0, denials)
     }
 }
 

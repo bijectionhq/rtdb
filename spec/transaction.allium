@@ -541,6 +541,7 @@ rule CommitTransaction {
 -- A crossing of any named group selects the alternative from the original predecessor and discards the primary overlay and its bound movements.
 -- The selected alternative's receipt records the nonempty set of failed targets in request order, atomically with the alternative's effects.
 -- A requested group appears once exactly when at least one of its planned crossings fails, independent of crossing order.
+-- Replay checks a nonempty subsequence of the admitted groups by typed equality, consuming a distinct occurrence for each denial.
 -- An effect-free denial arm still appends its audit receipt at the same cut.
 -- When every named target fits, an unrelated group's crossing remains a refusal of the primary arm.
 -- A selected alternative is judged against the ordinary bounds on its own writes.

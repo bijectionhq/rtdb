@@ -39,6 +39,7 @@
     {
       "paths": ["rust/crates/typed/src/submit.rs"],
       "require": {
+        "replay compares each decoded denial with an occurrence in the admitted request": "fn admits_denials\\(&self, denials: &\\[BoundGroup\\]\\) -> bool \\{\\s*fit::admits_denials\\(&self\\.0, denials\\)\\s*\\}",
         "failed crossings select only the original requested groups": "fn denials<T>\\(&self, failed: &\\[\\(usize, T\\)\\]\\) -> Option<Vec<BoundGroup>> \\{\\s*fit::project\\(&self\\.0, failed\\)\\s*\\}"
       }
     },
@@ -55,7 +56,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)": "if let Some\\(fit\\) = submit\\.fit_condition\\(\\)\\.filter\\(\\|_\\| \\*branch == adapter::Branch::Alternative\\) \\{\\s*let denied = fit_denials\\.iter\\(\\)\\.map\\(adapter::BoundGroup::bound_key\\)\\.collect::<BTreeSet<_>>\\(\\);\\s*let in_request_order = fit\\.groups\\(\\)\\.filter\\(\\|group\\| denied\\.contains\\(&group\\.bound_key\\(\\)\\)\\);\\s*if fit_denials\\.is_empty\\(\\) \\|\\| !in_request_order\\.eq\\(fit_denials\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*\\} else if !fit_denials\\.is_empty\\(\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
+        "replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)": "if let Some\\(fit\\) = submit\\.fit_condition\\(\\)\\.filter\\(\\|_\\| \\*branch == adapter::Branch::Alternative\\) \\{\\s*if !fit\\.admits_denials\\(fit_denials\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*\\} else if !fit_denials\\.is_empty\\(\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     }
   ]

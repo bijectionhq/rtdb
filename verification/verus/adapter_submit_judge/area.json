@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence.",
   "caller_sources": [
     "rust/crates/typed/src/judge.rs",
     "rust/crates/tx/src/transact/receipts.rs",
@@ -86,9 +86,96 @@
     "proof::laws::typed_total": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::fit::mask": "rust/crates/typed/src/submit/fit.rs",
     "proof::fit::denials": "rust/crates/typed/src/submit/fit.rs",
-    "proof::fit::project": "rust/crates/typed/src/submit/fit.rs"
+    "proof::fit::project": "rust/crates/typed/src/submit/fit.rs",
+    "proof::fit::admits_denials": "rust/crates/typed/src/submit/fit.rs",
+    "proof::laws::fit_replay": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
+    "fit_no_denials": {
+      "defect": "Accept an empty list on the alternative.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "assert(compared(groups@, denials@, 0)); }\n        return false;",
+          "replace": "assert(compared(groups@, denials@, 0)); }\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "admits_denials",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fit_accept_prefix": {
+      "defect": "A proper prefix suffices even with remaining unmatched denials.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "    j == denials.len()\n}",
+          "replace": "    j > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "admits_denials",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fit_reverse": {
+      "defect": "Use the decoded denials as the list of requested groups.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "crate::fit::admits_denials(groups, &selected)",
+          "replace": "crate::fit::admits_denials(&selected, groups)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "fit_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "fit_reuses_occurrence": {
+      "defect": "Let the final match satisfy one more denial.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "    j == denials.len()\n}",
+          "replace": "    j == denials.len() || j > 0 && j == denials.len() - 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "admits_denials",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fit_self_check": {
+      "defect": "Accept every nonempty list without a request match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "    j == denials.len()\n}",
+          "replace": "    !denials.is_empty()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "admits_denials",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fit_empty": {
       "defect": "Emit a fit denial without any failed target.",
       "mutate": [

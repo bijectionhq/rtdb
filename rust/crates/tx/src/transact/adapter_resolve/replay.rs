@@ -83,10 +83,7 @@ pub(in crate::transact) fn check_record(
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
             let cut = receipt.timed_cut();
             if let Some(fit) = submit.fit_condition().filter(|_| *branch == adapter::Branch::Alternative) {
-                let denied = fit_denials.iter().map(adapter::BoundGroup::bound_key).collect::<BTreeSet<_>>();
-                let in_request_order = fit.groups().filter(|group| denied.contains(&group.bound_key()));
-                if fit_denials.is_empty() || !in_request_order.eq(fit_denials)
-                {
+                if !fit.admits_denials(fit_denials) {
                     return Err(invalid_record());
                 }
             } else if !fit_denials.is_empty() {

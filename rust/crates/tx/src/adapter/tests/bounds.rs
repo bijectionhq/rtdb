@@ -646,6 +646,25 @@ fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
 }
 
 #[test]
+fn denial_replay_consumes_each_requested_group_once_in_typed_equality_order() {
+    let group = |x| BoundGroup {
+        table: seats(), index: "charges".into(),
+        scope: vec![Value::List(vec![Value::Float64(rtdb_typed::model::F64(x))])],
+    };
+    let other_nan = f64::from_bits(0xfff0_0000_0000_0001);
+    let submitted = vec![group(-0.0), group(f64::NAN), group(0.0)];
+    let fit = AdmittedBoundFit::new(submitted.clone()).unwrap();
+    assert!(fit.admits_denials(&submitted));
+    assert!(fit.admits_denials(&[group(-0.0), group(0.0)]));
+    assert!(fit.admits_denials(&[group(other_nan)]));
+    assert!(AdmittedBoundFit::new(vec![group(other_nan), group(f64::NAN)]).is_none());
+    assert!(!fit.admits_denials(&[]));
+    assert!(!fit.admits_denials(&[group(1.0)]));
+    assert!(!fit.admits_denials(&[group(0.0), group(-0.0)]));
+    assert!(!fit.admits_denials(&[group(f64::NAN), group(other_nan)]));
+}
+
+#[test]
 fn a_multi_bound_fit_condition_records_the_failing_targets_even_without_a_denial_write() {
     let receiver = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
     let ceiling = BoundGroup { table: seats(), index: "ceiling".into(), scope: Vec::new() };
