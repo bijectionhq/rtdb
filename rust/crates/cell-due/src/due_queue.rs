@@ -438,27 +438,6 @@ pub struct DueWork {
     generation: uuid::Uuid,
 }
 
-enum DueSelection {
-    Ready(DueWork),
-    Retired { at: Millis },
-}
-
-impl DueSelection {
-    fn at(&self) -> Millis {
-        match self {
-            Self::Ready(work) => work.marker.at,
-            Self::Retired { at } => *at,
-        }
-    }
-
-    fn ready(self) -> Option<DueWork> {
-        match self {
-            Self::Ready(work) => Some(work),
-            Self::Retired { .. } => None,
-        }
-    }
-}
-
 impl DueWork {
     pub(crate) fn key(&self) -> String {
         format!("{}{:020}/{}/{}/{}", queue_prefix(&self.marker.pool, &self.shard), self.marker.at.max(0),
@@ -467,7 +446,8 @@ impl DueWork {
 
     pub(crate) fn bucket(&self) -> &DueBucket { &self.shard }
 
-    fn select(pool: &Pool, shard: &DueBucket, key: &str) -> Result<DueSelection> {
+    /// The work a time-index key names, or a refusal for any key that is not one this queue writes.
+    fn select(pool: &Pool, shard: &DueBucket, key: &str) -> Result<Self> {
         let prefix = queue_prefix(pool, shard);
         let suffix = key.strip_prefix(&prefix).ok_or_else(|| invalid_key(key))?;
         let parts: Vec<_> = suffix.split('/').collect();
@@ -477,35 +457,8 @@ impl DueWork {
         if format!("{:020}", at.max(0)) != *time || generation.simple().to_string() != *generation_text {
             return Err(invalid_key(key));
         }
-        if let Some(marker) = DueMarker::from_index(pool, id, &format!("{time}/{kind}")) {
-            return Ok(DueSelection::Ready(Self { marker, shard: shard.clone(), generation }));
-        }
-        if retired_erase_key(kind, id) {
-            return Ok(DueSelection::Retired { at });
-        }
-        Err(invalid_key(key))
-    }
-}
-
-/// Pre-cutover erase keys are recognized only at the time-index read boundary.
-fn retired_erase_key(kind: &str, id: &str) -> bool {
-    let Some((issuer, token)) = id.split_once('.') else { return false };
-    if !hex_token(issuer, 32) { return false; }
-    let parts: Vec<_> = token.split('-').collect();
-    let shard = |owner: &str| owner.strip_prefix('s').is_some_and(|owner| hex_token(owner, 8));
-    let scoped_erase = |erase: &str| {
-        erase.strip_prefix('c').or_else(|| erase.strip_prefix('z')).is_some_and(|position| hex_token(position, 16))
-    };
-    match (kind, parts.as_slice()) {
-        ("after_erase", [position, owed, owner, placed]) =>
-            hex_token(position, 16) && matches!(*owed, "r" | "k" | "f" | "p")
-                && (*owner == "u" || shard(owner)) && hex_token(placed, 16),
-        ("scope_job", [erase, owner, database]) =>
-            scoped_erase(erase) && shard(owner) && hex_token(database, 32),
-        ("scope_job", [erase, owner, placed, database]) =>
-            (scoped_erase(erase) || erase.strip_prefix('h').is_some_and(|position| hex_token(position, 16)))
-                && (*owner == "u" || shard(owner)) && hex_token(placed, 16) && hex_token(database, 32),
-        _ => false,
+        let marker = DueMarker::from_index(pool, id, &format!("{time}/{kind}")).ok_or_else(|| invalid_key(key))?;
+        Ok(Self { marker, shard: shard.clone(), generation })
     }
 }
 
@@ -876,15 +829,14 @@ impl DueRegisters<'_> {
     /// successor would let a runner discard it as stale before that CAS wins. Fence the
     /// old tag first. A retime always matches an existing subject and tags never recur.
     async fn repair_announcement(&self, pool: &Pool, shard: &DueBucket, key: &str, at: Millis) -> Result<()> {
-        if let Some(work) = DueWork::select(pool, shard, key)?.ready() {
-            let subject = subject_key(pool, work.marker.subject())?;
-            let item = work.marker.index_key();
-            if let Some(index) = read_env::<MarkerIndex>(self.store, &subject, DUE_FORMAT).await?
-                && !index.value.get(&item).is_some_and(|entry| entry.generation == work.generation)
-                && cas_env(self.store, &subject, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_none()
-            {
-                return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
-            }
+        let work = DueWork::select(pool, shard, key)?;
+        let subject = subject_key(pool, work.marker.subject())?;
+        let item = work.marker.index_key();
+        if let Some(index) = read_env::<MarkerIndex>(self.store, &subject, DUE_FORMAT).await?
+            && !index.value.get(&item).is_some_and(|entry| entry.generation == work.generation)
+            && cas_env(self.store, &subject, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_none()
+        {
+            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
         }
         self.publish(pool, shard, key, at).await
     }
@@ -1064,24 +1016,7 @@ impl DueRegisters<'_> {
         let mut work = Vec::new();
         for key in &keys {
             let key = key.as_str();
-            match DueWork::select(pool, shard, key)? {
-                DueSelection::Ready(ready) => work.push(ready),
-                DueSelection::Retired { .. } => {
-                    let cleanup: Result<()> = async {
-                        if scan == QueueScan::Acquire
-                            && let Some((_, tag)) = self.store.get_tagged(key).await?
-                            && self.store.delete_tagged(key, &tag).await?.is_deleted()
-                        {
-                            tracing::warn!(code = %rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, %key, "Removed a retired due time-index entry");
-                        }
-                        Ok(())
-                    }.await;
-                    if let Err(error) = cleanup {
-                        tracing::warn!(code = %error.code, %key, "Retired due entry cleanup will retry");
-                        retry_repair = true;
-                    }
-                }
-            }
+            work.push(DueWork::select(pool, shard, key)?);
         }
         let revision = cursor.as_ref().map_or(value.revision, |prior| prior.revision);
         let earliest = cursor.and_then(|prior| prior.earliest).into_iter().chain(work.iter().map(|w| w.marker.at)).min();
@@ -1189,8 +1124,8 @@ impl DueRegisters<'_> {
             let keys = self.store.list(&prefix, after.as_deref(), remaining).await?;
             for key in &keys {
                 let selected = DueWork::select(pool, shard, key)?;
-                if selected.at() > until { return Ok(Some(due)); }
-                due.extend(selected.ready());
+                if selected.marker.at > until { return Ok(Some(due)); }
+                due.push(selected);
             }
             if keys.len() < remaining { break; }
             after = keys.into_iter().last();
@@ -1217,20 +1152,10 @@ impl DueRegisters<'_> {
         Ok(())
     }
 
+    /// The time of the shard's first time-index entry: every entry names ready work.
     async fn first_ready_at(&self, pool: &Pool, shard: &DueBucket) -> Result<Option<Millis>> {
-        let prefix = queue_prefix(pool, shard);
-        let mut after = None;
-        loop {
-            let limit = if after.is_none() { 1 } else { REPAIR_PAGE };
-            let keys = self.store.list(&prefix, after.as_deref(), limit).await?;
-            for key in &keys {
-                if let Some(work) = DueWork::select(pool, shard, key)?.ready() {
-                    return Ok(Some(work.marker.at));
-                }
-            }
-            if keys.len() < limit { return Ok(None); }
-            after = keys.into_iter().last();
-        }
+        let keys = self.store.list(&queue_prefix(pool, shard), None, 1).await?;
+        keys.first().map(|key| DueWork::select(pool, shard, key).map(|work| work.marker.at)).transpose()
     }
 
     async fn move_index(&self, work: &DueWork, target: DueBucket) -> Result<Option<IndexedMarker>> {
@@ -1340,10 +1265,9 @@ impl DueRegisters<'_> {
                 let complete = keys.len() < budget.min(REPAIR_PAGE);
                 for key in keys {
                     examined += 1;
-                    let selected = DueWork::select(pool, &shard, &key)?;
-                    if selected.at() > through { break 'shard; }
+                    let work = DueWork::select(pool, &shard, &key)?;
+                    if work.marker.at > through { break 'shard; }
                     after = key;
-                    let Some(work) = selected.ready() else { continue; };
                     if work.marker.kind != DueKind::RowDeadline { continue; }
                     let Some((db, event_id)) = work.marker.row_deadline_subject() else { continue };
                     let Some(entry) = self.entry(&work.marker).await? else { continue };
@@ -1597,7 +1521,7 @@ mod tests {
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
 
     #[test]
-    fn time_index_distinguishes_retired_erase_keys_from_malformed_keys() {
+    fn time_index_refuses_pre_cutover_erase_keys_like_malformed_keys() {
         let pool = Pool::new("p");
         let shard = DueBucket("0111".into());
         let prefix = queue_prefix(&pool, &shard);
@@ -1613,7 +1537,7 @@ mod tests {
             ("scope_job", "z0000000000000000-s00000001-0000000000000007-00000000000000000000000000000009"),
         ] {
             let stored = key(at, kind, issuer, token, generation);
-            assert!(matches!(DueWork::select(&pool, &shard, &stored).unwrap(), DueSelection::Retired { at: 0 }));
+            assert_eq!(DueWork::select(&pool, &shard, &stored).err().unwrap().code, rtdb_cell_records::errors::DUE_KEY);
         }
         for stored in [
             key("0", "after_erase", issuer, purge, generation),
@@ -1740,48 +1664,6 @@ mod tests {
         assert!(fresh.through.is_none());
         assert_eq!(fresh.work.len(), REPAIR_PAGE);
         assert_eq!(timers.summary(&pool, &bucket).await.unwrap().unwrap().next_due, Some(30));
-    }
-
-    #[tokio::test]
-    async fn repair_advances_past_a_full_page_of_retired_invitations() {
-        let registers = DueStore::in_memory();
-        let timers = registers.timers();
-        let pool = Pool::new("p");
-        let issuer = db(8);
-        let retired = DueMarker {
-            pool: pool.clone(), at: 0, kind: DueKind::AfterErase,
-            id: format!("{issuer}.0000000000000011-p-s00000001-0000000000000007"),
-        };
-        let bucket = retired.prefix();
-        for nonce in 0..REPAIR_PAGE {
-            let work = DueWork {
-                marker: retired.clone(), shard: bucket.clone(), generation: uuid::Uuid::from_u128(nonce as u128 + 1),
-            };
-            timers.store.create(&work.key(), encode_envelope(DUE_FORMAT, &()).unwrap()).await.unwrap();
-        }
-        let home = DueMarker {
-            pool: pool.clone(), at: 0, kind: DueKind::RowDeadline,
-            id: format!("{issuer}-00000000000000000000000000000001"),
-        };
-        assert_eq!(home.prefix(), bucket);
-        timers.arm(&home, "n").await.unwrap();
-
-        let first = timers.repair_page(&pool, &bucket, None, QueueScan::Repair, &mut String::new()).await.unwrap();
-        assert!(first.work.is_empty());
-        let through = first.through.unwrap();
-        let second = timers.repair_page(&pool, &bucket, Some(through.clone()), QueueScan::Repair, &mut String::new()).await.unwrap();
-        assert!(second.through.is_none());
-        assert_eq!(second.work.len(), 1);
-        assert_eq!(second.work[0].marker, home);
-
-        let acquired = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
-        assert!(acquired.work.is_empty());
-        assert!(acquired.through.is_some());
-        let resumed = timers.repair_page(&pool, &bucket, acquired.through, QueueScan::Acquire, &mut String::new()).await.unwrap();
-        assert_eq!(resumed.work, second.work);
-        let restarted = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
-        assert_eq!(restarted.work, second.work);
-        assert!(restarted.through.is_none());
     }
 
     #[tokio::test]
