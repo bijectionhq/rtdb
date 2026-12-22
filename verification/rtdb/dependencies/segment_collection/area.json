@@ -2255,8 +2255,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "version + 2 <= u64::MAX && through + 1 < u64::MAX",
-          "replace": "version + 2 <= u64::MAX && through + 1 <= u64::MAX"
+          "find": "ensures out == (version + 2 <= u64::MAX && through + 1 < u64::MAX),",
+          "replace": "ensures out == (version + 2 <= u64::MAX && through + 1 <= u64::MAX),"
         },
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
@@ -2269,6 +2269,11 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "private_start",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "claim_room",
+          "category": "postcondition not satisfied"
         }
       ]
     },
