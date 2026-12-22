@@ -1,8 +1,10 @@
 //! The ordered page's one merge. The secondary-index row paths take their candidates from here:
 //! the general evaluator, the index-only projection and the late materialization.
 //!
-//! [`selection`] owns the comparator and the step. This shell only pulls the next entry of the range the step emitted.
+//! [`selection`] owns the comparator and the step, and [`page`] where a page stops and what its continuation keeps.
+//! This shell only pulls the next entry of the range the step emitted.
 
+pub(crate) mod page;
 mod selection;
 
 use rtdb_index::errors::CORRUPT_SECTION;
@@ -71,6 +73,9 @@ impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
 
     /// Whether a candidate remains, without reading another entry.
     pub fn has_more(&self) -> bool { !self.heads.is_empty() }
+
+    /// Whether a page stops here on its work allowance with candidates left for a continuation.
+    pub fn stops_short(&self, examined: usize, work: usize) -> bool { page::stops_short(examined, work, self.heads.len()) }
 
     /// The next candidate in page order with every entry tied at its position, so no page or work limit splits a tie.
     pub fn next_candidate(&mut self) -> Result<Option<Candidate<'a, T>>> {

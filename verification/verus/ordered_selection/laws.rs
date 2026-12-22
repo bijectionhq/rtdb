@@ -1,5 +1,6 @@
 use crate::lex;
-use crate::production::{Head, Rank, advance, least, least_survives, no_later, ordered_from, ordered_position, position_order,
+use crate::page::{after, apart, entry, resumes, stops_short, through, within};
+use crate::production::{Head, Position, Rank, advance, least, least_survives, no_later, ordered_from, ordered_position, position_before, position_order,
     rank, rank_before, rank_no_later, rank_order, root_is_least, succeeded};
 use vstd::prelude::*;
 
@@ -116,6 +117,424 @@ pub fn one_row_in_two_ranges_ties(reverse: bool, suffix: &[u8], place: &[u8])
     proof { lex::order(suffix@, suffix@); lex::order(place@, place@); }
     let order = ordered_position(reverse, suffix, place, suffix, place);
     assert(order == std::cmp::Ordering::Equal);
+}
+
+
+/// One delivered row: the position of its candidate and its valid start.
+pub type Slice = (Position, int);
+
+/// Where a page stopped: after one delivered slice, or after a whole examined candidate.
+pub enum Cursor {
+    Row(Slice),
+    Candidate(Position),
+}
+
+pub open spec fn slice_before(reverse: bool, a: Slice, b: Slice) -> bool {
+    position_before(reverse, a.0, b.0) || (a.0 == b.0 && a.1 < b.1)
+}
+
+/// Whether the resumed page still delivers a slice: the row test beside the range test.
+pub open spec fn delivers(reverse: bool, cursor: Cursor, slice: Slice) -> bool {
+    match cursor {
+        Cursor::Row(last) => slice_before(reverse, last, slice),
+        Cursor::Candidate(last) => position_before(reverse, last, slice.0),
+    }
+}
+
+/// Whether the resumed ranges still hold a candidate. A row cursor keeps its own row.
+pub open spec fn holds(reverse: bool, cursor: Cursor, at: Position) -> bool {
+    match cursor {
+        Cursor::Row(last) => resumes(reverse, (last.0.0, Some(last.0.1)), true, at.0, at.1),
+        Cursor::Candidate(last) => resumes(reverse, (last.0, Some(last.1)), false, at.0, at.1),
+    }
+}
+
+pub open spec fn candidates_after(reverse: bool, candidates: Seq<Position>, cursor: Cursor) -> Seq<Position>
+    decreases candidates.len(),
+{
+    if candidates.len() == 0 {
+        candidates
+    } else {
+        let rest = candidates_after(reverse, candidates.drop_first(), cursor);
+        if holds(reverse, cursor, candidates[0]) { seq![candidates[0]] + rest } else { rest }
+    }
+}
+
+pub open spec fn slices_after(reverse: bool, slices: Seq<Slice>, cursor: Cursor) -> Seq<Slice>
+    decreases slices.len(),
+{
+    if slices.len() == 0 {
+        slices
+    } else {
+        let rest = slices_after(reverse, slices.drop_first(), cursor);
+        if delivers(reverse, cursor, slices[0]) { seq![slices[0]] + rest } else { rest }
+    }
+}
+
+pub open spec fn tagged(at: Position, starts: Seq<int>) -> Seq<Slice> { Seq::new(starts.len(), |i: int| (at, starts[i])) }
+
+/// The rows of a read: each candidate hydrated in page order. `hydrate` is what a point read at the cut returns
+/// for a candidate, after visibility, expiry, masks and the row filter. It may be empty.
+pub open spec fn hydrated(candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>) -> Seq<Slice>
+    decreases candidates.len(),
+{
+    if candidates.len() == 0 {
+        Seq::empty()
+    } else {
+        tagged(candidates[0], hydrate(candidates[0])) + hydrated(candidates.drop_first(), hydrate)
+    }
+}
+
+/// What the page after `cursor` would read unbounded: it hydrates only the candidates its ranges hold.
+pub open spec fn resumed(
+    reverse: bool, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>, from: Option<Cursor>,
+) -> Seq<Slice> {
+    match from {
+        None => hydrated(candidates, hydrate),
+        Some(cursor) => slices_after(reverse, hydrated(candidates_after(reverse, candidates, cursor), hydrate), cursor),
+    }
+}
+
+pub open spec fn strict_slices(reverse: bool, slices: Seq<Slice>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < slices.len() ==> slice_before(reverse, #[trigger] slices[i], #[trigger] slices[j])
+}
+
+pub open spec fn strict_positions(reverse: bool, candidates: Seq<Position>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < candidates.len() ==> position_before(reverse, #[trigger] candidates[i], #[trigger] candidates[j])
+}
+
+pub open spec fn ascending(starts: Seq<int>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < starts.len() ==> #[trigger] starts[i] < #[trigger] starts[j]
+}
+
+/// `cursor` separates the first `k` rows from the others.
+pub open spec fn separates(reverse: bool, whole: Seq<Slice>, k: int, from: Option<Cursor>) -> bool {
+    match from {
+        None => k == 0,
+        Some(cursor) => 0 <= k <= whole.len()
+            && forall|i: int| 0 <= i < whole.len() ==> delivers(reverse, cursor, #[trigger] whole[i]) == (k <= i),
+    }
+}
+
+/// The rows of a chain of pages. Each stop is the number of rows its page delivers and the cursor it returns.
+/// The last page returns no cursor and delivers what remains.
+pub open spec fn pages(
+    reverse: bool, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>, from: Option<Cursor>, stops: Seq<(int, Cursor)>,
+) -> Seq<Slice>
+    decreases stops.len(),
+{
+    let rest = resumed(reverse, candidates, hydrate, from);
+    if stops.len() == 0 {
+        rest
+    } else {
+        rest.take(stops[0].0) + pages(reverse, candidates, hydrate, Some(stops[0].1), stops.drop_first())
+    }
+}
+
+pub open spec fn honest(reverse: bool, whole: Seq<Slice>, k: int, stops: Seq<(int, Cursor)>) -> bool
+    decreases stops.len(),
+{
+    stops.len() == 0 || (stops[0].0 >= 0 && k + stops[0].0 <= whole.len()
+        && separates(reverse, whole, k + stops[0].0, Some(stops[0].1))
+        && honest(reverse, whole, k + stops[0].0, stops.drop_first()))
+}
+
+proof fn slices_after_joins(reverse: bool, a: Seq<Slice>, b: Seq<Slice>, cursor: Cursor)
+    ensures slices_after(reverse, a + b, cursor) == slices_after(reverse, a, cursor) + slices_after(reverse, b, cursor),
+    decreases a.len(),
+{
+    let joined = slices_after(reverse, a, cursor) + slices_after(reverse, b, cursor);
+    if a.len() == 0 {
+        assert(a + b =~= b);
+        assert(joined =~= slices_after(reverse, b, cursor));
+    } else {
+        assert((a + b)[0] == a[0]);
+        assert((a + b).drop_first() =~= a.drop_first() + b);
+        slices_after_joins(reverse, a.drop_first(), b, cursor);
+        assert(slices_after(reverse, a + b, cursor) =~= joined);
+    }
+}
+
+proof fn undelivered_slices_vanish(reverse: bool, slices: Seq<Slice>, cursor: Cursor)
+    requires forall|i: int| 0 <= i < slices.len() ==> !delivers(reverse, cursor, #[trigger] slices[i]),
+    ensures slices_after(reverse, slices, cursor).len() == 0,
+    decreases slices.len(),
+{
+    if slices.len() > 0 {
+        assert(!delivers(reverse, cursor, slices[0]));
+        assert forall|i: int| 0 <= i < slices.drop_first().len()
+            implies !delivers(reverse, cursor, #[trigger] slices.drop_first()[i]) by {
+            assert(slices.drop_first()[i] == slices[i + 1]);
+        }
+        undelivered_slices_vanish(reverse, slices.drop_first(), cursor);
+    }
+}
+
+proof fn separation_skips(reverse: bool, slices: Seq<Slice>, k: int, cursor: Cursor)
+    requires separates(reverse, slices, k, Some(cursor)),
+    ensures slices_after(reverse, slices, cursor) == slices.skip(k),
+    decreases slices.len(),
+{
+    if slices.len() == 0 {
+        assert(slices_after(reverse, slices, cursor) =~= slices.skip(k));
+    } else {
+        let rest = slices.drop_first();
+        let next = if k == 0 { 0 } else { k - 1 };
+        assert(delivers(reverse, cursor, slices[0]) == (k <= 0));
+        assert forall|i: int| 0 <= i < rest.len() implies delivers(reverse, cursor, #[trigger] rest[i]) == (next <= i) by {
+            assert(rest[i] == slices[i + 1]);
+        }
+        separation_skips(reverse, rest, next, cursor);
+        if k == 0 {
+            assert(seq![slices[0]] + rest.skip(0) =~= slices.skip(0));
+        } else {
+            assert(rest.skip(k - 1) =~= slices.skip(k));
+        }
+    }
+}
+
+proof fn later_candidates_hydrate_later(
+    reverse: bool, first: Position, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>,
+)
+    requires forall|i: int| 0 <= i < candidates.len() ==> position_before(reverse, first, #[trigger] candidates[i]),
+    ensures forall|i: int| 0 <= i < hydrated(candidates, hydrate).len()
+        ==> position_before(reverse, first, (#[trigger] hydrated(candidates, hydrate)[i]).0),
+    decreases candidates.len(),
+{
+    if candidates.len() > 0 {
+        let own = tagged(candidates[0], hydrate(candidates[0]));
+        let rest = candidates.drop_first();
+        assert forall|i: int| 0 <= i < rest.len() implies position_before(reverse, first, #[trigger] rest[i]) by {
+            assert(rest[i] == candidates[i + 1]);
+        }
+        later_candidates_hydrate_later(reverse, first, rest, hydrate);
+        assert forall|i: int| 0 <= i < hydrated(candidates, hydrate).len()
+            implies position_before(reverse, first, (#[trigger] hydrated(candidates, hydrate)[i]).0) by {
+            if i < own.len() {
+                assert(hydrated(candidates, hydrate)[i] == own[i]);
+                assert(position_before(reverse, first, candidates[0]));
+            } else {
+                assert(hydrated(candidates, hydrate)[i] == hydrated(rest, hydrate)[i - own.len()]);
+            }
+        }
+    }
+}
+
+// LAW READ-PAGE-1-ONCE. Distinct candidates with distinct ascending slices give every row one place in the read.
+pub proof fn rows_have_one_order(reverse: bool, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>)
+    requires
+        strict_positions(reverse, candidates),
+        forall|at: Position| ascending(#[trigger] hydrate(at)),
+    ensures
+        strict_slices(reverse, hydrated(candidates, hydrate)),
+        hydrated(candidates, hydrate).no_duplicates(),
+    decreases candidates.len(),
+{
+    let whole = hydrated(candidates, hydrate);
+    if candidates.len() > 0 {
+        let first = candidates[0];
+        let own = tagged(first, hydrate(first));
+        let rest = candidates.drop_first();
+        let others = hydrated(rest, hydrate);
+        assert forall|i: int, j: int| 0 <= i < j < rest.len()
+            implies position_before(reverse, #[trigger] rest[i], #[trigger] rest[j]) by {
+            assert(rest[i] == candidates[i + 1] && rest[j] == candidates[j + 1]);
+        }
+        rows_have_one_order(reverse, rest, hydrate);
+        assert forall|i: int| 0 <= i < rest.len() implies position_before(reverse, first, #[trigger] rest[i]) by {
+            assert(rest[i] == candidates[i + 1]);
+        }
+        later_candidates_hydrate_later(reverse, first, rest, hydrate);
+        assert(ascending(hydrate(first)));
+        assert forall|i: int, j: int| 0 <= i < j < whole.len()
+            implies slice_before(reverse, #[trigger] whole[i], #[trigger] whole[j]) by {
+            if j < own.len() {
+                assert(whole[i] == own[i] && whole[j] == own[j]);
+                assert(hydrate(first)[i] < hydrate(first)[j]);
+            } else if i < own.len() {
+                assert(whole[i] == own[i] && whole[j] == others[j - own.len()]);
+            } else {
+                assert(whole[i] == others[i - own.len()] && whole[j] == others[j - own.len()]);
+            }
+        }
+    }
+    assert forall|i: int, j: int| 0 <= i < whole.len() && 0 <= j < whole.len() && i != j implies whole[i] != whole[j] by {
+        let (a, b) = if i < j { (i, j) } else { (j, i) };
+        assert(slice_before(reverse, whole[a], whole[b]));
+        position_order(reverse, whole[a].0, whole[b].0);
+    }
+}
+
+// LAW READ-PAGE-2-HYDRATION. Hydrating only the candidates a continuation's ranges hold loses no row after its cursor.
+pub proof fn clipped_hydration_keeps_every_later_row(
+    reverse: bool, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>, cursor: Cursor,
+)
+    ensures
+        slices_after(reverse, hydrated(candidates_after(reverse, candidates, cursor), hydrate), cursor)
+            == slices_after(reverse, hydrated(candidates, hydrate), cursor),
+    decreases candidates.len(),
+{
+    if candidates.len() > 0 {
+        let first = candidates[0];
+        let own = tagged(first, hydrate(first));
+        let rest = candidates.drop_first();
+        let kept = candidates_after(reverse, rest, cursor);
+        clipped_hydration_keeps_every_later_row(reverse, rest, hydrate, cursor);
+        slices_after_joins(reverse, own, hydrated(rest, hydrate), cursor);
+        if holds(reverse, cursor, first) {
+            assert((seq![first] + kept).drop_first() =~= kept);
+            slices_after_joins(reverse, own, hydrated(kept, hydrate), cursor);
+        } else {
+            assert forall|i: int| 0 <= i < own.len() implies !delivers(reverse, cursor, #[trigger] own[i]) by {}
+            undelivered_slices_vanish(reverse, own, cursor);
+            assert(slices_after(reverse, own, cursor) + slices_after(reverse, hydrated(rest, hydrate), cursor)
+                =~= slices_after(reverse, hydrated(rest, hydrate), cursor));
+        }
+    }
+}
+
+/// The cursor of the last delivered row separates what was delivered from what remains, even inside one row's slices.
+pub proof fn last_row_separates(reverse: bool, whole: Seq<Slice>, k: int)
+    requires strict_slices(reverse, whole), 0 < k <= whole.len(),
+    ensures separates(reverse, whole, k, Some(Cursor::Row(whole[k - 1]))),
+{
+    let last = whole[k - 1];
+    assert forall|i: int| 0 <= i < whole.len()
+        implies delivers(reverse, Cursor::Row(last), #[trigger] whole[i]) == (k <= i) by {
+        position_order(reverse, last.0, whole[i].0);
+        if i < k - 1 { assert(slice_before(reverse, whole[i], last)); }
+        if i > k - 1 { assert(slice_before(reverse, last, whole[i])); }
+    }
+}
+
+/// The last examined candidate separates the rows of the candidates up to it from the others, though it may have none.
+pub proof fn last_candidate_separates(
+    reverse: bool, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>, m: int,
+)
+    requires strict_positions(reverse, candidates), 0 < m <= candidates.len(),
+    ensures separates(reverse, hydrated(candidates, hydrate), hydrated(candidates.take(m), hydrate).len() as int,
+        Some(Cursor::Candidate(candidates[m - 1]))),
+    decreases m,
+{
+    let last = candidates[m - 1];
+    let first = candidates[0];
+    let own = tagged(first, hydrate(first));
+    let rest = candidates.drop_first();
+    let whole = hydrated(candidates, hydrate);
+    let k = hydrated(candidates.take(m), hydrate).len() as int;
+    assert(candidates.take(m).drop_first() =~= rest.take(m - 1));
+    assert forall|i: int, j: int| 0 <= i < j < rest.len()
+        implies position_before(reverse, #[trigger] rest[i], #[trigger] rest[j]) by {
+        assert(rest[i] == candidates[i + 1] && rest[j] == candidates[j + 1]);
+    }
+    position_order(reverse, first, last);
+    if m == 1 {
+        assert(hydrated(rest.take(0), hydrate).len() == 0);
+        assert forall|i: int| 0 <= i < rest.len() implies position_before(reverse, last, #[trigger] rest[i]) by {
+            assert(rest[i] == candidates[i + 1]);
+        }
+        later_candidates_hydrate_later(reverse, last, rest, hydrate);
+    } else {
+        assert(rest[m - 2] == last);
+        assert(position_before(reverse, first, last));
+        last_candidate_separates(reverse, rest, hydrate, m - 1);
+    }
+    assert forall|i: int| 0 <= i < whole.len()
+        implies delivers(reverse, Cursor::Candidate(last), #[trigger] whole[i]) == (k <= i) by {
+        if i < own.len() {
+            assert(whole[i] == own[i]);
+        } else {
+            assert(whole[i] == hydrated(rest, hydrate)[i - own.len()]);
+        }
+    }
+}
+
+// LAW READ-PAGE-3-CONTINUATION. A page followed by its continuation is one unbounded read at the cut.
+pub proof fn a_page_and_its_continuation_are_one_read(
+    reverse: bool, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>, k: int, from: Option<Cursor>,
+)
+    requires separates(reverse, hydrated(candidates, hydrate), k, from),
+    ensures
+        resumed(reverse, candidates, hydrate, from) == hydrated(candidates, hydrate).skip(k),
+        hydrated(candidates, hydrate).take(k) + resumed(reverse, candidates, hydrate, from) == hydrated(candidates, hydrate),
+{
+    let whole = hydrated(candidates, hydrate);
+    if let Some(cursor) = from {
+        clipped_hydration_keeps_every_later_row(reverse, candidates, hydrate, cursor);
+        separation_skips(reverse, whole, k, cursor);
+    } else {
+        assert(whole.skip(0) =~= whole);
+    }
+    assert(whole.take(k) + whole.skip(k) =~= whole);
+}
+
+// LAW READ-PAGE-4-CHAIN. Any chain of row and candidate stops delivers the unbounded read.
+// With READ-PAGE-1 it delivers each row once.
+pub proof fn every_chain_of_pages_is_one_read(
+    reverse: bool, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>, k: int, from: Option<Cursor>,
+    stops: Seq<(int, Cursor)>,
+)
+    requires
+        separates(reverse, hydrated(candidates, hydrate), k, from),
+        honest(reverse, hydrated(candidates, hydrate), k, stops),
+    ensures pages(reverse, candidates, hydrate, from, stops) == hydrated(candidates, hydrate).skip(k),
+    decreases stops.len(),
+{
+    let whole = hydrated(candidates, hydrate);
+    a_page_and_its_continuation_are_one_read(reverse, candidates, hydrate, k, from);
+    if stops.len() > 0 {
+        let n = stops[0].0;
+        every_chain_of_pages_is_one_read(reverse, candidates, hydrate, k + n, Some(stops[0].1), stops.drop_first());
+        assert(whole.skip(k).take(n) + whole.skip(k + n) =~= whole.skip(k));
+    }
+}
+
+// LAW READ-PAGE-5-PRODUCTION-RANGES. The ranges production clips for a continuation hold the candidates the law keeps.
+pub fn production_resumes_the_candidates_the_law_keeps(
+    range: (Vec<u8>, Vec<u8>), prefix: &[u8], place: &[u8], reverse: bool, last: (&[u8], &[u8]), within_row: bool,
+    Ghost(suffix): Ghost<Seq<u8>>, Ghost(tail): Ghost<Seq<u8>>, Ghost(start): Ghost<int>,
+)
+    requires suffix == last.0@ || apart(suffix, last.0@),
+{
+    let ghost planned = range;
+    let ghost at = (last.0@, last.1@);
+    let ghost cursor = if within_row { Cursor::Row((at, start)) } else { Cursor::Candidate(at) };
+    let kept = after(range, prefix, place, reverse, (last.0, Some(last.1)), within_row);
+    assert(within(kept, entry(prefix@, suffix, tail))
+        == (within(planned, entry(prefix@, suffix, tail)) && holds(reverse, cursor, (suffix, place@))));
+}
+
+// LAW READ-PAGE-6-PARTITION. A page's footprint and its exclusive continuation split each range with no gap or overlap.
+pub fn observed_and_remaining_ranges_partition(
+    range: (Vec<u8>, Vec<u8>), again: (Vec<u8>, Vec<u8>), prefix: &[u8], place: &[u8], reverse: bool, last: (&[u8], &[u8]),
+    Ghost(suffix): Ghost<Seq<u8>>, Ghost(tail): Ghost<Seq<u8>>,
+)
+    requires
+        range.0@ == again.0@, range.1@ == again.1@,
+        suffix == last.0@ || apart(suffix, last.0@),
+{
+    let ghost planned = range;
+    let observed = through(range, prefix, place, reverse, last);
+    let remaining = after(again, prefix, place, reverse, (last.0, Some(last.1)), false);
+    let ghost key = entry(prefix@, suffix, tail);
+    assert(within(planned, key) == (within(observed, key) || within(remaining, key)));
+    assert(!(within(observed, key) && within(remaining, key)));
+}
+
+// LAW READ-PAGE-7-END. A page that spends its allowance without a continuation leaves nothing pending.
+pub fn an_exact_allowance_ends_only_a_drained_read(work: usize, pending: usize) {
+    let short = stops_short(work, work, pending);
+    assert(!short ==> pending == 0);
+}
+
+// Entries of one key in two sections, or two slices of one key, are equal successors and must be admitted.
+pub fn an_equal_successor_is_admitted<'a>(reverse: bool, heads: &mut Vec<Head<'a>>)
+    requires old(heads)@.len() > 0, ordered_from(reverse, old(heads)@, 0),
+{
+    let head = heads[0];
+    proof { position_order(reverse, rank(head).0, rank(head).0); }
+    let emitted = advance(reverse, heads, Some(head.0));
+    assert(emitted.is_some());
 }
 
 }

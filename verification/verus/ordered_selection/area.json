@@ -1,7 +1,8 @@
 {
-  "summary": "The ordered page's one comparator and heap step: suffixes in the page direction, places ascending, ties to the range number, each emission the least admitted head and never before the last.",
+  "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut.",
   "caller_sources": [
     "rust/crates/typed/src/ordered_merge.rs",
+    "rust/crates/typed/src/seek.rs",
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed/src/recorded_answer.rs",
     "rust/crates/database/src/feeds/adapter_read.rs"
@@ -12,16 +13,42 @@
     "90"
   ],
   "required_functions": {
+    "proof::index_key::successor": "rust/crates/value/src/index_key/bound.rs",
+    "proof::laws::a_page_and_its_continuation_are_one_read": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::an_equal_successor_is_admitted": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::an_exact_allowance_ends_only_a_drained_read": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::arrival_order_changes_no_selection": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::clipped_hydration_keeps_every_later_row": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::consecutive_emissions_are_ordered": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::distinct_ranges_are_strictly_ordered": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::every_chain_of_pages_is_one_read": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::last_candidate_separates": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::last_row_separates": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::later_candidates_hydrate_later": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::observed_and_remaining_ranges_partition": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::one_input_has_one_order": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::one_row_in_two_ranges_ties": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::places_ascend_in_both_directions": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::production_resumes_the_candidates_the_law_keeps": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::rows_have_one_order": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::separation_skips": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::slices_after_joins": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::suffixes_follow_the_direction": "verification/verus/ordered_selection/laws.rs",
+    "proof::laws::undelivered_slices_vanish": "verification/verus/ordered_selection/laws.rs",
     "proof::lex::compare": "rust/crates/value/src/lex.rs",
+    "proof::lex::first_difference": "rust/crates/value/src/lex.rs",
     "proof::lex::order": "rust/crates/value/src/lex.rs",
     "proof::lex::transitive": "rust/crates/value/src/lex.rs",
+    "proof::page::after": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::below_successor": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::clip": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::earlier": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::extension_is_not_before": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::later": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::position_key": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::stops_short": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::suffix_decides": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::page::through": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::production::advance": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::arrange": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::least_survives": "rust/crates/typed/src/ordered_merge/selection.rs",
@@ -137,6 +164,142 @@
           "file": "rust/crates/typed/src/ordered_merge/selection.rs",
           "function": "advance",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "refuse_an_equal_successor": {
+      "defect": "Refuse a second slice or section entry of the emitted key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "find": "if let Ordering::Less = ordered_position(reverse, suffix, head.1, head.0, head.1) { return None; }",
+          "replace": "if let Ordering::Less | Ordering::Equal = ordered_position(reverse, suffix, head.1, head.0, head.1) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_the_rest_of_a_row": {
+      "defect": "Resume past the cursor's row and lose its later slices.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "Ordering::Equal => within_row,",
+          "replace": "Ordering::Equal => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_earlier_places": {
+      "defect": "Resume at tied places the page already delivered.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "            Ordering::Less => false,\n        },\n        None",
+          "replace": "            Ordering::Less => true,\n        },\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_in_one_direction": {
+      "defect": "Continue a reverse page upward.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "clip(range, position_key(prefix, cursor.0), !reverse, ties)",
+          "replace": "clip(range, position_key(prefix, cursor.0), true, ties)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_a_later_place": {
+      "defect": "Record a tied place the page did not reach.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "        Ordering::Greater => false,\n        _ => true,",
+          "replace": "        Ordering::Greater => true,\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "edge_without_successor": {
+      "defect": "Take the bound itself where every key it begins must move across it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "let end = successor(&bound);",
+          "replace": "let end = bound;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "clip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "end_with_work_pending": {
+      "defect": "End a read at its allowance while candidates remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "-> bool { examined == work && pending > 0 }",
+          "replace": "-> bool { examined == work && pending > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "stops_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keep_a_full_byte": {
+      "defect": "Stop at the last byte even when it cannot be raised.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/bound.rs",
+          "find": "        if last < 255 {",
+          "replace": "        if last < 254 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/bound.rs",
+          "function": "successor",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

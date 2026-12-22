@@ -4757,8 +4757,8 @@ async fn eval_index_only_rows(
     // One buffer serves every candidate.
     let mut decoded_rows: Vec<(VersionId, Row)> = Vec::new();
     loop {
-        if candidates_examined == read::SECTION_PAGE_WORK {
-            hit_work_cap = ordered.has_more();
+        if ordered.stops_short(candidates_examined, read::SECTION_PAGE_WORK) {
+            hit_work_cap = true;
             break;
         }
         let Some(candidate) = ordered.next_candidate()? else { break; };
@@ -5115,8 +5115,8 @@ async fn eval_late_materialize_rows(
     let mut min_batch = 1usize;
 
     loop {
-        if candidates_examined == read::SECTION_PAGE_WORK {
-            hit_work_cap = ordered.has_more();
+        if ordered.stops_short(candidates_examined, read::SECTION_PAGE_WORK) {
+            hit_work_cap = true;
             break;
         }
         let remaining = limit + 1 - rows.len();

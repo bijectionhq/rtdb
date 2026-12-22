@@ -27,7 +27,7 @@ pub open spec fn before(a: Seq<u8>, b: Seq<u8>) -> bool {
     exists|i: int| #[trigger] shared(a, b, i) && smaller(a, b, i)
 }
 
-proof fn first_difference(a: Seq<u8>, b: Seq<u8>, i: int)
+pub proof fn first_difference(a: Seq<u8>, b: Seq<u8>, i: int)
     requires
         shared(a, b, i),
         i == a.len() || i == b.len() || a[i] != b[i],

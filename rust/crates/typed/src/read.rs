@@ -2897,10 +2897,12 @@ async fn ordered_answer<S: SectionSource>(
     let mut last = None;
     let mut last_examined: Option<Candidate<'_, ()>> = None;
     loop {
-        if row_work.examined == row_work.limit || row_work.strict && rows.len() == limit {
-            // Grouping drained every tie of the last examined key. One merge
-            // head witnesses pending work, even if its entire group is a hole.
-            if !row_work.strict && !ordered.has_more() { break; }
+        // Grouping drained every tie of the last examined key. One merge
+        // head witnesses pending work, even if its entire group is a hole.
+        // A strict read stops at its allowance whether or not work remains.
+        if ordered.stops_short(row_work.examined, row_work.limit)
+            || row_work.strict && (row_work.examined == row_work.limit || rows.len() == limit)
+        {
             let stop = last_examined.expect("each page can examine a candidate");
             // A continuation also observes that at least one candidate remains after the work cap.
             let context = context.unwrap_or_else(|| SectionCursor::context(query, &section, at.scope, at.erasures, at.incarnation));

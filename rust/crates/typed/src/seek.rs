@@ -42,6 +42,7 @@ use rtdb_value::id::TableRef;
 
 use rtdb_value::unit_digest::UnitDigest;
 
+use super::ordered_merge::page;
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
     model::{ColumnType, IndexKind, Row, TableDef, TableName, Value},
@@ -724,15 +725,8 @@ pub struct OrderedRun<'a> {
 impl OrderedRun<'_> {
     /// The part of this run that precedes or ties the page's lookahead in the global order.
     pub fn through(&self, suffix: &[u8], place: &[u8], reverse: bool) -> Option<KeyRange> {
-        let mut bound = self.range.0[..self.suffix_start].to_vec();
-        bound.extend_from_slice(suffix);
-        let includes_tie = self.place <= place;
-        let (mut lo, mut hi) = self.range.clone();
-        if reverse {
-            lo = lo.max(if includes_tie { bound } else { successor(&bound) });
-        } else {
-            hi = hi.min(if includes_tie { successor(&bound) } else { bound });
-        }
+        let prefix = &self.range.0[..self.suffix_start];
+        let (lo, hi) = page::through(self.range.clone(), prefix, self.place, reverse, (suffix, place));
         (lo < hi).then_some((lo, hi))
     }
 }
@@ -796,19 +790,14 @@ impl OrderedPage {
             }
             let prefix_end = successor(&prefix);
             let (start, end) = &self.window.next;
-            let mut lo = [prefix.as_slice(), start].concat();
-            let mut hi = if end.is_empty() { prefix_end } else { [prefix.as_slice(), end].concat() };
-            if let Some(after) = &self.cursor {
-                let cursor = [&prefix[..suffix_start], &after.suffix].concat();
-                let includes_tie = after.place.as_deref().is_some_and(|cursor_place| {
-                    place > cursor_place || (after.within_row && place == cursor_place)
-                });
-                if self.reverse {
-                    hi = hi.min(if includes_tie { successor(&cursor) } else { cursor });
-                } else {
-                    lo = lo.max(if includes_tie { cursor } else { successor(&cursor) });
-                }
-            }
+            let lo = [prefix.as_slice(), start].concat();
+            let hi = if end.is_empty() { prefix_end } else { [prefix.as_slice(), end].concat() };
+            let (lo, hi) = match &self.cursor {
+                Some(after) => page::after(
+                    (lo, hi), &prefix[..suffix_start], place, self.reverse, (after.suffix.as_slice(), after.place.as_deref()), after.within_row,
+                ),
+                None => (lo, hi),
+            };
             (lo < hi).then_some(OrderedRun { range: (lo, hi), suffix_start, place })
         })
     }

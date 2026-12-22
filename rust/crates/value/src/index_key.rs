@@ -39,7 +39,9 @@ impl FieldValue<'_> {
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
 }
 
+mod bound;
 mod ordered;
+pub use bound::successor;
 pub use ordered::{ordered_bytes, ordered_place};
 
 #[inline]
@@ -119,18 +121,6 @@ fn split_ordered_place_escaped(key: &[u8], first_zero: usize) -> Option<(Vec<u8>
             _ => return None,
         }
     }
-}
-
-/// The least key above every key `prefix` begins: empty where none is, which a range reads as unbounded.
-pub fn successor(prefix: &[u8]) -> Vec<u8> {
-    let mut end = prefix.to_vec();
-    while let Some(last) = end.pop() {
-        if last < u8::MAX {
-            end.push(last + 1);
-            return end;
-        }
-    }
-    Vec::new()
 }
 
 /// The keys every key `prefix` begins lie in.

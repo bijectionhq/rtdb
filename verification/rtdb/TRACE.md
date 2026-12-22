@@ -2159,7 +2159,11 @@ The `ordered_selection` harness mounts the shared [byte order](../../rust/crates
 The contract of `advance` returns the least head, conserves the other heads, installs the successor of the same range and refuses a successor that precedes the emitted head.
 `distinct_ranges_are_strictly_ordered` leaves no tie to the heap, `arrival_order_changes_no_selection` compares two arrangements of the same heads, and `one_input_has_one_order` makes an ordered permutation of the input unique.
 The [shell](../../rust/crates/typed/src/ordered_merge.rs) drains equal positions into one candidate, and the three row paths of an ordered page take their candidates from it.
-That each range's iterator yields the range's admitted entries, and that hydration returns the rows a candidate names, remain caller obligations.
+The [page contracts](../../rust/crates/typed/src/ordered_merge/page.rs) clip a planned range at one position: `after` for a continuation and `through` for a footprint, over [successor](../../rust/crates/value/src/index_key/bound.rs).
+`every_chain_of_pages_is_one_read` composes any row and candidate stops into the unbounded read at the cut, and `rows_have_one_order` makes each row occur once.
+`clipped_hydration_keeps_every_later_row` hydrates only the candidates a continuation's ranges hold, as late materialization does.
+Hydration is one function of the cut and the candidate there, with strictly ascending valid starts.
+That each range's iterator yields all of the range's admitted entries in page direction, that two distinct suffixes differ before either ends, that hydration is that function, and that `Keyset::precedes_row` agrees with the slice order remain caller obligations.
 The harness and its controls have not been executed.
 
 ## Retained pass scheduling
