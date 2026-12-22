@@ -804,6 +804,8 @@ class WriterShellTests(ShellCase):
              "if false {\n                    return Err(StandingRefusal::Quarantined);"),
             ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
              ".max(retire_through).max(identity.writer_epoch)", ".max(retire_through)"),
+            ("a restore ends a suspension and retires the epoch that wrote the replaced head",
+             "(*retired_through).max(replaced_epoch)", "*retired_through"),
             ("a resume completes only with a writer epoch above the retired ones",
              "if selected.successor_epoch <= retired_through {", "if selected.successor_epoch < retired_through {"),
             ("a quarantine is kept by every event but its clearance",

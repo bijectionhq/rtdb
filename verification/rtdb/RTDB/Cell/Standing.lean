@@ -17,7 +17,8 @@ Production correspondence (`shells/standing.json`):
 type, `LiveRefusal`, and `step` lifts them. `StandingEvent::End` is `Event.finish`. Digests and identities are
 naturals; a `SuspensionCut`'s time and frame digest are not read by `step` and are left out. `retired_move` and
 `StandingEvent::RetireMove` are `Held` and `HeldEvent.retireMove`, around `step`: every event carries the field and no other
-field depends on it. `ResumeBusy`, which a selected resume answers to most events, is left out for all of them.
+field depends on it. `StandingEvent::Restore` is `Event.restore`: the head of a restore replaces the head that an epoch wrote.
+`ResumeBusy`, which a selected resume answers to most events, is left out for all of them.
 -/
 
 namespace RTDB.Cell.Standing
@@ -75,6 +76,7 @@ inductive Event where
   | eraseWhileSuspended (expected : Expected) (nextCut : Cut) (nonEraseAt : Option Nat)
   | raiseFloor (nextVersion : Nat)
   | poolMove (nextVersion : Nat)
+  | restore (replacedEpoch : Nat)
   | beginResume (expected : Expected) (retireThrough : Nat)
   | completeResume (successorEpoch : Nat)
   | recordQuarantine (mark : Quarantine)
@@ -122,6 +124,13 @@ def Service.identity : Service → Option SuspensionId
   | .suspending identity _ _ => some identity
   | .suspended identity _ _ _ _ => some identity
   | .resuming identity _ => some identity
+
+/-- The highest writer epoch that may serve no more. -/
+def Service.retiredThrough : Service → Nat
+  | .serving retired => retired
+  | .suspending _ _ retired => retired
+  | .suspended _ _ _ _ retired => retired
+  | .resuming _ retired => retired
 
 /-- `Service::requires_idle_parked`: no idle seat or writer may be held. -/
 def Service.requiresIdleParked : Service → Bool
@@ -175,6 +184,11 @@ def liveStep (service : Service) (quarantine : Option Quarantine) : Event → Ou
     | _ => .refused .invalidState
   | .raiseFloor v => .ok (.live (moveVersion service v) quarantine)
   | .poolMove v => .ok (.live (moveVersion service v) quarantine)
+  | .restore replaced =>
+    match service with
+    | .serving retired => .ok (.live (.serving retired) quarantine)
+    | .suspended _ _ _ _ retired => .ok (.live (.serving (max retired replaced)) quarantine)
+    | _ => .refused .invalidState
   | .beginResume expected retireThrough =>
     match quarantine with
     | some _ => .refused .quarantined
@@ -382,15 +396,41 @@ theorem only_a_suspended_service_is_idle_parked (service : Service) (h : service
   | suspending _ _ _ => simp [Service.requiresIdleParked] at h
   | resuming _ _ => simp [Service.requiresIdleParked] at h
 
-/-- A suspension keeps its identity through every admitted event while suspended. -/
+/-- A suspension keeps its identity through every admitted event while suspended but a restore, which ends it. -/
 theorem a_suspension_keeps_its_identity (identity : SuspensionId) (cut : Cut) (verified : Nat)
     (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (event : Event) (service' : Service)
-    (quarantine' : Option Quarantine)
+    (quarantine' : Option Quarantine) (stays : ∀ replaced, event ≠ .restore replaced)
     (h : liveStep (.suspended identity cut verified nonErase retired) quarantine event =
       .ok (.live service' quarantine')) :
     service'.identity = some identity := by
   cases event <;> simp only [liveStep, moveVersion] at h <;> (repeat' split at h) <;> (try cases h) <;>
-    simp [Service.identity]
+    first | exact absurd rfl (stays _) | simp [Service.identity]
+
+/-- A restore ends a suspension, keeps its quarantine, and retires the epoch that wrote the replaced head beside every
+epoch retired before. -/
+theorem a_restore_ends_a_suspension_and_retires_the_epoch_it_replaced (identity : SuspensionId) (cut : Cut)
+    (verified : Nat) (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (replaced : Nat) :
+    liveStep (.suspended identity cut verified nonErase retired) quarantine (.restore replaced) =
+        .ok (.live (.serving (max retired replaced)) quarantine) ∧
+      retired ≤ max retired replaced ∧ replaced ≤ max retired replaced :=
+  ⟨rfl, Nat.le_max_left _ _, Nat.le_max_right _ _⟩
+
+/-- A restore of a serving database keeps its standing. -/
+theorem a_restore_keeps_a_serving_standing (retired : Nat) (quarantine : Option Quarantine) (replaced : Nat) :
+    liveStep (.serving retired) quarantine (.restore replaced) = .ok (.live (.serving retired) quarantine) := rfl
+
+/-- A database between serving and suspended admits no restore. -/
+theorem a_restore_waits_for_a_pending_suspension_or_resume (identity : SuspensionId) (cut : Cut) (retired : Nat)
+    (quarantine : Option Quarantine) (replaced : Nat) :
+    liveStep (.suspending identity cut retired) quarantine (.restore replaced) = .refused .invalidState ∧
+      liveStep (.resuming identity retired) quarantine (.restore replaced) = .refused .invalidState := ⟨rfl, rfl⟩
+
+/-- No event lets a retired epoch serve again. -/
+theorem no_event_lowers_the_retired_epoch (service service' : Service) (quarantine quarantine' : Option Quarantine)
+    (event : Event) (h : liveStep service quarantine event = .ok (.live service' quarantine')) :
+    service.retiredThrough ≤ service'.retiredThrough := by
+  cases event <;> cases service <;> simp only [liveStep, moveVersion] at h <;> (repeat' split at h) <;>
+    (try cases h) <;> first | exact Nat.le_refl _ | (simp only [Service.retiredThrough]; omega)
 
 /-- While suspended, the parked head moves only by an ordered erase, a restorable-floor raise or a pool move. -/
 theorem a_parked_head_moves_only_by_erase_floor_raise_or_pool_move (identity : SuspensionId) (cut : Cut)
@@ -587,6 +627,17 @@ theorem a_floor_raise_that_resets_the_service_loses_the_suspension_identity :
       liveStep parked none (.raiseFloor 8) = .ok (.live (.suspended identity { cut with version := 8 } 10 none 0) none) := by
   refine ⟨rfl, ?_, rfl⟩
   simp [Service.identity]
+
+/-- Mutation: a restore ends the suspension and retires no epoch. -/
+def restoreRetiringNothing : Service → Option Quarantine → Outcome LiveRefusal
+  | .suspended _ _ _ _ retired, quarantine => .ok (.live (.serving retired) quarantine)
+  | service, quarantine => .ok (.live service quarantine)
+
+/-- Then the epoch that wrote the replaced head still counts as one that may serve, over history that the restore undid. -/
+theorem a_restore_that_retires_nothing_leaves_the_replaced_epoch_serving :
+    restoreRetiringNothing parked none = .ok (.live (.serving 0) none) ∧
+      (Service.serving 0).retiredThrough < 5 ∧
+      liveStep parked none (.restore 5) = .ok (.live (.serving 5) none) := by decide
 
 end Controls
 
