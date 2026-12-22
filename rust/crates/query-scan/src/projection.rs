@@ -132,7 +132,7 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str, memo
     // reservation attached even when the query runs under a smaller budget.
     if let [Some((array, field, logical, Some(owner)))] = children.as_slice()
         && let Some(&(0, start)) = cells.first()
-        && start.checked_add(cells.len()).is_some_and(|end| end <= array.len())
+        && rtdb_value::slice_bound::within(start, cells.len(), array.len())
         && cells.iter().enumerate().all(|(offset, &(source, row))| source == 0 && row == start + offset)
     {
         // Keep the source row range for nested arrays so fragment encoding can

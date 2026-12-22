@@ -63,6 +63,7 @@ pub mod scalar_order;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 pub mod settle;
+pub mod slice_bound;
 pub mod spatial_geometry;
 pub mod sql_time;
 pub mod submessage;

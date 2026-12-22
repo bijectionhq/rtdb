@@ -188,7 +188,7 @@ fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
     let metadata = usize::try_from(block.metaDataLength()).map_err(invalid)?;
     let body = usize::try_from(block.bodyLength()).map_err(invalid)?;
     let length = metadata.checked_add(body).filter(|length| {
-        start.checked_add(*length).is_some_and(|end| end <= bytes.len())
+        rtdb_value::slice_bound::within(start, *length, bytes.len())
     }).ok_or_else(|| invalid("Arrow block exceeds its file"))?;
     if length < 4 || (length < 8 && bytes[start..start + 4] == [0xff; 4]) {
         return Err(invalid("Arrow block has a truncated prefix"));

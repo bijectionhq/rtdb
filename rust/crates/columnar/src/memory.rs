@@ -3,6 +3,8 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef};
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::funded::check_slice;
+
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 /// An Arrow column paired with its memory charge (Pass I §3.2).
@@ -123,11 +125,6 @@ impl Selection {
             Self::Indices(_) => Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Selection index exceeds batch length")),
         }
     }
-}
-
-fn check_slice(offset: usize, length: usize, total: usize) -> Result<()> {
-    if offset.checked_add(length).is_some_and(|end| end <= total) { Ok(()) }
-    else { Err(Anomaly::from_code(crate::errors::SLICE_BOUNDS, "Slice exceeds retained batch length")) }
 }
 
 #[cfg(test)]

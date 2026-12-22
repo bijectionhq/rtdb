@@ -10,7 +10,7 @@ use rtdb_value::error::{Anomaly, Result};
 pub fn interleave(arrays: &[&dyn Array], cells: &[(usize, usize)]) -> Result<ArrayRef> {
     if let Some(&(source, start)) = cells.first()
         && let Some(array) = arrays.get(source)
-        && start.checked_add(cells.len()).is_some_and(|end| end <= array.len())
+        && rtdb_value::slice_bound::within(start, cells.len(), array.len())
         && cells.iter().enumerate().all(|(offset, &(index, row))| index == source && row == start + offset) {
         return Ok(array.slice(start, cells.len()));
     }

@@ -135,7 +135,7 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
                             })?;
                             // Arrow slices rebase the child array, and value_offset narrows its index to i32.
                             let start = offset.checked_mul(width)
-                                .filter(|&start| start.checked_add(width).is_some_and(|end| end <= list.values().len()))
+                                .filter(|&start| rtdb_value::slice_bound::within(start, width, list.values().len()))
                                 .ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::FIXED_LIST_SPAN, "Fixed-size list child span exceeds its Arrow array"))?;
                             (field, list.values(), start, width)
                         }

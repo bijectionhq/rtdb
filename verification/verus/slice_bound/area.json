@@ -1,0 +1,81 @@
+{
+  "summary": "Every slicing reader admits a slice only when start + length <= total, decided without overflow, so a slice never reaches past its source and no wrapped sum is admitted.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "slice_bound",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::slice_bound::within": "rust/crates/value/src/slice_bound.rs",
+    "proof::laws::an_admitted_slice_indexes_inside_its_source": "verification/verus/slice_bound/laws.rs",
+    "proof::laws::a_slice_past_its_source_is_refused": "verification/verus/slice_bound/laws.rs",
+    "proof::laws::an_empty_slice_at_the_end_fits": "verification/verus/slice_bound/laws.rs"
+  },
+  "controls": {
+    "length_ignored": {
+      "defect": "The bound checks only the start, so a slice from the last item reaches past its source.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/slice_bound.rs",
+          "find": "    length <= total && start <= total - length",
+          "replace": "    length <= total && start <= total"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/slice_bound.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unguarded_subtraction": {
+      "defect": "The bound subtracts the length before checking it, which wraps (or panics) for a length past the source.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/slice_bound.rs",
+          "find": "    length <= total && start <= total - length",
+          "replace": "    start <= total - length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/slice_bound.rs",
+          "function": "within",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The bound promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/slice_bound.rs",
+          "find": "verus_spec(out => ensures out == (start as int + length as int <= total as int))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/slice_bound/laws.rs",
+          "function": "an_admitted_slice_indexes_inside_its_source",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/slice_bound/laws.rs",
+          "function": "a_slice_past_its_source_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/slice_bound/laws.rs",
+          "function": "an_empty_slice_at_the_end_fits",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
