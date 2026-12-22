@@ -249,11 +249,11 @@ impl WriterControl {
                 let _ = reply.send(db.flush_read().publication_basis());
             }
             Self::JobRoot(reply) => {
-                let result = Ok(db.flush_read().job_root_leased().await);
+                let result = db.flush_read().job_root_leased().await;
                 finish(db, status, reply, result);
             }
             Self::RetirementOwners(reply) => {
-                let result = Ok(db.flush_read().retirement_owners_leased().await);
+                let result = db.flush_read().retirement_owners_leased().await;
                 finish(db, status, reply, result);
             }
             Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),

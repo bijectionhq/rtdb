@@ -1189,7 +1189,7 @@ impl FlushWriter<'_> {
         let erased = self.database.erasure_reader.current();
         let mark = self.database.erasure_reader.mark();
         self.database.erasure_work().masked_under(&mark);
-        let upload_expires = self.database.flush_read().upload_lease_expires().await;
+        let upload_expires = self.database.flush_read().upload_lease_expires().await?;
         let state = self.database.require_prefix()?;
         let cut = state.cut.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
         let head = state.transactions.head();
@@ -1405,7 +1405,7 @@ impl FlushWriter<'_> {
     pub(super) async fn prepare_cut(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(Checkpoint, bool)> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
         let dropped = self.drop_inherited_sketches(writer_epoch).await?;
-        let upload_expires = self.database.flush_read().upload_lease_expires().await;
+        let upload_expires = self.database.flush_read().upload_lease_expires().await?;
         Ok((self.checkpoint(writer_epoch, cut, upload_expires).await?, dropped))
     }
 
@@ -1457,7 +1457,7 @@ impl FlushWriter<'_> {
     }
 
     pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<(Stored<RootPublish>, bool)>> {
-        let upload_expires = self.database.flush_read().upload_lease_expires().await;
+        let upload_expires = self.database.flush_read().upload_lease_expires().await?;
         let pages = self.checkpoint(writer_epoch, cut, upload_expires).await?.prepare().await?;
         self.stage_prepared_root(writer_epoch, pages).await
     }
@@ -2304,7 +2304,8 @@ impl FlushWriter<'_> {
             None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
         };
         let previous = RootBasis::predecessor(state).map(|(_, root)| root);
-        let publication = self.database.flush_read().publications_under(writer_epoch)?.publication();
+        let upload_expires = self.database.flush_read().upload_lease_expires().await?;
+        let publication = self.database.flush_read().publications_under_leased(writer_epoch, upload_expires)?.publication();
         let image = RootImage::write(&catalog, &since, end, &publication).await?;
         let root_publish = image.publish(covered, end, meta.head().system_time, &chain, reader_lease_floor, writer_history_floor)?;
         if self.database.db_log.seat().is_some() {
@@ -2315,6 +2316,10 @@ impl FlushWriter<'_> {
         let retirement = image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?;
         let prepared = retirement.prepare(self.database.options.database)?;
         self.database.flush_read().register_pending(writer_epoch, &root_publish, prepared).await?;
+        // The register holds the pages from here on. Asked after it, a claim with time left shows that they were held before.
+        if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
+            return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim of a parked root's pages ended while they were written"));
+        }
         Ok(RootRef { history: self.database.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed })
     }
 }
@@ -2502,17 +2507,22 @@ impl FlushRead<'_> {
     }
 
 
-    /// Computes a keeper-witnessed upload-claim expiry (`WRITER_UPLOAD_LEASE`) for live-epoch writer uploads.
-    /// Returns `0` (unbounded) when no keeper witness is available so collection falls back to epoch end.
-    pub(crate) async fn upload_lease_expires(&self) -> u64 {
-        let Some(time) = self.database.keeper_time_source() else { return 0; };
-        match time.witness_scope().await {
-            Ok(now) => rtdb_log::WitnessedDeadline::after(now, WRITER_UPLOAD_LEASE)
-                .ok()
-                .and_then(|deadline| u64::try_from(deadline.as_micros()).ok())
-                .unwrap_or(0),
-            Err(_) => 0,
-        }
+    /// When the claim of an upload begun now ends (`WRITER_UPLOAD_LEASE`), by keeper time.
+    /// Without a keeper's answer the upload is refused. A claim with no end would hold an upload that nothing names, and
+    /// every erase it could cover, for as long as this writer lives.
+    pub(crate) async fn upload_lease_expires(&self) -> Result<u64> {
+        let now = self.upload_time()?.witness_scope().await?;
+        let deadline = rtdb_log::WitnessedDeadline::after(now, WRITER_UPLOAD_LEASE)?.as_micros();
+        u64::try_from(deadline).ok().filter(|expires| *expires > 0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH,
+            "Keeper time gives an upload no positive deadline"))
+    }
+
+    /// Keeper time for an upload's claim. A restore or a boundary root is written with no writer seated, and asks the
+    /// head register the database was opened at.
+    fn upload_time(&self) -> Result<rtdb_log::KeeperTime> {
+        self.database.keeper_time_source()
+            .or_else(|| self.database.seat.register.as_ref().map(rtdb_log::KeeperTime::new))
+            .ok_or_else(no_writer)
     }
 
     /// Pre-append lease fence: answers whether `expires` still retains at least `UPLOAD_COMMIT_MARGIN`
@@ -2530,8 +2540,7 @@ impl FlushRead<'_> {
     /// `UPLOAD_COMMIT_MARGIN` past a fresh keeper ceiling. A claim without a deadline needs no keeper.
     async fn commit_margin(&self, expires: u64) -> Result<i64> {
         if expires == 0 { return Ok(0); }
-        let Some(time) = self.database.keeper_time_source() else { return Err(no_writer()); };
-        let now = time.witness_scope().await?;
+        let now = self.upload_time()?.witness_scope().await?;
         Ok(rtdb_log::WitnessedDeadline::after(now, UPLOAD_COMMIT_MARGIN)?.as_micros())
     }
 
@@ -2542,8 +2551,8 @@ impl FlushRead<'_> {
     }
 
     /// Async variant of [`Self::retirement_owners`] attaching a keeper-witnessed upload lease to the job root.
-    pub(super) async fn retirement_owners_leased(&self) -> Vec<RetirementOwner> {
-        vec![self.job_root_leased().await.map_or(RetirementOwner::Unavailable(HOME_OWNER), RetirementOwner::Local)]
+    pub(super) async fn retirement_owners_leased(&self) -> Result<Vec<RetirementOwner>> {
+        Ok(vec![self.job_root_leased().await?.map_or(RetirementOwner::Unavailable(HOME_OWNER), RetirementOwner::Local)])
     }
 
     /// The root a writer plans jobs at: its newest published one.
@@ -2560,11 +2569,10 @@ impl FlushRead<'_> {
     }
 
     /// Async variant of [`Self::job_root`] attaching a keeper-witnessed upload lease for worker uploads.
-    pub(super) async fn job_root_leased(&self) -> Option<JobRoot> {
-        let root = self.job_root()?;
-        let expires = self.upload_lease_expires().await;
-        self.database.require_live_seat().ok()?;
-        Some(root.with_upload_expires(expires))
+    pub(super) async fn job_root_leased(&self) -> Result<Option<JobRoot>> {
+        let Some(root) = self.job_root() else { return Ok(None) };
+        let expires = self.upload_lease_expires().await?;
+        Ok(self.database.require_live_seat().ok().map(|_| root.with_upload_expires(expires)))
     }
 
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
@@ -2662,6 +2670,9 @@ impl FlushRead<'_> {
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
+    /// The claim ends with that epoch, so this is for objects that hold no row: evidence packs, receipts and ledger
+    /// entries. An erase waits for every claim on an object that can hold one, so rows go under
+    /// [`Self::publications_leased`].
     /// A database seated under no writer epoch has no publications (Pass L invariant 11): refused `rtdb/no-writer`.
     pub fn publications(&self) -> Result<Publications> {
         self.publications_leased(0)

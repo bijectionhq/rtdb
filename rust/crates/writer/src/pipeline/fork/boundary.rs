@@ -106,7 +106,8 @@ impl WriterCore {
                 Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING, "The lineage chain's erase ledgers have not been read")
             })?;
             self.require_boundary_masked(&masked_under)?;
-            let root = self.boundary_root(log, end, epoch.epoch.0, last_masking).await?;
+            let upload_expires = self.flush_read().upload_lease_expires().await?;
+            let root = self.boundary_root(log, end, epoch.epoch.0, last_masking, upload_expires).await?;
             let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
             let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
                 .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
@@ -119,7 +120,9 @@ impl WriterCore {
                 .ok_or_else(|| ambiguous("A later publication overtook the boundary before staging"))?;
             self.options.reclaim.admit_pending(database, registered.0, registered.1).await?;
 
-            if !self.erasure_work().masking_current(&masked_under).await? { continue; }
+            // The stage holds the files from here on. A claim that still has time shows that nothing took one before it.
+            if !self.flush_read().has_upload_lease_margin(upload_expires).await?
+                || !self.erasure_work().masking_current(&masked_under).await? { continue; }
             put_root(store.as_ref(), database, epoch.epoch.0, &root, checkpoint.clone()).await?;
             self.cover_boundary().await?;
             records.cover_boundary(database, epoch, registered, &checkpoint).await?
@@ -203,7 +206,9 @@ impl WriterCore {
 
     /// Writes the state at the sealed `end` under the erases last read, every row and every version, into files and a
     /// catalog of this database's own, as the fork family's units seal them, under the hot segment's upload tag.
-    async fn boundary_root(&self, log: &DatabaseLog, end: Lsn, epoch: u64, last_masking: Lsn) -> Result<RootRef> {
+    async fn boundary_root(
+        &self, log: &DatabaseLog, end: Lsn, epoch: u64, last_masking: Lsn, upload_expires: u64,
+    ) -> Result<RootRef> {
         let state = self.require_prefix()?;
         let version = state.stream.version(end)?;
         let applied = self.erasure().masked(state.transactions.head());
@@ -213,7 +218,7 @@ impl WriterCore {
             return Err(ambiguous("The reader's fold is not at the sealed segment's end"));
         }
 
-        let tag = UploadTag::writer(Arc::clone(&self.store), self.options.database, WriterEpoch::new(epoch));
+        let tag = UploadTag::writer_leased(Arc::clone(&self.store), self.options.database, WriterEpoch::new(epoch), upload_expires);
         let projection = Projection { buffers: &self.buffers, memory: &self.catalogs.memory, units: &self.options.units, tag: &tag };
         let rebuilt = projection.rebuild(&applied, Selection::Whole, version, cut).await?;
         let through = RootLsn(end.0);

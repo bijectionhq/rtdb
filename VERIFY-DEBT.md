@@ -3136,3 +3136,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   the shell gates `tenure-fences`, `founder-authority` and `route-journal` with their mutants, and `check_inventory.py`.
   By reading only: `FenceLineages::install` and `settle_founder` read before each write and write at the tag they read.
   Open: a declared lineage loss that no stamp can repair keeps its drain (`dev/architecture/control-plane.md`, "Open operator decision").
+- fix(writer): every upload of a writer that can hold a row has a claim that ends. Without keeper time an upload is refused, where it used to be claimed for as long as the writer lived. Nothing was compiled or run.
+  Owes the tests of `rtdb-writer` (new: `every_claim_on_an_upload_that_can_hold_a_row_has_an_end`; changed callers of `publication_pages` and `retirement_owners_leased`), its restore, park and boundary suites, and the simulations of `rtdb-host`. A job root is now an error, not an unleased root, while the keepers answer no time.

@@ -552,7 +552,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn persist_census_snapshot(
         &self, writer_epoch: AppendAuthority, at: Lsn, census: &rtdb_fold_persisted::census::CensusFold,
     ) -> Result<StoredCensus> {
-        let upload_expires = self.flush_read().upload_lease_expires().await;
+        let upload_expires = self.flush_read().upload_lease_expires().await?;
         self.persist_census_snapshot_leased(writer_epoch, at, census, upload_expires).await
     }
 

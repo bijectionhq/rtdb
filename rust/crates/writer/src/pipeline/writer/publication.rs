@@ -82,15 +82,18 @@ impl WriterCore {
         retire_unheld_payloads(&self.store, self.options.database, fenced, self.options.units.lineage(), &root, time).await
     }
 
-    pub(super) fn publication_pages(&self) -> Result<PublicationPages> {
+    pub(super) async fn publication_pages(&self) -> Result<PublicationPages> {
         let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
-        self.publication_pages_under(authority, rtdb_log::segment_log::next(self.require_prefix()?.head)?)
+        self.publication_pages_under(authority, rtdb_log::segment_log::next(self.require_prefix()?.head)?).await
     }
 
-    fn publication_pages_under(&self, authority: super::super::AppendAuthority, next: Lsn) -> Result<PublicationPages> {
+    /// The log-tail claim of each upload holds it until a root covers `next`. This writer cuts none before the edit that
+    /// names the pages is appended, so its own claim protects nothing more and only has to end.
+    async fn publication_pages_under(&self, authority: super::super::AppendAuthority, next: Lsn) -> Result<PublicationPages> {
+        let expires = self.flush_read().upload_lease_expires().await?;
         Ok(PublicationPages {
             reader: Arc::clone(&self.store),
-            output: self.flush_read().publications_under(authority)?.publication(),
+            output: self.flush_read().publications_under_leased(authority, expires)?.publication(),
             allocator: self.store.object_allocator()?,
             database: self.options.database,
             epoch: authority.epoch.0,
@@ -110,7 +113,7 @@ impl WriterCore {
         }
         let predecessor = self.durable_transactions()?.head().meta.staging_root();
         let root = tx.staging_settlement().map_or(predecessor, |edit| &edit.next);
-        let pages = self.publication_pages_under(authority, write.at)?;
+        let pages = self.publication_pages_under(authority, write.at).await?;
         let directory = Directory::new(&pages, &self.options.memory);
         let Some(edit) = directory.settle_erased_units(predecessor, root, &units, write.version.0, tx.census_moment()).await? else {
             return Ok(());
@@ -125,7 +128,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn prepare_restore_staging_release(
         &self, authority: super::super::AppendAuthority, at: Lsn, marker: u64, cap: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
-        let pages = self.publication_pages_under(authority, at)?;
+        let pages = self.publication_pages_under(authority, at).await?;
         let root = self.durable_transactions()?.head().meta.staging_root();
         let edit = Directory::new(&pages, &self.options.memory).settle_restore(root, marker, cap, decided_at).await?;
         if edit.is_some() {
@@ -257,7 +260,7 @@ impl WriterCore {
         } else {
             None
         };
-        let pages = self.publication_pages()?;
+        let pages = self.publication_pages().await?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.require_prefix()?.transactions.head().meta;
         let predecessor = meta.staging_root().clone();
@@ -316,7 +319,7 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
         self.begin_publication(admission, id).await?;
-        let pages = self.publication_pages()?;
+        let pages = self.publication_pages().await?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.require_prefix()?.transactions.head().meta;
         let retention = self.publication_release_retention()?;
@@ -360,7 +363,7 @@ impl WriterCore {
         }
         let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
         let floor = super::super::flush::history_floor_in_force(log).await?;
-        let pages = self.publication_pages()?;
+        let pages = self.publication_pages().await?;
         let directory = Directory::new(&pages, &self.options.memory);
         let Some(edit) = directory.retire_releases_before(meta, floor, self.publication_release_retention()?, BATCH).await? else {
             return Ok(());
@@ -370,7 +373,7 @@ impl WriterCore {
     }
 
     async fn require_unreleased_publication(&self, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32]) -> Result<()> {
-        let pages = self.publication_pages()?;
+        let pages = self.publication_pages().await?;
         let directory = Directory::new(&pages, &self.options.memory);
         let meta = &self.durable_transactions()?.head().meta;
         let retention = self.publication_release_retention()?;
@@ -457,7 +460,7 @@ impl WriterCore {
             self.require_dedicated_turn().map_err(Anomaly::with_prior_use_unknown)?;
         }
         self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;
-        let pages = self.publication_pages()?;
+        let pages = self.publication_pages().await?;
         self.erasure_work().refresh_ledgers_now().await.map_err(Anomaly::with_prior_use_unknown)?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.require_prefix()?.transactions.head().with_lineage_erasures(self.erasure_reader.current());

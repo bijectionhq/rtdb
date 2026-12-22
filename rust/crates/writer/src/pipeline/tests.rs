@@ -471,7 +471,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         Arc::clone(&writer.store),
         DATABASE,
-        writer.flush_read().upload_lease_expires().await,
+        writer.flush_read().upload_lease_expires().await.unwrap(),
     ).unwrap();
     let uploaded = upload.upload().await.unwrap();
     assert_eq!(uploaded.frontier, 42);
@@ -632,6 +632,33 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     assert_eq!(woken.head().cut().basis, last.basis);
     woken.apply_transaction(&put(2, 2, "after wake")).await.unwrap();
     assert!(woken.flush_writer().flush().await.unwrap().is_some());
+}
+
+/// An erase waits for every claim on an unnamed object that can hold a row, so a writer that lives on must not leave one
+/// whose claim has no end.
+#[tokio::test]
+async fn every_claim_on_an_upload_that_can_hold_a_row_has_an_end() {
+    use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    writer.apply_transaction(&put(2, 2, "parked")).await.unwrap();
+    writer.flush_writer().park().await.unwrap();
+
+    let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
+    let mut leased = 0;
+    for claim in claims.values().flatten() {
+        let rows = matches!(KeyFamily::of(&claim.object).unwrap(),
+            KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch);
+        if let Claimant::WriterEpoch { epoch: 1.., expires, .. } = claim.claimant && rows {
+            assert_ne!(expires, 0, "{} is claimed for the life of its writer", claim.object);
+            leased += 1;
+        }
+    }
+    assert!(leased > 0);
 }
 
 #[tokio::test]

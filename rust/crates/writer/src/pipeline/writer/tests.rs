@@ -714,7 +714,7 @@ async fn recorded_publish_window_refusal_closes_stage_even_when_the_prepared_roo
     let head = writer.head();
     let held = head.meta.staging_root().clone();
     let units = part.validate_stage(head.snapshot(), other.cell).unwrap();
-    let pages = writer.publication_pages().unwrap();
+    let pages = writer.publication_pages().await.unwrap();
     let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
     let (_, edit) = directory.stage(&held, &id, other, None, part.clone(), 8192).await.unwrap();
     let edit = edit.unwrap();
@@ -996,7 +996,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
         let held = head.meta.staging_root().clone();
         let units = part.validate_stage(head.snapshot(), key.cell).unwrap();
         member.require_staging_units_open(&units).await.unwrap();
-        let pages = member.publication_pages().unwrap();
+        let pages = member.publication_pages().await.unwrap();
         let (staged, edit) = crate::publication::Directory::new(&pages, &member.options.memory)
             .stage(&held, &id, key.clone(), None, part.clone(), 4096).await.unwrap();
 
@@ -1339,7 +1339,7 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
     })], None).unwrap();
     let units = part.validate_stage(writer.head().snapshot(), part_key.cell).unwrap();
     writer.require_staging_units_open(&units).await.unwrap();
-    let pages = writer.publication_pages().unwrap();
+    let pages = writer.publication_pages().await.unwrap();
     let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
     let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, part_key, None, part, 4096).await.unwrap();
     pages.finish().await.unwrap();
@@ -1742,7 +1742,7 @@ async fn maintenance_reopens_after_each_control_and_speculative_write_lands() {
     assert_eq!(db.seat.phase.serving().unwrap().acknowledged, db.state().head);
     assert!(db.flush_read().publication_basis().is_err());
     assert!(db.flush_read().job_root().is_none());
-    assert!(matches!(db.flush_read().retirement_owners_leased().await.as_slice(), [RetirementOwner::Unavailable(_)]));
+    assert!(matches!(db.flush_read().retirement_owners_leased().await.unwrap().as_slice(), [RetirementOwner::Unavailable(_)]));
     assert!(db.flush_writer().job_checkpoint().await.is_err());
     db.writes().commit_one(epoch, control).await.unwrap();
     assert_eq!(db.flush_read().job_root().unwrap().digest, root.digest);
