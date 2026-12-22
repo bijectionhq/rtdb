@@ -217,6 +217,26 @@ The `control` role names the reserved pool `control`; no pool may be named `cont
 Ingress obtains no certificate, and keepers obtain theirs from the CA directly.
 A supplied `identity` must be in the cell's account, and its CA must have an EC key that signs with `SHA256WITHECDSA`.
 
+=== Watch the issuer's first start in a cell
+
+The issuer holds the credentials of the role that asks the CA for certificates, so it turns off core dumps before anything else and exits when it cannot.
+No test runs that step inside AWS Lambda, so a Lambda sandbox that refuses it shows only at the first start.
+Watch that start in each new cell, and again after each change of `issuer.filename`:
+
+. Apply the cell and start one task that needs a certificate.
+. Read the log group `/aws/lambda/<name>-issuer` while it starts.
+. Continue only once that task has its certificate.
+
+On failure:
+
+* The log group shows `Could not turn off core dumps: <error>`, and the Lambda reports that the runtime exited.
+* Every invocation of the function fails, because each new start stops at the same place. A retry does not help.
+* No certificate is issued. New tasks and new keepers do not start, and running processes lose their identity as their 24-hour certificates end.
+
+In a new cell, stop there: nothing serves yet.
+In a cell that runs, put the previous `issuer.filename` back at once and apply. The running processes renew every 8 hours and need the issuer again before their certificates end.
+Report the error text. Do not remove the call: a core dump of this process would hold the role's credentials.
+
 == Keepers
 
 The cell composes its issuer-backed `keeper-fleet` module in `keepers.tf`.
