@@ -5,7 +5,7 @@ use crate::{big_endian, cuts::Cuts};
 use vstd::prelude::*;
 
 verus! {
-spec fn partition(c: Cuts, ends: Seq<u32>) -> bool {
+pub(super) open spec fn partition(c: Cuts, ends: Seq<u32>) -> bool {
     &&& 0 < c.count
     &&& ends.len() == c.count + 1
     &&& ends[0] == 0
@@ -24,7 +24,7 @@ proof fn distance(c: Cuts, ends: Seq<u32>, i: int, j: int)
     }
 }
 
-spec fn stored(c: Cuts, ends: Seq<u32>, words: Seq<[u8; 4]>) -> bool {
+pub(super) open spec fn stored(c: Cuts, ends: Seq<u32>, words: Seq<[u8; 4]>) -> bool {
     &&& words.len() + 1 == c.count
     &&& forall|j: int| 0 <= j < words.len() ==>
         (#[trigger] words[j])@ == big_endian::word32(ends[j + 1])
@@ -68,7 +68,7 @@ proof fn exact_slice(
     assert(ends[i] + 1 <= ends[i + 1]);
 }
 
-proof fn searchable(c: Cuts, ends: Seq<u32>, words: Seq<[u8; 4]>)
+pub(super) proof fn searchable(c: Cuts, ends: Seq<u32>, words: Seq<[u8; 4]>)
     requires partition(c, ends), stored(c, ends, words),
     ensures c.feasible(words),
 {
@@ -80,7 +80,7 @@ proof fn searchable(c: Cuts, ends: Seq<u32>, words: Seq<[u8; 4]>)
     }
 }
 
-proof fn unique_owner(
+pub(super) proof fn unique_owner(
     c: Cuts, ends: Seq<u32>, words: Seq<[u8; 4]>, i: int, a: u32, b: u32, target: u32, j: int,
 )
     requires

@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Both archive encoding and indexed evidence use the same verified window traversal. Given the per-word authentication and per-packet consumption results, it returns exactly the ordered values or stops at the first rejection. Every position from the first opening to the last admitted end belongs to precisely one packet of the same segment. The number of admitted packets is bounded by the covered span from the requested cut. Given the sparse block's size and position span, the mandatory singleton birth flag, Logkeeper's packet cap and remaining packet count, seek::select returns the smallest contiguous read containing every feasible owner and requested suffix. Construction realizes each possible ordinal. Each selected packet costs exactly 184 bytes. The two index tables use a shared partition of positive lengths. Header endpoints are implicit. A partial read recovers each requested piece from just its interior marks, and sparse search finds the unique covering piece on an encoded partition. In the unrestricted positive-length model with spare capacity every interior mark has a distinguishing example. The canonical 40-byte header determines every table boundary and the exact object extent. Reading it succeeds exactly for the declared positions and plaintext length subject to the supplied frame size floors. Storage delivery, the frame constants and assembly of the complete payload remain external.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Both archive encoding and indexed evidence use the same verified window traversal. Given the per-word authentication and per-packet consumption results, it returns exactly the ordered values or stops at the first rejection. Every position from the first opening to the last admitted end belongs to precisely one packet of the same segment. The number of admitted packets is bounded by the covered span from the requested cut. Given the sparse block's size and position span, the mandatory singleton birth flag, Logkeeper's packet cap and remaining packet count, seek::select returns the smallest contiguous read containing every feasible owner and requested suffix. Construction realizes each possible ordinal. Each selected packet costs exactly 184 bytes. The two index tables use a shared partition of positive lengths. Header endpoints are implicit. A partial read recovers each requested piece from just its interior marks, and sparse search finds the unique covering piece on an encoded partition. In the unrestricted positive-length model with spare capacity every interior mark has a distinguishing example. The canonical 40-byte header determines every table boundary and the exact object extent. Reading it succeeds exactly for the declared positions and plaintext length subject to the supplied frame size floors. Storage delivery, the frame constants and assembly of the complete payload remain external. The production header search uses all sparse observations. For any compatible physical partition, in-range position and positive packet limit, it returns the least contiguous byte interval containing all required packet windows across every partition with the same header and complete index. Replacing just the selected block realizes every candidate without changing an index word. The lower bound concerns positional partitions before authentication.",
   "flags": [
     "--edition",
     "2024",
@@ -192,7 +192,24 @@
     "proof::big_endian::canonical_field": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
     "proof::big_endian::read_word": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
     "proof::big_endian::bytes": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
-    "proof::big_endian::read_back": "verification/rtdb/dependencies/packet_cover/big_endian.rs"
+    "proof::big_endian::read_back": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
+    "proof::header::Header::block_range": "rust/crates/log/src/seal_pack/seek.rs",
+    "proof::header::Header::seek": "rust/crates/log/src/seal_pack/seek.rs",
+    "proof::header::Header::limits": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::seek_laws::project": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::indexed_ends": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::block": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::splice": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::unchanged": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::substituted_owner": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::replacement": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::local_owner": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::restriction": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::candidate": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::endpoints": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::exact_bytes": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::plan_addresses": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
+    "proof::seek_laws::indexed_read": "verification/rtdb/dependencies/packet_cover/seek_laws.rs"
   },
   "controls": {
     "skip_older_path": {
@@ -2096,6 +2113,142 @@
         {
           "file": "rust/crates/log/src/seal_pack/header.rs",
           "function": "seals_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_unbounded_prefix": {
+      "defect": "Apply the birth constraint to the wrong prefix",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "find": "!fits(ordinal, u64::from(before), self.birth && block > 0)",
+          "replace": "!fits(ordinal, u64::from(before), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "function": "block_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_empty_suffix": {
+      "defect": "Discard all positions beyond the selected block",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "find": "!fits(remaining - count, suffix, false)",
+          "replace": "!fits(remaining - count, 0, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "function": "block_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_shift": {
+      "defect": "Seek the wrong record within the selected block",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "find": "let offset = position.0 - self.first.0 - u64::from(before);",
+          "replace": "let offset = position.0 - self.first.0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "function": "block_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_ignore_birth": {
+      "defect": "Treat a birth packet as unrestricted",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "find": "self.birth && block == 0)?",
+          "replace": "false)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "function": "block_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_at_base": {
+      "defect": "Discard the computed ordinal and restart the read",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "find": "ordinal + skip, len as usize",
+          "replace": "ordinal, len as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "function": "block_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_to_end": {
+      "defect": "Read the rest of the seal array regardless of the computed limit",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "find": "ordinal + skip, len as usize",
+          "replace": "ordinal + skip, usize::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "function": "block_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_ignore_first": {
+      "defect": "Refuse the initial record of a valid pack",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "find": "if position.0 < self.first.0 ||",
+          "replace": "if position.0 <= self.first.0 ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "function": "seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_forget_limit": {
+      "defect": "Request a point lookup even when the caller asks for a suffix",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "find": "self.block_range(position, max, block, a, b)",
+          "replace": "self.block_range(position, 1, block, a, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seek.rs",
+          "function": "seek",
           "category": "postcondition not satisfied"
         }
       ]

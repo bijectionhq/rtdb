@@ -43,6 +43,20 @@ impl Header {
         &&& 0 < self.count <= self.frames() <= 1048576
     }
 
+    pub(super) proof fn limits(&self)
+        requires self.bounds(),
+        ensures
+            0 < self.first.0 <= self.last.0,
+            0 < self.count <= self.frames() <= 1048576,
+            self.sparse().total == self.frames(),
+            self.sparse().count == 1 + (self.count - 1) / 256,
+            (self.sparse().count - 1) * 256 < self.count <= self.sparse().count * 256,
+    {}
+
+    pub(super) open spec fn sparse(&self) -> Cuts {
+        Cuts { count: (1 + (self.count - 1) / 256) as u32, total: self.frames() as u32 }
+    }
+
     pub(super) open spec fn valid(&self, genesis_min: int, other_min: int) -> bool {
         &&& self.bounds()
         &&& self.genesis_bytes > 0
@@ -162,6 +176,7 @@ impl Header {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.bounds(),
         ensures
+            out == self.sparse(),
             out.count == 1 + (self.count - 1) / 256,
             (out.count - 1) * 256 < self.count <= out.count * 256,
             out.total == self.frames(),

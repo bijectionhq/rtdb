@@ -84,30 +84,8 @@ impl Header {
 
     pub fn seals_at(&self, index: &[u8], position: Lsn, max: usize) -> Result<Range<u64>> {
         let (words, rest) = index.as_chunks::<4>();
-        if !rest.is_empty() || !(self.first..=self.last).contains(&position) {
-            return Err(malformed());
-        }
-        let target = (position.0 - self.first.0) as u32;
-        let (block, before, through) = self.indexed().locate(words, target).ok_or_else(malformed)?;
-        let ordinal = block * INDEX_STRIDE;
-        let remaining = self.count.checked_sub(ordinal).ok_or_else(malformed)?;
-        if !seek::fits(ordinal, u64::from(before), self.birth && block > 0)
-            || !seek::fits(remaining.saturating_sub(INDEX_STRIDE), u64::from(self.indexed().total - through), false)
-        {
-            return Err(malformed());
-        }
-        let span = u64::from(through - before);
-        let offset = u64::from(target - before);
-        let (skip, len) = seek::select(
-            remaining.min(INDEX_STRIDE), span, offset, remaining, max, self.birth && block == 0,
-        ).ok_or_else(malformed)?;
-        self.seals(ordinal + skip, len as usize)
-    }
-
-    fn seals(&self, ordinal: u32, max: usize) -> Result<Range<u64>> {
-        let base = self.seals_start();
-        let (start, end) = seek::extent(base, self.count, ordinal, max).ok_or_else(malformed)?;
-        Ok(start..end)
+        if !rest.is_empty() { return Err(malformed()); }
+        self.seek(words, position, max).ok_or_else(malformed)
     }
 }
 
@@ -274,6 +252,22 @@ pub(crate) mod tests {
         assert!(header.seals_at(&index[..4], Lsn(1), 1).is_err());
         assert!(header.seals_at(&index[..7], Lsn(1), 1).is_err());
         assert!(header.seals_at(&[index, 513u32.to_be_bytes().to_vec()].concat(), Lsn(1), 1).is_err());
+    }
+
+    #[test]
+    fn a_final_sparse_block_can_have_two_owners_despite_the_complete_index() {
+        let header = example_header(1000, 1260, 258, 64, 261 * CONTINUING_MIN, false).unwrap();
+        let index = 256u32.to_be_bytes();
+        let size = BATCH_SEAL_BYTES as u64;
+        let start = header.seals_start() + 256 * size;
+        // The last five positions can be split 2 + 3 or 3 + 2. They
+        // have the same header and index but different owners of 1258.
+        assert_eq!(header.seals_at(&index, Lsn(1256), 1).unwrap(), start..start + size);
+        assert_eq!(header.seals_at(&index, Lsn(1258), 1).unwrap(), start..start + 2 * size);
+        assert_eq!(header.seals_at(&index, Lsn(1260), 1).unwrap(), start + size..start + 2 * size);
+        assert_eq!(header.seals_at(&index, Lsn(1255), 3).unwrap(), start - size..start + 2 * size);
+        assert!(header.seals_at(&index, Lsn(999), 1).is_err());
+        assert!(header.seals_at(&index, Lsn(1261), 1).is_err());
     }
 
     #[test]
