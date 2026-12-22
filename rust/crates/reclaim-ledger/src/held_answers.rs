@@ -16,7 +16,7 @@ use rtdb_unit_store::{ephemeral::{AnswerHome, WitnessAdmission, WitnessBatch}, u
 use rtdb_blob::{error::Error, key::ObjectKey, spaces::LeaseSpace};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
-use rtdb_value::{error::Result, lapse::{Lease, Verdict}};
+use rtdb_value::{error::Result, lapse::{Lease, Verdict, WitnessedTime}};
 use uuid::Uuid;
 
 use crate::collection::CollectionRecords;
@@ -38,9 +38,10 @@ enum WitnessEnd {
 fn witness_usable(position: u64, floor: u64, found: bool) -> bool {
     let Some(at) = i64::try_from(position).ok() else { return false };
     let Some(fence) = at.checked_add(1) else { return false };
-    let lease = Lease::<WitnessEnd>::pending_at(fence).expire(Some(i64::try_from(floor).unwrap_or(i64::MAX)), WitnessEnd::Lapsed);
+    let lease = Lease::<WitnessEnd>::pending_at(fence)
+        .expire(WitnessedTime::at_least(i64::try_from(floor).unwrap_or(i64::MAX)), WitnessEnd::Lapsed);
     let lease = if found { lease } else { lease.observe(Verdict::Decided(WitnessEnd::Lost)) };
-    lease.usable(Some(at))
+    lease.usable(WitnessedTime::at_most(at))
 }
 
 /// A database's read witnesses, in ephemeral custody. It holds no durable write: the floor it is judged at is raised by

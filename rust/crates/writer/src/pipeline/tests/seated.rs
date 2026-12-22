@@ -1794,11 +1794,14 @@ async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released
         fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::FenceCertificate>> {
             self.maintenance.fence(segment)
         }
-        fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+        fn drop_segment_past<'a>(
+            &'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
+            unheld: &'a [logkeeper_contract::UnheldSegment],
+        ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
             if self.held.load(std::sync::atomic::Ordering::SeqCst) {
                 return Box::pin(async move { Err(WriteError::Definite(Refusal::Needed { through: coverage.checkpoint().through })) });
             }
-            self.maintenance.drop_segment(segment, coverage)
+            self.maintenance.drop_segment_past(segment, coverage, unheld)
         }
         fn release<'a>(
             &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
@@ -1847,7 +1850,10 @@ impl logkeeper_contract::Maintenance for NeededDrop {
         self.maintenance.fence(segment)
     }
 
-    fn drop_segment<'a>(&'a self, _: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+    fn drop_segment_past<'a>(
+        &'a self, _: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
+        _: &'a [logkeeper_contract::UnheldSegment],
+    ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
         Box::pin(async move {
             self.entered.notify_one();
             self.release.notified().await;

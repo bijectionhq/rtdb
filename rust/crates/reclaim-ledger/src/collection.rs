@@ -4510,7 +4510,7 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::FenceCertificate>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn drop_segment<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::NamedCheckpoint)
+        fn drop_segment_past<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::NamedCheckpoint, _: &'a [logkeeper_contract::UnheldSegment])
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
             unimplemented!("clock-only witness test harness")
         }

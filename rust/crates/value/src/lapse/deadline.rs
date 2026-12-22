@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::timestamp::Timestamp;
-use logkeeper_law::{Lease, Verdict};
+use logkeeper_law::{Lease, Verdict, WitnessedTime};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -150,7 +150,7 @@ pub(super) fn answering(last: Timestamp, duration: (u64, u32), witnessed: Option
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
     let floor = match witnessed_lo { Some(t) => Some(t.0), None => None };
     let armed = Lease::<()>::pending_at(deadline.0);
-    !matches!(armed.expire(floor, ()).end, Verdict::Pending)
+    !matches!(armed.expire(WitnessedTime { floor, ceiling: None }, ()).end, Verdict::Pending)
 }
 
 /// The holder half of Logkeeper's lease. A use is allowed only at a
@@ -159,7 +159,7 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
     ensures out == (witnessed_upper.0 < deadline.0),
 ))]
 pub fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
-    Lease::<()>::pending_at(deadline.0).usable(Some(witnessed_upper.0))
+    Lease::<()>::pending_at(deadline.0).usable(WitnessedTime::at_most(witnessed_upper.0))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

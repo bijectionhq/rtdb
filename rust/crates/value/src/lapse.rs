@@ -27,7 +27,7 @@ pub use deadline::{Answering, arm_less, before, before_reserve, lapsed};
 
 /// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
 /// cut: `rtdb_reclaim_ledger::held_answers`).
-pub use logkeeper_law::{Lease, Verdict};
+pub use logkeeper_law::{Lease, Verdict, WitnessedTime};
 
 use crate::timestamp::Timestamp;
 

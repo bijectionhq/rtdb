@@ -569,8 +569,11 @@ impl Maintenance for Hooked {
             Maintenance::fence(&*self.inner, segment).await
         })
     }
-    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::drop_segment(&*self.inner, segment, coverage)
+    fn drop_segment_past<'a>(
+        &'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
+        unheld: &'a [logkeeper_contract::UnheldSegment],
+    ) -> BoxFuture<'a, WriteResult<()>> {
+        Maintenance::drop_segment_past(&*self.inner, segment, coverage, unheld)
     }
     fn release<'a>(
         &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,

@@ -950,13 +950,13 @@ fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
             Some(Fault::Lease) if far => (sample.ceiling, samples[0].decided_at < lease.fence),
             // NC-L4: the far holder judges the stale witness it held, after its fence passed in true time.
             Some(Fault::L4) if far => (held_ceiling, witness_before(Some(held_ceiling), lease.fence)),
-            _ => (sample.ceiling, lease.usable(Some(sample.ceiling))),
+            _ => (sample.ceiling, lease.usable(logkeeper_contract::WitnessedTime::at_most(sample.ceiling))),
         };
         let judged = judge(&mut watch, sample, &lease, LeaseSide::Holder, false, used, ceiling, sample.begun);
         if judged.is_err() {
             return Judged::one(judged);
         }
-        lease = lease.expire(Some(sample.floor), ());
+        lease = lease.expire(logkeeper_contract::WitnessedTime::at_least(sample.floor), ());
         let ended = lease.end != Settled::Pending || (plant == Some(Fault::ActivateUnaddressedDirect) && index == early_end);
         let judged = judge(&mut watch, sample, &lease, LeaseSide::Granter, false, ended, sample.ceiling, sample.begun);
         if judged.is_err() {
