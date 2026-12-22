@@ -1840,6 +1840,55 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
 }
 
 #[tokio::test]
+async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_receipt() {
+    use rtdb_typed::submit::{HistoryWindow, WindowSide};
+    use rtdb_value::timestamp::Timestamp;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let closing = |writer: &WriterCore, key| {
+        let mut request = submission(&cell, writer, key, vec![], vec![delete(b"k")]);
+        request.within = Some(HistoryWindow::Before(Timestamp(0)));
+        request
+    };
+    let late = Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late)));
+
+    let block = submission(&cell, &writer, 1, vec![], vec![put_value(b"block", b"v")]);
+    submit(&mut writer, epoch, block).await;
+    // A successor repeats the request while an earlier send is still in flight.
+    let original = submission(&cell, &writer, 2, vec![absent(b"block")], vec![put_value(b"k", b"v")]);
+    let refused = submit(&mut writer, epoch, original.clone()).await;
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))), "{refused:?}");
+    let close = closing(&writer, 2);
+    let closed = submit(&mut writer, epoch, close.clone()).await;
+    assert_eq!(closed.adapter, late);
+    let again = submit(&mut writer, epoch, close).await;
+    assert!(again.replayed);
+    assert_eq!((again.basis, again.adapter), (closed.basis, late));
+
+    // The guard would hold now. The delayed send arrives and finds the key closed.
+    let unblock = submission(&cell, &writer, 3, vec![], vec![delete(b"block")]);
+    submit(&mut writer, epoch, unblock).await;
+    let delayed = submit(&mut writer, epoch, original.clone()).await;
+    assert_eq!(delayed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    assert!(adapter_rows(&writer).await.is_empty());
+
+    // An original that landed first keeps its receipt against the closing request.
+    let mut landed = original;
+    landed.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
+    let applied = submit(&mut writer, epoch, landed.clone()).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
+    let close = closing(&writer, 4);
+    let held = submit(&mut writer, epoch, close).await;
+    assert_eq!(held.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    let replayed = submit(&mut writer, epoch, landed).await;
+    assert!(replayed.replayed);
+    assert_eq!((replayed.basis, replayed.adapter), (applied.basis, applied.adapter));
+    assert_eq!(adapter_rows(&writer).await, [(b"k".to_vec(), b"v".to_vec())]);
+}
+
+#[tokio::test]
 async fn arm_observations_only_read_the_selected_arm_at_the_ordered_cut() {
     use adapter::{Alternative, AssertionGroup, Condition, Mutation};
 

@@ -231,6 +231,9 @@ A replay carries the original basis and time even for a recorded refusal.
 A fresh append after an unanswered send dates only that new order.
 An unrecorded conflict answers only its own send.
 After a lost send, only a matching receipt or a definite key conflict resolved at the original anchor settles the operation.
+A new process that repeats a durable key has no memory of a lost send, so an unrecorded refusal does not settle the operation for it either.
+It settles the key with a closing request, a different body under the same key whose window ends before any recorded time.
+The receipt comparison runs first and the window is judged before every fence, guard and mutation, so a vacant key records the late refusal and an occupied key returns `KeyConflict`.
 An undecided end keeps `MAY_HAVE_APPLIED` through `CompletionUnknown` or the original diagnostic with `prior_use_unknown`, which pgwire reports as `40003`.
 Native `Transact` and `TxStatus` (`rtdb.v1.RetryKey`), Data `Submit` and `PublicationTarget` (`rtdb.data.v1.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
 In canonical ledger bytes, `RetryIdentity::Perpetual` uses a leading `0x00` tag followed by 16 to 63 non-zero payload bytes (17 to 64 bytes total), while `RetryIdentity::Bounded` uses `(horizon_be | 0x80)` followed by 16 to 56 non-zero nonce bytes (24 to 64 bytes total).
