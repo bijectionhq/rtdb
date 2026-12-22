@@ -288,21 +288,36 @@ async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
         fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
         ..NamedRecord::new("branch", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
-    let order = |database, named, retry: u8| Request::Drop(DecodedDrop {
+    // The branch was declared lost twice, and `last` continues it. `replacement` continues the parent and is no branch.
+    let (next, last, replacement) = (id(100), id(101), id(102));
+    for (successor, lost) in [(next, branch), (last, next), (replacement, parent)] {
+        records.create_named(&Cell::new("cell-1"), successor, &NamedRecord {
+            succeeds: Some(lost), succeeds_at: Some(4),
+            ..NamedRecord::new(format!("line-{successor}"), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+    }
+    let order_of = |target: Db, database, named, retry: u8| Request::Drop(DecodedDrop {
         holds: HoldStatement { dropped: named, decision: HoldDecision::BranchRetired { database, position: 40 } },
         ..DecodedDrop::try_from(proto::DropRequest {
-            scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(branch.0.as_bytes()), writer_epoch: 2 }),
+            scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(target.0.as_bytes()), writer_epoch: 2 }),
             retry_key: issued_key(retry),
             caller_label: Bytes::from_static(b"retirement"),
-            holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: branch.0.as_bytes().to_vec(), decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
+            holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: target.0.as_bytes().to_vec(), decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
         }).unwrap()
     });
+    let order = |database, named, retry| order_of(branch, database, named, retry);
     assert!(api.dispatch(&caller, None, None, order(parent, id(97), 1)).await.is_err(), "the end of a sibling");
     assert!(api.dispatch(&caller, None, None, order(id(97), branch, 2)).await.is_err(), "an end that its parent did not record");
     assert!(dispatcher.acts.lock().is_empty());
+    assert!(api.dispatch(&caller, None, None, order_of(last, branch, last, 4)).await.is_err(), "a lost branch recorded no end");
+    assert!(api.dispatch(&caller, None, None, order_of(last, parent, branch, 5)).await.is_err(), "the order drops the successor");
+    assert!(api.dispatch(&caller, None, None, order_of(replacement, parent, replacement, 6)).await.is_err(), "it continues the parent");
+    assert!(dispatcher.acts.lock().is_empty());
     let done = api.dispatch(&caller, None, None, order(parent, branch, 3)).await.unwrap();
     assert!(matches!(done, Done::Dropped(_)));
-    assert_eq!(dispatcher.acts.lock().len(), 1);
+    let done = api.dispatch(&caller, None, None, order_of(last, parent, last, 7)).await.unwrap();
+    assert!(matches!(done, Done::Dropped(_)), "the end of the branch covers the database that continues it");
+    assert_eq!(dispatcher.acts.lock().len(), 2);
 }
 
 #[tokio::test]

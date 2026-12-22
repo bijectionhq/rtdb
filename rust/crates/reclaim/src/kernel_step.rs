@@ -1108,7 +1108,8 @@ pub struct HoldOrigin {
     pub database: u128,
     /// The founder of its family that its birth record names. `None` if the record is missing or unreadable.
     pub founder: Option<u128>,
-    /// The database that its lineage says it was forked from.
+    /// The database that its lineage says its line was forked from. The successor of a declared loss continues the line of the
+    /// lost database.
     pub parent: Option<u128>,
     pub ended: Option<EndedBranch>,
     /// The writer epoch that the order names. The drop was refused if it had moved ([`drop_writer_step`]).

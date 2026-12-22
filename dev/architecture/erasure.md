@@ -521,6 +521,7 @@ It needs all of these:
   Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
   `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
   The order must name this branch, and as original the parent in the branch's own lineage.
+  A database that continues the branch after a declared loss is dropped by the same end: the order names that database, and as original the parent of the first database of its line (`lineage::forked_from`).
   This is a premise too, which Bijection states as its law `BranchEnd.order`.
   A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.
   A repeated order keeps the first decision and the first epoch, so only certified coverage ends that wait.

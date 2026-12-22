@@ -743,6 +743,7 @@ The decision names the database it allows to drop (`dropped_database_id`), and a
 The issuer states that id where it decides, because an id copied from the order proves nothing.
 The ledger and position it was decided at are kept as evidence, and RTDB does not judge them.
 The order for a branch names the end that the branch's parent recorded (`BranchRetired`), and it is refused if it names another parent than the birth record.
+For the successor of a declared loss it names the successor and the parent of the branch that was lost.
 `rtdb.admin.v1.Admin/DeleteInstallation` returns the installation name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
 Row deadlines run in store-microseconds, rewind on in-place restore with a new event id derived from the restore marker, defer without dropping while suspended, fire once after `Resume`, and fire destination-only after a pool move.
 The slot index binds each rekeyed event to its original arming and the restore marker that rekeyed it.

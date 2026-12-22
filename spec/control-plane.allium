@@ -1424,6 +1424,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The holds of a quarantined installation are read from its custody ledger, and an owner that cannot read them orders no Drop.
 -- A retry may carry a later hold decision and keeps the one the first order recorded.
 -- An order that names the end of a branch must name the dropped database and the parent in its birth record. After disposal forgot that record, only the database is compared.
+-- The successor of a declared loss continues the lost branch, so its order names the successor and the parent of the first database of its line.
 -- RTDB ends a database that no name serves without an order, and its drop record says unbound instead of a hold decision.
 -- The drop record binds the caller label, the decoded writer epoch and the hold decision of its order.
 -- DeleteInstallation returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.

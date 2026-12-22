@@ -225,14 +225,16 @@ pub(in crate::passes) async fn relatives(store: &UnitStore, records: &Collection
 }
 
 /// Judges the order against what RTDB itself recorded about the database's origin. `ended` and `writer_epoch` are all that the
-/// order adds. A missing or unreadable birth record proves nothing.
+/// order adds. A missing or unreadable birth record proves nothing. The successor of a lost branch continues that branch, so
+/// the database that recorded the end is the one that the whole line was forked from.
 async fn later_holds(
-    store: &UnitStore, database: Uuid, manifest: &lineage::Lineage, ended: Option<EndedBranch>, writer_epoch: Option<u64>,
+    store: &UnitStore, database: Uuid, ended: Option<EndedBranch>, writer_epoch: Option<u64>,
 ) -> LaterHolds {
+    let Ok(parent) = lineage::forked_from(store, database).await else { return LaterHolds::Possible };
     later_holds_step(&HoldOrigin {
         database: database.as_u128(),
         founder: lineage_secrets::lineage_of(store, database).await.ok().map(|founder| founder.as_u128()),
-        parent: manifest.parent().map(|parent| parent.as_u128()),
+        parent: parent.map(|parent| parent.as_u128()),
         ended,
         writer_epoch,
     })
@@ -288,7 +290,7 @@ impl Reader<'_, '_> {
             return Ok(UnreadEvidence::unknown());
         };
         let OrderedHolds::Clear { decision, ended, writer_epoch } = &inquiry.holds else { return Ok(self.waits(UnreadWait::HoldDecision)) };
-        let later_holds = later_holds(store, database, manifest, *ended, *writer_epoch).await;
+        let later_holds = later_holds(store, database, *ended, *writer_epoch).await;
         if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::LaterHold)); }
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
         let end = inquiry.ended.end().0;
@@ -606,7 +608,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let (parent, fork, unlinked) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         let ordered = async |database, ended, writer_epoch| {
-            later_holds(&store, database, &lineage::lineage(&store, database).await.unwrap(), ended, writer_epoch).await
+            later_holds(&store, database, ended, writer_epoch).await
         };
         let judged = async |database| ordered(database, None, Some(3)).await;
         assert_eq!(judged(parent).await, LaterHolds::Possible, "no birth record");
@@ -621,6 +623,22 @@ mod tests {
         assert_eq!(ordered(fork, ended(unlinked, parent), Some(3)).await, LaterHolds::Possible, "the end of another branch");
         assert_eq!(ordered(fork, ended(fork, unlinked), Some(3)).await, LaterHolds::Possible, "its parent did not record the end");
         assert_eq!(ordered(parent, ended(fork, parent), Some(3)).await, LaterHolds::Possible, "the end of a branch says nothing about its original");
+        // The branch was declared lost twice. The last successor continues it, and the original's record covers that one.
+        let [next, last] = [4, 5].map(Uuid::from_u128);
+        lineage::record_loss(&store, fork, next, 9, None).await.unwrap();
+        lineage::record_loss(&store, next, last, 9, None).await.unwrap();
+        for successor in [next, last] {
+            assert_eq!(ordered(successor, ended(successor, parent), Some(3)).await, LaterHolds::BranchEndedFirst);
+            assert_eq!(ordered(successor, ended(successor, fork), Some(3)).await, LaterHolds::Possible, "a lost branch recorded no end");
+            assert_eq!(ordered(successor, ended(fork, parent), Some(3)).await, LaterHolds::Possible, "the order names the lost database");
+            assert_eq!(judged(successor).await, LaterHolds::Possible);
+        }
+        // The successor of an original continues that original and is no branch of it.
+        let replacement = Uuid::from_u128(6);
+        lineage::record_loss(&store, parent, replacement, 9, None).await.unwrap();
+        lineage_secrets::write_birth(&store, replacement, parent).await.unwrap();
+        assert_eq!(ordered(replacement, ended(replacement, parent), Some(3)).await, LaterHolds::Possible);
+        assert_eq!(judged(replacement).await, LaterHolds::Possible);
         lineage_secrets::write_birth(&store, unlinked, parent).await.unwrap();
         assert_eq!(judged(unlinked).await, LaterHolds::Possible, "another database founded its family");
     }

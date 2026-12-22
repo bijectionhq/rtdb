@@ -897,6 +897,17 @@ async fn with_ancestors(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> 
     Ok(line)
 }
 
+/// The database that `database`'s line was forked from: its own parent, or for the successor of a declared loss the parent of
+/// the first database of the line. `None` for a line that no fork began. The register of a lost database stays while its
+/// successor is linked to it.
+pub async fn forked_from(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>> {
+    let mut ancestry = Ancestry::of(store, database);
+    while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
+        if birth.birth != Birth::DeclaredLoss { return Ok(Some(birth.database)); }
+    }
+    Ok(None)
+}
+
 /// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
 pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
     let mut ancestry = Ancestry::of(store, child);

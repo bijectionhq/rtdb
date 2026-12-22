@@ -501,7 +501,7 @@ theorem a_decision_from_an_earlier_suspension_is_refused :
   decide
 
 /-- A decision is used only for an original whose order names a writer epoch, or for a branch whose order names exactly that branch and the parent it was
-forked from. -/
+forked from. For the successor of a lost branch, `parent` is that of the first database of the line (`forkedFrom`). -/
 theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : laterHolds o ≠ .possible) :
     (o.ended = none ∧ o.parent = none ∧ o.founder = some o.database ∧ ∃ epoch, o.writerEpoch = some epoch) ∨
       ∃ original, o.ended = some ⟨o.database, original⟩ ∧ o.parent = some original := by
@@ -539,6 +539,38 @@ theorem the_end_of_another_branch_says_nothing :
       laterHolds ⟨2, some 1, some 1, some ⟨2, 9⟩, some 1⟩ = .possible ∧
       laterHolds ⟨2, some 1, some 1, none, some 1⟩ = .possible ∧
       laterHolds ⟨1, some 1, none, some ⟨2, 1⟩, some 1⟩ = .possible := by
+  decide
+
+/-- `lineage::forked_from`: the database that a line was forked from. A register names the parent, and whether the birth
+continues a declared loss of it. -/
+def forkedFrom (births : Db → Option (Db × Bool)) : Nat → Db → Option Db
+  | 0, _ => none
+  | fuel + 1, database =>
+    match births database with
+    | none => none
+    | some (lost, true) => forkedFrom births fuel lost
+    | some (parent, false) => some parent
+
+/-- The successor of a declared loss has the origin of the line that it continues, after any number of losses. -/
+theorem a_successor_has_the_origin_of_its_line {births : Db → Option (Db × Bool)} {fuel : Nat} {lost successor : Db}
+    (continues : births successor = some (lost, true)) :
+    forkedFrom births (fuel + 1) successor = forkedFrom births fuel lost := by
+  simp [forkedFrom, continues]
+
+/-- The end of a branch settles the order for the database that continues it. That the end covers this database is a
+premise about the owner of the holds, as `BranchEnd.order` is for the branch. -/
+theorem the_end_of_a_branch_settles_its_successor {births : Db → Option (Db × Bool)} {original lost successor : Db}
+    (continues : births successor = some (lost, true)) (forked : births lost = some (original, false))
+    (founder : Option Db) (epoch : Option Nat) :
+    laterHolds ⟨successor, founder, forkedFrom births 2 successor, some ⟨successor, original⟩, epoch⟩ = .branchEndedFirst := by
+  simp [forkedFrom, continues, forked, laterHolds]
+
+/-- Branch 2 of original 1 was lost and 3 continues it. With the direct parent of 3 the order never settles, so an
+uncertified range would keep 3 for ever. A successor of the original itself has no origin, and no end settles its order. -/
+theorem the_direct_parent_of_a_successor_settles_nothing :
+    laterHolds ⟨3, some 1, some 2, some ⟨3, 1⟩, some 1⟩ = .possible ∧
+      forkedFrom (fun database => if database = 3 then some (1, true) else none) 2 3 = none ∧
+      laterHolds ⟨3, some 1, none, some ⟨3, 1⟩, some 1⟩ = .possible := by
   decide
 
 /-- A hold placed on the branch after the order: the stored decision still says that none stands, and one does. -/

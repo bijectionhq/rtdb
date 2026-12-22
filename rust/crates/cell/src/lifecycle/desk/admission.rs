@@ -129,7 +129,8 @@ impl LifecycleDesk {
         }
     }
 
-    /// Refuses a drop whose hold decision names the end of a branch that another database than its parent recorded. A retry
+    /// Refuses a drop whose hold decision names the end of a branch that another database than its parent recorded. The
+    /// successor of a declared loss continues the lost branch, so the parent of the first database of its line counts. A retry
     /// can come after the birth record was forgotten. Then nothing is compared here and nothing is at risk: the disposal
     /// compares both ids itself before it uses the decision (`rtdb_reclaim::later_holds_step`).
     async fn refuse_foreign_branch_end(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
@@ -138,8 +139,14 @@ impl LifecycleDesk {
         let DropHolds::Ordered(HoldStatement { decision: HoldDecision::BranchRetired { database, .. }, .. }) = holds else {
             return Ok(());
         };
-        let born = self.records.named(&self.cell, db).await?.map(|named| named.value);
-        if born.is_some_and(|born| born.fork_source.is_none_or(|source| source.parent != *database)) {
+        let Some(mut born) = self.records.named(&self.cell, db).await?.map(|named| named.value) else { return Ok(()) };
+        // A lost database keeps its record while its successor is linked to it.
+        let mut line = std::collections::BTreeSet::from([db]);
+        while let Some(lost) = born.succeeds && line.insert(lost) {
+            let Some(continued) = self.records.named(&self.cell, lost).await? else { break };
+            born = continued.value;
+        }
+        if born.fork_source.is_none_or(|source| source.parent != *database) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK,
                 "The hold decision must name the database that the dropped branch was forked from"));
         }

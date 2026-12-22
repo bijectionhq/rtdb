@@ -48,8 +48,9 @@ pub enum HoldDecision {
     NoInstallation,
     /// `database`, the parent of the dropped branch, recorded the end of the branch before this order was sent. No hold stood at
     /// `position` of the parent, and none was committed between `position` and that record. A hold placed after the record does
-    /// not cover the branch, so no hold can follow this order. RTDB checks both ids against its own records and takes the rest
-    /// from the owner.
+    /// not cover the branch, so no hold can follow this order. The dropped database is the branch or the last one that continues
+    /// it after a declared loss, and the end covers each of them. RTDB checks both ids against its own records and takes the
+    /// rest from the owner.
     BranchRetired { database: Db, position: u64 },
 }
 

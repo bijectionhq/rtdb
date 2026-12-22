@@ -142,6 +142,7 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "require": {
+        "a line goes back to the fork that began it through declared losses only": "while\\s+let\\s+Some\\(Inherited\\s+\\{\\s+birth,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+ancestry\\.parent\\(\\)\\.await\\?\\s+\\{\\s+if\\s+birth\\.birth\\s+!=\\s+Birth::DeclaredLoss\\s+\\{\\s+return\\s+Ok\\(Some\\(birth\\.database\\)\\);\\s+\\}\\s+\\}",
         "the reverse reference excludes a child whose birth has been forgotten": "let children = indexed_with_limit\\(store, parent, BIRTH_ROOTS, REACH_ENTRIES\\)\\.await\\?;\\s*for &child in children\\.iter\\(\\) \\{\\s*if let Some\\(root\\) = birth_root_reference\\(store, parent, child\\)\\.await\\?\\s*&& super::lineage_secrets::has_birth\\(store, child\\)\\.await\\?\\s*\\{\\s*let\\s*recorded\\s*=\\s*lineage\\(store,\\s*child\\)\\.await\\?;\\s*if\\s*recorded\\.birth_refused\\(\\)\\s*\\{\\s*continue;\\s*\\}"
       }
     },
@@ -198,7 +199,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin": "later_holds_step\\(&HoldOrigin \\{\\s*database: database\\.as_u128\\(\\),\\s*founder: lineage_secrets::lineage_of\\(store, database\\)\\.await\\.ok\\(\\)\\.map\\(\\|founder\\| founder\\.as_u128\\(\\)\\),\\s*parent: manifest\\.parent\\(\\)\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ended,\\s*writer_epoch,\\s*\\}\\)[\\s\\S]*?let later_holds = later_holds\\(store, database, manifest, \\*ended, \\*writer_epoch\\)\\.await;\\s*if later_holds == LaterHolds::Possible \\{ return Ok\\(self\\.waits\\(UnreadWait::LaterHold\\)\\); \\}",
+        "the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin": "let Ok\\(parent\\) = lineage::forked_from\\(store, database\\)\\.await else \\{ return LaterHolds::Possible \\};\\s*later_holds_step\\(&HoldOrigin \\{\\s*database: database\\.as_u128\\(\\),\\s*founder: lineage_secrets::lineage_of\\(store, database\\)\\.await\\.ok\\(\\)\\.map\\(\\|founder\\| founder\\.as_u128\\(\\)\\),\\s*parent: parent\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ended,\\s*writer_epoch,\\s*\\}\\)[\\s\\S]*?let later_holds = later_holds\\(store, database, \\*ended, \\*writer_epoch\\)\\.await;\\s*if later_holds == LaterHolds::Possible \\{ return Ok\\(self\\.waits\\(UnreadWait::LaterHold\\)\\); \\}",
         "a last segment that opens keeps the database, with or without a reader": "\\(Asked::LastSegment, false\\)[\\s\\S]*?let wait = match accounting \\{\\s*Ok\\(Accounting::Whole\\(history\\)\\) if history\\.last_segment_opens\\(\\) => UnreadWait::LastSegment,"
       }
     },
@@ -223,6 +224,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
+        "the end of a branch drops only the database that ends its line": "while\\s+let\\s+Some\\(lost\\)\\s+=\\s+born\\.succeeds\\s+\\&\\&\\s+line\\.insert\\(lost\\)\\s+\\{\\s+let\\s+Some\\(continued\\)\\s+=\\s+self\\.records\\.named\\(\\&self\\.cell,\\s+lost\\)\\.await\\?\\s+else\\s+\\{\\s+break\\s+\\};\\s+born\\s+=\\s+continued\\.value;\\s+\\}\\s+if\\s+born\\.fork_source\\.is_none_or\\(\\|source\\|\\s+source\\.parent\\s+!=\\s+\\*database\\)\\s+\\{",
         "a scoped drop checks its hold decision before it opens a recorded plan": "let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, database\\)\\?;[\\s\\S]*?let original ="
       }
     },
