@@ -839,6 +839,10 @@ invariant ReplacedRegionIsOutstanding {
 -- An exact generation purge selects existing copies still attached to that generation.
 -- The judge, unit postings, captured mask and physical purge use the stored attachments.
 -- Promotion, fork, handoff and restore preserve the hold identity and original image.
+-- An in-place restore leaves sys.held and its index tables as they are, because the erase that made a copy stays applied: a copy written after the cut stays readable until its release.
+-- A copy released before the restore stays released, since the erase of its hold unit stays applied too, and so does a copy that a typed delete removed.
+-- One function names the tables that survive a restore (rtdb_value::id::survives_restore), and reads, merges, rebuilt roots, the census and the embedded host all ask it.
+-- The cut of a fork still limits the copies its child starts with, and no valid time cuts one.
 -- The catalog admits a legal-hold file only with current evidence over its stored attachments.
 
 ---- Ordered unit bindings and staged custody

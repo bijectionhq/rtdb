@@ -65,13 +65,13 @@ impl Lineage {
     /// The undone intervals a database born from this history inherits: all of them, whatever its cut, since the head's cut
     /// stays below the marker of a restore no transaction followed. Each marker lies at or below the root the birth opens,
     /// and the child's own line starts above that root, so none judges a receipt the child records. A nested interval is
-    /// kept as well: it names the cap its own restore left ([`Self::receipt_cap`]).
+    /// kept as well: it names the cap its own restore left.
     pub(crate) fn heritable_undone(&self) -> Vec<UndoneSpan> {
         self.restore_links().map(RestoreLink::span).chain(self.inherited_undone.iter().copied()).collect()
     }
 
     /// Whether a restore undid the `rtdb$receipts` row recorded at `position`. The row itself is the evidence that its key
-    /// was used: no restore hides it ([`Self::receipt_cap`]), and a lookup answers an undone one as a redacted one
+    /// was used: no restore hides it ([`Self::file_cap`]), and a lookup answers an undone one as a redacted one
     /// (`spec/history.allium` `UndoneReceiptReadsAsRedacted`).
     pub(crate) fn receipt_undone(&self, position: u64) -> bool {
         self.undone_restore(position).is_some()
@@ -118,10 +118,10 @@ impl Lineage {
     /// The tightest `(system_time, position, valid_time)` cut of every fork or restore whose basis root holds this file.
     pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { ForkCap::tightest(&self.caps, capped_at.0) }
 
-    /// Restore leaves the used key in place. Only a birth limits the receipts transferred to a child, by its cut and never
-    /// by its valid time ([`ForkCap::receipts`]).
-    pub(crate) fn receipt_cap(&self, capped_at: Version) -> Option<ForkCap> {
-        ForkCap::receipts(self.birth_caps(), capped_at.0)
+    /// The cap of a file admitted at `capped_at`. Where its table `survives` a restore, only a birth limits what a child
+    /// starts with, by its cut and never by its valid time ([`ForkCap::of_file`]).
+    pub(crate) fn file_cap(&self, survives: bool, capped_at: Version) -> Option<ForkCap> {
+        ForkCap::of_file(&self.caps, self.birth_caps(), survives, capped_at.0)
     }
 }
 

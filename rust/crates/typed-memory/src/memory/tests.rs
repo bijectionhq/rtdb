@@ -2119,6 +2119,39 @@ fn a_hold_captures_undone_rows_once_even_when_the_table_generation_survives() {
     assert_eq!(held_count(&db), Answer::Count(2));
 }
 
+/// Unrun. A restore to a cut before an erase under a hold undoes no erase, so it keeps the copy, which is all that is left of
+/// the source, and a hold released before a restore gives nothing back.
+#[test]
+fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
+    use rtdb_typed::submit::{Hold, HoldAt};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "protected", b"unit/subject")]);
+    let cap = db.head;
+    let erase = |unit: &[u8], hold| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold });
+    let hold = Hold { id: b"legal".to_vec(), at: HoldAt::Source };
+    apply(&mut db, 3, vec![erase(b"unit/subject", Some(hold))]);
+    let held = legal_hold_definition().table;
+    let sections = |db: &MemoryDatabase| db.state.sections.iter().filter(|(key, _)| key.table == held.table_ref())
+        .map(|(key, section)| (key.clone(), section.clone())).collect::<BTreeMap<_, _>>();
+    let before = sections(&db);
+
+    db.restore(cap, Timestamp(4)).unwrap();
+    let source = complete(db.read(&[Query { shape: Shape::Count, ..text() }], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None))
+        .unwrap().result.answers.remove(0).answer;
+    assert_eq!(source, Answer::Count(0), "the erase stays applied");
+    assert_eq!(held_count(&db), Answer::Count(1));
+    assert_eq!(sections(&db), before, "its index entries stay with it");
+    let child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    assert_eq!(held_count(&child), Answer::Count(1));
+
+    apply(&mut db, 5, vec![erase(&rtdb_typed::erase::hold_unit(b"legal"), None)]);
+    assert_eq!(held_count(&db), Answer::Count(0));
+    db.restore(cap, Timestamp(6)).unwrap();
+    assert_eq!(held_count(&db), Answer::Count(0), "a release is final");
+}
+
 #[test]
 fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
     use rtdb_typed::submit::{Hold, HoldAt};

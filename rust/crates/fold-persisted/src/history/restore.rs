@@ -161,8 +161,10 @@ impl IndexHead {
     /// - `end`: a claim register, kept except for the claims the restore record ends;
     /// - `clear`: emptied, because nothing at the cap can still own it.
     ///
-    /// Every row rewinds under the lineage's cap except those of `rtdb$receipts`, which stay in place as the evidence that their
-    /// keys were used: a lookup answers one the restore undid as a redacted row (`Lineage::receipt_undone`). Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
+    /// Every row rewinds under the lineage's cap except those of the tables that survive a restore
+    /// ([`rtdb_value::id::survives_restore`]), which stay in place. A receipt is the evidence that its key was used: a lookup
+    /// answers one the restore undid as a redacted row (`Lineage::receipt_undone`). A copy under a legal hold is all that is
+    /// left of a source whose erase stays applied. Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
     /// The restore record is the durable end of every session and hold claim whose target lies in the undone interval
     /// (`spec/history.allium` `RecordInPlaceRestore`, M30): its consumer rebuilds from the cap and re-enrolls under the same name.
     pub(crate) fn restore_in_place(&mut self, restore: RestoreRecord, changed: Basis) -> Result<()> {
@@ -733,22 +735,29 @@ mod tests {
         Ok(())
     }
 
-    /// The row is the evidence (Phase 5 lane 08, unrun): a restore caps the files of every table but `rtdb$receipts`, and a
-    /// fork's cap still covers that table.
+    /// Unrun: a restore caps the files of every table but the receipts and the held copies with their index tables, and a
+    /// fork's cap still covers those.
     #[test]
-    fn a_restore_caps_no_receipt_file_and_a_fork_still_does() -> Result<()> {
+    fn a_restore_caps_no_file_of_a_table_that_survives_it_and_a_fork_still_does() -> Result<()> {
         use rtdb_fold_core::temporal::time_map::receipts_table;
+        use rtdb_typed::{model::legal_hold_definition, seek::Index};
 
-        let docs = TableRef::new("public", "docs");
+        let held = legal_hold_definition().table;
+        let surviving: Vec<TableRef> = [receipts_table(), held.table_ref()].into_iter().chain(Index::ALL.map(|index| index.of(&held))).collect();
         let restored = at(9, 900).restored(restore(300))?;
-        assert!(restored.inherited_file_cap(&docs, Version(9)).is_some());
-        assert_eq!(restored.inherited_file_cap(&receipts_table(), Version(9)), None);
+        for docs in [TableRef::new("public", "docs"), TableRef::new("public", "held"), TableRef::new("sys", "held_back")] {
+            assert!(restored.inherited_file_cap(&docs, Version(9)).is_some(), "{docs:?}");
+        }
+        let docs = TableRef::new("public", "docs");
         let fork = ForkCap { at: 9, position: 6, system_time: Timestamp(600), valid_time: None };
         let forked = at(9, 900).with_birth_cap(fork);
-        assert_eq!(forked.inherited_file_cap(&receipts_table(), Version(9)), Some(fork));
         let bitemporal = at(9, 900).with_birth_cap(ForkCap { valid_time: Some(Timestamp(100)), ..fork });
         assert_eq!(bitemporal.inherited_file_cap(&docs, Version(9)).and_then(|cap| cap.valid_time), Some(Timestamp(100)));
-        assert_eq!(bitemporal.inherited_file_cap(&receipts_table(), Version(9)), Some(fork), "no valid time cuts a receipt");
+        for table in surviving {
+            assert_eq!(restored.inherited_file_cap(&table, Version(9)), None, "{table:?}");
+            assert_eq!(forked.inherited_file_cap(&table, Version(9)), Some(fork), "{table:?}");
+            assert_eq!(bitemporal.inherited_file_cap(&table, Version(9)), Some(fork), "no valid time cuts a row of {table:?}");
+        }
         Ok(())
     }
 }

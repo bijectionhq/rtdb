@@ -1142,6 +1142,7 @@ impl MemoryDatabase {
             return Err(Anomaly::gone("The memory database is sealed"));
         }
         let mut state = retained.clone();
+        state.keep_surviving(&self.state);
         state.generation_floors = self.state.generation_floors.clone();
         if let Cow::Owned(reflected) = family.reflect(id, retained)? {
             state.carries = Arc::new(reflected);

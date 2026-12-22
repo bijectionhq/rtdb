@@ -18,6 +18,8 @@ pub async fn rebuild_census(
         let definition = head.meta.definition_at_version(table, cut.basis.version());
         if definition.is_some_and(|definition| definition.dropped) { continue; }
         let generation = definition.map_or(0, |definition| definition.generation);
+        // No restore undoes a row of such a table, so a census at its cut counts every one that the head reads.
+        let last = if rtdb_value::id::survives_restore(table) { head.cut() } else { cut };
         let resident = head.make_resident(std::slice::from_ref(table)).await?;
         let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
         let table_id = census::table_id(head.snapshot().lineage_keys(), table);
@@ -31,8 +33,8 @@ pub async fn rebuild_census(
                 let counted = census::CensusEvent {
                     erase: matches!(event.operation, StoredOperation::Erase),
                     put: matches!(event.operation, StoredOperation::Put(_)),
-                    after_cut: event.system_from > cut.system_time
-                        || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > cut.basis.position())),
+                    after_cut: event.system_from > last.system_time
+                        || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > last.basis.position())),
                     written: rtdb_format::event::written_basis(&event).map(|basis| basis.position()),
                 };
                 if !census::census_counts(counted, generation) { return Ok(()); }

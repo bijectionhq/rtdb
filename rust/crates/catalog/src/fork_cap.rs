@@ -1,8 +1,9 @@
 //! The cut a fork or a restore puts on the files it inherits, and what the caps of one file say together.
 //!
 //! A file can lie under the caps of several births. [`ForkCap::tightest`] answers one cap that admits exactly the rows
-//! every one of them admits. The receipts a birth inherits take [`ForkCap::receipts`] instead: a receipt is the evidence
-//! that its key was decided, so a birth hides one only where its source had not recorded it at the cut.
+//! every one of them admits. The tables that a restore leaves as they are (`rtdb_value::id::survives_restore`) take
+//! [`ForkCap::surviving`] instead: a birth hides one of their rows only where its source had not recorded it at the cut.
+//! [`ForkCap::of_file`] is the one choice between the two.
 //! `verification/verus/decided_once` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -147,20 +148,35 @@ impl ForkCap {
         found
     }
 
-    /// What the births of `caps` leave of a `rtdb$receipts` file admitted at `capped_at`: each receipt recorded at or below
-    /// their cuts, whole. A valid-time cap bounds the rows of applications. A receipt cut at one would stop answering for
-    /// its key once that time passed, and the child would decide the key again.
+    /// What the births `caps` leave of a file admitted at `capped_at` of a table that survives a restore: each row recorded
+    /// at or below their cuts, whole. A valid-time cap bounds the rows of applications. A receipt cut at one would stop
+    /// answering for its key once that time passed, and the child would decide the key again. A held copy cut at one would
+    /// stop being read while its hold stands.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some(cap) ==> cap.valid_time is None,
         forall|time: Timestamp, position: u64| #[trigger] admitted(caps@, caps@.len() as int, capped_at, time, position)
             <==> (out matches Some(cap) ==> cap.admits(time, position)),
     ))]
-    pub fn receipts(caps: &[ForkCap], capped_at: u64) -> Option<ForkCap> {
+    pub fn surviving(caps: &[ForkCap], capped_at: u64) -> Option<ForkCap> {
         match Self::tightest(caps, capped_at) {
             Some(cap) => Some(ForkCap {
                 at: cap.at, position: cap.position, system_time: cap.system_time, valid_time: None,
             }),
             None => None,
         }
+    }
+
+    /// The cap of a file admitted at `capped_at`, where `caps` are all the caps of its database, of restores and births, and
+    /// `births` those of the births. `survives` says that a restore leaves the rows of the file's table as they are
+    /// (`rtdb_value::id::survives_restore`): then no cap of a restore has a say.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        survives ==> (out matches Some(cap) ==> cap.valid_time is None),
+        survives ==> forall|time: Timestamp, position: u64|
+            #[trigger] admitted(births@, births@.len() as int, capped_at, time, position)
+                <==> (out matches Some(cap) ==> cap.admits(time, position)),
+        !survives ==> stands(out, caps@, caps@.len() as int, capped_at),
+    ))]
+    pub fn of_file(caps: &[ForkCap], births: &[ForkCap], survives: bool, capped_at: u64) -> Option<ForkCap> {
+        if survives { Self::surviving(births, capped_at) } else { Self::tightest(caps, capped_at) }
     }
 }

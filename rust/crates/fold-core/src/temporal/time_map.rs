@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{id::{EntityId, Iid, Place, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
+use rtdb_value::{id::{EntityId, Iid, Place, RECEIPTS_TABLE, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 pub const SCHEMA: &str = "rtdb";
@@ -32,10 +32,10 @@ pub const RECEIPT_DECISION: &str = "decision";
 /// the batch's version, and placement never routes it.
 pub fn batches_table() -> TableRef { TableRef::new(SCHEMA, "batches") }
 
-pub fn receipts_table() -> TableRef { TableRef::new(SCHEMA, "receipts") }
+pub fn receipts_table() -> TableRef { TableRef::new(RECEIPTS_TABLE.0, RECEIPTS_TABLE.1) }
 
 pub fn is_receipts_table(table: &TableRef) -> bool {
-    table.schema == SCHEMA && table.table == "receipts"
+    (table.schema.as_str(), table.table.as_str()) == RECEIPTS_TABLE
 }
 
 /// `{pos, t, labels}`: the log position, the batch's system time, and the labels of the rows it wrote, ended or erased.

@@ -43,7 +43,8 @@
     "proof::fork_cap::ForkCap::includes": "rust/crates/catalog/src/fork_cap.rs",
     "proof::fork_cap::ForkCap::within": "rust/crates/catalog/src/fork_cap.rs",
     "proof::fork_cap::ForkCap::tightest": "rust/crates/catalog/src/fork_cap.rs",
-    "proof::fork_cap::ForkCap::receipts": "rust/crates/catalog/src/fork_cap.rs",
+    "proof::fork_cap::ForkCap::surviving": "rust/crates/catalog/src/fork_cap.rs",
+    "proof::fork_cap::ForkCap::of_file": "rust/crates/catalog/src/fork_cap.rs",
     "proof::remembered_is_not_decided": "verification/verus/decided_once/proof.rs",
     "proof::a_birth_decides_nothing_again": "verification/verus/decided_once/proof.rs",
     "proof::an_installation_remembers": "verification/verus/decided_once/proof.rs",
@@ -198,7 +199,24 @@
       "expect": [
         {
           "file": "rust/crates/catalog/src/fork_cap.rs",
-          "function": "receipts",
+          "function": "surviving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_hides_a_held_copy": {
+      "defect": "A restore hides what was written after its cut in a table that it must leave as it is: a copy under a legal hold is gone while its source stays erased, and a used key is decided again.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "if survives { Self::surviving(births, capped_at) }",
+          "replace": "if survives { Self::surviving(caps, capped_at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "function": "of_file",
           "category": "postcondition not satisfied"
         }
       ]

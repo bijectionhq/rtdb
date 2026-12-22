@@ -47,7 +47,7 @@
       ],
       "require": {
         "materialization retires only caps covered through its position": "fn\\s+clear_caps\\(\\&mut\\s+self,\\s+at:\\s+u64\\)\\s+\\{\\s+self\\.restore_cap_count\\s*=\\s*self\\.caps\\[\\.\\.self\\.restore_cap_count\\]\\.iter\\(\\)\\.filter\\(\\|cap\\|\\s*cap\\.at\\s*>\\s*at\\)\\.count\\(\\);\\s*self\\.caps\\.retain\\(\\|cap\\|\\s+cap\\.at\\s+>\\s+at\\);\\s+\\}",
-        "the lowest cap of a reached basis root limits visibility": "pub fn inherited_cap\\(&self, capped_at: Version\\) -> Option<ForkCap> \\{ ForkCap::tightest\\(&self\\.caps, capped_at\\.0\\) \\}[\\s\\S]*?pub\\(crate\\) fn receipt_cap\\(&self, capped_at: Version\\) -> Option<ForkCap> \\{\\s*ForkCap::receipts\\(self\\.birth_caps\\(\\), capped_at\\.0\\)\\s*\\}"
+        "the lowest cap of a reached basis root limits visibility": "pub fn inherited_cap\\(&self, capped_at: Version\\) -> Option<ForkCap> \\{ ForkCap::tightest\\(&self\\.caps, capped_at\\.0\\) \\}[\\s\\S]*?pub\\(crate\\) fn file_cap\\(&self, survives: bool, capped_at: Version\\) -> Option<ForkCap> \\{\\s*ForkCap::of_file\\(&self\\.caps, self\\.birth_caps\\(\\), survives, capped_at\\.0\\)\\s*\\}"
       }
     },
     {
@@ -143,6 +143,38 @@
       ],
       "require": {
         "fork carries shared state at its selected cut and starts local state fresh": "(?s)let selected = cut\\.unwrap_or\\(\\*head\\);.*?let fresh = DbHead::genesis\\(child\\)\\.with_edge\\(edge\\)\\.with_ancestors\\(parent_id, census_cutoff, parent\\);.*?erasure_at_birth\\.kept_counts = parent\\.kept_carries_as_of\\(through, \\|_, _\\| true\\)\\.into_iter\\(\\)\\.collect\\(\\);.*?global_generations: global_generations\\.through\\(selected\\.basis\\.version\\(\\)\\),.*?custody_edep: custody_edep\\.through\\(selected\\.basis\\.version\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "no restore caps a file of a table that survives it": "pub fn inherited_file_cap\\(&self, table: &TableRef, capped_at: Version\\) -> Option<ForkCap> \\{\\s*let mut cap = self\\.index\\.lineage\\.file_cap\\(rtdb_value::id::survives_restore\\(table\\), capped_at\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
+      ],
+      "require": {
+        "a rebuilt census counts every row of a table that survives a restore": "let last = if rtdb_value::id::survives_restore\\(table\\) \\{ head\\.cut\\(\\) \\} else \\{ cut \\};[\\s\\S]*?after_cut: event\\.system_from > last\\.system_time\\s*\\|\\|[^,]*?at > last\\.basis\\.position\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/memory.rs"
+      ],
+      "require": {
+        "an embedded restore takes the tables that survive it from the head": "let mut state = retained\\.clone\\(\\);\\s*state\\.keep_surviving\\(&self\\.state\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/id.rs"
+      ],
+      "require": {
+        "the receipts and the held copies with their index tables survive a restore": "pub fn survives_restore\\(table: &TableRef\\) -> bool \\{\\s*\\(table\\.schema\\.as_str\\(\\), table\\.table\\.as_str\\(\\)\\) == RECEIPTS_TABLE \\|\\| table\\.stores_legal_holds\\(\\)\\s*\\}"
       }
     }
   ]

@@ -373,12 +373,13 @@ struct Recorded {
     position: u64,
 }
 
-/// What a child reads of a receipt in a file it inherits: the row, whole, exactly where every birth over the file cut at or
-/// above it. A read and a merge both take the file's cap from `Lineage::receipt_cap`.
-fn inherited(births: &[ForkCap], capped_at: u64, row: Recorded, valid_at: Timestamp) -> (shown: bool)
+/// What a database reads of a receipt, or of a copy under a legal hold, in a file it inherits: the row, whole, exactly where
+/// every birth over the file cut at or above it. `caps` are all its caps, and the answer does not depend on them: a restore
+/// adds one there and hides no such row. A read and a merge both take the file's cap from `Lineage::file_cap`.
+fn inherited(caps: &[ForkCap], births: &[ForkCap], capped_at: u64, row: Recorded, valid_at: Timestamp) -> (shown: bool)
     ensures shown == fork_cap::admitted(births@, births@.len() as int, capped_at, row.time, row.position),
 {
-    match ForkCap::receipts(births, capped_at) {
+    match ForkCap::of_file(caps, births, true, capped_at) {
         Some(cap) => {
             assert(cap.reaches(valid_at.0 as int));
             cap.includes(row.time, Some(row.position))

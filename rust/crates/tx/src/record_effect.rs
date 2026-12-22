@@ -172,8 +172,7 @@ pub fn structural_change<'d>(
 /// attachment tables. Creating a live binding or lineage attachment row (`BindingRef::live_row` / `attachment_row`)
 /// does not advance the erasure epoch.
 fn gates_erasure(table: &TableRef, effect: &Effect) -> bool {
-    let base = table.table.split_once('$').map_or(table.table.as_str(), |(base, _)| base);
-    if rtdb_value::id::matches_legal_hold_table(&table.schema, base) {
+    if table.stores_legal_holds() {
         return true;
     }
     let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table) else {

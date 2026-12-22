@@ -53,6 +53,19 @@ impl State {
         Arc::make_mut(&mut self.carries).inherit(filter)
     }
 
+    /// Takes from `head` each table that survives a restore ([`survives_restore`]), as the restore finds it: the held copies,
+    /// with every release that has reached them. The receipts lie outside the state.
+    pub(super) fn keep_surviving(&mut self, head: &State) {
+        use rtdb_value::id::survives_restore;
+
+        for (name, table) in head.tables.iter().filter(|(name, _)| survives_restore(&name.table_ref())) {
+            self.tables.insert(name.clone(), Arc::clone(table));
+        }
+        self.sections = self.sections.iter().filter(|(key, _)| !survives_restore(&key.table))
+            .chain(head.sections.iter().filter(|(key, _)| survives_restore(&key.table)))
+            .map(|(key, section)| (key.clone(), section.clone())).collect();
+    }
+
     pub(super) fn events(&self) -> impl Iterator<Item = &Event> {
         self.tables.values().flat_map(|table| table.rows.values().flat_map(EventList::iter))
     }

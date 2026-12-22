@@ -371,6 +371,20 @@ pub struct TableRef {
     pub table: String,
 }
 
+/// The table of the retry receipts. It has no index table.
+pub const RECEIPTS_TABLE: (&str, &str) = ("rtdb", "receipts");
+
+/// Whether an in-place restore leaves the rows of `table` as they are, those written after its cut too. This is the one
+/// list of such tables, for reads, merges, rebuilt roots, the census and the embedded host:
+/// - the receipts: a row is the evidence that its key was used;
+/// - the copies under a legal hold, with their index tables: the erase that made a copy stays applied across the
+///   restore, so the copy is the only image left of its source. A released copy was erased, and its erase stays too.
+///
+/// The cut of a fork still limits them, since the child starts with what its parent held there.
+pub fn survives_restore(table: &TableRef) -> bool {
+    (table.schema.as_str(), table.table.as_str()) == RECEIPTS_TABLE || table.stores_legal_holds()
+}
+
 pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "held");
 
 pub fn matches_legal_hold_table(schema: &str, table: &str) -> bool {
@@ -379,6 +393,12 @@ pub fn matches_legal_hold_table(schema: &str, table: &str) -> bool {
 
 impl TableRef {
     pub fn is_legal_hold(&self) -> bool { matches_legal_hold_table(&self.schema, &self.table) }
+
+    /// Whether this is the table of the held copies or one of its index tables.
+    pub fn stores_legal_holds(&self) -> bool {
+        let base = self.table.split_once('$').map_or(self.table.as_str(), |(base, _)| base);
+        matches_legal_hold_table(&self.schema, base)
+    }
 
     pub fn new(schema: impl Into<String>, table: impl Into<String>) -> Self {
         Self { schema: schema.into(), table: table.into() }

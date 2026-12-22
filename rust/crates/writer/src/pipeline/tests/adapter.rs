@@ -6086,6 +6086,45 @@ async fn a_legal_hold_reads_what_every_restore_of_the_window_undid_whatever_thei
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
 }
 
+/// Unrun. A restore to a cut before an erase under a hold undoes no erase, so the copy, which is all that is left of the
+/// source, stays readable after it, after a rewrite of its files and in the census. A hold released before a restore gives
+/// nothing back.
+#[tokio::test]
+async fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    cell.at(1_000_000);
+    let write = submission(&cell, &root, 1, vec![], vec![put_unit(b"source", b"value", UNIT)]);
+    let kept = submit(&mut root, epoch, write).await;
+    cell.at(2_000_000);
+    let erase = submission(&cell, &root, 2, vec![], vec![hold_unit_erase()]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let copy = [Value::Binary(b"source".to_vec())];
+    assert_eq!(legal_hold_sources(&root).await, copy);
+
+    cell.at(3_000_000);
+    root.forks().restore_to(kept.system_time).await.unwrap();
+    assert!(!adapter_rows(&root).await.iter().any(|(id, _)| id == b"source"), "the erase stays applied");
+    assert_eq!(legal_hold_sources(&root).await, copy);
+    let head = root.head();
+    let recounted = rtdb_fold_persisted::persisted::rebuild_census(
+        &head, &root.buffers, &root.options.memory, head.cut(), head.meta.census_register().clone(),
+    ).await.unwrap();
+    assert_eq!(head.meta.census_aggregate().ungrouped().values(), recounted.aggregate().ungrouped().values(), "the marker's census counts the copy");
+    compact_all(&cell, DATABASE, &mut root).await;
+    assert_eq!(legal_hold_sources(&root).await, copy, "a rewrite takes its cap from the same function");
+
+    cell.at(4_000_000);
+    let release = submission(&cell, &root, 3, vec![], vec![erase_unit(&rtdb_typed::erase::hold_unit(b"legal-hold"))]);
+    assert!(matches!(submit(&mut root, epoch, release).await.adapter, Some(Evidence::Applied { .. })));
+    let table = rtdb_typed::model::legal_hold_definition().table.table_ref();
+    assert!(stored_table_rows_at(&root, table.clone(), root.head().cut()).await.is_empty());
+    cell.at(5_000_000);
+    root.forks().restore_to(kept.system_time).await.unwrap();
+    assert!(stored_table_rows_at(&root, table, root.head().cut()).await.is_empty(), "a release is final");
+}
+
 async fn legal_hold_sources(root: &WriterCore) -> Vec<Value> {
     use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
     use rtdb_format::event::StoredOperation;
