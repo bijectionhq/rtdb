@@ -154,6 +154,9 @@ Cell.Restore decodes the suspended scope, same-database target, retry key, the s
 A restore undoes commits, and a legal hold is a commit.
 The caller therefore suspends the database, looks at its holds, and orders the restore for exactly that suspension.
 [`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
+It also compares who began the suspension with who orders the restore, because an operator freezes a database to look at something and a customer's restore must neither lift that freeze nor undo commits under it.
+A hosted caller restores only under its own suspension, and the configured operator under any.
+A `Drop` has no such rule: a legal hold is the means to stop a deletion, and a freeze is not.
 RTDB cannot check the decision itself, since it keeps no record of the holds in force. It checks that nothing was committed after it.
 An order that arrives after a `Resume` is refused `WriterEpochStale`, one that meets another suspension is refused `Suspended`, and neither undoes anything.
 A refused restore leaves the suspension. The register write that shows the restored head ends it, and retires every epoch through the replaced head.
@@ -676,6 +679,7 @@ The principal is made from the first delegated key and the account, so a renewed
 [`admit_resume`](../../rust/crates/cell-records/src/records/restore_step.rs) compares it with the principal of the Resume, together with the epoch and the retry key (`ResumeRequest.suspension_retry_key`).
 The epoch and the key alone would not do, because ReadSuspension tells them to every member of the audience.
 The configured operator presents no capability and lifts any suspension that it names.
+[`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) asks the same of a hosted `Restore`.
 `RTDB.Cell.HostedSuspension` states these rules.
 SealTerminal with a single successor stays refused for everybody: it ends a database without a decision about its legal holds, and a Drop carries one.
 

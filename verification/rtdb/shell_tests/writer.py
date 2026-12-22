@@ -181,6 +181,8 @@ class WriterShellTests(ShellCase):
              'admit_restore(self.restored.0.as_u128(), id.0.as_u128(), ground, stand)', ('admit_restore(id.0.as_u128(), id.0.as_u128(), ground, stand)',)),
             ('hold-private-rewind', 'the order of a restore is judged by the database and the whole suspension that its hold decision names',
              'epoch: identity.writer_epoch, retry_key: &identity.retry_key,', ('epoch: current.r#ref.writer_epoch, retry_key: &identity.retry_key,',)),
+            ('hold-private-rewind', 'the order of a restore is judged by the database and the whole suspension that its hold decision names',
+             'began_by: identity.began_by.as_bytes(),', ('began_by: b"",',)),
             ('hold-private-rewind', 'a restore order is recorded under its own retry key, so another order for the same cut is another restore',
              'serde_json::to_vec(&(key, db, target,', ('serde_json::to_vec(&(db, target,',)),
             ('hold-private-rewind', 'a suspension is read after the restore that may have ended it is finished',

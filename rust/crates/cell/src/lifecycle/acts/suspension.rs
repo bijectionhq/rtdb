@@ -92,7 +92,7 @@ impl LifecycleActs {
                     Standing::Live { service, .. } => service.retired_through(),
                     Standing::Ended(_) => unreachable!(),
                 };
-                identity.admit_resume(db, suspension, &order, retired_through, fence)?;
+                identity.admit_resume(db, suspension, retired_through, fence)?;
                 if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
                     return Err(rtdb_cell_records::standing::StandingRefusal::HeadMismatch {
                         current_head: view.position, current_version: view.version, suspension_identity: identity.clone(),

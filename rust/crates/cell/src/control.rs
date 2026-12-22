@@ -971,6 +971,7 @@ impl ControlPlane {
                             db,
                             target: to,
                             statement: holds,
+                            lifter: rtdb_cell_records::standing::SuspensionLifter::Operator,
                             keep_as,
                             history_window: None,
                         },

@@ -45,35 +45,42 @@ pub struct SuspensionId {
 pub struct ResumeTarget {
     pub writer_epoch: u64,
     pub retry_key: Vec<u8>,
-    pub by: ResumedBy,
+    pub by: SuspensionLifter,
 }
 
-/// What lets the sender of a Resume lift the suspension.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResumedBy {
-    /// Its own order began it. A caller of a hosted cell lifts no other.
-    Beginner,
-    /// The configured operator of the cell lifts any.
+/// Who sends the Resume or the Restore that ends a suspension.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum SuspensionLifter {
+    /// A caller of a hosted cell, by its lifecycle principal. It ends only a suspension that its own order began.
+    Caller { principal: String },
+    /// The configured operator of the cell ends any.
     Operator,
 }
 
+impl SuspensionLifter {
+    pub(crate) fn judged(&self) -> crate::records::restore_step::Lifter<'_> {
+        use crate::records::restore_step::Lifter;
+
+        match self {
+            Self::Caller { principal } => Lifter::Caller(principal.as_bytes()),
+            Self::Operator => Lifter::Operator,
+        }
+    }
+}
+
 impl SuspensionId {
-    /// Admits the Resume `order` of `target`, or refuses it and leaves the suspension as it is. An epoch that a resume or a
+    /// Admits the Resume of `target`, or refuses it and leaves the suspension as it is. An epoch that a resume or a
     /// restore retired is Gone. Every other refusal is Suspended with the epoch and fence that stand, also when another
     /// caller, an operator or Control began the suspension.
     pub fn admit_resume(
-        &self, database: Db, target: &ResumeTarget, order: &ResumeOrder, retired_through: u64, fence: &SuspensionCut,
+        &self, database: Db, target: &ResumeTarget, retired_through: u64, fence: &SuspensionCut,
     ) -> Result<()> {
-        use crate::records::restore_step::{Lifter, Named, ResumeRefusal, admit_resume};
+        use crate::records::restore_step::{Named, ResumeRefusal, admit_resume};
 
         let held = Named { database: self.database_id.as_u128(), epoch: self.writer_epoch, retry_key: &self.retry_key };
         let named = Named { database: database.0.as_u128(), epoch: target.writer_epoch, retry_key: &target.retry_key };
-        let lifter = match target.by {
-            ResumedBy::Beginner => Lifter::Caller(order.key.principal.as_bytes()),
-            ResumedBy::Operator => Lifter::Operator,
-        };
-        admit_resume(held, self.began_by.as_bytes(), named, lifter, retired_through).map_err(|refusal| match refusal {
+        admit_resume(held, self.began_by.as_bytes(), named, target.by.judged(), retired_through).map_err(|refusal| match refusal {
             ResumeRefusal::Retired => Anomaly::gone("A resume or a restore retired the suspension that this resume names"),
             ResumeRefusal::OtherOrder => Anomaly::suspended(
                 *self.database_id.as_bytes(), self.writer_epoch, Some((fence.head_position, fence.time_micros)),

@@ -1,7 +1,9 @@
 //! Whether an order may undo what a database committed after the cut that it names, or lift a suspension.
 //!
 //! An order from outside the cell names one suspension. It runs only while exactly that suspension stands, so no commit and
-//! no legal hold lies between what its sender judged and what the restore undoes. An operator's order names the last commit
+//! no legal hold lies between what its sender judged and what the restore undoes. Its sender must have begun the suspension:
+//! an operator freezes a database to look at something, and a customer's restore must not lift that freeze and undo commits
+//! under it. A Drop has no such rule, because a legal hold is the means to stop a deletion, and a freeze is not. An operator's order names the last commit
 //! that the operator saw, for the same reason.
 //!
 //! A Resume names the suspension by the epoch and the retry key of the order that began it. A caller of a hosted cell lifts
@@ -27,8 +29,8 @@ pub(super) struct Frozen<'a> {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Ground<'a> {
-    /// No hold stood under this suspension.
-    Suspension(Frozen<'a>),
+    /// No hold stood under the suspension `named`, and `by` orders the restore that ends it.
+    Suspension { named: Frozen<'a>, by: Lifter<'a> },
     /// An operator of the cell answers for the holds of a database that serves, through the last commit that the operator saw.
     Operator { last_commit: u64 },
 }
@@ -38,7 +40,7 @@ pub(super) enum Ground<'a> {
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Stand<'a> {
     Serving { last_commit: u64 },
-    Suspended(Frozen<'a>),
+    Suspended { standing: Frozen<'a>, began_by: &'a [u8] },
     /// A suspension or a resume is under way, or the database has ended.
     Changing,
 }
@@ -102,7 +104,9 @@ pub open spec fn same_suspension(a: Frozen, b: Frozen) -> bool {
 
 pub open spec fn holds_good(ground: Ground, stand: Stand) -> bool {
     match (ground, stand) {
-        (Ground::Suspension(named), Stand::Suspended(standing)) => same_suspension(named, standing),
+        (Ground::Suspension { named, by }, Stand::Suspended { standing, began_by }) => {
+            same_suspension(named, standing) && may_lift(by, began_by@)
+        },
         (Ground::Operator { last_commit: seen }, Stand::Serving { last_commit }) => seen == last_commit,
         _ => false,
     }
@@ -193,6 +197,14 @@ fn same(a: Frozen<'_>, b: Frozen<'_>) -> bool {
         && same_bytes(a.retry_key, b.retry_key)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_lift(lifter, began_by@)))]
+fn lifts(lifter: Lifter<'_>, began_by: &[u8]) -> bool {
+    match lifter {
+        Lifter::Caller(principal) => same_bytes(principal, began_by),
+        Lifter::Operator => true,
+    }
+}
+
 /// `restored` is the database that the order's hold decision names, and `database` the one whose head is `stand`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -200,7 +212,7 @@ fn same(a: Frozen<'_>, b: Frozen<'_>) -> bool {
         out matches Ok(admitted) ==> admitted.of() == database && admitted.ends() == (ground is Suspension),
         out matches Ok(admitted) ==> admitted.through() == match ground {
             Ground::Operator { last_commit } => Some(last_commit),
-            Ground::Suspension(_) => None,
+            Ground::Suspension { .. } => None,
         },
         out matches Err(refusal) ==> (refusal is OtherDatabase <==> restored != database),
 ))]
@@ -211,8 +223,8 @@ pub(super) fn admit_restore(
         return Err(Refusal::OtherDatabase);
     }
     match (ground, stand) {
-        (Ground::Suspension(named), Stand::Suspended(standing)) => {
-            if same(named, standing) {
+        (Ground::Suspension { named, by }, Stand::Suspended { standing, began_by }) => {
+            if same(named, standing) && lifts(by, began_by) {
                 Ok(AdmittedRestore { database, ends_suspension: true, last_commit: None })
             } else {
                 Err(Refusal::OtherStanding)
@@ -238,11 +250,7 @@ pub(super) fn admit_restore(
 pub(crate) fn admit_resume(
     held: Named<'_>, began_by: &[u8], named: Named<'_>, lifter: Lifter<'_>, retired_through: u64,
 ) -> Result<(), ResumeRefusal> {
-    let lifts = match lifter {
-        Lifter::Caller(principal) => same_bytes(principal, began_by),
-        Lifter::Operator => true,
-    };
-    if lifts && named.database == held.database && named.epoch == held.epoch && same_bytes(named.retry_key, held.retry_key) {
+    if lifts(lifter, began_by) && named.database == held.database && named.epoch == held.epoch && same_bytes(named.retry_key, held.retry_key) {
         return Ok(());
     }
     if named.epoch <= retired_through { Err(ResumeRefusal::Retired) } else { Err(ResumeRefusal::OtherOrder) }

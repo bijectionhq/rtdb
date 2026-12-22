@@ -18,7 +18,7 @@ use rtdb_cell_records::records::{
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell_records::standing::{ResumeTarget, ResumedBy, Service, Standing, SuspensionCut, SuspensionId};
+use rtdb_cell_records::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionLifter};
 use logkeeper_contract::effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_log::sealed_frame::SealedBirth;
@@ -42,6 +42,14 @@ pub(super) struct LifecycleApi {
 
     pub(super) frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     pub(super) replication: logkeeper_contract::Replication,
+}
+
+/// Who ends a suspension with this call. Only the configured operator presents no capability.
+fn lifter(caller: &CallerScope, capability: Option<&AdmittedCapability>) -> SuspensionLifter {
+    match capability {
+        Some(_) => SuspensionLifter::Caller { principal: caller.principal().to_owned() },
+        None => SuspensionLifter::Operator,
+    }
 }
 
 impl LifecycleApi {
@@ -382,6 +390,7 @@ impl LifecycleApi {
                     db: req.scope.database_id,
                     target: req.target,
                     statement: req.statement,
+                    lifter: lifter(caller, capability),
                     custody_edep: req.custody_edep,
                     keep_as: req.keep_name,
                     history_window: None,
@@ -474,7 +483,7 @@ impl LifecycleApi {
                     suspension: ResumeTarget {
                         writer_epoch: scope.writer_epoch,
                         retry_key: req.suspension_retry_key.to_vec(),
-                        by: if capability.is_some() { ResumedBy::Beginner } else { ResumedBy::Operator },
+                        by: lifter(caller, capability),
                     },
                     expected_cut: req.expected,
                     retry_key: req.retry_key.to_vec(),

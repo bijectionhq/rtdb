@@ -265,7 +265,7 @@ impl LifecycleDesk {
                 },
             ).await;
         }
-        if let LifecycleRequest::Restore { db, target, statement, keep_as, history_window, custody_edep, .. } = &request {
+        if let LifecycleRequest::Restore { db, target, statement, lifter, keep_as, history_window, custody_edep, .. } = &request {
             let retry_digest = request.restore_digest(receipt_key)?;
             let window = self.policy.resolve(*history_window)?;
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
@@ -280,6 +280,7 @@ impl LifecycleDesk {
                         db: *db,
                         target: *target,
                         statement: statement.clone(),
+                        lifter: lifter.clone(),
                         keep_as,
                         window,
                         retry_digest,

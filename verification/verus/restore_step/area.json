@@ -1,5 +1,5 @@
 {
-  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A Resume lifts a suspension only by the epoch and the retry key of the order that began it, and a caller of a hosted cell only one that it began itself.",
+  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A Resume or a Restore lifts a suspension only by the epoch and the retry key of the order that began it, and a caller of a hosted cell only one that it began itself.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/restore.rs",
     "rust/crates/cell-records/src/records.rs",
@@ -23,7 +23,8 @@
     "proof::restore_step::same": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::admit_restore": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::AdmittedRestore::covers": "rust/crates/cell-records/src/records/restore_step.rs",
-    "proof::restore_step::admit_resume": "rust/crates/cell-records/src/records/restore_step.rs"
+    "proof::restore_step::admit_resume": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::lifts": "rust/crates/cell-records/src/records/restore_step.rs"
   },
   "controls": {
     "delayed_order_undoes_later_commits": {
@@ -48,8 +49,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
-          "find": "            if same(named, standing) {",
-          "replace": "            if true {"
+          "find": "            if same(named, standing) && lifts(by, began_by) {",
+          "replace": "            if lifts(by, began_by) {"
         }
       ],
       "expect": [
@@ -157,7 +158,7 @@
       "expect": [
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
-          "function": "admit_resume",
+          "function": "lifts",
           "category": "postcondition not satisfied"
         }
       ]
@@ -209,6 +210,23 @@
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
           "function": "admit_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_lifts_the_freeze_of_somebody_else": {
+      "defect": "A caller's restore undoes commits under a freeze that an operator or another caller began.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "            if same(named, standing) && lifts(by, began_by) {",
+          "replace": "            if same(named, standing) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_restore",
           "category": "postcondition not satisfied"
         }
       ]

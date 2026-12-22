@@ -39,7 +39,7 @@ use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::lifecycle::tenure::Permit;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use rtdb_cell_records::standing::{
-    CompletedResume, ExpectedHead, Quarantine, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut,
+    CompletedResume, ExpectedHead, Quarantine, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut, SuspensionLifter,
     SuspensionId, TerminalDecision, quarantined,
 };
 
@@ -188,6 +188,7 @@ pub struct RestoreFrontier {
 pub struct RestoreOrder {
     pub target: TerminalCut,
     pub statement: RestoreStatement,
+    pub lifter: SuspensionLifter,
     /// The name and the id of the fork that keeps the undone head.
     pub keep_as: Option<(DatabaseName, Db)>,
     pub window: Duration,

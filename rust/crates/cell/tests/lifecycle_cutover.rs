@@ -1076,6 +1076,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 db,
                 target: TerminalCut { position: 15, time_micros: None },
                 statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+                lifter: rtdb_cell_records::standing::SuspensionLifter::Operator,
                 keep_as: None,
                 history_window: None,
             },
@@ -1103,6 +1104,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 db,
                 target: TerminalCut { position: 8, time_micros: None },
                 statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+                lifter: rtdb_cell_records::standing::SuspensionLifter::Operator,
                 keep_as: None,
                 history_window: None,
             },
@@ -1139,6 +1141,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
         db: suspended_db,
         target: TerminalCut { position: 2, time_micros: None },
         statement: RestoreStatement { restored: suspended_db, basis },
+        lifter: rtdb_cell_records::standing::SuspensionLifter::Operator,
         keep_as: None,
         history_window: None,
     };
@@ -1175,6 +1178,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
         db,
         target: TerminalCut { position: 8, time_micros: None },
         statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+        lifter: rtdb_cell_records::standing::SuspensionLifter::Operator,
         keep_as: None,
         history_window: None,
     };
