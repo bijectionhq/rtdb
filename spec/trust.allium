@@ -188,7 +188,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- Peer I/O derives its monotonic stop from the tick preceding the wall sample and checks a fresh pair before publishing the stream.
--- A peer stream that observes expiry at either bound, an invalid wall sample or a regressed monotonic sample stays closed.
+-- The certificate's remaining lifetime is also counted through a host suspend from before the wall sample.
+-- A peer stream that observes expiry at any bound, an invalid wall sample or a regressed monotonic sample stays closed.
 -- That closure wakes pending reads and writes and prevents flush or shutdown from publishing buffered bytes.
 -- Server-authenticated membership gossip negotiates only its named protocol and does not issue client authority.
 -- The gossip client admits only the selected advertised member and rechecks the exact handshake at the reply boundary.
@@ -805,6 +806,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A configured name admitted by plaintext Trust can exercise its configured read grant on an open attachment.
 -- The same name cannot use the restricted tenant selector without proof of that account.
 -- A verified capability proof keeps its monotonic expiration while authenticated root observations advance.
+-- An answer release carries the freshness of the root observation that admitted it, counted through any host suspend since.
 -- A process projects the last trusted wall sample along its monotonic clock, counting any host suspend, before verification, so re-admitting the same proof after a wall rollback cannot extend its lifetime.
 -- Independently sampled root sets within a Control process share the same capability proof clock for source publication and pool retirement.
 -- A sealed database capability carries the effective read and write projection of the raw covered labels.

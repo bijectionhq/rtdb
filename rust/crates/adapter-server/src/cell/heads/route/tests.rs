@@ -917,7 +917,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     assert_eq!(initial.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
     let replay = proto::PoolHeadReplayRequest { after: Some(position.clone()), ..replay };
     let (empty, release) = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap();
-    let [window] = release.windows() else { panic!("empty replay must carry the selection window") };
+    let [window, _] = release.windows() else { panic!("empty replay must carry the selection window and its root freshness") };
     assert!(window.allowance <= Duration::from_micros(DUE_TICKET_MICROS as u64));
     assert_eq!(empty.from, replay.after);
     assert!(empty.changes.is_empty());
@@ -1321,7 +1321,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     let Ok((proto::route_changes_reply::Outcome::Page(page), release)) = backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await else {
         panic!("Read on the cell reads the route feed");
     };
-    assert_eq!(release.windows().len(), 1);
+    assert_eq!(release.windows().len(), 2);
     assert_eq!(page.pool, "pool");
     assert_eq!(page.changes.iter().map(|change| change.position).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(page.changes[0].database_id, Bytes::copy_from_slice(first.0.as_bytes()));
@@ -2639,7 +2639,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
         purpose: purpose.into(), row_key_prefix: Bytes::new(), continuation: None, limit: 1, writer_epoch: None,
     };
     let (first, release) = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();
-    assert_eq!(release.windows().len(), 1);
+    assert_eq!(release.windows().len(), 2);
     let first = first.split().0;
     let [due] = first.dues.as_slice() else { panic!("expected one readable due on the first page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_b");

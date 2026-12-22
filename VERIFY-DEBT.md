@@ -2706,3 +2706,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run. The other callers of `WriterCore::state` still panic without a prefix.
 - A submit that erases a stored version draws on the erasure reserve whole. Nothing was compiled, proved or run.
   Owes the tests `rtdb-writer log_pressure` and `rtdb-history frame_header`, the Verus area `retained_watch_ack` with its new controls `evidence_reserve_by_idle_erase` and `evidence_reserve_splits_an_erase`, and Lean `RTDB.Writer.LogHeadroom`.
+- fix(trust,net): a host suspend ends root freshness in an answer release and ends a peer channel at its certificate's expiry, each counted from before it was judged. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-effects -p rtdb-trust -p rtdb-net -p rtdb-auth -p rtdb-database -p rtdb-adapter-server --lib` (new: `a_suspend_past_peer_expiry_closes_the_channel_with_neither_clock_past_it`; changed: every count of a capability release's windows), and the `authz-read-release`, `scoped-delivery` and `peer-io-lifetime` shell gates with their mutants (the rules were matched as text).
+  A port that keeps no suspend count mints no capability release. The transport refused such a release before.

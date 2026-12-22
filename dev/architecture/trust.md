@@ -128,6 +128,7 @@ A stalled write consults the plan again before any byte can reach the peer.
 The transport contract case `delayed_write_reconsults_before_passing_any_byte` schedules a sever there and observes EOF without a prefix.
 
 The transport pairs the wall sample with ticks on both sides and derives the deadline from the earlier tick.
+It counts the same lifetime through a host suspend from before the wall sample, so a channel that slept past its peer's certificate closes at the wake even if the wall clock was stepped back.
 Once a protected read, write, flush or shutdown observes a terminal clock sample, every subsequent I/O poll on that handshake refuses.
 Terminal closure wakes the other I/O direction even if its monotonic timer has yet to reach the deadline.
 `rtdb_identity::network_caps::CellAdmission` admits every Cell peer listener and dialer stream to a `CellChannel` that holds the verified same-cell peer and the handshake's single terminal lifetime; Cell handlers and peer extensions receive only that channel.

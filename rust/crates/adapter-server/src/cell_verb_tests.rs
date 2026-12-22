@@ -32,7 +32,7 @@ async fn each_answered_birth_contributes_a_window_to_the_footprint_batch() {
         databases: vec![query(first), query(second)],
     };
     let (_, release) = crate::verbs::retained_footprint(&route, request).await.unwrap().into_parts();
-    assert_eq!(release.unwrap().windows().len(), 2);
+    assert_eq!(release.unwrap().windows().len(), 4);
 }
 
 #[tokio::test]
@@ -114,7 +114,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         databases: vec![query(allowed), proto::HeadQuery { database_id: malformed.clone(), incarnation_name: None }, query(denied)],
     };
     let (reply, release) = crate::verbs::retained_footprint(&bound, request).await.unwrap().into_parts();
-    assert_eq!(release.unwrap().windows().len(), 1);
+    assert_eq!(release.unwrap().windows().len(), 2);
     let Some(proto::retained_footprint_reply::Outcome::Read(answer)) = reply.outcome else { panic!("{reply:?}") };
     let answer = answer.databases;
     assert_eq!(answer.len(), 3);
@@ -130,7 +130,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         expected_head_version: std::num::NonZeroU64::new(expected_head_version).unwrap(),
     };
     let (entries, release) = bound.logical_census(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
-    assert_eq!(release.unwrap().windows().len(), 1);
+    assert_eq!(release.unwrap().windows().len(), 2);
     use proto::logical_census_entry::Outcome as CensusOutcome;
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].database_id, query(allowed).database_id);
@@ -153,7 +153,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(matches!(entries[1].outcome.as_ref(), Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
 
     let (entries, release) = bound.logical_census(vec![lookup(allowed, current + 1)]).await.into_parts();
-    assert_eq!(release.unwrap().windows().len(), 1);
+    assert_eq!(release.unwrap().windows().len(), 2);
     assert!(matches!(entries[0].outcome.as_ref(), Some(CensusOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()
             && changed.register_version == 1 && changed.register_digest.len() == 32
@@ -241,7 +241,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     let unrestricted = issue(Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected));
     let opened = Arc::clone(&fixture.heads).bind(unrestricted, None);
     let (page, release) = opened.armed_deadlines(armed.clone().try_into().unwrap()).await.unwrap();
-    assert_eq!(release.windows().len(), 1);
+    assert_eq!(release.windows().len(), 2);
     let page = page.split().0;
     let [deadline] = page.deadlines.as_slice() else { panic!("expected the armed deadline") };
     assert_eq!(deadline.address.as_ref().unwrap().row_key.as_ref(), timer.row_key.as_slice());

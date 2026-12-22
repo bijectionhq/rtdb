@@ -85,6 +85,9 @@ impl HeldSince {
 
     pub fn tick(&self) -> Tick { self.tick }
 
+    /// The port's suspend count beside that tick, `None` on a port that keeps none.
+    pub fn counted(&self) -> Option<Duration> { self.counted }
+
     /// How long ago this was on `clock`, the port it was read from: the longest there is once a suspend count that was
     /// there is lost or runs back (`rtdb_value::lapse::held_for`).
     pub fn elapsed(&self, clock: &(impl Monotonic + ?Sized)) -> Duration {

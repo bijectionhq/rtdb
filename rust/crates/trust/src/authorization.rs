@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::effects::{Tick, WallTime};
+use logkeeper_contract::effects::{SuspendSample, Tick, WallTime};
+use rtdb_effects::HeldSince;
 use rtdb_value::{error::Result, labels::{DecisionVisibility, ReaderScope}};
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector}};
@@ -35,7 +36,7 @@ pub struct DatabaseTarget {
     roots: Arc<TrustRootFreshness>,
     positions: RootVersions,
     position: Option<AuthorityPosition>,
-    fresh_until: Tick,
+    fresh_until: FreshUntil,
     visibility: DecisionVisibility,
 }
 
@@ -46,14 +47,14 @@ pub struct Authorized<Target> {
 
 /// One whole database footprint admitted at the chain's current root observation.
 pub struct FootprintTarget {
-    fresh_until: Tick,
+    fresh_until: FreshUntil,
     expires_at: WallTime,
 }
 
 /// One page of a family member's answer, admitted under the chain that reads the family, at one root observation.
 pub struct MemberPageTarget {
     member: [u8; 16],
-    fresh_until: Tick,
+    fresh_until: FreshUntil,
     expires_at: WallTime,
 }
 
@@ -67,7 +68,7 @@ pub enum DirectoryRead<'a> {
 }
 
 pub struct DirectoryPageTarget {
-    fresh_until: Tick,
+    fresh_until: FreshUntil,
     expires_at: WallTime,
 }
 
@@ -175,7 +176,7 @@ impl Authorized<DatabaseTarget> {
         Ok((target.visibility, provenance))
     }
 
-    pub fn fresh_until(&self) -> Tick {
+    pub fn fresh_until(&self) -> FreshUntil {
         self.target.fresh_until
     }
 
@@ -195,7 +196,7 @@ impl Authorized<DatabaseTarget> {
 impl Authorized<CopyExportTarget> {
     pub fn observed_cell_version(&self) -> u64 { self.target.database.positions.cell }
 
-    pub fn fresh_until(&self) -> Tick { self.target.database.fresh_until }
+    pub fn fresh_until(&self) -> Tick { self.target.database.fresh_until.tick() }
 
     /// Records the sealed export actor at the grant-root stream position that admitted the source.
     /// An observation outside the active authority epoch records nothing.
@@ -237,15 +238,41 @@ impl AnswerRelease {
     }
 }
 
+/// Where the freshness of one root observation ends: the tick it ends at, and both clocks as they stood before the
+/// observation was judged. The ticks stop while the host is suspended, so the tick alone would let a root removed
+/// during a suspend go on releasing answers.
+#[derive(Clone, Copy, Debug)]
+pub struct FreshUntil {
+    judged: HeldSince,
+    tick: Tick,
+}
+
+impl FreshUntil {
+    pub(crate) fn new(judged: HeldSince, tick: Tick) -> Self { Self { judged, tick } }
+
+    pub fn tick(self) -> Tick { self.tick }
+
+    /// The freshness left at the judgment, counted from there through any suspend. `None` on a port that keeps no count.
+    fn window(self) -> Option<ReleaseWindow> {
+        Some(ReleaseWindow {
+            sampled: self.judged.tick(), clock: SuspendSample::ThroughSuspend(self.judged.counted()?),
+            allowance: self.tick.checked_duration_since(self.judged.tick())?, relay_owner: None,
+        })
+    }
+}
+
 /// The release of one answer page from one clock sample, bounded by the earlier of its permit's root freshness and its
-/// chain's expiry; a permit with neither left releases nothing.
-fn bounded_release(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
-    let allowance = fresh_until.checked_duration_since(sampled).ok_or_else(invalid_grant)?
+/// chain's expiry; a permit with neither left releases nothing. The freshness is also counted through a host suspend
+/// from the root observation, where the sampled wall clock may have been stepped back over one.
+fn bounded_release(fresh_until: FreshUntil, expires_at: WallTime, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+    let allowance = fresh_until.tick().checked_duration_since(sampled).ok_or_else(invalid_grant)?
         .min(expires_at.duration_since(wall).ok_or_else(invalid_grant)?);
     if allowance.is_zero() {
         return Err(invalid_grant());
     }
-    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, clock: logkeeper_contract::effects::SuspendSample::Wall(wall), allowance, relay_owner: None }))
+    let through_suspend = fresh_until.window().ok_or_else(invalid_grant)?;
+    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, clock: SuspendSample::Wall(wall), allowance, relay_owner: None })
+        .and(AnswerRelease::bounded(through_suspend)))
 }
 
 pub(crate) fn authorize_footprint(

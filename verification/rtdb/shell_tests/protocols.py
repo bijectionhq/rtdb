@@ -1811,6 +1811,8 @@ class ProtocolsShellTests(ShellCase):
              "let fresh_until = fresh_until.min(self.proof_until);", "let fresh_until = fresh_until;"),
             ("one fresh snapshot supplies both root register positions and validates the leaf root",
              "if sample >= fresh_until {", "if sample > fresh_until {"),
+            ("one fresh snapshot supplies both root register positions and validates the leaf root",
+             "let judged = HeldSince::now(&self.roots.monotonic);", ""),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
         self.check_rejected_replacements(

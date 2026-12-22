@@ -1356,6 +1356,7 @@ This section records how release is gated, the endgame in which every release sp
 
 - `rtdb_trust::release::AnswerRelease` is the authority to put one answer page on a client transport.
   It is move-only and its fields are private: the windows its authorities leave, each `allowance` from one scheduling tick and one suspend-counting sample beside it (`logkeeper_contract::effects::SuspendSample`): the wall clock for a permit whose chain expiry is a wall instant, the suspend-counting clock for a relayed answer.
+  A capability's release also carries the freshness of the root observation that admitted it, counted through a host suspend from before that observation, so a root removed while the host slept releases nothing after the wake even if the wall clock was stepped back.
   `AnswerRelease::and` joins the releases of a page that reads several databases, keeping every window of each.
 - The complete list of mints, each consuming a reviewed authority by value:
   1. `Authorized<DatabaseTarget>::into_answer_release`, which requires Read on the chain it was advanced for and is bounded by the earlier of the permit's freshness and the chain's expiry.

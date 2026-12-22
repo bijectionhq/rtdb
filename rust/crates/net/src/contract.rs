@@ -219,6 +219,52 @@ mod tests {
         });
     }
 
+    /// The host slept through the certificate's end: its ticks hardly moved and its wall clock was stepped back over the
+    /// sleep, so only the count through the suspend ends the channel.
+    #[test]
+    fn a_suspend_past_peer_expiry_closes_the_channel_with_neither_clock_past_it() {
+        use logkeeper_contract::effects::{Monotonic, Pause, Tick, WallTime};
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        struct Suspended(Arc<dyn Monotonic>, AtomicU64);
+        impl Monotonic for Suspended {
+            fn now(&self) -> Tick { self.0.now() }
+            fn sleep_until(&self, deadline: Tick) -> Pause<'_> { self.0.sleep_until(deadline) }
+            fn yield_now(&self) -> Pause<'_> { self.0.yield_now() }
+            fn cooperate(&self) -> Pause<'_> { self.0.cooperate() }
+            fn through_suspend(&self) -> Option<Duration> {
+                self.0.through_suspend().map(|counted| counted + Duration::from_secs(self.1.load(Ordering::SeqCst)))
+            }
+        }
+
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let clock = Arc::new(Suspended(Arc::clone(det.effects().monotonic()), AtomicU64::new(0)));
+        let (server_cfg, client_cfg, _) = test_mtls_configs();
+        det.block_on(async move {
+            let network = MemoryNetwork::new(clock.clone());
+            let mut listener = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
+            let address = listener.local_addr();
+            let server = async {
+                listener.accept().await.unwrap().secure_server(&Acceptance::Tls(server_cfg), WITHIN).await.unwrap()
+            };
+            let client = async {
+                let endpoint = WallTime::from_micros(10_000_000);
+                network.dial(&address, WITHIN).await.unwrap()
+                    .secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client_cfg, WITHIN).await.unwrap()
+                    .admit_peer_lifetime(rtdb_effects::manual::FixedWall::at_micros(0), |_, _| Ok(((), endpoint.to_system_time().unwrap())))
+                    .unwrap().0
+            };
+            let (_server, mut stream) = tokio::join!(server, client);
+            clock.1.store(5, Ordering::SeqCst);
+            assert!(stream.check_peer_lifetime().is_ok());
+            clock.1.store(10, Ordering::SeqCst);
+            assert!(clock.now() < stream.peer_deadline().unwrap());
+            assert!(stream.check_peer_lifetime().is_err());
+            clock.1.store(0, Ordering::SeqCst);
+            assert!(stream.check_peer_lifetime().is_err(), "an observed end stays closed");
+        });
+    }
+
     #[test]
     fn observing_wall_expiry_permanently_closes_peer_io_before_monotonic_expiry() {
         use std::sync::atomic::{AtomicI64, Ordering};

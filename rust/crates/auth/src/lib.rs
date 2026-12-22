@@ -1619,6 +1619,10 @@ mod tests {
         fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> {
             Box::pin(tokio::task::consume_budget())
         }
+        fn through_suspend(&self) -> Option<std::time::Duration> {
+            static BOOT: std::sync::OnceLock<logkeeper_contract::effects::Tick> = std::sync::OnceLock::new();
+            Some(self.now().saturating_duration_since(*BOOT.get_or_init(|| self.now())))
+        }
     }
 
     #[derive(Clone, Default)]
@@ -1966,7 +1970,7 @@ mod tests {
 
         let actor = ledger.fence_actor(&cell).unwrap();
         let listing = data.fence_enrollment_read(&cell, actor).unwrap();
-        assert_eq!(listing.into_answer_release(TestMonotonic.now(), now).unwrap().windows().len(), 1);
+        assert_eq!(listing.into_answer_release(TestMonotonic.now(), now).unwrap().windows().len(), 2);
         assert!(stranger.fence_enrollment_read(&cell, actor).is_err());
         let stale = ledger.fence_enrollment_read(&cell, actor).unwrap();
         assert!(stale.into_answer_release(TestMonotonic.now(), WallTime::from_micros(expires_at.0)).is_err());

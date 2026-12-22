@@ -2072,7 +2072,7 @@ mod tests {
                 Arc::new(ReadLease::until(monotonic.now() + Duration::from_secs(5), Arc::clone(&monotonic)))).unwrap();
             let custody = view.grant().await.unwrap();
             let release = call.answer_release().await.unwrap();
-            let [window] = release.windows() else { panic!("an exact read permit carries exactly its own window") };
+            let [window, _] = release.windows() else { panic!("an exact read permit carries its own window and its root freshness") };
             let authority = rtdb_database::delivery::DeliveryCutoff::from_sample(
                 window.sampled, window.clock, window.allowance, Arc::clone(&monotonic), &wall,
             ).unwrap();

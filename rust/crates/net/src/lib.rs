@@ -31,6 +31,7 @@ use async_trait::async_trait;
 use logkeeper_net::WireStream;
 use rtdb_crypto::ConnectionProof;
 use logkeeper_contract::effects::{Monotonic, Pause, Tick, WallClock, WallTime};
+use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
 use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
@@ -164,6 +165,10 @@ struct StreamExpiry {
     wall: Arc<dyn WallClock>,
     endpoint: WallTime,
     deadline: Tick,
+    /// The certificate's remaining lifetime from before the wall sample. The ticks stop while the host is suspended and
+    /// the wall clock may be stepped back, so it is also counted through a suspend.
+    held: HeldSince,
+    lifetime: Duration,
     last_tick: Tick,
     closed: CancellationToken,
     read: Pause<'static>,
@@ -179,7 +184,7 @@ impl StreamExpiry {
         let wall = self.wall.now();
         let after = clock.now();
         if before < self.last_tick || after < before || after >= self.deadline
-            || !valid_wall(wall) || wall >= self.endpoint
+            || self.held.elapsed(clock) >= self.lifetime || !valid_wall(wall) || wall >= self.endpoint
         {
             self.closed.cancel();
             return false;
@@ -230,6 +235,7 @@ impl NetStream {
         wall: Arc<dyn WallClock>,
         verify: impl FnOnce(&Self, SystemTime) -> Result<(T, SystemTime)>,
     ) -> Result<(Self, T)> {
+        let held = HeldSince::now(self.monotonic.as_ref());
         let before = self.monotonic.now();
         let now = wall.now();
         let after = self.monotonic.now();
@@ -245,6 +251,7 @@ impl NetStream {
         }
         let deadline = endpoint.duration_since(now).and_then(|remaining| before.checked_add(remaining))
             .ok_or_else(|| Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS certificate lifetime is outside the clock range"))?;
+        let lifetime = deadline.saturating_duration_since(before);
         let closed = CancellationToken::new();
         let wait = || -> Pause<'static> {
             let clock = Arc::clone(&self.monotonic);
@@ -257,7 +264,7 @@ impl NetStream {
                 }
             })
         };
-        let mut expiry = StreamExpiry { wall, endpoint, deadline, last_tick: after, read: wait(), write: wait(), closed };
+        let mut expiry = StreamExpiry { wall, endpoint, deadline, held, lifetime, last_tick: after, read: wait(), write: wait(), closed };
         if !expiry.sample_live(self.monotonic.as_ref()) {
             return Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS peer certificate expired at admission"));
         }
