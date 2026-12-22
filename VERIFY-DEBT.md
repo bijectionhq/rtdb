@@ -3713,3 +3713,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(sql): a KEYWORD literal takes the spellings a cast takes. Nothing was compiled or run.
   Owes the build and tests of `rtdb-sql` (changed: `keyword_literals_accept_one_optional_leading_colon`).
 - proof(shells): the rule `a public call is admitted before any credential or chain is read` follows `public` in `grpc/src/admission.rs`, which moved in 1778f63dd8. Its meaning holds. Owes the gate `threshold-root` with its mutants. Nothing was run.
+- fix(tx): each frame of a promoted group is checked against the head the frame before it left. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-tx` (new: `a_group_whose_frames_use_what_an_earlier_one_defined_leaves_what_its_replay_leaves`) and `rtdb-writer`, the shells `version-time`, `window-pending`, `retained-trust-predecessor`, `authz-ordered-admission`, `section-coverage`, `share-row-addresses`, `erasure-removal` and `text-statistics-epoch` with their mutants, and Verus areas `decided_once` and `system_time`, whose caller sources changed.

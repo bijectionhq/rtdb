@@ -3195,6 +3195,7 @@ rust/crates/tx/src/transact/outcome.rs	retained_watch_ack	verus	keep	r-w2-fold	C
 rust/crates/tx/src/transact/receipts.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/tx/src/transact/state.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/tx/src/transact/state.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/transact/checked.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/typed/src/submit.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/value/src/big_endian.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
 rust/crates/value/src/coord.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active

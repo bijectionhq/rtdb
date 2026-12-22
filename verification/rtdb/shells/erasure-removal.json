@@ -278,7 +278,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/state.rs"
+        "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
         "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "Some\\(deadline\\)\\ =>\\ records_erasure\\ \\&\\&\\ deadline\\ >=\\ receipt\\.system_time,"

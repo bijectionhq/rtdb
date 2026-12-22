@@ -1,0 +1,102 @@
+//! A record checked against the head it follows, which is the only record a transaction state applies.
+//!
+//! The head is one value. Its cut, its census floor, its fences, counters, definitions and placements cannot come from two
+//! different prefixes. Each frame of a group is checked against the head that the frame before it left, as one frame alone is.
+//!
+//! What stays with the caller: that `before` is the head of the state that applies the record, and that the metadata handed to
+//! [`Checked::left`] is what folding the record gives. The cuts of both are compared again when the state installs the
+//! records ([`super::held`]).
+
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_fold_persisted::history::DbHead;
+use rtdb_value::error::Result;
+
+use super::{HeadState, Outcome, ResolvedTransact, held::Records, state::ReceiptReplay};
+use crate::{errors::invalid_record, record_effect::Effect};
+
+/// One record that passed every check a holder without its read set can make, over one head.
+pub(super) struct Checked<'a> {
+    tx: &'a ResolvedTransact,
+    records: Records,
+}
+
+impl<'a> Checked<'a> {
+    /// The checks a record must pass at `position`, right after `before`. A follower holds no read set, so a check that
+    /// needs prior rows or receipts is the leader's, made when it resolved.
+    pub(super) fn after(
+        before: &HeadState, position: u64, tx: &'a ResolvedTransact, runtime: &dyn ReceiptReplay,
+    ) -> Result<Self> {
+        tx.check_custody_edep()?;
+        tx.check_owner_sections()?;
+        let receipt = &tx.receipt;
+        let has_erase = tx.effects.iter().any(Effect::is_erase);
+        // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
+        // recompute and never needs to: it checks that an erase states one, no other record does, and that it lies at or after
+        // the commit.
+        let records_erasure = tx.effects.iter().any(Effect::records_erasure);
+        let erasure_stated = match receipt.erasure {
+            Some(deadline) => records_erasure && deadline >= receipt.system_time,
+            None => !records_erasure,
+        };
+        if let Some(updates) = tx.text_writes() {
+            use rtdb_fold_persisted::sections::TextWriteUpdates;
+            use rtdb_value::schema::Schema;
+
+            if updates.cut() != receipt.timed_cut()
+                || !before.meta.admitted_schemas().schemas()
+                    .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID)
+            {
+                return Err(invalid_record());
+            }
+        }
+        if let Some(evidence) = tx.text_erase() {
+            use rtdb_fold_persisted::sections::TextEraseCorrections;
+            use rtdb_value::schema::Schema;
+
+            let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
+                .filter_map(Effect::written_table).collect();
+            if !has_erase
+                || evidence.cut() != receipt.timed_cut()
+                || !before.meta.admitted_schemas().schemas()
+                    .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
+                || evidence.tables().any(|table| !tables.contains(table))
+            {
+                return Err(invalid_record());
+            }
+        }
+        // The addresses a share or an adopted copy carries are the commit's own (SHARD-v2 R61): a record never applies the addresses of
+        // another version or another database.
+        if tx.row_addresses().is_some_and(|addresses| {
+            addresses.version().0 != position || addresses.database() != receipt.basis.database_id()
+        }) {
+            return Err(invalid_record());
+        }
+        let order = crate::model::RecordOrder::check(
+            before.cut(), position, receipt.timed_cut(), receipt.is_request_local(),
+            before.meta.census_fold().moment_time(), tx.census_moment,
+        ).ok_or_else(invalid_record)?;
+        if (matches!(&receipt.outcome, Outcome::Refused { .. })
+                && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))
+            || !erasure_stated
+        {
+            return Err(invalid_record());
+        }
+        // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
+        let records = Records::of(&order);
+        super::adapter_resolve::check_record(tx, before, order, runtime)?;
+        Ok(Self { tx, records })
+    }
+
+    pub(super) fn tx(&self) -> &'a ResolvedTransact { self.tx }
+
+    pub(super) fn into_records(self) -> Records { self.records }
+
+    /// The head the next record of a group is checked against: `before` under the metadata this record leaves, with the
+    /// placements it declares. It keeps the rows of `before`, which no check reads, so no state may install it.
+    pub(super) fn left(&self, before: &HeadState, meta: &Arc<DbHead>) -> Result<HeadState> {
+        let placements = self.tx.declared_placements();
+        let snapshot = before.snapshot().with_declared_placements(&placements)?;
+        Ok(HeadState::new(snapshot, Arc::clone(before.catalog()), Arc::clone(meta)))
+    }
+}

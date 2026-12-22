@@ -10,6 +10,7 @@
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/adapter/frame.rs",
     "rust/crates/tx/src/transact/state.rs",
+    "rust/crates/tx/src/transact/checked.rs",
     "rust/crates/tx/proto/outcome.proto",
     "rust/crates/tx/src/model.rs",
     "rust/crates/tx/src/model/receipt.rs",

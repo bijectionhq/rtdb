@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/state.rs"
+        "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
         "a record applies only the addresses of its own version and database (SHARD-v2 R61)": "addresses\\.version\\(\\)\\.0\\s+!=\\s+position\\s+\\|\\|\\s+addresses\\.database\\(\\)\\s+!=\\s+receipt\\.basis\\.database_id\\(\\)"

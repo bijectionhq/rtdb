@@ -104,6 +104,14 @@ The opening, the settlement and the replay must each name the database that the 
 `ReceiptsNow::of_owner` compares the database of each value with the database of the prefix.
 It does not compare a segment: the token behind `ServesNow` keeps the segment of its opening round, and the seat can roll off that segment while it serves.
 
+## A record that is applied
+
+`transact::checked::Checked` is made by `Checked::after`, and `TransactState` takes it to apply a record, to adopt a decision and to adopt each frame of a group.
+It borrows the record, so the record that is installed is the one that was checked.
+The head it was checked against is one argument, so its cut, census floor and folded state cannot come from two prefixes.
+It has no Verus contract: the head and the record are not modelled there. `Records`, which it carries, has one for the cuts (area `decided_once`).
+The caller still says which head that is.
+
 ## A publication
 
 | Type | Made by | Kind | Taken by |

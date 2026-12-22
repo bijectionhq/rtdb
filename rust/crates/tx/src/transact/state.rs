@@ -5,12 +5,12 @@ use rtdb_value::coord::HOME_OWNER;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{CatalogEvent, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
-use rtdb_fold_persisted::sections::TextEraseCorrections;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
+use super::checked::Checked;
 use super::held::{Held, Records};
 use super::judged::Judged;
 use super::db_writer::{
@@ -1963,87 +1963,14 @@ impl TransactState {
     /// head and returned for the writer's live index.
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
         let (TransactionRecord::Tx(tx), write) = super::publication::publish(record, |TransactionRecord::Tx(tx)| {
-            let records = self.check_record(position, tx)?;
-            self.install_record(tx, records)
+            let checked = Checked::after(&self.head, position, tx, self.receipt_replay)?;
+            self.install_record(checked)
         })?;
         Ok(Applied {
             receipt: Some(tx.receipt),
             effects: tx.effects,
             staged: Some(write),
         })
-    }
-
-    /// The checks a record must pass at the committed position. A follower holds no read set,
-    /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
-    fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<Records> {
-        self.check_staged_record(position, tx, self.cut(), self.head.meta.census_fold().moment_time())
-    }
-
-    fn check_staged_record(
-        &self,
-        position: u64,
-        tx: &ResolvedTransact,
-        head: Cut,
-        census_moment_floor: Timestamp,
-    ) -> Result<Records> {
-        tx.check_custody_edep()?;
-        tx.check_owner_sections()?;
-        let receipt = &tx.receipt;
-        let has_erase = tx.effects.iter().any(Effect::is_erase);
-        // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
-        // recompute and never needs to: it checks that an erase states one, no other record does, and that it lies at or after
-        // the commit.
-        let records_erasure = tx.effects.iter().any(Effect::records_erasure);
-        let erasure_stated = match receipt.erasure {
-            Some(deadline) => records_erasure && deadline >= receipt.system_time,
-            None => !records_erasure,
-        };
-        if let Some(updates) = tx.text_writes() {
-            use rtdb_fold_persisted::sections::TextWriteUpdates;
-            use rtdb_value::schema::Schema;
-
-            if updates.cut() != receipt.timed_cut()
-                || !self.head.meta.admitted_schemas().schemas()
-                    .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID)
-            {
-                return Err(invalid_record());
-            }
-        }
-        if let Some(evidence) = tx.text_erase() {
-            use rtdb_fold_persisted::sections::TextEraseCorrections;
-            use rtdb_value::schema::Schema;
-
-            let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
-                .filter_map(Effect::written_table).collect();
-            if !has_erase
-                || evidence.cut() != receipt.timed_cut()
-                || !self.head.meta.admitted_schemas().schemas()
-                    .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
-                || evidence.tables().any(|table| !tables.contains(table))
-            {
-                return Err(invalid_record());
-            }
-        }
-        // The addresses a share or an adopted copy carries are the commit's own (SHARD-v2 R61): a record never applies the addresses of
-        // another version or another database.
-        if tx.row_addresses().is_some_and(|addresses| {
-            addresses.version().0 != position || addresses.database() != receipt.basis.database_id()
-        }) {
-            return Err(invalid_record());
-        }
-        let order = crate::model::RecordOrder::check(
-            head, position, receipt.timed_cut(), receipt.is_request_local(), census_moment_floor, tx.census_moment,
-        ).ok_or_else(invalid_record)?;
-        if (matches!(&receipt.outcome, Outcome::Refused { .. })
-                && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))
-            || !erasure_stated
-        {
-            return Err(invalid_record());
-        }
-        // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
-        let records = Records::of(&order);
-        super::adapter_resolve::check_record(tx, &self.head, order, self.receipt_replay)?;
-        Ok(records)
     }
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
@@ -2060,19 +1987,19 @@ impl TransactState {
 
     fn adopt(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
-        let records = self.check_record(position, tx)?;
+        let checked = Checked::after(&self.head, position, tx, self.receipt_replay)?;
         if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
             return Err(invalid_record());
         }
         let (taints, owed) = taints(&meta, tx, &tx.effects, write, position, self.head.snapshot().lineage_keys())?;
         let head = HeadState::new(self.head.snapshot().with_applied(write)?, Arc::clone(self.head.catalog()), meta)
             .with_applied_version(self.head.applied_version());
-        self.install_head(records, head, taints, owed)?;
+        self.install_head(checked.into_records(), head, taints, owed)?;
         Ok(tx.receipt.clone())
     }
 
     /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step. Only `rows` reaches
-    /// the live tables.
+    /// the live tables. Each frame is checked against the head the frame before it left, never against the head before the group.
     pub(crate) fn adopt_staged_group(
         &mut self,
         frames: &[crate::replay::StagedFrame<'_>],
@@ -2080,18 +2007,20 @@ impl TransactState {
         witness_lo: Option<Timestamp>,
     ) -> Result<Vec<Receipt>> {
         let Some(last) = frames.last() else { return Ok(Vec::new()); };
-        let mut head_cut = self.cut();
-        let mut census_moment_floor = self.head.meta.census_fold().moment_time();
+        let mut left: Option<HeadState> = None;
         let mut receipts = Vec::with_capacity(frames.len());
         let mut all_taints = Vec::new();
         let mut final_owed: Option<OwedNotice> = None;
         let mut group: Option<Records> = None;
 
-        for frame in frames {
+        for (at, frame) in frames.iter().enumerate() {
             let tx = frame.batch.transaction();
             let cut = tx.receipt.timed_cut();
             let position = cut.basis.position();
-            let records = self.check_staged_record(position, tx, head_cut, census_moment_floor)?;
+            let before = left.as_ref().unwrap_or(&self.head);
+            let checked = Checked::after(before, position, tx, self.receipt_replay)?;
+            left = if at + 1 < frames.len() { Some(checked.left(before, frame.meta)?) } else { None };
+            let records = checked.into_records();
             group = Some(match group {
                 Some(earlier) => earlier.then(records).ok_or_else(invalid_record)?,
                 None => records,
@@ -2107,8 +2036,6 @@ impl TransactState {
                 final_owed = Some(owed.following(final_owed.as_ref()));
             }
             receipts.push(tx.receipt.clone());
-            head_cut = cut;
-            census_moment_floor = frame.meta.census_fold().moment_time();
         }
 
         let last_meta = match witness_lo {
@@ -2121,7 +2048,8 @@ impl TransactState {
         Ok(receipts)
     }
 
-    fn install_record(&mut self, tx: &ResolvedTransact, records: Records) -> Result<Arc<StagedWrite>> {
+    fn install_record(&mut self, checked: Checked<'_>) -> Result<Arc<StagedWrite>> {
+        let tx = checked.tx();
         let receipt = &tx.receipt;
         let effects = &tx.effects;
         let cut = receipt.timed_cut();
@@ -2143,7 +2071,7 @@ impl TransactState {
         let (taints, owed) = taints(&meta, tx, effects, &write, cut.basis.position(), self.head.snapshot().lineage_keys())?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta)
             .with_applied_version(self.head.applied_version());
-        self.install_head(records, head, taints, owed)?;
+        self.install_head(checked.into_records(), head, taints, owed)?;
         Ok(write)
     }
 }

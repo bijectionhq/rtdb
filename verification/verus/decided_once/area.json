@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/state.rs",
+    "rust/crates/tx/src/transact/checked.rs",
     "rust/crates/fold-persisted/src/history.rs",
     "rust/crates/fold-persisted/src/head.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",

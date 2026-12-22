@@ -21,8 +21,16 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the ordinary replay passes its current cut and census floor": "self\\.check_staged_record\\(position, tx, self\\.cut\\(\\), self\\.head\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\)\\)",
-        "the receipt clock is checked once and its cut reaches adapter replay": "let order = crate::model::RecordOrder::check\\(\\s*head, position, receipt\\.timed_cut\\(\\), receipt\\.is_request_local\\(\\), census_moment_floor, tx\\.census_moment,\\s*\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?super::adapter_resolve::check_record\\(tx, &self\\.head, order, self\\.receipt_replay\\)"
+        "a record is checked against the head it is applied to": "super::publication::publish\\(record, \\|TransactionRecord::Tx\\(tx\\)\\| \\{\\s*let checked = Checked::after\\(&self\\.head, position, tx, self\\.receipt_replay\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/checked.rs"
+      ],
+      "require": {
+        "the receipt clock is checked once, against the cut and census floor of the same head, and its cut reaches adapter replay": "let order = crate::model::RecordOrder::check\\(\\s*before\\.cut\\(\\), position, receipt\\.timed_cut\\(\\), receipt\\.is_request_local\\(\\),\\s*before\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\), tx\\.census_moment,\\s*\\)\\.ok_or_else\\(invalid_record\\)\\?;[\\s\\S]*?super::adapter_resolve::check_record\\(tx, before, order, runtime\\)\\?;",
+        "the next record of a group is checked under the metadata and placements this one leaves": "let placements = self\\.tx\\.declared_placements\\(\\);\\s*let snapshot = before\\.snapshot\\(\\)\\.with_declared_placements\\(&placements\\)\\?;\\s*Ok\\(HeadState::new\\(snapshot, Arc::clone\\(before\\.catalog\\(\\)\\), Arc::clone\\(meta\\)\\)\\)"
       }
     },
     {

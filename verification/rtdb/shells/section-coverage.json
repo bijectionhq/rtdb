@@ -139,7 +139,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/state.rs"
+        "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
         "a refused record carries no metadata, and write effects only beside its typed frame": "matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\)\\s*&& \\(!tx\\.metadata\\.is_empty\\(\\) \\|\\| \\(tx\\.adapter_frame\\.is_none\\(\\) && !tx\\.effects\\.is_empty\\(\\)\\)\\)"

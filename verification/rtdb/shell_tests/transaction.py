@@ -58,6 +58,8 @@ class TransactionShellTests(ShellCase):
             ("the transaction fold reads every staged write and the final metadata from the checked frames",
              "let tx = frame.batch.transaction();", "let tx = last.batch.transaction();"),
             ("the transaction fold reads every staged write and the final metadata from the checked frames",
+             "let before = left.as_ref().unwrap_or(&self.head);", "let before = &self.head;"),
+            ("the transaction fold reads every staged write and the final metadata from the checked frames",
              "db_writer::tx_key(cut)? != frame.batch.write().tx_key()", "false"),
             ("the transaction fold reads every staged write and the final metadata from the checked frames",
              "let Some(last) = frames.last() else { return Ok(Vec::new()); };",

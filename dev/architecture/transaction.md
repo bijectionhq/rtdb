@@ -50,6 +50,10 @@ A peer forwards the canonical request. The log keeps the recorded request, forme
 `transact/entry.rs` puts owner metadata, event admission and reaction retirements outside the payload from `transact/outcome.rs::encode_for_entry`.
 The payload retains effects and receipt units, and its frame restores adapter evidence on decode.
 `EntryBatch::read_with_trust_admission` rejoins owner sections before positioned replay and `adapter_resolve/replay.rs::check_record` checks the actual predecessor, identity and applicable lowered effects.
+`transact/checked.rs::Checked` is the one door to that check, and a transaction state applies only a `Checked` record.
+It reads the cut, the census floor and the folded state from one head.
+In a promoted group that head is the one the frame before left, with its metadata and the placements it declared.
+The rows of that head are those before the group, and no check reads a row.
 The proof assumes faithful opening of those projections from one authenticated entry, including unit ordering, native normalization, the scoped key map and codec correspondence.
 `first_member` shows why the receipt projection alone cannot establish the guarded arm even after checking the key and version.
 

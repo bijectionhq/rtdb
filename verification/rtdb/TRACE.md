@@ -906,6 +906,7 @@ This theorem requires the contiguous physical interval and ordered queue. The pu
 The proof gives the origin and destination of each mutable entry, the charged bytes, the pending batch, write and metadata, and unchanged digests.
 Refusal preserves the full frame slice, including entries borrowed before a later mismatch.
 `Committed::apply_staged_group` checks the prefix and matching sections before `adopt_staged_group`.
+`adopt_staged_group` checks each frame through `Checked::after` against the head the frame before it left (`Checked::left`), so a later frame may use a definition, a fence or a counter that an earlier one wrote.
 `Receipt::promotion_version` compares the actual predecessor to the ordered one and the staged metadata cut to the receipt.
 `staged_origin` proves that choosing the version from the receipt after this check agrees with the issued position and the original pending cut whenever the staged slot binds.
 It also derives the signed live-index key from that receipt.

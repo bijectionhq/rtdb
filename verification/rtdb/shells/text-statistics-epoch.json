@@ -245,10 +245,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/state.rs"
+        "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "text erase replay checks the section admission and the erase cut before folding": "(?s)let has_erase = .*?if let Some\\(evidence\\) = tx\\.text_erase\\(\\) \\{.*?if !has_erase\\s*\\|\\| evidence\\.cut\\(\\) != receipt\\.timed_cut\\(\\)\\s*\\|\\| !self\\.head\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s*\\.any\\(\\|\\(family, id\\)\\| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID\\)\\s*\\|\\| evidence\\.tables\\(\\)\\.any\\(\\|table\\| !tables\\.contains\\(table\\)\\)"
+        "text erase replay checks the section admission and the erase cut before folding": "(?s)let has_erase = .*?if let Some\\(evidence\\) = tx\\.text_erase\\(\\) \\{.*?if !has_erase\\s*\\|\\| evidence\\.cut\\(\\) != receipt\\.timed_cut\\(\\)\\s*\\|\\| !before\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s*\\.any\\(\\|\\(family, id\\)\\| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID\\)\\s*\\|\\| evidence\\.tables\\(\\)\\.any\\(\\|table\\| !tables\\.contains\\(table\\)\\)"
       }
     },
     {

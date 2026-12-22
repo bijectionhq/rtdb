@@ -193,6 +193,7 @@
 -- Retired critical receipt openings refuse with RECORD_EXTENSION_UNSUPPORTED.
 -- The database's runtime judges receipt ownership on the single local route.
 -- Replay rechecks the binding predecessor before staging a binding creation.
+-- A record of an acknowledged group is checked against the state the record before it left, never against the state before the group.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
 -- Its optional blinding value enters through the commitment to each part, so a retry carries the same value, and another, a dropped or an added one is a KeyConflict (erasure RecordedRequest).

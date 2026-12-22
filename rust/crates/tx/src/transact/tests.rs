@@ -1503,6 +1503,88 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     Ok(())
 }
 
+/// Each frame of a group is checked against the head the frame before it left. The first defines a placed table, the second
+/// puts a row that only that placement keys, and the third adds a column to the definition. Checked against the head before
+/// the group, the second and the third would be refused although the writer decided them and the log acknowledged them.
+#[tokio::test]
+async fn a_group_whose_frames_use_what_an_earlier_one_defined_leaves_what_its_replay_leaves() -> Result<()> {
+    use crate::replay::{Committed, StagedBatch, StagedFrame};
+    use logkeeper_contract::{Lsn, Replication};
+    use rtdb_catalog::publish::RootPublish;
+    use rtdb_fold_persisted::{catalog::roots, sections::FlushCut};
+    use rtdb_format::log_record::ContinuingRecord;
+    use rtdb_log::segment_log::{Entry, SegmentLog};
+    use rtdb_typed::{
+        model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName, Value},
+        submit::{Mutation, PutRow, Term},
+    };
+    use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
+
+    let catalogs = crate::follower::tests::test_catalogs();
+    let db = BoundedSeats::DATABASE.uuid();
+    let empty = roots::empty(db, &catalogs);
+    let before = Cut { basis: Basis::new(db.into_bytes(), 1), system_time: Timestamp(10) };
+    let meta = empty.meta.advance(before)?;
+    let window = meta.readable_window();
+    let image = catalogs.checkpoint(empty.catalog(), &meta)?;
+    let (root, sealed) = roots::write_root(&image, empty.catalog(), RootLsn(1), &catalogs.store).await?;
+    let publish = RootPublish {
+        through: RootLsn(1), frontier: Version(1), root: root.digest, fold: sealed.fold_digest(RootLsn(1))?,
+        chain: [1; 32], t_through: before.system_time,
+        reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+    };
+    let beacon = |sections| Entry {
+        epoch: WriterEpoch(1), witnessed: Vec::new(), fork: None, coordinates: Default::default(),
+        record: ContinuingRecord::Beacon, sections,
+    };
+    let boundary = || rtdb_history::Entry::single(&FlushCut::Boundary { end: RootLsn(1), through_tx: None });
+    let mut grouped = Committed::from_root_object(db, &catalogs, window, publish.clone()).await?;
+    grouped.apply(Lsn(2), beacon(boundary()?), 0).await?;
+    let mut replayed = Committed::from_root_object(db, &catalogs, window, publish).await?;
+    replayed.apply(Lsn(2), beacon(boundary()?), 0).await?;
+
+    let table = TableName::new("app", "notes").unwrap();
+    let column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: true, backfill: None };
+    let define = |columns| Mutation::Define(TableDef {
+        table: table.clone(), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false,
+        place_by: Some(PlaceBy::place()), domain: None,
+    });
+    let put = Mutation::Put { table: table.clone(), row: PutRow {
+        bound_debits: Default::default(), id: b"n1".to_vec(), place: b"tenant".to_vec(), units: Default::default(),
+        valid_from: None, valid_to: None, expires: None, columns: [("body".into(), Term::Value(Value::Int64(1)))].into(),
+    } };
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
+        Arc::clone(&catalogs.store), 4 << 20, Arc::clone(&catalogs.monotonic),
+    ));
+    let mut author = grouped.transactions.clone();
+    let mut decided = Vec::new();
+    for (position, op) in (3..).zip([define(vec![column("body")]), put, define(vec![column("body"), column("extra")])]) {
+        let request = BoundedSeats::request(position as u8, vec![op], DecisionVisibility::unrestricted());
+        let append = prepare_typed(&author, &buffers, &request, position, None).await?;
+        assert_eq!(author.adopt_prepared(&append)?.outcome, Outcome::Then);
+        let meta = Arc::clone(append.meta());
+        let (batch, decision) = StagedBatch::from_decision(append)?;
+        let sections = decision.materialize()?.body().unwrap().clone();
+        decided.push((Lsn(position), beacon(sections.clone()), batch, meta));
+        replayed.apply(Lsn(position), beacon(sections), 0).await?.expect("a decision answers its receipt");
+    }
+
+    let log = SegmentLog::aligned(db, Replication::Standard);
+    let mut frames: Vec<_> = decided.iter_mut()
+        .map(|(at, entry, batch, meta)| StagedFrame { at: *at, entry, charge: 0, batch, meta }).collect();
+    let receipts = grouped.apply_staged_group(&log, &mut frames)?.expect("the group is promoted");
+    assert_eq!(receipts.len(), 3);
+    let (left, right) = (grouped.transactions.head(), replayed.transactions.head());
+    let stored = table.table_ref();
+    assert_eq!(left.cut(), right.cut());
+    assert!(!left.snapshot().placement(&stored).is_home());
+    assert_eq!(left.snapshot().placement(&stored), right.snapshot().placement(&stored));
+    let basis = left.cut().basis;
+    assert!(left.meta.definition(&stored, basis).is_some());
+    assert_eq!(left.meta.definition(&stored, basis), right.meta.definition(&stored, basis));
+    Ok(())
+}
+
 #[test]
 fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
     let place = b"here".to_vec();
