@@ -44,7 +44,7 @@ theorem select_project (p : Out → Truth) (f : Row → Out) (rows : List Row) :
   | cons r rest ih =>
     simp only [select] at ih ⊢
     simp only [List.map_cons, List.filter_cons]
-    cases h : admits (p (f r)) <;> simp [h, ih]
+    cases h : admits (p (f r)) <;> simp [ih]
 
 end Projection
 
@@ -139,7 +139,7 @@ theorem null_safe_pairs_absent_keys {L R : Type} (left : L → Option α) (right
   have pairs : RTDB.Query.OuterJoin.accepts (keyEq order .grouped (left row) (right r)) = true := by
     rw [absentLeft, absentRight]
     rfl
-  simp [RTDB.Query.OuterJoin.matchFor, List.filter_cons, pairs]
+  simp [RTDB.Query.OuterJoin.matchFor, pairs]
 
 end Keys
 

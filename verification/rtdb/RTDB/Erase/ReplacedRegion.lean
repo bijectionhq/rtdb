@@ -89,6 +89,7 @@ theorem a_purged_erase_has_no_copy_after_any_number_of_losses (here : Copy → P
 /-- The list that an import records: the source's own, which the certified image carries, and the source. -/
 def imported (image : List Loss) (source : Loss) : List Loss := image ++ [source]
 
+omit [DecidableEq Loss] in
 /-- After any chain of losses the record names each of them, which is `named` above. -/
 theorem every_loss_of_the_chain_is_recorded (losses : List Loss) : losses.foldl imported [] = losses := by
   have general : ∀ (rest held : List Loss), rest.foldl imported held = held ++ rest := by

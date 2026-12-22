@@ -78,7 +78,7 @@ theorem the_members_own_entry_misses_an_inherited_row :
       (∃ entry ∈ journal, entry.1 = 2) ∧ ¬ ∃ entry ∈ journal, entry.1 = 2 ∧ entry.2 () := by
   let above : Entry Nat Unit := resolution (fun a b => a < b) (fun _ _ => True) (fun _ => False) (fun _ => False) [] 1
   let below : Entry Nat Unit := resolution (fun a b => a < b) (fun _ _ => True) (fun _ => False) (fun _ => False) [above] 2
-  have first : above.2 () := show _ ∧ _ from ⟨trivial, id, id, fun ⟨_, none, _⟩ => nomatch none⟩
+  have first : above.2 () := show _ ∧ _ from ⟨trivial, id, id, by rintro ⟨_, none, _⟩; cases none⟩
   refine ⟨[below, above], .resolve (.resolve .start 1 (fun _ => False) fun _ h => h) 2 (fun _ => False) fun _ h => h,
     ⟨below, List.mem_cons.mpr (Or.inl rfl), rfl⟩, ?_⟩
   rintro ⟨entry, listed, own, named⟩

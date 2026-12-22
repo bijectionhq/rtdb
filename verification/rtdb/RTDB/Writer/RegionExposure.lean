@@ -120,16 +120,16 @@ theorem few_above {covered : Nat} : ∀ (versions : List Nat) (limit : Nat), ver
     obtain ⟨above, falling⟩ := List.pairwise_cons.mp falling
     have top := near newest (List.mem_cons.mpr (Or.inl rfl))
     by_cases out : covered < newest
-    · have rest := few_above older (limit - 1) falling (by
+    · have rest := few_above (covered := covered) older (limit - 1) falling (by
         intro version member
         have less : version < newest := above version member
         omega)
       have kept : (newest :: older).filter (fun version => decide (covered < version)) =
-          newest :: older.filter (fun version => decide (covered < version)) := by simp [List.filter_cons, out]
+          newest :: older.filter (fun version => decide (covered < version)) := by simp [out]
       rw [kept, List.length_cons]
       omega
     · have dropped : (newest :: older).filter (fun version => decide (covered < version)) =
-          older.filter (fun version => decide (covered < version)) := by simp [List.filter_cons, out]
+          older.filter (fun version => decide (covered < version)) := by simp [out]
       rw [dropped]
       exact few_above older limit falling (fun version member => near version (List.mem_cons.mpr (Or.inr member)))
 

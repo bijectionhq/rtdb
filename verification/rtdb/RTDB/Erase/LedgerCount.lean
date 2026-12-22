@@ -74,6 +74,7 @@ theorem counted {l : Ledger} (run : Run l) : l.gone = l.dead.length ∧ l.gone +
       · simp only [List.length_cons]
         omega
       · show _ + 1 + rest.length = _
+        dsimp only
         omega
 
 /-- **The whole ledger is read**, whatever was retired from it. -/
