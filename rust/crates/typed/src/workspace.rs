@@ -369,6 +369,18 @@ impl Hold {
         self.bytes = self.bytes.checked_add(moved).expect("Combined holds fit their Account");
     }
 
+    /// Checked merge of `other` (from the same [`Account`]) into `self` without releasing or re-charging. Bijection's
+    /// kernel merges the hold of each page into its read's with it.
+    pub fn try_absorb(&mut self, mut other: Self) -> Result<()> {
+        if !Arc::ptr_eq(&self.node, &other.node) {
+            return Err(exhausted());
+        }
+        let next = checked_add_bytes(self.bytes, other.bytes)?;
+        other.bytes = 0;
+        self.bytes = next;
+        Ok(())
+    }
+
     /// Atomically transfers this hold's bytes onto `target` with zero uncharged gap and zero
     /// peak double-charging on shared ancestors.
     ///
