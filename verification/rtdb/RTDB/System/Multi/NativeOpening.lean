@@ -282,14 +282,14 @@ readback place the recovered image: its material is the fold and its receipts th
 of the run's events. -/
 theorem placed [DecidableEq D] (binding : Binding store) (prior : Run line src i n xs)
     (folded : materialize src xs = some m)
-    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (pub : Protected line src store i n ⟨m, Core.Resolve.Retained.project (events xs)⟩ ref)
     (proj : Projected store src.db n covered)
-    (answer : publication covered (n, store.digest (writePages ⟨m, Retained.project (events xs)⟩)) = true)
+    (answer : publication covered (n, store.digest (writePages ⟨m, Core.Resolve.Retained.project (events xs)⟩)) = true)
     (read : StoreRead store ref) (done : Completion store ref read.returned) (valid : Decoded store read)
     (inst : CheckpointReadback.Installed D) (p : CheckpointReadback.Published D)
     (obs : Observes store read inst p) (accepted : CheckpointReadback.accepts inst p = true) :
     ∃ img, Placement line src store i n xs img ∧ img.material = m ∧
-      img.receipts = Retained.project (events xs) := by
+      img.receipts = Core.Resolve.Retained.project (events xs) := by
   have root := Placement.root prior folded (Published.ofPublication pub proj answer)
     (assemble read done valid inst p obs accepted)
   obtain ⟨_, mat, rows⟩ := root.sound binding

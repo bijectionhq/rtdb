@@ -95,11 +95,10 @@ theorem kept_ok {a : Nat} {i : Option Nat} {h : Nat} {k : Kept} :
       cases same
       exact ⟨(Schedule.recovery_bounds a i h).1 ok, rfl, rfl⟩
     · rintro ⟨_, first, second⟩
-      cases k with
-      | mk ka kh =>
-        change ka = a at first
-        change kh = h at second
-        rw [first, second]
+      rcases k with ⟨ka, kh⟩
+      change ka = a at first
+      change kh = h at second
+      rw [first, second]
   · rw [ite_eq_right ok]
     constructor
     · intro same
@@ -159,11 +158,10 @@ theorem serving_some {k : Kept} {writerEpoch prefixEpoch prefixHead floor : Nat}
       cases same
       exact ⟨⟨ok.1, (SeatRecovery.prefix_iff _).1 ok.2⟩, rfl, rfl⟩
     · rintro ⟨_, first, second⟩
-      cases s with
-      | mk sa sh =>
-        change sa = k.acknowledged at first
-        change sh = k.head at second
-        rw [first, second]
+      rcases s with ⟨sa, sh⟩
+      change sa = k.acknowledged at first
+      change sh = k.head at second
+      rw [first, second]
   · rw [ite_eq_right ok]
     constructor
     · intro same
@@ -404,19 +402,19 @@ theorem burst_answer (step : M → E → M) (init : M) (look : M → A) (whole :
     (run : Run me (seated me token log) s) (leased : lease = true → s.register = me)
     (checked : passes lease s.register me = true)
     (quiet : ∀ e ∈ (s.log.take s.sent).drop s.applied, ∀ state, look (step state e) = look state) :
-    answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
-      current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s := by
+    answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
+      current (Logkeeper.Fold.machine step) (fun f => look (f init)) s := by
   have sound : Sound me s := run.sound (seated_sound whole)
   have owned : s.sent = s.log.length := (checked_rows whole run leased checked).1
   have within : s.applied ≤ s.log.length := Nat.le_trans sound.applied sound.sent
   rw [List.take_of_length_le (Nat.le_of_eq owned.symm)] at quiet
   have same : look (s.log.foldl step init) = look ((s.log.take s.applied).foldl step init) := by
-    have parts := Logkeeper.Fold.Fold.machine_checkpoint step init (s.log.take s.applied) (s.log.drop s.applied)
+    have parts := Logkeeper.Fold.machine_checkpoint step init (s.log.take s.applied) (s.log.drop s.applied)
     rw [List.take_append_drop] at parts
     rw [parts]
     exact foldl_keeps step look _ quiet _
   unfold answer current Logkeeper.Fold.Fold.readLog
-  rw [if_pos within, if_pos (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)]
+  rw [ite_eq_left within, ite_eq_left (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)]
   exact congrArg some same.symm
 
 /-- A successor that recovers from the log reads all of it. -/
@@ -584,7 +582,7 @@ def note : Option Nat → Entry → Option Nat
   | _, .record receipt => some receipt
   | _, .undo => none
 
-abbrev receipts : Fold Entry (Option Nat → Option Nat) := Logkeeper.Fold.Fold.machine note
+abbrev receipts : Fold Entry (Option Nat → Option Nat) := Logkeeper.Fold.machine note
 
 /-- The receipt after the log, from an empty database. -/
 def held (state : Option Nat → Option Nat) : Option Nat := state none

@@ -174,7 +174,7 @@ def own (db t : Nat) : Nat → List Row → Material → Option Material
 without effect. -/
 theorem projected {db : Nat} (t : Nat) : ∀ (rs : List Row) (n : Nat) (s out : Tables),
     rows db n rs s = some out → own db t n rs (s t) = some (out t)
-  | [], _, s, out, run => congrArg (fun u : Option Tables => u.map (fun f => f t)) run
+  | [], _, s, out, run => congrArg (fun f : Tables => some (f t)) (Option.some.inj run)
   | r :: rs, n, s, out, run => by
     obtain ⟨m, applied, later⟩ := rows_cons run
     have rest := projected t rs (n + 1) _ out later
@@ -282,8 +282,8 @@ theorem settle_waits {cut : Nat} {h : Head} (short : ¬ (h.live.absorbed < cut �
 
 theorem settle_tables (cut : Nat) (h : Head) : (settle cut h).tables = h.tables := by
   by_cases ready : h.live.absorbed < cut ∧ Covered cut h
-  · exact congrArg Head.tables (settle_covered ready)
-  · exact congrArg Head.tables (settle_waits ready)
+  · rw [settle_covered ready]
+  · rw [settle_waits ready]
 
 /-- The absorption decision after the catalogs of `h` became `s`. -/
 noncomputable def settleWith (cut : Nat) (h : Head) (s : Tables) : Head :=
@@ -315,7 +315,8 @@ theorem settle_again {cut : Nat} {s u : Tables} (h : Head)
       fun again => Nat.lt_irrefl cut again.1
   · have early : settleWith cut h s = ⟨s, h.live, h.times⟩ :=
       settle_waits (h := ⟨s, h.live, h.times⟩) ready
-    exact congrArg (fun g : Head => settleWith cut g u) early
+    rw [early]
+    rfl
 
 theorem Covered.put {cut t : Nat} {s : Tables} {m : Material} {h : Head}
     (reached : m.catalog.hot.flushed = cut) (covered : Covered cut ⟨s, h.live, h.times⟩) :

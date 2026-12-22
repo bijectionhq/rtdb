@@ -21,6 +21,7 @@ register published and serves it (`Published`, `Opened`), stay premises of the s
 namespace RTDB.System.Multi.RecoveredImage
 
 open _root_.Logkeeper.Ideal
+open RTDB.Core.Resolve
 open RTDB.Log.Logkeeper (journal journal_slot)
 
 variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
@@ -41,14 +42,17 @@ theorem tail_record {s : Sys Nat W B X} (p : Recovery.Tail.Reply (journal s).his
   rw [index] at slot
   obtain ⟨suffix, same⟩ := p.prefixOf
   have longer : p.view.history.length ≤ (journal s).history.length := by
-    rw [← same, List.length_append]
+    have hlen := congrArg List.length same
+    rw [List.length_append] at hlen
     omega
   have inView : p.page.after + k + 1 - 1 < p.view.history.length := by
     unfold Log.View.head at available
     omega
   have lift : p.view.history[p.page.after + k + 1 - 1]? =
       (journal s).history[p.page.after + k + 1 - 1]? := by
-    rw [← same, List.getElem?_append_left inView]
+    have hget := congrArg (fun l => l[p.page.after + k + 1 - 1]?) same
+    rw [List.getElem?_append_left inView] at hget
+    exact hget
   have within : p.page.after + k + 1 ≤ (journal s).head := by
     unfold Log.View.head
     unfold Log.View.head at available
@@ -97,7 +101,7 @@ that starts where the run ends. -/
 theorem Run.ofReply {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
     {xs : List (Chunk V A)} {i n j : Nat} (inj : ChainInjective H) {cp : Checkpoint D B}
     (prior : Run line src i n xs) (verified : cp.Verified H d0 (states j))
-    (p : Recovery.Tail.Reply (journal (states j)).history) (start : p.page.after = n)
+    (p : Recovery.Tail.Reply (RTDB.Log.Logkeeper.journal (states j)).history) (start : p.page.after = n)
     (within : p.page.through ≤ cp.through) (later : i ≤ j)
     {frames : List (Core.Framed V)} {items : Chunk V A}
     (read : pageFrames src.basis src.openFrame p.page.after p.page.records = some frames)

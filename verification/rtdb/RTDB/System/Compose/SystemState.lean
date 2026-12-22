@@ -228,7 +228,7 @@ theorem AppliedTrim.raise {s : State backend} {db : DatabaseId} {id : SessionId}
   have same : l = before := Option.some.inj (found.symm.trans stored)
   rw [same] at installed
   refine ⟨{ revision := before.version, epoch := some epoch, head := before.image.head,
-      replicaFloor := before.image.floor },
+            replicaFloor := before.image.floor },
     ⟨0, before.version, before.version + 1, some epoch, before.image.head, .trimReplica cut⟩,
     { stored, writer := ⟨epoch, rfl, acts⟩, expected := rfl, consecutive := rfl, edit := rfl,
       revision := rfl, installed := installed.symm, frontier := rfl, floor := rfl,
@@ -401,11 +401,11 @@ theorem Step.forgets (step : Step s t) {p : Nat} (gone : Forgotten t.log p) :
   cases step with
   | deploy _ kept => exact kept p gone
   | head applied =>
-    have same : t.log = s.log := congrArg RTDB.System.Compose.State.log applied.result
+    have same : t.log = s.log := by rw [applied.result]; rfl
     rw [same] at gone
     exact .inl gone
   | floor applied =>
-    have same : t.log = s.log := congrArg RTDB.System.Compose.State.log applied.result
+    have same : t.log = s.log := by rw [applied.result]; rfl
     rw [same] at gone
     exact .inl gone
 
@@ -480,13 +480,13 @@ abbrev erased (s : State W X H d0 db recovery) (S : Nat) : State W X H d0 db rec
   { s with log := { s.log with keeper := eraseSegment s.log.keeper S, sample := none } }
 
 /-- Destroying the key forgets the rows of that segment and no others. -/
-theorem erased_forgets {S p : Nat} {sr : SealRec Nat} (seal : s.log.keeper.sealed S = some sr)
+theorem erased_forgets {S p : Nat} {sr : SealRec Nat} (sealed : s.log.keeper.sealed S = some sr)
     (gone : Forgotten (erased s S).log p) : Forgotten s.log p ∨ p ≤ sr.E := by
   rcases gone with low | ⟨T, g, gen, base, ⟨destroyed, sr', seal', within⟩ | trimmed⟩
   · exact Or.inl (Or.inl low)
   · by_cases same : T = S
     · subst same
-      have eq : sr' = sr := Option.some.inj (Eq.trans (Eq.symm seal') seal)
+      have eq : sr' = sr := Option.some.inj (Eq.trans (Eq.symm seal') sealed)
       rw [← eq]
       exact .inr within
     · have before : s.log.keeper.erased T = true := by
@@ -506,23 +506,23 @@ theorem erase_next {S : Nat} (steps : Steps H d0 s.log.keeper (eraseSegment s.lo
 /-- With the floor installed at or above the sealed end, the erasure is a
 step of the system. -/
 theorem Lawful.retire (law : Lawful s l) {S : Nat} {sr : SealRec Nat}
-    (seal : s.log.keeper.sealed S = some sr) (floor : sr.E ≤ l.image.floor)
+    (sealed : s.log.keeper.sealed S = some sr) (floor : sr.E ≤ l.image.floor)
     (steps : Steps H d0 s.log.keeper (eraseSegment s.log.keeper S)) : Step s (erased s S) :=
-  .deploy (erase_next steps) fun _ gone => (erased_forgets seal gone).imp_right
+  .deploy (erase_next steps) fun _ gone => (erased_forgets sealed gone).imp_right
     fun within => ⟨l, law.stored, Nat.le_trans within floor⟩
 
 /-- Below that floor it is not, whatever the graph would allow. -/
 theorem Lawful.premature (law : Lawful s l) {S : Nat} {sr : SealRec Nat} {g : Genesis Nat W}
-    (seal : s.log.keeper.sealed S = some sr) (gen : s.log.keeper.gen S = some g)
+    (sealed : s.log.keeper.sealed S = some sr) (gen : s.log.keeper.gen S = some g)
     (rows : g.base ≤ sr.E) (floor : l.image.floor < sr.E) : ¬ Step s (erased s S) := by
-  refine law.refuses floor (Or.inr ⟨S, g, gen, rows, Or.inl ⟨?_, sr, seal, Nat.le_refl _⟩⟩)
+  refine law.refuses floor (Or.inr ⟨S, g, gen, rows, Or.inl ⟨?_, sr, sealed, Nat.le_refl _⟩⟩)
   show upd s.log.keeper.erased S true S = true
   simp [upd]
 
 /-- The whole order, constructed. When no live root reaches the sealed end,
 the acting writer commits the floor there, and then the erasure is a step. -/
 theorem Lawful.order (law : Lawful s l) {id : SessionId} {epoch S : Nat} {sr : SealRec Nat}
-    (acts : Acts s db id epoch) (seal : s.log.keeper.sealed S = some sr)
+    (acts : Acts s db id epoch) (sealed : s.log.keeper.sealed S = some sr)
     (grows : l.image.floor ≤ sr.E) (applied : sr.E ≤ l.image.head)
     (safe : Reclaim.TrimSafe l.image sr.E)
     (steps : Steps H d0 s.log.keeper (eraseSegment s.log.keeper S)) :
@@ -534,7 +534,7 @@ theorem Lawful.order (law : Lawful s l) {id : SessionId} {epoch S : Nat} {sr : S
   obtain ⟨l', held, _⟩ := first.lawful law
   have same : l' = l.atFloor sr.E := Option.some.inj (held.stored.symm.trans trim.persisted)
   rw [same] at held
-  exact ⟨first, held, held.retire seal (Nat.le_refl _) steps⟩
+  exact ⟨first, held, held.retire sealed (Nat.le_refl _) steps⟩
 
 /-- The separating history. The floor is still below the sealed end, and a
 session retains a row above it. The graph accepts the retain, the keeper has
@@ -547,7 +547,7 @@ theorem Lawful.separation (law : Lawful s l) {node boot S first : Nat} {o : Recl
     (running : s.nodes node = .running boot replicas)
     (accepted : Reclaim.apply l.image none (.retain (.session o) id target) = .ok after)
     (suffix : target.suffix = some first)
-    (seal : s.log.keeper.sealed S = some sr) (gen : s.log.keeper.gen S = some g)
+    (sealed : s.log.keeper.sealed S = some sr) (gen : s.log.keeper.gen S = some g)
     (base : g.base ≤ first) (inside : first ≤ sr.E) (applied : first ≤ l.image.head)
     (steps : Steps H d0 s.log.keeper (eraseSegment s.log.keeper S)) :
     let t := Ledger.place s ⟨l.version + 1, after⟩
@@ -572,7 +572,7 @@ theorem Lawful.separation (law : Lawful s l) {node boot S first : Nat} {o : Recl
     ⟨id, _, live, .inr (.inr ⟨first, first, suffix, rfl, Nat.le_refl _, head.symm ▸ applied⟩)⟩))
   have gone : Forgotten (erased t S).log first := Or.inr ⟨S, g, gen, base, Or.inl ⟨by
     show upd s.log.keeper.erased S true S = true
-    simp [upd], sr, seal, inside⟩⟩
+    simp [upd], sr, sealed, inside⟩⟩
   have floor : Closed l.image l.image.floor := ⟨law.valid, Nat.le_refl _⟩
   have positive : 0 < first :=
     Nat.lt_of_le_of_lt (Nat.zero_le _) ((floor.late accepted).1 first suffix)

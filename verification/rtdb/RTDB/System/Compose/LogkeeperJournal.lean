@@ -224,7 +224,7 @@ theorem inv_none_back {H : D → Database.Slot V → D} {d0 : D}
     {s t : Sys Nat W (Database.Slot V) X} (step : Step H d0 s t) {round : Nat}
     (fresh : t.inv round = none) : s.inv round = none := by
   cases step with
-  | invoke _ r _ =>
+  | invoke r _ =>
     have later : (if round = r then some _ else _) = none := fresh
     split at later
     · cases later
@@ -239,32 +239,32 @@ theorem Moves.keeper (move : Moves H d0 home s a t) :
     t.keeper = s.keeper ∨ Step H d0 s.keeper t.keeper := by
   cases move with
   | idle => exact .inl rfl
-  | keep _ _ step _ => exact .inr step
-  | serve _ _ _ served _ => exact .inr served.step
-  | reclaim _ _ _ _ => exact .inl rfl
+  | keep _ step _ => exact .inr step
+  | serve _ _ served _ => exact .inr served.step
+  | reclaim _ _ _ => exact .inl rfl
 
 theorem Moves.floor (move : Moves H d0 home s a t) : s.floor ≤ t.floor := by
   cases move with
   | idle => exact Nat.le_refl _
-  | keep _ _ _ _ => exact Nat.le_refl _
-  | serve _ _ _ _ _ => exact Nat.le_refl _
-  | reclaim _ _ raised _ => exact raised
+  | keep _ _ _ => exact Nat.le_refl _
+  | serve _ _ _ _ => exact Nat.le_refl _
+  | reclaim _ raised _ => exact raised
 
 theorem Moves.covered (move : Moves H d0 home s a t)
     (held : s.floor = 0 ∨ CheckpointCovers H d0 s.keeper s.floor) :
     t.floor = 0 ∨ CheckpointCovers H d0 t.keeper t.floor := by
   cases move with
   | idle => exact held
-  | keep _ _ step _ => exact held.imp id fun c => c.step step
-  | serve _ _ _ served _ => exact held.imp id fun c => c.step served.step
-  | reclaim _ _ _ covered => exact .inr covered
+  | keep _ step _ => exact held.imp id fun c => c.step step
+  | serve _ _ served _ => exact held.imp id fun c => c.step served.step
+  | reclaim _ _ covered => exact .inr covered
 
 /-- A served request belongs to the served database: requests of every other database are
 refused. -/
 theorem Moves.own {request : Request} (move : Moves H d0 home s (.serve request) t) :
     request.database = home := by
   cases move with
-  | serve _ _ _ _ own => exact own
+  | serve _ _ _ own => exact own
 
 end Moves
 
@@ -340,11 +340,11 @@ variable {H : D → Database.Slot V → D} {d0 : D} {home : DatabaseId}
 
 theorem journalFor_home {s : Service W V X} {target : DatabaseId} (same : target = home) :
     journalFor H d0 home others s target = journalOf H d0 others s :=
-  if_pos same
+  ite_eq_left same
 
 theorem journalFor_other {s : Service W V X} {target : DatabaseId} (other : target ≠ home) :
     journalFor H d0 home others s target = (emptyJournal : Database.Journal V) :=
-  if_neg other
+  ite_eq_right other
 
 /-- The served database's journal is the log service's. -/
 theorem journal_home (s : Service W V X) :
@@ -413,6 +413,16 @@ theorem database_journal (run : Run (machine (backend H d0 home others))) (time 
     ((run.state time).database target).journal =
       journalFor H d0 home others (run.state time).log target := rfl
 
+theorem database_journal_home (run : Run (machine (backend H d0 home others))) (time : Nat)
+    {target : DatabaseId} (same : target = home) :
+    ((run.state time).database target).journal = journalOf H d0 others (run.state time).log :=
+  journalFor_home same
+
+theorem database_journal_other (run : Run (machine (backend H d0 home others))) (time : Nat)
+    {target : DatabaseId} (other : target ≠ home) :
+    ((run.state time).database target).journal = emptyJournal :=
+  journalFor_other other
+
 /-- Isolation along a run: every database but the served one has an empty history and observes
 nothing, at every time. -/
 theorem isolated (run : Run (machine (backend H d0 home others))) :
@@ -420,7 +430,7 @@ theorem isolated (run : Run (machine (backend H d0 home others))) :
       ((run.state time).database target).journal.view.history = [] ∧
         ∀ session o, ¬ ((run.state time).database target).journal.observed session o := by
   intro time target other
-  rw [database_journal, journalFor_other other]
+  rw [database_journal_other run time other]
   exact ⟨rfl, fun _ _ seen => seen⟩
 
 /-- Every state of a run over the Logkeeper-backed backend is a reachable keeper state. -/
@@ -471,13 +481,12 @@ theorem reclaimed (run : Run (machine (backend H d0 home others))) (time : Nat) 
 /-- Bijection `RTDBSubstrate.emptyAtStart`. -/
 theorem emptyAtStart (run : Run (machine (backend H d0 home others))) (db : DatabaseId) :
     ((run.state 0).database db).journal.view.history = [] := by
-  rw [database_journal]
   by_cases same : db = home
-  · rw [journalFor_home same]
+  · rw [database_journal_home run 0 same]
     obtain ⟨root, log0, start, _⟩ := run.initial.1
     show ((journal (run.state 0).log.keeper).history.mapIdx fun i slot => addressAt (i + 1) slot) = []
     simp only [start, journal_init_empty, List.mapIdx_nil]
-  · rw [journalFor_other same]
+  · rw [database_journal_other run 0 same]
     rfl
 
 /-- Bijection `RTDBSubstrate.frameAtPosition`: a frame in slot `index` sits at position
@@ -487,12 +496,11 @@ theorem frameAtPosition (run : Run (machine (backend H d0 home others))) :
       ((run.state time).database db).journal.view.history[index]? = some (some frame) →
         frame.pos = index + 1 := by
   intro db time index frame present
-  rw [database_journal] at present
   by_cases same : db = home
   case neg =>
-    rw [journalFor_other same] at present
+    rw [database_journal_other run time same] at present
     exact absurd present (by simp [emptyJournal])
-  rw [journalFor_home same] at present
+  rw [database_journal_home run time same] at present
   have slot : ((journal (run.state time).log.keeper).history.mapIdx
       fun i slot => addressAt (i + 1) slot)[index]? = some (some frame) := present
   rw [List.getElem?_mapIdx] at slot
@@ -513,9 +521,9 @@ theorem readBackAtPosition (inj : ChainInjective H) (run : Run (machine (backend
         ∃ frame, ((run.state time).database db).journal.view.history[through - 1]? =
           some (some frame) ∧ frame.stored.digest = digest := by
   intro db time session epoch through digest observed
-  rw [database_journal] at observed ⊢
+  rw [database_journal] at observed
   obtain ⟨same, observed⟩ := observed_home observed
-  rw [journalFor_home same]
+  rw [database_journal_home run time same]
   have seen : ReadBack H d0 (run.state time).log.keeper through digest ∧
       (run.state time).log.floor < through := observed
   obtain ⟨⟨page, frame, member, digested⟩, above⟩ := seen
@@ -543,12 +551,11 @@ theorem journal_step (inj : ChainInjective H) (run : Run (machine (backend H d0 
           ((run.state i).database db).journal.view.history ∧
         ((run.state j).database db).journal.view.head <
           ((run.state i).database db).journal.view.head) := by
-  simp only [database_journal]
   by_cases same : db = home
   case neg =>
-    simp only [journalFor_other same]
+    rw [database_journal_other run i same, database_journal_other run j same]
     exact .inl ⟨List.prefix_refl _, Nat.le_refl _⟩
-  simp only [journalFor_home same]
+  rw [database_journal_home run i same, database_journal_home run j same]
   have floors := floor_mono run le
   obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le le
   rcases journal_interval inj (reachable run i) (keeperSteps run i k)
@@ -585,9 +592,9 @@ theorem headSampled (run : Run (machine (backend H d0 home others))) :
         epoch = (run.state time).log.keeper.ver ∧
           position = ((run.state time).database db).journal.view.head := by
   intro db time session epoch position applied invocation observed
-  rw [database_journal] at observed ⊢
+  rw [database_journal] at observed
   obtain ⟨same, observed⟩ := observed_home observed
-  rw [journalFor_home same]
+  rw [database_journal_home run time same]
   have reply : ∃ round, HeadAnswers (run.state time).log session applied invocation round ∧
       HeadReply (run.state time).log.keeper round epoch position false := observed
   obtain ⟨_, _, version, sampled | ⟨wrong, _⟩⟩ := reply
@@ -647,21 +654,21 @@ theorem heads_bound (run : Run (machine (backend H d0 home others))) (time round
     rw [empty]
   | succ time ih =>
     intro fresh
-    have move : Moves H d0 home (run.state time).log _ (run.state (time + 1)).log :=
-      Next.log_project (run.next time)
+    have ⟨a, move⟩ : ∃ a, Moves H d0 home (run.state time).log a (run.state (time + 1)).log :=
+      ⟨_, Next.log_project (run.next time)⟩
     generalize (run.state time).log = s at move ih
     generalize (run.state (time + 1)).log = t at move fresh ⊢
     cases move with
     | idle => exact ih fresh
-    | keep _ keeper step _ =>
+    | keep keeper step _ =>
       exact ih (inv_none_back step fresh)
-    | serve _ request keeper served _ =>
+    | serve request keeper served _ =>
       have after : keeper.inv round = none := fresh
       have before := inv_none_back served.step after
       show (if (s.keeper.inv round).isNone && (keeper.inv round).isSome then some request
         else s.heads round) = none
       rw [after, ih before]
       simp
-    | reclaim _ _ _ _ => exact ih fresh
+    | reclaim _ _ _ => exact ih fresh
 
 end RTDB.System.Compose.LogkeeperJournal

@@ -141,6 +141,7 @@ theorem Trim.retires (inj : ChainInjective H) (binding : Binding store)
     exact covers
   exact ⟨held.retire inj again ends later distinct reach, read, served x binding read⟩
 
+omit [DecidableEq D] in
 /-- A publication whose object opens has a basis from the entry its cover row
 leaves, so the refinement is not empty. -/
 theorem ofPublication (x : Publication line src store i p image ref)
@@ -152,6 +153,7 @@ theorem ofPublication (x : Publication line src store i p image ref)
   intro held impossible
   simp at impossible
 
+omit [DecidableEq D] in
 /-- An entry that agrees with the register's winner at the publication's cut
 names the publication's own catalog. -/
 theorem ownCatalog (x : Publication line src store i p image ref) {e : Entry D}

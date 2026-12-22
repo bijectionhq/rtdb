@@ -279,7 +279,7 @@ theorem readControl {n v : Nat} {prev : Slot V} {body : Control (Slot V)}
     have absent : x.seats (frame e n prev body).pos = none := free
     rw [absent] at held
     cases held
-  have scoped : ((recordCodec (A := A) e x.owner).decode v (frame e n prev body)).map
+  have scopedDec : ((recordCodec (A := A) e x.owner).decode v (frame e n prev body)).map
       (scope table (x.owner (frame e n prev body).pos)) =
         some (.control (effectOn table body)) := by
     have here : x.owner (frame e n prev body).pos = some (prev, body) := owned
@@ -291,7 +291,7 @@ theorem readControl {n v : Nat} {prev : Slot V} {body : Control (Slot V)}
     | sectionAt _ => rfl
     | cut _ => rfl
   exact controlled e x table version plain
-    ((ite_eq_right (plain_undecided plain)).trans ((ite_eq_right seat).trans scoped))
+    ((ite_eq_right (plain_undecided plain)).trans ((ite_eq_right seat).trans scopedDec))
 
 /-- Separating history. A row that decides nothing, is no known boundary or
 claim, and is not the row its owner wrote there has no reading. A reader that

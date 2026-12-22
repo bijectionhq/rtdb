@@ -80,7 +80,7 @@ theorem floor_kept {epoch : Option Epoch} {op : Op} (accepted : apply s epoch op
   all_goals repeat (first | contradiction | split at drafted)
   all_goals
     cases drafted
-    rfl
+    try rfl
 
 /-- One transition of the graph: an operation, a head advance or a floor raise. -/
 inductive Move (s : State) : State → Prop where
