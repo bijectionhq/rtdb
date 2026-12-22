@@ -1966,6 +1966,24 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   }
   assert {
     condition = {
+      for statement in jsondecode(aws_s3_bucket_policy.recovery_serving[0].policy).Statement :
+      statement.Sid => jsonencode([statement.Effect, statement.Principal, statement.Action, statement.Resource, try(statement.Condition, null)])
+      if contains(["DenyInsecureTransport", "DenyServingRecoveryCopies"], statement.Sid)
+      } == {
+      DenyInsecureTransport = jsonencode([
+        "Deny", "*", ["s3:*"], [aws_s3_bucket.recovery_serving[0].arn, "${aws_s3_bucket.recovery_serving[0].arn}/*"],
+        { Bool = { "aws:SecureTransport" = "false" } },
+      ])
+      DenyServingRecoveryCopies = jsonencode([
+        "Deny", "*",
+        ["s3:PutReplicationConfiguration", "s3:PutBucketVersioning", "s3:PutBucketObjectLockConfiguration"],
+        [aws_s3_bucket.recovery_serving[0].arn], null,
+      ])
+    }
+    error_message = "The serving recovery bucket takes no request without TLS and keeps no replica, version or lock."
+  }
+  assert {
+    condition = {
       for statement in jsondecode(aws_s3_bucket_policy.recovery_serving[0].policy).Statement : statement.Sid => jsonencode(statement.Condition)
       if statement.Effect == "Deny" && strcontains(jsonencode(try(statement.Condition, {})), "s3:x-amz-server-side-encryption")
       } == {

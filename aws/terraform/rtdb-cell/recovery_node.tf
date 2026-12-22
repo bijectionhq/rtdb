@@ -223,6 +223,24 @@ resource "aws_s3_bucket_policy" "recovery_serving" {
     Version = "2012-10-17"
     Statement = concat([
       {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:*"]
+        Resource  = [local.serving_recovery_arn, "${local.serving_recovery_arn}/*"]
+        Condition = { Bool = { "aws:SecureTransport" = "false" } }
+      },
+      # As on every storage bucket, S3 keeps no copy that RTDB did not write: no replica, no version and no lock.
+      {
+        Sid       = "DenyServingRecoveryCopies"
+        Effect    = "Deny"
+        Principal = "*"
+        Action = [
+          "s3:PutReplicationConfiguration", "s3:PutBucketVersioning", "s3:PutBucketObjectLockConfiguration",
+        ]
+        Resource = [local.serving_recovery_arn]
+      },
+      {
         Sid       = "DenyServingRecoveryOutsideNodeRoles"
         Effect    = "Deny"
         Principal = "*"
