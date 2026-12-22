@@ -1394,6 +1394,23 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
         (base.clone(), None),
     );
     assert_eq!(handle.head().await.unwrap(), base);
+    // A fold that refuses the record before it is sent ends the attempt, so the stamped restore below starts afresh.
+    {
+        let registers = handle.scoped_heads.as_ref().unwrap();
+        let (_, _, claim) = registers.begin_restore(&handle.db, base.version, scope.retry_digest, epoch).await.unwrap();
+        let private = handle.for_restore(&claim).unwrap();
+        let Sealed::Hot { writer, .. } = private.seal(base.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+            else { panic!("expected a private writer"); };
+        let skipping = rtdb_log::segment_log::Entry {
+            epoch: rtdb_value::coord::WriterEpoch(scope.successor_epoch), record: rtdb_format::log_record::ContinuingRecord::Beacon,
+            sections: rtdb_history::Entry::default(), witnessed: Vec::new(), fork: None, coordinates: Default::default(),
+        };
+        reader.forks().fold_restore_record(
+            &private, Some(writer.segment().clone()), Lsn(at.0 + 1), (skipping, 0), ([0; 32], [0; 32]),
+        ).await.unwrap_err();
+        assert!(registers.restore_state(&handle.db, scope.retry_digest, epoch).await.unwrap().is_none(), "no restore stays pending");
+        assert_eq!(handle.head().await.unwrap(), base);
+    }
     let cover = 11;
     let (head, rewind) = reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), Some(cover.clone())).await.unwrap();
     assert!(rewind.is_none());

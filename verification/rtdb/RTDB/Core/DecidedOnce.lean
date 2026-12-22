@@ -48,7 +48,7 @@ inductive Step {K : Type} (horizon : K → Option Int) (s : State K) : State K �
         decided := fun p => if p = s.next then some k else s.decided p
         present := fun p => p = s.next ∨ s.present p
         floor := s.floor }
-  /-- A position that decides no keyed request. -/
+  /-- A position that decides no keyed request, such as a control record or a stamped restore to the head. -/
   | other : Step horizon s { s with next := s.next + 1 }
   /-- Any replacement of the head at its own position. -/
   | install (present : Nat → Prop) (floor : Option Int) (covers : Covers floor s.floor)
@@ -182,5 +182,21 @@ theorem a_forgotten_floor_decides_twice :
     (fun h held => ⟨h, held, Int.le_refl h⟩)
     (fun _ _ _ _ _ => ⟨some 5, ⟨5, 5, rfl, rfl, Int.le_refl 5⟩, fun h held => ⟨h, held, Int.le_refl h⟩⟩))
   exact ⟨_, compacted, rfl, fun _ shown => False.elim shown, unreached⟩
+
+/-- A head's cut may pass only positions that decide nothing. Here the log decides the key at position 1, and a control
+record moves the head past it as though it decided nothing. The head passes both tests and would decide the key a second
+time. Production therefore moves the cut only by a checked decision or by the record of a stamped restore to the head,
+and refuses it of any other control record (`Held::replaced`). -/
+theorem a_cut_moved_over_a_decision_decides_twice :
+    ∃ (s : State Unit) (log : Nat → Option Unit), Run (fun _ => none) s ∧ s.next = 2 ∧
+      log 1 = some () ∧ s.decided 1 = none ∧
+      (∀ p, s.present p → s.decided p ≠ some ()) ∧ ¬ Reached none s.floor := by
+  have born : Run (fun _ : Unit => (none : Option Int))
+      { next := 1, decided := fun _ => none, present := fun _ => False, floor := none } := .birth 1 none
+  have passed := born.step .other
+  refine ⟨_, fun _ => some (), passed, rfl, rfl, rfl, fun _ shown => False.elim shown, ?_⟩
+  intro reached
+  obtain ⟨_, _, impossible, _⟩ := reached
+  cases impossible
 
 end RTDB.Core.DecidedOnce

@@ -1882,6 +1882,17 @@ impl TransactState {
         self.replace_head(head)
     }
 
+    /// Folds a restore to this head's own end that carries a custody dependency. Its record at `record` decides nothing,
+    /// yet the head's cut moves to it, so that the dependency holds from that version on (spec/history.allium
+    /// `ControlEntryFoldsAtTheHead`). `fold` must move the cut there and nowhere else.
+    pub fn fold_stamped_restore(
+        &mut self, record: rtdb_value::coord::Version, fold: impl FnOnce(&DbHead) -> Result<DbHead>,
+    ) -> Result<()> {
+        let head = self.head().clone().with_meta(Arc::new(fold(self.head.meta.as_ref())?));
+        self.head = self.head.restored_to_its_end(record, head, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;
+        Ok(())
+    }
+
     /// Another image of the prefix this state applied, in its head's place.
     fn replace_head(&mut self, next: HeadState) -> Result<()> {
         self.head = self.head.replaced(next, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;

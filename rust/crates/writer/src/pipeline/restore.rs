@@ -600,9 +600,8 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
-        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
-        state.apply_log(&self.database.db_log, at, entry, charge).await?;
-        state.read_back(stored, digest)?;
+        let unsent = private.as_ref().map(|(_, writer)| writer.segment().clone());
+        self.fold_restore_record(log, unsent, at, (entry, charge), (stored, digest)).await?;
 
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => (working, segment, chain),
@@ -791,6 +790,25 @@ impl Forks<'_> {
         Ok(())
     }
 
+    /// Folds the restore record. A fold that refuses a record not yet sent declines the attempt: the fence shows that the
+    /// private segment `unsent` holds nothing and lets nothing in later, so the head returns to its parked base. Without
+    /// that the pending restore would stay, and each retry would meet the same refusal with the database unavailable. A
+    /// record recovered from the segment (`unsent` is `None`) is committed, so its attempt stands.
+    pub(super) async fn fold_restore_record(
+        &mut self, log: &DatabaseLog, unsent: Option<SegmentRef>, at: Lsn, (entry, charge): (Entry<Record>, u64),
+        (stored, digest): ([u8; 32], [u8; 32]),
+    ) -> Result<()> {
+        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        let folded = match state.apply_log(&self.database.db_log, at, entry, charge).await {
+            Ok(_) => state.read_back(stored, digest),
+            Err(refused) => Err(refused),
+        };
+        if let (Err(_), Some(segment)) = (&folded, &unsent) {
+            log.fence_restore(segment).await?.cancel_empty().await.map_err(log_anomaly)?;
+        }
+        folded.map(|_| ())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn append_stamped_head(
         &mut self, log: &DatabaseLog, base: &Versioned<Head>, working: Versioned<Head>,
@@ -857,9 +875,8 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
-        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
-        state.apply_log(&self.database.db_log, at, entry, charge).await?;
-        state.read_back(stored, digest)?;
+        let unsent = private.as_ref().map(|(_, writer)| writer.segment().clone());
+        self.fold_restore_record(log, unsent, at, (entry, charge), (stored, digest)).await?;
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => {
                 self.drop_parked_restore_segment(log, base).await?;

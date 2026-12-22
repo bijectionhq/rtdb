@@ -503,7 +503,7 @@ entity HistoryFold {
     head: Cut
     fold_digest: Bytes
     restores: List<RestoreLink>
-    -- The version of the last frame folded that carried no transaction; the head cut stays at the last transaction.
+    -- The version of the last frame folded that carried no transaction; the head cut stays at the last transaction, or at a later stamped restore to the head.
     last_control: Version?
     -- The census declaration in force at the head and the one the index head's live rows are counted under (Pass B §3.4, TB-37).
     census_declared: Integer
@@ -1146,6 +1146,7 @@ rule RecordInPlaceRestore {
     -- Head and Exact do not apply the AsOf time interval.
     -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
     -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
+    -- A Beacon that the head's fold refuses before it is sent ends the restore: the empty private segment is fenced and the head returns to its parked base.
     -- An unstamped restore to head appends no record.
     -- A scoped cold restore marker is the first frame after the root it restores in the home log.
     -- The private cold-restore receipt authenticates the successor epoch's restore with its Exact source and singleton marker.
@@ -1397,6 +1398,7 @@ rule ControlEntryFoldsAtTheHead {
     -- Its keeper witness raises the head's witnessed lower bound, which never falls, and expires the pins it passes.
     -- Its control sections (fork pins, their release and materialization, history pins and their release, the history window) route through the index's one section routing, stamped at the frame's version, so a history pin records the version it was logged at and a renewal names an earlier one.
     -- Staging root edits and fence enrollments also fold through that routing at the frame's version without moving the transaction cut.
+    -- One control record moves the head cut: the Beacon of a stamped restore to the head (R123b) moves it to its own version at the same system time, so its custody dependency holds from that version on. It decides no transaction. Every other control record that would move the cut is refused.
     -- A writer checks a control record against its head by folding the very section it is about to log; a refusal leaves the head standing.
     when: ControlEntryFolded(fold, frame)
     requires: frame.version.value > fold.head.version.value

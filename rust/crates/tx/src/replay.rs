@@ -1991,7 +1991,10 @@ impl Committed {
         let frame_version = resolve_version(self, lsn, &entry)?;
         self.fold_witnesses(&entry)?;
         let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
-        let decides = matches!(batch, Some(EntryBatch::Application(_)));
+        // A stamped restore to the head decides nothing, and is the one control record that moves the head's cut.
+        let moves_cut = matches!(batch, Some(EntryBatch::Application(_))) || entry.sections.section(
+            <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as rtdb_value::schema::Schema>::NAME,
+        ).is_some();
         let decided = self.transactions.cut().basis.position();
         // A segment that continues a sealed one opens with the boundary cut its claim appended, unless it holds a birth's
         // first record, whose birth root is the basis at its predecessor's end.
@@ -2265,7 +2268,7 @@ impl Committed {
                         return Err(invalid("A stamped restore Beacon must follow its cut"));
                     }
                     if !self.rooted(frame_version) {
-                        self.transactions.fold_control(|head| head.with_stamped_restore_head(frame_version, cover, is_unwritten_birth))?;
+                        self.transactions.fold_stamped_restore(frame_version, |head| head.with_stamped_restore_head(frame_version, cover, is_unwritten_birth))?;
                     }
                 }
                 <rtdb_fold_persisted::history::custody_edep::CustodyEdep as rtdb_value::schema::Schema>::NAME => {
@@ -2325,7 +2328,7 @@ impl Committed {
         {
             self.since_root.metadata = Some(frame_version);
         }
-        if !quiet::reaches_its_decision(decides, frame_version.0, decided, self.transactions.cut().basis.position()) {
+        if !quiet::reaches_its_decision(moves_cut, frame_version.0, decided, self.transactions.cut().basis.position()) {
             return Err(invalid("The applied head does not hold exactly the decisions of its log"));
         }
         self.retain(entry.record, entry.sections);
@@ -2458,6 +2461,40 @@ mod schema_admission_tests {
         assert_eq!(state.retained_bytes(), 8);
         state.trim_to(Lsn(4));
         assert_eq!(state.retained_bytes(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_stamped_restore_to_the_head_moves_its_cut_and_no_other_control_record_does() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        let beacon = |sections| Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections, fork: None, witnessed: Vec::new(),
+        };
+        let stamped = |cut, cover| EdepHeadRestore { cut: Version(cut), retry_digest: [7; 32] }.entry(cover).map(beacon);
+        let time = state.transactions.cut().system_time;
+
+        state.apply(Lsn(1), stamped(0, 11)?, 0).await?;
+        assert_eq!((state.transactions.cut().basis.position(), state.transactions.cut().system_time), (1, time));
+        state.apply(Lsn(2), beacon(rtdb_history::Entry::default()), 0).await?;
+        assert_eq!(state.transactions.cut().basis.position(), 1, "a bare Beacon leaves the cut");
+        state.apply(Lsn(3), stamped(2, 13)?, 0).await?;
+        assert_eq!((state.transactions.cut().basis.position(), state.transactions.cut().system_time), (3, time));
+        let index = Arc::clone(state.transactions.head().meta.index());
+        assert_eq!([0, 1, 2, 3].map(|at| index.edep_at(Version(at))), [None, Some(11), Some(11), Some(13)]);
+
+        let moves = |head: &rtdb_fold_persisted::history::DbHead| head.with_stamped_restore_head(Version(5), 17, false);
+        assert!(state.transactions.fold_control(moves).is_err(), "a control fold may not move the cut");
+        assert!(state.transactions.fold_stamped_restore(Version(4), moves).is_err(), "nor may the restore move it past its record");
+        assert!(state.transactions.fold_stamped_restore(Version(5), |head| Ok(head.clone())).is_err(), "nor leave it behind");
+        assert_eq!(state.transactions.cut().basis.position(), 3);
+        state.transactions.fold_stamped_restore(Version(5), moves)?;
+        assert_eq!(state.transactions.cut().basis.position(), 5);
         Ok(())
     }
 

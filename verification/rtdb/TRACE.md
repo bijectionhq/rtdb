@@ -1114,7 +1114,7 @@ An idle Beacon can change the floor at a fixed cut. Replacing just that section 
 Verus checks the [production witness](../../rust/crates/fold-persisted/src/history/witness.rs) and its projection to and from the optional signed word.
 `restart_each_frame` proves that after reopening at every frame the result is an actual input covering every other one.
 A retry past its horizon is refused only while the bound that let compaction drop its receipt still holds.
-A head becomes the transaction state's head only through [Held](../../rust/crates/tx/src/transact/held.rs): `replaced` at the same cut (`fold_control`, `rebase`, `captured`), `appended` by exactly the checked records between the two cuts (`install_head`), or `succeeding` for the next writer.
+A head becomes the transaction state's head only through [Held](../../rust/crates/tx/src/transact/held.rs): `replaced` at the same cut (`fold_control`, `rebase`, `captured`), `appended` by exactly the checked records between the two cuts (`install_head`), `restored_to_its_end` at the version of a stamped restore's record (`fold_stamped_restore`), or `succeeding` for the next writer.
 Each passes it through `HeadState::keeping_witness_of`, which folds the bound `HeadWitness::owes` still names.
 A pipeline replaced whole (`Publication::install`, `follow_successors`) is refused unless it covers the bound of the one it replaces.
 `replaced_head_refuses` in [receipt_lifetime](dependencies/receipt_lifetime/proof.rs) then answers a compacted key `KeyExpired` after any such replacement, whatever bound the replacement was built with.
@@ -1122,6 +1122,8 @@ A pipeline replaced whole (`Publication::install`, `follow_successors`) is refus
 The Verus area [decided_once](../verus/decided_once/proof.rs) shows that the production lookup, compaction filter, head replacement and reopen are the steps of that law, and that a lookup answers absence exactly where its slot may be decided.
 `takes_the_place` and `applies_a_record` carry the directory along: a state's head remembers exactly the slots decided in the log it applied.
 `folds_a_record` shows that a fold leaves no decision of the log above the head's cut, because `Committed::fold_entry` ends with `quiet::reaches_its_decision`.
+A stamped restore to the head decides nothing but moves the cut to its record. `restores_to_its_end` shows that this forgets nothing, and `a_control_record_keeps_the_cut` that any other control record that moves the cut is refused.
+`a_cut_moved_over_a_decision_decides_twice` gives the history that this refusal excludes.
 `decides_at_its_own_head` counts the decisions in flight as shown, since each holds its key in the pending queue, and concludes with the check that Bijection's `DecidedKeys.Judged` asks for at each write: every earlier decision is shown or past its horizon, none shown is of this key, and the key is live.
 An adapter submission is always anchored at Home, so its slot is its principal and key.
 An in-place restore is a head replacement: `fold_control` or `rebase` installs it through `keeping_witness_of`, so it keeps the bound even if its own fold lost it.

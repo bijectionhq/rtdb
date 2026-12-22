@@ -70,7 +70,12 @@
     "proof::appends_in_time": "verification/verus/decided_once/proof.rs",
     "proof::applies_in_time": "verification/verus/decided_once/proof.rs",
     "proof::a_recovered_log_rises": "verification/verus/decided_once/proof.rs",
-    "proof::fork_cap::ForkCap::clip": "rust/crates/catalog/src/fork_cap.rs"
+    "proof::fork_cap::ForkCap::clip": "rust/crates/catalog/src/fork_cap.rs",
+    "proof::held::Held::restored_to_its_end": "rust/crates/tx/src/transact/held.rs",
+    "proof::restores_to_its_end": "verification/verus/decided_once/proof.rs",
+    "proof::a_control_record_keeps_the_cut": "verification/verus/decided_once/proof.rs",
+    "proof::a_cut_moved_over_a_decision_forgets_it": "verification/verus/decided_once/proof.rs",
+    "proof::a_restore_to_its_end_does_not_go_back": "verification/verus/decided_once/proof.rs"
   },
   "controls": {
     "a_decision_before_the_last_one": {
@@ -95,8 +100,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/quiet.rs",
-          "find": "if decides && before < at { after == at } else { after == before }",
-          "replace": "if decides && before < at { after <= at } else { after == before }"
+          "find": "if moves_cut && before < at { after == at } else { after == before }",
+          "replace": "if moves_cut && before < at { after <= at } else { after == before }"
         }
       ],
       "expect": [
@@ -290,6 +295,40 @@
         {
           "file": "rust/crates/catalog/src/fork_cap.rs",
           "function": "clip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_moves_the_cut_elsewhere": {
+      "defect": "A stamped restore moves the cut to a version other than its record's, so a decision there is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "if !moved.basis.is_at(held.basis.database_id(), record.0) || moved.system_time.0 != held.system_time.0 { return None; }",
+          "replace": "if moved.system_time.0 != held.system_time.0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "restored_to_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_moves_the_cut_back": {
+      "defect": "A stamped restore moves the cut to a record the head already passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "if held.basis.position() >= record.0 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "restored_to_its_end",
           "category": "postcondition not satisfied"
         }
       ]
