@@ -10,7 +10,8 @@ impl LifecycleActs {
     /// any held seat/writer so the suspended database holds NO idle seat, and brackets the park
     /// seal with cover and exact reports.
     ///
-    /// It freezes a serving database and a parked one. A restore that another caller left is settled first. A database that
+    /// It freezes a serving database and a parked one. A restore that another caller left is settled first, and the dues are
+    /// those of the version that the seal replaces, because a restore changes both. A database that
     /// no writer has opened yet is seated once, because its suspension keeps the seal of a batch and it has none.
     ///
     /// Control's freeze for a fence rebuild may find the suspension of another caller. It relies on that one from then on,
@@ -19,7 +20,6 @@ impl LifecycleActs {
         &self,
         db: Db,
         identity: SuspensionId,
-        parked_set: DueSet,
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
@@ -53,7 +53,7 @@ impl LifecycleActs {
         };
         let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
         let plan = SealPlan::for_park(
-            parked_set,
+            self.heads.derive(db, Disposition::Parked).await?,
             SealOp::Suspend { expected_version: version, identity: identity.clone() },
             successor,
         );
@@ -71,12 +71,14 @@ impl LifecycleActs {
         }
     }
 
-    /// Reopens the selected Resume or records its exact predecessor before seating.
+    /// Reopens the selected Resume or records its exact predecessor before seating. A restore that another caller left is
+    /// settled first, and the dues are those of the version that the selection replaces.
     pub async fn resume(
-        &self, db: Db, suspension: &ResumeTarget, expected_cut: TerminalCut, order: ResumeOrder, serving_set: DueSet,
+        &self, db: Db, suspension: &ResumeTarget, expected_cut: TerminalCut, order: ResumeOrder,
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
+        self.heads.settle_standing_restore(db).await?;
         let view = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
         let current = view.standing;
         let exhausted = || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted);
@@ -104,12 +106,13 @@ impl LifecycleActs {
                         current_head: view.position, current_version: view.version, suspension_identity: identity.clone(),
                     }.into_anomaly());
                 }
+                let due = self.heads.derive(db, Disposition::Serving).await?;
                 let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_deref()).await?;
                 let began = view.version.checked_add(1).ok_or_else(exhausted)?;
                 let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;
                 let selected = Box::new(ResumeSelection {
                     order, pool: self.pool.clone(), fence: *fence, cut, verified_through: *verified_through, successor_epoch,
-                    fence_sealed: fence_sealed.clone(), sealed, due: serving_set,
+                    fence_sealed: fence_sealed.clone(), sealed, due,
                 });
                 let resuming = current.step(StandingEvent::BeginResume {
                     expected_head: ExpectedHead { position: view.position, version: view.version },

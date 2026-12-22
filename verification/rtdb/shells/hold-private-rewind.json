@@ -132,10 +132,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
-        "a suspension and a resume end a pending restore before they read the dues of the head": "LifecycleAct::Suspend \\{ db, identity \\} => \\{(?:\\s*//[^\\n]*)*\\s+self\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let parked = self\\.heads\\.derive\\([\\s\\S]*?LifecycleAct::Resume \\{ db, suspension, expected_cut, order \\} => \\{\\s+self\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let serving = self\\.heads\\.derive\\("
+        "a suspension and a resume take the dues of the version they replace, after they ended a pending restore under the same turn": "pub async fn suspend\\([\\s\\S]*?let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+let \\(version, _, current\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?SealPlan::for_park\\(\\s*self\\.heads\\.derive\\(db, Disposition::Parked\\)\\.await\\?,\\s*SealOp::Suspend \\{ expected_version: version,[\\s\\S]*?pub async fn resume\\([\\s\\S]*?let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+let view = self\\.heads\\.head_view\\(db\\)\\.await\\?[\\s\\S]*?let due = self\\.heads\\.derive\\(db, Disposition::Serving\\)\\.await\\?;[\\s\\S]*?SealOp::BeginResume \\{\\s*expected_version: view\\.version,"
       }
     },
     {

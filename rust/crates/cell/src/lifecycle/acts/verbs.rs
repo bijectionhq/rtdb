@@ -61,17 +61,8 @@ impl LifecycleActs {
             LifecycleAct::Restore { db, target, statement, sender, keep_as, window, retry_digest, custody_edep } => {
                 self.restore(db, super::RestoreOrder { target, statement, sender, keep_as, window, retry_digest, custody_edep }).await
             }
-            LifecycleAct::Suspend { db, identity } => {
-                // The dues are those of the head that the act seals over. A pending restore still changes them.
-                self.settle_hidden_restore(db).await?;
-                let parked = self.heads.derive(db, Disposition::Parked).await?;
-                self.suspend(db, identity, parked).await
-            }
-            LifecycleAct::Resume { db, suspension, expected_cut, order } => {
-                self.settle_hidden_restore(db).await?;
-                let serving = self.heads.derive(db, Disposition::Serving).await?;
-                self.resume(db, &suspension, expected_cut, order, serving).await
-            }
+            LifecycleAct::Suspend { db, identity } => self.suspend(db, identity).await,
+            LifecycleAct::Resume { db, suspension, expected_cut, order } => self.resume(db, &suspension, expected_cut, order).await,
             LifecycleAct::MovePool { db, to_pool, authority } => self.move_out(db, to_pool, &authority).await,
             LifecycleAct::Adopt { name, db, from_pool, authority } => self.adopt(db, name.as_ref(), from_pool, &authority).await,
             LifecycleAct::RefuseMove { db, to_pool, authority } => self.refuse_move(db, to_pool, &authority).await,

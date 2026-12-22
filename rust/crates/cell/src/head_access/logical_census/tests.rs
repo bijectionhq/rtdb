@@ -470,7 +470,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch;
     let first = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![4; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, first, rtdb_cell_due::due::DueSet::empty()).await.unwrap()
+    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, first).await.unwrap()
         else { panic!("expected a suspension"); };
     assert!(source_seats.held(db).is_none());
     assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
@@ -483,13 +483,15 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         request_fingerprint: resume_order.fingerprint, planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None,
         outcome: None, issued_at_millis: 1,
     }).await.unwrap().unwrap();
-    assert!(matches!(source.resume(db, epoch, expected, resume_order, rtdb_cell_due::due::DueSet::empty()).await.unwrap(), LifecycleOutcome::Resumed { .. }));
+    assert!(matches!(source.resume(db, &rtdb_cell_records::standing::ResumeTarget {
+        writer_epoch: epoch, retry_key: vec![4; 16], by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+    }, expected, resume_order).await.unwrap(), LifecycleOutcome::Resumed { .. }));
 
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch;
     let retry_key = vec![5; 16];
     let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: retry_key.clone(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, identity, rtdb_cell_due::due::DueSet::empty()).await.unwrap()
+    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, identity).await.unwrap()
         else { panic!("expected a second suspension"); };
     let parked = from_db.head().await.unwrap();
     let fence = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };

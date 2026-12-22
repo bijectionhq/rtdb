@@ -52,6 +52,8 @@ struct Trace {
     retired: Mutex<Vec<Db>>,
     quiet_waits: Mutex<usize>,
     derived: Mutex<Vec<(Db, Disposition)>>,
+    /// The head version that each of `derived` was read at.
+    derived_at: Mutex<Vec<u64>>,
     carried: Mutex<Standing>,
     place: Mutex<Option<Place>>,
     verified_bound: Mutex<Option<u64>>,
@@ -357,6 +359,7 @@ impl HeadAuthority for Trace {
         // A pending restore still changes the dues of a head that lives on.
         if !matches!(disposition, Disposition::Ended(_)) { self.require_visible_head()?; }
         self.derived.lock().push((db, disposition));
+        self.derived_at.lock().push(self.standing.lock().0);
         Ok(DueSet::empty())
     }
 
@@ -537,9 +540,9 @@ async fn a_caller_resumes_only_the_suspension_that_its_own_order_began() {
         let id = SuspensionId {
             database_id: db.0, writer_epoch: 12, retry_key: b"suspension".to_vec(), began_by: began_by.clone(),
         };
-        acts.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+        acts.suspend(db, id.clone()).await.unwrap();
         let suspended = trace.standing.lock().2.clone();
-        let answer = acts.resume(db, &target, cut, test_resume_order(1), DueSet::empty()).await;
+        let answer = acts.resume(db, &target, cut, test_resume_order(1)).await;
         match code {
             None => assert!(answer.is_ok(), "{began_by:?}: {target:?}"),
             Some(code) => {
@@ -564,19 +567,19 @@ async fn a_rebuild_that_finds_a_suspension_keeps_its_caller_from_resuming() {
         (Some(SuspensionParty::Control { principal: "control.fence-rebuild".into() }), false),
     ] {
         let (trace, acts, _, _) = harness((20, 10, Standing::default()));
-        acts.suspend(db, id(b"suspension", SuspensionParty::caller("owner")), DueSet::empty()).await.unwrap();
+        acts.suspend(db, id(b"suspension", SuspensionParty::caller("owner"))).await.unwrap();
         if let Some(finds) = finds.clone() {
-            let found = acts.suspend(db, id(b"another", finds), DueSet::empty()).await.unwrap_err();
+            let found = acts.suspend(db, id(b"another", finds)).await.unwrap_err();
             assert_eq!(found.code.name, rtdb_value::error::SUSPENDED);
         }
         let held = trace.standing.lock().2.clone();
-        let answer = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1), DueSet::empty()).await;
+        let answer = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1)).await;
         assert_eq!(answer.is_ok(), resumes, "{finds:?}: {answer:?}");
         if !resumes {
             assert_eq!(answer.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
             assert_eq!(trace.standing.lock().2, held);
             let operator = ResumeTarget { by: SuspensionParty::operator("operator"), ..lifts(12, b"suspension") };
-            assert!(acts.resume(db, &operator, cut, test_resume_order(2), DueSet::empty()).await.is_ok(), "an operator still can");
+            assert!(acts.resume(db, &operator, cut, test_resume_order(2)).await.is_ok(), "an operator still can");
         }
     }
 }
@@ -591,13 +594,13 @@ async fn a_resume_of_a_retired_epoch_is_gone_under_a_later_suspension() {
         database_id: db.0, writer_epoch, retry_key: key.to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
     };
     let cut = TerminalCut { position: 10, time_micros: None };
-    acts.suspend(db, id(12, b"first"), DueSet::empty()).await.unwrap();
-    acts.resume(db, &lifts(12, b"first"), cut, test_resume_order(1), DueSet::empty()).await.unwrap();
+    acts.suspend(db, id(12, b"first")).await.unwrap();
+    acts.resume(db, &lifts(12, b"first"), cut, test_resume_order(1)).await.unwrap();
     let served = *trace.epoch.lock();
     // The order's own repeat keeps its receipt until the next suspension.
-    assert!(acts.resume(db, &lifts(12, b"first"), cut, test_resume_order(1), DueSet::empty()).await.is_ok());
-    acts.suspend(db, id(served, b"second"), DueSet::empty()).await.unwrap();
-    let stale = acts.resume(db, &lifts(12, b"first"), cut, test_resume_order(2), DueSet::empty()).await.unwrap_err();
+    assert!(acts.resume(db, &lifts(12, b"first"), cut, test_resume_order(1)).await.is_ok());
+    acts.suspend(db, id(served, b"second")).await.unwrap();
+    let stale = acts.resume(db, &lifts(12, b"first"), cut, test_resume_order(2)).await.unwrap_err();
     assert!(stale.is_gone(), "{stale}");
 }
 
@@ -634,20 +637,20 @@ async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
 
     // Suspend runs cover -> seal -> exact -> hygiene and releases any idle seat.
-    let outcome = acts.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+    let outcome = acts.suspend(db, id.clone()).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::Suspended { .. }));
     assert!(residency.held_databases().is_empty(), "suspended database holds no idle seat");
     assert_eq!(*trace.events.lock(), vec!["cover:v5", "seal:v5", "exact:v5", "hygiene"]);
 
     // Resume with wrong expected_head refuses with head-moved carrying suspension identity.
     let err = acts
-        .resume(db, &lifts(4, b"k"), TerminalCut { position: 99, time_micros: None }, test_resume_order(1), DueSet::empty())
+        .resume(db, &lifts(4, b"k"), TerminalCut { position: 99, time_micros: None }, test_resume_order(1))
         .await
         .unwrap_err();
     assert_eq!(err.code.name, "rtdb.multi/head-moved");
 
     let resumed = acts
-        .resume(db, &lifts(4, b"k"), TerminalCut { position: 10, time_micros: None }, test_resume_order(1), DueSet::empty())
+        .resume(db, &lifts(4, b"k"), TerminalCut { position: 10, time_micros: None }, test_resume_order(1))
         .await
         .unwrap();
     assert!(matches!(resumed, LifecycleOutcome::Resumed { identity, successor_epoch: 7, resumed_position: 10, .. } if identity == id));
@@ -675,9 +678,9 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     let db = Db(Uuid::from_u128(2));
     let id = SuspensionId { database_id: db.0, writer_epoch: 12, retry_key: b"suspension".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     *trace.epoch.lock() = 20;
-    acts.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+    acts.suspend(db, id.clone()).await.unwrap();
     let other = SuspensionId { retry_key: b"another caller".to_vec(), ..id.clone() };
-    let refused = acts.suspend(db, other, DueSet::empty()).await.unwrap_err();
+    let refused = acts.suspend(db, other).await.unwrap_err();
     assert_eq!((refused.code.name, refused.context["writer-epoch"].as_u64()), (rtdb_value::error::SUSPENDED, Some(id.writer_epoch)));
     assert!(refused.context.contains_key("fence-position"));
     trace.events.lock().clear();
@@ -685,19 +688,19 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     let cut = TerminalCut { position: 10, time_micros: None };
     let order = test_resume_order(1);
     *trace.fail_next_seat.lock() = true;
-    let error = acts.resume(db, &lifts(12, b"suspension"), cut, order.clone(), DueSet::empty()).await.unwrap_err();
+    let error = acts.resume(db, &lifts(12, b"suspension"), cut, order.clone()).await.unwrap_err();
     assert_eq!(error.category(), AnomalyCategory::Unavailable);
     assert!(matches!(
         trace.standing.lock().2,
         Standing::Live { service: Service::Resuming { retired_through: 20, .. }, quarantine: None, .. }
     ), "the resume retires the head's epoch, not only the older one that the suspension names");
     assert_eq!(*trace.events.lock(), vec!["seal:v22", "seat-failed:e23"]);
-    let competing = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(2), DueSet::empty()).await.unwrap_err();
+    let competing = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(2)).await.unwrap_err();
     assert_eq!(competing.code, rtdb_log::errors::RESUMING);
 
     *trace.fail_next_exact_report.lock() = true;
-    assert!(acts.resume(db, &lifts(12, b"suspension"), cut, order.clone(), DueSet::empty()).await.is_err());
-    let replayed = acts.resume(db, &lifts(12, b"suspension"), cut, order.clone(), DueSet::empty()).await.unwrap();
+    assert!(acts.resume(db, &lifts(12, b"suspension"), cut, order.clone()).await.is_err());
+    let replayed = acts.resume(db, &lifts(12, b"suspension"), cut, order.clone()).await.unwrap();
     assert!(matches!(&replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, resumed_position: 10, .. } if identity == &id));
     let pool = Pool::new("p1");
     let rival = rtdb_cell_records::records::ReceiptRecord {
@@ -718,14 +721,14 @@ async fn resume_reopens_the_keeper_seat_after_losing_its_installation_reply() {
     let (trace, acts, _, _) = harness((20, 10, Standing::default()));
     let db = Db(Uuid::from_u128(2));
     let id = SuspensionId { database_id: db.0, writer_epoch: 12, retry_key: b"suspension".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    acts.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+    acts.suspend(db, id.clone()).await.unwrap();
     trace.events.lock().clear();
     *trace.lose_seat_reply.lock() = true;
 
     let cut = TerminalCut { position: 10, time_micros: None };
     let order = test_resume_order(1);
-    assert!(acts.resume(db, &lifts(12, b"suspension"), cut, order.clone(), DueSet::empty()).await.is_err());
-    let replayed = acts.resume(db, &lifts(12, b"suspension"), cut, order, DueSet::empty()).await.unwrap();
+    assert!(acts.resume(db, &lifts(12, b"suspension"), cut, order.clone()).await.is_err());
+    let replayed = acts.resume(db, &lifts(12, b"suspension"), cut, order).await.unwrap();
     assert!(matches!(replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, .. } if identity == id));
     assert_eq!(*trace.events.lock(), vec!["seal:v22", "seat:v23:e23", "seal:v24", "exact:v23", "hygiene"],
         "the resume reports at the epoch its writer reports at, not at the completion annex's later version");
@@ -736,10 +739,10 @@ async fn resume_refuses_a_seat_other_than_its_selected_epoch() {
     let db = Db(Uuid::from_u128(1));
     let (trace, acts, _, _) = harness((10, 10, Standing::default()));
     let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspend".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    acts.suspend(db, identity, DueSet::empty()).await.unwrap();
+    acts.suspend(db, identity).await.unwrap();
     *trace.seat_epoch_override.lock() = Some(19);
     let refused = acts.resume(
-        db, &lifts(4, b"suspend"), TerminalCut { position: 10, time_micros: None }, test_resume_order(1), DueSet::empty(),
+        db, &lifts(4, b"suspend"), TerminalCut { position: 10, time_micros: None }, test_resume_order(1),
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::LOG_UNKNOWN);
     assert!(matches!(trace.standing.lock().2, Standing::Live { service: Service::Resuming { .. }, .. }));
@@ -773,7 +776,7 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
     assert_eq!(residency.held_databases(), vec![db]);
 
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"park-report-fail".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let err = acts.suspend(db, id, DueSet::empty()).await.unwrap_err();
+    let err = acts.suspend(db, id).await.unwrap_err();
     assert_eq!(err.category(), AnomalyCategory::Unavailable);
     assert!(matches!(tenancy.state(), TenancyState::Released), "tenancy must be released once park seal lands");
     assert!(residency.held_databases().is_empty(), "suspended database must not remain held");
@@ -794,7 +797,7 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
     tenancy2.swap_state(TenancyState::Parking { seat_version: 4 });
 
     let id2 = SuspensionId { database_id: db2.0, writer_epoch: 4, retry_key: b"park-hygiene-fail".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let err2 = acts.suspend(db2, id2, DueSet::empty()).await.unwrap_err();
+    let err2 = acts.suspend(db2, id2).await.unwrap_err();
     assert_eq!(err2.category(), AnomalyCategory::Unavailable);
     assert!(matches!(tenancy2.state(), TenancyState::Released), "tenancy must be released even if hygiene fails after park");
     assert!(residency.held_databases().is_empty());
@@ -1578,7 +1581,7 @@ async fn a_pool_move_preserves_the_sources_suspension_for_the_destination() {
     let authority = MoveAuthority::Route(stamp);
     let early = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: to.clone(), authority: authority.clone() }).await.unwrap_err();
     assert_eq!(early.code, rtdb_cell_records::errors::MOVE_CONFLICT, "a name says Moved only once its database moved");
-    source.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+    source.suspend(db, id.clone()).await.unwrap();
     let suspended = source_trace.standing.lock().2.clone();
     source_trace.events.lock().clear();
 
@@ -1851,7 +1854,7 @@ async fn an_act_on_the_writer_of_an_ended_or_suspended_database_seats_nothing() 
 
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
-    acts.suspend(db, id, DueSet::empty()).await.unwrap();
+    acts.suspend(db, id).await.unwrap();
     trace.events.lock().clear();
     assert!(acts.restore_points(db).await.is_err(), "a suspended database is seated for erasure only");
     assert!(!trace.events.lock().iter().any(|event| event.starts_with("seat:")));
@@ -1865,6 +1868,50 @@ async fn a_wake_seats_at_the_standing_floor_and_reports_the_seat_before_hygiene(
     assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
     assert_eq!(*trace.derived.lock(), vec![(db, Disposition::Serving)]);
+}
+
+/// Another process restores the database while a suspension or a resume waits for the turn. The act then ends that restore
+/// and takes the dues of the version it left, not of the one that stood when the act was ordered.
+#[tokio::test]
+async fn a_restore_during_the_wait_for_the_turn_changes_the_dues_that_an_act_seals() {
+    let db = Db(Uuid::from_u128(103));
+    let identity = SuspensionId {
+        database_id: db.0, writer_epoch: 4, retry_key: b"freeze".to_vec(),
+        began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+    };
+    let resume = LifecycleAct::Resume {
+        db, suspension: lifts(4, b"freeze"), expected_cut: TerminalCut { position: 10, time_micros: None }, order: test_resume_order(1),
+    };
+    for (act, frozen) in [(LifecycleAct::Suspend { db, identity: identity.clone() }, false), (resume, true)] {
+        let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
+        if frozen { acts.suspend(db, identity.clone()).await.unwrap(); }
+        trace.events.lock().clear();
+        trace.derived_at.lock().clear();
+
+        let tenancy = residency.tenancy(db);
+        let turn = tenancy.lock_turn().await;
+        let mut acting = std::pin::pin!(acts.act(act));
+        tokio::select! {
+            biased;
+            early = &mut acting => panic!("the act ran without the turn: {early:?}"),
+            () = tokio::task::yield_now() => {}
+        }
+        *trace.standing.lock() = (8, 6, Standing::default());
+        *trace.pending_restore.lock() = true;
+        drop(turn);
+        drop(tenancy);
+
+        let answer = acting.await;
+        assert!(!*trace.pending_restore.lock());
+        if frozen {
+            assert_eq!(answer.unwrap_err().code, STANDING_STATE, "the restore ended the suspension");
+            assert!(trace.derived_at.lock().is_empty() && trace.events.lock().is_empty());
+        } else {
+            assert!(matches!(answer.unwrap(), LifecycleOutcome::Suspended { cut, .. } if cut.head_position == 6));
+            assert_eq!(*trace.derived_at.lock(), [8], "the dues are those of the version that the seal replaces");
+            assert_eq!(*trace.events.lock(), ["cover:v9", "seal:v9", "exact:v9", "hygiene"]);
+        }
+    }
 }
 
 /// The caller that began the restore is gone. A read shows that the head is hidden and ends nothing; a wake, a restore, a
@@ -2097,7 +2144,7 @@ async fn a_suspended_database_wakes_only_for_erasure() {
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(102));
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    acts.suspend(db, id, DueSet::empty()).await.unwrap();
+    acts.suspend(db, id).await.unwrap();
     trace.events.lock().clear();
 
     let refused = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
@@ -2186,7 +2233,7 @@ async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_
     assert_eq!(*trace.events.lock(), vec!["restore-time:55"], "a read seals and reports nothing");
 
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"read".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    acts.suspend(db, id, DueSet::empty()).await.unwrap();
+    acts.suspend(db, id).await.unwrap();
     trace.events.lock().clear();
     assert!(acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.is_ok(), "a restore can name the suspension");
 }
