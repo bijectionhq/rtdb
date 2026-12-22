@@ -1724,6 +1724,7 @@ impl Reclamation<'_> {
             // holds without O(N^2) claim listings or per-candidate reachability cache wipes.
             let current_claims = CollectionRecords::new(store).claims(db).await?;
             family.refresh(db).await?;
+            let mut decided = Vec::new();
             for (key, probe) in probed {
                 if current_claims.get(&key).is_some_and(|current| {
                     settlement.is_some() || current.iter().any(leased_swap_claim)
@@ -1733,7 +1734,7 @@ impl Reclamation<'_> {
                     continue;
                 }
                 match family.decide(db, &key, at, &no_claims, false, readers).await? {
-                    RemovalDecision::Delete => {}
+                    RemovalDecision::Delete => decided.push((key, probe)),
                     RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
                         left = true;
                         break;
@@ -1743,34 +1744,49 @@ impl Reclamation<'_> {
                         continue;
                     }
                 }
-                let seal = seals_by_key.get(&key).copied();
-                if let Some(revision) = settlement.as_deref_mut() {
-                    if seal.is_some() {
+            }
+            if let Some(revision) = settlement.as_deref_mut() {
+                if !decided.is_empty() {
+                    if decided.iter().any(|(key, _)| seals_by_key.contains_key(key)) {
                         batch.leases.prepare(self, &[lease_scope]).await?;
                     }
-                    // A republish can add this very key or extend the set of seals.
-                    if !revision.reserve(probe).await? {
+                    let keys: Vec<ObjectKey> = decided.iter().map(|(key, _)| key.clone()).collect();
+                    // A republish can add any of these keys or extend the set of seals.
+                    if !revision.reserve_objects(&keys).await? {
                         left = true;
-                        break;
+                    } else {
+                        for (key, probe) in decided {
+                            if !probe.close(store).await? {
+                                left = true;
+                                continue;
+                            }
+                            let seal = seals_by_key.get(&key).copied();
+                            if let Some(current) = self.seal_of(&key).await?
+                                && Some(current) != seal
+                            {
+                                return Err(StorageError::ConflictingObject(key.to_string()).into());
+                            }
+                            self.storage.object_retirement().retire(store, &key).await?;
+                            if let Some(claims_of_key) = claims.get(&key) {
+                                batch.releases.push(Release::Deleted(claims_of_key));
+                            }
+                            deleted.insert(key);
+                        }
                     }
-                    if let Some(current) = self.seal_of(&key).await?
-                        && Some(current) != seal
-                    {
-                        return Err(StorageError::ConflictingObject(key.to_string()).into());
-                    }
-                    self.storage.object_retirement().retire(store, &key).await?;
-                } else {
+                }
+            } else {
+                for (key, probe) in decided {
                     // Final retirement carries no seals. Settle before losing the stored header.
                     if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() && !probe.close(store).await? {
                         left = true;
                         continue;
                     }
                     self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope]).await?;
+                    if let Some(claims_of_key) = claims.get(&key) {
+                        batch.releases.push(Release::Deleted(claims_of_key));
+                    }
+                    deleted.insert(key);
                 }
-                if let Some(claims_of_key) = claims.get(&key) {
-                    batch.releases.push(Release::Deleted(claims_of_key));
-                }
-                deleted.insert(key);
             }
         }
         // A replay can have only the recorded seals left. It still owes every unshared puncture.

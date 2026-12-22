@@ -464,26 +464,53 @@ pub struct RetirementSettlement<'a> {
 impl RetirementSettlement<'_> {
     pub fn at(&self) -> u64 { self.at }
 
-    /// Bind the record revision and the physical name observed before the reach probe.
-    /// A retry inherits the reservation, including after an ambiguous erase.
-    pub async fn reserve(&mut self, probe: RetirementProbe) -> Result<bool> {
-        let object = probe.object();
-        // Checkpoint objects have a separate, positioned retirement authority.
-        if !rtdb_unit_store::unit_name::is_unit(object) { return Err(malformed_retirement()); }
+    /// Bind the record revision for every decided candidate in one CAS so large retirement records
+    /// do not rewrite the full record once per object. A retry inherits the reservation, including
+    /// after an ambiguous erase or a lost admission-close CAS.
+    pub async fn reserve_objects(&mut self, objects: &[ObjectKey]) -> Result<bool> {
+        if objects.is_empty() {
+            return Ok(true);
+        }
+        for object in objects {
+            // Checkpoint objects have a separate, positioned retirement authority.
+            if !rtdb_unit_store::unit_name::is_unit(object) { return Err(malformed_retirement()); }
+        }
         let Some((bytes, tag)) = self.store.get_tagged(&self.key).await? else { return Ok(false) };
         if tag != self.tag { return Ok(false); }
         let mut record = Retirement::decode(&bytes)?;
-        if record.added.iter().any(|entry| entry.key() == object)
-            || !(record.retired.iter().any(|entry| entry.key() == object)
-                || record.seals.iter().any(|(key, _)| key == object))
-        {
-            return Ok(false);
+        let added: std::collections::HashSet<&ObjectKey> =
+            record.added.iter().map(|entry| entry.key()).collect();
+        let eligible: std::collections::HashSet<&ObjectKey> = record
+            .retired
+            .iter()
+            .map(|entry| entry.key())
+            .chain(record.seals.iter().map(|(key, _)| key))
+            .collect();
+        for object in objects {
+            if added.contains(object) || !eligible.contains(object) {
+                return Ok(false);
+            }
         }
-        if record.reserved.insert(object.clone()) {
+        let mut changed = false;
+        for object in objects {
+            if record.reserved.insert(object.clone()) {
+                changed = true;
+            }
+        }
+        if changed {
             match self.store.replace(&self.key, &tag, record.encode()?).await? {
                 ReplaceOutcome::Replaced(next) => self.tag = next,
                 ReplaceOutcome::Conflict => return Ok(false),
             }
+        }
+        Ok(true)
+    }
+
+    /// Bind the record revision and the physical name observed before the reach probe.
+    /// A retry inherits the reservation, including after an ambiguous erase.
+    pub async fn reserve(&mut self, probe: RetirementProbe) -> Result<bool> {
+        if !self.reserve_objects(std::slice::from_ref(probe.object())).await? {
+            return Ok(false);
         }
         // Losing the second CAS leaves conservative local evidence. A
         // retry must repeat the reach probe, even for an inherited reservation.
@@ -4795,5 +4822,45 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert!(all.contains(&stored[0]));
         assert!(all.iter().any(|(_, record)| *record == other));
+    }
+
+    #[tokio::test]
+    async fn reserve_objects_binds_multiple_candidates_in_one_cas_and_rejects_added_or_stale() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(915);
+        let digest = [0xBB; 32];
+        let k1 = ObjectKey::new("catalog/0000000000000000000000000000000000000000000000000000000000000001/c000000000000001").unwrap();
+        let k2 = ObjectKey::new("catalog/0000000000000000000000000000000000000000000000000000000000000001/c000000000000002").unwrap();
+        let added = ObjectKey::new("catalog/0000000000000000000000000000000000000000000000000000000000000001/c000000000000003").unwrap();
+        let unknown = ObjectKey::new("catalog/0000000000000000000000000000000000000000000000000000000000000001/c000000000000004").unwrap();
+
+        let retirement = Retirement::from_keys(70, digest, [k1.clone(), k2.clone()], [added.clone()]).unwrap();
+        assert!(retirement.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+        let (key, observed) = records.retirements(db).await.unwrap().into_iter().next().unwrap();
+
+        let mut settlement = records.prepare_settlement(&key, &observed, vec![]).await.unwrap().unwrap();
+        let mut stale = records.prepare_settlement(&key, &observed, vec![]).await.unwrap().unwrap();
+
+        // Rejects any batch containing an added or unknown key without mutating the record.
+        let before = store.get_tagged(&key).await.unwrap();
+        assert!(!settlement.reserve_objects(&[k1.clone(), added.clone()]).await.unwrap());
+        assert!(!settlement.reserve_objects(&[k1.clone(), unknown]).await.unwrap());
+        assert_eq!(store.get_tagged(&key).await.unwrap(), before);
+
+        // Reserves both retired objects in one CAS.
+        assert!(settlement.reserve_objects(&[k1.clone(), k2.clone()]).await.unwrap());
+        let after_first = store.get_tagged(&key).await.unwrap().unwrap();
+        assert_ne!(after_first.1, before.unwrap().1);
+        let stored = Retirement::decode(&after_first.0).unwrap();
+        assert!(stored.reserved.contains(&k1));
+        assert!(stored.reserved.contains(&k2));
+
+        // Idempotent retry on already-reserved objects does not rewrite the register.
+        assert!(settlement.reserve_objects(&[k1.clone(), k2.clone()]).await.unwrap());
+        assert_eq!(store.get_tagged(&key).await.unwrap().unwrap().1, after_first.1);
+
+        // A stale settlement handle sees the moved tag and refuses.
+        assert!(!stale.reserve_objects(&[k1]).await.unwrap());
     }
 }
