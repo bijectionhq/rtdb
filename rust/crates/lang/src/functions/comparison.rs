@@ -15,6 +15,7 @@ use rtdb_value::{
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
     order::{OrderKey, compare_predicate_values, compare_values},
+    truth::{self, Relation},
     value::Value,
 };
 
@@ -39,10 +40,10 @@ fn eval_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn eval_not_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    match eval_eq(args, ctx)? {
-        Value::Bool(b) => Ok(Value::Bool(!b)),
-        other => Ok(other),
-    }
+    let [a, b] = args else {
+        return Err(Anomaly::from_code(crate::errors::ARITY, "<> expects 2 arguments"));
+    };
+    Ok(truth_value(truth::not(crate::value_ops::sql_eq_values(a, b, ctx.timezone)?)))
 }
 
 fn eval_null_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -78,31 +79,37 @@ fn eval_distinct_from(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         .map_or(Value::Null, |equal| Value::Bool(!equal)))
 }
 
-fn eval_cmp(args: &[Value], ctx: &EvalContext<'_>, pred: fn(Ordering) -> bool) -> Result<Value> {
+fn truth_value(truth: Option<bool>) -> Value {
+    truth.map_or(Value::Null, Value::Bool)
+}
+
+/// An ordered comparison of two values: unknown when either is absent, else decided by their predicate order.
+fn eval_cmp(args: &[Value], ctx: &EvalContext<'_>, relation: Relation) -> Result<Value> {
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "Comparison expects 2 arguments"));
     };
-    if is_null(a) || is_null(b) {
-        return Ok(Value::Null);
-    }
-    let ord = compare_predicate_values(a, b, ctx.timezone)?;
-    Ok(Value::Bool(pred(ord)))
+    let order = if is_null(a) || is_null(b) {
+        None
+    } else {
+        Some(compare_predicate_values(a, b, ctx.timezone)?.into())
+    };
+    Ok(truth_value(truth::compared(relation, order)))
 }
 
 fn eval_lt(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    eval_cmp(args, ctx, |o| o == Ordering::Less)
+    eval_cmp(args, ctx, Relation::Lt)
 }
 
 fn eval_lt_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    eval_cmp(args, ctx, |o| o != Ordering::Greater)
+    eval_cmp(args, ctx, Relation::LtEq)
 }
 
 fn eval_gt(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    eval_cmp(args, ctx, |o| o == Ordering::Greater)
+    eval_cmp(args, ctx, Relation::Gt)
 }
 
 fn eval_gt_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    eval_cmp(args, ctx, |o| o != Ordering::Less)
+    eval_cmp(args, ctx, Relation::GtEq)
 }
 
 fn comparison_arrow_type(operand: Operand<'_>) -> Result<Option<DataType>> {
@@ -137,7 +144,16 @@ pub fn try_compare_arrow(
     let (Some(left_type), Some(right_type)) = (comparison_arrow_type(lhs)?, comparison_arrow_type(rhs)?) else {
         return Ok(None);
     };
-    if left_type != right_type || !matches!(id, S::Eq | S::NotEq | S::Lt | S::LtEq | S::Gt | S::GtEq) {
+    let relation = match id {
+        S::Eq => Relation::Eq,
+        S::NotEq => Relation::NotEq,
+        S::Lt => Relation::Lt,
+        S::LtEq => Relation::LtEq,
+        S::Gt => Relation::Gt,
+        S::GtEq => Relation::GtEq,
+        _ => return Ok(None),
+    };
+    if left_type != right_type {
         return Ok(None);
     }
     let is_null = |operand, row| match operand {
@@ -157,17 +173,10 @@ pub fn try_compare_arrow(
             // Temporal keys admit calendar ranges and place a date or local timestamp only beside a zoned one.
             let lhs = comparison_key(lhs, row, ctx)?;
             let rhs = comparison_key(rhs, row, ctx)?;
-            let result = if matches!(id, S::Eq | S::NotEq) {
-                lhs.sql_eq(&rhs).map(|equal| equal == (id == S::Eq))
-            } else {
-                let order = lhs.compare_operand(&rhs)?;
-                Some(match id {
-                    S::Lt => order.is_lt(),
-                    S::LtEq => order.is_le(),
-                    S::Gt => order.is_gt(),
-                    S::GtEq => order.is_ge(),
-                    _ => unreachable!("ordered comparison predicate"),
-                })
+            let result = match relation {
+                Relation::Eq => lhs.sql_eq(&rhs),
+                Relation::NotEq => truth::not(lhs.sql_eq(&rhs)),
+                _ => truth::compared(relation, Some(lhs.compare_operand(&rhs)?.into())),
             };
             output.append_option(result)?;
         }

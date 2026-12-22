@@ -1506,16 +1506,18 @@ fn eval_binary_col_col(
     Ok(Some(bits))
 }
 
+/// The null rule of a comparison (`truth::compared_words`): a row with an absent operand is unknown.
 fn apply_single_nulls(bits: &mut TruthBits, nulls: Option<&NullBuffer>) {
     if let Some(valid) = &mut bits.valid {
         copy_nulls_to_words(nulls, bits.len, valid);
-        for (v, &m) in bits.values.iter_mut().zip(valid.iter()) {
-            *v &= m;
+        for (held, &present) in bits.values.iter_mut().zip(valid.iter()) {
+            *held = truth::compared_words(*held, present);
         }
     }
     mask_trailing_bits(&mut bits.values, bits.len);
 }
 
+/// The null rule of a comparison of two columns (`truth::compared_words`).
 fn apply_pair_nulls(bits: &mut TruthBits, ln: Option<&NullBuffer>, rn: Option<&NullBuffer>) {
     if let Some(valid) = &mut bits.valid {
         match (ln.filter(|n| n.null_count() > 0), rn.filter(|n| n.null_count() > 0)) {
@@ -1539,8 +1541,8 @@ fn apply_pair_nulls(bits: &mut TruthBits, ln: Option<&NullBuffer>, rn: Option<&N
                 mask_trailing_bits(valid, bits.len);
             }
         }
-        for (v, &m) in bits.values.iter_mut().zip(valid.iter()) {
-            *v &= m;
+        for (held, &present) in bits.values.iter_mut().zip(valid.iter()) {
+            *held = truth::compared_words(*held, present);
         }
     }
     mask_trailing_bits(&mut bits.values, bits.len);

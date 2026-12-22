@@ -193,6 +193,12 @@ theorem Comparison.mirror_holds (op : Comparison) (o : Ordering) : op.mirror.hol
 theorem Comparison.mirror_mirror (op : Comparison) : op.mirror.mirror = op := by
   cases op <;> rfl
 
+/-- A comparison decided from the order of its operands, which is absent when either operand is.
+Rust `rtdb_value::truth::compared` (link area `three_valued`). -/
+def decided (op : Comparison) : Option Ordering → Truth
+  | some o => some (op.holds o)
+  | none => none
+
 section Compare
 
 variable {α : Type} (order : α → α → Ordering)
@@ -201,6 +207,20 @@ variable {α : Type} (order : α → α → Ordering)
 def compared (op : Comparison) : Option α → Option α → Truth
   | some a, some b => some (op.holds (order a b))
   | _, _ => none
+
+/-- The order of two operands, absent when either is. -/
+def ordered : Option α → Option α → Option Ordering
+  | some a, some b => some (order a b)
+  | _, _ => none
+
+/-- The null rule: a comparison is decided from its operands' order alone, and is unknown without one.
+Production computes the order once (`compare_predicate_values`) and decides through `truth::compared`. -/
+theorem compared_decided (op : Comparison) (x y : Option α) :
+    compared order op x y = decided op (ordered order x y) := by
+  match x, y with
+  | some _, some _ => rfl
+  | none, y => cases y <;> rfl
+  | some _, none => rfl
 
 /-- Swapping the operands of an antisymmetric order mirrors the comparison. -/
 theorem compared_mirror (antisymm : ∀ a b, order b a = (order a b).swap) (op : Comparison) (x y : Option α) :

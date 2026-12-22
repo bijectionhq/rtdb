@@ -336,6 +336,9 @@
   },
   "three_valued": {
     "rust/crates/value/src/truth.rs": {
+      "holds": null,
+      "comparison": null,
+      "compared": "RTDB.Query.Relational.decided",
       "rank": null,
       "conjunction": null,
       "disjunction": null,

@@ -2311,3 +2311,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(catalog): `CatalogEvent::BatchTouch` is gone; no production path ever folded one.
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-catalog -p rtdb-fold-persisted -p rtdb-maintenance`, first `checkpoint_pages_follow_table_addition_rewrite_and_removal_without_reopening_scalar_edits`,
   and Lean `RTDB.Repr.Catalog.Bounded`, `RTDB.System.Multi.ExplicitCompaction` and `RTDB.System.Multi.GuardedClock`.
+- verify(query): SQL equality is the comparison order's (Relational compared_ne, compared_eq_le_ge, compared_eq_refl, nan_equals_nan, ieee_equality_is_no_order); query-operators list-key equality folds through truth::and.
+  Owes `lake build RTDB.Query.Relational` (risks: `show` unfolding `compared`, `rfl` on `compare` over Nat ranks), Verus `three_valued`, `cargo test --locked -p rtdb-query-operators keys`. Nothing was built.
+- refactor(query): the null rule of comparisons is the verified `truth::compared` / `compared_words`, linked to Relational.decided (`compared_decided`); lang `<`, `<=`, `>`, `>=`, `<>`, the Arrow comparison kernel, eval BETWEEN and the vectorized null masks call it.
+  Owes Verus `three_valued` (baseline + 3 new controls), link `--area three_valued` (link_compared, 2 new controls; new mappings `Order`, `Relation`, import `RTDB.Query.Relational`), `cargo test --locked -p rtdb-value truth -p rtdb-lang -p rtdb-eval -p rtdb-query-operators`. Nothing was compiled or run.

@@ -8,6 +8,9 @@
 //! A row is known when its bit in `known` is set, and is then true when its bit in `value` is set.
 //! Every word they return keeps `value` inside `known`.
 //! Each row of a result is the scalar connective of the same row of the operands (Verus area `three_valued`).
+//!
+//! A comparison is unknown when an operand is absent and otherwise reads the order of its operands (`compared`,
+//! Lean `Relational.decided`). Equality is the order's equality, so a NaN equals a NaN.
 
 #![allow(unexpected_cfgs)]
 
@@ -24,8 +27,72 @@ pub enum Definite {
     IsKnown,
 }
 
+/// Where the left operand of a comparison lies against the right one: `std::cmp::Ordering`, in a type Verus reads.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum Order {
+    Less,
+    Equal,
+    Greater,
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl From<std::cmp::Ordering> for Order {
+    fn from(order: std::cmp::Ordering) -> Self {
+        match order {
+            std::cmp::Ordering::Less => Self::Less,
+            std::cmp::Ordering::Equal => Self::Equal,
+            std::cmp::Ordering::Greater => Self::Greater,
+        }
+    }
+}
+
+/// A comparison operator: `=`, `<>`, `<`, `<=`, `>` and `>=`.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum Relation {
+    Eq,
+    NotEq,
+    Lt,
+    LtEq,
+    Gt,
+    GtEq,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// Whether an order between the operands satisfies the comparison.
+pub open spec fn holds(relation: Relation, order: Order) -> bool {
+    match order {
+        Order::Less => match relation {
+            Relation::NotEq => true,
+            Relation::Lt => true,
+            Relation::LtEq => true,
+            _ => false,
+        },
+        Order::Equal => match relation {
+            Relation::Eq => true,
+            Relation::LtEq => true,
+            Relation::GtEq => true,
+            _ => false,
+        },
+        Order::Greater => match relation {
+            Relation::NotEq => true,
+            Relation::Gt => true,
+            Relation::GtEq => true,
+            _ => false,
+        },
+    }
+}
+
+/// A comparison decided from the order of its operands, which is absent when either operand is.
+pub open spec fn comparison(relation: Relation, order: Option<Order>) -> Option<bool> {
+    match order {
+        Some(order) => Some(holds(relation, order)),
+        None => None,
+    }
+}
 
 /// The truth order: false below unknown below true.
 pub open spec fn rank(truth: Option<bool>) -> int {
@@ -110,6 +177,42 @@ pub fn not(truth: Option<bool>) -> Option<bool> {
         Some(held) => Some(!held),
         None => None,
     }
+}
+
+/// A comparison: unknown when an operand is absent (`order` is `None`), else whether the order satisfies it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == comparison(relation, order),
+))]
+pub fn compared(relation: Relation, order: Option<Order>) -> Option<bool> {
+    let order = match order {
+        Some(order) => order,
+        None => return None,
+    };
+    Some(match order {
+        Order::Less => matches!(relation, Relation::NotEq | Relation::Lt | Relation::LtEq),
+        Order::Equal => matches!(relation, Relation::Eq | Relation::LtEq | Relation::GtEq),
+        Order::Greater => matches!(relation, Relation::NotEq | Relation::Gt | Relation::GtEq),
+    })
+}
+
+/// A comparison of 64 rows. A row is known when both its operands are present (`present`),
+/// and is then true when its comparison holds (`held`). The rows of `held` that are not present are ignored.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        canonical(out, present),
+        forall|row: u64| row < 64 ==> #[trigger] lane(out, present, row) == lane(held, present, row),
+))]
+pub fn compared_words(held: u64, present: u64) -> u64 {
+    let out = held & present;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|row: u64| row < 64 implies #[trigger] lane(out, present, row) == lane(held, present, row) by {
+            assert((((held & present) >> row) & 1 == 1) == (((held >> row) & 1 == 1) && ((present >> row) & 1 == 1)))
+                by (bit_vector);
+        }
+        assert((held & present) & !present == 0) by (bit_vector);
+    }
+    out
 }
 
 /// `AND` of 64 rows: `(value, known)`.
@@ -250,5 +353,26 @@ mod tests {
             assert_eq!(row(not_words(value, known), known), not(left));
             assert_eq!(test_words(value, known, Definite::IsUnknown) & 1 == 1, left.is_none());
         }
+    }
+
+    #[test]
+    fn a_comparison_is_unknown_without_an_order_and_reads_it_otherwise() {
+        use std::cmp::Ordering;
+        let relations = [Relation::Eq, Relation::NotEq, Relation::Lt, Relation::LtEq, Relation::Gt, Relation::GtEq];
+        let reference = |relation, order: Ordering| match relation {
+            Relation::Eq => order.is_eq(),
+            Relation::NotEq => order.is_ne(),
+            Relation::Lt => order.is_lt(),
+            Relation::LtEq => order.is_le(),
+            Relation::Gt => order.is_gt(),
+            Relation::GtEq => order.is_ge(),
+        };
+        for relation in relations {
+            assert_eq!(compared(relation, None), None);
+            for order in [Ordering::Less, Ordering::Equal, Ordering::Greater] {
+                assert_eq!(compared(relation, Some(order.into())), Some(reference(relation, order)));
+            }
+        }
+        assert_eq!(compared_words(0b1011, 0b0110), 0b0010);
     }
 }

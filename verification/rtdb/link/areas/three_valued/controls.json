@@ -26,5 +26,19 @@
     "find": "        Some(held) => Some(!held),\n        None => None,\n    }\n}\n\npub open spec fn passes",
     "replace": "        Some(held) => Some(held),\n        None => None,\n    }\n}\n\npub open spec fn passes",
     "theorem": "link_not"
+  },
+  {
+    "name": "less_than_admits_equal",
+    "file": "rust/crates/value/src/truth.rs",
+    "find": "        Order::Equal => match relation {\n            Relation::Eq => true,",
+    "replace": "        Order::Equal => match relation {\n            Relation::Lt => true,\n            Relation::Eq => true,",
+    "theorem": "link_compared"
+  },
+  {
+    "name": "absent_operand_is_false",
+    "file": "rust/crates/value/src/truth.rs",
+    "find": "        Some(order) => Some(holds(relation, order)),\n        None => None,",
+    "replace": "        Some(order) => Some(holds(relation, order)),\n        None => Some(false),",
+    "theorem": "link_compared"
   }
 ]

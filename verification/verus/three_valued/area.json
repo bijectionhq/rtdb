@@ -21,9 +21,50 @@
     "proof::production::and_words": "rust/crates/value/src/truth.rs",
     "proof::production::or_words": "rust/crates/value/src/truth.rs",
     "proof::production::not_words": "rust/crates/value/src/truth.rs",
-    "proof::production::test_words": "rust/crates/value/src/truth.rs"
+    "proof::production::test_words": "rust/crates/value/src/truth.rs",
+    "proof::production::compared": "rust/crates/value/src/truth.rs",
+    "proof::production::compared_words": "rust/crates/value/src/truth.rs"
   },
   "controls": {
+    "less_than_holds_on_equal": {
+      "defect": "`<` holds between equal operands.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "Order::Equal => matches!(relation, Relation::Eq | Relation::LtEq | Relation::GtEq),",
+        "replace": "Order::Equal => matches!(relation, Relation::Eq | Relation::Lt | Relation::LtEq | Relation::GtEq),"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "compared",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "absent_operand_compares_false": {
+      "defect": "A comparison with an absent operand is false, so NOT turns it true.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "        None => return None,",
+        "replace": "        None => return Some(false),"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "compared",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "compared_words_reads_absent_rows": {
+      "defect": "The word comparison keeps the held bits of rows with an absent operand, so its result is not canonical.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "    let out = held & present;",
+        "replace": "    let out = held;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "compared_words",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "and_unknown_absorbs_false": {
       "defect": "Unknown AND false answers unknown, so a false conjunct no longer excludes a row with an unknown one.",
       "mutate": [{

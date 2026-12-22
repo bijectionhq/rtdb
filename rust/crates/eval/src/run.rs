@@ -7,7 +7,7 @@
 //!   `RunConstSlot` inside them) are never evaluated.
 //! - Batch evaluation carries Arrow columns through lowered expressions and materializes scalar operands on demand.
 
-use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
@@ -23,7 +23,7 @@ use rtdb_value::{
     numeric::integer,
     order::{OrderKey, compare_predicate_values},
     ordered::StructFields,
-    truth,
+    truth::{self, Relation},
     value::Value,
 };
 
@@ -949,11 +949,11 @@ impl<'a> ProgramRun<'a> {
             SelectionNode::Between { operand, low, high, symmetric, .. } => {
                 let operand = value(operand)?;
                 let mut compare = |lower, upper| -> Result<Value> {
-                    let lower = sql_cmp(&operand, &value(lower)?, |order| order != Ordering::Less, ctx)?;
+                    let lower = sql_cmp(&operand, &value(lower)?, Relation::GtEq, ctx)?;
                     if lower == Value::Bool(false) {
                         return Ok(lower);
                     }
-                    let upper = sql_cmp(&operand, &value(upper)?, |order| order != Ordering::Greater, ctx)?;
+                    let upper = sql_cmp(&operand, &value(upper)?, Relation::LtEq, ctx)?;
                     Ok(sql_and(lower, upper))
                 };
                 if is_null(&operand) {
@@ -1192,17 +1192,14 @@ fn sql_eq_true(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
     Ok(membership_comparison(a, b, ctx)? == Some(true))
 }
 
-fn sql_cmp(
-    a: &Value,
-    b: &Value,
-    pred: impl FnOnce(Ordering) -> bool,
-    ctx: &EvalContext<'_>,
-) -> Result<Value> {
-    if is_null(a) || is_null(b) {
-        return Ok(Value::Null);
-    }
-    let ord = compare_predicate_values(a, b, ctx.timezone)?;
-    Ok(Value::Bool(pred(ord)))
+/// An ordered comparison of two values: unknown when either is absent, else decided by their predicate order.
+fn sql_cmp(a: &Value, b: &Value, relation: Relation, ctx: &EvalContext<'_>) -> Result<Value> {
+    let order = if is_null(a) || is_null(b) {
+        None
+    } else {
+        Some(compare_predicate_values(a, b, ctx.timezone)?.into())
+    };
+    Ok(truth_value(truth::compared(relation, order)))
 }
 
 /// A value's SQL truth. Every value other than a boolean is unknown.

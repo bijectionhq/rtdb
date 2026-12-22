@@ -16,4 +16,11 @@ theorem link_not : ∀ truth : Option Bool,
     RTDB.Link.three_valued.not truth = RTDB.Query.Relational.neg truth := by
   decide
 
+/-- The contract of `truth::compared` is the null rule of `Relational.compared` (`compared_decided`). -/
+theorem link_compared (relation : RTDB.Query.Relational.Comparison) (order : Option Ordering) :
+    RTDB.Link.three_valued.compared relation order = RTDB.Query.Relational.decided relation order := by
+  cases order with
+  | none => rfl
+  | some o => cases relation <;> cases o <;> rfl
+
 end RTDB.Link.three_valued

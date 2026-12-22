@@ -7,7 +7,8 @@ carriers relate to the independently stated reference.
 from translate import ty
 
 IMPORTS = ("Logkeeper.Fold", "Logkeeper.WitnessedTime", "RTDB.Log.Port", "RTDB.Read.CutView",
-           "RTDB.Read.SectionStatus", "RTDB.Recovery.Cover", "RTDB.Recovery.Tail")
+           "RTDB.Read.SectionStatus", "RTDB.Recovery.Cover", "RTDB.Recovery.Tail",
+           "RTDB.Query.Relational")
 
 SHAPES = {}
 
@@ -30,6 +31,13 @@ ENUMS = {
     }),
     "Comparison": ("Ordering", (), {
         "Less": (".lt", ()), "Equal": (".eq", ()), "Greater": (".gt", ()),
+    }),
+    "Order": ("Ordering", (), {
+        "Less": (".lt", ()), "Equal": (".eq", ()), "Greater": (".gt", ()),
+    }),
+    "Relation": ("RTDB.Query.Relational.Comparison", (), {
+        "Eq": (".eq", ()), "NotEq": (".ne", ()), "Lt": (".lt", ()), "LtEq": (".le", ()),
+        "Gt": (".gt", ()), "GtEq": (".ge", ()),
     }),
     "PageProgress": ("Logkeeper.Fold.Fold.PageProgress", (), {
         "Complete": (".complete", ()), "Fetch": (".fetch", (ty("u64"),)),
