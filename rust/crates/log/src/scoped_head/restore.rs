@@ -558,6 +558,30 @@ pub(crate) fn empty(base: u64, end: u64) -> bool {
     end.checked_add(1) == Some(base)
 }
 
+/// What a quorum fence of a restore's private segment decides about the
+/// attempt that reserved it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum RestoreEnd {
+    /// No record is there, and the fence lets none in later.
+    Empty,
+    /// The segment holds the one restore record.
+    Recorded,
+}
+
+/// The rule for every attempt that may have stopped before its append,
+/// in this writer or in one that crashed. The pending mark has the same
+/// bytes on both sides of the append, so only a fence can answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(RestoreEnd::Empty) <==> end as int + 1 == first,
+        out == Some(RestoreEnd::Recorded) <==> end == first,
+))]
+pub(crate) fn settled(first: u64, end: u64) -> Option<RestoreEnd> {
+    if empty(first, end) { return Some(RestoreEnd::Empty); }
+    if end == first { Some(RestoreEnd::Recorded) } else { None }
+}
+
 /// A retry can install a different private segment at exactly the
 /// same base. A fence covers only the segment its quorum named.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

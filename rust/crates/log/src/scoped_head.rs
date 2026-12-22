@@ -16,7 +16,8 @@ use evidence::{BirthEvidence, split_birth};
 use revision::WIDTH as HEADER_SIZE;
 #[cfg(test)]
 use revision::PREFIX;
-pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty as empty_restore};
+pub use restore::RestoreEnd;
+pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty as empty_restore, settled as settled_restore};
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;

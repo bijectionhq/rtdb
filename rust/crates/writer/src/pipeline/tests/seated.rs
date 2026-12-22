@@ -1396,19 +1396,29 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     assert_eq!(handle.head().await.unwrap(), base);
     // A fold that refuses the record before it is sent ends the attempt, so the stamped restore below starts afresh.
     {
+        use crate::pipeline::restore::{RestoreAttempt, RestoreStep, Unsent};
+
         let registers = handle.scoped_heads.as_ref().unwrap();
-        let (_, _, claim) = registers.begin_restore(&handle.db, base.version, scope.retry_digest, epoch).await.unwrap();
+        let (_, working, claim) = registers.begin_restore(&handle.db, base.version, scope.retry_digest, epoch).await.unwrap();
         let private = handle.for_restore(&claim).unwrap();
-        let Sealed::Hot { writer, .. } = private.seal(base.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
-            else { panic!("expected a private writer"); };
+        let mut attempt = RestoreAttempt::new(&private, Some(&claim), working);
+        attempt.reserve(at).await.unwrap();
         let skipping = rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(scope.successor_epoch), record: rtdb_format::log_record::ContinuingRecord::Beacon,
             sections: rtdb_history::Entry::default(), witnessed: Vec::new(), fork: None, coordinates: Default::default(),
         };
-        reader.forks().fold_restore_record(
-            &private, Some(writer.segment().clone()), Lsn(at.0 + 1), (skipping, 0), ([0; 32], [0; 32]),
-        ).await.unwrap_err();
+        let folded = reader.forks().fold_restore_record(Lsn(at.0 + 1), (skipping, 0), ([0; 32], [0; 32])).await;
+        let refused = folded.unwrap_err();
+        let ended: Unsent<()> = Unsent::of(Err(refused.clone()));
+        assert_eq!(attempt.finish(ended).await.err().map(|error| error.code), Some(refused.code));
         assert!(registers.restore_state(&handle.db, scope.retry_digest, epoch).await.unwrap().is_none(), "no restore stays pending");
+        assert_eq!(handle.head().await.unwrap(), base);
+
+        // A restore with nothing to do is declined too, from a claim that reserved nothing.
+        let (_, working, claim) = registers.begin_restore(&handle.db, base.version, scope.retry_digest, epoch).await.unwrap();
+        let private = handle.for_restore(&claim).unwrap();
+        let attempt = RestoreAttempt::new(&private, Some(&claim), working);
+        assert!(attempt.finish(Unsent::<()>::of(Ok(RestoreStep::Unchanged))).await.unwrap().is_none());
         assert_eq!(handle.head().await.unwrap(), base);
     }
     let cover = 11;
@@ -7405,6 +7415,64 @@ async fn a_new_writer_closes_the_fork_edge_of_a_fork_its_predecessor_never_recor
     successor.forks().fork(rtdb_value::coord::DatabaseId::from(COPY), at).await.unwrap();
     assert!(lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&lineage::edge_key(COPY)),
         "a retry of the fork starts again");
+}
+
+/// Where the first writer of a restore stopped, before its append.
+#[derive(Clone, Copy, Debug)]
+enum Stopped {
+    /// It never started.
+    Nowhere,
+    AfterItsClaim,
+    AfterItsReservation,
+}
+
+/// The next writer with the same retry decides for one that stopped. Here it meets an error of its own before the append,
+/// so it declines, and a restore with another retry can then begin and finish.
+#[tokio::test]
+async fn a_restore_that_stops_before_its_append_leaves_the_parked_head() {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+
+    for stopped in [Stopped::Nowhere, Stopped::AfterItsClaim, Stopped::AfterItsReservation] {
+        let cell = Cell::new();
+        let (log, mut writer, kept) = restorable(&cell).await;
+        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+        let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        drop(writer);
+        let observed = log.observe_head().await.unwrap();
+        let epoch = observed.writer_epoch;
+        let scope = RestoreScopeChange {
+            database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+            predecessor_epoch: epoch, successor_epoch: base.version.0 + 1,
+            pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+        };
+        let registers = log.scoped_heads.as_ref().unwrap();
+        if !matches!(stopped, Stopped::Nowhere) {
+            let (_, _, claim) = registers.begin_restore(&log.db, base.version, scope.retry_digest, epoch).await.unwrap();
+            if matches!(stopped, Stopped::AfterItsReservation) {
+                let private = log.for_restore(&claim).unwrap();
+                let Sealed::Hot { writer, .. } = private.seal(base.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+                    else { panic!("expected a private writer"); };
+                drop(writer);
+            }
+            assert!(registers.restore_state(&log.db, scope.retry_digest, epoch).await.unwrap().is_some(), "{stopped:?}");
+        }
+
+        let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+        let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
+        cell.faults.fail_next_write("/census-");
+        restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None).await.unwrap_err();
+        assert_eq!(cell.faults.failures(), 1, "{stopped:?}");
+        assert!(registers.restore_state(&log.db, scope.retry_digest, epoch).await.unwrap().is_none(), "no mark after {stopped:?}");
+        assert_eq!(log.head().await.unwrap(), base, "{stopped:?}");
+        drop(restorer);
+
+        let mut other = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+        let scope = RestoreScopeChange { retry_digest: [9; 32], ..scope };
+        let (sealed, recorded) = other.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap();
+        assert!(recorded.is_some(), "{stopped:?}");
+        let woken = wake(&cell, &log, sealed).await;
+        assert_eq!(super::visible_docs(&woken).await, 1, "{stopped:?}");
+    }
 }
 
 #[tokio::test]

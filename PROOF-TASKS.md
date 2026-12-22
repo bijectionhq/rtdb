@@ -3142,7 +3142,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Verus `eraser_readback` checks that erasure can discard the difference between an empty and a singleton fence after authenticating the end.
   Both yield the original parked history. `DatabaseLog::settle_private_rewind` still depends on the verified fence and faithful caller projections.
 - Verus `rollback::retry_refusal` fixes the edited wrapper and distinguishes the empty and landed ends of its segment.
-  The asynchronous `RestoreAttempt` decision and the public result after cancellation remain caller obligations.
+  `rollback::crashed_attempt` extends it to a writer that stopped anywhere before the reply to its append.
+  The asynchronous `RestoreAttempt::finish` and the public result after cancellation remain caller obligations.
 - Verus `unstarted` and `untouched` characterize full base equality. `delayed_release` separates the original claim from a later one. Reacquiring a comparison tag at release time allows an earlier caller to remove a new claim even with the same retry and epoch.
 - Verus `parked_receipt` checks both exposed epochs over the pinned batch encoding.
   `masking_witness` distinguishes a stamp from a rewind by the final masking position.

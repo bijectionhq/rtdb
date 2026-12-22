@@ -167,6 +167,7 @@
     "proof::eraser_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::restore::empty": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::cancels": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::settled": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::cancel_original": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::two_restore_segments": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::revision::bounds": "rust/crates/log/src/scoped_head/revision.rs",
@@ -186,6 +187,9 @@
     "proof::rollback::delayed_release": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::untouched": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::retry_refusal": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::fence_fixes": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::crashed_attempt": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::a_look_does_not_decide": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::claim_round": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::head::prepare_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
     "proof::head::settle_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
@@ -2457,6 +2461,40 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
           "function": "retry_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crash_after_append": {
+      "defect": "Decline an attempt whose record the fence found in its segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if end == first { Some(RestoreEnd::Recorded) } else { None }",
+          "replace": "if end == first { Some(RestoreEnd::Empty) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crash_late_append": {
+      "defect": "Let a stopped writer's record in after the next writer's fence.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "(h[n - 1] is Record && !fenced(h, n - 1))",
+          "replace": "h[n - 1] is Record"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "fence_fixes",
           "category": "postcondition not satisfied"
         }
       ]

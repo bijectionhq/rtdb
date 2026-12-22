@@ -1091,7 +1091,7 @@ class HistoryShellTests(ShellCase):
             ("a resumed residual sweep stops at the end of its trim basis",
              "self.basis.limit(database.drop_limit()?)", "self.basis.checkpoint().through.min(database.drop_limit()?)"),
             ("a restore is admitted by the register before its record and its seal",
-             "admitted => admitted?,", "_ => unreachable!(),"),
+             "self.admit_restored_head(log, placed.epoch, placed.at).await?;", "unreachable!();"),
             ("a restore is admitted by the register before its record and its seal",
              "self.admit_restored_head(log, epoch, next(base.value.recorded())?).await?;", ""),
             ("checkpoint winners are unique and ordered before indexed reuse",

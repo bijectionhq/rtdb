@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "R123b a parked restore appends only with an admitted stamp": "(?s)\\&\\&\\s+let\\s+Some\\(cover\\)\\s+=\\s+custody_edep\\s+\\{.*?self\\.append_stamped_head\\(log,\\s+\\&base,\\s+working,\\s+\\&attempt,\\s+opened\\.as_ref\\(\\),\\s+\\&scope,\\s+Version\\(to\\.position\\),\\s+time,\\s+cover\\.clone\\(\\),\\s+admission\\)\\.await\\?.*?if\\s+exact\\.is_err\\(\\)\\s+\\|\\|\\s+unchanged\\s+\\{"
+        "R123b a parked restore appends only with an admitted stamp": "if\\s+self\\.database\\.fork_history\\(\\)\\.at_restore_head\\(Version\\(to\\.position\\)\\)\\?\\s+\\&\\&\\s+let\\s+Some\\(cover\\)\\s+=\\s+custody_edep\\s+\\{\\s+let\\s+\\(time,\\s+_\\)\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.exact_restore_cut\\(log,\\s+to\\)\\.await\\?;\\s+return\\s+self\\.prepare_stamp\\(log,\\s+attempt,\\s+base,\\s+opened,\\s+placed,\\s+admission,\\s+Version\\(to\\.position\\),\\s+time,\\s+cover\\)\\.await;\\s+\\}[\\s\\S]*?if\\s+history\\.at_restore_head\\(Version\\(to\\.position\\)\\)\\?\\s+\\{\\s+return\\s+Ok\\(RestoreStep::Unchanged\\);\\s+\\}"
       }
     },
     {

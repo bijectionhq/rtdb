@@ -1058,4 +1058,91 @@ fn retry_refusal<I>(
     Some((unstarted, empty, landed))
 }
 
+/// What reaches the quorum of one private segment, in any order and any
+/// number: the record of the writer that reserved it, however late, or a
+/// fence of any later writer.
+enum Reached {
+    Record,
+    Fence,
+}
+
+/// A crashed or cancelled writer sends no reply and leaves no other trace
+/// here. A segment is fenced once a fence reached it.
+spec fn fenced(h: Seq<Reached>, n: int) -> bool
+    recommends 0 <= n <= h.len(),
+{
+    exists|i: int| 0 <= i < n && #[trigger] h[i] is Fence
+}
+
+/// The keepers take the record only before a fence.
+spec fn recorded(h: Seq<Reached>, n: int) -> bool
+    recommends 0 <= n <= h.len(),
+    decreases n,
+{
+    n > 0 && (recorded(h, n - 1) || (h[n - 1] is Record && !fenced(h, n - 1)))
+}
+
+proof fn fence_fixes(h: Seq<Reached>, f: int, n: int)
+    requires 0 <= f < n <= h.len(), h[f] is Fence,
+    ensures recorded(h, n) == recorded(h, f),
+    decreases n,
+{
+    if n == f + 1 {
+        assert(!(h[n - 1] is Record));
+    } else {
+        fence_fixes(h, f, n - 1);
+        assert(h[f] is Fence);
+        assert(fenced(h, n - 1));
+    }
+}
+
+/// A writer stopped somewhere between its seal and its append's reply.
+/// The mark it left has the same bytes wherever it stopped, so the next
+/// writer fences the segment the mark names, at `f`, and `settled` reads
+/// that fence. An empty answer holds for every later delivery, including
+/// the first writer's own record, so the attempt may be declined or begun
+/// again. Otherwise the record is there for good and must be finished.
+fn crashed_attempt(
+    write: [u8; 16], pending: &restore::PendingRestore<'_>, id: u128, at: u64, end: u64,
+    Ghost(h): Ghost<Seq<Reached>>, Ghost(f): Ghost<int>,
+) -> (out: Option<(restore::RestoreEnd, bool)>)
+    requires
+        0 < at,
+        restore::prior(pending.base@) > 0, pending.base@.len() <= u32::MAX,
+        pending.working@.len() > 0,
+        73 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        0 <= f < h.len(), h[f] is Fence,
+        end as int == (if recorded(h, f) { at as int } else { at - 1 }),
+    ensures
+        out matches Some((answer, cancels)) && {
+            &&& cancels <==> answer == restore::RestoreEnd::Empty
+            &&& answer == restore::RestoreEnd::Empty
+                ==> forall|n: int| f < n <= h.len() ==> !#[trigger] recorded(h, n)
+            &&& answer == restore::RestoreEnd::Recorded
+                ==> forall|n: int| f < n <= h.len() ==> #[trigger] recorded(h, n)
+        },
+{
+    let turn = restore::issue(pending)?;
+    let held = (id, at);
+    let answer = restore::settled(at, end)?;
+    let cancels = super::cancel_original(write, pending, &turn, true, held, held, end, true, true)?;
+    proof {
+        assert forall|n: int| f < n <= h.len() implies #[trigger] recorded(h, n) == recorded(h, f) by {
+            fence_fixes(h, f, n);
+        }
+    }
+    Some((answer, cancels))
+}
+
+/// Without the fence no reading of the segment decides. It can be empty
+/// when the next writer looks and hold the first writer's record after.
+proof fn a_look_does_not_decide(h: Seq<Reached>)
+    requires h == seq![Reached::Record],
+    ensures !recorded(h, 0), recorded(h, 1),
+{
+    assert(!fenced(h, 0));
+    assert(h[0] is Record);
+    assert(!recorded(h, 0));
+}
+
 } // verus!

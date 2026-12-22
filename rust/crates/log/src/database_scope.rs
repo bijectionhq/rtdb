@@ -836,6 +836,13 @@ impl RestoreFence<'_> {
         crate::scoped_head::empty_restore(self.segment.genesis.base.0, self.end.0)
     }
 
+    /// Whether the restore record is in the segment for good, or never will be. A segment with more than one position
+    /// is not a restore's.
+    pub fn settled(&self) -> Result<crate::scoped_head::RestoreEnd> {
+        crate::scoped_head::settled_restore(self.segment.genesis.base.0, self.end.0)
+            .ok_or_else(|| crate::log_anomaly(Refusal::Corrupted))
+    }
+
     /// The segment whose fence supplied this end and chain.
     pub fn segment(&self) -> &SegmentRef { self.segment }
 
