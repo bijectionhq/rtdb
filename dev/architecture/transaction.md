@@ -921,7 +921,12 @@ The ordinary Changes feed may still show the rows of an inherited or unsigned ra
 An instant series table signs no row address for its edits.
 A non-keyed reaction can follow such a table: each edit wakes it as a row change does (`row_deadlines::reactions::observe`), and the gate takes the commits of a range from the edits that the head retains from the raised history floor on (`firing_sources::changed_series`).
 An erase blanks a retained edit and keeps its place, so its commit is still named. A source whose committed entry holds an erased sample is retired, as an erased row is.
-The erase itself wakes no reaction on a series. The feed of a reader that may hold the sample ends, and the reader rebuilds.
+An erase that takes a sample wakes every reaction of the sample's place, at the version of the erase (`InterestIndex::observe_places`).
+The writer reads the place from the mark that the staged head keeps of the erase (`InstantSeriesManifest::erased_by`). The mark names no series and no time, so a reaction on a part of the key range is woken as well.
+A page from before the erase then answers an expired cursor with the applied head as its floor. This names no erase and no row. The reaction does not stop: its handler rebuilds once, and the next page starts at that floor.
+The page sends no erased range, because such a range promises that the rows it leaves standing follow it.
+The firing gate judges no source for the erase, since the erase edits no series.
+An erase that a fork takes over from its parent wakes no reaction, neither for a row nor for a sample.
 A keyed reaction finds its changes by signed addresses alone, so its enrollment on an instant series is refused.
 
 A reaction is woken by the rows that a commit changes and judged by the addresses that the commit signs.

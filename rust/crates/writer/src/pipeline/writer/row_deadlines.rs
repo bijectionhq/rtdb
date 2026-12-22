@@ -101,7 +101,7 @@ impl DeadlineEdits {
         }
         let mut application = Self::of_transaction(tx)?;
         if let Some(owner) = reactions {
-            let decision = owner.decide(tx, write.reaction_edits)?;
+            let decision = owner.decide(tx, write.reaction_edits, &write.erased_series)?;
             let registry = decision.registry().unwrap_or(&owner.registry);
             let keyed = KeyedObservations::of(registry.enrollments(), decision.version(), tx, owner.head.snapshot().lineage_keys());
             for (address, principal, edit) in decision.lane_edits() {
@@ -574,7 +574,9 @@ impl OwnerReactions {
         Ok(())
     }
 
-    fn decide(&self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool) -> Result<ReactionDecision> {
+    fn decide(
+        &self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool, erased_series: &[(TableRef, Vec<u8>)],
+    ) -> Result<ReactionDecision> {
         let frame = if edits { tx.adapter_frame().map(SubmitFrame::decode).transpose()? } else { None };
         let request;
         let selected = match frame.as_ref().map(SubmitFrame::outcome) {
@@ -587,7 +589,8 @@ impl OwnerReactions {
             Some(BatchOutcome::Refused(_)) | None => None,
         };
         let decision = self.registry.decide(tx.receipt().basis.version(), selected, |interests, decision| {
-            reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)
+            reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)?;
+            interests.observe_places(decision, erased_series.iter().map(|(table, place)| (table, place.as_slice())))
         })?;
         if decision.enrollments().iter().any(|edit| match edit {
             EnrollmentEdit::Enroll { interest, .. } => interest.keyed().is_some(),

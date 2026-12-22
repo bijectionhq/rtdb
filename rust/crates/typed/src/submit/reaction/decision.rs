@@ -304,6 +304,22 @@ impl InterestIndex {
         }
         Ok(())
     }
+
+    /// Observes an erase that removed samples of `places` and names no more than the place, so a range decides nothing.
+    pub fn observe_places<'a>(
+        &self, decision: &mut ReactionDecision, places: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>,
+    ) -> Result<()> {
+        let at = decision.version();
+        for (table, place) in places {
+            let Some(interests) = self.0.get(table) else { continue; };
+            for interest in &interests.ordered {
+                if interests.enrolled_at.get(&interest.id).is_some_and(|enrolled| *enrolled >= at)
+                    || interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
+                decision.observe(ReactionAddress::new(table.clone(), place, interest.id).ok_or_else(invalid_key)?);
+            }
+        }
+        Ok(())
+    }
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {

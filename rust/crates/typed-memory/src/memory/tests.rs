@@ -7343,7 +7343,7 @@ fn commit_embedded_repartition(
     state.time = Some(time);
     let mut effects = Effects::default();
     let ops = [Mutation::Reaction(ReactionMutation::Repartition { id, expected_generation, lane_count })];
-    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new()).unwrap();
+    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), &BTreeSet::new()).unwrap();
     db.publish(version.0, state, effects, &ancestry::Step::Control);
     version
 }
@@ -11187,6 +11187,46 @@ fn a_series_edit_wakes_the_reaction_on_its_table_and_no_keyed_reaction_follows_o
     apply(&mut db, 5, vec![edit(b"one")]);
     db.fire_due_deadlines(Timestamp(5)).unwrap();
     assert_eq!(db.fired_deadlines(rows, None, 0).unwrap().len(), 1);
+}
+
+#[test]
+fn an_erase_of_a_sample_wakes_the_reactions_of_its_place() {
+    use rtdb_history::row_deadline::RowRange;
+    use rtdb_domain::cell::KeyHashRange;
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use uuid::Uuid;
+
+    let mut db = series_hold_database();
+    let sample = |place: &[u8], unit: &[u8]| Mutation::InstantSeries(Edit {
+        table: table(), place: place.to_vec(), series_id: b"s".to_vec(), key_payload: vec![], label: place.to_vec(),
+        op: Op::Put(Sample {
+            at_micros: 1, value: vec![1], label: place.to_vec(), units: [unit.to_vec()].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    });
+    apply(&mut db, 2, vec![sample(b"one", b"unit/one"), sample(b"two", b"unit/two")]);
+    // The erase names no series, so it reaches both halves of the key range.
+    let ids = [73, 74].map(Uuid::from_u128);
+    let place = || Some(rtdb_value::place::Selector::Places([b"one".to_vec()].into()));
+    let halves = [KeyHashRange::new(0, 1 << 31), KeyHashRange::new(1 << 31, 1 << 32)];
+    apply(&mut db, 3, ids.into_iter().zip(halves).map(|(id, half)| {
+        assert!(half.is_some());
+        Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table(), place(), half).unwrap()))
+    }).collect());
+    let source = table().table_ref();
+    let fired = |db: &mut MemoryDatabase, at: i64| {
+        db.fire_due_deadlines(Timestamp(at)).unwrap();
+        ids.map(|id| {
+            let prefix = ReactionAddress::prefix(id);
+            db.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap().len()
+        })
+    };
+    apply(&mut db, 4, vec![erase_unit(b"unit/two")]);
+    assert_eq!(fired(&mut db, 4)[0], 0, "another place lost a sample");
+    apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
+    let [first, all] = fired(&mut db, 5);
+    assert_eq!((first, all), (2, 1), "each reaction of the place is woken");
 }
 
 #[test]

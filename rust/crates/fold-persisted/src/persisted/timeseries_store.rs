@@ -1011,7 +1011,7 @@ pub struct InstantSeriesManifest {
     pub events: BTreeMap<Version, Vec<(u64, rtdb_typed::instant::Edit)>>,
     pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
     /// The newest erase at or above the feed floor that removed a sample of the place. No event tells of it, so the feed of
-    /// a reader who may hold the sample ends there.
+    /// a reader who may hold the sample ends there. A reaction of the place is woken by it.
     pub erased: BTreeMap<TableRef, BTreeMap<Vec<u8>, Version>>,
 }
 
@@ -1228,6 +1228,12 @@ impl InstantSeriesManifest {
     /// The places of `table` that lost a sample to an erase at or above the feed floor, each with the newest such erase.
     pub fn erased_places(&self, table: &TableRef) -> impl Iterator<Item = (&[u8], Version)> {
         self.erased.get(table).into_iter().flatten().map(|(place, &at)| (place.as_slice(), at))
+    }
+
+    /// The places that lost a sample to the erase at `version`, while it is the newest one of its place.
+    pub fn erased_by(&self, version: Version) -> impl Iterator<Item = (&TableRef, &[u8])> {
+        self.erased.iter().flat_map(move |(table, places)| places.iter()
+            .filter(move |(_, at)| **at == version).map(move |(place, _)| (table, place.as_slice())))
     }
 
     fn retain_erased(&mut self, keep: impl Fn(Version) -> bool) {

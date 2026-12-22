@@ -7943,6 +7943,37 @@ async fn a_reaction_on_an_instant_series_wakes_and_its_firing_passes_until_an_er
     assert!(head.meta.instant_series().events.contains_key(&next));
 }
 
+/// The erase edits no series, so the place slept until its next edit and kept what it had derived from the sample.
+#[tokio::test]
+async fn an_erase_of_a_consumed_sample_wakes_the_reaction_and_the_next_firing_passes() {
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode}};
+
+    let samples = TableName::new("app", "samples").unwrap();
+    let define = adapter::Mutation::Define(TableDef {
+        table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
+        columns: ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into(), indexes: vec![], place_by: None, domain: None,
+    });
+    let put = |at_micros| vec![adapter::Mutation::InstantSeries(Edit {
+        table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: b"s".to_vec(), label: ADAPTER_PLACE.to_vec(), key_payload: vec![],
+        op: Op::Put(Sample {
+            at_micros, accepted_micros: None, expires_after_micros: None, expires_micros: None, value: b"v".to_vec(),
+            label: ADAPTER_PLACE.to_vec(), units: [UNIT.to_vec()].into(),
+        }),
+    })];
+    let mut followed = FollowedPlace::open_on(samples.clone(), vec![define]).await;
+    let sample = followed.write(put(4)).await.unwrap();
+    let (event, _) = followed.fire().await;
+    followed.consume(event, sample).await.unwrap();
+
+    let erase = followed.write(vec![erase_unit(UNIT)]).await.unwrap();
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(sample));
+    // The range holds no edit, so the handler may write what it rebuilt.
+    followed.consume(event, erase).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_firing_steps_over_the_versions_that_a_restore_undid() {
     let mut followed = FollowedPlace::open().await;

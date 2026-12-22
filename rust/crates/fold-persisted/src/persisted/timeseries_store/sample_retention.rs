@@ -575,6 +575,8 @@ mod tests {
             .map(|(place, at)| (place.to_vec(), at.0)).collect::<Vec<_>>();
         let mark = vec![(key.place.clone(), 3)];
         assert_eq!(marked(&replica), mark);
+        assert_eq!(replica.erased_by(Version(3)).collect::<Vec<_>>(), [(&key.table, key.place.as_slice())]);
+        assert_eq!(replica.erased_by(Version(2)).count(), 0, "only the erase itself reached the place");
         assert_eq!(InstantSeriesManifest::decode_standalone(&replica.encode_standalone()?)?, replica);
         assert_eq!(InstantSeriesManifest { erased: BTreeMap::new(), ..replica.clone() }, before.rewrite_excluding(&closed)?);
         // A second pass over the clean image finds nothing, and a closure that reaches no sample marks no place.

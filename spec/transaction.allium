@@ -2014,6 +2014,8 @@ rule RefuseIncompatibleDefinition {
 -- A non-keyed handler progresses past a refused commit only by a bare consume, which publishes no effect derived from it.
 -- An edit of an instant series is a change that a non-keyed reaction on its table observes, under the place and series id as its row key. It is no row effect and signs no address.
 -- The gate names the commits of such a range by the edits that the head retains from the raised history floor on. An erase blanks an edit and keeps its place, so it still names its commit, and a source whose committed sample is erased is refused.
+-- An erase that takes a sample wakes every non-keyed reaction of the sample's place at the version of the erase. It names the place alone, so a key range narrows nothing. It is no source of a firing.
+-- The feed of the place then answers an expired cursor once, with the applied head as its floor, and the reaction goes on from there.
 -- Every other change that a reaction is matched with has a signed address in its commit. The matcher and the signer read the changed row from one function, and the author refuses a record that would change a typed row without signing it. An erase that reached no version changes no row.
 -- A keyed reaction on an instant series is refused at its enrollment, because its lanes know a change by its signed address alone. A lane that exists on such a table is refused at every firing.
 -- R74: Repartition is available only in the selected Publish or PublishPages arm and is that arm's sole reaction edit for its enrollment.

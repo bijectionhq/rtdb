@@ -3605,6 +3605,7 @@ impl Writes<'_> {
             automatic_expiries: BTreeMap::new(),
             reaction_edits: false,
             reaction_receipts: None,
+            erased_series: Vec::new(),
             armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
@@ -3874,6 +3875,15 @@ impl WriteView<'_> {
     }
 }
 
+/// The places of instant series that the erase of `decision` took a sample from. `staged` is the head folded over it, which
+/// marks them at its `version`.
+fn erased_series(
+    staged: &SpeculativeHead, decision: &rtdb_tx::replay::RecordedDecision, version: Version,
+) -> Vec<(rtdb_value::id::TableRef, Vec<u8>)> {
+    if rtdb_tx::record_effect::closed_by(decision.transaction().effects()).is_empty() { return Vec::new(); }
+    staged.meta().instant_series().erased_by(version).map(|(table, place)| (table.clone(), place.to_vec())).collect()
+}
+
 /// Installs an admitted transaction candidate and takes its grant in the same writer turn.
 fn stage_ordered(
     writer: &mut Speculation, decision: SpeculationDecision, grant: super::sequencer::Grant,
@@ -3903,6 +3913,7 @@ fn stage_ordered(
         decided_wall_us: None,
         family_mask_read,
         skip_deadline_decode: false,
+        erased_series: erased_series(&writer.pipeline, &decision, version),
         decision: Some(decision),
         _admission: None,
         head_removals: Default::default(),

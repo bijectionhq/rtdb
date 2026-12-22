@@ -570,7 +570,7 @@ impl MemoryDatabase {
         let (erased, mut feed) = self.purge_changes(&units, &family.closed_units(own));
         let deadline_state = if self.state.reactions.enrollments().any(|entry| entry.interest.keyed().is_some()) {
             let mut state = self.state.as_ref().clone();
-            state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new())?;
+            state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new(), &BTreeSet::new())?;
             Some(state)
         } else {
             None

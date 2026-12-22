@@ -440,14 +440,16 @@ impl State {
 
     pub(super) fn apply_reactions(
         &mut self, at: Version, selected: Option<(Digest, &[Mutation])>, writes: &[Write], db: &MemoryDatabase,
-        feed: &mut [StoredChange], erased: &BTreeSet<UnitDigest>,
+        feed: &mut [StoredChange], erased: &BTreeSet<UnitDigest>, erased_series: &BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
         let keys = &db.row_iids;
         let decision = self.reactions.decide(at, selected, |interests, decision| {
             if interests.is_empty() { return Ok(()); }
             let rows: Vec<_> = writes.iter().filter_map(Write::changed_address).map(|(table, key)| (table.table_ref(), key)).collect();
             interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())),
-                |table, key| keys.row_coordinate(table, key))
+                |table, key| keys.row_coordinate(table, key))?;
+            let places: Vec<_> = erased_series.iter().map(|(table, place)| (table.table_ref(), place)).collect();
+            interests.observe_places(decision, places.iter().map(|(table, place)| (table, place.as_slice())))
         })?;
         let registry = decision.registry().cloned().map(Arc::new).unwrap_or_else(|| Arc::clone(&self.reactions));
         KeyedHistory::capture(feed, &db.state, self, &registry, keys, erased)?;

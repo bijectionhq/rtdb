@@ -101,6 +101,24 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "an erase that takes a sample wakes the reactions of its place": "reactions::observe\\(interests, tx, self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), decision\\)\\?;\\s*interests\\.observe_places\\(decision, erased_series\\.iter\\(\\)"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "the staged head names the places that an erase took a sample from": "if rtdb_tx::record_effect::closed_by\\(decision\\.transaction\\(\\)\\.effects\\(\\)\\)\\.is_empty\\(\\) \\{ return Vec::new\\(\\); \\}\\s*staged\\.meta\\(\\)\\.instant_series\\(\\)\\.erased_by\\(version\\)[\\s\\S]*?let decision = writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;[\\s\\S]*?erased_series: erased_series\\(&writer\\.pipeline, &decision, version\\),"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
       ],
       "require": {

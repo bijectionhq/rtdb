@@ -310,7 +310,13 @@ impl MemoryDatabase {
         if decided.branch().is_some() && !(decided.arm.reactions.is_empty() && state.reactions.is_empty()) {
             let edits: Vec<_> = decided.arm.reactions.iter().cloned().map(Mutation::Reaction).collect();
             let selected = (!edits.is_empty()).then_some((decided.principal, edits.as_slice()));
-            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased)
+            // The samples that this submit's erase takes, which no write of it names.
+            let closed: BTreeSet<_> = effects.closed.iter().chain(&decided.arm.closed).copied().collect();
+            let mut lost = ErasedAddresses::default();
+            if !closed.is_empty() {
+                for entry in self.history.values() { lost.record_series(&entry.state, &closed); }
+            }
+            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &lost.series)
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let mut own_closed = BTreeSet::new();

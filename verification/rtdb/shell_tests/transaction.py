@@ -4116,7 +4116,7 @@ class TransactionShellTests(ShellCase):
     def test_a_reaction_is_decided_with_its_source_append(self):
         law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
         for original, mutants in (
-            ("let decision = owner.decide(tx, write.reaction_edits)?;", ("let decision = ReactionDecision::new(write.version);",)),
+            ("let decision = owner.decide(tx, write.reaction_edits, &write.erased_series)?;", ("let decision = ReactionDecision::new(write.version);",)),
             ("reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)", ("Ok(())",)),
             ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
         ):
@@ -4342,7 +4342,7 @@ class TransactionShellTests(ShellCase):
         shell = "row-deadline-head"
         self.check_rejected_replacements(shell,
             "the embedded decision validates the reaction before publishing its rows and receipt (R73)",
-            "state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased)", ("Ok(())",))
+            "state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &lost.series)", ("Ok(())",))
         law = "the embedded owner selects and applies through the shared reaction decision (R73)"
         for original, mutant in (
             ("self.reactions.decide(at, selected, |interests, decision|", "self.reactions.decide(at, None, |interests, decision|"),
