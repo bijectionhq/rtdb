@@ -8,27 +8,32 @@ verus! {
 
 /// A keyed write refused before hand-off never claims that nothing applied: no receipt of its key was compared.
 pub fn a_keyed_write_refused_before_handoff_may_have_applied(ended_submit: bool, mutating: bool, unknown: bool) {
-    assert(may_have_applied(ended_submit, true, mutating, false, unknown));
+    let effect = may_have_applied(ended_submit, true, mutating, false, unknown);
+    assert(effect);
 }
 
 /// A Submit whose basis ended may have applied whether or not it reached the writer.
 pub fn an_ended_submit_may_have_applied_at_every_boundary(keyed: bool, mutating: bool, after: bool, unknown: bool) {
-    assert(may_have_applied(true, keyed, mutating, after, unknown));
+    let effect = may_have_applied(true, keyed, mutating, after, unknown);
+    assert(effect);
 }
 
 /// A refusal after hand-off whose reason leaves the backend's outcome unknown never claims that nothing applied.
 pub fn an_unknown_outcome_after_handoff_may_have_applied(ended_submit: bool, keyed: bool) {
-    assert(may_have_applied(ended_submit, keyed, true, true, true));
+    let effect = may_have_applied(ended_submit, keyed, true, true, true);
+    assert(effect);
 }
 
 /// A verb that neither mutates nor writes under a key always refuses definitely.
 pub fn a_read_refusal_is_definite(after: bool, unknown: bool) {
-    assert(!may_have_applied(false, false, false, after, unknown));
+    let effect = may_have_applied(false, false, false, after, unknown);
+    assert(!effect);
 }
 
 /// After hand-off, a refusal whose reason is definite is NOT_APPLIED, keyed or not.
 pub fn a_definite_reason_after_handoff_is_not_applied(keyed: bool, mutating: bool) {
-    assert(!may_have_applied(false, keyed, mutating, true, false));
+    let effect = may_have_applied(false, keyed, mutating, true, false);
+    assert(!effect);
 }
 
 }
