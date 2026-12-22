@@ -21,7 +21,7 @@ pub use config::{
 };
 pub use ingest::IngestMode;
 pub use server::{ServerDriver, ServerHandle};
-pub use sessions::{FlightSessionKeyring, FlightSessionSweeper, FlightSessions};
+pub use sessions::FlightSessionKeyring;
 pub use ticket::{
     IidRange, MAX_MEMBER_SCOPE_ENTRIES, PartitionSlice, parse_cut_header,
     parse_member_scope_header, parse_valid_at_header, parse_valid_from_header,

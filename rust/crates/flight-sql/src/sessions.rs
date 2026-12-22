@@ -1,23 +1,16 @@
-//! Flight SQL client-session ownership, passive lease map (`FlightSessions`),
-//! sweeper Active Object (`FlightSessionSweeper`), and pool-scoped `SessionStateKeyring`
+//! Flight SQL client sessions and the pool-scoped `SessionStateKeyring` that seals their tickets
 //! (`FlightSessionKeyring`).
-//!
-//! Replaces `rtdb-session::connection::{ClientSession, ClientSessionBackend, ClientSessionKeys}`
-//! (Pass N §3.1, §3.4, I09-21).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
 
 use hmac::{Hmac, Mac};
 use rtdb_auth::Principal;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_session::{connection::Caller, session::Session};
 use rtdb_session::node_runtime::{Database, Node, registry::Leased};
 use rtdb_session::portable::SessionStateKeyring;
 use sha2::Sha256;
-use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use uuid::Uuid;
 
@@ -50,128 +43,6 @@ impl FlightSessionKeyring {
         mac.update(b"rtdb/flight-credential-mac/v1\0");
         mac.update(raw.as_bytes());
         mac.finalize().into_bytes().into()
-    }
-}
-
-/// Passive map of Flight SQL leased entries owning values directly.
-/// Closing a session is `take(&id)` — removing and consuming the entry with no closed state.
-pub struct FlightSessions<K, V> {
-    entries: Mutex<BTreeMap<K, LeaseEntry<V>>>,
-    monotonic: Arc<dyn Monotonic>,
-}
-
-struct LeaseEntry<V> {
-    value: V,
-    expires_at: Tick,
-}
-
-impl<K: Ord + Clone, V> FlightSessions<K, V> {
-    pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
-        Self {
-            entries: Mutex::new(BTreeMap::new()),
-            monotonic,
-        }
-    }
-
-    pub fn insert(&self, key: K, value: V, ttl: Duration) -> Option<V> {
-        let expires_at = self.monotonic.now().checked_add(ttl).unwrap_or_else(|| self.monotonic.now());
-        self.entries
-            .lock()
-            .expect("flight sessions lock")
-            .insert(key, LeaseEntry { value, expires_at })
-            .map(|old| old.value)
-    }
-
-    /// Consumes and returns the entry by value; closing is `take`.
-    pub fn take(&self, key: &K) -> Option<V> {
-        self.entries.lock().expect("flight sessions lock").remove(key).map(|entry| entry.value)
-    }
-
-    /// Extends the lease of `key` if present and not expired, returning true when found.
-    pub fn touch(&self, key: &K, ttl: Duration) -> bool {
-        let now = self.monotonic.now();
-        let mut map = self.entries.lock().expect("flight sessions lock");
-        let Some(entry) = map.get_mut(key) else { return false; };
-        if entry.expires_at <= now {
-            map.remove(key);
-            return false;
-        }
-        entry.expires_at = now.checked_add(ttl).unwrap_or(now);
-        true
-    }
-
-    pub fn len(&self) -> usize {
-        self.entries.lock().expect("flight sessions lock").len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Removes and returns all entries whose lease expired at or before `now`.
-    pub fn expire_idle(&self) -> Vec<(K, V)> {
-        let now = self.monotonic.now();
-        let mut map = self.entries.lock().expect("flight sessions lock");
-        let expired_keys: Vec<K> = map
-            .iter()
-            .filter_map(|(k, entry)| (entry.expires_at <= now).then(|| k.clone()))
-            .collect();
-        let mut removed = Vec::with_capacity(expired_keys.len());
-        for key in expired_keys {
-            if let Some(entry) = map.remove(&key) {
-                removed.push((key, entry.value));
-            }
-        }
-        removed
-    }
-
-    /// Drains all entries on shutdown.
-    pub fn drain_all(&self) -> Vec<(K, V)> {
-        let mut map = self.entries.lock().expect("flight sessions lock");
-        std::mem::take(&mut *map)
-            .into_iter()
-            .map(|(k, entry)| (k, entry.value))
-            .collect()
-    }
-}
-
-/// Active Object selecting over its sweep tick and shutdown to expire idle Flight SQL leases.
-pub struct FlightSessionSweeper<K, V> {
-    sessions: Arc<FlightSessions<K, V>>,
-    interval: Duration,
-    shutdown: CancellationToken,
-}
-
-impl<K: Ord + Clone + Send + 'static, V: Send + 'static> FlightSessionSweeper<K, V> {
-    pub fn new(
-        sessions: Arc<FlightSessions<K, V>>,
-        interval: Duration,
-        shutdown: CancellationToken,
-    ) -> Self {
-        Self {
-            sessions,
-            interval,
-            shutdown,
-        }
-    }
-
-    pub async fn run(self, mut on_expired: impl FnMut(K, V)) {
-        let mut ticker = tokio::time::interval(self.interval);
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            tokio::select! {
-                biased;
-                _ = self.shutdown.cancelled() => break,
-                _ = ticker.tick() => {
-                    for (key, value) in self.sessions.expire_idle() {
-                        on_expired(key, value);
-                    }
-                }
-            }
-        }
-        for (key, value) in self.sessions.drain_all() {
-            on_expired(key, value);
-        }
     }
 }
 
@@ -445,73 +316,5 @@ impl Leased for FlightClientSession {
 impl Drop for FlightClientSession {
     fn drop(&mut self) {
         self.close_resources();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn flight_sessions_take_closes_by_value_and_expires_idle_entries() {
-        let det = rtdb_effects::deterministic::DeterministicEffects::new(
-            rtdb_effects::deterministic::Seed(0),
-            rtdb_effects::deterministic::FaultPlan::empty(),
-        )
-        .unwrap();
-        let monotonic = Arc::clone(det.effects().monotonic());
-        det.block_on(async move {
-            let sessions = FlightSessions::new(Arc::clone(&monotonic));
-            sessions.insert("s1".to_owned(), 10u32, Duration::from_secs(5));
-            sessions.insert("s2".to_owned(), 20u32, Duration::from_secs(10));
-            assert_eq!(sessions.len(), 2);
-
-            // Close is take (by value, no closed state).
-            assert_eq!(sessions.take(&"s1".to_owned()), Some(10));
-            assert_eq!(sessions.take(&"s1".to_owned()), None);
-            assert_eq!(sessions.len(), 1);
-
-            // Touch keeps s2 alive; advancing past TTL expires it.
-            monotonic.sleep(Duration::from_secs(4)).await;
-            assert!(sessions.touch(&"s2".to_owned(), Duration::from_secs(10)));
-            assert!(sessions.expire_idle().is_empty());
-
-            monotonic.sleep(Duration::from_secs(11)).await;
-            let expired = sessions.expire_idle();
-            assert_eq!(expired, vec![("s2".to_owned(), 20)]);
-            assert!(sessions.is_empty());
-        });
-    }
-
-    #[test]
-    fn flight_session_sweeper_drains_on_shutdown() {
-        let det = rtdb_effects::deterministic::DeterministicEffects::new(
-            rtdb_effects::deterministic::Seed(0),
-            rtdb_effects::deterministic::FaultPlan::empty(),
-        )
-        .unwrap();
-        let monotonic = Arc::clone(det.effects().monotonic());
-        det.block_on(async move {
-            let sessions = Arc::new(FlightSessions::new(monotonic));
-            sessions.insert("s1".to_owned(), 42u32, Duration::from_secs(60));
-            let shutdown = CancellationToken::new();
-            let sweeper = FlightSessionSweeper::new(
-                Arc::clone(&sessions),
-                Duration::from_secs(10),
-                shutdown.clone(),
-            );
-            let collected = Arc::new(Mutex::new(Vec::new()));
-            let collected_clone = Arc::clone(&collected);
-            let task = tokio::spawn(async move {
-                sweeper
-                    .run(move |k, v| {
-                        collected_clone.lock().unwrap().push((k, v));
-                    })
-                    .await;
-            });
-            shutdown.cancel();
-            task.await.unwrap();
-            assert_eq!(*collected.lock().unwrap(), vec![("s1".to_owned(), 42)]);
-        });
     }
 }

@@ -19,7 +19,7 @@ use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use rtdb_auth::chain::ChainAdmission;
-use rtdb_grpc::admission::{ActorShare, ActorShares};
+use rtdb_grpc::admission::{ActorShare, ActorShares, actor_shares};
 use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::connection::{Caller, CallerOwner};
@@ -181,8 +181,10 @@ impl Service {
             Arc::new(StaticAnalyticalRouter::new(transport.analytical_endpoints.clone()))
         });
         let analytical_memory = transport.analytical_memory_bytes().map(MemoryBudget::new);
+        let call_shares = actor_shares(transport.maximum_concurrent_calls, &auth, chains.is_some());
+        let lease_shares = actor_shares(transport.maximum_leases, &auth, chains.is_some());
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), shares: ActorShares::of(transport.maximum_concurrent_calls), leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares: ActorShares::of(transport.maximum_leases), analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)

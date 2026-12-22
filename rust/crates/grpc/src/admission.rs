@@ -84,6 +84,7 @@ struct CallScope {
     cancellation: CancellationToken,
     _reservation: Arc<MemoryReservation>,
     _permit: Option<OwnedSemaphorePermit>,
+    _nameless: Option<OwnedSemaphorePermit>,
 }
 
 impl Drop for CallScope {
@@ -148,6 +149,12 @@ impl PublicCall {
 
 /// The calls each actor has in flight, by its receipt namespace.
 pub type ActorShares = Shares<[u8; 32]>;
+/// The shares of `total` places among the actors that can log in. One has every place where no other can: a single
+/// account, and no trust roots by which a capability chain could name somebody else.
+pub fn actor_shares(total: usize, authenticator: &Authenticator, chains: bool) -> Arc<ActorShares> {
+    if !chains && authenticator.has_one_account() { ActorShares::of_one(total) } else { ActorShares::of(total) }
+}
+
 /// One call's place in its actor's share.
 pub type ActorShare = Share<[u8; 32]>;
 
@@ -163,6 +170,8 @@ struct Inner {
     memory: Arc<MemoryBudget>,
     watch_memory: Arc<MemoryBudget>,
     permits: Arc<Semaphore>,
+    /// The places of calls that need no credential: a quarter of all of them.
+    nameless: Arc<Semaphore>,
     shares: Arc<ActorShares>,
     /// Where the messages of public calls and family exchanges are charged while they arrive.
     unadmitted: RequestMemory,
@@ -190,13 +199,15 @@ impl AdmissionLayer {
         cancellation: CancellationToken,
         maximum_concurrent_calls: usize,
     ) -> Self {
+        let shares = actor_shares(maximum_concurrent_calls, &authenticator, trust_roots.is_some());
         Self(Arc::new(Inner {
             chains: trust_roots.map(|roots| ChainAdmission::new(Arc::clone(&authenticator), roots)),
             authenticator,
             memory: Arc::clone(memory),
             watch_memory: memory.scope_with_limit(WATCH_MEMORY_BYTES),
             permits: Arc::new(Semaphore::new(maximum_concurrent_calls)),
-            shares: ActorShares::of(maximum_concurrent_calls),
+            nameless: Arc::new(Semaphore::new(maximum_concurrent_calls.div_ceil(4))),
+            shares,
             unadmitted: RequestMemory::unadmitted(memory, UNADMITTED_MESSAGE_BYTES),
             wall,
             cancellation,
@@ -259,15 +270,21 @@ impl AdmissionLayer {
             Route::Watch => Anomaly::overloaded(Overload::WatchSessionBytes, "The watch-session memory limit is reached"),
             Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::FamilyMember | Route::FamilyRelayCapabilities => error,
         }))?;
+        let public = route == Route::Public || route == Route::FamilyRelayCapabilities
+            || (route == Route::FamilyMember && origin.relayed
+                && !headers.contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER));
+        // Nobody can be held to a share of what a stranger may call, so all of it together leaves places to the
+        // callers who log in and to the pool members.
+        let stranger = matches!(route, Route::Public | Route::FamilyRelayCapabilities);
+        let nameless = stranger.then(|| Arc::clone(&inner.nameless).try_acquire_owned()).transpose()
+            .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent calls without a caller are in use")))?;
         let scope = Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
             _reservation: reservation,
             _permit: permit,
+            _nameless: nameless,
         });
-        if route == Route::Public || route == Route::FamilyRelayCapabilities
-            || (route == Route::FamilyMember && origin.relayed
-                && !headers.contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER))
-        {
+        if public {
             return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), scope }));
         }
         let credentials = Credentials::parse(headers)?;
@@ -614,6 +631,33 @@ mod tests {
         assert!(layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.is_ok());
         drop(held);
         assert_eq!(layer.0.shares.holders(), 0);
+    }
+
+    #[tokio::test]
+    async fn calls_without_a_caller_leave_places_for_those_who_log_in() {
+        let layer = layer().await;
+        let call = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        let origin = call.extensions().get::<RequestOrigin>().cloned().unwrap();
+        let held = layer.admission(&http::HeaderMap::new(), Some(&origin), Route::Public).await.ok().unwrap();
+        assert!(layer.admission(&http::HeaderMap::new(), Some(&origin), Route::Public).await.is_err());
+        assert!(layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.is_ok());
+        drop(held);
+        assert!(layer.admission(&http::HeaderMap::new(), Some(&origin), Route::Public).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_only_account_has_every_place() {
+        let memory = MemoryBudget::new(1 << 24);
+        let auth = Authenticator::open(
+            AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") },
+            Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
+        ).await.unwrap();
+        let total = |chains| {
+            let shares = actor_shares(4, &auth, chains);
+            std::iter::from_fn(|| shares.take([0; 32])).collect::<Vec<_>>().len()
+        };
+        assert_eq!(total(false), 4);
+        assert_eq!(total(true), 3, "a capability chain can name another caller");
     }
 
     #[tokio::test]

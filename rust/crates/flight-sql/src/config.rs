@@ -90,7 +90,7 @@ pub struct FlightTransport {
     pub maximum_message_bytes: usize,
     pub maximum_concurrent_calls: usize,
     /// The sessions, open transactions and prepared statements the service leases at once, all callers together. One
-    /// caller has at most three quarters of them.
+    /// caller has at most three quarters of them, or all of them if only one account can call.
     pub maximum_leases: usize,
     /// Execution mode of this Flight SQL service (`ReadWrite` or `StatelessReader`).
     pub analytical_mode: AnalyticalMode,

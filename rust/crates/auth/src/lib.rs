@@ -621,6 +621,17 @@ impl Authenticator {
         root.into_iter().chain(users.into_iter().flat_map(|users| users.keys().map(String::as_str)))
     }
 
+    /// Whether the configured accounts are one, and only its password names it. A capability chain can still name
+    /// another caller, so a listener that admits chains never serves one caller alone.
+    pub fn has_one_account(&self) -> bool {
+        match &self.authentication {
+            Authentication::SingleRootUser { .. } => true,
+            Authentication::UserList { users, rules, .. } =>
+                users.len() == 1 && rules.iter().all(|rule| rule.method != Method::Trust),
+            Authentication::Disabled | Authentication::InsecureLocalRoot | Authentication::OpenIdConnect(_) => false,
+        }
+    }
+
     pub fn known_users(&self) -> Vec<String> {
         self.configured_user_names().map(str::to_owned).collect()
     }

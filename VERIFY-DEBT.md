@@ -3691,3 +3691,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build of the workspace with the changed `rtdb.operator.v1` schema, `cargo test --locked -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-server` (new: `a_drop_is_ordered_only_over_the_epoch_that_the_member_is_frozen_at`), and the shell gate `tenure-fences` (3 changed and 1 new rule, 1 new mutant).
   Stored `MemberDisposal` records changed: reset installations that hold a rebuild under way. Regenerate `tools/crate-graph/persisted-names.json`.
   No hosted test disposes a born member in the two calls, or one that was resumed in between. No operator call resumes a member that keeps a hold.
+- fix(grpc,flight-sql): calls that need no credential have a quarter of the concurrent calls, one account that nobody can join has all of them, and `FlightSessions` with its sweeper is deleted, as nothing used it. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-budget`, `rtdb-auth`, `rtdb-grpc` (new: `calls_without_a_caller_leave_places_for_those_who_log_in`, `the_only_account_has_every_place`) and `rtdb-flight-sql`.
+  Open: a call holds its place while its login runs, so callers with wrong credentials can still fill the limit for that time.
